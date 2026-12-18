@@ -1,7 +1,7 @@
 //! One preview for all Git comparisons. On the worker, `index` reads hunk ranges,
 //! `align` pairs edits and `syntax` marks source tokens. The window keeps one `Viewer`
 //! per tab. It drives `find`, `selection`, `layout` and `render` using those indexes. The `tests`
-//! cover indexing, `window` checks painted content and `controls` exercises input.
+//! cover indexing, `window` checks painted content `controls` exercises input and `picking` covers the `picks` gutter.
 
 use std::ops::Range;
 
@@ -13,12 +13,15 @@ mod align;
 mod find;
 mod index;
 mod layout;
+mod picks;
 mod render;
 mod selection;
 mod syntax;
 
 #[cfg(test)]
 mod controls;
+#[cfg(test)]
+mod picking;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -38,6 +41,7 @@ pub(super) struct Patch {
     before: Vec<usize>,
     after: Vec<usize>,
     hunks: Vec<usize>,
+    changed: Vec<usize>,
     changes: Vec<Range<usize>>,
     tokens: Vec<syntax::Token>,
     columns: Vec<(usize, usize)>,
@@ -139,6 +143,7 @@ pub(super) struct Viewer {
     split: bool,
     whitespace: bool,
     find: Find,
+    picks: picks::Picks,
     selected: Option<Selection>,
     top: usize,
     reveal: Option<Reveal>,
@@ -160,6 +165,7 @@ impl Viewer {
     /// An explicit byte budget increase applies only to the current selection.
     pub(super) fn reset_target(&mut self) {
         self.options.expanded = false;
+        self.picks = picks::Picks::default();
         self.selected = None;
         self.top = 0;
         self.reveal = None;
@@ -324,6 +330,7 @@ impl Viewer {
         id: impl std::hash::Hash + std::fmt::Debug,
         c: &ChromeColors,
     ) -> bool {
+        self.picks.begin();
         if self.digest != Some(patch.digest) {
             self.digest = Some(patch.digest);
             self.selected = None;

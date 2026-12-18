@@ -71,6 +71,8 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
             | ServerMsg::CloseAsks { .. }
             // Nothing in the tray moves a tab.
             | ServerMsg::GitResult { .. }
+        | ServerMsg::GitChanged { .. }
+            | ServerMsg::GitEvent { .. }
         | ServerMsg::Placed { .. }
             // Nothing in the tray sends `Sync`.
             | ServerMsg::Synced { .. } => {}

@@ -139,7 +139,7 @@ impl ClientApp {
 
     /// [`Self::tab_panel`]'s drawing, with the bar's buffers.
     fn draw_tab_panel(
-        &self,
+        &mut self,
         ui: &mut Ui,
         cache: &mut crate::tabs::TabBarCache,
         tab_rects: &mut Vec<egui::Rect>,

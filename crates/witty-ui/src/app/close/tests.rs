@@ -1,7 +1,9 @@
 //! Closes through the real `ClientApp`: the one message each sends, the question the server's answer opens, and what
 //! confirming it sends. The server's side is `witty-server`'s `router/closing`.
 //! The child `overview` checks delayed replies for a terminal in another workspace.
+//! The `git` tests exercise local draft and active-write warnings.
 
+mod git;
 mod overview;
 
 use egui::{Key, Modifiers};

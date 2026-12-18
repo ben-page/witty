@@ -226,15 +226,26 @@ Overview, right-click a worktree in the current workspace. In a split, the focus
 If there's no local Git context, choose a known worktree or type the full path to a local repository
 root under **Open Folder**.
 
-Check the path before choosing **Trust and Open**. Only open repositories you trust. Git can run
-configured programs such as filters even when reading changes. Approval applies to this tab in this
-window. After a reconnect, a move to another workspace or a repository replacement, check the folder
-again. Witty saves the tab, folder and selected page. It starts no shell and stores no approval or diff
-in the saved layout.
+### Repository trust
 
-The two pages are at the top of the sidebar. The branch, upstream, ahead and behind counts,
-and repository path appear above the right panel. Use **Sidebar** to show or hide the list,
-or to open it in a narrow window.
+Check the path before choosing **Trust and Open**. Git can run configured programs such as filters
+even when reading changes. Witty remembers your approval on this computer across tabs, workspaces
+and restarts. Linked worktrees of the same repository share that approval, including worktrees you
+create later. Other clones and submodules have their own approval.
+
+Witty verifies the checkout and shared Git directory before reopening them. If a different repository
+replaces the one at that path, check the target again. Use **More → Forget Repository** to remove
+approval for the repository and all its worktrees. The picker lists up to 16 recent approvals.
+Older approvals still work.
+
+The layout stores the folder and page. Approval lives separately in the server's private
+`git-trust.json` file. Opening a Git tab starts no shell.
+
+### Find your way around
+
+The two pages lead the sidebar. The right panel shows the branch, upstream, ahead and behind counts,
+and repository path. Use the circular arrow to refresh or the three dots for **More**. This menu
+includes **Hide Navigation** and **Show Navigation**. In a narrow window, the lists open inside **More**.
 
 - **Working Copy** opens first when there are changes. Select a file under **Unstaged** to see the difference
   between the index and the working tree, or under **Staged** to compare HEAD with the index. A file
@@ -245,8 +256,7 @@ or to open it in a narrow window.
   [Compare commits](#compare-commits) or [trace a line](#trace-a-line) without checking them out.
 - Under **Worktrees**, click a checkout to switch this tab to it. Double-click or right-click and choose
   **Open in Next Tab** to keep the current view and open a new one beside it. Neither action checks out
-  a branch or moves a shell. Approve a new folder before reading it, or choose **Back to Previous Worktree**.
-  This tab remembers up to eight recently approved paths in this window and rechecks each one on return.
+  a branch or moves a shell. If the checkout is missing, use **Back to Previous Worktree**.
 - Select a branch under **Branches** or **Remotes**, a commit tag under **Tags**, or an entry under
   **Stashes** to inspect its commit in History. Even a tip outside the displayed page has a preview.
   Right-click and choose **History from here** to limit the graph to that tip and its ancestors.
@@ -258,15 +268,112 @@ or to open it in a narrow window.
   to compare two selections independently. Drag pane borders to resize. In a narrow window, use
   **Show list** and **Show diff** to move between a list and its preview.
 
-The Git tab is read-only. Use a terminal for staging, committing, fetching and pushing. **Refresh**
-reads local data, including upstream counts based on refs you already have. The active tab checks
-on focus and about every five seconds while visible and focused. Working Copy updates its file list.
+**Refresh** reads local data, including upstream counts based on refs you already have. The active tab checks
+on focus and about every five seconds while visible and focused. File and ref changes in watched
+directories can trigger an earlier check. Witty pauses automatic refresh while you
+select lines, use a menu or review an action. Working Copy updates its file list.
 History keeps the commits you started with. If another process changes a ref, a notice appears above
 the graph. Choose **Refresh** to start again from the latest tips. After a read error, check the
 folder or Git installation and retry.
 
 A workspace can have up to 128 Git tabs. Its Git tabs stay open when its last shell exits. Closing a Git
 tab adds nothing to Recently Closed. Closing the last tab still checks a running scratch terminal.
+
+### Stage and commit
+
+1. In **Working Copy**, select the file and review its diff. Use **Stage file** or **Unstage file**.
+   For several files, use **Commit → Choose files**. **Stage all** and **Unstage all** require
+   a complete list. The number on **Commit** counts staged files.
+2. To include part of a text change, right-click a hunk or check individual added and removed
+   lines in the gutter. Space checks lines in a selection. For a replacement, check both the
+   removed and added lines. Review the patch that will actually apply. If the diff is incomplete,
+   try **Show more**. Witty stops if it cannot apply just your selection.
+3. Choose **Commit → Write commit**, enter the summary and description, then **Review commit**.
+   **Recent messages** and **Load template** can fill in the message. You can change the author
+   for this commit, add a sign-off or request a signed commit. **Amend** replaces the tip.
+   Check its ID and the preview before confirming.
+4. After a failed hook, check **Details** and the refreshed file lists. **Draft → Resume commit**
+   returns to the message. **Keep draft and close** also leaves it available when you come back
+   to this tab and worktree in the same window.
+
+**Discard edits** restores tracked content from the index. **Delete untracked** permanently
+removes selected untracked files. Check which paths the confirmation lists before continuing.
+
+### Manage branches, stashes and worktrees
+
+Use **Manage** or right-click an item in the sidebar. Inspect a commit first to use it as the
+starting point for a new branch, tag or worktree.
+
+- **Branches** shows where a branch is checked out. You can switch, create, rename, set an
+  upstream, track a remote branch or check out a commit with a detached HEAD. If local changes
+  block a switch, commit or stash them and try again. Tags can be lightweight, annotated or signed.
+- **Protect branch** saves a local Witty preference in the repository. It blocks renaming, deleting,
+  amending or rebasing that branch in Witty, and force pushes or remote deletions for that branch
+  name. Commands run in a terminal and other Git clients have their own rules.
+- **Stash changes** lets you name a stash and include untracked files. Inspect a stash before
+  applying, popping, branching from it or dropping it. Worktrees share the list. If the selected
+  stash has moved, refresh and select it again. A conflicting pop keeps the stash.
+- **Worktrees** lets you create, lock, unlock, move and remove checkouts. Open the result beside
+  the current tab or start a terminal there. Before moving or removing one, move terminals and
+  agents out of it and close or switch Git tabs using it. **Preview prune** shows stale worktree
+  records that Git would remove.
+
+### Integrate and resolve conflicts
+
+Choose **Integrate** to fast-forward, merge, squash, rebase, cherry-pick or revert. Review the
+execution order for a sequence of up to 64 commits. A squash leaves changes for you to commit.
+If Git stopped during an operation, even one started in a terminal, return to its worktree to
+see the available actions.
+
+1. Select a conflicted file and choose **Resolve**. Read the labels above the base and both sides.
+   During a rebase the incoming change comes from the commit being replayed.
+2. For text, accept the current side, incoming side or both per block, or edit **Working result**
+   directly. You can use a configured **External merge tool** for eligible text files. For a
+   deletion, binary file, link or submodule, review the available whole-file or pointer choices.
+3. **Save result** writes the working file. Choose **Review saved result** and check the file again
+   before **Mark resolved** stages it. If a tool or agent changed the file or index, reload and
+   compare before applying your edits. The editable text limit is 512 KiB.
+4. Repeat for each remaining path. Use **Continue** when offered. **Skip** omits the current
+   change. Review **Abort** carefully, as it can discard work done during the operation.
+
+### Clone, fetch, pull and push
+
+From the Git picker choose **Init** or **Clone** and enter the absolute path of a new directory
+under an existing parent. Open the result with **Open in Next Tab**. After an interrupted clone,
+inspect the destination before starting again.
+
+On a repository, choose **Remote → Manage remotes** to add, change or remove a remote. Enter
+an absolute local path or a Git transport address such as `git@host:team/project.git` or
+`https://host/team/project.git`. Keep credentials out of the address.
+
+- **Fetch** updates local tracking refs. Check **Prune stale tracking refs** to review removals.
+  **Incoming and outgoing** uses local data, so fetch first for the latest commits.
+- **Fetch every five minutes** asks you to review the remote once. It runs while the Git tab is
+  active and focused, skips pruning and cannot prompt for credentials. You can select one remote
+  per tab. Use **Stop automatic fetch** to turn it off. It ends when the workspace detaches.
+- **Pull** requires a branch and an explicit strategy. **Fast-forward only** stops when the
+  branches have diverged. **Merge** combines the histories and **Rebase** replays local commits.
+- **Push** lets you choose a local branch or tag and the destination name, including a new one.
+  Check both before confirming. You can also set a branch's upstream. **Force with lease** and
+  **Delete remote ref** depend on the remote tip shown in the review. If it moves, review again.
+
+Git can use your configured credential helpers, signing setup and SSH agent. Check a new SSH host
+fingerprint with the server administrator before accepting. Witty sends each prompt answer once
+and does not save it. Prompts expire after two minutes. A helper or signing program that needs
+its own window may require separate setup.
+
+### If an operation stops
+
+A review expires after five minutes. If a file or ref changes while you decide, refresh and review
+the new state. Other programs can still write to the repository while Git runs. **Cancel** can
+interrupt Git after some changes have landed. Check **Details**, the working files and relevant
+refs, including the remote tip after a dropped connection, before trying again.
+
+Witty warns before closing a tab with a draft or a running command. Use **Move to Workspace**
+in the tab menu if dragging is blocked. Drafts stay in window memory and are absent from saved
+layouts. On reattach, the same running server can report an operation still in progress or its
+recent result. It keeps up to 32 results in memory. After a server restart inspect the repository
+itself. Witty never automatically repeats a commit or push.
 
 ### Compare commits
 

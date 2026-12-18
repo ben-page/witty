@@ -211,6 +211,26 @@ impl ClientApp {
                 own,
                 scratch,
             } => self.close_asks(target, own, scratch),
+            ServerMsg::GitChanged {
+                workspace,
+                tab,
+                generation,
+            } => {
+                let now = self.ctx.input(|i| i.time);
+                if self.git.changed(workspace, tab, generation, now) {
+                    self.ctx.request_repaint();
+                }
+            }
+            ServerMsg::GitEvent {
+                workspace,
+                tab,
+                request,
+                operation,
+                event,
+            } => {
+                self.git.event(workspace, tab, request, operation, *event);
+                self.ctx.request_repaint();
+            }
             ServerMsg::GitResult {
                 workspace,
                 tab,
@@ -220,6 +240,9 @@ impl ClientApp {
                 if let Some(data) = self.git.result(workspace, tab, request, answer) {
                     self.mirror
                         .git_label(tab, data, &self.settings.get().colors.palette);
+                }
+                if let Some(recover) = self.git.resume(workspace, tab) {
+                    self.send(recover);
                 }
             }
             ServerMsg::Placed {

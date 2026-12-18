@@ -63,10 +63,9 @@ impl ClientApp {
             Command::CloseTerminal(term) => self.close_terminal(term),
             Command::OpenOverview => self.toggle_overview(),
             Command::CloseWindow => {
-                self.finish_preview_on_exit();
-                self.life.mark_detached();
-                self.send(ClientMsg::Detach);
-                self.ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                if !self.guard_window_close() {
+                    self.close_window_now();
+                }
             }
             // Always asks: it sits next to Close Window in the File menu and
             // ends detached workspaces too.

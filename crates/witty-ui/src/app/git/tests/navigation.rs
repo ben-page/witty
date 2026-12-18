@@ -71,3 +71,23 @@ fn waiting_for_an_older_page_never_collapses_the_graph_or_breaks_back() {
     text(&app.frame(FrameIn::idle()), "Most recent");
     assert_eq!(read_sent(&app).1, GitQuery::Commit(0));
 }
+
+#[test]
+fn wide_history_paging_and_revision_tools_share_the_heading_row_to_the_right() {
+    let mut app = ready();
+    let wide = window(1280., 850.);
+    let out = app.frame(FrameIn::idle().screen(wide));
+    let name = text(&out, "Commits").1;
+    let older = text(&out, "Older").1;
+    assert!(name.right() < older.left());
+    assert!(
+        (older.center().y - name.center().y).abs() < 4.,
+        "{older:?} {name:?}"
+    );
+    let title = text(&out, "Most recent").1;
+    let button = text(&out, "Copy").1;
+    // The first title also appears in the table. Check for the detail caption at the button.
+    let matches=crate::app::test_support::shapes(&out).into_iter().any(|s|matches!(s,egui::Shape::Text(t)
+        if t.galley.text()=="Most recent" && (t.galley.rect.translate(t.pos.to_vec2()).center().y-button.center().y).abs()<4.));
+    assert!(matches, "{title:?} {button:?}");
+}

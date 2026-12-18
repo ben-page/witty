@@ -42,8 +42,8 @@ fn assert_bytes<T: serde::Serialize>(msg: &T, want: &str) {
 }
 
 #[test]
-fn proto_version_is_39() {
-    assert_eq!(PROTO_VERSION, 39);
+fn proto_version_is_40() {
+    assert_eq!(PROTO_VERSION, 40);
     assert_bytes(
         &ClientMsg::CreateWorkspaceIn {
             directory: WirePath::new("/a").expect("fits"),
@@ -205,7 +205,7 @@ fn client_messages_are_pinned() {
             proto: PROTO_VERSION,
             client_version: "witty".into(),
         },
-        "08 00 00 00 00 27 05 77 69 74 74 79",
+        "08 00 00 00 00 28 05 77 69 74 74 79",
     );
     // Appended in PROTO_VERSION 3: Attach is ClientMsg variant 20 (0x14),
     // ClaimDroppedTab variant 23 (0x17).
@@ -446,9 +446,10 @@ fn server_messages_are_pinned() {
     sum.repo = Some(WirePath::new("/r/.git").expect("fits"));
     sum.tabs = 2;
     sum.owner = Some(witty_protocol::WindowId::from(5));
+    sum.has_git = true;
     assert_bytes(
         &ServerMsg::Workspaces([sum].into()),
-        "16 00 00 00 0b 01 07 05 77 69 74 74 79 01 01 07 2f 72 2f 2e 67 69 74 02 01 05",
+        "17 00 00 00 0b 01 07 05 77 69 74 74 79 01 01 07 2f 72 2f 2e 67 69 74 02 01 05 01",
     );
     // The workspace gains `terminals` and `repo` after `scratch`; a terminal is
     // `id`, then `context: Option<ContextView { repo, repo_name, worktree, branch }>`,
@@ -1177,5 +1178,58 @@ fn git_reads_use_a_separate_request_and_result() {
             },
         },
         "08 00 00 00 23 02 03 07 01 01 78 00",
+    );
+}
+
+#[test]
+fn git_writes_confirm_server_ids_and_secrets_have_no_debug_representation() {
+    use witty_protocol::{
+        WireText,
+        write::{Command, Event, Request, remote},
+    };
+    let action = |command| ClientMsg::GitAction {
+        workspace: WorkspaceId(2),
+        tab: TabId(3),
+        request: 7,
+        generation: 6,
+        command: Box::new(command),
+    };
+    assert_bytes(
+        &action(Command::Confirm(8)),
+        "07 00 00 00 43 02 03 07 06 01 08",
+    );
+    assert_bytes(
+        &action(Command::Prepare(Request::Remote(Box::new(
+            remote::Request::Inspect,
+        )))),
+        "08 00 00 00 43 02 03 07 06 00 03 01",
+    );
+    let reply = action(Command::Reply {
+        operation: 8,
+        challenge: 2,
+        answer: Some(WireText::cut("test-only-secret")),
+    });
+    assert!(!format!("{reply:?}").contains("test-only-secret"));
+    assert_bytes(
+        &ServerMsg::GitEvent {
+            workspace: WorkspaceId(2),
+            tab: TabId(3),
+            request: 7,
+            operation: 8,
+            event: Box::new(Event::Progress(WireText::cut("x"))),
+        },
+        "08 00 00 00 24 02 03 07 08 00 01 78",
+    );
+}
+
+#[test]
+fn git_change_notices_name_only_the_attached_snapshot() {
+    assert_bytes(
+        &ServerMsg::GitChanged {
+            workspace: WorkspaceId(2),
+            tab: TabId(3),
+            generation: 7,
+        },
+        "04 00 00 00 25 02 03 07",
     );
 }

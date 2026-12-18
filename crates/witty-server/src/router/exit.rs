@@ -87,7 +87,7 @@ impl Router {
     /// The server holds nothing and nobody keeps it: it exits (once a client
     /// came, see `Connections::had_client`).
     pub(super) fn nothing_left(&self) -> bool {
-        self.model.should_exit(self.keeping_alive())
+        !self.git.busy() && self.model.should_exit(self.keeping_alive())
     }
 
     /// No client came within the wait, and the server holds nothing: it

@@ -28,6 +28,9 @@ fn two_worktrees_keep_separate_indexes_and_the_graph_follows_the_checked_out_bra
     assert_eq!(sa.branch, "main");
     assert_eq!(sb.branch, "second");
     assert_eq!(sa.worktrees.len(), 2);
+    assert!(sa.linked.contains(&idb));
+    assert!(sb.linked.contains(&ida));
+    assert!(read(&reader, &b, Some(&idb), Query::Snapshot).is_ok());
     assert_eq!(sa.files.len(), 1);
     assert_eq!(sa.files[0].xy, *b"MM");
     assert_eq!(sb.files[0].xy, *b"??");
@@ -235,5 +238,78 @@ fn a_missing_executable_is_distinct_from_a_missing_repository() {
     assert_eq!(
         read(&git, &tmp.path().join("missing"), None, Query::Snapshot),
         Err(Failure::Repository)
+    );
+}
+
+#[test]
+fn linked_identity_checks_both_directions_before_invoking_git() {
+    let (tmp, adapter) = repo();
+    let a = tmp.path().join("repo");
+    let b = tmp.path().join("docs");
+    git(&a, &["commit", "--allow-empty", "-m", "first"]);
+    git(&a, &["worktree", "add", "-b", "docs", b.to_str().unwrap()]);
+    let (id, _) = snapshot(&adapter, &b);
+    let link = b.join(".git");
+    let original = fs::read(&link).unwrap();
+    fs::write(&link, format!("gitdir: {}/.git\n", a.display())).unwrap();
+    let missing = Git::new([("PATH".into(), "/nowhere".into())]);
+    assert_eq!(
+        read(&missing, &b, Some(&id), Query::Snapshot),
+        Err(Failure::Replaced)
+    );
+    fs::write(link, original).unwrap();
+    fs::write(
+        Path::new(&id.git_dir.path).join("gitdir"),
+        format!("{}/.git\n", a.display()),
+    )
+    .unwrap();
+    assert_eq!(
+        read(&missing, &b, Some(&id), Query::Snapshot),
+        Err(Failure::Replaced)
+    );
+    assert!(!snapshot(&adapter, &a).1.linked.contains(&id));
+}
+
+#[test]
+fn remembering_a_sibling_preserves_previously_approved_aliases() {
+    let (tmp, reader) = repo();
+    let root = tmp.path().join("repo");
+    let alias = tmp.path().join("alias");
+    std::os::unix::fs::symlink(&root, &alias).unwrap();
+    git(&root, &["commit", "--allow-empty", "-m", "base"]);
+    let sibling = tmp.path().join("sibling");
+    git(
+        &root,
+        &["worktree", "add", "-b", "docs", sibling.to_str().unwrap()],
+    );
+    let (original, _) = snapshot(&reader, &alias);
+    let (other, _) = snapshot(&reader, &sibling);
+    let recall = || reader.access(alias.to_str().unwrap(), None).unwrap().id;
+    assert_eq!(recall(), Some(original));
+    reader
+        .access(sibling.to_str().unwrap(), Some(&other))
+        .unwrap();
+    assert_eq!(recall(), None);
+}
+
+#[test]
+fn a_damaged_nested_checkout_is_not_recalled_even_inside_an_approved_repository() {
+    let (tmp, reader) = repo();
+    let outer = tmp.path().join("repo");
+    let inner = outer.join("nested");
+    git(&outer, &["init", "-b", "child", "nested"]);
+    snapshot(&reader, &outer);
+    let (pin, _) = snapshot(&reader, &inner);
+    fs::rename(inner.join(".git/HEAD"), inner.join(".git/saved-head")).unwrap();
+    assert!(
+        reader
+            .access(inner.to_str().unwrap(), None)
+            .unwrap()
+            .id
+            .is_none()
+    );
+    assert_eq!(
+        read(&reader, &inner, Some(&pin), Query::Snapshot),
+        Err(Failure::Replaced)
     );
 }

@@ -206,14 +206,60 @@ fn history_actions(
     action.map(Action::Review)
 }
 
+fn header_actions(
+    ui: &mut Ui,
+    view: &View,
+    data: &GitSnapshot,
+    choice: Option<&GitQuery>,
+    range: Option<&Comparison>,
+    header: &str,
+) -> Option<Action> {
+    let mut action = None;
+    let caption = |ui: &mut Ui| {
+        ui.add(Label::new(RichText::new(header).strong()).truncate())
+            .on_hover_text(header);
+    };
+    let width = ui.available_width();
+    let narrow = width < 460.0;
+    if narrow {
+        caption(ui);
+    }
+    let layout = egui::Layout::right_to_left(egui::Align::Center).with_main_wrap(narrow);
+    ui.allocate_ui_with_layout(egui::vec2(width, 26.), layout, |ui| {
+        if ui
+            .add_enabled(view.preview.is_some(), Button::new("Copy"))
+            .on_hover_text("Copy the received patch")
+            .clicked()
+            && let Some(patch) = &view.preview
+        {
+            patch.copy(ui);
+        }
+        if let Some(GitQuery::File { row, .. }) = choice {
+            action = working(ui, data, view.generation, *row, view.viewer.line());
+        } else if let Some(range) = range {
+            action = history_actions(ui, view, data, range);
+        }
+        if !narrow {
+            let size = egui::vec2(ui.available_width(), 26.);
+            ui.allocate_ui_with_layout(
+                size,
+                egui::Layout::left_to_right(egui::Align::Center),
+                caption,
+            );
+        }
+    });
+    action
+}
+
 pub(super) fn draw(
     ui: &mut Ui,
     view: &mut View,
     choice: Option<&GitQuery>,
     c: &ChromeColors,
+    tab: witty_protocol::TabId,
+    state: &mut super::write::State,
 ) -> Option<Action> {
     let data = &view.board.as_ref()?.data;
-    let mut action = None;
     let range = match choice {
         Some(GitQuery::Explore(_)) => {
             if let Some(page) = view.review.explorer.as_deref() {
@@ -238,33 +284,44 @@ pub(super) fn draw(
             return None;
         }
     };
-    let mut header = String::new();
-    ui.horizontal_wrapped(|ui| {
-        if ui
-            .add_enabled(view.preview.is_some(), Button::new("Copy"))
-            .on_hover_text("Copy the received patch")
-            .clicked()
-            && let Some(patch) = &view.preview
+    let header = if let Some(GitQuery::File { row, staged }) = choice {
+        let file = &data.files[*row as usize];
+        format!("{}  ·  {}", base(file, *staged), file.path)
+    } else if let Some(range) = &range {
+        let caption = title(view, data, range);
+        if let Some(Detail::Compare {
+            path: Some(file), ..
+        }) = &view.review.here.detail
         {
-            patch.copy(ui);
+            format!("{}  ·  {caption}", file.label)
+        } else {
+            caption
         }
-        if let Some(GitQuery::File { row, staged }) = choice {
-            let file = &data.files[*row as usize];
-            header = format!("{}  ·  {}", base(file, *staged), file.path);
-            action = working(ui, data, view.generation, *row, view.viewer.line());
-        } else if let Some(range) = &range {
-            header = title(view, data, range);
-            if let Some(Detail::Compare {
-                path: Some(file), ..
-            }) = &view.review.here.detail
+    } else {
+        String::new()
+    };
+    let mut action = header_actions(ui, view, data, choice, range.as_ref(), &header);
+    if let Some(GitQuery::File { row, staged }) = choice {
+        let cx = super::write::Context::new(tab, view, data, None, None, c);
+        ui.horizontal_wrapped(|ui| {
+            if state.running
+                || matches!(
+                    view.pending,
+                    Some((_, GitQuery::Refresh | GitQuery::Forget))
+                )
             {
-                header = format!("{}  ·  {header}", file.label);
+                ui.disable();
             }
-            action = history_actions(ui, view, data, range);
-        }
-        ui.add(Label::new(RichText::new(&header).strong()).truncate())
-            .on_hover_text(&header);
-    });
+            if let Some(i) = state.file(ui, &cx, *row, *staged) {
+                action = Some(i.into());
+            }
+            if let Some(p) = &view.preview
+                && let Some(i) = view.viewer.staging(ui, p, &cx)
+            {
+                action = Some(i.into());
+            }
+        });
+    }
     ui.separator();
     if let Some(patch) = &view.preview {
         let key = ("git-patch", &header, range.as_ref().map(|r| &r.to));

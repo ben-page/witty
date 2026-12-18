@@ -1,10 +1,14 @@
 //! Interactive Git over the private socket, including authorization and stale selections.
 #![allow(clippy::expect_used)]
+#[path = "git/actions.rs"]
+mod actions;
 mod common;
 #[path = "git/review.rs"]
 mod review;
 #[path = "git/sidebar.rs"]
 mod sidebar;
+#[path = "git/trust.rs"]
+mod trust;
 
 use common::{TestClient, TestServer, attach, flush};
 use std::{fs, process::Command, sync::Arc};

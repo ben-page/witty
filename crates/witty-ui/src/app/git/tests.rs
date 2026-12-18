@@ -1,7 +1,9 @@
-//! Trust and selection state live with a tab, never with the terminal that opened it.
 //! The `input` tests cover branch clicks and the upgrade overlay. The `sidebar` tests exercise
-//! worktree and terminal navigation. The `navigation` module checks paging and selection. The `editor` tests cover checked file launches.
+//! worktree and terminal navigation. The `navigation` tests check paging and selection.
+//! The `editor` tests cover checked file launches. The `actions` tests cover drafts, command
+//! progress and refreshes after writes.
 use super::*;
+mod actions;
 mod editor;
 mod input;
 mod navigation;
@@ -36,7 +38,7 @@ fn files(names: &[&str]) -> GitAnswer {
 }
 
 #[test]
-fn restoration_requires_approval_and_a_moved_tab_cannot_receive_a_delayed_answer() {
+fn restoration_checks_saved_trust_and_a_moved_tab_cannot_receive_a_delayed_answer() {
     let mut git = GitUi::default();
     let ws = WorkspaceView {
         tabs: [tab(1), tab(2)].into(),
@@ -44,7 +46,7 @@ fn restoration_requires_approval_and_a_moved_tab_cannot_receive_a_delayed_answer
     };
     git.reconcile(&ws);
     let view = git.views.get_mut(&TabId(1)).expect("first");
-    assert!(view.next_read(0.0, true).is_none());
+    assert_eq!(view.next_read(0.0, true), Some(GitQuery::Recall));
     view.pending = Some((7, GitQuery::Approve(WirePath::new("/repo").expect("fits"))));
     let ws = WorkspaceView {
         active_tab: 1,
@@ -54,6 +56,29 @@ fn restoration_requires_approval_and_a_moved_tab_cannot_receive_a_delayed_answer
     git.result(ws.id, TabId(1), 7, files(&["stale"]));
     assert!(git.views[&TabId(1)].board.is_none());
     assert!(git.views[&TabId(2)].board.is_none());
+}
+
+#[test]
+fn a_waiting_picker_rechecks_trust_only_on_returning_to_its_tab_or_window() {
+    let mut view = View::new(&tab(1)).expect("Git");
+    for now in [0., 10., 20.] {
+        assert_eq!(view.next_read(now, true), Some(GitQuery::Recall));
+        view.start(5, &GitQuery::Recall, now);
+        assert_eq!(view.next_read(now, true), None);
+        view.pending = None;
+        view.receive(
+            5,
+            &GitQuery::Recall,
+            GitAnswer::Approval(witty_protocol::WireVec::default()),
+        );
+        assert_eq!(view.next_read(now + 1., true), None);
+        assert_eq!(view.next_read(now + 8., true), None);
+        if now < 1. {
+            assert_eq!(view.next_read(now + 9., false), None);
+        } else {
+            view.leave();
+        }
+    }
 }
 
 #[test]
@@ -85,7 +110,7 @@ use witty_protocol::{ContextView, GitCommit, GitWorktree, ServerMsg};
 
 fn click(app: &mut ClientApp, label: &str) {
     let out = app.frame(FrameIn::idle().after(0.05));
-    let pos = text(&out, label).1.center();
+    let pos = toolbar_center(app, label).unwrap_or_else(|| text(&out, label).1.center());
     app.frame(FrameIn::new(vec![egui::Event::PointerMoved(pos)]).after(0.05));
     for pressed in [true, false] {
         app.frame(FrameIn::new(vec![crate::test_events::primary(pos, pressed)]).after(0.05));
@@ -115,7 +140,7 @@ fn visible_patch(out: &egui::FullOutput) {
     let copy = text(out, "Copy").1;
     let line = text(out, "          1   +after").1;
     assert!(
-        header.left() >= copy.left() - 12.0,
+        header.left() < copy.left() && header.top() > copy.bottom(),
         "{header:?} vs {copy:?}"
     );
     assert!((line.left() - header.left()).abs() < 1.0);
@@ -167,11 +192,7 @@ fn the_window_opens_a_worktree_reads_both_views_and_returns_to_the_agent() {
     let workspace = ws.id;
     app.show(ws);
     app.frame(FrameIn::idle().after(0.05));
-    assert!(
-        !app.take_sent()
-            .iter()
-            .any(|m| matches!(m, ClientMsg::GitRead { .. }))
-    );
+    new_target(&mut app, workspace);
     click(&mut app, "Trust and Open");
     let (id, q) = read_sent(&app);
     assert_eq!(q, GitQuery::Approve(root.clone()));
@@ -261,7 +282,7 @@ fn typing_pasting_and_confirming_a_folder_do_not_reach_the_hidden_shell() {
     ws.active_tab = 1;
     app.show(ws);
     app.frame(FrameIn::idle());
-    app.take_sent();
+    new_target(&mut app, workspace);
     click(&mut app, "/home/me/projects/repo");
     app.frame(vec![crate::test_events::text("/local/")]);
     app.frame(vec![egui::Event::Paste("folder".to_owned())]);
@@ -330,7 +351,7 @@ fn selecting_during_refresh_waits_for_the_new_row_number() {
 #[test]
 fn idle_refresh_needs_focus_and_an_approved_board_and_stops_after_an_error() {
     let mut view = View::new(&tab(1)).expect("Git");
-    assert!(view.next_read(99.0, true).is_none());
+    assert_eq!(view.next_read(99.0, true), Some(GitQuery::Recall));
     view.start(1, &GitQuery::Refresh, 100.0);
     view.pending = None;
     view.receive(1, &GitQuery::Refresh, files(&[]));
@@ -356,4 +377,33 @@ fn idle_refresh_needs_focus_and_an_approved_board_and_stops_after_an_error() {
     assert_eq!(view.next_read(133.0, true), Some(GitQuery::Refresh));
     view.leave();
     assert!(view.board.is_none());
+}
+
+fn toolbar_center(app: &ClientApp, label: &str) -> Option<egui::Pos2> {
+    app.ctx
+        .read_response(egui::Id::unique(("git-toolbar", TabId(9), label)))
+        .map(|r| r.rect.center())
+}
+
+// The first frame also tells the hidden terminal it lost focus. Subsequent reads
+// must not send any more typing or resize events to that terminal.
+fn new_target(app: &mut ClientApp, workspace: WorkspaceId) {
+    let reads = app
+        .take_sent()
+        .into_iter()
+        .filter_map(|m| match m {
+            ClientMsg::GitRead { request, query, .. } => Some((request, query)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let [(request, GitQuery::Recall)] = reads.as_slice() else {
+        panic!("expected just a trust lookup, got {reads:?}")
+    };
+    app.handle(ServerMsg::GitResult {
+        workspace,
+        tab: TabId(9),
+        request: *request,
+        answer: GitAnswer::Approval(witty_protocol::WireVec::default()),
+    });
+    app.frame(FrameIn::idle());
 }

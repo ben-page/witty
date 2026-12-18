@@ -505,6 +505,19 @@ pub enum ClientMsg {
         /// Open a new window for it instead of moving it here.
         new_window: bool,
     },
+    /// Git changes and interactive requests are independent of cancellable navigation.
+    GitAction {
+        /// Workspace displayed by this window.
+        workspace: WorkspaceId,
+        /// Active Git tab.
+        tab: TabId,
+        /// Window request number.
+        request: u64,
+        /// The exact board being acted on, or zero for creation and recovery.
+        generation: u64,
+        /// A bounded typed operation or response.
+        command: Box<crate::write::Command>,
+    },
 }
 
 #[cfg(test)]

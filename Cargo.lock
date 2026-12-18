@@ -4903,6 +4903,7 @@ dependencies = [
 name = "witty-git"
 version = "0.1.0"
 dependencies = [
+ "notify",
  "tempfile",
  "witty-core",
  "witty-platform",

@@ -43,6 +43,11 @@ impl Router {
             );
             return;
         }
+        if self.git.busy() {
+            return self.tell_aborted(
+                "Git is still running or waiting for review. Finish or cancel it and try again.",
+            );
+        }
         if !self.starts.pending.is_empty() {
             return self.tell_aborted("terminals are still being restored; try again in a moment");
         }
@@ -135,7 +140,7 @@ impl Router {
     /// Whether this server could hand itself over now: what [`begin_takeover`](Self::begin_takeover) checks before
     /// it pauses anything (a layout codec, and copies of the listeners and the locks).
     pub(super) fn can_hand_over(&self) -> bool {
-        self.takeover.codec.is_some() && self.handover_fds().is_ok()
+        !self.git.busy() && self.takeover.codec.is_some() && self.handover_fds().is_ok()
     }
 
     /// Copies of what the new server takes besides the terminals: the `server.sock` listener, the `hooks.sock`

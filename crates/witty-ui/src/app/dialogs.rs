@@ -217,7 +217,7 @@ impl ClientApp {
         let mut answered = false;
         let mut send = Vec::new();
         let mut notice = None;
-        // A confirmation's own step (Quit and End Everything, Restart server, Upgrade), run once it is closed.
+        // Some confirmations resume an action once the dialog is closed.
         let mut step = None;
         let ctx = self.ctx.clone();
         match dialog {
@@ -235,11 +235,10 @@ impl ClientApp {
                     )
                 });
                 if confirmed {
-                    match then {
-                        Confirmed::Send(msgs) => send.append(msgs),
-                        Confirmed::QuitAll | Confirmed::RestartServer | Confirmed::Upgrade => {
-                            step = Some(std::mem::replace(then, Confirmed::Send(Vec::new())));
-                        }
+                    if let Confirmed::Send(msgs) = then {
+                        send.append(msgs);
+                    } else {
+                        step = Some(std::mem::replace(then, Confirmed::Send(Vec::new())));
                     }
                     answered = true;
                 } else if cancel || dialog_frame::escape_pressed(&ctx) {
@@ -292,7 +291,15 @@ impl ClientApp {
         } else if close {
             self.close_dialog();
         }
+        self.finish_confirmation(step);
+    }
+
+    fn finish_confirmation(&mut self, step: Option<Confirmed>) {
         match step {
+            Some(Confirmed::CheckClose(target, question)) => self.close_reviewed(target, question),
+            Some(Confirmed::CloseWindow) => self.close_window_now(),
+            Some(Confirmed::DismissWindow) => self.close_empty_window(),
+            Some(Confirmed::Reconnect) => self.restart(),
             Some(Confirmed::QuitAll) => self.quit_all(),
             Some(Confirmed::RestartServer) => self.restart_server(),
             Some(Confirmed::Upgrade) => self.start_upgrade(),

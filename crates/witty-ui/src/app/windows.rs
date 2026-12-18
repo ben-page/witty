@@ -287,7 +287,7 @@ impl ClientApp {
     /// another window): in the frame a dragged tab is released, a release
     /// outside the window offers it to the other windows. `tab_bar` is where
     /// the bar was drawn.
-    pub(super) fn tab_bar_drawn(&self, tab_bar: Rect) {
+    pub(super) fn tab_bar_drawn(&mut self, tab_bar: Rect) {
         let Some(drag) = DragAndDrop::payload::<TabDrag>(&self.ctx) else {
             return;
         };
@@ -300,7 +300,7 @@ impl ClientApp {
         let release = classify_release(pos, self.ctx.content_rect(), tab_bar);
         tracing::debug!(tab = ?drag.tab, ?pos, ?release, "dragged tab released");
         if release == Release::Outside {
-            self.send(ClientMsg::DropTabOutside { tab: drag.tab });
+            self.move_reviewed_tab(ClientMsg::DropTabOutside { tab: drag.tab });
         }
     }
 

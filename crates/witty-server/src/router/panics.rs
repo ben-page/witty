@@ -66,6 +66,8 @@ pub(super) fn blamed(msg: &RouterMsg) -> Option<Blame> {
         })
         | RouterMsg::Attach(_)
         | RouterMsg::Git(_)
+        | RouterMsg::GitChanged(_)
+        | RouterMsg::GitAction(_)
         | RouterMsg::ClientGone(_)
         | RouterMsg::HelperEnded(..)
         | RouterMsg::KeeperLost
@@ -147,6 +149,7 @@ fn command_terminal(msg: &ClientMsg) -> Option<TerminalId> {
         | ClientMsg::CreateWorkspaceIn { .. }
             | ClientMsg::MoveWorkspace { .. }
             | ClientMsg::GitRead { .. }
+        | ClientMsg::GitAction { .. }
         | ClientMsg::SelectTab { .. }
         | ClientMsg::MoveTab { .. }
         | ClientMsg::RenameTab { .. }
@@ -220,6 +223,7 @@ fn command_window(msg: &ClientMsg, w: WindowId) -> Option<WindowId> {
         | ClientMsg::GitPage { .. }
         | ClientMsg::CreateWorkspaceIn { .. }
         | ClientMsg::MoveWorkspace { .. }
+        | ClientMsg::GitAction { .. }
         | ClientMsg::GitRead { .. }
         | ClientMsg::SelectTab { .. }
         | ClientMsg::MoveTab { .. }

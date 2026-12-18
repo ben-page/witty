@@ -18,21 +18,30 @@ pub(super) fn draw(
     c: &ChromeColors,
 ) -> Option<Intent> {
     let mut action = None;
-    let wide = ui.available_width() > 605.0;
-    ui.horizontal_wrapped(|ui| {
-        ui.strong("Commits");
-        if let Some(q) = h.refs.show(ui, input, c) {
+    let width = ui.available_width();
+    let wide = width > 605.0;
+    let layout = egui::Layout::right_to_left(egui::Align::Center).with_main_wrap(!wide);
+    ui.allocate_ui_with_layout(egui::vec2(width, 26.), layout, |ui| {
+        if let Some(q) = paging(ui, input) {
             action = Some(Intent::History(q));
         }
         if let Some(q) = h.draft.show(ui, input, c) {
             action = Some(Intent::History(q));
         }
-        if let Some(q) = paging(ui, input) {
+        if let Some(q) = h.refs.show(ui, input, c) {
             action = Some(Intent::History(q));
         }
-        if wide {
-            quick(ui, h, c);
-        }
+        let size = egui::vec2(ui.available_size_before_wrap().x.max(66.), 26.);
+        ui.allocate_ui_with_layout(
+            size,
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                ui.strong("Commits");
+                if wide {
+                    quick(ui, h, c);
+                }
+            },
+        );
     });
     if !wide {
         quick(ui, h, c);
@@ -79,9 +88,9 @@ fn paging(ui: &mut Ui, input: Input<'_>) -> Option<history::Request> {
         return None;
     }
     let size = u32::try_from(MAX_COMMITS).unwrap_or_default();
-    let newer = ui.add_enabled(offset > 0, Button::new("Newer")).clicked();
     let older = ui.add_enabled(more, Button::new("Older")).clicked();
-    if ui.available_width() >= 80.0 {
+    let newer = ui.add_enabled(offset > 0, Button::new("Newer")).clicked();
+    if ui.available_width() >= 310.0 {
         let end = offset.saturating_add(u32::try_from(input.commits().len()).unwrap_or_default());
         ui.label(format!("{}–{end}", offset.saturating_add(1)));
     }

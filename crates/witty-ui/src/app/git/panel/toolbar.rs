@@ -1,0 +1,202 @@
+//! Repository identity stays on the left, with navigation and icon buttons at the right.
+//! On narrow windows the More popup also contains the navigation lists.
+use super::super::review::Review;
+use super::{Action, ChromeColors, Intent, Navigation, Sidebar};
+use egui::{Align, Button, Id, Label, Layout, Response, RichText, Sense, Stroke, Ui, vec2};
+use witty_protocol::{GitOpen, GitSnapshot, TabId};
+
+pub(super) fn more_actions(ui: &mut Ui, data: &GitSnapshot, action: &mut Option<Action>) {
+    if ui.button("Open Folder…").clicked() {
+        *action = Some(Action::Open(GitOpen::Picker, false));
+        ui.close();
+    }
+    if ui.button("Open in Another Tab").clicked() {
+        *action = Some(Action::Open(GitOpen::Folder(data.root.clone()), true));
+        ui.close();
+    }
+    if ui.button("New Terminal Here").clicked() {
+        *action = Some(Action::Shell(data.root.clone()));
+        ui.close();
+    }
+    if ui
+        .button("Forget Repository")
+        .on_hover_text("Ask for trust again for this repository and its linked worktrees")
+        .clicked()
+    {
+        *action = Some(Action::Read(witty_protocol::GitQuery::Forget));
+        ui.close();
+    }
+    if ui.button("Copy Path").clicked() {
+        ui.ctx().copy_text(data.root.to_string());
+        ui.close();
+    }
+}
+
+fn summary(ui: &mut Ui, data: &GitSnapshot, c: &ChromeColors) {
+    ui.add(
+        Label::new(
+            RichText::new(data.branch.as_str())
+                .strong()
+                .color(c.link_text),
+        )
+        .truncate(),
+    )
+    .on_hover_text(data.branch.as_str());
+    if let Some(ongoing) = &data.ongoing {
+        ui.colored_label(c.warn_text, ongoing.label());
+    } else if let Some(operation) = data.operation {
+        use witty_protocol::GitOperationView;
+        let label = match operation {
+            GitOperationView::Merge => "Merge in progress",
+            GitOperationView::Rebase => "Rebase paused",
+            GitOperationView::CherryPick => "Cherry-pick paused",
+            GitOperationView::Revert => "Revert paused",
+        };
+        ui.colored_label(c.warn_text, label);
+    }
+    if let Some((upstream, ahead, behind)) = &data.upstream {
+        ui.label(format!("{upstream}   ·   {ahead} ahead   {behind} behind"));
+    }
+
+    ui.add(Label::new(RichText::new(data.root.as_str()).color(c.dim).size(12.0)).truncate())
+        .on_hover_text(data.root.as_str());
+}
+
+fn notices(ui: &mut Ui, data: &GitSnapshot, error: Option<&str>, c: &ChromeColors) {
+    if let Some(err) = error {
+        ui.colored_label(c.error_text, err);
+    }
+    if data.incomplete {
+        ui.colored_label(c.warn_text, "Some repository entries could not be shown.");
+    }
+}
+
+pub(super) struct Controls<'a> {
+    pub wide: bool,
+    pub compact: bool,
+    pub busy: bool,
+    pub review: &'a Review,
+    pub error: Option<&'a str>,
+}
+
+impl Controls<'_> {
+    pub fn draw(
+        &self,
+        ui: &mut Ui,
+        nav: &mut Navigation<'_>,
+        state: &mut Sidebar,
+        patch: &mut bool,
+    ) -> Option<Action> {
+        let mut action = None;
+        let size = vec2(ui.available_width(), 26.);
+        let mut separate = true;
+        ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
+            let more = icon(ui, nav.tab, Icon::More, nav.c);
+            action = nav.popup(ui, state, &more, self.wide);
+            if icon(ui, nav.tab, Icon::Refresh, nav.c).clicked() {
+                action = Some(Action::Review(Intent::Refresh));
+            }
+            if self.compact
+                && ui
+                    .button(if *patch { "Show list" } else { "Show diff" })
+                    .clicked()
+            {
+                *patch = !*patch;
+            }
+            if size.x >= 625.0
+                && let Some(t) = nav.source()
+                && ui.button("Go to Terminal").clicked()
+            {
+                action = Some(Action::Focus(t));
+            }
+            if size.x > 340.0 || self.review.can_go(true) || self.review.can_go(false) {
+                if ui
+                    .add_enabled(self.review.can_go(false), Button::new("Forward"))
+                    .clicked()
+                {
+                    action = Some(Action::Review(Intent::Forward));
+                }
+                if ui
+                    .add_enabled(self.review.can_go(true), Button::new("Back"))
+                    .clicked()
+                {
+                    action = Some(Action::Review(Intent::Back));
+                }
+            }
+            if self.busy {
+                ui.spinner();
+            }
+            let room = ui.available_width();
+            if room >= 180.0 && size.x >= 420.0 {
+                separate = false;
+                ui.allocate_ui_with_layout(
+                    vec2(room, 26.),
+                    Layout::left_to_right(Align::Center).with_main_wrap(true),
+                    |ui| summary(ui, nav.data, nav.c),
+                );
+            }
+        });
+        if separate {
+            ui.horizontal_wrapped(|ui| summary(ui, nav.data, nav.c));
+        }
+        notices(ui, nav.data, self.error, nav.c);
+        action
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Icon {
+    Refresh,
+    More,
+}
+
+fn icon(ui: &mut Ui, tab: TabId, symbol: Icon, c: &ChromeColors) -> Response {
+    let label = match symbol {
+        Icon::More => "More",
+        Icon::Refresh => "Refresh",
+    };
+    let (_, rect) = ui.allocate_space(vec2(28.0, 26.0));
+    let button = ui.interact(
+        rect,
+        Id::unique(("git-toolbar", tab, label)),
+        Sense::click(),
+    );
+    button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
+    let style = ui.style().interact(&button);
+    let painter = ui.painter();
+    if button.hovered() || button.has_focus() || button.is_pointer_button_down_on() {
+        painter.rect_filled(rect, 4.0, style.bg_fill);
+    }
+    if button.has_focus() {
+        painter.rect_stroke(
+            rect,
+            4.0,
+            Stroke::new(1.0, c.accent),
+            egui::StrokeKind::Inside,
+        );
+    }
+    let mid = rect.center();
+    match symbol {
+        Icon::More => {
+            for x in [-5.0, 0.0, 5.0] {
+                painter.circle_filled(mid + vec2(x, 0.0), 1.55, c.strong);
+            }
+        }
+        Icon::Refresh => {
+            let stroke = Stroke::new(1.6, c.strong);
+            let arc = (0u8..=28)
+                .map(|n| {
+                    let theta = 0.25 + f32::from(n) * 5.37 / 28.0;
+                    mid + vec2(theta.cos(), theta.sin()) * 6.5
+                })
+                .collect();
+            painter.add(egui::Shape::line(arc, stroke));
+            let tip = mid + vec2(5.6, -3.5);
+            painter.add(egui::Shape::line(
+                vec![tip - vec2(4.9, 0.0), tip, tip - vec2(0.0, 5.)],
+                stroke,
+            ));
+        }
+    }
+    button.on_hover_text(label)
+}

@@ -74,6 +74,7 @@ pub(super) fn workspace_summaries(
             name: WireName::cut(wk.name.as_str()),
             shown: wk.shown_in.is_some(),
             owner: wk.shown_in.or(wk.parked_in).map(Into::into),
+            has_git: wk.tabs.iter().any(|tab| tab.git().is_some()),
             repo: wk.repo.as_ref().and_then(|r| WirePath::new(r.as_str())),
             tabs: u32::try_from(wk.tabs.len()).unwrap_or(u32::MAX),
         })
@@ -665,6 +666,17 @@ mod tests {
     use witty_protocol::MAX_WORKSPACES;
 
     use super::workspace_summaries;
+
+    #[test]
+    fn workspace_lists_identify_windows_that_could_have_git_drafts() {
+        let mut m = Model::new(Vec::new());
+        let (ws, _) = m
+            .attach_window_to_new(WindowId::from(7), None, Launch::default())
+            .expect("attached");
+        assert!(!workspace_summaries(&m).0[0].has_git);
+        let _ = m.open_git(ws, witty_core::GitTab::new(None, None), false);
+        assert!(workspace_summaries(&m).0[0].has_git);
+    }
 
     #[test]
     fn a_workspace_list_over_the_cap_is_cut() {

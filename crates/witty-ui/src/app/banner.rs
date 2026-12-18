@@ -129,8 +129,9 @@ impl ClientApp {
     /// server never attached it); on a connected window, hides the banner.
     pub(super) fn later(&mut self, closes_window: bool) {
         if closes_window {
-            self.life.mark_detached();
-            self.ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            if !self.guard_git("Close this window?", "Close", Confirmed::DismissWindow) {
+                self.close_empty_window();
+            }
         } else {
             self.life.choose_later();
         }
@@ -146,7 +147,15 @@ impl ClientApp {
     pub(super) fn banner_clicked(&mut self, action: BannerAction, main: bool, other: bool) {
         // `main` wins when both were clicked in one frame.
         match (action, main, other) {
-            (BannerAction::Reconnect, true, _) => self.restart(),
+            (BannerAction::Reconnect, true, _) => {
+                if !self.guard_git(
+                    "Reconnect to the server?",
+                    "Reconnect",
+                    Confirmed::Reconnect,
+                ) {
+                    self.restart();
+                }
+            }
             (BannerAction::RestartNowOrLater { .. }, true, _) => self.ask_restart_server(),
             (BannerAction::UpgradeOrLater { .. }, true, _) => self.ask_upgrade(),
             (BannerAction::TryAgainOrLater { .. }, true, _) => self.try_upgrade_again(),

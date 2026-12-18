@@ -59,7 +59,7 @@ impl Run<'_> {
     }
 
     /// HEAD can be unborn or detached. Exit 1 is expected for those two queries.
-    fn head_state(&self) -> Result<Tips, Failure> {
+    pub(crate) fn head_state(&self) -> Result<Tips, Failure> {
         let out = self.paths(
             &[
                 "rev-parse",

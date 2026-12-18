@@ -129,6 +129,10 @@ pub(crate) enum RouterMsg {
     Context(ContextAnswer),
     /// A bounded Git read completed.
     Git(Box<git::Completion>),
+    /// A live Git tab can check its snapshot for changes.
+    GitChanged(git::Change),
+    /// Status, prompt or final result from a supervised Git operation.
+    GitAction(Box<git::Notice>),
     /// An event from the agent host.
     Agent(witty_core::AgentEvent),
     /// The tray helper process of a launch ended.
@@ -439,6 +443,8 @@ impl Router {
             RouterMsg::TermExited(t, code) => self.terminal_exited(t, code),
             RouterMsg::Context(answer) => self.on_context(answer),
             RouterMsg::Git(done) => self.git_done(*done),
+            RouterMsg::GitChanged(change) => self.git_changed(change),
+            RouterMsg::GitAction(notice) => self.git_notice(*notice),
             RouterMsg::Agent(ev) => self.agent_event(ev),
             RouterMsg::HelperEnded(launch, end) => self.helper.ended(launch, end, self.now.at),
             RouterMsg::TermPanicked(t, what) => self.term_panicked(t, what),

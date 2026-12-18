@@ -243,7 +243,9 @@ pub(super) fn handle(msg: ServerMsg, shared: &Shared, incoming: &Sender<Incoming
         | ServerMsg::Relaunch { .. }
         | ServerMsg::UpgradeAborted { .. }
         | ServerMsg::CloseAsks { .. }
+        | ServerMsg::GitEvent { .. }
         | ServerMsg::GitResult { .. }
+        | ServerMsg::GitChanged { .. }
         | ServerMsg::Placed { .. }) => {
             if incoming.send(Incoming::Msg(other)).is_err() {
                 return Next::Stop;

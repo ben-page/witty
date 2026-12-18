@@ -102,6 +102,7 @@ fn largest_git_snapshot_round_trips() {
         repo: longest_path(),
         bare: false,
         operation: Some(crate::GitOperationView::Rebase),
+        ongoing: Some(crate::write::integration::Ongoing::default()),
         branch: WireText::cut("x".repeat(1024)),
         head: Some(oid.clone()),
         references: WireVec::try_new(vec![

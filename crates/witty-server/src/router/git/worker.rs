@@ -19,7 +19,14 @@ use crate::router::RouterMsg;
 pub(super) const SLOTS: usize = 8;
 const WORKERS: usize = 2;
 
+pub(super) enum Access {
+    Recall,
+    Forget,
+}
+
 pub(super) struct Job {
+    pub observe: bool,
+    pub access: Option<Access>,
     pub tag: Tag,
     pub folder: String,
     pub pinned: Option<Identity>,
@@ -39,18 +46,40 @@ pub(super) struct Reply {
 
 /// The router installs these only after rechecking the active request.
 pub(super) enum Update {
+    Picker(Option<witty_core::git::Location>),
+    Patch(Arc<witty_core::git::Preview>),
     Board(Identity, Box<Rows>),
     Published(Publication, Option<witty_core::git::history::Walk>),
 }
 
 impl Job {
-    fn execute(self, reader: &dyn Reader) -> Result<Reply, Failure> {
+    fn execute(self, reader: &dyn Reader, tx: &Sender<RouterMsg>) -> Result<Reply, Failure> {
         let cancelled = || self.cancel.load(Ordering::Acquire);
         if cancelled() {
             return Err(Failure::Cancelled);
         }
-        let (id, data) =
-            reader.read(&self.folder, self.pinned.as_ref(), &self.query, &cancelled)?;
+        let mut pin = self.pinned;
+        if let Some(access) = self.access {
+            let forget = match access {
+                Access::Recall => None,
+                Access::Forget => Some(pin.as_ref().ok_or(Failure::Invalid)?),
+            };
+            let saved = reader.access(&self.folder, forget)?;
+            let Some(id) = saved.id else {
+                return Ok(Reply {
+                    answer: GitAnswer::Approval(witty_protocol::WireVec::cut(
+                        saved
+                            .recent
+                            .into_iter()
+                            .filter_map(witty_protocol::WirePath::new)
+                            .collect(),
+                    )),
+                    update: Some(Update::Picker(forget.map(|id| id.common.clone()))),
+                });
+            };
+            pin = Some(id);
+        }
+        let (id, data) = reader.read(&self.folder, pin.as_ref(), &self.query, &cancelled)?;
         if cancelled() {
             return Err(Failure::Cancelled);
         }
@@ -58,7 +87,10 @@ impl Job {
         let answer = match data {
             Data::Snapshot(s) => {
                 let snapshot = GitSnapshot::try_from(s.as_ref())?;
-                let rows = Rows::new(self.tag.tab, self.tag.request, *s);
+                let mut rows = Rows::new(self.tag.tab, self.tag.request, *s);
+                if self.observe && !cancelled() {
+                    rows.listener = super::change::Listener::new(reader, &id, self.tag, tx);
+                }
                 update = Some(Update::Board(id, Box::new(rows)));
                 GitAnswer::Snapshot(Box::new(snapshot))
             }
@@ -78,7 +110,12 @@ impl Job {
             Data::Editor(path) => {
                 GitAnswer::Editor(witty_protocol::WirePath::new(path).ok_or(Failure::Editor)?)
             }
-            Data::Preview(p) => p.into(),
+            Data::Preview(p) => {
+                if p.evidence.is_some() {
+                    update = Some(Update::Patch(Arc::new(p.clone())));
+                }
+                p.into()
+            }
         };
         Ok(Reply { answer, update })
     }
@@ -116,7 +153,7 @@ pub(super) fn start(reader: &Arc<dyn Reader>, tx: &Sender<RouterMsg>) -> std::io
                 let _alive = alive;
                 for job in rx {
                     let tag = job.tag;
-                    let result = catch_unwind(AssertUnwindSafe(|| job.execute(&*reader)))
+                    let result = catch_unwind(AssertUnwindSafe(|| job.execute(&*reader, &tx)))
                         .unwrap_or(Err(Failure::Read));
                     if tx
                         .send(RouterMsg::Git(Box::new(Completion { tag, result })))

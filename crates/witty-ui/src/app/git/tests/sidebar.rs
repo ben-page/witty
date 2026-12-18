@@ -43,6 +43,13 @@ fn showing(mut ws: WorkspaceView) -> ClientApp {
         upstream: Some((WireText::cut("origin/main"), 2, 3)),
         ..GitSnapshot::default()
     };
+    s.references
+        .try_push(witty_protocol::GitReference {
+            kind: witty_protocol::GitRefKind::Branch,
+            name: WireText::cut("topic"),
+            oid: Some(WireText::cut("a".repeat(40))),
+        })
+        .expect("room");
     for name in ["/repo", "/linked", "/third", "/gone"] {
         s.worktrees
             .try_push(GitWorktree {
@@ -176,8 +183,7 @@ fn tabs_lead_the_sidebar_and_the_repository_summary_stays_on_the_right() {
     let out = app.frame(FrameIn::idle());
     let mut previous = text(&out, "Working Copy").1;
     let summary = text(&out, "origin/main   ·   2 ahead   3 behind").1;
-    assert!(summary.top() > previous.top());
-    assert!(previous.right() < text(&out, "Refresh").1.left());
+    assert!(previous.right() < summary.left());
     for label in [
         "History",
         "Worktrees",
@@ -276,7 +282,16 @@ fn changing_the_folder_discards_old_results_and_rechecks_only_this_tabs_recent_p
     assert!(!app.git.views[&git].authorized);
     assert!(app.git.result(ws.id, git, 43, files(&["stale"])).is_none());
     assert!(app.git.views[&git].board.is_none());
-    // A switch can be abandoned before giving an unfamiliar path access.
+    // An unrecognized path still needs approval. The prior view remains available.
+    app.frame(FrameIn::idle());
+    let (request, query) = read_sent(&app);
+    assert_eq!(query, GitQuery::Recall);
+    app.handle(ServerMsg::GitResult {
+        workspace: ws.id,
+        tab: git,
+        request,
+        answer: GitAnswer::Approval(witty_protocol::WireVec::default()),
+    });
     click(&mut app, "Back to Previous Worktree");
     assert!(
         matches!(opens(&app).as_slice(),[ClientMsg::OpenGit{target:GitOpen::Worktree{tab:TabId(9),path:p},another:false,..}] if p.as_str()=="/repo")
@@ -385,4 +400,34 @@ fn filtering_history_from_a_sidebar_branch_uses_the_tip_in_that_snapshot() {
             tip
         )))
     );
+}
+
+#[test]
+fn worktree_rows_are_indented_like_branches_and_each_uses_one_line() {
+    let mut app = review();
+    let out = app.frame(FrameIn::idle());
+    let linked = text(&out, "linked").1;
+    let branch = text(&out, "topic").1;
+    assert!((linked.left() - branch.left()).abs() < 1.0);
+    let step = text(&out, "third").1.top() - linked.top();
+    assert!((20.0..=26.0).contains(&step), "row spacing {step}");
+    let feature = text(&out, "feature").1;
+    assert!((feature.center().y - text(&out, "repo").1.center().y).abs() < 1.5);
+}
+
+#[test]
+fn actions_follow_the_summary_without_extra_toolbar_labels() {
+    let mut app = review();
+    let out = app.frame(FrameIn::idle());
+    let summary = text(&out, "origin/main   ·   2 ahead   3 behind").1;
+    let back = text(&out, "Back").1;
+    assert!(
+        back.left() > summary.right() && (back.center().y - summary.center().y).abs() < 3.0,
+        "{back:?} must follow {summary:?}"
+    );
+    for shape in shapes(&out) {
+        if let egui::Shape::Text(t) = shape {
+            assert!(!matches!(t.galley.text(), "Sidebar" | "Refresh" | "More"));
+        }
+    }
 }

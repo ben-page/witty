@@ -1,5 +1,7 @@
 //! Approval, selection and reply routing for interactive Git reads. One pending read per
-//! window. Only the visible tab keeps a selectable set of paths and object IDs.
+//! window. The `actions` coordinator uses the rows in `selection`. The `worker` pool
+//! reads Git off the router, then `reply` installs results for the visible tab.
+//! The `change` module coalesces filesystem notifications for that tab.
 
 use std::collections::HashMap;
 use std::sync::{
@@ -15,6 +17,11 @@ use witty_protocol::{GitAnswer, GitQuery, ServerMsg};
 
 use super::{Router, RouterMsg};
 
+mod actions;
+mod change;
+pub(crate) use actions::Notice;
+pub(crate) use change::Change;
+mod reply;
 mod selection;
 use selection::Rows;
 mod worker;
@@ -55,7 +62,10 @@ impl Drop for Pending {
 struct Window {
     workspace: Option<WorkspaceId>,
     last: u64,
+    last_action: u64,
+    subscriptions: HashMap<TabId, actions::Watch>,
     pins: HashMap<TabId, WorktreePins<Identity>>,
+    linked: HashMap<TabId, Vec<Identity>>,
     rows: Option<Box<Rows>>,
     pending: Option<Pending>,
 }
@@ -68,8 +78,14 @@ impl Window {
         generation: u64,
         query: GitQuery,
     ) -> Result<(Option<Identity>, Query), Failure> {
+        if matches!(query, GitQuery::Recall) {
+            if generation != 0 {
+                return Err(Failure::Invalid);
+            }
+            return Ok((None, Query::Snapshot));
+        }
         if let GitQuery::Approve(path) = query {
-            if generation != 0 || path.as_str() != folder {
+            if generation != 0 || folder.is_empty() || path.as_str() != folder {
                 return Err(Failure::Invalid);
             }
             if let Some(pins) = self.pins.get_mut(&tag.tab) {
@@ -82,8 +98,28 @@ impl Window {
             .pins
             .get(&tag.tab)
             .and_then(|p| p.get(folder))
+            .or_else(|| {
+                // Only a first, unselected status read can inherit another tab's verified
+                // link. Row handles and approvals never come from a client-supplied path.
+                if generation != 0 || !matches!(query, GitQuery::Refresh) {
+                    return None;
+                }
+                self.linked
+                    .values()
+                    .flatten()
+                    .find(|id| id.root.path == folder)
+            })
             .ok_or(Failure::Replaced)?;
-        let read = if matches!(query, GitQuery::Refresh) {
+        let read = if matches!(query, GitQuery::Forget) {
+            if !self
+                .rows
+                .as_ref()
+                .is_some_and(|r| r.tab == tag.tab && r.generation == generation)
+            {
+                return Err(Failure::Invalid);
+            }
+            Query::Snapshot
+        } else if matches!(query, GitQuery::Refresh) {
             Query::Snapshot
         } else {
             self.rows
@@ -100,6 +136,7 @@ pub(super) struct Reads {
     pool: Option<worker::Pool>,
     windows: HashMap<WindowId, Window>,
     outstanding: usize,
+    actions: actions::Coordinator,
 }
 
 impl Reads {
@@ -111,11 +148,17 @@ impl Reads {
             pool: reader.map(|r| worker::start(r, tx)).transpose()?,
             windows: HashMap::new(),
             outstanding: 0,
+            actions: actions::Coordinator::new(reader.cloned(), tx.clone()),
         })
+    }
+
+    pub(super) fn busy(&self) -> bool {
+        !self.actions.idle()
     }
 
     /// Also runs before handover, where the old router intentionally skips destructors.
     pub(super) fn shutdown(&mut self) {
+        self.actions.shutdown();
         self.windows.clear();
         if let Some(pool) = self.pool.take() {
             pool.stop();
@@ -126,6 +169,7 @@ impl Reads {
         self.windows
             .values()
             .filter_map(|w| Some(w.pending.as_ref()?.expires))
+            .chain(self.actions.deadline())
             .min()
     }
 
@@ -144,13 +188,30 @@ impl Reads {
         }
         window.workspace = Some(tag.workspace);
         window.last = tag.request;
+        let access = match query {
+            GitQuery::Recall => Some(worker::Access::Recall),
+            GitQuery::Forget => Some(worker::Access::Forget),
+            _ => None,
+        };
         let (pinned, query) = window.prepare(tag, folder, generation, query)?;
         window.pending = None;
         if self.outstanding >= worker::SLOTS {
             return Err(Failure::Busy);
         }
+        let listener = window
+            .rows
+            .as_ref()
+            .filter(|r| r.tab == tag.tab)
+            .and_then(|r| r.listener.as_ref());
+        if matches!(query, Query::Snapshot | Query::CheckWalk(_))
+            && let Some(l) = listener
+        {
+            l.rearm();
+        }
         let cancel = Arc::new(AtomicBool::new(false));
         jobs.try_send(worker::Job {
+            observe: listener.is_none(),
+            access,
             tag,
             folder: folder.to_owned(),
             pinned,
@@ -232,7 +293,8 @@ impl Router {
             .workspace(workspace)
             .and_then(|w| w.tabs.get(w.active_tab))
             .filter(|t| t.id == tab)
-            .and_then(|t| t.git()?.folder.as_deref())
+            .and_then(|t| t.git())
+            .map(|git| git.folder.as_deref().unwrap_or_default())
         else {
             return;
         };
@@ -244,6 +306,14 @@ impl Router {
     pub(super) fn git_done(&mut self, done: Completion) {
         self.git.outstanding = self.git.outstanding.saturating_sub(1);
         let tag = done.tag;
+        // Revocation has already been saved, even if the originating tab moved.
+        if let Ok(worker::Reply {
+            update: Some(worker::Update::Picker(Some(common))),
+            ..
+        }) = &done.result
+        {
+            self.revoke_repository(tag, common);
+        }
         let Some(w) = self.git.windows.get_mut(&tag.window) else {
             return;
         };
@@ -257,43 +327,13 @@ impl Router {
             .filter(|_| self.connections.workspace_of(tag.window) == Some(tag.workspace))
             .and_then(|ws| ws.tabs.get(ws.active_tab))
             .filter(|t| t.id == tag.tab)
-            .and_then(|t| t.git()?.folder.as_deref())
+            .and_then(|t| t.git())
+            .map(|git| git.folder.as_deref().unwrap_or_default())
         else {
             return;
         };
-        let answer = match done.result {
-            Ok(reply) => {
-                if let Some(update) = reply.update {
-                    match update {
-                        worker::Update::Board(id, rows) => {
-                            w.pins.entry(tag.tab).or_default().remember(folder, id);
-                            w.rows = Some(rows);
-                        }
-                        worker::Update::Published(publication, walk) => {
-                            let Some(rows) = w.rows.as_mut() else {
-                                return;
-                            };
-                            rows.remember(publication);
-                            if let Some(walk) = walk {
-                                rows.walk = walk;
-                            }
-                        }
-                    }
-                }
-                reply.answer
-            }
-            Err(e) => {
-                if matches!(
-                    e,
-                    Failure::Replaced | Failure::Repository | Failure::Unavailable
-                ) {
-                    if let Some(pins) = w.pins.get_mut(&tag.tab) {
-                        pins.forget(folder);
-                    }
-                    w.rows = None;
-                }
-                e.into()
-            }
+        let Some(answer) = w.complete(tag, folder, done.result) else {
+            return;
         };
         self.connections.send(tag.window, tag.reply(answer));
     }
@@ -313,11 +353,16 @@ impl Router {
         else {
             return;
         };
+        w.subscriptions
+            .retain(|id, _| workspace.tabs.iter().any(|t| t.id == *id));
+        w.linked
+            .retain(|id, _| workspace.tabs.iter().any(|t| t.id == *id));
         w.pins
             .retain(|id, _| workspace.tabs.iter().any(|t| t.id == *id));
     }
 
     pub(super) fn expire_git(&mut self) {
+        self.expire_actions();
         if self.git.windows.is_empty() {
             return;
         }

@@ -1,7 +1,9 @@
 //! Preserve a file comparison or commit by identity across refreshes. The `selection` module
 //! resolves selections and the `navigation` module moves between pages and details.
+//! The `reply` module reconciles the latest reply with that selection.
 
 mod navigation;
+mod reply;
 mod selection;
 
 use super::{
@@ -79,8 +81,11 @@ pub(super) struct View {
     pub folder: Option<WirePath>,
     pub path: String,
     pub authorized: bool,
+    pub checked: bool,
+    pub repositories: Vec<WirePath>,
     pub board: Option<Board>,
     pub preview: Option<diff::Patch>,
+    pub patch_id: Option<u64>,
     pub preparing: Option<super::prepare::Work>,
     pub error: Option<String>,
     pub pending: Option<(u64, GitQuery)>,
@@ -96,6 +101,7 @@ pub(super) struct View {
     pub queued: Option<super::review::Intent>,
     pub notice: Option<String>,
     recent: witty_core::git::WorktreePins<()>,
+    pub linked: Vec<WirePath>,
     page: GitPageView,
     file: Option<(String, bool)>,
     load_preview: bool,
@@ -110,9 +116,13 @@ impl View {
         Some(Self {
             folder: folder.clone(),
             path: String::new(),
+            linked: Vec::new(),
             authorized: false,
+            checked: false,
+            repositories: Vec::new(),
             board: None,
             preview: None,
+            patch_id: None,
             preparing: None,
             error: None,
             pending: None,
@@ -145,6 +155,7 @@ impl View {
             let Some(mut next) = Self::new(tab) else {
                 return false;
             };
+            next.linked = std::mem::take(&mut self.linked);
             next.recent = std::mem::take(&mut self.recent);
             next.authorized = folder
                 .as_deref()
@@ -158,6 +169,7 @@ impl View {
 
     pub fn clear_patch(&mut self) {
         self.preview = None;
+        self.patch_id = None;
         self.preparing = None;
     }
 
@@ -225,7 +237,11 @@ impl View {
         self.error = None;
         if matches!(
             query,
-            GitQuery::Refresh | GitQuery::Approve(_) | GitQuery::CheckWalk
+            GitQuery::Refresh
+                | GitQuery::Approve(_)
+                | GitQuery::Recall
+                | GitQuery::Forget
+                | GitQuery::CheckWalk
         ) {
             self.refresh_at = now + REFRESH_SECS;
         }
@@ -259,6 +275,14 @@ impl View {
     pub fn next_read(&mut self, now: f64, focused: bool) -> Option<GitQuery> {
         let regained = focused && !self.focused;
         self.focused = focused;
+        if !self.authorized
+            && focused
+            && self.pending.is_none()
+            && self.error.is_none()
+            && (!self.checked || regained)
+        {
+            return Some(GitQuery::Recall);
+        }
         if !self.authorized || !focused || self.pending.is_some() || self.error.is_some() {
             return None;
         }
@@ -286,89 +310,5 @@ impl View {
             return (!self.review.moved).then_some(GitQuery::CheckWalk);
         }
         Some(GitQuery::Refresh)
-    }
-
-    pub fn receive(&mut self, id: u64, query: &GitQuery, answer: GitAnswer) {
-        match answer {
-            GitAnswer::Snapshot(data) => {
-                if let Some(path) = self.folder.as_deref() {
-                    self.recent.remember(path, ());
-                }
-                self.authorized = true;
-                self.remap_queued(id, &data);
-                self.generation = id;
-                if self.page == GitPageView::Auto || data.bare {
-                    self.page = if data.files.is_empty() {
-                        GitPageView::History
-                    } else {
-                        GitPageView::Changes
-                    };
-                }
-                let refresh = self.review.active();
-                self.review.reset();
-                self.history.received();
-                if refresh
-                    || self.review.here.commit.as_ref().is_some_and(|id| {
-                        !data.commits.iter().any(|c| c.oid == *id)
-                            && !data.references.iter().any(|r| r.oid.as_ref() == Some(id))
-                    })
-                {
-                    self.review.here.commit = None;
-                    self.clear_patch();
-                }
-                self.board = Some(Board::new(data));
-                if let Some(q) = self.selected() {
-                    self.choose(&q);
-                    self.load_preview =
-                        self.preview.is_none() || matches!(q, GitQuery::File { .. });
-                } else {
-                    self.clear_patch();
-                    self.load_preview = false;
-                }
-            }
-            GitAnswer::Preview { text, truncated } => {
-                self.preparing = Some(super::prepare::Work::Waiting(text.into_string(), truncated));
-            }
-            GitAnswer::Expanded { text, truncated } => {
-                self.preparing = Some(super::prepare::Work::Waiting(text.into_string(), truncated));
-            }
-            GitAnswer::History(page) => {
-                self.review.moved |= page.moved;
-                if self.review.here.commit.is_none() {
-                    self.review.here.commit = page.commits.first().map(|c| c.oid.clone());
-                }
-                self.review.here.page = Some(Box::new(page.request.clone()));
-                self.review.page = Some(page);
-                self.reveal = true;
-                self.history.received();
-                self.load_preview = true;
-            }
-            GitAnswer::Explore(page) => self.review.explorer = Some(page),
-            GitAnswer::Moved(moved) => {
-                self.review.status_due = true;
-                self.review.moved |= moved;
-            }
-            GitAnswer::Editor(path) => {
-                if matches!(query, GitQuery::Editor(_)) {
-                    self.review.editor = Some((path.into_string(), self.review.edit_line.take()));
-                }
-            }
-            GitAnswer::Error { message, reconnect } => {
-                self.queued = None;
-                if !reconnect && matches!(query, GitQuery::Editor(_)) {
-                    self.notice = Some(message.into_string());
-                    return;
-                }
-                self.clear_patch();
-                self.error = Some(message.into_string());
-                if reconnect || matches!(query, GitQuery::Approve(_)) {
-                    if let Some(path) = self.folder.as_deref() {
-                        self.recent.forget(path);
-                    }
-                    self.authorized = false;
-                    self.leave();
-                }
-            }
-        }
     }
 }

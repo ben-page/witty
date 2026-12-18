@@ -1,6 +1,9 @@
 //! Closing a tab, a pane or an Overview row's terminal: the window asks the server to close it unless a program is
 //! running in it, and the server closes it or answers `CloseAsks`, which opens the confirmation here. After an aborted
 //! upgrade the window's own closes ask at once instead (`upgrade`).
+//! The `git` module guards local drafts and prompts. The `tests` cover both safeguards.
+
+mod git;
 
 use witty_protocol::{ClientMsg, CloseTarget, TabId, TerminalId, WireVec};
 
@@ -58,8 +61,24 @@ impl ClientApp {
         }
     }
 
-    /// Sends the close of `target`, keeping `question` for the server's answer.
+    /// Ask locally before a successful close could lose a draft or prompt.
     pub(super) fn close_unless_running(&mut self, target: CloseTarget, question: CloseQuestion) {
+        let prompt = match question {
+            CloseQuestion::OtherTabs => "Close the other tabs?",
+            CloseQuestion::Tab => "Close this tab?",
+            CloseQuestion::Pane | CloseQuestion::Overview { .. } => "Close this terminal?",
+        };
+        if !self.guard_git(
+            prompt,
+            "Close",
+            Confirmed::CheckClose(target.clone(), question.clone()),
+        ) {
+            self.close_reviewed(target, question);
+        }
+    }
+
+    /// The server still checks running programs and scratch terminals.
+    pub(super) fn close_reviewed(&mut self, target: CloseTarget, question: CloseQuestion) {
         if self.try_send(ClientMsg::CloseUnlessRunning(target.clone())) {
             self.closes.last = Some((target, question));
         }

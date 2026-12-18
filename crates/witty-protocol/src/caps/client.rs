@@ -88,7 +88,7 @@ fn check_launch_spec(spec: &LaunchSpec) -> Result<(), CapError> {
     Ok(())
 }
 
-fn check_git_folder(path: &str) -> Result<(), CapError> {
+pub(super) fn check_git_folder(path: &str) -> Result<(), CapError> {
     if witty_core::git::valid_folder(path) {
         Ok(())
     } else {
@@ -119,7 +119,114 @@ fn check_git_query(query: &crate::GitQuery) -> Result<(), CapError> {
         | GitQuery::History(_)
         | GitQuery::Explore(_)
         | GitQuery::Compare(_)
+        | GitQuery::Recall
+        | GitQuery::Forget
         | GitQuery::Refresh => Ok(()),
+    }
+}
+
+fn check_git_name(name: &str) -> Result<(), CapError> {
+    if witty_core::git::manage::valid_name(name) {
+        Ok(())
+    } else {
+        Err(CapError::BadText { field: "Git name" })
+    }
+}
+
+fn check_remote(request: &crate::write::remote::Request) -> Result<(), CapError> {
+    use crate::write::remote::{Mode, Request};
+    let url = |value: &str| {
+        if witty_core::git::remote::valid_url(value) {
+            Ok(())
+        } else {
+            Err(CapError::BadText { field: "Git URL" })
+        }
+    };
+    match request {
+        Request::New {
+            path,
+            source,
+            branch,
+        } => {
+            check_git_folder(path)?;
+            if !branch.is_empty() {
+                check_git_name(branch)?;
+            }
+            source.as_deref().map_or(Ok(()), url)
+        }
+        Request::Inspect => Ok(()),
+        Request::Add { name, url: value } | Request::Edit { name, url: value } => {
+            check_git_name(name)?;
+            url(value)
+        }
+        Request::Fetch { name, .. } | Request::Remove { name } => check_git_name(name),
+        Request::Pull { name, branch, .. } => {
+            check_git_name(name)?;
+            check_git_name(branch)
+        }
+        Request::Push {
+            name,
+            source,
+            destination,
+            mode,
+            ..
+        } => {
+            check_git_name(name)?;
+            if *mode != Mode::Delete || !source.is_empty() {
+                check_git_name(source)?;
+            }
+            check_git_name(destination)
+        }
+    }
+}
+
+fn check_git_prepare(request: &crate::write::Request) -> Result<(), CapError> {
+    use crate::write::{
+        Request,
+        manage::{Request as Manage, Tree},
+    };
+    match request {
+        Request::Remote(remote) => check_remote(remote),
+        Request::Manage(action) => {
+            if let Manage::Add { path, .. }
+            | Manage::Tree {
+                action: Tree::Move(path),
+                ..
+            } = action.as_ref()
+            {
+                check_git_folder(path)?;
+            }
+            Ok(())
+        }
+        // Selections and drafts are bound to their published data by the server.
+        Request::Stage(_) | Request::Integration(_) => Ok(()),
+    }
+}
+
+fn check_git_action(command: &crate::write::Command) -> Result<(), CapError> {
+    use crate::write::Command;
+    match command {
+        Command::Prepare(request) => check_git_prepare(request),
+        Command::Watch(name) => check_git_name(name),
+        Command::Cancel(0) | Command::Confirm(0) | Command::Reply { operation: 0, .. } => {
+            Err(CapError::BadNumber {
+                field: "Git operation",
+            })
+        }
+        Command::Reply { challenge: 0, .. } => Err(CapError::BadNumber {
+            field: "Git challenge",
+        }),
+        Command::Reply {
+            answer: Some(text), ..
+        } if text.is_empty() || text.contains(['\0', '\r', '\n']) => {
+            Err(CapError::BadText { field: "Git reply" })
+        }
+        Command::Reply { .. }
+        | Command::Cancel(_)
+        | Command::Confirm(_)
+        | Command::Recover
+        | Command::Stop
+        | Command::Tick => Ok(()),
     }
 }
 
@@ -133,6 +240,7 @@ pub fn validate_client_msg(msg: &ClientMsg) -> Result<(), CapError> {
     match msg {
         ClientMsg::OpenGit { target, .. } => check_git_target(target),
         ClientMsg::GitRead { query, .. } => check_git_query(query),
+        ClientMsg::GitAction { command, .. } => check_git_action(command),
         ClientMsg::Pace { refresh_hz } => {
             if refresh_hz.is_finite() && *refresh_hz > 0.0 {
                 Ok(())

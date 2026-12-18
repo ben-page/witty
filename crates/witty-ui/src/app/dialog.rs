@@ -3,7 +3,8 @@
 //! choice.
 
 use witty_protocol::{
-    ClientMsg, LaunchSpec, MAX_PASTE, SessionId, TabId, TerminalId, WireText, WorkspaceId,
+    ClientMsg, CloseTarget, LaunchSpec, MAX_PASTE, SessionId, TabId, TerminalId, WireText,
+    WorkspaceId,
 };
 
 use super::consent::ConsentDialog;
@@ -15,6 +16,14 @@ use crate::paste_check::{PasteKind, PasteReason};
 pub(super) enum Confirmed {
     /// Send these messages.
     Send(Vec<ClientMsg>),
+    /// Check for running programs after the local Git warning.
+    CheckClose(CloseTarget, crate::command::CloseQuestion),
+    /// Detach from the live server and close.
+    CloseWindow,
+    /// Close a window the server never attached.
+    DismissWindow,
+    /// Retry connecting from the banner.
+    Reconnect,
     /// Quit and End Everything.
     QuitAll,
     /// Stop the older server and start this version's.

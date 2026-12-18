@@ -73,7 +73,7 @@ impl Default for Sections {
 }
 
 impl Navigation<'_> {
-    pub(super) fn references(&self, ui: &mut Ui, s: &mut Sections) -> Option<Action> {
+    pub(super) fn references(&mut self, ui: &mut Ui, s: &mut Sections) -> Option<Action> {
         let mut action = None;
         let lists = self.lists;
         if row::section(
@@ -132,7 +132,7 @@ impl Navigation<'_> {
         action
     }
 
-    fn items(&self, ui: &mut Ui, indices: &[u32], remote: Option<&str>) -> Option<Action> {
+    fn items(&mut self, ui: &mut Ui, indices: &[u32], remote: Option<&str>) -> Option<Action> {
         let mut action = None;
         if indices.is_empty() {
             ui.colored_label(self.c.dim, "    None");
@@ -153,6 +153,9 @@ impl Navigation<'_> {
             };
             if let Some(oid) = r.oid.as_ref() {
                 response.context_menu(|ui| {
+                    if let Some(i) = self.state.manage.reference(ui, self.commands, index) {
+                        action = Some(i.into());
+                    }
                     if let Some(intent) = self.ref_actions(ui, oid) {
                         action = Some(Action::Review(intent));
                         ui.close();
@@ -250,7 +253,7 @@ impl Navigation<'_> {
         line_text::paint(
             ui.painter(),
             name,
-            rect.left() + 28.0,
+            rect.left() + row::CHILD,
             rect.right() - 6.0,
             rect.center().y,
             (&FontId::proportional(13.0), color),

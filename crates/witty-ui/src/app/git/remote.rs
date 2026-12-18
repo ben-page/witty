@@ -1,0 +1,389 @@
+//! Git remote dialogs. The `names` index separates tracked refs by peer, `transport`
+//! builds explicit fetch, pull and push requests, and `setup` handles new repositories
+//! and configuration. The `tests` exercise the controls on a narrow window.
+
+use super::{
+    review::Intent as Review,
+    write::{self, Context, Intent},
+};
+use crate::chrome::{self, ChromeColors};
+use egui::{Button, ScrollArea, TextEdit, Ui, vec2};
+use witty_protocol::{
+    GitSnapshot, TabId,
+    write::remote::{Change, Details, Name, Request},
+};
+
+mod names;
+mod setup;
+#[cfg(test)]
+mod tests;
+mod transport;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Page {
+    Init,
+    Clone,
+    Peers,
+    Fetch,
+    Pull,
+    Push,
+    Changes,
+}
+
+impl Page {
+    fn title(self) -> &'static str {
+        match self {
+            Self::Init => "Initialize repository",
+            Self::Clone => "Clone repository",
+            Self::Peers => "Manage remotes",
+            Self::Fetch => "Fetch",
+            Self::Pull => "Pull",
+            Self::Push => "Push",
+            Self::Changes => "Incoming and outgoing",
+        }
+    }
+    fn new_repository(self) -> bool {
+        matches!(self, Self::Init | Self::Clone)
+    }
+}
+
+#[derive(Default)]
+pub(super) struct State {
+    page: Option<Page>,
+    generation: u64,
+    refs: names::Index,
+    picker: names::Picker,
+    peer: Option<Name>,
+    details: Option<Details>,
+    incoming: bool,
+    clone_draft: setup::New,
+    init_draft: setup::New,
+    settings: setup::Settings,
+    transport: transport::Transport,
+}
+
+impl State {
+    pub(super) fn picker(&mut self, ui: &mut Ui, tab: TabId, c: &ChromeColors) -> Option<Intent> {
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Init…").clicked() {
+                self.page = Some(Page::Init);
+            }
+            if ui.button("Clone…").clicked() {
+                self.page = Some(Page::Clone);
+            }
+        });
+        let page = self.page.filter(|p| p.new_repository())?;
+        let mut close = false;
+        let draft = if page == Page::Clone {
+            &mut self.clone_draft
+        } else {
+            &mut self.init_draft
+        };
+        let (result, dismiss) = ui
+            .push_id(("new-repository", tab, page), |ui| {
+                write::modal(ui, "new-repository", |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.heading(page.title());
+                        close = ui.button("Close").clicked();
+                        if draft.dirty() && ui.button("Discard draft").clicked() {
+                            *draft = setup::New::default();
+                        }
+                    });
+                    draft.draw(ui, c, page == Page::Clone)
+                })
+            })
+            .inner;
+        if close || dismiss {
+            self.reset();
+        }
+        result
+    }
+
+    pub(super) fn button(&mut self, ui: &mut Ui, cx: &Context<'_>) -> Option<Intent> {
+        let mut intent = None;
+        ui.menu_button("Remote", |ui| {
+            for page in [
+                Page::Fetch,
+                Page::Pull,
+                Page::Push,
+                Page::Changes,
+                Page::Peers,
+            ] {
+                if cx.data.bare && matches!(page, Page::Pull | Page::Changes) {
+                    continue;
+                }
+                if ui.button(format!("{}…", page.title())).clicked() {
+                    self.open(page, cx.generation, cx.data);
+                    intent = Some(Intent::Remote(Request::Inspect));
+                    ui.close();
+                }
+            }
+        });
+        intent
+    }
+
+    fn open(&mut self, page: Page, generation: u64, data: &GitSnapshot) {
+        self.reset();
+        self.page = Some(page);
+        self.generation = generation;
+        self.refs = names::Index::new(data);
+        self.peer = self.refs.preferred();
+        self.incoming = data
+            .upstream
+            .as_ref()
+            .is_none_or(|(_, _, behind)| *behind > 0);
+        if let Some(name) = &self.peer {
+            self.transport.select(&self.refs, name);
+        }
+    }
+
+    pub(super) fn active(&self) -> bool {
+        self.page.is_some()
+    }
+
+    pub(super) fn dirty(&self) -> bool {
+        self.clone_draft.dirty() || self.init_draft.dirty() || self.settings.dirty()
+    }
+
+    pub(super) fn reset(&mut self) {
+        *self = Self {
+            clone_draft: std::mem::take(&mut self.clone_draft),
+            init_draft: std::mem::take(&mut self.init_draft),
+            settings: std::mem::take(&mut self.settings),
+            ..Self::default()
+        };
+    }
+
+    pub(super) fn details(&mut self, _id: u64, answer: &Details) {
+        if self.page.is_some_and(|p| !p.new_repository()) {
+            self.details = Some(answer.clone());
+        }
+    }
+
+    pub(super) fn finished(&mut self, request: &Request, success: bool) {
+        if !success {
+            return;
+        }
+        // An automatic fetch can complete while a different form has a draft.
+        let submitted = match request {
+            Request::New {
+                source: Some(_), ..
+            } => {
+                self.clone_draft = setup::New::default();
+                Page::Clone
+            }
+            Request::New { source: None, .. } => {
+                self.init_draft = setup::New::default();
+                Page::Init
+            }
+            Request::Add { .. } => {
+                self.settings.added();
+                Page::Peers
+            }
+            Request::Edit { name, .. } | Request::Remove { name } => {
+                self.settings.applied(name);
+                Page::Peers
+            }
+            Request::Inspect => return,
+            Request::Fetch { .. } => Page::Fetch,
+            Request::Pull { .. } => Page::Pull,
+            Request::Push { .. } => Page::Push,
+        };
+        if self.page == Some(submitted) {
+            self.reset();
+        }
+    }
+
+    pub(super) fn draw(&mut self, ui: &mut Ui, cx: &Context<'_>) -> Option<Intent> {
+        let page = self.page.filter(|p| !p.new_repository())?;
+        let mut close = false;
+        let (result, dismiss) = ui
+            .push_id(("remote", cx.tab, page), |ui| {
+                write::modal(ui, "remote", |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.heading(page.title());
+                        close = ui.button("Close").clicked();
+                        if page == Page::Peers
+                            && self.settings.dirty()
+                            && ui.button("Discard all remote drafts").clicked()
+                        {
+                            self.settings = setup::Settings::default();
+                        }
+                    });
+                    self.body(ui, cx, page)
+                })
+            })
+            .inner;
+        if close || dismiss || matches!(result, Some(Intent::Review(_))) {
+            self.reset();
+        }
+        result
+    }
+
+    fn body(&mut self, ui: &mut Ui, cx: &Context<'_>, page: Page) -> Option<Intent> {
+        ui.label(cx.data.root.as_str());
+        if cx.generation != self.generation {
+            ui.colored_label(
+                cx.c.warn_text,
+                "The repository changed. Refresh the available names before continuing.",
+            );
+            if ui.button("Refresh remote details").clicked() {
+                self.refresh(cx);
+                return Some(Intent::Remote(Request::Inspect));
+            }
+            return None;
+        }
+        if let Some((name, ahead, behind)) = &cx.data.upstream {
+            ui.label(format!(
+                "{} → {name}   ·   {behind} incoming   {ahead} outgoing",
+                cx.data.branch
+            ));
+        }
+        ui.separator();
+        if self.details.as_ref().is_some_and(|d| d.partial) || cx.data.incomplete {
+            ui.colored_label(cx.c.warn_text, "Some names or changes were omitted.");
+        }
+        if self.details.is_none() {
+            ui.weak("Remote details are unavailable.");
+            if ui.button("Load remote details").clicked() {
+                return Some(Intent::Remote(Request::Inspect));
+            }
+        }
+        self.contents(ui, cx, page)
+    }
+
+    fn refresh(&mut self, cx: &Context<'_>) {
+        self.generation = cx.generation;
+        self.refs = names::Index::new(cx.data);
+        self.picker = names::Picker::default();
+        self.details = None;
+        if self
+            .peer
+            .as_ref()
+            .is_some_and(|p| !self.refs.peers.contains(p))
+        {
+            self.peer = None;
+        }
+        self.transport.refresh();
+    }
+
+    fn contents(&mut self, ui: &mut Ui, cx: &Context<'_>, page: Page) -> Option<Intent> {
+        if page == Page::Changes {
+            return self.changes(ui, cx);
+        }
+        self.choose_peer(ui, cx);
+        if page == Page::Fetch
+            && let Some(current) = cx.background
+            && self.peer.as_deref() != Some(current)
+        {
+            ui.label(format!("Automatic fetch is on for {current}."));
+            if ui.button("Stop automatic fetch").clicked() {
+                return Some(Intent::Background(None));
+            }
+        }
+        if page == Page::Peers {
+            return self
+                .settings
+                .draw(ui, cx.c, self.peer.as_ref(), &self.refs.peers);
+        }
+        let Some(peer) = self.peer.as_ref() else {
+            if self.refs.peers.is_empty() {
+                ui.weak("No remote configured.");
+                if ui.button("Add remote…").clicked() {
+                    self.page = Some(Page::Peers);
+                }
+            } else {
+                ui.weak("Choose a remote to continue.");
+            }
+            return None;
+        };
+        match page {
+            Page::Fetch => self.transport.fetch(ui, cx, peer),
+            Page::Pull => self.transport.pull(ui, cx, &self.refs, peer),
+            Page::Push => self.transport.push(ui, cx, &self.refs, peer),
+            _ => None,
+        }
+    }
+
+    fn choose_peer(&mut self, ui: &mut Ui, cx: &Context<'_>) {
+        if let Some(name) = self.picker.select(
+            ui,
+            cx.c,
+            "Remote",
+            self.peer.as_deref().unwrap_or(""),
+            &self.refs.peers,
+        ) && self.peer.as_ref() != Some(&name)
+        {
+            self.settings.changed_peer();
+            self.transport.select(&self.refs, &name);
+            self.peer = Some(name);
+        }
+        if let Some(items) = &self.details
+            && let Some(peer) = items
+                .remotes
+                .iter()
+                .find(|p| Some(&p.name) == self.peer.as_ref())
+        {
+            ui.add(egui::Label::new(peer.url.as_str()).wrap());
+            if let Some(push) = &peer.push {
+                ui.add(egui::Label::new(format!("Push to {push}")).wrap());
+            }
+        }
+    }
+
+    fn changes(&mut self, ui: &mut Ui, cx: &Context<'_>) -> Option<Intent> {
+        let items = self.details.as_ref()?;
+        if cx.data.upstream.is_none() {
+            ui.weak(
+                "Set an upstream in Manage → Branches to compare incoming and outgoing commits.",
+            );
+            return None;
+        }
+        ui.weak("Based on locally fetched commits. Fetch to update these lists.");
+        ui.horizontal_wrapped(|ui| {
+            ui.selectable_value(&mut self.incoming, true, "Incoming");
+            ui.selectable_value(&mut self.incoming, false, "Outgoing");
+        });
+        let rows = if self.incoming {
+            &items.incoming
+        } else {
+            &items.outgoing
+        };
+        changes(ui, rows)
+    }
+}
+
+fn changes(ui: &mut Ui, rows: &[Change]) -> Option<Intent> {
+    if rows.is_empty() {
+        ui.weak("No commits in this direction.");
+        return None;
+    }
+    let mut action = None;
+    let height = (ui.ctx().content_rect().height() * 0.5).clamp(78.0, 420.0);
+    ScrollArea::vertical()
+        .id_salt("remote-changes")
+        .max_height(height)
+        .show_rows(ui, 26.0, rows.len(), |ui, visible| {
+            for change in &rows[visible] {
+                let short = change.oid.get(..10).unwrap_or(&change.oid);
+                let button = Button::new(format!("{short}  {}", change.subject)).truncate();
+                if ui
+                    .add_sized(vec2(ui.available_width(), 26.0), button)
+                    .on_hover_text(format!("{}\n{}", change.oid, change.subject))
+                    .clicked()
+                {
+                    action = Some(Intent::Review(Review::Inspect(change.oid.clone())));
+                }
+            }
+        });
+    action
+}
+
+fn field(ui: &mut Ui, c: &ChromeColors, value: &mut String, hint: &str, max: usize) -> bool {
+    // An oversized paste must remain invalid rather than selecting its leading prefix.
+    let edit = TextEdit::singleline(value)
+        .hint_text(hint)
+        .char_limit(max + 1)
+        .desired_width(ui.available_width());
+    chrome::text_field(ui, c, edit).changed()
+}

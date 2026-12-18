@@ -1,9 +1,10 @@
 //! Validation of server messages: the rules that span fields. Each text and list field caps itself
 //! ([`crate::WireText`] and the other capped types refuse an over-cap value while it decodes), so what is left here
 //! is what one field cannot know: a screen update's counts against its dimensions, the Overview's totals across its
-//! lists, and one content rule no capped type carries (a profile name holds no NUL). An activation token's rule is
-//! its type's ([`crate::WireToken`]).
+//! lists, the identity of an active Git interaction and the legibility of its controls. A profile name
+//! holds no NUL. An activation token's rule is its type's ([`crate::WireToken`]).
 
+use super::client::check_git_folder;
 use super::limits::{CapError, MAX_OVERVIEW_TERMINALS, check_dim, check_len};
 use crate::{OverviewTerminal, OverviewView, SearchOutcome, ServerMsg, TermUpdate, TerminalView};
 
@@ -66,6 +67,41 @@ fn check_update(u: &TermUpdate) -> Result<(), CapError> {
     Ok(())
 }
 
+fn check_git_label(text: &str, field: &'static str, multiline: bool) -> Result<(), CapError> {
+    if text.trim().is_empty()
+        || text
+            .chars()
+            .any(|c| witty_core::git::label_control(c) && !(multiline && c == '\n'))
+    {
+        return Err(CapError::BadText { field });
+    }
+    Ok(())
+}
+
+/// Operation zero is reserved for an early refusal or an idle tab. File text
+/// and review descriptions can be multiline. Their labels must remain legible.
+fn check_git_event(operation: u64, event: &crate::write::Event) -> Result<(), CapError> {
+    use crate::write::Event;
+    if operation == 0 && !matches!(event, Event::Finished(_) | Event::Idle) {
+        return Err(CapError::BadNumber {
+            field: "Git operation",
+        });
+    }
+    match event {
+        Event::Prompt { challenge: 0, .. } => Err(CapError::BadNumber {
+            field: "Git challenge",
+        }),
+        Event::Prompt { text, .. } => check_git_label(text, "Git prompt", true),
+        Event::Review(plan) => {
+            check_git_folder(&plan.folder)?;
+            check_git_label(&plan.title, "Git review title", false)?;
+            check_git_label(&plan.confirm, "Git confirmation", false)
+        }
+        Event::Finished(outcome) => outcome.open.as_deref().map_or(Ok(()), check_git_folder),
+        Event::Progress(_) | Event::Details(_) | Event::Idle => Ok(()),
+    }
+}
+
 /// Checks the rules a server message's fields cannot check alone, before the client allocates or indexes by them.
 ///
 /// # Errors
@@ -74,6 +110,9 @@ fn check_update(u: &TermUpdate) -> Result<(), CapError> {
 pub fn validate_server_msg(msg: &ServerMsg) -> Result<(), CapError> {
     match msg {
         ServerMsg::TermUpdate(u) => check_update(u),
+        ServerMsg::GitEvent {
+            operation, event, ..
+        } => check_git_event(*operation, event),
         ServerMsg::Workspace(w) => w.terminals.iter().try_for_each(check_terminal_view),
         ServerMsg::Overview(view) => check_overview(view),
         // Each field of these caps itself; no rule spans fields.
@@ -116,6 +155,7 @@ pub fn validate_server_msg(msg: &ServerMsg) -> Result<(), CapError> {
         | ServerMsg::Exiting
         | ServerMsg::CloseAsks { .. }
         | ServerMsg::GitResult { .. }
+        | ServerMsg::GitChanged { .. }
         | ServerMsg::Placed { .. } => Ok(()),
     }
 }

@@ -1,6 +1,6 @@
 //! Git tab layout. The navigation column collapses on small screens. Changes and history
 //! use the same patch pane, with a list-to-preview switch when the window is narrow.
-//! Actions for each comparison are in `detail`.
+//! Repository controls are in `toolbar`. Actions for each comparison are in `detail`.
 //! The `picker` collects approval. The `navigation` module connects worktrees and terminals.
 
 use super::{
@@ -8,14 +8,16 @@ use super::{
     review::Intent,
     row,
     state::{Board, Group, View},
+    write,
 };
 use crate::chrome::ChromeColors;
-use egui::{Button, Frame, Label, Margin, Panel, RichText, ScrollArea, Ui};
-use witty_protocol::{GitOpen, GitPageView, GitQuery, GitSnapshot, TabId};
+use egui::{Frame, Margin, Panel, ScrollArea, Ui};
+use witty_protocol::{GitPageView, GitQuery, TabId};
 
 mod detail;
 mod navigation;
 mod picker;
+mod toolbar;
 
 use navigation::Navigation;
 pub(super) use navigation::{Lists, Sidebar};
@@ -35,6 +37,7 @@ pub(super) fn draw(
     tab: TabId,
     view: &mut View,
     c: &ChromeColors,
+    state: &mut write::State,
 ) -> Option<Action> {
     ui.painter().rect_filled(ui.max_rect(), 0.0, c.well);
     let style = ui.style_mut();
@@ -45,63 +48,14 @@ pub(super) fn draw(
     style.visuals.extreme_bg_color = c.field;
     style.spacing.button_padding = egui::vec2(8.0, 5.0);
     if view.board.is_none() {
-        if view.authorized && view.error.is_none() {
+        if (view.authorized || !view.checked) && view.error.is_none() {
             ui.centered_and_justified(Ui::spinner);
             return None;
         }
-        return picker::draw(ui, mirror.workspace()?, tab, view, c);
+        return picker::draw(ui, mirror.workspace()?, tab, view, c, state);
     }
-    let action = toolbar(ui, mirror, tab, view, c);
-    contents(ui, tab, view, c, ui.available_width() < COMPACT).or(action)
-}
-
-fn more_actions(ui: &mut Ui, data: &GitSnapshot, action: &mut Option<Action>) {
-    ui.menu_button("More", |ui| {
-        if ui.button("Open Folder…").clicked() {
-            *action = Some(Action::Open(GitOpen::Picker, false));
-            ui.close();
-        }
-        if ui.button("Open in Another Tab").clicked() {
-            *action = Some(Action::Open(GitOpen::Folder(data.root.clone()), true));
-            ui.close();
-        }
-        if ui.button("New Terminal Here").clicked() {
-            *action = Some(Action::Shell(data.root.clone()));
-            ui.close();
-        }
-        if ui.button("Copy Path").clicked() {
-            ui.ctx().copy_text(data.root.to_string());
-            ui.close();
-        }
-    });
-}
-
-fn summary(ui: &mut Ui, data: &GitSnapshot, error: Option<&str>, c: &ChromeColors) {
-    ui.horizontal_wrapped(|ui| {
-        ui.colored_label(c.link_text, RichText::new(data.branch.as_str()).strong());
-        if let Some(operation) = data.operation {
-            use witty_protocol::GitOperationView;
-            let label = match operation {
-                GitOperationView::Merge => "Merge in progress",
-                GitOperationView::Rebase => "Rebase paused",
-                GitOperationView::CherryPick => "Cherry-pick paused",
-                GitOperationView::Revert => "Revert paused",
-            };
-            ui.colored_label(c.warn_text, label);
-        }
-        if let Some((upstream, ahead, behind)) = &data.upstream {
-            ui.label(format!("{upstream}   ·   {ahead} ahead   {behind} behind"));
-        }
-        ui.colored_label(c.dim, RichText::new("Local · read only").size(12.0));
-        ui.add(Label::new(RichText::new(data.root.as_str()).color(c.dim).size(12.0)).truncate())
-            .on_hover_text(data.root.as_str());
-    });
-    if let Some(err) = error {
-        ui.colored_label(c.error_text, err);
-    }
-    if data.incomplete {
-        ui.colored_label(c.warn_text, "Some repository entries could not be shown.");
-    }
+    let action = toolbar(ui, mirror, tab, view, c, state);
+    contents(ui, tab, view, c, state, ui.available_width() < COMPACT).or(action)
 }
 
 fn toolbar(
@@ -110,17 +64,30 @@ fn toolbar(
     tab: TabId,
     view: &mut View,
     c: &ChromeColors,
+    state: &mut write::State,
 ) -> Option<Action> {
     let board = view.board.as_ref()?;
     let data = &board.data;
     let mut action = None;
     let width = ui.available_width();
-    let nav = Navigation {
+    let background = state.background.clone();
+    let commands = write::Context::new(
+        tab,
+        view,
+        data,
+        view.review.here.commit.as_ref(),
+        background.as_deref(),
+        c,
+    );
+    let page = view.page();
+    let mut nav = Navigation {
+        commands: &commands,
+        state,
         data,
         lists: &board.lists,
         marked: view.review.marked.as_ref(),
         tab,
-        page: view.page(),
+        page,
         mirror,
         c,
     };
@@ -128,9 +95,6 @@ fn toolbar(
     // to the remaining content column, even when the summary wraps.
     let wide = width >= SIDEBAR;
     if wide && view.sidebar.visible {
-        if view.sidebar.popup {
-            view.sidebar.dismiss();
-        }
         Panel::left(("git-sidebar", tab))
             .default_size(220.0)
             .size_range(184.0..=(width * 0.32))
@@ -141,61 +105,27 @@ fn toolbar(
             });
     }
     let compact = ui.available_width() < COMPACT;
-    let preferred = nav.source();
     Panel::top(("git-toolbar", tab))
         .resizable(false)
         .frame(frame(c.card_header))
         .show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                if wide {
-                    if ui
-                        .selectable_label(view.sidebar.visible, "Sidebar")
-                        .clicked()
-                    {
-                        view.sidebar.visible = !view.sidebar.visible;
-                        view.sidebar.dismiss();
-                    }
-                } else if let Some(a) = nav.popup(ui, &mut view.sidebar) {
-                    action = Some(a);
-                }
-                if ui
-                    .add_enabled(view.review.can_go(true), Button::new("Back"))
-                    .clicked()
-                {
-                    action = Some(Action::Review(Intent::Back));
-                }
-                if ui
-                    .add_enabled(view.review.can_go(false), Button::new("Forward"))
-                    .clicked()
-                {
-                    action = Some(Action::Review(Intent::Forward));
-                }
-                if let Some(t) = preferred
-                    && ui.button("Go to Terminal").clicked()
-                {
-                    action = Some(Action::Focus(t));
-                }
-                if ui.button("Refresh").clicked() {
-                    action = Some(Action::Review(Intent::Refresh));
-                }
-                if view.pending.is_some() || view.preparing.is_some() {
-                    ui.spinner();
-                }
-                if compact
-                    && ui
-                        .button(if view.compact_patch {
-                            "Show list"
-                        } else {
-                            "Show diff"
-                        })
-                        .clicked()
-                {
-                    view.compact_patch = !view.compact_patch;
-                }
-                more_actions(ui, data, &mut action);
-            });
-            summary(ui, data, view.error.as_deref(), c);
-            if view.review.moved && nav.page == GitPageView::History {
+            let controls = toolbar::Controls {
+                wide,
+                compact,
+                busy: view.pending.is_some() || view.preparing.is_some(),
+                review: &view.review,
+                error: view.error.as_deref(),
+            };
+            if let Some(a) = controls.draw(ui, &mut nav, &mut view.sidebar, &mut view.compact_patch)
+            {
+                action = Some(a);
+            }
+            let busy = matches!(
+                view.pending,
+                Some((_, GitQuery::Refresh | GitQuery::Forget))
+            );
+            action = nav.state.buttons(ui, &commands, busy).or(action.take());
+            if view.review.moved && page == GitPageView::History {
                 ui.colored_label(
                     c.warn_text,
                     "Repository refs changed. Choose Refresh to see the latest history.",
@@ -210,6 +140,7 @@ fn contents(
     tab: TabId,
     view: &mut View,
     c: &ChromeColors,
+    state: &mut write::State,
     compact: bool,
 ) -> Option<Action> {
     let board = view.board.as_ref()?;
@@ -235,7 +166,17 @@ fn contents(
                 };
                 picked = graph::draw(ui, &mut view.history, input, c).map(Action::Review);
             } else {
-                picked = changes(ui, board, view.generation, selection.as_ref(), c);
+                let cx = write::Context {
+                    tab,
+                    data,
+                    c,
+                    generation: view.generation,
+                    selected: selection.clone(),
+                    commit: None,
+                    patch: view.patch_id,
+                    background: None,
+                };
+                picked = changes(ui, board, &cx, state);
             }
         };
         if compact {
@@ -267,7 +208,7 @@ fn contents(
         egui::CentralPanel::default()
             .frame(frame(c.well))
             .show(ui, |ui| {
-                if let Some(action) = detail::draw(ui, view, selection.as_ref(), c) {
+                if let Some(action) = detail::draw(ui, view, selection.as_ref(), c, tab, state) {
                     picked = Some(action);
                 }
             });
@@ -281,10 +222,10 @@ fn contents(
 fn changes(
     ui: &mut Ui,
     b: &Board,
-    generation: u64,
-    selected: Option<&GitQuery>,
-    c: &ChromeColors,
+    cx: &write::Context<'_>,
+    state: &mut write::State,
 ) -> Option<Action> {
+    let (generation, selected, c) = (cx.generation, cx.selected.as_ref(), cx.c);
     if b.changes.is_empty() {
         ui.strong("Working tree clean");
         ui.label("Select History to inspect a commit.");
@@ -340,6 +281,10 @@ fn changes(
                 let response = ui.interact(cell, id, egui::Sense::click());
                 row::file(ui, &response, selected == Some(&q), code, &name, color, c);
                 response.context_menu(|ui| {
+                    if let Some(intent) = state.file(ui, cx, change.row, group == Group::Staged) {
+                        picked = Some(intent.into());
+                        ui.close();
+                    }
                     if let Some(action) = detail::working(ui, &b.data, generation, change.row, None)
                     {
                         picked = Some(action);

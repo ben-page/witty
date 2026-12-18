@@ -1,0 +1,235 @@
+//! Per-row commands, bulk staging and a board-scoped picker for mixed working files.
+
+use super::{Context, Intent, Request, State};
+use egui::{Button, Label, ScrollArea, Ui};
+use std::collections::BTreeSet;
+use witty_core::git::stage::Action as Operation;
+use witty_protocol::{GitFile, GitSnapshot, WireVec, review::PathKey, write::stage::Action};
+
+fn accepts(file: &GitFile, action: Action) -> bool {
+    Operation::from(action).accepts(file.xy, file.conflict)
+}
+
+pub(super) fn count(data: &GitSnapshot, action: Action) -> usize {
+    data.files
+        .iter()
+        .filter(|file| accepts(file, action))
+        .count()
+}
+
+fn send(generation: u64, action: Action, rows: impl Iterator<Item = usize>) -> Option<Intent> {
+    let paths = rows
+        .map(|r| Some(PathKey::status(generation, u32::try_from(r).ok()?, false)))
+        .collect::<Option<Vec<_>>>()?;
+    if paths.is_empty() {
+        return None;
+    }
+    Some(Intent::Stage(Request::Files {
+        action,
+        paths: WireVec::try_new(paths).ok()?,
+    }))
+}
+
+fn matching(data: &GitSnapshot, action: Action) -> impl Iterator<Item = (usize, &GitFile)> {
+    data.files
+        .iter()
+        .enumerate()
+        .filter(move |(_, f)| accepts(f, action))
+}
+
+pub(super) struct Picker {
+    generation: u64,
+    action: Action,
+    checked: BTreeSet<usize>,
+}
+
+impl Picker {
+    fn new(generation: u64) -> Self {
+        Self {
+            generation,
+            action: Action::Stage,
+            checked: BTreeSet::new(),
+        }
+    }
+
+    fn tabs(&mut self, ui: &mut Ui) {
+        let before = self.action;
+        ui.horizontal_wrapped(|ui| {
+            for (action, title) in [
+                (Action::Stage, "Stage"),
+                (Action::Unstage, "Unstage"),
+                (Action::Discard, "Discard edits"),
+                (Action::Delete, "Delete untracked"),
+            ] {
+                ui.selectable_value(&mut self.action, action, title);
+            }
+        });
+        if self.action != before {
+            self.checked.clear();
+        }
+    }
+
+    fn rows(&mut self, ui: &mut Ui, data: &GitSnapshot) {
+        let choices = matching(data, self.action).collect::<Vec<_>>();
+        if choices.is_empty() {
+            ui.label("No eligible files in this group.");
+            return;
+        }
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Select all").clicked() {
+                self.checked.extend(choices.iter().map(|(i, _)| *i));
+            }
+            if ui.button("Clear").clicked() {
+                self.checked.clear();
+            }
+            ui.label(format!(
+                "{} of {} selected",
+                self.checked.len(),
+                choices.len()
+            ));
+        });
+        let height = ui.spacing().interact_size.y;
+        ScrollArea::vertical().max_height(290.0).show_rows(
+            ui,
+            height,
+            choices.len(),
+            |ui, visible| {
+                for &(i, file) in &choices[visible] {
+                    let mut on = self.checked.contains(&i);
+                    ui.horizontal(|ui| {
+                        let changed = ui.checkbox(&mut on, "").changed();
+                        let path = if let Some(original) = &file.original {
+                            format!("{original} → {}", file.path)
+                        } else {
+                            file.path.to_string()
+                        };
+                        let label = ui
+                            .add(Label::new(&path).truncate().sense(egui::Sense::click()))
+                            .on_hover_text(path);
+                        if label.clicked() {
+                            on = !on;
+                        }
+                        if changed || label.clicked() {
+                            if on {
+                                self.checked.insert(i);
+                            } else {
+                                self.checked.remove(&i);
+                            }
+                        }
+                    });
+                }
+            },
+        );
+    }
+
+    pub(super) fn draw(&mut self, ui: &mut Ui, cx: &Context<'_>) -> Option<Intent> {
+        ui.heading("Choose files");
+        if self.generation != cx.generation {
+            ui.colored_label(
+                cx.c.warn_text,
+                "The working copy changed. Reopen the file picker.",
+            );
+            return None;
+        }
+        self.tabs(ui);
+        if matches!(self.action, Action::Delete | Action::Discard) {
+            let text = if self.action == Action::Delete {
+                "Permanently delete the selected untracked files."
+            } else {
+                "Replace unstaged edits with the indexed files."
+            };
+            ui.colored_label(cx.c.warn_text, text);
+        }
+        ui.separator();
+        self.rows(ui, cx.data);
+        ui.separator();
+        if ui
+            .add_enabled(!self.checked.is_empty(), Button::new("Review selection"))
+            .clicked()
+        {
+            return send(self.generation, self.action, self.checked.iter().copied());
+        }
+        None
+    }
+}
+
+impl State {
+    pub(in crate::app::git) fn button(&mut self, ui: &mut Ui, cx: &Context<'_>) -> Option<Intent> {
+        if cx.data.bare {
+            return None;
+        }
+        let staged = count(cx.data, Action::Unstage);
+        let title = if self.dirty() {
+            format!("Draft ({staged})")
+        } else {
+            format!("Commit ({staged})")
+        };
+        ui.menu_button(title, |ui| {
+            let compose = if self.dirty() {
+                "Resume commit…"
+            } else {
+                "Write commit…"
+            };
+            if ui.button(compose).clicked() {
+                ui.close();
+                return self.compose();
+            }
+            ui.separator();
+            for (action, label) in [
+                (Action::Stage, "Stage all"),
+                (Action::Unstage, "Unstage all"),
+            ] {
+                let n = count(cx.data, action);
+                if ui
+                    .add_enabled(
+                        n > 0 && !cx.data.incomplete,
+                        Button::new(format!("{label} ({n})")),
+                    )
+                    .on_disabled_hover_text("Requires a complete list of eligible files.")
+                    .clicked()
+                {
+                    ui.close();
+                    return send(
+                        cx.generation,
+                        action,
+                        matching(cx.data, action).map(|(i, _)| i),
+                    );
+                }
+            }
+            if ui.button("Choose files…").clicked() {
+                self.picker = Some(Picker::new(cx.generation));
+                ui.close();
+            }
+            None
+        })
+        .inner
+        .flatten()
+    }
+
+    pub(in crate::app::git) fn file(
+        &mut self,
+        ui: &mut Ui,
+        cx: &Context<'_>,
+        row: u32,
+        staged: bool,
+    ) -> Option<Intent> {
+        if cx.data.bare || self.active() {
+            return None;
+        }
+        let file = cx.data.files.get(row as usize)?;
+        for (action, label) in [
+            (Action::Stage, "Stage file"),
+            (Action::Unstage, "Unstage file"),
+            (Action::Discard, "Discard file changes…"),
+            (Action::Delete, "Delete file…"),
+        ] {
+            if (action == Action::Unstage) == staged
+                && accepts(file, action)
+                && ui.button(label).clicked()
+            {
+                return send(cx.generation, action, std::iter::once(row as usize));
+            }
+        }
+        None
+    }
+}

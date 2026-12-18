@@ -44,6 +44,8 @@ impl Sidebar {
 }
 
 pub(super) struct Navigation<'a> {
+    pub commands: &'a super::write::Context<'a>,
+    pub state: &'a mut super::write::State,
     pub data: &'a GitSnapshot,
     pub lists: &'a Lists,
     pub marked: Option<&'a witty_protocol::review::Oid>,
@@ -73,30 +75,58 @@ impl Navigation<'_> {
         self.matches(id).map(|t| t.id)
     }
 
-    pub fn popup(&self, ui: &mut Ui, state: &mut Sidebar) -> Option<Action> {
-        let button = ui.selectable_label(state.popup, "Sidebar");
+    pub fn popup(
+        &mut self,
+        ui: &mut Ui,
+        state: &mut Sidebar,
+        button: &egui::Response,
+        wide: bool,
+    ) -> Option<Action> {
         let mut open = state.popup ^ button.clicked();
         let mut action = None;
         let height = (ui.ctx().content_rect().height() - button.rect.bottom() - 22.0).max(120.0);
-        Popup::from_response(&button)
+        Popup::from_response(button)
             .open_bool(&mut open)
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {
                 ui.set_width(260.0_f32.min(ui.ctx().content_rect().width() - 24.0));
                 ui.set_max_height(height);
-                action = self.draw(ui, state);
+                ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                    if wide {
+                        if ui
+                            .button(if state.visible {
+                                "Hide Navigation"
+                            } else {
+                                "Show Navigation"
+                            })
+                            .clicked()
+                        {
+                            state.visible = !state.visible;
+                            ui.close();
+                        }
+                    } else {
+                        action = self.draw(ui, state);
+                        ui.separator();
+                    }
+                    if let Some(t) = self.source()
+                        && ui.button("Go to Terminal").clicked()
+                    {
+                        action = Some(Action::Focus(t));
+                    }
+                    super::toolbar::more_actions(ui, self.data, &mut action);
+                });
                 if action.is_some() {
                     ui.close();
                 }
             });
         state.popup = open;
-        if !open {
+        if !wide && !open {
             state.click = None;
         }
         action
     }
 
-    pub fn draw(&self, ui: &mut Ui, state: &mut Sidebar) -> Option<Action> {
+    pub fn draw(&mut self, ui: &mut Ui, state: &mut Sidebar) -> Option<Action> {
         let mut action = None;
         let data = self.data;
         let c = self.c;

@@ -137,6 +137,10 @@ pub enum GitQuery {
     },
     /// Validate an explicit request to edit a working file.
     Editor(review::PathKey),
+    /// Check prior approval without executing Git in an untrusted folder.
+    Recall,
+    /// Revoke trust for this repository and its linked checkouts.
+    Forget,
 }
 
 use crate::{WireText, WireVec};
@@ -176,6 +180,8 @@ pub enum GitAnswer {
         /// A further size limit was reached.
         truncated: bool,
     },
+    /// An unapproved target and recent folders for the picker.
+    Approval(WireVec<WirePath, { witty_core::git::trust::RECENT }>),
 }
 
 /// A checkout with a Git operation waiting for the user.
@@ -202,6 +208,8 @@ pub struct GitSnapshot {
     pub bare: bool,
     /// Operation detected in this worktree.
     pub operation: Option<GitOperationView>,
+    /// Worktree-local recovery options after an interrupted operation or conflict.
+    pub ongoing: Option<crate::write::integration::Ongoing>,
     /// Branch name or abbreviated detached commit.
     pub branch: WireText<1024>,
     /// Current commit, absent until the first commit.

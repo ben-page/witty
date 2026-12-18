@@ -337,6 +337,7 @@ fn read_loop(
             | ClientMsg::GitPage { .. }
             | ClientMsg::CreateWorkspaceIn { .. }
             | ClientMsg::MoveWorkspace { .. }
+            | ClientMsg::GitAction { .. }
             | ClientMsg::GitRead { .. }
             | ClientMsg::SelectTab { .. }
             | ClientMsg::MoveTab { .. }

@@ -1,7 +1,7 @@
 //! The controller only accepts raw paths and objects previously advertised in this view.
 
 use super::*;
-use witty_core::git::{Commit, Snapshot};
+use witty_core::git::{Commit, File, Snapshot};
 
 fn sample() -> Rows {
     Rows::new(
@@ -77,8 +77,8 @@ fn authorizes_published_revisions_and_paths_until_eviction_only() {
 #[test]
 fn the_original_name_of_a_status_rename_is_addressable_even_if_display_is_lossy() {
     let mut rows = sample();
-    rows.files[0].original = Some(b"old\xfe".to_vec());
-    rows.files[0].xy = *b"R.";
+    Arc::make_mut(&mut rows.basis.board).files[0].original = Some(b"old\xfe".to_vec());
+    Arc::make_mut(&mut rows.basis.board).files[0].xy = *b"R.";
     let old = PathKey::status(7, 0, true);
     assert_eq!(rows.path(old).expect("original"), b"old\xfe");
     assert_eq!(

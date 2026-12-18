@@ -138,6 +138,7 @@ impl Router {
             | ClientMsg::GitPage { .. }
             | ClientMsg::CreateWorkspaceIn { .. }
             | ClientMsg::MoveWorkspace { .. }
+            | ClientMsg::GitAction { .. }
             | ClientMsg::GitRead { .. }
             | ClientMsg::SelectTab { .. }
             | ClientMsg::MoveTab { .. }
@@ -240,6 +241,7 @@ impl Router {
             | ClientMsg::OpenGit { .. }
             | ClientMsg::GitPage { .. }
             | ClientMsg::MoveWorkspace { .. }
+            | ClientMsg::GitAction { .. }
             | ClientMsg::GitRead { .. }
             | ClientMsg::SelectTab { .. }
             | ClientMsg::MoveTab { .. }

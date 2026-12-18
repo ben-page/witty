@@ -24,6 +24,7 @@ fn location(path: &Path) -> Option<Location> {
 pub(super) fn check(folder: &str, pin: &Identity) -> Result<(), Failure> {
     let root = Path::new(folder);
     if location(root).as_ref() != Some(&pin.root)
+        || !still_points_to(pin)
         || location(&root.join(".git")) != pin.marker
         || location(Path::new(&pin.git_dir.path)).as_ref() != Some(&pin.git_dir)
         || location(Path::new(&pin.common.path)).as_ref() != Some(&pin.common)
@@ -98,4 +99,100 @@ impl Run<'_> {
         }
         Ok((identity, bare))
     }
+}
+
+/// Resolve one Git administrative path without invoking Git in the target.
+/// Git writes relative paths relative to the file's containing directory.
+fn pointer(path: &Path, prefix: &str) -> Option<Location> {
+    use std::io::Read as _;
+    let file = witty_platform::open_read_no_follow(path).ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut buf = String::new();
+    file.take((MAX_PATH + 32) as u64)
+        .read_to_string(&mut buf)
+        .ok()?;
+    let raw = buf.strip_prefix(prefix)?.trim_end_matches(['\n', '\r']);
+    if raw.is_empty() || raw.len() > MAX_PATH || raw.chars().any(witty_core::git::label_control) {
+        return None;
+    }
+    location(&path.parent()?.join(raw))
+}
+
+/// Follow only the normal reciprocal Git worktree links. A folder mentioned by a stale
+/// worktree record, another repository, a symlink alias or a nested clone needs approval.
+pub(super) fn sibling(common: &Location, folder: &str) -> Option<Identity> {
+    let path = Path::new(folder);
+    let root = location(path)?;
+    if root.path != folder || !path.is_dir() {
+        return None;
+    }
+    let dot = path.join(".git");
+    let marker = location(&dot);
+    let git_dir = if root == *common && marker.is_none() {
+        common.clone()
+    } else {
+        let file = marker.as_ref()?;
+        if Path::new(&file.path) != dot {
+            return None;
+        }
+        if file == common {
+            common.clone()
+        } else {
+            let target = pointer(&dot, "gitdir: ")?;
+            let admin = Path::new(&target.path);
+            if admin.parent()? != Path::new(&common.path).join("worktrees")
+                || pointer(&admin.join("commondir"), "").as_ref() != Some(common)
+                || pointer(&admin.join("gitdir"), "").as_ref() != Some(file)
+            {
+                return None;
+            }
+            target
+        }
+    };
+    Some(Identity {
+        root,
+        git_dir,
+        common: common.clone(),
+        marker,
+    })
+}
+
+// Check file contents too. Gitfiles can be edited without replacing their inode.
+fn still_points_to(pin: &Identity) -> bool {
+    let admin = Path::new(&pin.git_dir.path);
+    let shared = Path::new(&pin.common.path);
+    if !admin.join("HEAD").is_file()
+        || !shared.join("objects").is_dir()
+        || !shared.join("refs").is_dir()
+    {
+        return false;
+    }
+    if let Some(file) = &pin.marker
+        && file != &pin.git_dir
+        && pointer(Path::new(&file.path), "gitdir: ").as_ref() != Some(&pin.git_dir)
+    {
+        return false;
+    }
+    if pin.common == pin.git_dir {
+        return matches!(admin.join("commondir").symlink_metadata(), Err(e) if e.kind()==std::io::ErrorKind::NotFound);
+    }
+    pointer(&admin.join("commondir"), "").as_ref() == Some(&pin.common)
+        && pointer(&admin.join("gitdir"), "") == pin.marker
+}
+
+/// Identify a possible registration from the filesystem only. The caller compares this
+/// to a stored repository and checks both directions before starting any command.
+pub(super) fn registered(folder: &str) -> Option<Location> {
+    let root = Path::new(folder);
+    let marker = root.join(".git");
+    if marker.is_dir() {
+        return location(&marker);
+    }
+    if !marker.exists() {
+        return location(root);
+    }
+    let admin = pointer(&marker, "gitdir: ")?;
+    pointer(&Path::new(&admin.path).join("commondir"), "")
 }

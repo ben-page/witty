@@ -4,6 +4,7 @@
 use crate::parse::{label, oid, records};
 use crate::read::RECORD_BYTES;
 use crate::runner::{Output, Run};
+use witty_core::git::manage::{Tip, valid_name};
 use witty_core::git::{
     Failure, MAX_REFS, MAX_SUBMODULES, RefKind, Reference, Snapshot, valid_folder,
 };
@@ -26,7 +27,7 @@ impl Run<'_> {
         let out = self.run(&["remote"], RECORD_BYTES)?;
         s.incomplete |= out.cut;
         for remote in lines(&out) {
-            if !add(s, RefKind::Remote, label(remote), None) {
+            if !add(s, RefKind::Remote, label(remote), None, None) {
                 break;
             }
         }
@@ -66,7 +67,14 @@ impl Run<'_> {
                 (b"tag", b"commit") if oid(peeled_id) => Some(label(peeled_id)),
                 _ => None,
             };
-            if !add(s, category, label(short), target) {
+            let tip = std::str::from_utf8(short)
+                .ok()
+                .filter(|name| valid_name(name) && oid(id))
+                .map(|name| Tip {
+                    name: name.to_owned(),
+                    oid: label(id),
+                });
+            if !add(s, category, label(short), target, tip) {
                 break;
             }
         }
@@ -100,7 +108,11 @@ impl Run<'_> {
                     return Err(Failure::Read);
                 }
                 let name = format!("stash@{{{i}}} · {}", label(subject));
-                if !add(s, RefKind::Stash, name, Some(label(id))) {
+                let tip = Tip {
+                    name: format!("stash@{{{i}}}"),
+                    oid: label(id),
+                };
+                if !add(s, RefKind::Stash, name, Some(label(id)), Some(tip)) {
                     break;
                 }
             }
@@ -176,11 +188,18 @@ fn lines(output: &Output) -> impl Iterator<Item = &[u8]> {
         .filter_map(|l| l.strip_suffix(b"\n"))
 }
 
-fn add(s: &mut Snapshot, kind: RefKind, name: String, oid: Option<String>) -> bool {
+fn add(
+    s: &mut Snapshot,
+    kind: RefKind,
+    name: String,
+    oid: Option<String>,
+    tip: Option<Tip>,
+) -> bool {
     if s.references.len() == MAX_REFS {
         s.incomplete = true;
         return false;
     }
     s.references.push(Reference { kind, name, oid });
+    s.manage.refs.push(tip);
     true
 }

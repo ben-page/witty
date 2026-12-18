@@ -255,6 +255,28 @@ pub enum ServerMsg {
         /// A bounded result, sent only to the requesting window.
         answer: super::GitAnswer,
     },
+    /// Private reply for the owning Git tab.
+    GitEvent {
+        /// Originating workspace.
+        workspace: WorkspaceId,
+        /// Originating tab.
+        tab: TabId,
+        /// Request number.
+        request: u64,
+        /// Server-issued operation ID or zero on refusal before queueing.
+        operation: u64,
+        /// Progress, decision or outcome.
+        event: Box<crate::write::Event>,
+    },
+    /// A watched directory changed. Recheck only the matching visible snapshot.
+    GitChanged {
+        /// Attached workspace.
+        workspace: WorkspaceId,
+        /// Tab that owns this snapshot.
+        tab: TabId,
+        /// Request that produced the selectable rows.
+        generation: u64,
+    },
 }
 
 impl ServerMsg {

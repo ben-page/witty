@@ -151,6 +151,18 @@ impl Router {
                 }
                 self.open_git(w, ws, target, another)
             }
+            ClientMsg::GitAction {
+                workspace,
+                tab,
+                request,
+                generation,
+                command,
+            } => {
+                if WorkspaceId::from(workspace) == ws {
+                    self.git_action(w, ws, tab.into(), request, generation, *command);
+                }
+                return;
+            }
             ClientMsg::GitRead {
                 workspace,
                 tab,
@@ -391,6 +403,7 @@ impl Router {
             | ClientMsg::GitPage { .. }
             | ClientMsg::CreateWorkspaceIn { .. }
             | ClientMsg::MoveWorkspace { .. }
+            | ClientMsg::GitAction { .. }
             | ClientMsg::GitRead { .. }
             | ClientMsg::SelectTab { .. }
             | ClientMsg::MoveTab { .. }

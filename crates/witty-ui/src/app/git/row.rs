@@ -2,6 +2,9 @@
 use crate::{chrome::ChromeColors, line_text};
 use egui::{Color32, FontId, Response, Ui, vec2};
 
+/// Align the labels of child entries under section headings.
+pub(super) const CHILD: f32 = 28.0;
+
 pub(super) fn background(ui: &Ui, r: &Response, active: bool, c: &ChromeColors) {
     if active || r.hovered() || r.has_focus() {
         ui.painter()

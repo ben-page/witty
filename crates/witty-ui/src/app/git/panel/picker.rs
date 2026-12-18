@@ -14,6 +14,7 @@ pub(super) fn draw(
     tab: TabId,
     view: &mut View,
     c: &ChromeColors,
+    state: &mut super::write::State,
 ) -> Option<Action> {
     let mut action = None;
     let inset = ((ui.available_width() - 550.0) * 0.5).max(12.0);
@@ -43,8 +44,29 @@ pub(super) fn draw(
                     action = Some(Action::Open(GitOpen::Worktree { tab, path }, false));
                     return;
                 }
+                if !view.repositories.is_empty() {
+                    ui.strong("Recent repositories");
+                    for path in &view.repositories {
+                        if ui
+                            .add(egui::Button::new(path.as_str()).truncate())
+                            .on_hover_text(path.as_str())
+                            .clicked()
+                        {
+                            action = Some(Action::Open(GitOpen::Folder(path.clone()), false));
+                            return;
+                        }
+                    }
+                }
                 let selected = worktrees(ui, ws, view);
                 action = entry(ui, &mut view.path, c).or(selected).or(approved);
+                if !state.running && !state.show_details {
+                    action = state
+                        .remote
+                        .picker(ui, tab, c)
+                        .map(Action::from)
+                        .or(action.take());
+                }
+                action = state.status(ui, c).or(action.take());
             });
         });
     });
@@ -70,7 +92,7 @@ fn approval(ui: &mut Ui, view: &View, c: &ChromeColors) -> Option<Action> {
     ui.label("Only open folders you trust. Git can run programs configured by a repository, even when reading changes.");
     ui.label(
         RichText::new(
-            "Access lasts for this tab in this window. Witty will ask again after reconnecting.",
+            "Witty remembers this repository and its verified worktrees on this computer. You can forget it in More.",
         )
         .small()
         .color(c.dim),

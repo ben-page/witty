@@ -254,11 +254,12 @@ impl ClientApp {
     /// Opens `d` unless a dialog is open; returns whether it opened. A
     /// refused opener changes nothing and sends nothing. A dialog the user
     /// did not open starts unarmed (see the module docs).
-    pub(super) fn open_dialog(&mut self, d: Dialog) -> bool {
+    pub(super) fn open_dialog(&mut self, mut d: Dialog) -> bool {
         // While the server hands its terminals over, the overlay covers the window: no dialog opens under it.
         if self.dialog.is_open() || self.upgrade.holds_input() {
             return false;
         }
+        self.annotate_git_warning(&mut d);
         self.dialog.arming = Arming::for_dialog(&d);
         self.dialog.dialog = Some(d);
         self.ctx

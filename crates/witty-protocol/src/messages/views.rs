@@ -111,6 +111,9 @@ pub struct WorkspaceSummary {
     pub tabs: u32,
     /// The window holding it, including while another workspace is active there.
     pub owner: Option<WindowId>,
+    /// Whether a move might lose private Git state in another window.
+    /// The sender only reports the presence of a Git tab.
+    pub has_git: bool,
 }
 
 /// How a window shows its workspaces (mirrors the client setting).

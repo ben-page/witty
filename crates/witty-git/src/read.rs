@@ -55,8 +55,20 @@ impl Run<'_> {
             &mut s,
             &self.run(&["worktree", "list", "--porcelain", "-z"], RECORD_BYTES)?,
         );
+        for tree in &s.worktrees {
+            self.remaining()?;
+            if !tree.prunable
+                && let Some(link) = crate::identity::sibling(&id.common, &tree.path)
+            {
+                s.linked.push(link);
+            }
+        }
         self.sidebar(&mut s)?;
         self.initial_history(&mut s)?;
+        if !bare {
+            s.ongoing = crate::integration::ongoing(self, id, &s);
+            crate::stage::snapshot(self, id, &mut s);
+        }
         Ok(s)
     }
 
@@ -120,7 +132,11 @@ impl Run<'_> {
 pub(crate) fn preview(out: &Output, limit: usize) -> Preview {
     let mut text = String::from_utf8_lossy(&out.bytes).into_owned();
     let truncated = witty_core::truncate_bytes(&mut text, limit) || out.cut;
-    Preview { text, truncated }
+    Preview {
+        evidence: None,
+        text,
+        truncated,
+    }
 }
 
 pub(crate) fn literal(bytes: &[u8]) -> Result<&OsStr, Failure> {

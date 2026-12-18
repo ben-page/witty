@@ -119,6 +119,7 @@ pub fn status(s: &mut Snapshot, output: &Output) -> Result<(), Failure> {
 pub fn worktrees(s: &mut Snapshot, output: &Output) {
     s.incomplete |= output.cut;
     let mut worktree = None;
+    let mut head = None;
     for line in records(output) {
         if let Some(path) = line.strip_prefix(b"worktree ") {
             let Ok(path) = std::str::from_utf8(path) else {
@@ -133,6 +134,7 @@ pub fn worktrees(s: &mut Snapshot, output: &Output) {
                 s.incomplete = true;
                 continue;
             }
+            head = None;
             worktree = Some(Worktree {
                 path: path.to_owned(),
                 branch: String::new(),
@@ -142,11 +144,13 @@ pub fn worktrees(s: &mut Snapshot, output: &Output) {
         } else if line.is_empty() {
             if let Some(w) = worktree.take() {
                 s.worktrees.push(w);
+                s.manage.heads.push(head.take());
             }
         } else if let Some(w) = worktree.as_mut() {
             if let Some(name) = line.strip_prefix(b"branch refs/heads/") {
                 w.branch = label(name);
             } else if let Some(id) = line.strip_prefix(b"HEAD ") {
+                head = oid(id).then(|| label(id));
                 w.branch = detached(&label(id));
             } else if line == b"bare" {
                 w.branch = "Bare".into();

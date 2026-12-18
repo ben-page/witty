@@ -98,7 +98,7 @@ impl ClientApp {
     pub(super) fn move_tab_to_new_window(&mut self, tab: TabId) {
         match self.mirror.workspace().map(|ws| move_tab_outcome(ws, tab)) {
             Some(MoveTabOutcome::Move(tab)) => {
-                self.send(ClientMsg::MoveTabToNewWindow { tab });
+                self.move_reviewed_tab(ClientMsg::MoveTabToNewWindow { tab });
             }
             Some(MoveTabOutcome::OnlyTab) => self.show_notice(ONLY_ONE_TAB),
             Some(MoveTabOutcome::Nothing) | None => {}
@@ -219,7 +219,7 @@ impl ClientApp {
             }
             WorkspaceCommand::MoveTab(tab, choice) => {
                 if self.has_tab(tab) {
-                    self.send(ClientMsg::MoveTabToWorkspace {
+                    self.move_reviewed_tab(ClientMsg::MoveTabToWorkspace {
                         tab,
                         to: target(choice),
                     });

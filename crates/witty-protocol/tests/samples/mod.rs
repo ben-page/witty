@@ -756,6 +756,16 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
             },
         ),
         m(
+            "GitAction",
+            ClientMsg::GitAction {
+                workspace: workspace_id(1),
+                tab: tab(1),
+                request: 3,
+                generation: 2,
+                command: Box::new(witty_protocol::write::Command::Confirm(7)),
+            },
+        ),
+        m(
             "GitRead",
             ClientMsg::GitRead {
                 workspace: workspace_id(1),
@@ -836,6 +846,7 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
             ("GitRead", 64),
             ("CreateWorkspaceIn", 65),
             ("MoveWorkspace", 66),
+            ("GitAction", 67),
         ],
         samples,
         labels: labels!(
@@ -908,6 +919,7 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
                 ClientMsg::GitRead {..} => "GitRead",
                 ClientMsg::CreateWorkspaceIn {..} => "CreateWorkspaceIn",
                 ClientMsg::MoveWorkspace {..} => "MoveWorkspace",
+                ClientMsg::GitAction{..}=>"GitAction",
             ]
         ),
     }
@@ -923,6 +935,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
     summary.shown = true;
     summary.repo = Some(witty_protocol::WirePath::new("/r/.git").expect("fits"));
     summary.tabs = 2;
+    summary.has_git = true;
     let mut session = SessionView::default();
     session.id = SessionId::from(5);
     session.title = witty_protocol::WireName::cut("vim");
@@ -1138,6 +1151,26 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
             },
         ),
         m(
+            "GitEvent",
+            ServerMsg::GitEvent {
+                workspace: workspace_id(2),
+                tab: tab(1),
+                request: 4,
+                operation: 3,
+                event: Box::new(witty_protocol::write::Event::Progress(WireText::cut(
+                    "checking",
+                ))),
+            },
+        ),
+        m(
+            "GitChanged",
+            ServerMsg::GitChanged {
+                workspace: workspace_id(2),
+                tab: tab(1),
+                generation: 7,
+            },
+        ),
+        m(
             "GitResult",
             ServerMsg::GitResult {
                 workspace: workspace_id(2),
@@ -1198,6 +1231,8 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
             ("CloseAsks", 33),
             ("Placed", 34),
             ("GitResult", 35),
+            ("GitEvent", 36),
+            ("GitChanged", 37),
         ],
         samples,
         labels: labels!(
@@ -1239,6 +1274,8 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
                 ServerMsg::CloseAsks { .. } => "CloseAsks",
                 ServerMsg::Placed { .. } => "Placed",
                 ServerMsg::GitResult { .. } => "GitResult",
+                ServerMsg::GitEvent {..} => "GitEvent",
+                ServerMsg::GitChanged {..} => "GitChanged",
             ]
         ),
     }
@@ -1377,6 +1414,8 @@ wire_enum!(
         ("Compare",8,GitQuery::Compare(..)=>GitQuery::Compare(Box::default())),
         ("Working",9,GitQuery::Working{..}=>GitQuery::Working{row:0,staged:true,options:witty_protocol::review::Options::default()}),
         ("Editor",10,GitQuery::Editor(..)=>GitQuery::Editor(witty_protocol::review::PathKey{request:8,index:4})),
+        ("Recall",11,GitQuery::Recall=>GitQuery::Recall),
+        ("Forget",12,GitQuery::Forget=>GitQuery::Forget),
     ]
 );
 
@@ -1404,6 +1443,7 @@ wire_enum!(
         ("Moved",5, GitAnswer::Moved(..)=>GitAnswer::Moved(true)),
         ("Editor",6,GitAnswer::Editor(..)=>GitAnswer::Editor(witty_protocol::WirePath::new("/r/a").expect("path"))),
         ("Expanded",7,GitAnswer::Expanded{..}=>GitAnswer::Expanded{text:WireText::cut("preview"), truncated:true}),
+        ("Approval",8,GitAnswer::Approval(..)=>GitAnswer::Approval(witty_protocol::WireVec::default())),
     ]
 );
 

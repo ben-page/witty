@@ -1,4 +1,4 @@
-//! Local, read-only Git operations for an explicitly approved workspace tab.
+//! Typed Git operations for an explicitly approved workspace tab.
 //! Repository identification precedes every query. Each worker owns at most one process group.
 
 #![forbid(unsafe_code)]
@@ -8,14 +8,22 @@ use std::time::{Duration, Instant};
 
 use witty_core::git::{Data, Failure, Identity, Query, Reader};
 
+pub mod askpass;
 mod compare;
 mod explore;
 mod history;
 mod identity;
+mod integration;
+mod manage;
 mod parse;
 mod read;
+mod remote;
 mod runner;
 mod sidebar;
+mod stage;
+mod trust;
+mod watch;
+mod write;
 
 /// Deadline shared by all subprocesses of a query.
 const BUDGET: Duration = Duration::from_secs(10);
@@ -23,19 +31,57 @@ const BUDGET: Duration = Duration::from_secs(10);
 /// Git CLI adapter. Construction does not touch a repository or start a process.
 pub struct Git {
     env: Vec<(OsString, OsString)>,
+    trust: trust::Book,
+    observers: watch::Budget,
+    askpass: Option<std::path::PathBuf>,
 }
 
 impl Git {
+    /// Use a server binary which dispatches `askpass::handle` before normal startup.
+    #[must_use]
+    pub fn with_askpass(mut self, program: Option<std::path::PathBuf>) -> Self {
+        self.askpass = program;
+        self
+    }
+
+    /// Keep repository approvals across server restarts using Witty's private state.
+    #[must_use]
+    pub fn with_trust(mut self, store: Box<dyn witty_core::git::trust::Store>) -> Self {
+        self.trust.store = Some(store);
+        self
+    }
+
     /// Keep the user's environment except for Git overrides. Capture once at startup.
     #[must_use]
     pub fn new(env: impl IntoIterator<Item = (OsString, OsString)>) -> Self {
         Self {
             env: runner::environment(env),
+            trust: trust::Book::default(),
+            observers: watch::Budget::default(),
+            askpass: None,
         }
     }
 }
 
 impl Reader for Git {
+    fn access(
+        &self,
+        folder: &str,
+        forget: Option<&Identity>,
+    ) -> Result<witty_core::git::trust::Access, Failure> {
+        self.trust.access(folder, forget)
+    }
+
+    fn observe(&self, id: &Identity, changed: Box<dyn Fn() + Send>) -> Option<Box<dyn Send>> {
+        self.trust.check(id).ok()?;
+        identity::check(&id.root.path, id).ok()?;
+        self.observers.install(id, changed)
+    }
+
+    fn writer(&self) -> Option<&dyn witty_core::git::write::Writer> {
+        Some(self)
+    }
+
     fn read(
         &self,
         folder: &str,
@@ -53,6 +99,9 @@ impl Reader for Git {
         if pinned.is_none() && !matches!(query, Query::Snapshot) {
             return Err(Failure::Invalid);
         }
+        if let Some(pin) = pinned {
+            self.trust.check(pin)?;
+        }
         let (id, bare) = run.identify(pinned)?;
         let data = match query {
             Query::Snapshot => Data::Snapshot(Box::new(run.snapshot(&id, bare)?)),
@@ -62,7 +111,9 @@ impl Reader for Git {
                 original,
                 options,
             } if !bare => {
-                Data::Preview(run.file(&id, *scope, path, original.as_deref(), *options)?)
+                let mut patch = run.file(&id, *scope, path, original.as_deref(), *options)?;
+                patch.evidence = stage::receipt(&run, &id, query, &patch).map(Box::new);
+                Data::Preview(patch)
             }
             Query::History(q) => Data::History(Box::new(run.history(q)?)),
             Query::CheckWalk(w) => Data::Moved(run.history_moved(w)?),
@@ -93,6 +144,11 @@ impl Reader for Git {
         };
         identity::check(folder, &id)?;
         run.remaining()?;
+        if pinned.is_none() {
+            self.trust.remember(folder, &id)?;
+        } else {
+            self.trust.check(&id)?;
+        }
         Ok((id, data))
     }
 }

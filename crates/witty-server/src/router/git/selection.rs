@@ -1,9 +1,12 @@
 //! Translate the displayed rows to server-owned object IDs and exact path bytes.
 //! A refresh drops all secondary selections, even if the tab ID stays unchanged.
 
-use std::collections::{HashSet, VecDeque};
+use std::{
+    collections::{HashSet, VecDeque},
+    sync::Arc,
+};
 use witty_core::TabId;
-use witty_core::git::{DiffOptions, Failure, File, Query, Scope, Snapshot, history::Walk};
+use witty_core::git::{DiffOptions, Failure, Query, Scope, Snapshot, history::Walk, write::Basis};
 use witty_protocol::GitQuery;
 use witty_protocol::review::{Oid, PathKey, Publication, Selections};
 
@@ -14,43 +17,67 @@ const MAX_REPLIES: usize = 24;
 const MAX_BYTES: usize = 16 * 1024 * 1024;
 
 pub(super) struct Rows {
+    pub listener: Option<super::change::Listener>,
     pub tab: TabId,
     pub generation: u64,
     pub worktrees: Vec<String>,
+    pub linked: Vec<witty_core::git::Identity>,
     pub walk: Walk,
-    files: Vec<File>,
-    commits: Vec<String>,
-    references: Vec<Option<String>>,
+    pub basis: Basis,
+    remote: HashSet<String>,
     known: HashSet<String>,
     replies: VecDeque<(usize, Publication)>,
     retained: usize,
 }
 
 impl Rows {
-    pub(super) fn new(tab: TabId, generation: u64, s: Snapshot) -> Self {
+    pub(super) fn new(tab: TabId, generation: u64, mut s: Snapshot) -> Self {
         let mut known = HashSet::new();
-        known.extend(s.head);
+        known.extend(s.head.iter().cloned());
         for commit in &s.commits {
             known.insert(commit.oid.clone());
             known.extend(commit.parents.iter().cloned());
         }
         known.extend(s.references.iter().filter_map(|r| r.oid.clone()));
         Self {
+            listener: None,
             tab,
             generation,
             known,
+            linked: std::mem::take(&mut s.linked),
             worktrees: s
                 .worktrees
-                .into_iter()
+                .iter()
                 .filter(|t| !t.prunable)
-                .map(|t| t.path)
+                .map(|t| t.path.clone())
                 .collect(),
-            files: s.files,
-            walk: s.walk,
-            commits: s.commits.into_iter().map(|c| c.oid).collect(),
-            references: s.references.into_iter().map(|r| r.oid).collect(),
+            walk: s.walk.clone(),
+            basis: Basis {
+                generation,
+                board: Arc::new(s),
+                ..Basis::default()
+            },
+            remote: HashSet::new(),
             replies: VecDeque::new(),
             retained: 0,
+        }
+    }
+
+    pub(super) fn remember_details(&mut self, id: u64, details: &witty_core::git::write::Details) {
+        use witty_core::git::write::Details;
+        match details {
+            Details::Integration(d) => {
+                self.basis.ticket = d.ticket().map(|t| (id, Arc::new(t.clone())));
+            }
+            Details::Remote(d) => {
+                self.remote = d
+                    .incoming
+                    .iter()
+                    .chain(&d.outgoing)
+                    .map(|c| c.oid.clone())
+                    .collect();
+            }
+            Details::Stage(_) | Details::Manage(_) => {}
         }
     }
 
@@ -73,17 +100,23 @@ impl Rows {
 
     pub(super) fn resolve(&self, q: &GitQuery) -> Result<Query, Failure> {
         let selection = match q {
-            GitQuery::Approve(_) | GitQuery::Refresh => return Err(Failure::Invalid),
+            GitQuery::Recall | GitQuery::Forget | GitQuery::Approve(_) | GitQuery::Refresh => {
+                return Err(Failure::Invalid);
+            }
             GitQuery::Commit(i) => Query::Commit(
-                self.commits
+                self.basis
+                    .board
+                    .commits
                     .get(*i as usize)
-                    .cloned()
+                    .map(|c| c.oid.clone())
                     .ok_or(Failure::Invalid)?,
             ),
             GitQuery::Reference(i) => Query::Commit(
-                self.references
+                self.basis
+                    .board
+                    .references
                     .get(*i as usize)
-                    .and_then(Clone::clone)
+                    .and_then(|r| r.oid.clone())
                     .ok_or(Failure::Invalid)?,
             ),
             GitQuery::File { row, staged } => self.file(*row, *staged, DiffOptions::default())?,
@@ -112,7 +145,12 @@ impl Rows {
     }
 
     fn file(&self, row: u32, staged: bool, options: DiffOptions) -> Result<Query, Failure> {
-        let file = self.files.get(row as usize).ok_or(Failure::Invalid)?;
+        let file = self
+            .basis
+            .board
+            .files
+            .get(row as usize)
+            .ok_or(Failure::Invalid)?;
         let xy = file.xy;
         let scope = match (staged, file.conflict, xy) {
             (false, true, _) => Scope::Conflict,
@@ -134,6 +172,7 @@ impl Rows {
 impl Selections for Rows {
     fn oid(&self, id: &Oid) -> Result<String, Failure> {
         if self.known.contains(id.as_str())
+            || self.remote.contains(id.as_str())
             || self.replies.iter().rev().any(|(_, p)| p.contains(id))
         {
             Ok(id.to_string())
@@ -145,7 +184,7 @@ impl Selections for Rows {
     fn path(&self, key: PathKey) -> Result<Vec<u8>, Failure> {
         if key.request == self.generation {
             let (row, original) = key.status_row();
-            let file = self.files.get(row).ok_or(Failure::Invalid)?;
+            let file = self.basis.board.files.get(row).ok_or(Failure::Invalid)?;
             if original {
                 return file.original.clone().ok_or(Failure::Invalid);
             }

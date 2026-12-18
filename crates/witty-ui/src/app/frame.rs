@@ -49,13 +49,15 @@ impl ClientApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
         // After an aborted upgrade, closing the window ends its terminals: it asks first (ADR-0037).
-        if self.upgrade.aborted()
+        let closing = ctx.input(|i| i.viewport().close_requested());
+        let after_abort = closing
+            && self.upgrade.aborted()
             && self.conn_state() == Some(ConnState::Ready)
-            && self.mirror.workspace().is_some()
-            && ctx.input(|i| i.viewport().close_requested())
-        {
+            && self.mirror.workspace().is_some();
+        let deferred = after_abort || closing && self.guard_window_close();
+        if deferred {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            if !self.dialog.is_open() {
+            if after_abort && !self.dialog.is_open() {
                 self.ask_close_after_abort();
             }
         }
@@ -66,7 +68,9 @@ impl ClientApp {
             // (eframe skips the ui of hidden windows).
             ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaintWhileHidden);
         }
-        self.close_session_if_closing(ctx, frame);
+        if !deferred {
+            self.close_session_if_closing(ctx, frame);
+        }
     }
 
     /// One drawn pass, after [`Self::logic_frame`]: the keys, the chrome,

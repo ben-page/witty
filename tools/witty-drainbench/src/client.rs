@@ -171,7 +171,9 @@ fn read_loop(
             | ServerMsg::Exiting
             | ServerMsg::CloseAsks { .. }
             | ServerMsg::GitResult { .. }
-        | ServerMsg::Placed { .. }
+        | ServerMsg::GitChanged { .. }
+            | ServerMsg::GitEvent { .. }
+            | ServerMsg::Placed { .. }
             // Nothing in the bench sends `Sync`.
             | ServerMsg::Synced { .. } => continue,
         };

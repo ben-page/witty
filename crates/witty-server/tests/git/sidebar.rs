@@ -22,7 +22,7 @@ fn shows(ws: &WorkspaceView, at: usize, path: &WirePath) -> bool {
 }
 
 #[test]
-fn a_switch_keeps_the_slot_isolates_approval_and_forgets_the_previous_rows() {
+fn a_switch_shares_repository_trust_but_forgets_the_previous_rows() {
     let (_tmp, base) = common::canonical_tempdir();
     let root = std::path::Path::new(&base);
     let (api_dir, docs_dir, _) = linked_checkouts(root);
@@ -63,7 +63,7 @@ fn a_switch_keeps_the_slot_isolates_approval_and_forgets_the_previous_rows() {
             ..
         }
     ));
-    ask(&client, ws, first, 3, 0, GitQuery::Approve(docs.clone()));
+    ask(&client, ws, first, 3, 0, GitQuery::Refresh);
     assert!(matches!(answer(&mut client,3), GitAnswer::Snapshot(s) if s.branch.as_str() == "docs"));
     ask(&client, ws, first, 4, 1, GitQuery::Commit(0));
     assert!(matches!(answer(&mut client, 4), GitAnswer::Error { .. }));
@@ -80,15 +80,7 @@ fn a_switch_keeps_the_slot_isolates_approval_and_forgets_the_previous_rows() {
     assert_ne!(first, second);
     assert!(shows(&next, 1, &api_path));
     ask(&client, ws, second, 6, 0, GitQuery::Refresh);
-    assert!(matches!(
-        answer(&mut client, 6),
-        GitAnswer::Error {
-            reconnect: true,
-            ..
-        }
-    ));
-    ask(&client, ws, second, 7, 0, GitQuery::Approve(docs.clone()));
-    assert!(matches!(answer(&mut client, 7), GitAnswer::Snapshot(_)));
+    assert!(matches!(answer(&mut client, 6), GitAnswer::Snapshot(s) if s.root==docs));
     select(&client, ws, first, &api_path, false);
     client.sync();
     assert!(shows(
@@ -178,4 +170,42 @@ fn switching_back_from_the_prompt_does_not_require_approving_a_new_folder() {
     ));
     ask(&client, ws, tab, 2, 0, GitQuery::Refresh);
     assert!(matches!(answer(&mut client,2),GitAnswer::Snapshot(s) if s.root==original));
+}
+
+#[test]
+fn changing_a_listed_gitfile_in_place_cannot_redirect_inherited_trust() {
+    let (_tmp, base) = common::canonical_tempdir();
+    let root = std::path::Path::new(&base);
+    let (api_dir, docs_dir, _) = linked_checkouts(root);
+    let api = api_dir.to_str().expect("api");
+    let docs = WirePath::new(docs_dir.to_str().expect("docs")).expect("path");
+    let (server, _) = TestServer::scripted_with(|cfg| {
+        cfg.git = Some(Arc::new(witty_git::Git::new(env(root))));
+    });
+    let (mut client, _) = attach(&server);
+    let ws = client.workspace.as_ref().expect("attached").id;
+    let (tab, _) = open(
+        &mut client,
+        ws,
+        api,
+        GitOpen::Folder(WirePath::new(api).expect("api")),
+        1,
+    );
+    let other = root.join("unrelated");
+    git(root, &["init", "-q", "unrelated"]);
+    fs::write(
+        docs_dir.join(".git"),
+        format!("gitdir: {}/.git\n", other.display()),
+    )
+    .expect("redirect");
+    select(&client, ws, tab, &docs, false);
+    client.wait_workspace(|w| shows(w, 1, &docs));
+    ask(&client, ws, tab, 2, 0, GitQuery::Refresh);
+    assert!(matches!(
+        answer(&mut client, 2),
+        GitAnswer::Error {
+            reconnect: true,
+            ..
+        }
+    ));
 }

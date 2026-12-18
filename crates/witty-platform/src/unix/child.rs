@@ -14,6 +14,19 @@ use rustix::process::{PidfdFlags, pidfd_open, pidfd_send_signal};
 #[cfg(target_os = "linux")]
 use std::os::fd::OwnedFd;
 
+/// Sets `O_NONBLOCK` on `fd`'s open file description, so every descriptor duplicated from it
+/// (or it from) becomes non-blocking too.
+///
+/// # Errors
+/// Reading or setting the file status flags failed.
+pub fn set_nonblocking(fd: impl AsFd) -> io::Result<()> {
+    let flags = rustix::fs::fcntl_getfl(&fd)?;
+    Ok(rustix::fs::fcntl_setfl(
+        &fd,
+        flags | rustix::fs::OFlags::NONBLOCK,
+    )?)
+}
+
 mod sealed {
     use std::os::fd::{AsFd, BorrowedFd};
 

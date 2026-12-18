@@ -118,6 +118,10 @@ impl Grid<'_> {
 
     fn paint(&self, ui: &Ui, viewer: &mut Viewer, i: usize, side: Side, rect: Rect, offset: f32) {
         let row = &self.patch.rows[i];
+        let mut rect = rect;
+        viewer
+            .picks
+            .gutter(ui, self.patch, self.c, &mut rect, i, side);
         let sense = if ui.input(egui::InputState::has_touch_screen) {
             Sense::click()
         } else {
@@ -195,7 +199,7 @@ impl Grid<'_> {
         } else {
             self.gutter_width(Side::Wide)
         };
-        let width = points(p.width, self.advance) + extra + 12.0;
+        let width = points(p.width, self.advance) + extra + 12.0 + viewer.picks.width();
         let origin = ui.max_rect().min;
         ui.set_min_size(vec2(width.max(view.width()), points(total, self.height)));
         let first = index(view.top(), self.height);

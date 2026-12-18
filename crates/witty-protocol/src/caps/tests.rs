@@ -1,6 +1,7 @@
 use super::*;
 use crate::{ClientEnv, ClientMsg, LaunchSpec, ServerMsg};
 
+mod actions;
 mod git;
 mod links;
 

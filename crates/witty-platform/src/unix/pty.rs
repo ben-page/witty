@@ -7,7 +7,7 @@ use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::time::Duration;
 
 use rustix::event::{EventfdFlags, PollFd, PollFlags, eventfd, poll};
-use rustix::fs::OFlags;
+
 use rustix::io::Errno;
 
 use super::child::retry_interrupted;
@@ -122,16 +122,6 @@ pub fn poll_writable_or_woken(
     })
 }
 
-/// Sets `O_NONBLOCK` on `fd`'s open file description, so every descriptor duplicated from it
-/// (or it from) becomes non-blocking too.
-///
-/// # Errors
-/// Reading or setting the file status flags failed.
-pub fn set_nonblocking(fd: impl AsFd) -> io::Result<()> {
-    let flags = rustix::fs::fcntl_getfl(&fd)?;
-    Ok(rustix::fs::fcntl_setfl(&fd, flags | OFlags::NONBLOCK)?)
-}
-
 /// The PTY's size in cells, `(cols, rows)` (`TIOCGWINSZ` on the master).
 ///
 /// # Errors
@@ -197,7 +187,9 @@ pub fn dup_master_fd(master: &dyn portable_pty::MasterPty) -> io::Result<OwnedFd
 
 #[cfg(test)]
 mod tests {
+    use super::super::child::set_nonblocking;
     use super::*;
+    use rustix::fs::OFlags;
     use std::fs::File;
     use std::io::{Read, Write};
     use std::time::Instant;

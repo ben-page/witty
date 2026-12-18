@@ -242,6 +242,9 @@ impl Patch {
         if row.kind == Kind::Hunk {
             self.hunks.push(self.rows.len());
         }
+        if matches!(row.kind, Kind::Added | Kind::Removed) {
+            self.changed.push(self.rows.len());
+        }
         self.combined |= row.kind == Kind::Combined;
         let n = row.left.max(row.right).unwrap_or(1);
         self.digits = self.digits.max(n.ilog10() as usize + 1);

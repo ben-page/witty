@@ -1,6 +1,6 @@
 # 0063. Git tabs and interactive repository reads
 
-- Status: Accepted; revised 2026-12-18 (#605)
+- Status: Accepted; revised 2026-12-18 (#605); revised 2026-12-18 (Git workspace plan)
 - Date: 2026-12-18
 - Deciders: Codex session, following the workspace Git plan
 
@@ -40,16 +40,28 @@ Wire version 38 carries history pages, file exploration, comparisons, diff optio
 editor targets. No history page, review position or editor command is sent in workspace updates
 or saved in the layout.
 
-### Approval applies to one attached view
+### Approve a repository once on this computer
 
 The server resolves a terminal hint only within the requesting workspace. An OSC 7 remote folder
-cannot choose a local worktree. The user sees the candidate absolute path and approves that path
-in the active tab. Git continues to enforce its ownership checks. The reader resolves the root,
-the worktree-specific Git directory and the common directory. It records their canonical paths
-and filesystem identities along with the worktree's `.git` entry. A later read checks that pin
-before Git runs, checks Git's resolution and verifies the directories again before returning.
-A changed identity requires approval again. These checks detect replacement between reads.
-They cannot make a sequence of Git commands atomic against a concurrent rename.
+cannot choose a local worktree. The user checks the absolute path before the first Git read.
+Git enforces its ownership checks. After a successful approved snapshot the server records the
+chosen spelling, canonical root, worktree Git directory, common directory and optional `.git`
+entry. Filesystem identifiers and the creation time of the common directory where available
+help detect replacement. Private versioned state in `git-trust.json` is independent of layouts.
+A failed save cannot silently grant lasting access. The 16 recent paths are a display limit.
+
+A new tab or a restored path asks the server to recall an approval on a worker. It checks the
+saved checkout or verifies a sibling through the [Git repository layout](https://git-scm.com/docs/gitrepository-layout).
+A linked worktree's Git file, admin directory under `worktrees`, `commondir` and backlink must
+agree with the approved common directory. An unrecognized target returns to the picker before
+Git executes there. A clone or submodule needs separate approval. Forget removes the grants for
+the common directory. Existing views check the grant again when starting reads and writes.
+
+Each read checks the pin before invoking Git, compares Git's resolution and verifies the
+directories again before returning. A discovery ceiling at the real parent, or an explicit
+[Git directory](https://git-scm.com/docs/git#Documentation/git.txt---git-dirltpathgt) for a
+parent containing a colon, prevents fallback to an enclosing repository. These checks cannot
+make a series of external commands atomic against a concurrent rename.
 
 The router checks the window's attachment, workspace, active tab and request ID. A snapshot's
 request ID is the generation of its rows. A preview selects a row and comparison from that
@@ -57,20 +69,18 @@ generation. The [Git operation markers](https://git-scm.com/docs/gitrevisions) f
 merge, rebase, cherry-pick or revert are read in the worktree-specific Git directory.
 Paths remain exact bytes and object IDs remain full-length on the server. The client
 gets escaped labels. That distinction matters for names containing newlines, invalid UTF-8 or
-pathspec syntax. A private Git reply goes only to the requesting window. Moving or closing the tab
-or losing the connection drops approval. Switching away inside a workspace drops the active rows
-and cancels the pending read, retaining the pin for a return.
+pathspec syntax. A private Git reply goes only to the requesting window. Switching away drops
+selectable rows and cancels the read. A move or disconnect also drops that window's pins.
 
-A sidebar switch keeps the tab ID and chosen page. It replaces the folder, cancels any pending
-read and discards the old rows, patch and branch label. Only the most recent eight approved
-path spellings in this attached tab can reuse a pin. A worktree must be in the active board's
-list and still present. Before approving the new path, the user can also return to the last
-approved one. A separate tab starts without pins, even when it points to the same checkout.
+A sidebar switch keeps the tab ID and page. It replaces the folder and discards the old patch
+and branch label. Each attached tab can reuse up to eight recent verified pins. A worktree
+selection must still match the server's list or a checked return path. Double-click and the
+context menu can open an adjacent tab. Its read goes through the same identity checks.
 
-Reference names and remote names are labels. The server keeps the resolved commit ID by row
-so a preview cannot change targets when a branch moves. Submodule folders are candidates
-from the indexed `.gitmodules` blob, with config includes disabled. No remote URL is sent,
-and listing a folder never approves it.
+Reference and remote names in the sidebar are labels. The server keeps the resolved commit ID by
+row so a preview cannot change targets when a branch moves. Submodule folders come from the indexed
+`.gitmodules` blob with includes disabled. Listing them grants no access. The sidebar carries no
+remote address. The dedicated remote commands validate addresses before displaying or using them.
 
 ### A history page belongs to the snapshot that supplied its tips
 
@@ -119,6 +129,59 @@ optional locks, pagers, hooks, external diffs, text conversion, lazy object fetc
 They do not bypass `safe.directory`. Git configuration can still run programs such as clean filters.
 Approval remains necessary. Diagnostics omit command output, file contents and credentials.
 
+### Check an active snapshot after filesystem changes
+
+A read worker can start a `notify` listener for a verified checkout. At most eight listeners run
+in one server. Each uses nonrecursive watches on up to 64 directories, including the worktree
+root, its Git directory, shared refs and a bounded sample of subdirectories. The listener skips
+read-only access events, has no terminal handles and sends one wake-up until a new repository
+check rearms it. Dropping the active rows releases the listener. The wire notice names the
+workspace, tab and snapshot generation. It never carries a path or a command.
+
+The window coalesces edits, limits automatic checks to at most once a second and holds them
+while selecting lines or reviewing an action. The usual five-second resync while visible and
+focused covers missed events, unwatched paths and hosts unable to start another listener.
+
+### A confirmation belongs to one operation
+
+Wire version 40 adds approval lookup and revocation, commands, private progress, review and
+prompt events, and results. Command messages are independent of terminal input. A window keeps
+unsent drafts by workspace, tab and target. Neither authentication answers nor drafts belong
+in a layout, a workspace update or a diagnostic. Closing or moving checks for pending work.
+
+The server assigns an operation ID. A request names the attached workspace, active tab, snapshot
+generation and published selections. The server resolves these to its own exact paths and IDs.
+A review contains the target and consequences. Its confirmation references the original request
+and operation. It cannot supply another set of arguments. Both review and execution recheck the
+checkout, HEAD and relevant inputs. Partial staging uses the original patch and checks selected
+changes against the current content. A conflict save, inspection and index update are separate.
+Moving or removing a worktree also checks Witty tabs, terminals and agents. Init and clone use
+a checked, new destination and a separate reservation queue.
+
+Up to eight operations can wait, run or hold a review. Only one can belong to a tab. Workers
+serialize by common Git directory while preparing or applying an action. A review holds a slot
+for up to five minutes without holding a worker or locking the repository. Each worker has a
+five-minute budget, bounded pipes and a supervised process group. Git owns its locks and can
+run configured hooks. There is still a race with a terminal program after the final check.
+Witty refreshes after execution, including after failures. It never removes an index lock to retry.
+
+Foreground actions can use a private, single-command askpass channel. A supported Git or OpenSSH
+question goes to the initiating window with a one-use challenge. A lost window, unsupported
+question or expired two-minute prompt fails closed. Git helpers and signing tools retain their
+own configuration. A reviewed subscription allows a noninteractive fetch of one checked peer
+per tab while active, at most every five minutes, without pruning. It ends on detach.
+Push binds one source object and one destination to the advertised old tip using an
+[explicit lease](https://git-scm.com/docs/git-push). Ordinary branch updates also check ancestry.
+The adapter verifies the destination after a push and reports uncertainty when verification fails.
+
+### Detach, interruption and recovery
+
+A detached review cannot authorize an action. A confirmed command can finish in the server
+after the window leaves. An interactive prompt cannot migrate to a second window. The server
+keeps up to 32 recent outcomes for reattachment and holds off idle exit or handover while busy.
+Cancelling a child does not roll back effects. After interruption the next view reads Git's
+current state and offers the applicable recovery actions. No command is replayed automatically.
+
 ## Alternatives considered
 
 - A window-local panel would lose the tab on detach, movement and upgrade. A dummy terminal would
@@ -127,16 +190,20 @@ Approval remains necessary. Diagnostics omit command output, file contents and c
   unrelated branch labels and run configured Git behavior without explicit approval.
 - Embedding another Git implementation would need independent configuration and worktree semantics.
   Reconsider a specific read if measurements show that processes cannot meet responsiveness goals.
-- Recursive watchers can exceed per-user limits on large worktrees. The first checkpoint refreshes
-  on demand, on focus and periodically while visible. This costs repeated local reads and can show
-  a change several seconds late. Revisit event coalescing with measurements of large checkouts.
+- Recursive watchers can exceed per-user limits on large worktrees. Unlimited watches would need
+  evidence of a benefit over bounded notifications plus focus and periodic resync.
 
 ## Consequences
 
-The first checkpoint is local and read-only. Snapshot rows and patch bodies have separate limits.
-A reader sees a sample of a changing repository. A write must revalidate its base independently.
-Future operations that change shared refs need coordination by common directory, durable outcomes
-and explicit handling of interruption and prompts. The read worker pool grants no write authority.
+Trust now survives closing every window, moving a tab and restarting the server. Users must be
+able to revoke it, and a path with a replacement repository can require approval again. Linked
+worktrees share that trust and coordination while keeping separate indexes, selections and drafts.
+
+Snapshots and patches are bounded samples. A helper, hook or another process can change the
+repository during review or execution. Witty reports failures and uncertain results, including
+partial changes. A server crash can lose the operation report and a window exit loses unsent
+drafts. Recording a permanent command journal would require a separate retention and privacy
+decision. Git's own state remains the basis for recovery.
 
 ## Revisions
 
@@ -146,3 +213,54 @@ and explicit handling of interruption and prompts. The read worker pool grants n
   Wire version 38 added history reads to the first section and added "A history page belongs to
   the snapshot that supplied its tips" so a moving branch cannot silently retarget a review.
   Neither addition replaced text.
+
+### 2026-12-18 · Git workspace plan, daily workflows
+
+The daily workflows require a checked write path, and users chose lasting approval for a repository
+and its verified worktrees. This replaces the following parts of the decision and consequences.
+
+> ### Approval applies to one attached view
+>
+> The server resolves a terminal hint only within the requesting workspace. An OSC 7 remote folder
+> cannot choose a local worktree. The user sees the candidate absolute path and approves that path
+> in the active tab. Git continues to enforce its ownership checks. The reader resolves the root,
+> the worktree-specific Git directory and the common directory. It records their canonical paths
+> and filesystem identities along with the worktree's `.git` entry. A later read checks that pin
+> before Git runs, checks Git's resolution and verifies the directories again before returning.
+> A changed identity requires approval again. These checks detect replacement between reads.
+> They cannot make a sequence of Git commands atomic against a concurrent rename.
+>
+> The router checks the window's attachment, workspace, active tab and request ID. A snapshot's
+> request ID is the generation of its rows. A preview selects a row and comparison from that
+> generation. The [Git operation markers](https://git-scm.com/docs/gitrevisions) for a paused
+> merge, rebase, cherry-pick or revert are read in the worktree-specific Git directory.
+> Paths remain exact bytes and object IDs remain full-length on the server. The client
+> gets escaped labels. That distinction matters for names containing newlines, invalid UTF-8 or
+> pathspec syntax. A private Git reply goes only to the requesting window. Moving or closing the tab
+> or losing the connection drops approval. Switching away inside a workspace drops the active rows
+> and cancels the pending read, retaining the pin for a return.
+>
+> A sidebar switch keeps the tab ID and chosen page. It replaces the folder, cancels any pending
+> read and discards the old rows, patch and branch label. Only the most recent eight approved
+> path spellings in this attached tab can reuse a pin. A worktree must be in the active board's
+> list and still present. Before approving the new path, the user can also return to the last
+> approved one. A separate tab starts without pins, even when it points to the same checkout.
+>
+> Reference names and remote names are labels. The server keeps the resolved commit ID by row
+> so a preview cannot change targets when a branch moves. Submodule folders are candidates
+> from the indexed `.gitmodules` blob, with config includes disabled. No remote URL is sent,
+> and listing a folder never approves it.
+
+> ## Consequences
+>
+> The first checkpoint is local and read-only. Snapshot rows and patch bodies have separate limits.
+> A reader sees a sample of a changing repository. A write must revalidate its base independently.
+> Future operations that change shared refs need coordination by common directory, durable outcomes
+> and explicit handling of interruption and prompts. The read worker pool grants no write authority.
+
+
+In **Alternatives considered**, bounded notifications now complement polling.
+
+> - Recursive watchers can exceed per-user limits on large worktrees. The first checkpoint refreshes
+>   on demand, on focus and periodically while visible. This costs repeated local reads and can show
+>   a change several seconds late. Revisit event coalescing with measurements of large checkouts.

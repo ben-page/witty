@@ -39,9 +39,10 @@ impl Selection {
         ui.ctx().copy_text(output);
     }
 
-    fn context_menu(self, response: &Response, patch: &Patch) {
+    fn context_menu(self, response: &Response, patch: &Patch, picks: &mut super::picks::Picks) {
         if response.secondary_clicked() || response.context_menu_opened() {
             response.context_menu(|ui| {
+                picks.menu(ui, patch, self);
                 let label = if self.anchor == self.row {
                     "Copy line"
                 } else {
@@ -128,6 +129,11 @@ impl Viewer {
         if !ui.is_enabled() {
             return;
         }
+        if response.has_focus()
+            && let Some(selected) = self.selected.filter(|selected| selected.contains(side, i))
+        {
+            self.picks.space(ui, p, selected);
+        }
         if response.clicked() || response.drag_started_by(PointerButton::Primary) {
             self.select(p, i, side, ui.input(|input| input.modifiers.shift));
             response.request_focus();
@@ -158,7 +164,7 @@ impl Viewer {
                 }
                 self.arrows(ui, p, response, side, selection.row);
             }
-            selection.context_menu(response, p);
+            selection.context_menu(response, p, &mut self.picks);
         }
     }
 }

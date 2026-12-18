@@ -245,3 +245,37 @@ fn a_preview_and_status_tell_the_reader_when_they_are_partial() {
     assert!(p.truncated);
     assert!(p.text.len() <= MAX_PATCH);
 }
+mod remote;
+
+mod integration;
+mod manage;
+mod stage;
+
+fn basis(s: &Snapshot) -> witty_core::git::write::Basis {
+    witty_core::git::write::Basis {
+        generation: 1,
+        board: std::sync::Arc::new(s.clone()),
+        ..Default::default()
+    }
+}
+
+fn prepare(
+    git: &Git,
+    id: &Identity,
+    base: &witty_core::git::write::Basis,
+    request: &witty_core::git::write::Request,
+) -> Result<witty_core::git::write::Prepared, witty_core::git::write::Problem> {
+    git.writer().unwrap().prepare(Some(id), base, request, &())
+}
+
+fn apply(
+    git: &Git,
+    id: &Identity,
+    base: &witty_core::git::write::Basis,
+    request: &witty_core::git::write::Request,
+    plan: &witty_core::git::write::Preview,
+) -> Result<witty_core::git::write::Success, witty_core::git::write::Problem> {
+    git.writer()
+        .unwrap()
+        .apply(Some(id), base, request, plan, &())
+}

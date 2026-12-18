@@ -1,9 +1,15 @@
-//! Interactive Git reads. Terminal context supplies hints, never an authorization.
+//! Interactive Git operations. Terminal context supplies hints, never an authorization.
 //! The server pins the identity in memory for one attached view only.
 
 pub mod explore;
 pub mod history;
+pub mod integration;
+pub mod manage;
+pub mod remote;
 mod review;
+pub mod stage;
+pub mod trust;
+pub mod write;
 pub use review::{Comparison, DiffOptions, MAX_EXPANDED_PATCH};
 
 /// Maximum number of entries sent per status snapshot.
@@ -206,6 +212,14 @@ pub enum Operation {
 /// A shallow repository overview. Detailed patches travel separately.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Snapshot {
+    /// Reciprocally verified worktrees of this repository, never accepted from a client.
+    pub linked: Vec<Identity>,
+    /// Private file and index evidence for a later review.
+    pub stage: stage::Facts,
+    /// Exact ref names and unpeeled tips for this board.
+    pub manage: manage::Facts,
+    /// Current sequencer or unresolved operation for this checkout.
+    pub ongoing: Option<integration::Ongoing>,
     /// The resolved root, used for navigation back to a terminal.
     pub root: String,
     /// Canonical common Git directory. Used for a consistent repo tint across checkouts.
@@ -241,6 +255,8 @@ pub struct Snapshot {
 /// A plain-text comparison, never interpreted as terminal output.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Preview {
+    /// Server-only evidence for exact hunk and line selection.
+    pub evidence: Option<Box<stage::Receipt>>,
     /// Commit details and patch, or just the selected file's patch.
     pub text: String,
     /// Only the beginning of the patch fit the preview budget.
@@ -281,6 +297,8 @@ pub enum Failure {
     Editor,
     /// The read took too long.
     Timeout,
+    /// The server could not read or update its repository approvals.
+    Trust,
     /// The user left the view.
     Cancelled,
     /// No more read slots.
@@ -293,6 +311,27 @@ pub enum Failure {
 /// Independent reads may run concurrently and finish in any order. No mutation or interactive
 /// prompts. Implementations check cancellation while waiting and never log repository contents.
 pub trait Reader: Send + Sync {
+    /// Check or revoke an existing repository approval without invoking Git.
+    ///
+    /// # Errors
+    /// Fails if the approval store cannot be read or updated.
+    fn access(&self, _folder: &str, _forget: Option<&Identity>) -> Result<trust::Access, Failure> {
+        Ok(trust::Access::default())
+    }
+
+    /// On a read worker, optionally watch a verified snapshot while its rows are live.
+    /// Call `changed` from a background thread for a possible change. It must not block.
+    /// The opaque handle stops the watch on drop without waiting for filesystem I/O.
+    /// Events may be coalesced or missed, so readers must still resync periodically.
+    fn observe(&self, _pin: &Identity, _changed: Box<dyn Fn() + Send>) -> Option<Box<dyn Send>> {
+        None
+    }
+
+    /// Optional separate command surface. Read-only adapters cannot execute writes.
+    fn writer(&self) -> Option<&dyn write::Writer> {
+        None
+    }
+
     /// Returns the identity to pin and the answer to exactly this query.
     ///
     /// # Errors

@@ -122,13 +122,12 @@ letters on Linux. Keep per-worktree view preferences separate from shared reposi
 - Keep the real Git tab, migration and both protocol peers in one buildable change. This touches many
   fixtures but eliminates the invalid combination of a Git view and a keyboard target in a hidden shell.
   A window-local experiment would be appropriate only if movement, recovery and detach were unnecessary.
-- Run the installed Git with an explicit trust prompt per attached tab. Older executables without the
+- The demonstration prompted per tab. The daily workflows below now share verified approvals. Older executables without the
   required global options cannot read the repository. The CLI shares Git's own worktree and config
   semantics. An alternative reader must demonstrate equivalent behavior and a measurable benefit.
 - Refresh the visible, focused tab every five seconds, on demand and when focus returns. This avoids
   recursive watches and missed filesystem events, but repeats history reads even in an idle checkout.
-  Automatic terminal context continues on its independent schedule. The event-driven part of step 2
-  remains open, including the explicit notification after a branch-changing operation.
+  The daily workflows below add event coalescing and explicit terminal context notification.
 - Cap the first graph page and each preview, and mark partial results. The viewer virtualizes visible
   rows and builds its bounded line and lane indexes when a reply arrives. Revisit that work before
   adding pages, split diff or syntax coloring. Large or long-running queries can hit a limit.
@@ -167,7 +166,7 @@ letters on Linux. Keep per-worktree view preferences separate from shared reposi
   right panel. Worktrees come first among the lists and Terminals last. The compact popup uses
   the same navigation. Split terminals keep the tab label and show pane numbers separately.
 - A single click waits through the double-click interval to avoid replacing the original view
-  before a second click. The prompt offers a way back. Separate views always need their own approval.
+  before a second click. The prompt offers a way back. The daily workflows below add shared approval.
 - The sidebar reads branch, remote, tag and stash names separately from the first history page.
   Selecting a tip opens its exact commit. Submodule navigation uses the indexed paths.
 - Window tests cover the row order, slot reuse, rename, click cancellation and compact menu.
@@ -204,6 +203,62 @@ letters on Linux. Keep per-worktree view preferences separate from shared reposi
 
 - The workspace gate passed with 8,031 Rust tests and 391 script checks. 53 Rust tests were
   ignored. The guide build, link crawl and 49 site tests passed.
+
+### Daily Git workflows · 2026-12-18
+
+This checkpoint covers the remaining status notifications and steps 4 through 7.
+See [the Git tab guide](../../user/workspaces.md#git-tabs) for the controls and
+[ADR 0063](../../adr/0063-git-tabs-and-interactive-repository-reads.md) for process and trust boundaries.
+
+#### Rulings and limits
+
+- The owner chose persistent approval, replacing the per-view rule of the first demonstration.
+  A successful approval records a verified checkout and shared directory in private server state.
+  Verified siblings inherit it even if they were created later. Directory replacement, clones and
+  submodules require a new decision. Forgetting applies to the repository across windows. A list of
+  approved strings alone would let a replacement inherit trust. Unstable filesystem IDs can cause
+  extra prompts, a safer failure than running Git against an unchecked target.
+- History actions follow the caption on the right. Refresh and More use icons. More contains the
+  navigation toggle. Indented worktree rows keep one line and expose full paths on hover.
+- File notifications supplement focus, explicit refresh and the five-second local resync. A visible
+  checkout can hold a bounded set of nonrecursive watches. This favors prompt feedback for local
+  edits and linked refs without exhausting system watches on a large checkout. A missed change in
+  an unwatched directory can still cost one polling interval. Measure on large mounts before
+  expanding the watch set. Completed operations also refresh affected terminal context.
+- Review and application use separate workers and share a server-owned operation ID. Worktrees of
+  the same repository serialize execution. Holding Git locks across review would block terminals
+  and agents. A concurrent command can still win after revalidation, so Witty checks actual results.
+  A stale selection or partial patch cannot widen the operation. File hashes use the remaining
+  status deadline. A shorter budget lost evidence even on a small file under load.
+- Commit and conflict drafts remain local to a window and checkout. A close warning protects
+  unsubmitted changes. An encrypted draft store would need a separate retention decision. The
+  running server retains recent results on detach. After a crash the next view starts from Git's
+  operation markers. Replaying an ambiguous command could duplicate a commit or remote update.
+- Init and clone reserve a new directory. Reusing an existing empty directory would require
+  distinguishing user files from partial clone output on interruption. Background fetch needs a
+  reviewed peer, skips pruning and cannot prompt. Scheduled contact starts only after the initial
+  fetch succeeds. Push checks the actual advertised destination and verifies it again afterward.
+  Basing consent on a local tracking ref would let a background fetch move the lease.
+
+#### Verification
+
+- Disposable status tests compare exact index, checkout and commit bytes for partially staged
+  files, CRLF, missing final newlines and renames. They cover an unborn branch, locks, a failed
+  hook, delayed hashing and stale index or working content. Separate repositories exercise
+  checkout blockers, stash movement, protected refs, linked worktree occupancy and pruning.
+- Server tests exercise a review across two windows, a live operation surviving detach, single-use
+  prompts and a conflict started in Git. Saving, reloading, staging and continuing use separate
+  requests. Outside edits invalidate the ticket. Notifications coalesce a burst and rearm on
+  refresh. Other tests cover a changed branch from a linked checkout and a terminal index update.
+- Two clones and a local bare remote exercise a pull conflict, resolution and push. A competing
+  update survives a stale lease. Helper, cancellation and address tests use local fixtures. No
+  public host, personal credentials or live hosting account participates.
+- A Linux desktop session with an isolated home staged one new line in a partly staged file,
+  checked the index out of band, staged the rest and committed. The session switched worktrees,
+  opened an adjacent view, created a branch and pushed a new destination to a disposable bare
+  repository. The remote tip matched the reviewed commit. Both checkouts reopened after restart
+  without prompting. A later SSH-signed commit verified with Git. Forgetting from one checkout
+  made both request approval again. The picker limit was also tested across server restarts.
 
 ## Delivery sequence
 
@@ -269,7 +324,7 @@ no extra processes and no keystrokes reaching the old window.
       [status](https://git-scm.com/docs/git-status) and [worktree](https://git-scm.com/docs/git-worktree)
       output. Refresh on focus, on request and every five seconds while visible and focused.
       Stop polling when the view is detached.
-- [ ] Refresh after a write and coalesce filesystem events. Cover shared refs and per-worktree
+- [x] Refresh after a write and coalesce filesystem events. Cover shared refs and per-worktree
       changes. Recover from dropped events by resyncing. Notify terminal context after a branch change.
 
 **Exit check** — Two linked worktrees show different indexes. An external edit and checkout refresh
@@ -301,18 +356,18 @@ shallow boundary, long lines, large binaries and a history rewritten during pagi
 
 ### 4 · Stage exactly what was reviewed and commit it
 
-- [ ] Start the write coordinator here. Preview the affected worktree, paths, refs and consequences.
+- [x] Start the write coordinator here. Preview the affected worktree, paths, refs and consequences.
       Revalidate after queueing and confirmation. Check relevant HEAD, index entries and working
       content against the reviewed snapshot. Refuse stale intent and offer a fresh diff. Use Git's
       own lock and expected-value checks where available. Witty cannot exclude terminal or agent
       writes between the final check and execution. Reconcile actual state after every outcome.
-- [ ] Deliver whole-file and bulk stage, unstage and discard first. Separate tracked edits from
+- [x] Deliver whole-file and bulk stage, unstage and discard first. Separate tracked edits from
       deleting untracked files. Require explicit destructive confirmation showing paths and loss.
       Then add hunk and line actions. Build patches from original bytes and a full-context source
       diff, independent of presentation settings. Check applicability and use index-only
       [patch application](https://git-scm.com/docs/git-apply) for partial staging. Reject unsupported
       selections with a reason. Never broaden a failed line action to the whole file.
-- [ ] Add commit, amend with diff preview, templates, recent messages, identity, sign-off and
+- [x] Add commit, amend with diff preview, templates, recent messages, identity, sign-off and
       signing. Retain drafts by tab and worktree across switches and failed hooks. Keep unsent
       text out of layouts and logs. Warn before losing drafts. Show actual hook failures, changed
       files and resulting commit ID. Refresh after hooks even on failure.
@@ -324,13 +379,13 @@ unselected changes. An ambiguous timeout never retries a commit.
 
 ### 5 · Manage refs, stashes and worktrees
 
-- [ ] Add create, rename, switch, track, compare and delete where applicable for local branches,
+- [x] Add create, rename, switch, track, compare and delete where applicable for local branches,
       remote-tracking refs and tags. Include detached checkout, annotated and signed tags, branch
       protection preferences and branch occupancy in other worktrees. Show dirty checkout blockers
       with explicit commit or stash choices.
-- [ ] Support stash selection, naming, untracked files, inspect and drop.
+- [x] Support stash selection, naming, untracked files, inspect and drop.
       Identify the reviewed stash by object and recheck its current position before acting.
-- [ ] Add worktree list, create from local or remote branch, open, lock, unlock, move, remove and
+- [x] Add worktree list, create from local or remote branch, open, lock, unlock, move, remove and
       prune preview. Offer **New Terminal Here** after creation. Check other Witty tabs, agents,
       changes, locks and submodules before removal. Never terminate an agent implicitly.
 
@@ -340,14 +395,14 @@ verify the wrong entry cannot be deleted. Refuse unsafe removal and handle exter
 
 ### 6 · Resolve conflicts and integrate changes
 
-- [ ] Discover in-progress merges, rebases, cherry-picks, reverts and stash conflicts, including
+- [x] Discover in-progress merges, rebases, cherry-picks, reverts and stash conflicts, including
       operations started outside Witty. Show the operation and permitted next actions on reopening.
-- [ ] Build a three-way resolver with base, both sides and editable result. Label sources with
+- [x] Build a three-way resolver with base, both sides and editable result. Label sources with
       actual roles and revisions, especially during rebase. Allow accepting either side or both
       per block, manual edits and an external merge tool. Handle missing stages, delete/modify,
       rename, binary, mode and submodule conflicts. Recheck file and stage identities before saving.
       Keep saving a result separate from marking it resolved.
-- [ ] Enable stash apply, pop and branch, merge, fast-forward, squash merge, ordinary rebase,
+- [x] Enable stash apply, pop and branch, merge, fast-forward, squash merge, ordinary rebase,
       cherry-pick and revert, including sequences. Show continue, skip and abort only where supported,
       with consequences and current progress. Check Git's operation state after each transition.
 
@@ -357,14 +412,14 @@ during editing and a conflicting pop that leaves the stash intact.
 
 ### 7 · Work with remotes
 
-- [ ] Add repository open, init and clone with destination checks, recent repositories, remote
+- [x] Add repository open, init and clone with destination checks, recent repositories, remote
       add/edit/remove, fetch, prune, pull and push. Show upstream, incoming/outgoing commits,
       explicit pull strategy and push source/destination including tags and new branches.
-- [ ] Integrate configured credential helpers, SSH agent, host verification and signing prompts
+- [x] Integrate configured credential helpers, SSH agent, host verification and signing prompts
       through a bounded interaction with the initiating window. Support cancel and actionable
       errors for missing helpers, declined trust and expired credentials. Add optional background
       fetch only by opt-in with no interactive prompts.
-- [ ] Preview remote ref deletion and rewritten history. Use an
+- [x] Preview remote ref deletion and rewritten history. Use an
       [explicit expected remote object ID](https://git-scm.com/docs/git-push) for a force-with-lease
       push. A changed remote requires review. On connection loss verify the remote before retrying.
 

@@ -36,7 +36,7 @@
 //! - The server socket (`unix/ipc.rs`) and its paths (`unix/paths.rs`), the clock and local midnight
 //!   (`unix/time.rs`) and random nonces (`unix/random.rs`).
 //! - The PTY's descriptor (`unix/pty.rs`, feature `pty`, which only `witty-pty` enables): `dup_master_fd`,
-//!   `set_nonblocking`, the `Waker` the writer and the reader wait on, and the master's size and foreground group
+//!   the `Waker` the writer and the reader wait on, and the master's size and foreground group
 //!   (`pty_size`, `set_pty_size`, `pty_foreground_group`). Its signatures name a descriptor type, because a PTY
 //!   master is nothing else; so do the keeper's socket's, whose packets carry descriptors, and
 //!   [`ProcessHandle::from_owned`] and [`ProcessHandle::try_clone`], which hand a pidfd across it.
@@ -125,7 +125,7 @@ pub use open::{Desktop, DesktopApp, DesktopQueries, OnOpenerFailure, ShellEditor
 pub use raw_window_handle;
 pub use token::{ActivationToken, MAX_ACTIVATION_TOKEN};
 #[cfg(unix)]
-pub use unix::child::{Pollable, Signal, signal_group, wait_readable};
+pub use unix::child::{Pollable, Signal, set_nonblocking, signal_group, wait_readable};
 #[cfg(all(unix, target_os = "linux"))]
 pub use unix::child::{ProcessHandle, Ready, wait_readable_or_exit};
 #[cfg(all(unix, target_os = "linux"))]
@@ -181,7 +181,7 @@ pub use unix::procfs::{
 #[cfg(all(unix, target_os = "linux", feature = "pty"))]
 pub use unix::pty::{Waker, Writable, attach_pty, poll_writable_or_woken, pty_shell};
 #[cfg(all(unix, feature = "pty"))]
-pub use unix::pty::{dup_master_fd, pty_foreground_group, pty_size, set_nonblocking, set_pty_size};
+pub use unix::pty::{dup_master_fd, pty_foreground_group, pty_size, set_pty_size};
 #[cfg(unix)]
 pub use unix::random::random_nonce;
 #[cfg(all(unix, target_os = "linux"))]

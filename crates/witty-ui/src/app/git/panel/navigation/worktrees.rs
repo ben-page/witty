@@ -22,11 +22,11 @@ impl Navigation<'_> {
         )
     }
 
-    pub(super) fn worktrees(&self, ui: &mut Ui, pending: &mut Option<Click>) -> Option<Action> {
+    pub(super) fn worktrees(&mut self, ui: &mut Ui, pending: &mut Option<Click>) -> Option<Action> {
         let now = ui.input(|i| i.time);
         let mut keep = false;
         let mut action = None;
-        for wt in &self.data.worktrees {
+        for (index, wt) in (0_u32..).zip(&self.data.worktrees) {
             let active = wt.path == self.data.root;
             let armed = pending.as_ref().is_some_and(|p| p.path == wt.path);
             let response = self.checkout(ui, wt, active, armed);
@@ -56,6 +56,9 @@ impl Navigation<'_> {
                 });
             }
             response.context_menu(|ui| {
+                if let Some(i) = self.state.manage.worktree(ui, self.commands, index) {
+                    action = Some(i.into());
+                }
                 if ui.button("Open in Next Tab").clicked() {
                     action = Some(self.open(wt.path.clone(), true));
                     ui.close();
@@ -97,7 +100,7 @@ impl Navigation<'_> {
         let id = ui.scope_id().with(("worktree", wt.path.as_str()));
         let r = ui
             .add_enabled_ui(!wt.prunable, |ui| {
-                row::navigation(ui, id, &title, &wt.branch, active || armed, self.c)
+                self.single_line(ui, id, &title, &wt.branch, active || armed)
             })
             .inner;
         if wt.prunable {
@@ -107,5 +110,87 @@ impl Navigation<'_> {
             "{}\n{}\nDouble-click to open in the next tab.",
             wt.path, wt.branch
         ))
+    }
+
+    fn single_line(
+        &self,
+        ui: &mut Ui,
+        id: egui::Id,
+        name: &str,
+        branch: &str,
+        active: bool,
+    ) -> Response {
+        use crate::line_text;
+        use egui::{FontId, vec2};
+        let (_, rect) = ui.allocate_space(vec2(ui.available_width(), 22.0));
+        let response = ui.interact(rect, id, egui::Sense::click());
+        if ui.is_rect_visible(rect) {
+            row::background(ui, &response, active, self.c);
+            let mid = rect.center().y;
+            let start = rect.left() + row::CHILD;
+            let end = rect.right() - 6.0;
+            let color = if active {
+                self.c.link_text
+            } else {
+                self.c.strong
+            };
+            let font = FontId::proportional(13.0);
+            let second = FontId::proportional(12.0);
+            let detail = if branch == name { "" } else { branch };
+            let room = (end - start).max(0.0);
+            let want = ui
+                .painter()
+                .layout_no_wrap(detail.into(), second.clone(), self.c.dim)
+                .size()
+                .x;
+            let reserve = if detail.is_empty() {
+                0.0
+            } else {
+                (want + 12.0).min(room * 0.45)
+            };
+            let title = line_text::paint(
+                ui.painter(),
+                name,
+                start,
+                end - reserve,
+                mid,
+                (&font, color),
+            );
+            if !detail.is_empty()
+                && let Some(label) = line_text::lay_out(
+                    ui.painter(),
+                    detail,
+                    end - title.right() - 8.0,
+                    (&second, self.c.dim),
+                )
+            {
+                line_text::place(
+                    ui.painter(),
+                    label.clone(),
+                    end - label.size().x,
+                    mid,
+                    self.c.dim,
+                );
+            }
+            let center = rect.left_center() + vec2(17.0, 0.0);
+            ui.painter().rect_stroke(
+                egui::Rect::from_center_size(center, vec2(10.0, 7.0)),
+                1.5,
+                egui::Stroke::new(1.0, color),
+                egui::StrokeKind::Inside,
+            );
+            ui.painter().line_segment(
+                [center + vec2(-4.0, -4.5), center + vec2(-1.0, -4.5)],
+                egui::Stroke::new(1.5, color),
+            );
+        }
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::Button,
+                ui.is_enabled(),
+                format!("{name}, {branch}"),
+            )
+        });
+        response
     }
 }

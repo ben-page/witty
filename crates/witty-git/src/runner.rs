@@ -29,6 +29,35 @@ pub(super) struct Run<'a> {
 }
 
 impl Run<'_> {
+    pub fn at<'a>(&'a self, folder: &'a str) -> Run<'a> {
+        Run {
+            git: self.git,
+            folder,
+            deadline: self.deadline,
+            cancelled: self.cancelled,
+        }
+    }
+
+    pub(super) fn limit_discovery(&self, command: &mut Command) -> Result<(), Failure> {
+        // A damaged or concurrently removed .git must never make Git walk up
+        // into the enclosing checkout. Use the real parent even through aliases.
+        let root = std::fs::canonicalize(self.folder).map_err(|_| Failure::Repository)?;
+        if let Some(parent) = root.parent() {
+            if parent.as_os_str().as_encoded_bytes().contains(&b':') {
+                // The ceiling is a colon-separated list with no escaping. An
+                // explicit local Git directory also disables upward discovery.
+                command.arg(if root.join(".git").exists() {
+                    "--git-dir=.git"
+                } else {
+                    "--git-dir=."
+                });
+            } else {
+                command.env("GIT_CEILING_DIRECTORIES", parent);
+            }
+        }
+        Ok(())
+    }
+
     pub fn remaining(&self) -> Result<Duration, Failure> {
         if (self.cancelled)() {
             return Err(Failure::Cancelled);
@@ -50,7 +79,8 @@ impl Run<'_> {
         one_is_success: bool,
     ) -> Result<Output, Failure> {
         self.remaining()?;
-        let mut child = Command::new("git")
+        let mut command = Command::new("git");
+        command
             .env_clear()
             .envs(self.git.env.iter().map(|(k, v)| (k, v)))
             .env("GIT_TERMINAL_PROMPT", "0")
@@ -79,17 +109,15 @@ impl Run<'_> {
                 "core.hooksPath=/dev/null",
                 "-C",
                 self.folder,
-            ])
-            .args(args)
-            .args(paths)
-            .spawn()
-            .map_err(|e| {
-                if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::PermissionDenied) {
-                    Failure::Unavailable
-                } else {
-                    Failure::Read
-                }
-            })?;
+            ]);
+        self.limit_discovery(&mut command)?;
+        let mut child = command.args(args).args(paths).spawn().map_err(|e| {
+            if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::PermissionDenied) {
+                Failure::Unavailable
+            } else {
+                Failure::Read
+            }
+        })?;
         let mut bytes = Vec::new();
         let result = self.collect(&mut child, &mut bytes, limit);
         match result {
@@ -153,7 +181,9 @@ pub(super) fn environment(
     let mut env: Vec<_> = vars
         .into_iter()
         .filter(|(k, v)| {
-            !k.as_encoded_bytes().starts_with(b"GIT_") || (k == "GIT_CONFIG_NOSYSTEM" && v == "1")
+            !k.as_encoded_bytes().starts_with(b"GIT_")
+                || (k == "GIT_CONFIG_NOSYSTEM" && v == "1")
+                || k == "GIT_ALLOW_PROTOCOL"
         })
         .collect();
     for (k, v) in &mut env {

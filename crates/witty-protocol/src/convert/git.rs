@@ -107,6 +107,7 @@ impl TryFrom<&Snapshot> for GitSnapshot {
             repo: WirePath::new(&s.repo).ok_or(Failure::Invalid)?,
             bare: s.bare,
             operation: s.operation.map(Into::into),
+            ongoing: s.ongoing.as_ref().map(Into::into),
             branch: WireText::cut(&s.branch),
             head: s.head.as_ref().map(WireText::cut),
             upstream: s
@@ -155,6 +156,10 @@ impl From<Failure> for GitAnswer {
             ),
             Failure::Repository => (
                 "Cannot open this repository. Check the root folder, permissions and Git ownership rules.",
+                true,
+            ),
+            Failure::Trust => (
+                "Witty could not read or save repository trust. Check the state directory and try again.",
                 true,
             ),
             Failure::Replaced => (

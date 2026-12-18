@@ -1,8 +1,10 @@
 //! Interactive repository views. The server owns the tab, target and page. A window keeps only
 //! the active board and patch, plus the selection and approval state of tabs still attached here.
 //! The picker and toolbar live in `panel`, comparisons in `diff` and history in `graph`.
-//! The `prepare` module builds patch rows off the render thread.
+//! The `window` module tracks workspace changes and replies. The `prepare` module builds
+//! patch rows off the render thread.
 //! Navigation is in `review`. The `explore` module draws trees, file lists and blame.
+//! The `write` module coordinates `stage`, `manage`, `remote` and `integration` actions.
 //! Shared list feedback is in `row`. The `state` module tracks requests and selection identities.
 
 use std::collections::HashMap;
@@ -19,13 +21,19 @@ use super::ClientApp;
 mod diff;
 mod explore;
 mod graph;
+mod integration;
+mod manage;
 mod panel;
 mod prepare;
+mod remote;
 mod review;
 mod row;
+mod stage;
 mod state;
 #[cfg(test)]
 mod tests;
+mod window;
+mod write;
 
 use state::View;
 
@@ -36,12 +44,14 @@ pub(super) struct GitUi {
     workspace: Option<WorkspaceId>,
     active: Option<TabId>,
     views: HashMap<TabId, View>,
+    edits: HashMap<write::Target, write::State>,
     serial: u64,
     queue: prepare::Queue,
 }
 
 enum Action {
     Read(GitQuery),
+    Write(Box<write::Intent>),
     Page(GitPageView),
     Inspect(u32),
     Review(review::Intent),
@@ -92,72 +102,6 @@ impl GitUi {
         self.active.is_some()
     }
 
-    /// The server may ignore a read during takeover. Drop the outstanding selection and fetch
-    /// a fresh snapshot after an abort. An unanswered approval remains unapproved.
-    pub(super) fn pause(&mut self) {
-        if let Some(view) = self.active.and_then(|id| self.views.get_mut(&id)) {
-            view.leave();
-        }
-    }
-
-    pub(super) fn reset(&mut self) {
-        *self = Self::default();
-    }
-
-    pub(super) fn reconcile(&mut self, ws: &WorkspaceView) {
-        if self.workspace != Some(ws.id) {
-            self.active = None;
-            self.views.clear();
-            self.workspace = Some(ws.id);
-        }
-        if !self.views.is_empty() {
-            self.views.retain(|tab, v| {
-                ws.tabs
-                    .iter()
-                    .find(|t| t.id == *tab)
-                    .is_some_and(|t| v.reconcile(t))
-            });
-        }
-        let active = ws
-            .tabs
-            .get(ws.active_tab as usize)
-            .filter(|t| matches!(t.content, TabContentView::Git { .. }));
-        let id = active.map(|t| t.id);
-        if self.active != id {
-            if let Some(old) = self.active.and_then(|i| self.views.get_mut(&i)) {
-                old.leave();
-            }
-            self.active = id;
-        }
-        if let Some(tab) = active
-            && let std::collections::hash_map::Entry::Vacant(entry) = self.views.entry(tab.id)
-            && let Some(view) = View::new(tab)
-        {
-            entry.insert(view);
-        }
-    }
-
-    pub(super) fn result(
-        &mut self,
-        ws: WorkspaceId,
-        tab: TabId,
-        id: u64,
-        answer: GitAnswer,
-    ) -> Option<&GitSnapshot> {
-        if self.workspace == Some(ws)
-            && self.active == Some(tab)
-            && let Some(view) = self.views.get_mut(&tab)
-            && let Some((_, query)) = view.pending.take_if(|(request, _)| *request == id)
-        {
-            let fresh = matches!(answer, GitAnswer::Snapshot(_));
-            view.receive(id, &query, answer);
-            if fresh {
-                return Some(&view.board.as_ref()?.data);
-            }
-        }
-        None
-    }
-
     fn draw(
         &mut self,
         ui: &mut Ui,
@@ -181,6 +125,10 @@ impl GitUi {
         if let Some(wait) = view.remaining(now) {
             ui.ctx().request_repaint_after(wait);
         }
+        let state = self
+            .edits
+            .entry((self.workspace?, tab, view.folder.clone()))
+            .or_default();
         let action = ui
             .scope_builder(
                 egui::UiBuilder::new().max_rect(area).id_salt(("git", tab)),
@@ -189,7 +137,11 @@ impl GitUi {
                     if !enabled {
                         ui.disable();
                     }
-                    panel::draw(ui, mirror, tab, view, colors)
+                    let action = panel::draw(ui, mirror, tab, view, colors, state);
+                    if enabled && let Some(a) = state.overlay(ui, tab, view, colors) {
+                        return Some(a);
+                    }
+                    action
                 },
             )
             .inner;
@@ -203,6 +155,28 @@ impl GitUi {
             && let Some(intent) = view.queued.take()
         {
             return Some(Action::Review(intent));
+        }
+        if (state.active() && (state.recovered || view.board.is_some()))
+            || view.viewer.picking()
+            || (view.board.is_some()
+                && (egui::Popup::is_any_open(ui.ctx()) || ui.input(|i| i.pointer.any_down())))
+        {
+            return None;
+        }
+        if focused
+            && view.authorized
+            && view.pending.is_none()
+            && view.board.is_some()
+            && state.background.is_some()
+        {
+            // The server starts its five-minute interval when the reviewed fetch
+            // finishes. Include a little slack for different clock resolution.
+            let next = *state.next_fetch.get_or_insert(now + 305.);
+            if now >= next {
+                return Some(write::Intent::Control(witty_protocol::write::Command::Tick).into());
+            }
+            ui.ctx()
+                .request_repaint_after(Duration::from_secs_f64(next - now));
         }
         if focused
             && view.authorized
@@ -265,6 +239,13 @@ impl ClientApp {
             return;
         };
         let msg = match action {
+            Action::Write(intent) => {
+                if let Some(message) = self.git.send_intent(*intent) {
+                    self.send(message);
+                    self.ctx.request_repaint();
+                }
+                return;
+            }
             Action::Read(query) => {
                 if view.wait_for_refresh(&query) {
                     self.ctx.request_repaint();

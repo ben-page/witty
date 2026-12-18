@@ -21,6 +21,7 @@ pub mod review;
 mod row;
 mod search;
 mod version;
+pub mod write;
 
 pub use capped::{WireChars, WireName, WirePath, WireText, WireToken, WireVec, WireVersion};
 pub use caps::{
@@ -126,4 +127,7 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 /// - 38: paged Git history, frozen revision checks, file history and blame, object and path
 ///   selection, comparison controls and explicit editor requests.
 /// - 39: workspace window ownership, directory creation and moving workspaces between windows.
-pub const PROTO_VERSION: u32 = 39;
+/// - 40: Git tab presence in workspace summaries, persistent repository trust, operation
+///   preview, confirmation, progress, interaction and recovery. Git snapshots carry
+///   ongoing conflict state and receive coalesced change notifications.
+pub const PROTO_VERSION: u32 = 40;

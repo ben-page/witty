@@ -133,6 +133,18 @@ use crate::tray_helper::tray_launcher;
 const USAGE: &str = "usage: witty-server [--foreground | hook [<adapter-id>]]";
 
 fn main() -> anyhow::Result<ExitCode> {
+    // Git starts this helper with one prompt argument. Never enter logging or service
+    // startup, and return the answer only to the pipe inherited from Git.
+    if let Some((ok, answer)) = witty_git::askpass::handle() {
+        use std::io::Write as _;
+        return Ok(
+            if ok && writeln!(std::io::stdout().lock(), "{answer}").is_ok() {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            },
+        );
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.as_slice() {
         [] => daemonize(),
@@ -373,7 +385,11 @@ fn run_server(
     cfg.integration_dir = integration_dir;
     cfg.host_name = witty_platform::host_name();
     cfg.context = context;
-    cfg.git = Some(Arc::new(witty_git::Git::new(std::env::vars_os())));
+    cfg.git = Some(Arc::new(
+        witty_git::Git::new(std::env::vars_os())
+            .with_askpass(std::env::current_exe().ok())
+            .with_trust(Box::new(witty_persist::JsonGitTrust::new(&base.state))),
+    ));
     cfg.agents = agents;
     cfg.inbox = inbox;
     cfg.hook_socket = hook_socket;

@@ -1,0 +1,304 @@
+//! Working-only check marks are separate from text selection. `gutter` paints the
+//! checkboxes. Requests use the original patch row even when the viewer is split.
+
+mod gutter;
+
+use super::{
+    super::write::{Context, Intent},
+    Kind, Patch, Selection, Side, Viewer,
+};
+use egui::Ui;
+use std::collections::BTreeSet;
+use witty_core::git::stage::{Action as Operation, MAX_PICKS};
+use witty_protocol::{
+    GitQuery, WireVec,
+    write::stage::{Action, Request, Selection as Choice},
+};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Review {
+    id: u64,
+    generation: u64,
+    row: u32,
+    digest: u64,
+    action: Action,
+    discard: bool,
+}
+
+impl Review {
+    fn new(cx: &Context<'_>, p: &Patch) -> Option<Self> {
+        let (row, staged) = match cx.selected.as_ref()? {
+            GitQuery::File { row, staged } | GitQuery::Working { row, staged, .. } => {
+                (*row, *staged)
+            }
+            _ => return None,
+        };
+        let file = cx.data.files.get(row as usize)?;
+        let action = if staged {
+            Action::Unstage
+        } else {
+            Action::Stage
+        };
+        if p.capped
+            || p.truncated
+            || p.combined
+            || p.hunks.is_empty()
+            || p.changed.is_empty()
+            || !Operation::from(action).accepts(file.xy, file.conflict)
+        {
+            return None;
+        }
+        Some(Self {
+            id: cx.patch?,
+            generation: cx.generation,
+            row,
+            digest: p.digest,
+            action,
+            discard: !staged && Operation::Discard.accepts(file.xy, file.conflict),
+        })
+    }
+
+    fn send(self, action: Action, selection: Choice) -> Intent {
+        Intent::Stage(Request::Partial {
+            action,
+            review: self.id,
+            selection,
+        })
+    }
+
+    fn verb(self) -> &'static str {
+        if self.action == Action::Unstage {
+            "Unstage"
+        } else {
+            "Stage"
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Picks {
+    review: Option<Review>,
+    marks: BTreeSet<usize>,
+    anchor: Option<(usize, Side)>,
+    pending: Option<(Action, Choice)>,
+    menu_open: bool,
+    enabled: bool,
+    over_limit: bool,
+}
+
+impl Patch {
+    fn hunk(&self, row: usize) -> usize {
+        self.hunks.partition_point(|h| *h <= row).saturating_sub(1)
+    }
+
+    fn changes_in(&self, start: usize, end: usize) -> &[usize] {
+        let from = self.changed.partition_point(|i| *i < start);
+        let to = self.changed.partition_point(|i| *i < end);
+        &self.changed[from..to]
+    }
+
+    fn hunk_changes(&self, row: usize) -> &[usize] {
+        let n = self.hunk(row);
+        let end = self.hunks.get(n + 1).copied().unwrap_or(self.rows.len());
+        self.changes_in(self.hunks[n], end)
+    }
+}
+
+impl Picks {
+    /// The parent opts in once per frame. Drawing a historical patch cannot inherit
+    /// an activated gutter, even if a commit and a working diff have identical text.
+    pub(super) fn begin(&mut self) {
+        if !self.enabled {
+            *self = Self::default();
+        }
+        self.enabled = false;
+        self.menu_open = false;
+    }
+
+    pub(super) fn toggle(&mut self, p: &Patch, at: usize, side: Side, extend: bool) {
+        if self.review.is_none() {
+            return;
+        }
+        let anchor = self
+            .anchor
+            .filter(|(_, lane)| extend && side == *lane)
+            .map_or(at, |(i, _)| i);
+        let rows = if p.rows[at].kind == Kind::Hunk {
+            p.hunk_changes(at)
+        } else {
+            p.changes_in(at.min(anchor), at.max(anchor) + 1)
+        };
+        self.toggle_range(p, rows, side);
+        self.anchor = Some((at, side));
+    }
+
+    fn toggle_range(&mut self, p: &Patch, rows: &[usize], side: Side) {
+        let visible = |index: &&usize| side == Side::Wide || p.side(**index, true) == side;
+        let missing = rows
+            .iter()
+            .filter(visible)
+            .filter(|i| !self.marks.contains(i))
+            .count();
+        self.over_limit = self.marks.len() + missing > MAX_PICKS;
+        if self.over_limit {
+            return;
+        }
+        for &i in rows.iter().filter(visible) {
+            if missing == 0 {
+                self.marks.remove(&i);
+            } else {
+                self.marks.insert(i);
+            }
+        }
+    }
+
+    pub(super) fn space(&mut self, ui: &Ui, p: &Patch, selection: Selection) {
+        if self.review.is_none()
+            || !ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space))
+        {
+            return;
+        }
+        if selection.anchor == selection.row {
+            self.toggle(
+                p,
+                selection.row,
+                selection.side,
+                ui.input(|i| i.modifiers.shift),
+            );
+        } else {
+            let lo = selection.anchor.min(selection.row);
+            let hi = selection.anchor.max(selection.row) + 1;
+            self.toggle_range(p, p.changes_in(lo, hi), selection.side);
+        }
+    }
+
+    fn chosen(&self) -> Option<Choice> {
+        let indices = self
+            .marks
+            .iter()
+            .map(|r| u32::try_from(*r).ok())
+            .collect::<Option<Vec<_>>>()?;
+        Some(Choice::Lines(WireVec::try_new(indices).ok()?))
+    }
+
+    pub(super) fn menu(&mut self, ui: &mut Ui, p: &Patch, s: Selection) {
+        let Some(review) = self.review else {
+            return;
+        };
+        self.menu_open = true;
+        let row = &p.rows[s.row];
+        if row.target.is_none() && row.kind != Kind::Hunk {
+            return;
+        }
+        ui.separator();
+        if matches!(row.kind, Kind::Added | Kind::Removed) {
+            let title = if self.marks.contains(&s.row) {
+                "Uncheck line"
+            } else {
+                "Check line"
+            };
+            if ui.button(title).clicked() {
+                self.toggle(p, s.row, s.side, false);
+                ui.close();
+            }
+        }
+        if s.anchor != s.row && ui.button("Check changed lines in selection").clicked() {
+            self.toggle_range(
+                p,
+                p.changes_in(s.anchor.min(s.row), s.anchor.max(s.row) + 1),
+                s.side,
+            );
+            ui.close();
+        }
+        let Ok(hunk) = u32::try_from(p.hunks[p.hunk(s.row)]) else {
+            return;
+        };
+        let action = if ui.button(format!("{} this hunk", review.verb())).clicked() {
+            Some(review.action)
+        } else if review.discard && ui.button("Discard this hunk…").clicked() {
+            Some(Action::Discard)
+        } else {
+            None
+        };
+        if let Some(action) = action {
+            self.pending = Some((action, Choice::Hunk(hunk)));
+            ui.close();
+            ui.ctx().request_repaint();
+        }
+    }
+
+    fn toolbar(&mut self, ui: &mut Ui, p: &Patch, cx: &Context<'_>, at: usize) -> Option<Intent> {
+        let review = self.review?;
+        if let Some((action, choice)) = self.pending.take() {
+            return Some(review.send(action, choice));
+        }
+        let count = self.marks.len();
+        let hunk = p.hunk(at);
+        let unit = match count {
+            0 => "hunk".into(),
+            1 => "1 line".into(),
+            n => format!("{n} lines"),
+        };
+        let mut clicked = None;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 5.0;
+            if count == 0 {
+                ui.colored_label(cx.c.dim, format!("Hunk {} / {}", hunk + 1, p.hunks.len()));
+            }
+            if ui.button(format!("{} {unit}", review.verb())).clicked() {
+                clicked = Some(review.action);
+            }
+            if review.discard && ui.button(format!("Discard {unit}…")).clicked() {
+                clicked = Some(Action::Discard);
+            }
+            if count > 0 && ui.button("Clear").clicked() {
+                self.marks.clear();
+                self.over_limit = false;
+                self.anchor = None;
+            }
+            if count == 0 && ui.available_width() > 190.0 {
+                ui.colored_label(cx.c.dim, "Check lines or press Space");
+            }
+        });
+        if self.over_limit {
+            ui.colored_label(
+                cx.c.warn_text,
+                "Select at most 65,536 changed lines at once.",
+            );
+        }
+        let action = clicked?;
+        let choice = if count == 0 {
+            Choice::Hunk(u32::try_from(p.hunks[hunk]).ok()?)
+        } else {
+            self.chosen()?
+        };
+        Some(review.send(action, choice))
+    }
+}
+
+impl Viewer {
+    pub(in crate::app::git) fn picking(&self) -> bool {
+        !self.picks.marks.is_empty() || self.picks.menu_open || self.picks.pending.is_some()
+    }
+
+    pub(in crate::app::git) fn staging(
+        &mut self,
+        ui: &mut Ui,
+        p: &Patch,
+        cx: &Context<'_>,
+    ) -> Option<Intent> {
+        let review = Review::new(cx, p);
+        if self.picks.review != review {
+            self.picks = Picks {
+                review,
+                ..Picks::default()
+            };
+        }
+        self.picks.enabled = review.is_some();
+        let at = self
+            .selected
+            .filter(|_| self.digest == Some(p.digest))
+            .map_or(self.top, |s| s.row);
+        self.picks.toolbar(ui, p, cx, at)
+    }
+}
