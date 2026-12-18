@@ -257,7 +257,8 @@ use screenshot::ShotState;
 /// transparent, so a value below 1.0 waits for a new window. A transparent window applies
 /// every change live and needs no notice.
 fn opacity_notice(opened_transparent: bool, new_opacity: f32) -> Option<&'static str> {
-    (!opened_transparent && new_opacity < 1.0).then_some("Opacity takes effect in new windows.")
+    (!opened_transparent && new_opacity < 1.0)
+        .then_some("New windows can use this opacity if the display supports transparency.")
 }
 
 /// The window's side of the scratch terminal.
@@ -669,15 +670,49 @@ fn window_has_focus(ctx: &egui::Context) -> bool {
 mod tests {
     use super::*;
 
+    const OPACITY_NOTICE: &str =
+        "New windows can use this opacity if the display supports transparency.";
+
     #[test]
     fn opacity_change_needs_a_new_window_notice() {
         let notice = opacity_notice(false, 0.8);
-        assert_eq!(notice, Some("Opacity takes effect in new windows."));
+        assert_eq!(notice, Some(OPACITY_NOTICE));
         // Back to opaque in an opaque window: nothing to wait for.
         assert_eq!(opacity_notice(false, 1.0), None);
         // A transparent window applies every change live.
         assert_eq!(opacity_notice(true, 0.8), None);
         assert_eq!(opacity_notice(true, 1.0), None);
+    }
+
+    #[test]
+    fn opacity_on_reload_depends_on_how_the_window_opened() {
+        use witty_platform::Compositing;
+
+        for (start, display, live) in [
+            (1.0, Compositing::Composited, false),
+            (0.85, Compositing::NotComposited, false),
+            (0.85, Compositing::Composited, true),
+            (0.85, Compositing::Unknown, true),
+        ] {
+            let mut app = ClientApp::for_test();
+            app.settings.get_mut().window.opacity = start;
+            app.transparent = see_through(start, display);
+            let initial = if live { start } else { 1.0 };
+            assert_eq!(app.window_opacity().to_bits(), initial.to_bits());
+
+            for opacity in [0.7, 1.0, 0.6] {
+                let mut new = app.settings.get().clone();
+                new.window.opacity = opacity;
+                app.on_settings_loaded(new, &[]);
+                let drawn = if live { opacity } else { 1.0 };
+                assert_eq!(app.window_opacity().to_bits(), drawn.to_bits());
+                assert_eq!(
+                    app.notice.take().as_ref().map(|(text, _)| text.as_str()),
+                    (!live && opacity < 1.0).then_some(OPACITY_NOTICE),
+                    "opened at {start} on {display:?}, changed to {opacity}"
+                );
+            }
+        }
     }
 
     /// Settings whose default profile starts in `~/x`, and a home that takes the expanded folder over the wire's

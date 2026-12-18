@@ -249,9 +249,12 @@ blinking cursor: blinking would wake every window twice a second, and Witty keep
 |---|---|---|
 | `opacity` | `1.0` | 0.1 to 1.0 |
 
-`opacity` applies to the terminal's default background only. A cell with a background of its own, and the chrome,
-stay opaque. A window opened with opacity 1.0 stays opaque until it is reopened; a window opened below 1.0 follows
-later changes. Below 1.0 needs a compositor that supports transparency.
+`opacity` applies only to the terminal's default background. Cells with their own background and the chrome stay
+opaque. Transparency requires a compositor. If Witty detects that the display has no compositor when a window opens,
+it draws the default background at 1.0 for the life of that window, even if `opacity` is below 1.0.
+
+A window opened at 1.0 also stays opaque. To use a lower value, open a new window after changing the setting.
+A window opened with transparency follows later changes immediately.
 
 ## `[gpu]`
 
