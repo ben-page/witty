@@ -61,6 +61,8 @@ pub(super) struct WorkspacesUi {
     /// `list` as the switcher, menus and palette show it; recomputed when
     /// the list or this window's workspace changes.
     pub(super) switcher: Vec<SwitcherEntry>,
+    /// Stable for one connection, including when a new list and the view arrive separately.
+    owner: Option<witty_protocol::WindowId>,
     /// Whether another workspace is parked in this window.
     has_siblings: bool,
     /// The preferences last sent to the server (`None`: not sent on this
@@ -98,7 +100,7 @@ impl ClientApp {
     pub(super) fn move_tab_to_new_window(&mut self, tab: TabId) {
         match self.mirror.workspace().map(|ws| move_tab_outcome(ws, tab)) {
             Some(MoveTabOutcome::Move(tab)) => {
-                self.move_reviewed_tab(ClientMsg::MoveTabToNewWindow { tab });
+                self.move_reviewed(ClientMsg::MoveTabToNewWindow { tab });
             }
             Some(MoveTabOutcome::OnlyTab) => self.show_notice(ONLY_ONE_TAB),
             Some(MoveTabOutcome::Nothing) | None => {}
@@ -143,6 +145,12 @@ impl ClientApp {
             .iter()
             .find(|e| Some(e.id) == current)
             .and_then(|e| e.owner);
+        if let Some(owner) = owner
+            && list.iter().any(|ws| ws.shown && Some(ws.id) == current)
+            && *self.workspaces.owner.get_or_insert(owner) == owner
+        {
+            self.git.retain_owned(list, owner);
+        }
         self.workspaces.has_siblings = owner.is_some()
             && list
                 .iter()
@@ -207,7 +215,7 @@ impl ClientApp {
             WorkspaceCommand::End(id) => self.ask_end_workspace(id),
             WorkspaceCommand::Move(workspace, new_window) => {
                 if mode == witty_config::WindowMode::Switcher {
-                    self.send(ClientMsg::MoveWorkspace {
+                    self.move_reviewed(ClientMsg::MoveWorkspace {
                         workspace,
                         new_window,
                     });
@@ -219,7 +227,7 @@ impl ClientApp {
             }
             WorkspaceCommand::MoveTab(tab, choice) => {
                 if self.has_tab(tab) {
-                    self.move_reviewed_tab(ClientMsg::MoveTabToWorkspace {
+                    self.move_reviewed(ClientMsg::MoveTabToWorkspace {
                         tab,
                         to: target(choice),
                     });

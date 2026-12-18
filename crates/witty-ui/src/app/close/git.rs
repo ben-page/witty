@@ -35,6 +35,7 @@ impl ClientApp {
                     self.git.workspace_risks(*workspace)
                 }
             }
+            [ClientMsg::MoveWorkspace { workspace, .. }] => self.git.workspace_risks(*workspace),
             [ClientMsg::CloseTerminal { term }] => self.terminal_risks(*term),
             [
                 ClientMsg::MoveTabToWorkspace { tab, .. }
@@ -108,8 +109,24 @@ impl ClientApp {
     }
 
     /// The receiving window has no access to drafts or prompts in this one.
-    pub(in crate::app) fn move_reviewed_tab(&mut self, msg: ClientMsg) {
-        if self.message_risks(std::slice::from_ref(&msg)) == (false, false) {
+    pub(in crate::app) fn move_reviewed(&mut self, msg: ClientMsg) {
+        if let ClientMsg::MoveWorkspace {
+            workspace,
+            new_window: false,
+        } = &msg
+            && self
+                .workspace_list()
+                .iter()
+                .any(|ws| ws.id == *workspace && ws.owner.is_some() && ws.has_git)
+        {
+            // Drafts are private. The recipient can see that a Git tab exists,
+            // but only its owner can tell whether the user is editing a draft.
+            self.open_dialog(Dialog::Confirm {
+                text: "Move this workspace here? Any unsent Git drafts in the other window will be lost. A Git operation may still need input there.".into(),
+                ok: "Move",
+                then: Confirmed::Send(vec![msg]),
+            });
+        } else if self.message_risks(std::slice::from_ref(&msg)) == (false, false) {
             self.send(msg);
         } else if matches!(msg, ClientMsg::DropTabOutside { .. }) {
             // Claims depend on recent pointer movement. After a modal response,
@@ -119,7 +136,12 @@ impl ClientApp {
             );
         } else {
             self.open_dialog(Dialog::Confirm {
-                text: "Move this tab?".into(),
+                text: if matches!(msg, ClientMsg::MoveWorkspace { .. }) {
+                    "Move this workspace?"
+                } else {
+                    "Move this tab?"
+                }
+                .into(),
                 ok: "Move",
                 then: Confirmed::Send(vec![msg]),
             });

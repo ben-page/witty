@@ -4,6 +4,22 @@ use super::super::{GitUi, review};
 use witty_protocol::{TabId, WorkspaceId, write::Event};
 
 impl GitUi {
+    /// Only drop drafts once the server confirms a workspace has moved or ended.
+    /// A parked workspace can return here. A truncated list is inconclusive.
+    pub(in crate::app) fn retain_owned(
+        &mut self,
+        list: &[witty_protocol::WorkspaceSummary],
+        owner: witty_protocol::WindowId,
+    ) {
+        self.edits.retain(|(id, _, _), _| {
+            Some(*id) == self.workspace
+                || match list.iter().find(|ws| ws.id == *id) {
+                    Some(ws) => ws.owner.is_none_or(|window| window == owner),
+                    None => list.len() >= witty_protocol::MAX_WORKSPACES,
+                }
+        });
+    }
+
     /// Whether the affected views hold unsubmitted drafts or in-progress commands.
     pub(in crate::app) fn risks(&self, tabs: Option<&[TabId]>) -> (bool, bool) {
         self.risk_matching(|_, tab| tabs.is_none_or(|ids| ids.contains(&tab)))

@@ -369,11 +369,16 @@ the new state. Other programs can still write to the repository while Git runs. 
 interrupt Git after some changes have landed. Check **Details**, the working files and relevant
 refs, including the remote tip after a dropped connection, before trying again.
 
-Witty warns before closing a tab with a draft or a running command. Use **Move to Workspace**
-in the tab menu if dragging is blocked. Drafts stay in window memory and are absent from saved
-layouts. On reattach, the same running server can report an operation still in progress or its
-recent result. It keeps up to 32 results in memory. After a server restart inspect the repository
-itself. Witty never automatically repeats a commit or push.
+Witty warns before closing or moving a tab with a draft or a running command.
+Use **Move to Workspace** in the tab menu if dragging is blocked. Switching workspaces in the
+same window keeps your drafts. Moving a workspace to another window loses them. **Move here**
+warns whenever the other workspace has a Git tab because only the original window can see
+its drafts.
+
+Drafts stay in window memory and are absent from saved layouts. On reattach, the same running
+server can report an operation still in progress or its recent result. It keeps up to 32 results
+in memory. After a server restart inspect the repository itself. Witty never automatically
+repeats a commit or push.
 
 ### Compare commits
 

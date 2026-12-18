@@ -148,6 +148,9 @@ Wire version 40 adds approval lookup and revocation, commands, private progress,
 prompt events, and results. Command messages are independent of terminal input. A window keeps
 unsent drafts by workspace, tab and target. Neither authentication answers nor drafts belong
 in a layout, a workspace update or a diagnostic. Closing or moving checks for pending work.
+The workspace list reports whether a workspace contains a Git tab. When another window requests
+a move, it can warn about possible draft loss without learning if someone is editing or what
+they wrote. The owner retains a parked workspace's drafts until a move or closure is confirmed.
 
 The server assigns an operation ID. A request names the attached workspace, active tab, snapshot
 generation and published selections. The server resolves these to its own exact paths and IDs.

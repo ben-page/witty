@@ -300,7 +300,7 @@ impl ClientApp {
         let release = classify_release(pos, self.ctx.content_rect(), tab_bar);
         tracing::debug!(tab = ?drag.tab, ?pos, ?release, "dragged tab released");
         if release == Release::Outside {
-            self.move_reviewed_tab(ClientMsg::DropTabOutside { tab: drag.tab });
+            self.move_reviewed(ClientMsg::DropTabOutside { tab: drag.tab });
         }
     }
 

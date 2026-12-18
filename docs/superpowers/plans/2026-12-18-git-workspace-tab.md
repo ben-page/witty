@@ -231,7 +231,10 @@ See [the Git tab guide](../../user/workspaces.md#git-tabs) for the controls and
   A stale selection or partial patch cannot widen the operation. File hashes use the remaining
   status deadline. A shorter budget lost evidence even on a small file under load.
 - Commit and conflict drafts remain local to a window and checkout. A close warning protects
-  unsubmitted changes. An encrypted draft store would need a separate retention decision. The
+  unsubmitted changes. The owner can warn about a specific draft when moving a workspace.
+  A different window only knows whether a workspace contains a Git tab. Its move warning can
+  be unnecessary for a clean tab, but sending edit status on every draft change would expose
+  activity to other clients. An encrypted draft store would need a separate retention decision. The
   running server retains recent results on detach. After a crash the next view starts from Git's
   operation markers. Replaying an ambiguous command could duplicate a commit or remote update.
 - Init and clone reserve a new directory. Reusing an existing empty directory would require
@@ -259,6 +262,9 @@ See [the Git tab guide](../../user/workspaces.md#git-tabs) for the controls and
   repository. The remote tip matched the reviewed commit. Both checkouts reopened after restart
   without prompting. A later SSH-signed commit verified with Git. Forgetting from one checkout
   made both request approval again. The picker limit was also tested across server restarts.
+- Before integrating the new workspace move commands, the workspace gate passed 8,294 Rust
+  tests and 391 script checks with 53 Rust tests ignored. The focus test first reproduced
+  a picker missing an approval in another window, then passed for both tab and window changes.
 
 ## Delivery sequence
 

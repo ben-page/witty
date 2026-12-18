@@ -78,6 +78,90 @@ fn close_others_and_move_target_only_the_affected_git_tabs() {
 }
 
 #[test]
+fn moving_a_workspace_reviews_only_its_own_git_drafts_and_operations() {
+    for (dirty, running) in [(true, false), (false, true), (false, false)] {
+        let mut app = window(dirty, running);
+        app.settings.get_mut().workspaces.window_mode = witty_config::WindowMode::Switcher;
+        let workspace = app.mirror.workspace().unwrap().id;
+        let send = Command::MoveWorkspace(workspace, true);
+        let msg = ClientMsg::MoveWorkspace {
+            workspace,
+            new_window: true,
+        };
+        if dirty || running {
+            assert_eq!(sent_by(&mut app, send), []);
+            assert!(text(&app).contains("workspace"));
+            assert_eq!(text(&app).contains("unsent Git"), dirty);
+            assert_eq!(text(&app).contains("Git operation"), running);
+            app.close_dialog();
+            assert_eq!(app.git.workspace_risks(workspace), (dirty, running));
+            assert_eq!(sent_by(&mut app, send), []);
+            assert_eq!(confirm(&mut app), [msg]);
+        } else {
+            assert_eq!(sent_by(&mut app, send), [msg]);
+            assert!(!app.dialog.is_open());
+        }
+    }
+}
+
+#[test]
+fn an_incoming_git_workspace_warns_without_disclosing_another_windows_drafts() {
+    use witty_protocol::{WindowId, WorkspaceId, WorkspaceSummary};
+    let mut app = window(false, false);
+    app.settings.get_mut().workspaces.window_mode = witty_config::WindowMode::Switcher;
+    let workspace = WorkspaceId::from(147);
+    for git in [false, true] {
+        app.set_workspaces(vec![WorkspaceSummary {
+            id: workspace,
+            owner: Some(WindowId::from(9)),
+            has_git: git,
+            ..WorkspaceSummary::default()
+        }]);
+        let messages = sent_by(&mut app, Command::MoveWorkspace(workspace, false));
+        let msg = ClientMsg::MoveWorkspace {
+            workspace,
+            new_window: false,
+        };
+        if git {
+            assert_eq!(messages, []);
+            assert!(text(&app).contains("other window"));
+            assert!(text(&app).contains("Git drafts"));
+            assert_eq!(confirm(&mut app), [msg]);
+        } else {
+            assert_eq!(messages, [msg]);
+        }
+    }
+}
+
+#[test]
+fn moving_a_workspace_clears_former_drafts_only_after_ownership_changes() {
+    use witty_protocol::{WindowId, WorkspaceId, WorkspaceSummary};
+    let mut app = window(true, false);
+    let mut other = app.mirror.workspace().unwrap().clone();
+    let previous = other.id;
+    other.id = WorkspaceId::from(99);
+    let current = other.id;
+    other.tabs = [other.tabs[0].clone()].into();
+    other.active_tab = 0;
+    app.show(other);
+    let item = |id, owner: u64| WorkspaceSummary {
+        id,
+        shown: id == current,
+        owner: Some(WindowId::from(owner)),
+        has_git: id == previous,
+        ..WorkspaceSummary::default()
+    };
+    app.set_workspaces(vec![item(current, 2), item(previous, 2)]);
+    assert!(app.git.workspace_risks(previous).0);
+    // A newer list can arrive while the former workspace is still on screen.
+    // Its new owner must not cause parked drafts in this window to disappear.
+    app.set_workspaces(vec![item(current, 3), item(previous, 2)]);
+    assert!(app.git.workspace_risks(previous).0);
+    app.set_workspaces(vec![item(current, 2), item(previous, 3)]);
+    assert!(!app.git.workspace_risks(previous).0);
+}
+
+#[test]
 fn native_and_command_window_close_confirm_once_and_detach_exactly_once() {
     for native in [true, false] {
         let mut app = window(true, true);
@@ -194,11 +278,11 @@ fn reconnect_and_dismiss_preserve_the_banner_semantics() {
 fn expired_drag_cannot_move_a_dirty_tab_to_an_unintended_window() {
     for (dirty, running) in [(true, false), (false, true)] {
         let mut app = window(dirty, running);
-        app.move_reviewed_tab(ClientMsg::DropTabOutside { tab: GIT });
+        app.move_reviewed(ClientMsg::DropTabOutside { tab: GIT });
         assert_eq!(app.take_sent(), []);
         assert!(!app.dialog.is_open());
         assert!(super::notice(&app).is_some_and(|note| note.contains("Move to Workspace")));
-        app.move_reviewed_tab(ClientMsg::DropTabOutside { tab: TabId(12) });
+        app.move_reviewed(ClientMsg::DropTabOutside { tab: TabId(12) });
         assert_eq!(
             app.take_sent(),
             [ClientMsg::DropTabOutside { tab: TabId(12) }]
