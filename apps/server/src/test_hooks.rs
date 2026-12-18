@@ -182,6 +182,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn panic_file_terminal_contract() {
+        let dir = tempfile::tempdir().expect("private triggers");
+        let scripts = witty_pty::testing::ScriptedSpawner::new();
+        let spawner = PanicOnSpawn {
+            inner: scripts.clone(),
+            file: dir.path().join("unarmed"),
+        };
+        witty_pty::testing::conformance::spawner(&spawner, Some(&scripts));
+    }
+
+    #[test]
     fn a_start_is_held_while_its_file_exists_within_its_bound() {
         let dir = tempfile::tempdir().expect("tempdir");
         let file = dir.path().join("hold");

@@ -292,3 +292,8 @@ fn an_adopted_terminal_parses_its_screen_at_the_now_handed_over() {
     io.kill();
     reap(&mut o.child);
 }
+
+#[test]
+fn real_pty_terminal_contract() {
+    witty_pty::testing::conformance::spawner(&PtySpawner, None);
+}

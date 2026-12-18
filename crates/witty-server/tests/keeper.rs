@@ -11,6 +11,7 @@ mod common;
 use std::collections::HashMap;
 use std::os::fd::OwnedFd;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use common::{TestClient, TestServer, args, attach, attach_with, leaves, poll_until};
 use witty_core::TerminalId as CoreTerminalId;
@@ -132,6 +133,15 @@ impl TerminalIo for KillLoggingIo {
     }
     fn cwd_is_canonical(&self) -> bool {
         self.inner.cwd_is_canonical()
+    }
+    fn begin_pause(&self) {
+        self.inner.begin_pause();
+    }
+    fn await_pause(&self, deadline: Instant) -> Result<(), PtyError> {
+        self.inner.await_pause(deadline)
+    }
+    fn resume(&self) {
+        self.inner.resume();
     }
     fn kill(&self) {
         self.log.push(Call::Kill(self.id));
@@ -346,4 +356,13 @@ fn a_lost_keeper_tells_each_window_open_once() {
     later.sync();
     assert!(!later.notices.contains(&notice), "{:?}", later.notices);
     assert_eq!(subscribed(&mut later), Some(lost));
+}
+
+#[test]
+fn kill_logging_terminal_contract() {
+    let spawner = KillLogging {
+        log: Log::default(),
+    };
+    witty_pty::testing::conformance::spawner(&spawner, None);
+    assert!(matches!(spawner.log.calls().as_slice(), [Call::Kill(a), Call::Kill(b)] if a == b));
 }

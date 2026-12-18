@@ -586,3 +586,20 @@ fn queries_for_another_windows_terminal_answer_empty() {
         assert_eq!(a.links, [(13, None)]);
     }
 }
+
+#[test]
+#[should_panic(expected = "deliberate panic in resize")]
+fn the_panicking_resize_violates_the_terminal_contract() {
+    let spawner = PanickingSpawner::default();
+    witty_pty::testing::conformance::spawner(&spawner, Some(&spawner.inner));
+}
+
+#[test]
+fn in_folder_terminal_contract() {
+    let (_dir, folder) = canonical_tempdir();
+    let spawner = InFolder {
+        inner: ScriptedSpawner::new(),
+        folder,
+    };
+    witty_pty::testing::conformance::spawner(&spawner, Some(&spawner.inner));
+}

@@ -388,3 +388,9 @@ fn the_agent_host_is_told_the_folder_asked_for() {
 }
 
 mod views;
+
+#[test]
+fn starts_in_os_terminal_contract() {
+    let spawner = StartsInOs(ScriptedSpawner::new());
+    witty_pty::testing::conformance::spawner(&spawner, Some(&spawner.0));
+}

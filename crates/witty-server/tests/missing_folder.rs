@@ -183,3 +183,15 @@ fn a_timed_out_start_never_retries_and_kills_a_late_success() {
 fn quitting_abandons_an_unfinished_start_and_kills_a_late_success() {
     check_other_window(false, WhileHeld::Quit);
 }
+
+#[test]
+fn stalled_start_terminal_contract() {
+    let spawner = StalledStart {
+        scripts: ScriptedSpawner::new(),
+        folder: "/held".into(),
+        after_check: false,
+        entered: bounded(1).0,
+        release: bounded(0).1,
+    };
+    witty_pty::testing::conformance::spawner(&spawner, Some(&spawner.scripts));
+}

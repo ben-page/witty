@@ -433,3 +433,17 @@ fn an_upgrade_does_not_wait_for_a_hung_window() {
     assert!(state.screens.contains_key(&t));
     assert_eq!(size(&script(&older.spawner, t).shared()), OLD);
 }
+
+#[test]
+fn reply_at_pause_terminal_contract() {
+    let scripts = ScriptedSpawner::new();
+    let spawner = RepliesAtThePause {
+        inner: scripts.clone(),
+        signals: Signals {
+            looked: unbounded().0,
+            resuming: unbounded().0,
+            go_on: bounded(0).1,
+        },
+    };
+    witty_pty::testing::conformance::spawner(&spawner, Some(&scripts));
+}

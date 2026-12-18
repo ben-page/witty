@@ -305,3 +305,9 @@ pub(super) fn saved_held(layout: &SavedLayout, id: u64) -> Option<String> {
         .find(|l| l.id == Some(CoreTerminalId::from(id)))
         .and_then(|l| l.held.clone())
 }
+
+#[test]
+fn panic_on_spawn_terminal_contract() {
+    let spawner = PanicOnSpawn::default();
+    witty_pty::testing::conformance::spawner(&spawner, Some(&spawner.inner));
+}

@@ -242,3 +242,26 @@ fn the_harness_hands_over_the_ops_of_a_window_unrun() {
     assert!(h.ops(2).is_empty(), "window 2 does not hold the terminal");
     assert_eq!(h.latest(1).expect("attached").queued_msgs(), 0);
 }
+
+#[test]
+fn counting_fake_rejects_adoption_in_the_terminal_contract() {
+    use witty_term::ports::PtyError;
+    let error = witty_pty::testing::conformance::rejected_adoption(
+        &super::CwdPanicSpawner::default(),
+        TerminalId::from(43),
+    );
+    assert!(
+        matches!(error, PtyError::Io { source, .. } if source.kind() == std::io::ErrorKind::Unsupported)
+    );
+    let (io, _) = super::kill_counting();
+    assert_eq!(
+        io.keeper_fds().expect_err("no PTY").kind(),
+        std::io::ErrorKind::Unsupported
+    );
+}
+
+#[test]
+#[should_panic(expected = "first reply")]
+fn the_sinkless_fake_violates_the_terminal_contract() {
+    witty_pty::testing::conformance::spawner(&super::CwdPanicSpawner::default(), None);
+}

@@ -45,6 +45,7 @@ use witty_term::ports::{
     AdoptSpec, PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
 };
 
+pub mod conformance;
 mod terminal;
 
 pub use terminal::{ScriptedTerminal, TerminalScript};

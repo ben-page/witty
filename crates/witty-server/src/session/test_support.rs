@@ -286,6 +286,12 @@ impl TerminalIo for Hooked {
     fn begin_pause(&self) {
         self.inner.begin_pause();
     }
+    fn await_pause(&self, deadline: Instant) -> Result<(), PtyError> {
+        self.inner.await_pause(deadline)
+    }
+    fn resume(&self) {
+        self.inner.resume();
+    }
     fn kill(&self) {
         self.inner.kill();
     }
@@ -387,4 +393,11 @@ impl Terminal {
     pub(super) fn size(&self) -> (u16, u16) {
         lock(&self.state).size()
     }
+}
+
+#[test]
+fn resize_hook_terminal_contract() {
+    let terminal = Terminal::new(1);
+    let io = terminal.handle.upgrade().expect("held terminal");
+    witty_pty::testing::conformance::terminal_io(&*io, SIZE, Some(&terminal.script));
 }

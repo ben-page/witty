@@ -433,3 +433,9 @@ fn a_scripted_terminal_taken_over_paused_reads_nothing_until_resumed() {
     drop(io);
     assert_eq!(exited.recv_timeout(PATIENCE), Ok(None));
 }
+
+#[test]
+fn scripted_terminal_contract() {
+    let scripts = ScriptedSpawner::new();
+    witty_pty::testing::conformance::spawner(&*scripts, Some(&scripts));
+}

@@ -360,3 +360,11 @@ fn a_terminal_that_ended_during_the_restart_is_recorded_not_offered() {
         .collect();
     assert_eq!(names, ["work"]);
 }
+
+#[test]
+fn recording_spawner_terminal_contract() {
+    let scripts = ScriptedSpawner::new();
+    let (tx, _calls) = crossbeam_channel::unbounded();
+    let spawner = common::RecordingSpawner::wrapping(scripts.clone(), tx);
+    witty_pty::testing::conformance::spawner(&spawner, Some(&scripts));
+}

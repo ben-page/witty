@@ -316,3 +316,9 @@ fn a_reopen_refused_during_an_upgrade_keeps_the_record() {
     assert_eq!(r.model.recently_closed(), closed);
     assert_every_list_saved_is(&saves, &mut r, &closed);
 }
+
+#[test]
+fn never_starts_terminal_contract() {
+    let spawner = NeverStarts::new();
+    witty_pty::testing::conformance::spawner(&*spawner, Some(&spawner.inner));
+}

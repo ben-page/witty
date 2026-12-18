@@ -287,3 +287,12 @@ fn a_new_tab_a_split_and_a_launch_in_a_missing_folder_open_at_home() {
         assert_eq!(r.terminals.len(), 2, "{what} did not start");
     }
 }
+
+#[test]
+fn missing_folder_terminal_contract() {
+    let spawner = NoSuchFolder {
+        inner: ScriptedSpawner::new(),
+        asked: parking_lot::Mutex::default(),
+    };
+    witty_pty::testing::conformance::spawner(&spawner, Some(&spawner.inner));
+}

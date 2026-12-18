@@ -70,3 +70,17 @@ fn a_bad_shell_setting_falls_back_with_a_notice() {
     c.wait_screen(t2, "again4");
     assert_eq!(c.notices.len(), 1, "{:?}", c.notices);
 }
+
+#[test]
+fn rejecting_spawner_terminal_contract() {
+    witty_pty::testing::conformance::spawner(&RejectingSpawner { bad: "/dev/null" }, None);
+}
+
+#[test]
+fn private_home_terminal_contract() {
+    let home = tempfile::tempdir().expect("private home");
+    let spawner = common::HomeSpawner {
+        home: home.path().into(),
+    };
+    witty_pty::testing::conformance::spawner(&spawner, None);
+}

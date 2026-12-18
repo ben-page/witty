@@ -151,3 +151,12 @@ fn a_failed_start_records_no_session_and_tells_the_windows() {
     );
     assert!(r.model.recently_closed().is_empty(), "a session was kept");
 }
+
+#[test]
+fn first_only_terminal_contract() {
+    let spawner = FirstOnly {
+        inner: ScriptedSpawner::new(),
+        started: std::sync::atomic::AtomicBool::new(false),
+    };
+    witty_pty::testing::conformance::spawner(&spawner, Some(&spawner.inner));
+}
