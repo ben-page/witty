@@ -1681,17 +1681,71 @@ fn raw_attach(server: &TestServer, to: AttachTo) -> witty_platform::Stream {
     stream
 }
 
+/// The tray test has several waits that otherwise fail with the same
+/// "workspace view" timeout (#729). Inspect the mirror only on failure.
+enum TrayWait<'a> {
+    Attach,
+    Tabs(usize),
+    FinalTitles(&'a str),
+}
+
+impl TrayWait<'_> {
+    fn wait(self, client: &mut TestClient) -> WorkspaceView {
+        use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+
+        // Keep the usual deadline and message processing. The client is
+        // never reused after a panic, only read before resuming the unwind.
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            client.wait_workspace(|w| match self {
+                Self::Attach => !w.tabs.is_empty(),
+                Self::Tabs(n) => w.tabs.len() == n,
+                Self::FinalTitles(last) => w.tabs.iter().all(|t| t.title == last),
+            })
+        }));
+        result.unwrap_or_else(|panic| {
+            self.report(client);
+            resume_unwind(panic)
+        })
+    }
+
+    fn report(&self, client: &TestClient) {
+        let tabs = client.workspace.as_ref().map_or(&[][..], |w| &w.tabs[..]);
+        let seen = tabs.len();
+        match self {
+            Self::Attach => eprintln!("tray overflow attachment, observed {seen} tabs"),
+            Self::Tabs(n) => eprintln!("tray overflow expected {n} tabs, observed {seen}"),
+            Self::FinalTitles(last) => {
+                let stale: Vec<_> = tabs
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, t)| t.title != *last)
+                    .take(TABS)
+                    .map(|(index, t)| (index, t.id.0))
+                    .collect();
+                eprintln!(
+                    "tray overflow final renames, observed {seen} tabs, stale (index, id) {stale:?}"
+                );
+            }
+        }
+        for notice in client.notices.iter().rev().take(3) {
+            let brief: String = notice.chars().take(160).collect();
+            eprintln!("recent notice {brief:?}");
+        }
+    }
+}
+
 #[test]
 fn an_overflowing_tray_reaches_the_helper() {
     let (server, spawner, launches, tokens) = overflow_server();
-    let (mut a, ta) = attach(&server);
+    let mut a = server.connect();
+    let ta = active_terms(&TrayWait::Attach.wait(&mut a))[0];
     let exit = launches.recv_timeout(LIVENESS).expect("first launch");
     let token = tokens.recv_timeout(LIVENESS).expect("its token");
     // One tab at a time (see `overflow_server`).
-    let mut ws = a.wait_workspace(|w| w.tabs.len() == 1);
+    let mut ws = TrayWait::Tabs(1).wait(&mut a);
     for n in 2..=TABS {
         a.send(&ClientMsg::NewTab { cwd_from: None });
-        ws = a.wait_workspace(|w| w.tabs.len() == n);
+        ws = TrayWait::Tabs(n).wait(&mut a);
     }
 
     // The helper's own tray, that reads its first Overview, then nothing: big
@@ -1720,7 +1774,7 @@ fn an_overflowing_tray_reaches_the_helper() {
         }
     }
     let last = big_title(RENAMES - 1);
-    a.wait_workspace(|w| w.tabs.iter().all(|t| t.title == last));
+    TrayWait::FinalTitles(&last).wait(&mut a);
 
     // The terminal notifies once its window has gone, with no window to take
     // them: only the tray's queue fills.
