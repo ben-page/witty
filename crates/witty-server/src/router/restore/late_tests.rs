@@ -132,7 +132,7 @@ fn a_late_orphan_is_taken_over_into_recovered() {
             .expect("a Recovered workspace")
             .tabs
             .iter()
-            .map(|tab| tab.layout.terminals())
+            .map(witty_core::Tab::terminals)
             .collect();
     assert_eq!(recovered, vec![vec![nine]]);
 }

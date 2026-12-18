@@ -784,3 +784,68 @@ fn exit_in_the_last_tab_in_single_mode_shows_the_detached_workspace() {
     assert!(!a.window_closed && !a.eof);
     assert_eq!(shown_id(&a), d);
 }
+
+#[test]
+fn moving_a_git_tab_then_exiting_the_last_shell_preserves_the_workspace() {
+    use witty_protocol::{GitOpen, GitPageView, TabContentView, WirePath};
+    let (server, spawner) = TestServer::scripted();
+    let (mut a, _) = attach(&server);
+    let (mut b, shell) = attach(&server);
+    let own = shown_id(&b);
+    let open = ClientMsg::OpenGit {
+        workspace: shown_id(&a),
+        target: GitOpen::Folder(WirePath::new("/repo").expect("folder")),
+        another: false,
+    };
+    a.send(&open);
+    let view = a.wait_workspace(|v| v.tabs.len() == 2);
+    let tab = view.tabs[1].id;
+    assert_eq!(view.terminals.len(), 1);
+    assert_eq!(view.active_tab, 1);
+    assert_eq!(active_terms(&view), Vec::<u64>::new());
+    a.send(&open);
+    a.send(&ClientMsg::GitPage {
+        tab,
+        page: GitPageView::History,
+    });
+    flush(&mut a);
+    assert_eq!(a.workspace.as_ref().expect("view").tabs.len(), 2);
+    a.send(&ClientMsg::MoveTabToWorkspace {
+        tab,
+        to: WorkspaceTarget::Existing(own),
+    });
+    b.wait_workspace(|v| v.tabs.len() == 2 && v.tabs[1].id == tab);
+    a.send(&ClientMsg::GitPage {
+        tab,
+        page: GitPageView::Changes,
+    });
+    a.send(&ClientMsg::OpenGit {
+        workspace: own,
+        target: GitOpen::Picker,
+        another: true,
+    });
+    flush(&mut a);
+    script(&spawner, shell).exit(Some(0));
+    let git_only = b.wait_workspace(|v| v.terminals.is_empty());
+    assert_eq!(git_only.id, own);
+    assert_eq!(git_only.tabs.len(), 1);
+    assert_eq!(
+        git_only.tabs[0].content,
+        TabContentView::Git {
+            folder: WirePath::new("/repo"),
+            source: None,
+            page: GitPageView::History
+        }
+    );
+    b.send(&ClientMsg::Detach);
+    b.wait_eof();
+    wait_entry(&mut a, own, |e| !e.shown && e.tabs == 1);
+    switch(&a, AttachTo::Workspace(own));
+    let view = a.wait_workspace(|v| v.id == own);
+    assert!(view.terminals.is_empty());
+    a.send(&ClientMsg::NewTab { cwd_from: None });
+    a.wait_workspace(|v| v.tabs.len() == 2 && v.terminals.len() == 1);
+    a.send(&ClientMsg::CloseTab { tab });
+    let remaining = a.wait_workspace(|v| v.tabs.len() == 1);
+    assert_eq!(active_terms(&remaining).len(), 1);
+}

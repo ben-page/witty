@@ -50,6 +50,16 @@ impl ClientApp {
                     self.start(l);
                 }
             }
+            Command::OpenGit(term) => {
+                if let Some(ws) = self.mirror.workspace() {
+                    use witty_protocol::GitOpen;
+                    self.send(ClientMsg::OpenGit {
+                        workspace: ws.id,
+                        target: term.map_or(GitOpen::Picker, GitOpen::Terminal),
+                        another: false,
+                    });
+                }
+            }
             Command::CloseTerminal(term) => self.close_terminal(term),
             Command::OpenOverview => self.toggle_overview(),
             Command::CloseWindow => {
@@ -299,15 +309,16 @@ impl ClientApp {
             .mirror
             .workspace()
             .and_then(|w| w.tabs.iter().find(|t| t.id == tab));
-        match view {
-            Some(view) => WindowFacts {
+        match view.and_then(witty_protocol::TabView::focused) {
+            Some(focused) => WindowFacts {
                 active_tab: Some(tab),
-                ..self.window_facts_for_pane(view.focused)
+                ..self.window_facts_for_pane(focused)
             },
             None => WindowFacts {
                 focused: None,
                 key_target: None,
-                active_tab: None,
+                active_tab: view.map(|t| t.id),
+                scratch_has_keyboard: false,
                 ..self.window_facts()
             },
         }
@@ -344,23 +355,27 @@ mod tests {
             let mut tab = TabView::default();
             tab.id = self::tab(terms[0]);
             if let [a, b] = terms {
-                tab.layout
+                tab.layout_mut()
+                    .expect("terminal tab")
                     .nodes
                     .try_push(LayoutNode::Split {
                         dir: SplitDir::Right,
                         ratio: 0.5,
                     })
                     .expect("within the cap");
-                tab.layout
+                tab.layout_mut()
+                    .expect("terminal tab")
                     .nodes
                     .try_push(LayoutNode::Leaf(t(*a)))
                     .expect("within the cap");
-                tab.layout
+                tab.layout_mut()
+                    .expect("terminal tab")
                     .nodes
                     .try_push(LayoutNode::Leaf(t(*b)))
                     .expect("within the cap");
             } else {
-                tab.layout
+                tab.layout_mut()
+                    .expect("terminal tab")
                     .nodes
                     .try_push(LayoutNode::Leaf(t(terms[0])))
                     .expect("within the cap");

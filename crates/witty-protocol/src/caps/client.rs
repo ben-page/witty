@@ -88,6 +88,32 @@ fn check_launch_spec(spec: &LaunchSpec) -> Result<(), CapError> {
     Ok(())
 }
 
+fn check_git_folder(path: &str) -> Result<(), CapError> {
+    if witty_core::git::valid_folder(path) {
+        Ok(())
+    } else {
+        Err(CapError::BadText {
+            field: "Git folder",
+        })
+    }
+}
+
+fn check_git_target(target: &crate::GitOpen) -> Result<(), CapError> {
+    use crate::GitOpen;
+    match target {
+        GitOpen::Folder(path) => check_git_folder(path),
+        GitOpen::Terminal(_) | GitOpen::Picker => Ok(()),
+    }
+}
+
+fn check_git_query(query: &crate::GitQuery) -> Result<(), CapError> {
+    use crate::GitQuery;
+    match query {
+        GitQuery::Approve(path) => check_git_folder(path),
+        GitQuery::File { .. } | GitQuery::Commit(_) | GitQuery::Refresh => Ok(()),
+    }
+}
+
 /// Checks the rules a client message's types do not carry: numbers, dimensions, and the content rules in this
 /// module's doc.
 ///
@@ -95,6 +121,8 @@ fn check_launch_spec(spec: &LaunchSpec) -> Result<(), CapError> {
 /// Returns the first [`CapError`] found.
 pub fn validate_client_msg(msg: &ClientMsg) -> Result<(), CapError> {
     match msg {
+        ClientMsg::OpenGit { target, .. } => check_git_target(target),
+        ClientMsg::GitRead { query, .. } => check_git_query(query),
         ClientMsg::Pace { refresh_hz } => {
             if refresh_hz.is_finite() && *refresh_hz > 0.0 {
                 Ok(())
@@ -160,6 +188,7 @@ pub fn validate_client_msg(msg: &ClientMsg) -> Result<(), CapError> {
         | ClientMsg::CloseTab { .. }
         | ClientMsg::Focus { .. }
         | ClientMsg::SelectTab { .. }
+        | ClientMsg::GitPage { .. }
         | ClientMsg::MoveTab { .. }
         | ClientMsg::ReopenClosed { launch: None, .. }
         | ClientMsg::QuitAll

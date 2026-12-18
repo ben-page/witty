@@ -81,6 +81,7 @@ impl Item {
 /// New Window; the palette and settings; closing the window and quitting.
 const FILE: &[Item] = &[
     Id(C::NewWindow),
+    Id(C::OpenGit),
     Sep,
     Id(C::CommandPalette),
     Id(C::OpenSettings),

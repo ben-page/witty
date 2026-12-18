@@ -59,7 +59,7 @@
 //! activation token (`token_wait`, shared by launches and reveals), a viewport
 //! cell (`cell`), chord display text (`chords`), the command table with what
 //! the window tells it (`command`), the consent dialog's copy and queue
-//! (`consent`), text cut to a width (`elide`) and shown whole under the mouse
+//! (`consent`), text cut to a width (`elide`, `line_text`) and shown whole under the mouse
 //! (`uncut`), long text laid out once and kept while it is drawn
 //! (`galley_cache`, and for the chrome's own texts `kept_text`),
 //! End Workspace's question (`end_workspace`), the Help menu's content (`help`), the tab bar's New
@@ -130,6 +130,7 @@ pub mod latency;
 #[cfg(test)]
 mod layering;
 mod line_field;
+mod line_text;
 mod links;
 mod menus;
 mod mirror;

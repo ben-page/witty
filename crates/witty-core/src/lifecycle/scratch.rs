@@ -2,7 +2,6 @@
 
 use super::{Effect, Model};
 use crate::ids::WorkspaceId;
-use crate::layout::Layout;
 use crate::model::{Launch, Scratch, Tab};
 
 impl Model {
@@ -25,7 +24,7 @@ impl Model {
             let Some(wk) = self.workspaces.get(&ws) else {
                 return Vec::new();
             };
-            let cwd = match wk.tabs.get(wk.active_tab).map(|tab| tab.focused) {
+            let cwd = match wk.tabs.get(wk.active_tab).and_then(Tab::focused) {
                 Some(focused) => self.inherited_cwd(focused, live_cwd),
                 None => live_cwd,
             };
@@ -54,12 +53,7 @@ impl Model {
             let Some(scratch) = wk.scratch else {
                 return Vec::new();
             };
-            let tab = Tab {
-                id: self.ids.next(),
-                layout: Layout::leaf(scratch.terminal),
-                focused: scratch.terminal,
-                custom_title: None,
-            };
+            let tab = Tab::single(self.ids.next(), scratch.terminal);
             if let Some(wk) = self.workspaces.get_mut(&ws) {
                 wk.scratch = None;
                 wk.tabs.push(tab);
@@ -222,8 +216,8 @@ mod tests {
         assert_eq!(wk.scratch, None);
         assert_eq!(wk.tabs.len(), 2);
         assert_eq!(wk.active_tab, 1);
-        assert_eq!(wk.tabs[1].layout, Layout::leaf(s));
-        assert_eq!(wk.tabs[1].focused, s);
+        assert_eq!(wk.tabs[1].layout().unwrap(), &Layout::leaf(s));
+        assert_eq!(wk.tabs[1].focused().unwrap(), s);
         let fx = m.toggle_scratch(ws, None);
         assert_ne!(spawned(&fx), vec![s]);
         assert_eq!(spawned(&fx).len(), 1);
@@ -292,7 +286,7 @@ mod tests {
         m.new_tab(ws, None);
         m.toggle_scratch(ws, None);
         let wk = m.workspace(ws).unwrap();
-        let second = wk.tabs[1].layout.terminals()[0];
+        let second = wk.tabs[1].terminals()[0];
         let s = wk.scratch.unwrap().terminal;
         assert_eq!(wk.terminals(), vec![t, second, s]);
     }

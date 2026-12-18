@@ -18,6 +18,42 @@ fn full_notice(name: &str) -> String {
 }
 
 impl Router {
+    /// Bind a terminal context only in the workspace which requested it. Git still needs explicit
+    /// approval before the first read, including for folders reported by a shell.
+    pub(super) fn open_git(
+        &mut self,
+        ws: WorkspaceId,
+        target: witty_protocol::GitOpen,
+        another: bool,
+    ) -> Vec<Effect> {
+        use witty_protocol::GitOpen;
+        let (folder, source) = match target {
+            GitOpen::Terminal(t) => {
+                let t = TerminalId::from(t);
+                if self.model.workspace_of(t) != Some(ws) {
+                    return Vec::new();
+                }
+                let git = self
+                    .model
+                    .terminal(t)
+                    .and_then(|i| i.context.as_ref()?.git.as_ref())
+                    .filter(|_| !self.links.remote_folder(t));
+                let folder = git.map(|g| {
+                    g.worktree
+                        .clone()
+                        .unwrap_or_else(|| g.repo.as_str().to_owned())
+                });
+                (folder, Some(t))
+            }
+            GitOpen::Picker => (None, None),
+            GitOpen::Folder(path) => (Some(path.into_string()), None),
+        };
+        // A shell may report an unusable path. Offer the picker in that case.
+        let folder = folder.filter(|p| source.is_none() || witty_core::git::valid_folder(p));
+        self.model
+            .open_git(ws, witty_core::GitTab::new(folder, source), another)
+    }
+
     /// A new tab in `ws`, in the folder of `cwd_from` when it has one.
     pub(super) fn new_tab(
         &mut self,
@@ -48,7 +84,7 @@ impl Router {
             .model
             .workspace(ws)
             .and_then(|wk| wk.tabs.get(wk.active_tab))
-            .map(|tab| tab.focused)
+            .and_then(witty_core::Tab::focused)
             .filter(|t| {
                 self.model
                     .terminal(*t)
@@ -58,13 +94,21 @@ impl Router {
         self.model.toggle_scratch(ws, live)
     }
 
-    /// Workspace `ws` refused a new terminal: the window showing it is told, or, when it is detached, every
+    /// Workspace `ws` refused a terminal or a Git tab: the window showing it is told, or, when it is detached, every
     /// window, empty ones included (the requester is not known here).
-    pub(super) fn workspace_full(&mut self, ws: WorkspaceId) {
+    pub(super) fn workspace_full(&mut self, ws: WorkspaceId, git: bool) {
         let Some(wk) = self.model.workspace(ws) else {
             return;
         };
-        let msg = ServerMsg::notice(full_notice(WireName::cut(wk.name.as_str()).as_str()));
+        let name = WireName::cut(wk.name.as_str());
+        let msg = ServerMsg::notice(if git {
+            format!(
+                "Workspace “{name}” already has {} Git tabs. Close one to open another.",
+                witty_core::MAX_GIT_TABS
+            )
+        } else {
+            full_notice(name.as_str())
+        });
         match wk.shown_in {
             Some(w) => self.connections.send(w, msg),
             None => self.connections.tell_windows(&msg),

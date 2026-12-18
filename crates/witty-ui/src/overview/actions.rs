@@ -20,6 +20,8 @@ pub use quit_all::quit_all_text;
 pub enum RowAction {
     /// Show the terminal.
     Open,
+    /// Open the worktree in this workspace.
+    OpenGit,
     /// Move the terminal alone into a new workspace with a window of its own.
     MoveToNewWindow,
     /// Move the terminal into this workspace.
@@ -155,6 +157,16 @@ pub fn row_actions(
             ..
         } => {
             let mut out = vec![RowAction::Open];
+            if matches!(
+                row,
+                Row::Terminal {
+                    here: true,
+                    branch: Some(_),
+                    ..
+                }
+            ) {
+                out.push(RowAction::OpenGit);
+            }
             let Some(wk) = workspace(view, *ws) else {
                 return out;
             };
@@ -208,6 +220,7 @@ pub fn row_actions(
         } => vec![RowAction::Open, RowAction::EndWorkspace],
         Row::Workspace { .. } => vec![RowAction::EndWorkspace],
         Row::Closed { .. } => vec![RowAction::Restore],
+        Row::Group { git: Some(_), .. } => vec![RowAction::OpenGit],
         Row::Group { .. }
         | Row::Notice { .. }
         | Row::StatusHeader { .. }
@@ -228,30 +241,30 @@ pub fn outcome(
     mode: WindowMode,
 ) -> Vec<Outcome> {
     match (action, row) {
+        (
+            RowAction::OpenGit | RowAction::Open,
+            Row::Group {
+                git: Some((ws, id)),
+                ..
+            },
+        )
+        | (
+            RowAction::OpenGit,
+            Row::Terminal {
+                ws, id, here: true, ..
+            },
+        ) if has_workspace => {
+            vec![
+                Outcome::Send(ClientMsg::OpenGit {
+                    workspace: *ws,
+                    target: witty_protocol::GitOpen::Terminal(*id),
+                    another: false,
+                }),
+                Outcome::CloseOverlay,
+            ]
+        }
         (RowAction::Open, Row::Terminal { id, ws, here, .. }) => {
-            let reveal = ClientMsg::Reveal {
-                term: *id,
-                activation_token: None,
-            };
-            if *here {
-                return vec![Outcome::Send(reveal), Outcome::CloseOverlay];
-            }
-            match workspace(view, *ws).map(|w| w.window.is_some()) {
-                Some(true) if has_workspace => vec![Outcome::RevealWithToken(*id)],
-                Some(true) => vec![Outcome::RevealWithToken(*id), Outcome::CloseWindow],
-                // The server opens a window for it in window mode, and
-                // shows it here in a window that switches.
-                Some(false) if has_workspace && mode.switches() => {
-                    vec![Outcome::Send(reveal), Outcome::CloseOverlay]
-                }
-                Some(false) if has_workspace => vec![Outcome::Send(reveal)],
-                Some(false) => vec![
-                    Outcome::AttachHere(AttachTo::Workspace(*ws)),
-                    Outcome::Send(reveal),
-                    Outcome::CloseOverlay,
-                ],
-                None => Vec::new(),
-            }
+            reveal_terminal(*id, *ws, *here, view, has_workspace, mode)
         }
         (
             RowAction::Open | RowAction::OpenWorkspace,
@@ -331,6 +344,39 @@ pub fn outcome(
             }
         }
         _ => Vec::new(),
+    }
+}
+
+fn reveal_terminal(
+    id: TerminalId,
+    ws: WorkspaceId,
+    here: bool,
+    view: &OverviewView,
+    has_workspace: bool,
+    mode: WindowMode,
+) -> Vec<Outcome> {
+    let reveal = ClientMsg::Reveal {
+        term: id,
+        activation_token: None,
+    };
+    if here {
+        return vec![Outcome::Send(reveal), Outcome::CloseOverlay];
+    }
+    match workspace(view, ws).map(|w| w.window.is_some()) {
+        Some(true) if has_workspace => vec![Outcome::RevealWithToken(id)],
+        Some(true) => vec![Outcome::RevealWithToken(id), Outcome::CloseWindow],
+        // The server opens a window for it in window mode, and
+        // shows it here in a window that switches.
+        Some(false) if has_workspace && mode.switches() => {
+            vec![Outcome::Send(reveal), Outcome::CloseOverlay]
+        }
+        Some(false) if has_workspace => vec![Outcome::Send(reveal)],
+        Some(false) => vec![
+            Outcome::AttachHere(AttachTo::Workspace(ws)),
+            Outcome::Send(reveal),
+            Outcome::CloseOverlay,
+        ],
+        None => Vec::new(),
     }
 }
 

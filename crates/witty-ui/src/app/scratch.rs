@@ -251,7 +251,8 @@ mod tests {
     fn ws(scratch: Option<bool>) -> WorkspaceView {
         let mut ws = WorkspaceView::default();
         let mut tab = TabView::default();
-        tab.layout
+        tab.layout_mut()
+            .expect("terminal tab")
             .nodes
             .try_push(LayoutNode::Leaf(t(1)))
             .expect("within the cap");

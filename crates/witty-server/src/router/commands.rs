@@ -141,6 +141,31 @@ impl Router {
             ClientMsg::PromoteScratch => self.model.promote_scratch(ws),
             ClientMsg::PromotePane { term } => self.model.promote_pane(ws, term.into()),
             ClientMsg::Focus { term } => self.model.focus(ws, term.into()),
+            ClientMsg::OpenGit {
+                workspace,
+                target,
+                another,
+            } => {
+                if WorkspaceId::from(workspace) != ws {
+                    return;
+                }
+                self.open_git(ws, target, another)
+            }
+            ClientMsg::GitRead {
+                workspace,
+                tab,
+                request,
+                generation,
+                query,
+            } => {
+                if WorkspaceId::from(workspace) == ws {
+                    self.read_git(w, ws, tab.into(), request, generation, query);
+                }
+                return;
+            }
+            ClientMsg::GitPage { tab, page } => {
+                self.model.set_git_page(ws, tab.into(), page.into())
+            }
             ClientMsg::SelectTab { tab } => match self.tab_position(ws, tab.into()) {
                 Some(index) => self.model.select_tab(ws, index),
                 None => return,
@@ -349,6 +374,9 @@ impl Router {
             | ClientMsg::CloseTab { .. }
             | ClientMsg::CloseUnlessRunning(_)
             | ClientMsg::Focus { .. }
+            | ClientMsg::OpenGit { .. }
+            | ClientMsg::GitPage { .. }
+            | ClientMsg::GitRead { .. }
             | ClientMsg::SelectTab { .. }
             | ClientMsg::MoveTab { .. }
             | ClientMsg::RenameTab { .. }
@@ -479,7 +507,7 @@ impl Router {
     fn is_focused(&self, ws: WorkspaceId, t: TerminalId) -> bool {
         self.model
             .workspace(ws)
-            .is_some_and(|wk| wk.tabs.iter().any(|tab| tab.focused == t))
+            .is_some_and(|wk| wk.tabs.iter().any(|tab| tab.focused() == Some(t)))
     }
 }
 

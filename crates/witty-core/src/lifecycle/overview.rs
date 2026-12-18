@@ -165,7 +165,7 @@ mod tests {
         assert!(fx.contains(&Effect::WorkspaceChanged(ws)));
         let wk = m.workspace(ws).unwrap();
         assert_eq!(wk.active_tab, 2);
-        assert_eq!(wk.tabs[2].focused, right);
+        assert_eq!(wk.tabs[2].focused().unwrap(), right);
     }
 
     #[test]
@@ -212,7 +212,7 @@ mod tests {
 
     fn closed(m: &mut Model, ws: crate::ids::WorkspaceId) -> SessionId {
         m.new_tab_with(ws, Some("/proj".into()), Launch::default());
-        let t = m.workspace(ws).unwrap().tabs[1].layout.terminals()[0];
+        let t = m.workspace(ws).unwrap().tabs[1].terminals()[0];
         run_command(m, t, "tail -f log");
         m.close_terminal(t, UnixSeconds(5));
         m.recently_closed()[0].id

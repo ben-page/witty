@@ -74,7 +74,7 @@ fn home(mode: WindowModeView) -> (RouterHarness, Home) {
     h.from(1, ClientMsg::NewTab { cwd_from: None }, now);
     let ws = shown(&h.r, 1).expect("a workspace");
     let tabs = &h.r.model.workspace(ws).expect("window 1's").tabs;
-    let (tab, pane) = (tabs[0].id, tabs[1].layout.terminals()[0]);
+    let (tab, pane) = (tabs[0].id, tabs[1].terminals()[0]);
     let split = ClientMsg::Split {
         term: pane.into(),
         dir: SplitDir::Right,

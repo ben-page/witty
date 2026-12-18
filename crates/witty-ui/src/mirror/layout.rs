@@ -146,8 +146,13 @@ impl Mirror {
                 g.panels.push((term, p));
             }
         }
-        if let Some(tab) = self.ws.as_ref().and_then(active_tab) {
-            g.seps = separators(&tab.layout, core);
+        if let Some(view) = self
+            .ws
+            .as_ref()
+            .and_then(active_tab)
+            .and_then(|tab| tab.layout())
+        {
+            g.seps = separators(view, core);
         }
     }
 

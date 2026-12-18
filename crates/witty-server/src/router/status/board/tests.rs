@@ -21,8 +21,7 @@ fn tab_status_is_loudest_terminal() {
     assert!(layout.split(a, SplitDir::Right, b));
     let tab = Tab {
         id: TabId::from(1),
-        layout,
-        focused: a,
+        content: witty_core::TabContent::Terminals { layout, focused: a },
         custom_title: None,
     };
     assert_eq!(board.tab_status(&tab), Status::Idle);

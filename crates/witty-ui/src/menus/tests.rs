@@ -860,8 +860,8 @@ fn every_entry_with_an_action_shows_its_shortcut() {
             );
         }
     }
-    // Every table command the bar places (42) was asked about.
-    assert_eq!(asked, 42);
+    // Every table command the bar places (43) was asked about.
+    assert_eq!(asked, 43);
 }
 
 /// The table commands no bar menu offers: the palette and shortcuts run
@@ -975,6 +975,7 @@ fn placed_commands_follow_each_menu() {
         layout::placed_commands(MenuId::File),
         [
             C::NewWindow,
+            C::OpenGit,
             C::CommandPalette,
             C::OpenSettings,
             C::CloseWindow,

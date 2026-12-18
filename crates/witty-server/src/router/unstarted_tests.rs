@@ -29,9 +29,7 @@ fn attached(
 }
 
 fn first_of(r: &Router, ws: witty_core::WorkspaceId) -> TerminalId {
-    r.model.workspace(ws).expect("the workspace").tabs[0]
-        .layout
-        .terminals()[0]
+    r.model.workspace(ws).expect("the workspace").tabs[0].terminals()[0]
 }
 
 #[test]
@@ -62,7 +60,7 @@ fn a_split_refused_during_an_upgrade_leaves_the_tab_as_it_was() {
     r.apply(fx);
     assert_eq!(spawner.specs().len(), 1, "a terminal started");
     let tab = &r.model.workspace(ws).expect("the workspace").tabs[0];
-    assert_eq!(tab.layout.terminals(), [first]);
+    assert_eq!(tab.terminals(), [first]);
     assert!(r.model.recently_closed().is_empty(), "a session was kept");
 }
 

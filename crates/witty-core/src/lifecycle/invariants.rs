@@ -13,7 +13,7 @@ const RULES: [&str; 7] = [
      once and only live workspaces.",
     "A window shows at most one workspace.",
     "A workspace has at least one tab, and its active tab is one of them.",
-    "A tab's focused terminal is one of its panes.",
+    "A terminal tab's focus is one of its panes.",
     "Every live terminal is held exactly once (a pane of a tab, or a scratch terminal) by exactly one workspace, and \
      every terminal a workspace holds is live.",
     "A repo has at most one workspace.",
@@ -65,9 +65,11 @@ impl Model {
         }
 
         for tab in self.workspaces.values().flat_map(|wk| &wk.tabs) {
-            holds(tab.layout.terminals().contains(&tab.focused), 4, || {
-                format!("{:?} focuses {:?}", tab.id, tab.focused)
-            });
+            holds(
+                tab.focused().is_none_or(|t| tab.terminals().contains(&t)),
+                4,
+                || format!("{:?} focuses {:?}", tab.id, tab.focused()),
+            );
         }
 
         let mut held: BTreeMap<TerminalId, usize> = BTreeMap::new();
@@ -94,6 +96,9 @@ impl Model {
         }
 
         for wk in self.workspaces.values() {
+            holds(wk.git_count() <= crate::MAX_GIT_TABS, 7, || {
+                format!("{:?} has too many Git tabs", wk.id)
+            });
             let n = wk.terminals().len();
             holds(n <= MAX_WORKSPACE_TERMINALS, 7, || {
                 format!("{:?} holds {n} terminals", wk.id)

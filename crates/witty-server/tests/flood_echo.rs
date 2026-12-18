@@ -259,7 +259,11 @@ fn echo_beside_an_event_flood() {
         .into_iter()
         .find(|t| *t != echo)
         .expect("the new pane");
-    assert_eq!(ws.tabs[0].focused.0, flood, "the new pane is focused");
+    assert_eq!(
+        ws.tabs[0].focused().expect("terminal tab").0,
+        flood,
+        "the new pane is focused"
+    );
     subscribe_and_sync(&mut c);
     c.type_str(echo, "cat\n");
     c.wait_until("cat in the foreground", |c| {

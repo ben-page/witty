@@ -307,7 +307,8 @@ mod tests {
     fn tab(terms: &[u64]) -> TabView {
         let mut tab = TabView::default();
         if terms.len() > 1 {
-            tab.layout
+            tab.layout_mut()
+                .expect("terminal tab")
                 .nodes
                 .try_push(LayoutNode::Split {
                     dir: SplitDir::Right,
@@ -316,7 +317,8 @@ mod tests {
                 .expect("within the cap");
         }
         for &n in terms {
-            tab.layout
+            tab.layout_mut()
+                .expect("terminal tab")
                 .nodes
                 .try_push(LayoutNode::Leaf(t(n)))
                 .expect("within the cap");

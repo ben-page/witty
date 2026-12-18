@@ -42,8 +42,8 @@ fn assert_bytes<T: serde::Serialize>(msg: &T, want: &str) {
 }
 
 #[test]
-fn proto_version_is_35() {
-    assert_eq!(PROTO_VERSION, 35);
+fn proto_version_is_36() {
+    assert_eq!(PROTO_VERSION, 36);
 }
 
 #[test]
@@ -190,7 +190,7 @@ fn client_messages_are_pinned() {
             proto: PROTO_VERSION,
             client_version: "witty".into(),
         },
-        "08 00 00 00 00 23 05 77 69 74 74 79",
+        "08 00 00 00 00 24 05 77 69 74 74 79",
     );
     // Appended in PROTO_VERSION 3: Attach is ClientMsg variant 20 (0x14),
     // ClaimDroppedTab variant 23 (0x17).
@@ -469,7 +469,8 @@ fn server_messages_are_pinned() {
 fn agent_server_messages_are_pinned() {
     // Appended in PROTO_VERSION 8: TabView gains `status` (NeedsYou is
     // StatusView variant 6); the workspace ends with empty `terminals` and no
-    // `repo`, then an empty list of returned terminals.
+    // `repo`, then an empty list of returned terminals. Version 36 inserts a
+    // tab content discriminant before the layout (zero for a terminal tab).
     let mut tab = TabView::default();
     tab.status = StatusView::NeedsYou;
     let mut ws = WorkspaceView::default();
@@ -477,7 +478,7 @@ fn agent_server_messages_are_pinned() {
     ws.tabs = [tab].into();
     assert_bytes(
         &ServerMsg::Workspace(ws),
-        "0e 00 00 00 02 07 00 01 00 00 00 00 06 00 00 00 00 00",
+        "0f 00 00 00 02 07 00 01 00 00 00 00 00 06 00 00 00 00 00",
     );
     // Activity is ServerMsg variant 13 (0x0d); Failed is EntryStateView
     // variant 2; 1000 is the varint e8 07.
@@ -1082,5 +1083,63 @@ fn placed_is_pinned() {
     assert_bytes(
         &placed(PlacedView::Opened, false),
         "08 00 00 00 22 ac 02 02 61 62 01 00",
+    );
+}
+
+#[test]
+fn git_tabs_and_requests_have_distinct_encodings() {
+    use witty_protocol::{GitOpen, GitPageView, TabContentView};
+    assert_bytes(
+        &ClientMsg::OpenGit {
+            workspace: WorkspaceId::from(1),
+            target: GitOpen::Terminal(TerminalId::from(9)),
+            another: false,
+        },
+        "05 00 00 00 3e 01 00 09 00",
+    );
+    assert_bytes(
+        &ClientMsg::GitPage {
+            tab: TabId::from(4),
+            page: GitPageView::History,
+        },
+        "03 00 00 00 3f 04 02",
+    );
+    let mut tab = TabView::default();
+    tab.id = TabId::from(4);
+    tab.content = TabContentView::Git {
+        folder: WirePath::new("/r"),
+        source: Some(TerminalId::from(9)),
+        page: GitPageView::Changes,
+    };
+    assert_bytes(&tab, "0b 00 00 00 04 00 01 01 02 2f 72 01 09 01 00");
+}
+
+#[test]
+fn git_reads_use_a_separate_request_and_result() {
+    use witty_protocol::{GitAnswer, GitQuery};
+    assert_bytes(
+        &ClientMsg::GitRead {
+            workspace: WorkspaceId(2),
+            tab: TabId(3),
+            request: 7,
+            generation: 6,
+            query: GitQuery::File {
+                row: 2,
+                staged: true,
+            },
+        },
+        "08 00 00 00 40 02 03 07 06 02 02 01",
+    );
+    assert_bytes(
+        &ServerMsg::GitResult {
+            workspace: WorkspaceId(2),
+            tab: TabId(3),
+            request: 7,
+            answer: GitAnswer::Preview {
+                text: witty_protocol::WireText::cut("x"),
+                truncated: false,
+            },
+        },
+        "08 00 00 00 23 02 03 07 01 01 78 00",
     );
 }

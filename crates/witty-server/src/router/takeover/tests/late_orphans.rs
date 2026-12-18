@@ -39,7 +39,7 @@ fn comes_during_the_handoff(h: &mut RouterHarness, orphan: Orphan, calls: &Keepe
 /// The tabs of the workspace named "Recovered", each as its terminals; `None` without one.
 fn recovered(h: &RouterHarness) -> Option<Vec<Vec<TerminalId>>> {
     let ws = h.r.model.workspaces().find(|w| w.name == "Recovered")?;
-    Some(ws.tabs.iter().map(|t| t.layout.terminals()).collect())
+    Some(ws.tabs.iter().map(witty_core::Tab::terminals).collect())
 }
 
 fn failed() -> RouterMsg {

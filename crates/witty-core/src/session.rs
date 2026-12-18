@@ -145,10 +145,7 @@ mod tests {
         let (ws, _) = m.attach_window(WindowId::from(1)).unwrap();
         m.new_tab(ws, None);
         let wk = m.workspace(ws).expect("workspace");
-        let (plain, agent) = (
-            wk.tabs[0].layout.terminals()[0],
-            wk.tabs[1].layout.terminals()[0],
-        );
+        let (plain, agent) = (wk.tabs[0].terminals()[0], wk.tabs[1].terminals()[0]);
         m.set_detected_agent(
             agent,
             Some(AgentInfo {

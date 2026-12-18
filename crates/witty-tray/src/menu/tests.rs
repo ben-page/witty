@@ -66,3 +66,14 @@ fn two_workspaces() -> OverviewView {
 mod label_text;
 mod layout;
 mod stable_ids;
+
+#[test]
+fn git_only_workspaces_are_reachable_without_a_fake_terminal() {
+    let v = view(vec![ws(5, "review", None, Vec::new())]);
+    let (_, actions) = tray_model(&v, &MenuState::default());
+    assert!(
+        actions
+            .id_of(&TrayAction::Workspace(WorkspaceId(5)))
+            .is_some()
+    );
+}

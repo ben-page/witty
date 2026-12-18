@@ -2,7 +2,7 @@
 //! damage routing, the session's streamed terminals and its busy flags (the paced views are `paced_refresh`).
 
 use witty_core::{TerminalId, WindowId, WorkspaceId};
-use witty_protocol::{MAX_WORKSPACE_TERMINALS, ServerMsg, WireName};
+use witty_protocol::{MAX_WORKSPACE_TABS, ServerMsg, WireName};
 
 use super::Router;
 use super::connections::{Connection, Role, VisibilityChange};
@@ -54,7 +54,7 @@ impl Router {
         let mut visible = wk
             .tabs
             .get(wk.active_tab)
-            .map_or_default(|t| t.layout.terminals());
+            .map_or_default(witty_core::Tab::terminals);
         visible.extend(wk.scratch.iter().filter(|s| s.shown).map(|s| s.terminal));
         let Some(s) = self.connections.shows(w) else {
             return Vec::new();
@@ -238,13 +238,13 @@ impl Router {
         let inputs = ViewInputs {
             status: self.status.board(),
         };
-        // As the view sends them: at most `MAX_WORKSPACE_TERMINALS` tabs, each title cut.
-        wk.tabs.len().min(MAX_WORKSPACE_TERMINALS) != c.titles.len()
+        // As the view sends them: at most `MAX_WORKSPACE_TABS` tabs, each title cut.
+        wk.tabs.len().min(MAX_WORKSPACE_TABS) != c.titles.len()
             || wk
                 .tabs
                 .iter()
                 .zip(&c.titles)
-                .any(|(tab, sent)| WireName::cut(tab_title(tab, &self.model, &inputs)) != *sent)
+                .any(|(tab, sent)| WireName::cut(tab_title(tab, wk, &self.model, &inputs)) != *sent)
     }
 }
 

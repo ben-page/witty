@@ -18,16 +18,18 @@ pub enum WorkspaceDest {
     Repo,
 }
 
-/// `wk`'s only terminal: alone in its only tab. The scratch terminal does not count: it belongs to the workspace and
+/// `wk`'s only terminal: alone in its only terminal tab. The scratch terminal does not count: it belongs to the workspace and
 /// cannot be moved. The one rule for a workspace's lone terminal, which [`Model::adopt_repo`] follows into a repo and
 /// which is never offered a move.
 pub(super) fn lone_terminal(wk: &Workspace) -> Option<TerminalId> {
-    match wk.tabs.as_slice() {
-        [only] => match only.layout.terminals().as_slice() {
-            [t] => Some(*t),
-            _ => None,
-        },
-        _ => None,
+    let mut panes = wk.tabs.iter().filter(|tab| tab.layout().is_some());
+    let only = panes.next()?;
+    if panes.next().is_some() {
+        return None;
+    }
+    match only.layout()? {
+        Layout::Leaf(t) => Some(*t),
+        Layout::Split { .. } => None,
     }
 }
 
@@ -188,20 +190,16 @@ impl Model {
         now_unix: UnixSeconds,
     ) -> Option<(WorkspaceId, Vec<Effect>)> {
         checked!(self, {
-            let src = self.workspaces.values().find(|wk| {
-                wk.tabs
-                    .iter()
-                    .any(|tab| tab.layout.terminals().contains(&t))
-            })?;
+            let src = self
+                .workspaces
+                .values()
+                .find(|wk| wk.tabs.iter().any(|tab| tab.terminals().contains(&t)))?;
             let from = src.id;
-            let tab = src
-                .tabs
-                .iter()
-                .find(|tab| tab.layout.terminals().contains(&t))?;
+            let tab = src.tabs.iter().find(|tab| tab.terminals().contains(&t))?;
             if alone_in(src, t) {
                 return None;
             }
-            let alone = tab.layout.terminals().len() == 1;
+            let alone = tab.terminals().len() == 1;
             let tab_id = tab.id;
             let git = self.git_of(t).cloned();
             let to = self.resolve_dest(from, dest, git.as_ref(), now_unix)?;
@@ -213,12 +211,7 @@ impl Model {
                 self.take_tab(from, tab_id)?
             } else {
                 self.remove_from_layout(from, t);
-                Tab {
-                    id: self.ids.next(),
-                    layout: Layout::leaf(t),
-                    focused: t,
-                    custom_title: None,
-                }
+                Tab::single(self.ids.next(), t)
             };
             self.append_active(to, moved);
             Some((to, Self::both_changed(from, to)))
@@ -242,7 +235,7 @@ impl Model {
             if src.tabs.len() < 2 {
                 return None;
             }
-            let git = self.git_of(found.focused).cloned();
+            let git = found.focused().and_then(|id| self.git_of(id)).cloned();
             let to = self.resolve_dest(from, dest, git.as_ref(), now_unix)?;
             let fx = self.move_tab_to_workspace(from, tab, to, None, now_unix);
             Some((to, fx))
@@ -511,14 +504,14 @@ mod tests {
         assert!(!has_kill(&fx));
         let src = m.workspace(a).unwrap();
         assert_eq!(src.tabs[0].id, tab_a);
-        assert_eq!(src.tabs[0].layout.terminals(), vec![t0]);
-        assert_eq!(src.tabs[0].focused, t0);
+        assert_eq!(src.tabs[0].terminals(), vec![t0]);
+        assert_eq!(src.tabs[0].focused().unwrap(), t0);
         let dst = m.workspace(b).unwrap();
         assert_eq!(dst.tabs.len(), 2);
         assert_eq!(dst.active_tab, 1);
         let moved = dst.tabs.last().unwrap();
-        assert_eq!(moved.layout.terminals(), vec![t1]);
-        assert_eq!(moved.focused, t1);
+        assert_eq!(moved.terminals(), vec![t1]);
+        assert_eq!(moved.focused().unwrap(), t1);
         assert_eq!(moved.custom_title, None);
         assert!(m.terminal(t1).is_some());
         assert_eq!(m.recently_closed(), []);
@@ -529,7 +522,7 @@ mod tests {
         let (mut m, a, b) = two_windows();
         let tab = tab_ids(&m, a)[1];
         m.rename_tab(a, tab, Some("keep".into()));
-        let t = m.workspace(a).unwrap().tabs[1].focused;
+        let t = m.workspace(a).unwrap().tabs[1].focused().unwrap();
         let (ws, fx) = m
             .move_terminal_to_workspace(t, WorkspaceDest::Existing(b), UnixSeconds(5))
             .unwrap();
@@ -545,7 +538,7 @@ mod tests {
     #[test]
     fn move_terminal_to_new_workspace_is_detached() {
         let (mut m, a, _b) = two_windows();
-        let t = m.workspace(a).unwrap().tabs[1].focused;
+        let t = m.workspace(a).unwrap().tabs[1].focused().unwrap();
         let (ws, _) = m
             .move_terminal_to_workspace(t, WorkspaceDest::New, UnixSeconds(9))
             .unwrap();
@@ -559,7 +552,7 @@ mod tests {
     fn move_terminal_to_repo_creates_then_reuses_the_repo_workspace() {
         let (mut m, a, _b) = two_windows();
         let t0 = first_terminal(&m, a);
-        let t1 = m.workspace(a).unwrap().tabs[1].focused;
+        let t1 = m.workspace(a).unwrap().tabs[1].focused().unwrap();
         m.set_context(t0, ctx("/r/witty"));
         m.set_context(t1, ctx("/r/witty"));
         let (ws, _) = m
@@ -604,7 +597,7 @@ mod tests {
         let (mut m, a, b) = two_windows();
         let fx = m.toggle_scratch(a, None);
         let scr = spawned(&fx)[0];
-        let t = m.workspace(a).unwrap().tabs[1].focused;
+        let t = m.workspace(a).unwrap().tabs[1].focused().unwrap();
         let before = m.workspace(a).unwrap().clone();
         assert!(
             m.move_terminal_to_workspace(scr, WorkspaceDest::Existing(b), UnixSeconds(5))
@@ -655,7 +648,7 @@ mod tests {
         assert_eq!(ws, b);
         assert_eq!(m.workspace(b).unwrap().tabs.last().unwrap().id, tab);
         // Back, then to a repo workspace through the focused terminal.
-        let t = m.workspace(b).unwrap().tabs[1].focused;
+        let t = m.workspace(b).unwrap().tabs[1].focused().unwrap();
         m.set_context(t, ctx("/r/witty"));
         let (rws, _) = m
             .move_tab_to(b, tab, WorkspaceDest::Repo, UnixSeconds(6))

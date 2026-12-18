@@ -56,7 +56,7 @@ fn restorable_terminals(sw: &SavedWorkspace) -> usize {
     sw.tabs
         .iter()
         .filter(|t| t.restorable())
-        .map(|t| t.tree.terminals().len())
+        .map(|t| t.terminals().len())
         .sum::<usize>()
         + usize::from(sw.scratch.is_some())
 }

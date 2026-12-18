@@ -17,10 +17,7 @@ struct Facts<'a> {
     busy: &'a dyn Fn(TerminalId) -> bool,
 }
 
-// A workspace or tab is listed only while a terminal is left, and its first tab's first terminal then takes it (a
-// workspace has a tab and a tab a terminal: `Model`'s invariants 3 and 4). So every listed workspace and tab holds a
-// terminal, none can outnumber the terminals listed, and with this assert the terminal budget binds first: the
-// Overview needs no workspace or tab budget of its own (#369).
+// Each terminal and each Git tab costs one entry. Every listed workspace therefore uses at least one.
 const _: () = assert!(MAX_WORKSPACES >= MAX_OVERVIEW_TERMINALS);
 
 /// What is left of the Overview's terminal budget as it is built, and whether anything did not fit.
@@ -99,7 +96,7 @@ fn workspace(
         if !room.admit() {
             break;
         }
-        tabs.push(tab_of(tab, model, facts, room));
+        tabs.push(tab_of(tab, wk, model, facts, room));
     }
     OverviewWorkspace {
         id: wk.id.into(),
@@ -115,9 +112,18 @@ fn workspace(
     }
 }
 
-fn tab_of(tab: &Tab, model: &Model, facts: &Facts<'_>, room: &mut Room) -> OverviewTab {
+fn tab_of(
+    tab: &Tab,
+    wk: &Workspace,
+    model: &Model,
+    facts: &Facts<'_>,
+    room: &mut Room,
+) -> OverviewTab {
     let mut terminals = Vec::new();
-    for t in tab.layout.terminals() {
+    if tab.git().is_some() {
+        room.terminal();
+    }
+    for t in tab.terminals() {
         if !room.terminal() {
             break;
         }
@@ -125,7 +131,7 @@ fn tab_of(tab: &Tab, model: &Model, facts: &Facts<'_>, room: &mut Room) -> Overv
     }
     OverviewTab {
         id: tab.id.into(),
-        title: WireName::cut(tab_title(tab, model, facts.inputs)),
+        title: WireName::cut(tab_title(tab, wk, model, facts.inputs)),
         status: facts.inputs.status.tab_status(tab).into(),
         terminals: WireVec::cut(terminals),
     }
@@ -184,7 +190,7 @@ mod tests {
 
     fn active(m: &Model, ws: witty_core::WorkspaceId) -> TerminalId {
         let wk = m.workspace(ws).expect("workspace");
-        wk.tabs[wk.active_tab].focused
+        wk.tabs[wk.active_tab].focused().expect("terminal tab")
     }
 
     #[test]
@@ -214,7 +220,7 @@ mod tests {
             assert_eq!(tab.id, model_tab.id.into());
             assert_eq!(tab.title, "terminal");
             let terms: Vec<u64> = tab.terminals.iter().map(|t| t.view.id.0).collect();
-            assert_eq!(terms, [model_tab.focused.get()]);
+            assert_eq!(terms, [model_tab.focused().expect("terminal tab").get()]);
         }
         assert_eq!(v.desktop, DesktopServicesView::default());
     }
@@ -304,7 +310,12 @@ mod tests {
         assert_eq!(ids.len(), MAX_OVERVIEW_TERMINALS);
         assert_eq!(&ids[..2], &[first.get(), active(&m, shown).get()]);
         let wk = m.workspace(gone).expect("workspace");
-        let last = wk.tabs.last().expect("tab").focused;
+        let last = wk
+            .tabs
+            .last()
+            .expect("tab")
+            .focused()
+            .expect("terminal tab");
         assert!(!ids.contains(&last.get()), "the last terminal built is cut");
         // The workspace keeps the tabs that fit, each with its terminal.
         let w = v
@@ -317,10 +328,31 @@ mod tests {
         read_back(&v);
     }
 
+    #[test]
+    fn git_only_workspaces_count_against_the_overview_budget() {
+        let (mut m, first, _) = at_the_cap();
+        let t = active(&m, first);
+        m.open_git(
+            first,
+            witty_core::GitTab::new(Some("/harbor".into()), None),
+            false,
+        );
+        m.terminal_exited(t, UnixSeconds(22));
+        let full = build(&m);
+        assert!(!full.truncated);
+        assert_eq!(full.workspaces[0].tabs[0].title.as_str(), "Git · harbor");
+        assert!(full.workspaces[0].tabs[0].terminals.is_empty());
+        m.open_git(first, witty_core::GitTab::new(None, None), false);
+        let cut = build(&m);
+        assert!(cut.truncated);
+        assert_eq!(terminal_ids(&cut).len(), MAX_OVERVIEW_TERMINALS - 2);
+        read_back(&cut);
+    }
+
     /// Past the terminal budget no workspace is listed empty: 1025 detached workspaces of one terminal each, the first
     /// with a second tab, use the budget up at the 1023rd, and the 1024th (inside the wire's workspace cut) is left out.
     #[test]
-    fn no_workspace_is_listed_without_a_terminal() {
+    fn truncation_never_leaves_an_empty_workspace() {
         let mut m = Model::new(Vec::new());
         for n in 1..=MAX_OVERVIEW_TERMINALS + 1 {
             let w = WindowId::from(u64::try_from(n).expect("small"));

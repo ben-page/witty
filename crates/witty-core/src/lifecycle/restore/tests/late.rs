@@ -8,7 +8,7 @@ fn detached_ids(r: &Model) -> Vec<(u64, u64, u64)> {
         .iter()
         .map(|id| {
             let t = &r.workspace(*id).unwrap().tabs[0];
-            (id.get(), t.id.get(), t.focused.get())
+            (id.get(), t.id.get(), t.focused().unwrap().get())
         })
         .collect()
 }
@@ -43,7 +43,7 @@ fn recovered_tabs(r: &Model, ws: WorkspaceId) -> Vec<Vec<TerminalId>> {
         .unwrap()
         .tabs
         .iter()
-        .map(|t| t.layout.terminals())
+        .map(crate::Tab::terminals)
         .collect()
 }
 

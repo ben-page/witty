@@ -23,8 +23,12 @@ fn ws(order: &[u64]) -> WorkspaceView {
     for &n in order {
         let mut tab = TabView::default();
         tab.id = id(n);
-        tab.layout.nodes = [LayoutNode::Leaf(term(n))].into();
-        tab.focused = term(n);
+        tab.content = witty_protocol::TabContentView::Terminals {
+            layout: witty_protocol::LayoutView {
+                nodes: [LayoutNode::Leaf(term(n))].into(),
+            },
+            focused: term(n),
+        };
         ws.tabs.try_push(tab).expect("within the cap");
     }
     ws
@@ -146,4 +150,52 @@ fn go_to_tab_n_names_the_tab_at_n_when_it_resolves() {
     assert_eq!(go(CommandId::GoToTab2), Some(Command::SelectTab(id(2))));
     assert_eq!(go(CommandId::GoToLastTab), Some(Command::SelectTab(id(3))));
     assert_eq!(go(CommandId::GoToTab4), None, "no fourth tab");
+}
+
+#[test]
+fn git_takes_the_focus_without_typing_into_the_previous_pane() {
+    use witty_protocol::{GitOpen, GitPageView, TabContentView};
+    let mut app = ClientApp::keyboard_on_1();
+    app.take_sent();
+    let mut ws = app.mirror.workspace().cloned().expect("workspace");
+    let cmd = CommandId::OpenGit.spec();
+    app.run((cmd.resolve)(&app.window_facts()).expect("can open Git"));
+    assert_eq!(
+        app.take_sent(),
+        [ClientMsg::OpenGit {
+            workspace: ws.id,
+            target: GitOpen::Terminal(term(1)),
+            another: false
+        }]
+    );
+    let mut git = TabView::default();
+    git.id = id(4);
+    git.content = TabContentView::Git {
+        folder: None,
+        source: None,
+        page: GitPageView::Auto,
+    };
+    ws.tabs.try_push(git).expect("space");
+    ws.active_tab = 1;
+    app.show(ws);
+    assert!(app.key_target().is_none());
+    assert!(app.mirror.active_layout().is_none());
+    assert!((CommandId::SplitRight.spec().resolve)(&app.window_facts()).is_none());
+    app.send_text("composition".to_owned());
+    app.frame(vec![
+        egui::Event::Text("abc".into()),
+        egui::Event::Paste("secret".into()),
+    ]);
+    for msg in app.take_sent() {
+        assert!(
+            !matches!(
+                msg,
+                ClientMsg::Text { .. }
+                    | ClientMsg::Paste { .. }
+                    | ClientMsg::Key { .. }
+                    | ClientMsg::Resize { .. }
+            ),
+            "{msg:?}"
+        );
+    }
 }

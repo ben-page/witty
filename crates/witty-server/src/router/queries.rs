@@ -111,6 +111,11 @@ impl LinkLookup {
         (self.hostname)().unwrap_or_default()
     }
 
+    /// A remote OSC 7 path cannot choose a local Git folder.
+    pub(super) fn remote_folder(&self, t: witty_core::TerminalId) -> bool {
+        self.remote_cwd.contains(&t)
+    }
+
     /// Forgets terminal `t`, which has ended.
     pub(super) fn forget(&mut self, t: witty_core::TerminalId) {
         self.remote_cwd.remove(&t);

@@ -44,8 +44,10 @@ fn check_invariants_catches_each_rule() {
             wk(m, a).tabs.push(tab);
         }),
         (4, "a focus outside its tab", |m, a, _| {
-            let other = wk(m, a).tabs[1].focused;
-            wk(m, a).tabs[0].focused = other;
+            let other = wk(m, a).tabs[1].focused().unwrap();
+            if let crate::TabContent::Terminals { focused, .. } = &mut wk(m, a).tabs[0].content {
+                *focused = other;
+            }
         }),
         (5, "a live terminal no workspace holds", |m, _, _| {
             let mut info = m.terminals.values().next().expect("a terminal").clone();
@@ -57,7 +59,7 @@ fn check_invariants_catches_each_rule() {
             wk(m, b).tabs.push(tab);
         }),
         (5, "a held terminal that is not live", |m, a, _| {
-            let t = wk(m, a).tabs[1].focused;
+            let t = wk(m, a).tabs[1].focused().unwrap();
             m.terminals.remove(&t);
         }),
         (6, "two workspaces of one repo", |m, a, b| {

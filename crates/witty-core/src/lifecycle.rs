@@ -7,9 +7,10 @@ use crate::agent::AgentSessionId;
 use crate::command::CommandState;
 use crate::context::{ContextChange, RepoId, TerminalContext};
 use crate::ids::{IdGen, SessionId, TabId, TerminalId, WindowId, WorkspaceId};
-use crate::layout::{Layout, MAX_SPLIT_DEPTH, Removal, SplitDir};
+use crate::layout::{MAX_SPLIT_DEPTH, Removal, SplitDir};
 use crate::model::{
-    AgentInfo, Attention, Cwd, Launch, MAX_WORKSPACE_NAME, Origin, Tab, TerminalInfo, Workspace,
+    AgentInfo, Attention, Cwd, Launch, MAX_WORKSPACE_NAME, Origin, Tab, TabContent, TerminalInfo,
+    Workspace,
 };
 use crate::session::{AgentSessionRef, RECENTLY_CLOSED_CAP, RecentlyClosed, SessionRecord};
 use crate::time::UnixSeconds;
@@ -36,6 +37,7 @@ macro_rules! checked {
 mod capacity;
 mod command;
 mod end;
+mod git;
 #[cfg(test)]
 mod invariants;
 mod names;
@@ -99,6 +101,8 @@ pub enum Effect {
     /// past it ([`MAX_WORKSPACE_TERMINALS`](crate::MAX_WORKSPACE_TERMINALS), invariant 7). Always the only effect of
     /// the call that returns it.
     WorkspaceFull(WorkspaceId),
+    /// An open or move would exceed the workspace's independent Git tab limit.
+    GitTabsFull(WorkspaceId),
 }
 
 /// All workspaces, terminals and Recently closed sessions.
@@ -110,11 +114,12 @@ pub enum Effect {
 ///    id once and only live workspaces.
 /// 2. A window shows at most one workspace.
 /// 3. A workspace has at least one tab, and its active tab is one of them.
-/// 4. A tab's focused terminal is one of its panes.
+/// 4. A terminal tab's focused terminal is one of its panes. Git tabs hold no terminal.
 /// 5. Every live terminal is held exactly once (a pane of a tab, or a scratch terminal) by exactly one workspace,
 ///    and every terminal a workspace holds is live.
 /// 6. A repo has at most one workspace.
-/// 7. A workspace holds at most [`MAX_WORKSPACE_TERMINALS`](crate::MAX_WORKSPACE_TERMINALS) terminals.
+/// 7. A workspace holds at most [`MAX_WORKSPACE_TERMINALS`](crate::MAX_WORKSPACE_TERMINALS) terminals and
+///    at most [`MAX_GIT_TABS`](crate::MAX_GIT_TABS) Git tabs.
 ///
 /// A terminal reopened from Recently closed, or brought back by a restore from what was saved about it (started again,
 /// or taken over), keeps the session it came from until the adapter says how its start or take-over went.
@@ -352,12 +357,7 @@ impl Model {
                 return vec![Effect::WorkspaceFull(ws)];
             }
             let id = self.spawn_info(cwd.clone(), &launch);
-            let tab = Tab {
-                id: self.ids.next(),
-                layout: Layout::leaf(id),
-                focused: id,
-                custom_title: None,
-            };
+            let tab = Tab::single(self.ids.next(), id);
             if let Some(wk) = self.workspaces.get_mut(&ws) {
                 wk.tabs.push(tab);
                 wk.active_tab = wk.tabs.len() - 1;
@@ -440,7 +440,7 @@ impl Model {
             let depth = self
                 .workspaces
                 .get(&ws)
-                .and_then(|wk| wk.tabs.iter().find_map(|t| t.layout.depth_of(target)));
+                .and_then(|wk| wk.tabs.iter().find_map(|t| t.layout()?.depth_of(target)));
             if depth.is_none_or(|d| d >= MAX_SPLIT_DEPTH) {
                 return Vec::new();
             }
@@ -450,8 +450,10 @@ impl Model {
             let id = self.spawn_info(cwd.clone(), &launch);
             if let Some(wk) = self.workspaces.get_mut(&ws) {
                 for tab in &mut wk.tabs {
-                    if tab.layout.split(target, dir, id) {
-                        tab.focused = id;
+                    if let TabContent::Terminals { layout, focused } = &mut tab.content
+                        && layout.split(target, dir, id)
+                    {
+                        *focused = id;
                         break;
                     }
                 }
@@ -476,12 +478,23 @@ impl Model {
     /// Closes a tab and every terminal in it.
     pub fn close_tab(&mut self, ws: WorkspaceId, tab: TabId, now_unix: UnixSeconds) -> Vec<Effect> {
         checked!(self, {
-            let ts = self
+            let Some(found) = self
                 .workspaces
                 .get(&ws)
                 .and_then(|wk| wk.tabs.iter().find(|t| t.id == tab))
-                .map_or_default(|t| t.layout.terminals());
-            self.end_terminals(&ts, now_unix, true)
+            else {
+                return Vec::new();
+            };
+            if found.git().is_none() {
+                return self.end_terminals(&found.terminals(), now_unix, true);
+            }
+            self.take_tab(ws, tab);
+            let mut fx = Vec::new();
+            self.retire_if_empty(ws, now_unix, &mut fx);
+            if self.workspaces.contains_key(&ws) {
+                fx.push(Effect::WorkspaceChanged(ws));
+            }
+            fx
         })
     }
 
@@ -551,23 +564,22 @@ impl Model {
         let Some(wk) = self.workspaces.get_mut(&ws) else {
             return;
         };
-        let Some(idx) = wk
-            .tabs
-            .iter()
-            .position(|tab| tab.layout.terminals().contains(&t))
-        else {
+        let Some(idx) = wk.tabs.iter().position(|tab| tab.terminals().contains(&t)) else {
             return;
         };
         let tab = &mut wk.tabs[idx];
-        let order = tab.layout.terminals();
-        match tab.layout.remove(t) {
+        let TabContent::Terminals { layout, focused } = &mut tab.content else {
+            return;
+        };
+        let order = layout.terminals();
+        match layout.remove(t) {
             Removal::Removed => {
-                if tab.focused == t {
+                if *focused == t {
                     let pos = order.iter().position(|x| *x == t).unwrap_or(0);
-                    tab.focused = if pos > 0 {
+                    *focused = if pos > 0 {
                         order[pos - 1]
                     } else {
-                        tab.layout.terminals()[0]
+                        layout.terminals()[0]
                     };
                 }
             }
@@ -733,11 +745,10 @@ impl Model {
             let new_repo = ctx.git.as_ref().map(|g| &g.repo);
             let repo_changed = old_repo != new_repo;
             // A scratch terminal is in no tab, so it has no holder and is never offered a move.
-            let holder = self.workspaces.values().find(|wk| {
-                wk.tabs
-                    .iter()
-                    .any(|tab| tab.layout.terminals().contains(&t))
-            });
+            let holder = self
+                .workspaces
+                .values()
+                .find(|wk| wk.tabs.iter().any(|tab| tab.terminals().contains(&t)));
             let movable = holder.is_some_and(|wk| !workspaces::alone_in(wk, t));
             let holder_repo: Option<&RepoId> = holder.and_then(|wk| wk.repo.as_ref());
             let offer = match &ctx.git {
@@ -815,11 +826,13 @@ impl Model {
             else {
                 return Vec::new();
             };
-            let terms = tab.layout.terminals();
+            let terms = tab.terminals();
             if !terms.contains(&a) || !terms.contains(&b) {
                 return Vec::new();
             }
-            tab.layout.set_ratio_at(a, b, ratio);
+            if let TabContent::Terminals { layout, .. } = &mut tab.content {
+                layout.set_ratio_at(a, b, ratio);
+            }
             vec![Effect::WorkspaceChanged(ws)]
         })
     }
@@ -830,14 +843,12 @@ impl Model {
             let Some(wk) = self.workspaces.get_mut(&ws) else {
                 return Vec::new();
             };
-            let Some(idx) = wk
-                .tabs
-                .iter()
-                .position(|tab| tab.layout.terminals().contains(&t))
-            else {
+            let Some(idx) = wk.tabs.iter().position(|tab| tab.terminals().contains(&t)) else {
                 return Vec::new();
             };
-            wk.tabs[idx].focused = t;
+            if let TabContent::Terminals { focused, .. } = &mut wk.tabs[idx].content {
+                *focused = t;
+            }
             wk.active_tab = idx;
             vec![Effect::WorkspaceChanged(ws)]
         })
@@ -945,7 +956,7 @@ pub(super) mod test_support {
     }
 
     pub fn first_terminal(m: &Model, ws: WorkspaceId) -> TerminalId {
-        m.workspace(ws).unwrap().tabs[0].layout.terminals()[0]
+        m.workspace(ws).unwrap().tabs[0].terminals()[0]
     }
 
     /// Splits workspace `a`'s first terminal; returns (original, new).
@@ -1057,7 +1068,7 @@ mod tests {
         let mut m = Model::new(vec![]);
         let (ws, _) = m.attach_window(w(1)).unwrap();
         m.new_tab(ws, Some("/home/x".into()));
-        let t = m.workspace(ws).unwrap().tabs[1].layout.terminals()[0];
+        let t = m.workspace(ws).unwrap().tabs[1].terminals()[0];
         m.set_title(t, "vim".into());
         let fx = m.close_terminal(t, UnixSeconds(77));
         assert!(fx.contains(&Effect::KillTerminal(t)));
@@ -1177,9 +1188,9 @@ mod tests {
         for _ in 0..MAX_SPLIT_DEPTH {
             t = spawned(&m.split(ws, t, SplitDir::Down, None))[0];
         }
-        let before = m.workspace(ws).unwrap().tabs[0].layout.clone();
+        let before = m.workspace(ws).unwrap().tabs[0].layout().unwrap().clone();
         assert_eq!(m.split(ws, t, SplitDir::Right, None), NONE);
-        assert_eq!(m.workspace(ws).unwrap().tabs[0].layout, before);
+        assert_eq!(m.workspace(ws).unwrap().tabs[0].layout().unwrap(), &before);
         // A shallower pane can still be split.
         let root = first_terminal(&m, ws);
         assert_eq!(spawned(&m.split(ws, root, SplitDir::Right, None)).len(), 1);
@@ -1199,8 +1210,8 @@ mod tests {
         ));
         assert_eq!(m.terminal(new).unwrap().cwd.path(), Some("/srv"));
         let tab = &m.workspace(ws).unwrap().tabs[0];
-        assert_eq!(tab.layout.terminals(), [t, new]);
-        assert_eq!(tab.focused, new);
+        assert_eq!(tab.terminals(), [t, new]);
+        assert_eq!(tab.focused().unwrap(), new);
     }
 
     #[test]
@@ -1221,11 +1232,11 @@ mod tests {
         let b = spawned(&m.split(ws, a, SplitDir::Right, None))[0];
         let c = spawned(&m.split(ws, b, SplitDir::Right, None))[0];
         m.close_terminal(c, UnixSeconds(2));
-        assert_eq!(m.workspace(ws).unwrap().tabs[0].focused, b);
+        assert_eq!(m.workspace(ws).unwrap().tabs[0].focused().unwrap(), b);
         m.focus(ws, a);
         m.close_terminal(a, UnixSeconds(3));
         assert_eq!(
-            m.workspace(ws).unwrap().tabs[0].focused,
+            m.workspace(ws).unwrap().tabs[0].focused().unwrap(),
             b,
             "first when none before"
         );
@@ -1238,7 +1249,7 @@ mod tests {
         let a = first_terminal(&m, ws);
         let b = spawned(&m.split(ws, a, SplitDir::Right, None))[0];
         m.close_terminal(a, UnixSeconds(2));
-        assert_eq!(m.workspace(ws).unwrap().tabs[0].focused, b);
+        assert_eq!(m.workspace(ws).unwrap().tabs[0].focused().unwrap(), b);
     }
 
     #[test]
@@ -1267,7 +1278,7 @@ mod tests {
         let (ws, _) = m.attach_window(w(1)).unwrap();
         m.new_tab(ws, None);
         let tab = m.workspace(ws).unwrap().tabs[1].clone();
-        let t = tab.layout.terminals()[0];
+        let t = tab.terminals()[0];
         let n = spawned(&m.split(ws, t, SplitDir::Down, None))[0];
         let fx = m.close_tab(ws, tab.id, UnixSeconds(9));
         assert!(fx.contains(&Effect::KillTerminal(t)));
@@ -1316,7 +1327,7 @@ mod tests {
         let mut m = Model::new(vec![]);
         let (ws, _) = m.attach_window(w(1)).unwrap();
         m.new_tab(ws, Some("/proj".into()));
-        let t = m.workspace(ws).unwrap().tabs[1].layout.terminals()[0];
+        let t = m.workspace(ws).unwrap().tabs[1].terminals()[0];
         m.close_terminal(t, UnixSeconds(2));
         let sid = m.recently_closed()[0].id;
         let fx = m.reopen_closed(ws, sid, false, None);
@@ -1336,7 +1347,7 @@ mod tests {
         let (ws, _) = m.attach_window(w(1)).unwrap();
         for i in 0..60 {
             m.new_tab(ws, None);
-            let t = m.workspace(ws).unwrap().tabs[1].layout.terminals()[0];
+            let t = m.workspace(ws).unwrap().tabs[1].terminals()[0];
             m.close_terminal(t, UnixSeconds(i));
         }
         assert_eq!(m.recently_closed().len(), 50);
@@ -1357,7 +1368,7 @@ mod tests {
         let mut m = Model::new(vec![loaded]);
         let (ws, _) = m.attach_window(w(1)).unwrap();
         m.new_tab(ws, None);
-        let t = m.workspace(ws).unwrap().tabs[1].layout.terminals()[0];
+        let t = m.workspace(ws).unwrap().tabs[1].terminals()[0];
         m.close_terminal(t, UnixSeconds(2));
         let ids: Vec<u64> = m.recently_closed().iter().map(|r| r.id.get()).collect();
         assert_eq!(ids.len(), 2);
@@ -1387,7 +1398,7 @@ mod tests {
         assert_eq!(ids, [ID_LIMIT - 1]);
         let (ws, _) = m.attach_window(w(1)).unwrap();
         m.new_tab(ws, None);
-        let t = m.workspace(ws).unwrap().tabs[1].layout.terminals()[0];
+        let t = m.workspace(ws).unwrap().tabs[1].terminals()[0];
         m.close_terminal(t, UnixSeconds(2));
         let ids: Vec<u64> = m.recently_closed().iter().map(|r| r.id.get()).collect();
         assert_eq!(ids.len(), 2);
@@ -1409,7 +1420,7 @@ mod tests {
         assert_eq!(kept.iter().filter(|r| r.id.get() == 9).count(), 1);
         let (ws, _) = m.attach_window(w(1)).unwrap();
         m.new_tab(ws, None);
-        let t = m.workspace(ws).unwrap().tabs[1].layout.terminals()[0];
+        let t = m.workspace(ws).unwrap().tabs[1].terminals()[0];
         m.close_terminal(t, UnixSeconds(2));
         let ids: Vec<u64> = m.recently_closed().iter().map(|r| r.id.get()).collect();
         let fresh = ids[0];
@@ -1462,9 +1473,9 @@ mod tests {
     }
 
     fn root_ratio(m: &Model, ws: WorkspaceId) -> f32 {
-        match &m.workspace(ws).unwrap().tabs[0].layout {
-            Layout::Split { ratio, .. } => *ratio,
-            Layout::Leaf(_) => panic!("expected a split"),
+        match m.workspace(ws).unwrap().tabs[0].layout().unwrap() {
+            crate::Layout::Split { ratio, .. } => *ratio,
+            crate::Layout::Leaf(_) => panic!("expected a split"),
         }
     }
 

@@ -130,18 +130,114 @@ pub struct Launch {
     pub agent: Option<AdapterId>,
 }
 
-/// A tab: a split layout of terminals with one focused terminal.
+/// What a Git tab shows. A new tab chooses a page from the first status snapshot.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GitPage {
+    /// Changes for a dirty worktree, history otherwise.
+    #[default]
+    Auto,
+    /// The index and working tree.
+    Changes,
+    /// The revision graph.
+    History,
+}
+
+/// A pinned local folder or an unbound repository picker. A path is never a grant of trust.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GitTab {
+    /// Candidate worktree root or bare repository. None opens the picker.
+    pub folder: Option<String>,
+    /// Preferred return terminal, only while it still belongs to this worktree.
+    pub source: Option<TerminalId>,
+    /// Last page chosen by the user.
+    pub page: GitPage,
+}
+
+impl GitTab {
+    /// Opens at the default page for the repository.
+    #[must_use]
+    pub fn new(folder: Option<String>, source: Option<TerminalId>) -> Self {
+        Self {
+            folder,
+            source,
+            page: GitPage::Auto,
+        }
+    }
+}
+
+/// A tab has either a focused split tree or a Git view. A saved tab uses a saved tree and a leaf index.
+#[derive(Clone, Debug, PartialEq)]
+pub enum TabContent<L = Layout, F = TerminalId> {
+    /// Terminal panes.
+    Terminals {
+        /// Nonempty split tree.
+        layout: L,
+        /// Focused leaf.
+        focused: F,
+    },
+    /// A Git client with no terminal.
+    Git(GitTab),
+}
+
+/// A tab in a workspace.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tab {
     /// The tab's id.
     pub id: TabId,
-    /// The split tree.
-    pub layout: Layout,
-    /// The focused terminal; always a leaf of `layout`.
-    pub focused: TerminalId,
-    /// A user-chosen title overriding the focused terminal's title.
+    /// The tab's contents.
+    pub content: TabContent,
+    /// A user-chosen title overriding the default title.
     pub custom_title: Option<String>,
 }
+
+impl Tab {
+    pub(crate) fn single(id: TabId, focused: TerminalId) -> Self {
+        Self {
+            id,
+            content: TabContent::Terminals {
+                layout: Layout::leaf(focused),
+                focused,
+            },
+            custom_title: None,
+        }
+    }
+
+    /// Terminal panes, in reading order. A Git tab holds none.
+    #[must_use]
+    pub fn terminals(&self) -> Vec<TerminalId> {
+        self.layout().map_or_default(Layout::terminals)
+    }
+
+    /// The terminal tree when this is a terminal tab.
+    #[must_use]
+    pub fn layout(&self) -> Option<&Layout> {
+        match &self.content {
+            TabContent::Terminals { layout, .. } => Some(layout),
+            TabContent::Git(_) => None,
+        }
+    }
+
+    /// The focused pane of a terminal tab.
+    #[must_use]
+    pub fn focused(&self) -> Option<TerminalId> {
+        match self.content {
+            TabContent::Terminals { focused, .. } => Some(focused),
+            TabContent::Git(_) => None,
+        }
+    }
+
+    /// The Git view when this is a Git tab.
+    #[must_use]
+    pub fn git(&self) -> Option<&GitTab> {
+        match &self.content {
+            TabContent::Git(git) => Some(git),
+            TabContent::Terminals { .. } => None,
+        }
+    }
+}
+
+/// Maximum Git tabs per workspace, independent of the number of terminals.
+pub const MAX_GIT_TABS: usize = 128;
 
 /// The longest display name (a tab title, a profile name, a repo or branch name), in characters. The wire
 /// refuses a longer one, so every producer cuts to it.
@@ -196,14 +292,14 @@ pub struct Scratch {
 }
 
 impl Workspace {
+    pub(crate) fn git_count(&self) -> usize {
+        self.tabs.iter().filter(|tab| tab.git().is_some()).count()
+    }
+
     /// Every terminal in the workspace: tabs in order (layout reading order), then the scratch terminal.
     #[must_use]
     pub fn terminals(&self) -> Vec<TerminalId> {
-        let mut out: Vec<TerminalId> = self
-            .tabs
-            .iter()
-            .flat_map(|t| t.layout.terminals())
-            .collect();
+        let mut out: Vec<TerminalId> = self.tabs.iter().flat_map(Tab::terminals).collect();
         out.extend(self.scratch.map(|s| s.terminal));
         out
     }

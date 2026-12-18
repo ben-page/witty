@@ -38,7 +38,7 @@ fn repo_lines(r: &[Row]) -> Vec<&str> {
 fn headings(r: &[Row]) -> Vec<&str> {
     r.iter()
         .filter_map(|row| match row {
-            Row::Group { label } => Some(label.as_str()),
+            Row::Group { label, .. } => Some(label.as_str()),
             _ => None,
         })
         .collect()

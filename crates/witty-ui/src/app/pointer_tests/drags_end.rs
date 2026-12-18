@@ -65,10 +65,7 @@ fn on_other_split_tab(mut ws: WorkspaceView) -> WorkspaceView {
 
 /// The ratio of the split at node 0 of tab `i`.
 fn ratio_of(app: &ClientApp, i: usize) -> f32 {
-    match app.mirror.workspace().expect("a workspace").tabs[i]
-        .layout
-        .nodes[0]
-    {
+    match app.mirror.workspace().expect("a workspace").tabs[i].nodes()[0] {
         LayoutNode::Split { ratio, .. } => ratio,
         LayoutNode::Leaf(_) => panic!("node 0 is not a split"),
     }
@@ -191,8 +188,12 @@ fn panel_drag_ends_when_its_terminal_closes() {
         // Terminal 1 closed: terminal 2 alone.
         let mut ws = WorkspaceView::default();
         let mut tab = TabView::default();
-        tab.layout.nodes = [LayoutNode::Leaf(term(2))].into();
-        tab.focused = term(2);
+        tab.content = witty_protocol::TabContentView::Terminals {
+            layout: witty_protocol::LayoutView {
+                nodes: [LayoutNode::Leaf(term(2))].into(),
+            },
+            focused: term(2),
+        };
         ws.tabs.try_push(tab).expect("within the cap");
         app.show(ws);
         term(2)
@@ -233,8 +234,12 @@ fn thumb_drag_ends_when_its_terminal_closes() {
     thumb_drag_loses_its_terminal(|app| {
         let mut ws = WorkspaceView::default();
         let mut tab = TabView::default();
-        tab.layout.nodes = [LayoutNode::Leaf(term(2))].into();
-        tab.focused = term(2);
+        tab.content = witty_protocol::TabContentView::Terminals {
+            layout: witty_protocol::LayoutView {
+                nodes: [LayoutNode::Leaf(term(2))].into(),
+            },
+            focused: term(2),
+        };
         ws.tabs.try_push(tab).expect("within the cap");
         app.show(ws);
         term(2)

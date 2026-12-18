@@ -1,6 +1,4 @@
-//! One line of text elided with `…` to the room it has, the one way the
-//! Overview cuts a text: a row's, the preview's heading, the search box's
-//! hint. A text whose `…` does not fit is not drawn.
+//! One line of text elided with `…` to the room it has. A text whose `…` does not fit is not drawn.
 
 use std::sync::Arc;
 

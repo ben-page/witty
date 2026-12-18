@@ -103,7 +103,7 @@ fn model_of(case: &Case) -> (Model, StatusBoard, TerminalId) {
     };
     let (ws, _) = m.new_tab_in_repo(&git(case, case.path.clone()), None, launch, UnixSeconds(1));
     let wk = m.workspace(ws).expect("workspace");
-    let t = wk.tabs[wk.active_tab].focused;
+    let t = wk.tabs[wk.active_tab].focused().expect("terminal tab");
     let ctx = TerminalContext {
         git: Some(git(case, case.path.clone())),
     };
@@ -236,9 +236,13 @@ fn every_built_view_decodes() {
 fn full_model() -> (Model, StatusBoard) {
     let mut m = Model::new(Vec::new());
     let (ws, _) = m.attach_window(WindowId::from(1)).expect("attached");
-    let first = m.workspace(ws).expect("workspace").tabs[0].focused;
+    let first = m.workspace(ws).expect("workspace").tabs[0]
+        .focused()
+        .expect("terminal tab");
     m.split(ws, first, SplitDir::Right, None);
-    let second = m.workspace(ws).expect("workspace").tabs[0].focused;
+    let second = m.workspace(ws).expect("workspace").tabs[0]
+        .focused()
+        .expect("terminal tab");
     m.split(ws, second, SplitDir::Down, None);
     m.toggle_scratch(ws, None);
     while m.room(ws) > 0 {
@@ -256,7 +260,7 @@ fn a_full_workspace_view_decodes_whole() {
     let (m, board) = full_model();
     let wk = m.workspaces().next().expect("workspace");
     assert_eq!(wk.terminals().len(), MAX_WORKSPACE_TERMINALS);
-    assert_eq!(wk.tabs[0].layout.terminals().len(), 3);
+    assert_eq!(wk.tabs[0].terminals().len(), 3);
     let inputs = ViewInputs { status: &board };
     let msg = read_back(&ServerMsg::Workspace(workspace_view(wk, &m, &inputs)));
     let ServerMsg::Workspace(v) = msg else {
@@ -265,7 +269,7 @@ fn a_full_workspace_view_decodes_whole() {
     assert_eq!(v.tabs.len(), wk.tabs.len());
     assert_eq!(v.terminals.len(), MAX_WORKSPACE_TERMINALS);
     let has_view = |t: witty_protocol::TerminalId| v.terminals.iter().any(|x| x.id == t);
-    let leaves = v.tabs.iter().flat_map(|tab| tab.layout.nodes.iter());
+    let leaves = v.tabs.iter().flat_map(|tab| tab.nodes().iter());
     for node in leaves {
         if let LayoutNode::Leaf(leaf) = node {
             assert!(has_view(*leaf), "leaf {leaf:?} has no terminal view");

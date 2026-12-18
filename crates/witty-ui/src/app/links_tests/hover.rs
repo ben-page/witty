@@ -317,8 +317,12 @@ fn a_hover_on_a_terminal_no_longer_drawn_is_dropped() {
     let mut other = one_pane();
     let mut tab = other.tabs[0].clone();
     tab.id = witty_protocol::TabId::from(1);
-    tab.layout.nodes = [LayoutNode::Leaf(term(2))].into();
-    tab.focused = term(2);
+    tab.content = witty_protocol::TabContentView::Terminals {
+        layout: witty_protocol::LayoutView {
+            nodes: [LayoutNode::Leaf(term(2))].into(),
+        },
+        focused: term(2),
+    };
     other.tabs.try_push(tab).expect("within the cap");
     other.active_tab = 1;
     app.add_term(term(2), term_view(80, 24, 10, 0));

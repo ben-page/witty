@@ -1,9 +1,9 @@
 //! Read-only view types the server sends: workspaces, tabs, terminals, status, consent, Overview, links.
 
 use crate::{
-    LayoutView, MAX_AGENT_ID, MAX_AGENT_SESSION_ID, MAX_COMMAND, MAX_CONSENT_SUMMARY,
-    MAX_CONSENT_TEXT, MAX_LINK_BYTES, MAX_LINK_RANGES, MAX_NOTIFY_BODY, MAX_NOTIFY_TITLE,
-    MAX_OVERVIEW_TERMINALS, MAX_STATUS_MSG, MAX_WORKSPACE_TERMINALS, MAX_WORKSPACES, PosRange,
+    MAX_AGENT_ID, MAX_AGENT_SESSION_ID, MAX_COMMAND, MAX_CONSENT_SUMMARY, MAX_CONSENT_TEXT,
+    MAX_LINK_BYTES, MAX_LINK_RANGES, MAX_NOTIFY_BODY, MAX_NOTIFY_TITLE, MAX_OVERVIEW_TERMINALS,
+    MAX_STATUS_MSG, MAX_WORKSPACE_TABS, MAX_WORKSPACE_TERMINALS, MAX_WORKSPACES, PosRange,
     SessionId, TabId, TerminalId, WindowId, WireChars, WireName, WirePath, WireText, WireVec,
     WorkspaceId,
 };
@@ -16,10 +16,8 @@ pub struct TabView {
     pub id: TabId,
     /// Display title (at most 256 chars; the server cuts a longer one).
     pub title: WireName,
-    /// Terminal layout.
-    pub layout: LayoutView,
-    /// Focused terminal.
-    pub focused: TerminalId,
+    /// A terminal layout with focus or a Git view.
+    pub content: super::TabContentView,
     /// The tab's status: the loudest of its terminals'.
     pub status: StatusView,
 }
@@ -31,8 +29,8 @@ pub struct WorkspaceView {
     pub id: WorkspaceId,
     /// Workspace name (at most 256 chars).
     pub name: WireName,
-    /// Tabs in order (at most [`MAX_WORKSPACE_TERMINALS`]: a tab holds a terminal).
-    pub tabs: WireVec<TabView, MAX_WORKSPACE_TERMINALS>,
+    /// Tabs in order (at most [`MAX_WORKSPACE_TABS`]).
+    pub tabs: WireVec<TabView, MAX_WORKSPACE_TABS>,
     /// Index of the active tab.
     pub active_tab: u32,
     /// The workspace's scratch terminal, once started.
@@ -169,7 +167,7 @@ pub enum CloseTarget {
     /// This terminal.
     Terminal(TerminalId),
     /// These tabs, all or none.
-    Tabs(WireVec<TabId, MAX_WORKSPACE_TERMINALS>),
+    Tabs(WireVec<TabId, MAX_WORKSPACE_TABS>),
 }
 
 /// How a tab or terminal came to be in a workspace its window does not show ([`ServerMsg::Placed`](crate::ServerMsg::Placed)).

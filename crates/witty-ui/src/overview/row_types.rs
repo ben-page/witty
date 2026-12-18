@@ -139,6 +139,8 @@ pub enum Row {
         /// or the end of its path when another in the workspace has that
         /// name.
         label: String,
+        /// Representative terminal for Open Git in this window.
+        git: Option<(WorkspaceId, TerminalId)>,
     },
     /// A status heading of the status grouping (not selectable).
     StatusHeader {

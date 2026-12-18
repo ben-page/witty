@@ -2,7 +2,6 @@
 
 use super::{Effect, Model};
 use crate::ids::{TerminalId, WorkspaceId};
-use crate::layout::Layout;
 use crate::model::Tab;
 
 impl Model {
@@ -15,18 +14,13 @@ impl Model {
                 return Vec::new();
             };
             let Some(idx) = wk.tabs.iter().position(|tab| {
-                let panes = tab.layout.terminals();
+                let panes = tab.terminals();
                 panes.len() > 1 && panes.contains(&t)
             }) else {
                 return Vec::new();
             };
             self.remove_from_layout(ws, t);
-            let tab = Tab {
-                id: self.ids.next(),
-                layout: Layout::leaf(t),
-                focused: t,
-                custom_title: None,
-            };
+            let tab = Tab::single(self.ids.next(), t);
             // The workspace was found above and nothing in between removes it.
             if let Some(wk) = self.workspaces.get_mut(&ws) {
                 wk.tabs.insert(idx + 1, tab);
@@ -60,7 +54,7 @@ mod tests {
 
     fn tab_terminals(model: &Model, ws: WorkspaceId) -> Vec<Vec<TerminalId>> {
         let wk = model.workspace(ws).unwrap();
-        wk.tabs.iter().map(|pane| pane.layout.terminals()).collect()
+        wk.tabs.iter().map(crate::Tab::terminals).collect()
     }
 
     #[test]
@@ -72,11 +66,11 @@ mod tests {
         assert_eq!(fx, vec![Effect::WorkspaceChanged(ws)]);
         let wk = model.workspace(ws).unwrap();
         assert_eq!(wk.tabs.len(), 2);
-        assert_eq!(wk.tabs[1].layout, Layout::leaf(right));
-        assert_eq!(wk.tabs[1].focused, right);
+        assert_eq!(wk.tabs[1].layout().unwrap(), &Layout::leaf(right));
+        assert_eq!(wk.tabs[1].focused().unwrap(), right);
         assert_eq!(wk.tabs[1].custom_title, None);
         assert_eq!(wk.active_tab, 1);
-        assert_eq!(wk.tabs[0].layout, Layout::leaf(left));
+        assert_eq!(wk.tabs[0].layout().unwrap(), &Layout::leaf(left));
     }
 
     #[test]
@@ -84,10 +78,10 @@ mod tests {
         let (mut model, ws) = one_window();
         let before = first_terminal(&model, ws);
         model.new_tab(ws, None);
-        let left = model.workspace(ws).unwrap().tabs[1].layout.terminals()[0];
+        let left = model.workspace(ws).unwrap().tabs[1].terminals()[0];
         let right = split_off(&mut model, ws, left);
         model.new_tab(ws, None);
-        let after = model.workspace(ws).unwrap().tabs[2].layout.terminals()[0];
+        let after = model.workspace(ws).unwrap().tabs[2].terminals()[0];
         model.promote_pane(ws, right);
         assert_eq!(
             tab_terminals(&model, ws),
@@ -106,9 +100,9 @@ mod tests {
         model.promote_pane(ws, right);
         let wk = model.workspace(ws).unwrap();
         let old = &wk.tabs[0];
-        assert!(old.focused == left || old.focused == third);
-        assert!(old.layout.terminals().contains(&old.focused));
-        assert!(!old.layout.terminals().contains(&right));
+        assert!(old.focused().unwrap() == left || old.focused().unwrap() == third);
+        assert!(old.terminals().contains(&old.focused().unwrap()));
+        assert!(!old.terminals().contains(&right));
     }
 
     #[test]

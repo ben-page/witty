@@ -61,9 +61,7 @@ fn state(mode: Option<WindowModeView>, detach: bool) -> State {
 
 /// The first terminal of workspace `ws`'s first tab.
 fn first_terminal(h: &RouterHarness, ws: WorkspaceId) -> TerminalId {
-    h.r.model.workspace(ws).expect("a workspace").tabs[0]
-        .layout
-        .terminals()[0]
+    h.r.model.workspace(ws).expect("a workspace").tabs[0].terminals()[0]
 }
 
 /// Terminal `t`'s program exits with status 0; the router's turn runs at `at(1)`.

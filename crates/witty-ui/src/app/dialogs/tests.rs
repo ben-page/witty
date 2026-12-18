@@ -101,7 +101,7 @@ fn only_the_active_tab_and_a_held_command_are_asked_about() {
         &[(term(3), "make")],
     );
     let mut tab = background.tabs[0].clone();
-    tab.layout.nodes = [LayoutNode::Leaf(term(3))].into();
+    tab.layout_mut().expect("terminal tab").nodes = [LayoutNode::Leaf(term(3))].into();
     background.tabs.try_push(tab).expect("within the cap");
     assert!(held_dialog(&background, None, &HashSet::new(), &idle).is_none());
     background.active_tab = 1;
@@ -1590,8 +1590,12 @@ fn a_row_resolves_when_it_is_picked() {
     app.run(crate::command::Command::OpenPalette);
     // Terminal 1 exits while it is open: the tab holds terminal 2 only.
     let mut tab = witty_protocol::TabView::default();
-    tab.layout.nodes = [witty_protocol::LayoutNode::Leaf(term(2))].into();
-    tab.focused = term(2);
+    tab.content = witty_protocol::TabContentView::Terminals {
+        layout: witty_protocol::LayoutView {
+            nodes: [witty_protocol::LayoutNode::Leaf(term(2))].into(),
+        },
+        focused: term(2),
+    };
     let mut ws = WorkspaceView::default();
     ws.id = witty_protocol::WorkspaceId::from(5);
     ws.tabs.try_push(tab).expect("within the cap");
@@ -1631,8 +1635,12 @@ fn commands_without_a_shortcut_are_listed() {
     ws.tabs[0].id = TabId::from(10);
     let mut other = TabView::default();
     other.id = TabId::from(11);
-    other.layout.nodes = [LayoutNode::Leaf(term(3))].into();
-    other.focused = term(3);
+    other.content = witty_protocol::TabContentView::Terminals {
+        layout: witty_protocol::LayoutView {
+            nodes: [LayoutNode::Leaf(term(3))].into(),
+        },
+        focused: term(3),
+    };
     ws.tabs.try_push(other).expect("within the cap");
     app.show(ws);
     app.mirror.focus(term(1));

@@ -33,7 +33,7 @@
 //! restarting, the connection's end), `pace` (`Pace`, `FrameDone` and the latency
 //! trace), `screenshot` (the `--screenshot` debug option), `frame` (the two
 //! frame functions eframe calls, `logic_frame` and `ui_frame`), `session`
-//! (the server's messages), `keys` (keyboard routing, focus movement, tab
+//! (the server's messages), `git` (interactive repository views), `keys` (keyboard routing, focus movement, tab
 //! cycling, scrolling), `shortcuts` (what a shortcut does and doing it),
 //! `paste_check` (a paste's route to a terminal), `modes` (entering and
 //! ending the keyboard mode), `ime` (input-method composition), `menus` (the
@@ -119,6 +119,7 @@ mod focus_report;
 mod frame;
 #[cfg(test)]
 mod frame_alloc_tests;
+mod git;
 #[cfg(test)]
 mod gpu_tests;
 #[cfg(test)]
@@ -346,6 +347,7 @@ pub struct ClientApp {
 
     /// The window's copy of the server's model, and the layout.
     mirror: Mirror,
+    git: git::GitUi,
     /// The window title, kept to the shown workspace's name.
     title: crate::window_title::WindowTitle,
     /// The activity panels' expanded outputs: their layouts and selections,

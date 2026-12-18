@@ -98,7 +98,13 @@ fn workspace_rows(
     out.push(Row::Workspace {
         id: ws.id,
         name: ws.name.to_string(),
-        repo_line: repo_line(&ws.name, &contexts, &sections.labels),
+        repo_line: if entries.is_empty() && ws.tabs.iter().all(|tab| tab.terminals.is_empty()) {
+            ws.tabs
+                .first()
+                .map_or_else(String::new, |tab| tab.title.to_string())
+        } else {
+            repo_line(&ws.name, &contexts, &sections.labels)
+        },
         place: ws.window.map_or(Place::Detached, Place::Window),
         here,
         collapsed: folded,
@@ -146,6 +152,10 @@ fn worktree_groups(
     for (c, members) in groups {
         out.push(Row::Group {
             label: labels.get(c).to_owned(),
+            git: members
+                .first()
+                .filter(|_| here)
+                .map(|e| (ws.id, e.term.view.id)),
         });
         for e in members {
             out.push(terminal_row(ws, e.tab, &e.title, e.term, here, true));

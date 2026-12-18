@@ -190,6 +190,9 @@ commands! {
     /// Open a tab.
     NewTab: "New Tab", Action::NewTab, |_| Some(Command::NewTab) =>
         letter('n');
+    /// Open Git at the keyboard's terminal or pick a folder.
+    OpenGit: "Open Git", Action::OpenGit, |f| in_workspace(f, Command::OpenGit(keys(f))) =>
+        letter('g');
     /// Open a window on a new workspace (single window mode: start one here).
     NewWindow: "New Window", Action::NewWindow, |_| Some(Command::NewWindow) =>
         offered(opens), letter('n');

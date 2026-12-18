@@ -371,7 +371,7 @@ fn a_workspace_view_ends_what_pointed_at_a_gone_terminal() {
     let peer = app.peer();
     let both = split(SplitDir::Right, term(1), term(2));
     let mut alone = both.clone();
-    alone.tabs[0].layout.nodes = [LayoutNode::Leaf(term(1))].into();
+    alone.tabs[0].layout_mut().expect("terminal tab").nodes = [LayoutNode::Leaf(term(1))].into();
     let open_both = |app: &mut ClientApp| {
         peer.deliver(ServerMsg::Workspace(both.clone()));
         peer.deliver(update(term(1), 1));
@@ -432,7 +432,7 @@ fn a_view_of_another_workspace_after_every_shown_terminal_ended_shows_it_in_plac
 
     let mut other = both;
     other.id = WorkspaceId::from(9);
-    other.tabs[0].layout.nodes = [LayoutNode::Leaf(term(3))].into();
+    other.tabs[0].layout_mut().expect("terminal tab").nodes = [LayoutNode::Leaf(term(3))].into();
     peer.deliver(ServerMsg::Workspace(other));
     let out = app.frame(FrameIn::idle());
 
@@ -800,7 +800,7 @@ fn a_reconnect_ends_the_modes_tied_to_a_terminal_or_tab_and_keeps_menu_mode() {
 /// `ratio` of the width.
 fn split_at(ratio: f32) -> witty_protocol::WorkspaceView {
     let mut ws = split(SplitDir::Right, term(1), term(2));
-    ws.tabs[0].layout.nodes = [
+    ws.tabs[0].layout_mut().expect("terminal tab").nodes = [
         LayoutNode::Split {
             dir: SplitDir::Right,
             ratio,

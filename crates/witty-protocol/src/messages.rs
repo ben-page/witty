@@ -5,6 +5,7 @@
 //! match on a wire enum names every variant, and a new variant is a compile error wherever one is matched.
 
 mod client;
+mod git;
 mod ids;
 mod launch;
 mod layout;
@@ -13,6 +14,10 @@ mod term;
 mod views;
 
 pub use client::ClientMsg;
+pub use git::{
+    GitAnswer, GitCommit, GitFile, GitOpen, GitOperationView, GitPageView, GitQuery, GitSnapshot,
+    GitWorktree, TabContentView,
+};
 pub use ids::{SessionId, TabId, TerminalId, WindowId, WorkspaceId};
 pub use launch::{
     AttachTo, ClientEnv, HandoffRequest, LAUNCH_TOKEN_VAR, LaunchCwd, LaunchPlace, LaunchSpec,

@@ -40,6 +40,7 @@ impl ClientApp {
         tracing::info!("the server is upgrading: this window waits to be relaunched");
         // First, so nothing the steps below would send goes out.
         self.upgrade.upgrading(Instant::now());
+        self.git.pause();
         self.drop_dialog_on_reconnect();
         self.consent_queue.clear();
         self.reset_windows();
@@ -350,8 +351,7 @@ impl ClientApp {
             .workspace()
             .and_then(|ws| {
                 ws.tabs.iter().find(|t| {
-                    t.layout
-                        .nodes
+                    t.nodes()
                         .iter()
                         .any(|n| matches!(n, witty_protocol::LayoutNode::Leaf(x) if *x == term))
                 })

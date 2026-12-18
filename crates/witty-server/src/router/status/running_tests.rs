@@ -140,12 +140,14 @@ impl LayoutStore for SshAndShell {
     fn load(&self) -> Result<SavedLayout, StoreError> {
         let tab = |id: u64, command: &[&str]| SavedTab {
             id: None,
-            tree: SavedPane::Leaf(SavedTerminal {
-                id: Some(TerminalId::from(id)),
-                command: command.iter().map(|&a| a.to_owned()).collect(),
-                ..SavedTerminal::default()
-            }),
-            focused: 0,
+            content: witty_core::TabContent::Terminals {
+                layout: SavedPane::Leaf(SavedTerminal {
+                    id: Some(TerminalId::from(id)),
+                    command: command.iter().map(|&a| a.to_owned()).collect(),
+                    ..SavedTerminal::default()
+                }),
+                focused: 0,
+            },
             custom_title: None,
         };
         let tabs = vec![tab(5, &["ssh", "box"]), tab(6, &[])];

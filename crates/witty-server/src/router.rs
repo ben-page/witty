@@ -36,6 +36,7 @@ mod exit;
 #[cfg(test)]
 mod failed_start_tests;
 mod folders;
+mod git;
 mod handoff;
 mod held_presses;
 #[cfg(test)]
@@ -126,6 +127,8 @@ pub(crate) enum RouterMsg {
     TermExited(TerminalId, Option<i32>),
     /// An answer from the context service.
     Context(ContextAnswer),
+    /// A bounded Git read completed.
+    Git(Box<git::Completion>),
     /// An event from the agent host.
     Agent(witty_core::AgentEvent),
     /// The tray helper process of a launch ended.
@@ -225,6 +228,7 @@ pub(crate) struct Router {
     /// Resolves terminals' contexts off this thread, and knows what was asked
     /// for each; answers come back as [`RouterMsg::Context`].
     context: ContextLookups,
+    git: git::Reads,
     /// New tabs waiting for their folder's repo.
     placement: Placement,
     /// The clock as the current loop turn read it. Only [`turn`](Self::turn)
@@ -304,6 +308,10 @@ impl Router {
             orphans_whole: true,
             ended_at_start: Vec::new(),
             starts: terminals::Starts::default(),
+            git: git::Reads::new(cfg.git.as_ref(), &tx).map_err(|source| ServerError::Thread {
+                what: "git-read",
+                source,
+            })?,
             terminals: Terminals::new(cfg.spawner, cfg.keeper, shells, tx),
             connections: Connections::new(cfg.intervals.close_grace),
             overview: Overview::new(cfg.intervals.view_pace),
@@ -430,6 +438,7 @@ impl Router {
             }
             RouterMsg::TermExited(t, code) => self.terminal_exited(t, code),
             RouterMsg::Context(answer) => self.on_context(answer),
+            RouterMsg::Git(done) => self.git_done(*done),
             RouterMsg::Agent(ev) => self.agent_event(ev),
             RouterMsg::HelperEnded(launch, end) => self.helper.ended(launch, end, self.now.at),
             RouterMsg::TermPanicked(t, what) => self.term_panicked(t, what),
@@ -539,6 +548,7 @@ impl Router {
                     persisted = true;
                 }
                 Effect::WorkspaceChanged(ws) => {
+                    self.prune_git(ws);
                     if !changed.contains(&ws) {
                         changed.push(ws);
                     }
@@ -549,18 +559,23 @@ impl Router {
                 }
                 // Checked after every message in `run`.
                 Effect::ServerMayExit => {}
-                Effect::WorkspaceFull(ws) => self.workspace_full(ws),
+                Effect::WorkspaceFull(ws) => self.workspace_full(ws, false),
+                Effect::GitTabsFull(ws) => self.workspace_full(ws, true),
             }
         }
         for ws in changed {
             self.refresh(ws);
         }
         if persisted {
-            let msg = ServerMsg::ClosedSessions(session_views(self.model.recently_closed()));
-            self.connections.broadcast(&msg);
-            self.connections.tell_observers(&msg);
+            self.publish_recently_closed();
         }
         self.publish_workspaces();
+    }
+
+    fn publish_recently_closed(&mut self) {
+        let msg = ServerMsg::ClosedSessions(session_views(self.model.recently_closed()));
+        self.connections.broadcast(&msg);
+        self.connections.tell_observers(&msg);
     }
 
     /// Drops terminal `id`, whose start failed or was refused, from the model, and saves the layouts in this turn: a

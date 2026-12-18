@@ -450,9 +450,7 @@ fn an_ordinary_close_does_not_say_the_server_exits() {
     let (one, two) = (ws(&h, 1), ws(&h, 2));
     assert_ne!(one, two, "each window shows its own workspace");
     let first = |h: &test_support::RouterHarness, w| {
-        h.r.model.workspace(w).expect("a workspace").tabs[0]
-            .layout
-            .terminals()[0]
+        h.r.model.workspace(w).expect("a workspace").tabs[0].terminals()[0]
     };
     let (t, other) = (first(&h, one), first(&h, two));
     h.from(

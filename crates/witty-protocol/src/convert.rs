@@ -27,6 +27,8 @@
 //! Text and lists go to the wire through the capped types' constructors ([`WireName::cut`], [`WirePath::new`], …),
 //! the only place a value is cut or dropped for its cap.
 
+mod git;
+
 use witty_core::{
     ActivityEntry, AdapterId, AgentInfo, Attention, Branch, ConsentChoiceCore, EntryState, Launch,
     Layout, LinkTarget, MAX_SPLIT_DEPTH, MAX_SPLIT_RATIO, MIN_SPLIT_RATIO, NotifySource, Occasion,
@@ -494,6 +496,42 @@ impl From<&LaunchSpec> for Launch {
             shell_integration: Some(spec.shell_integration),
             profile: Some(spec.profile.as_str().to_owned()).filter(|p| !p.is_empty()),
             agent: spec.agent.as_deref().and_then(adapter_id),
+        }
+    }
+}
+
+impl From<witty_core::GitPage> for crate::GitPageView {
+    fn from(page: witty_core::GitPage) -> Self {
+        match page {
+            witty_core::GitPage::Auto => Self::Auto,
+            witty_core::GitPage::Changes => Self::Changes,
+            witty_core::GitPage::History => Self::History,
+        }
+    }
+}
+
+impl From<crate::GitPageView> for witty_core::GitPage {
+    fn from(page: crate::GitPageView) -> Self {
+        match page {
+            crate::GitPageView::Auto => Self::Auto,
+            crate::GitPageView::Changes => Self::Changes,
+            crate::GitPageView::History => Self::History,
+        }
+    }
+}
+
+impl From<&witty_core::TabContent> for crate::TabContentView {
+    fn from(content: &witty_core::TabContent) -> Self {
+        match content {
+            witty_core::TabContent::Terminals { layout, focused } => Self::Terminals {
+                layout: layout.into(),
+                focused: (*focused).into(),
+            },
+            witty_core::TabContent::Git(git) => Self::Git {
+                folder: git.folder.as_deref().and_then(WirePath::new),
+                source: git.source.map(Into::into),
+                page: git.page.into(),
+            },
         }
     }
 }

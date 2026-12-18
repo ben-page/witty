@@ -11,13 +11,17 @@ impl Model {
     /// effects.
     pub fn end_workspace(&mut self, ws: WorkspaceId, now_unix: UnixSeconds) -> Vec<Effect> {
         checked!(self, {
-            let Some(wk) = self.workspaces.get(&ws) else {
+            let Some(wk) = self.workspaces.get_mut(&ws) else {
                 return Vec::new();
             };
             // Tabs' terminals in tab order, then the scratch terminal. Removing the last tab retires the workspace, which
             // ends the scratch terminal; it is then gone from the model, so ending it here again is a no-op.
+            wk.tabs.retain(|tab| tab.git().is_none());
+            wk.active_tab = wk.active_tab.min(wk.tabs.len().saturating_sub(1));
             let ts = wk.terminals();
-            self.end_terminals(&ts, now_unix, true)
+            let mut fx = self.end_terminals(&ts, now_unix, true);
+            self.retire_if_empty(ws, now_unix, &mut fx);
+            fx
         })
     }
 }

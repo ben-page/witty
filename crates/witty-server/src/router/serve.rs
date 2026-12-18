@@ -88,6 +88,9 @@ impl Router {
     /// dropped; left to the keeper, only the queued saves are waited for and nothing is dropped; else the exit's
     /// steps run ([`finish_exit`](Self::finish_exit)), and a panic in one makes it [`RouterEnd::Panicked`].
     pub(super) fn conclude(mut self, mut end: RouterEnd) -> RouterEnd {
+        // Read-only Git children belong to this server alone, even when the terminals
+        // have already been handed off. No client is waiting on the router at this point.
+        contained("stopping Git readers", || self.git.shutdown());
         if matches!(end, RouterEnd::HandedOver | RouterEnd::Aborted) {
             // The terminals, the listeners and the locks are another server's now (the newer build's, or the older
             // build's again after an aborted takeover): nothing here may end, close or save anything on the way out.
@@ -183,6 +186,7 @@ impl Router {
                 self.resume_restore();
             }
         }
+        self.expire_git();
         self.service_reruns();
         self.save_layouts_if_due();
         // After the message and the timers above, any of which can move a

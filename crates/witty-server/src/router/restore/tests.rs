@@ -43,12 +43,14 @@ fn held_layout() -> SavedLayout {
             repo: None,
             tabs: vec![SavedTab {
                 id: None,
-                tree: SavedPane::Leaf(SavedTerminal {
-                    title: "a".into(),
-                    running: Some(HELD.to_owned()),
-                    ..SavedTerminal::default()
-                }),
-                focused: 0,
+                content: witty_core::TabContent::Terminals {
+                    layout: SavedPane::Leaf(SavedTerminal {
+                        title: "a".into(),
+                        running: Some(HELD.to_owned()),
+                        ..SavedTerminal::default()
+                    }),
+                    focused: 0,
+                },
                 custom_title: None,
             }],
             active_tab: 0,
@@ -88,7 +90,7 @@ fn leaf(layout: &SavedLayout, t: TerminalId) -> Option<SavedTerminal> {
     layout
         .workspaces
         .iter()
-        .flat_map(|w| w.tabs.iter().flat_map(|tab| tab.tree.terminals()))
+        .flat_map(|w| w.tabs.iter().flat_map(witty_core::SavedTab::terminals))
         .find(|l| l.id == Some(t))
         .cloned()
 }
@@ -145,11 +147,7 @@ fn a_new_tab_is_saved_in_the_turn_that_made_it() {
     let tab =
         h.r.model
             .workspace(ws)
-            .and_then(|w| {
-                w.tabs
-                    .iter()
-                    .find(|tab| tab.layout.terminals().contains(&new))
-            })
+            .and_then(|w| w.tabs.iter().find(|tab| tab.terminals().contains(&new)))
             .map(|tab| tab.id)
             .expect("its tab");
     h.from(
@@ -278,8 +276,10 @@ impl SessionStore for OneClosed {
 fn agent_layout() -> SavedLayout {
     let tab = |leaf: SavedTerminal| SavedTab {
         id: None,
-        tree: SavedPane::Leaf(leaf),
-        focused: 0,
+        content: witty_core::TabContent::Terminals {
+            layout: SavedPane::Leaf(leaf),
+            focused: 0,
+        },
         custom_title: None,
     };
     SavedLayout {
@@ -356,7 +356,7 @@ fn a_restore_that_panics_recovers_every_orphan() {
     let tabs: Vec<Vec<TerminalId>> = recovered
         .tabs
         .iter()
-        .map(|tab| tab.layout.terminals())
+        .map(witty_core::Tab::terminals)
         .collect();
     assert_eq!(tabs, vec![vec![five], vec![nine]]);
     let closed: Vec<SessionId> = h.r.model.recently_closed().iter().map(|r| r.id).collect();

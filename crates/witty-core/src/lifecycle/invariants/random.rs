@@ -171,7 +171,7 @@ pub(super) fn draw(rng: &mut Rng, m: &Model, seen: &mut Seen, step: usize) -> (&
     let tab_terminals: Vec<TerminalId> = m
         .workspace(ws)
         .and_then(|wk| wk.tabs.iter().find(|t| t.id == tab))
-        .map_or_default(|t| t.layout.terminals());
+        .map_or_default(crate::Tab::terminals);
     // The ratio's two terminals: usually two of the tab, so a split really changes.
     let ta = rng.id(&tab_terminals, &terminals, TerminalId::from(UNKNOWN));
     let others: Vec<TerminalId> = tab_terminals.iter().copied().filter(|t| *t != ta).collect();

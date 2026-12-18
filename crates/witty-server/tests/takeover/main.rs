@@ -304,7 +304,7 @@ fn a_held_command_after_a_second_crash() {
 fn a_terminal_that_ended_during_the_restart_is_recorded_not_offered() {
     let state = tempfile::tempdir().expect("state dir");
     let mut saved = layout();
-    let SavedPane::Split { b, .. } = &mut saved.workspaces[0].tabs[0].tree else {
+    let SavedPane::Split { b, .. } = saved.workspaces[0].tabs[0].tree_mut().unwrap() else {
         panic!("the layout's tab is a split");
     };
     let SavedPane::Leaf(six) = b.as_mut() else {

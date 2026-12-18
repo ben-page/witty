@@ -69,6 +69,7 @@ fn every_action_is_in_one_group() {
         groups[0].actions,
         [
             Action::NewWindow,
+            Action::OpenGit,
             Action::CommandPalette,
             Action::OpenSettings,
             Action::CloseWindow,

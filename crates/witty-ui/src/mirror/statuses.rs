@@ -34,7 +34,7 @@ impl Mirror {
         let visible = &mut self.statuses.visible;
         visible.clear();
         if let Some(tab) = active_tab(ws) {
-            visible.extend(tab.layout.nodes.iter().filter_map(|n| match n {
+            visible.extend(tab.nodes().iter().filter_map(|n| match n {
                 LayoutNode::Leaf(t) => Some(*t),
                 LayoutNode::Split { .. } => None,
             }));

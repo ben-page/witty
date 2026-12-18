@@ -1,6 +1,7 @@
 use super::*;
 use crate::{ClientEnv, ClientMsg, LaunchSpec, ServerMsg};
 
+mod git;
 mod links;
 
 fn term() -> crate::TerminalId {
@@ -535,22 +536,24 @@ fn the_largest_server_views_fit_the_frame() {
     let tab = crate::TabView {
         id: crate::TabId(u64::MAX),
         title: widest_name(),
-        layout: crate::LayoutView {
-            nodes: crate::WireVec::try_new(vec![
-                crate::LayoutNode::Leaf(crate::TerminalId(
-                    u64::MAX
-                ));
-                MAX_LAYOUT_NODES
-            ])
-            .expect("within the node cap"),
+        content: crate::TabContentView::Terminals {
+            layout: crate::LayoutView {
+                nodes: crate::WireVec::try_new(vec![
+                    crate::LayoutNode::Leaf(crate::TerminalId(
+                        u64::MAX
+                    ));
+                    MAX_LAYOUT_NODES
+                ])
+                .expect("within the node cap"),
+            },
+            focused: crate::TerminalId(u64::MAX),
         },
-        focused: crate::TerminalId(u64::MAX),
         status: crate::StatusView::NeedsYou,
     };
     let workspace = ServerMsg::Workspace(crate::WorkspaceView {
         id: crate::WorkspaceId(u64::MAX),
         name: widest_name(),
-        tabs: crate::WireVec::try_new(vec![tab; MAX_WORKSPACE_TERMINALS]).expect("within the cap"),
+        tabs: crate::WireVec::try_new(vec![tab; MAX_WORKSPACE_TABS]).expect("within the cap"),
         active_tab: u32::MAX,
         scratch: Some(crate::ScratchView {
             term: crate::TerminalId(u64::MAX),
@@ -880,12 +883,12 @@ fn over_cap_client_fields_are_refused_while_decoding() {
     let close = index(&ClientMsg::CloseUnlessRunning(
         crate::CloseTarget::Terminal(term()),
     ));
-    let ids = vec![1u64; MAX_WORKSPACE_TERMINALS + 1];
+    let ids = vec![1u64; MAX_WORKSPACE_TABS + 1];
     let body = postcard::to_allocvec(&(close, 1u8, ids)).expect("encodes");
     let (said, cap) = refusal(body);
     assert_eq!(
         cap,
-        too_large("list", MAX_WORKSPACE_TERMINALS, MAX_WORKSPACE_TERMINALS + 1)
+        too_large("list", MAX_WORKSPACE_TABS, MAX_WORKSPACE_TABS + 1)
     );
     assert!(said.starts_with("CloseUnlessRunning: list"), "{said}");
     // A launch's arguments: one too many (refused by the claim, before an argument is read), and one too long.

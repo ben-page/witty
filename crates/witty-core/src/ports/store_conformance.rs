@@ -260,17 +260,21 @@ fn saved_workspace(name: &str, tabs: usize) -> SavedWorkspace {
     };
     let mut all = vec![SavedTab {
         id: None,
-        tree: split,
-        focused: 1,
+        content: crate::TabContent::Terminals {
+            layout: split,
+            focused: 1,
+        },
         custom_title: Some("servers".to_owned()),
     }];
     all.extend((1..tabs).map(|i| SavedTab {
         id: None,
-        tree: leaf(SavedTerminal {
-            title: format!("terminal {i}"),
-            ..SavedTerminal::default()
-        }),
-        focused: 0,
+        content: crate::TabContent::Terminals {
+            layout: leaf(SavedTerminal {
+                title: format!("terminal {i}"),
+                ..SavedTerminal::default()
+            }),
+            focused: 0,
+        },
         custom_title: None,
     }));
     SavedWorkspace {

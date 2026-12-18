@@ -51,7 +51,8 @@ fn moving_from_the_status_marker_to_the_title_keeps_the_tooltip_wide() {
 fn a_long_status_message_wraps_at_the_tooltip_width() {
     let mut list = tabs(&["zsh"]);
     list[0].status = StatusView::NeedsYou;
-    list[0].layout.nodes = [LayoutNode::Leaf(TerminalId::from(1))].into();
+    list[0].layout_mut().expect("terminal tab").nodes =
+        [LayoutNode::Leaf(TerminalId::from(1))].into();
     let mut view = TerminalView::default();
     view.id = TerminalId::from(1);
     view.status = StatusView::NeedsYou;

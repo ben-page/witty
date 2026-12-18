@@ -18,8 +18,7 @@ pub(super) fn held_dialog(
 ) -> Option<Dialog> {
     let tab = ws.tabs.get(usize::try_from(ws.active_tab).ok()?)?;
     let mut order: Vec<TerminalId> = tab
-        .layout
-        .nodes
+        .nodes()
         .iter()
         .filter_map(|n| match n {
             LayoutNode::Leaf(t) => Some(*t),

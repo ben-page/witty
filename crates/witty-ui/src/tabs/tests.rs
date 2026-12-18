@@ -189,7 +189,11 @@ impl Bar {
         };
         let tab_facts = |tab: TabId| WindowFacts {
             active_tab: Some(tab),
-            focused: f.tabs.iter().find(|t| t.id == tab).map(|t| t.focused),
+            focused: f
+                .tabs
+                .iter()
+                .find(|t| t.id == tab)
+                .and_then(witty_protocol::TabView::focused),
             ..facts
         };
         let mut picked = None;
@@ -1245,7 +1249,7 @@ fn a_tabs_state_never_changes_the_row_split() {
 fn tab_message_comes_from_the_loudest_terminal() {
     let t = TerminalId::from;
     let mut tab = TabView::default();
-    tab.layout.nodes = [
+    tab.layout_mut().expect("terminal tab").nodes = [
         LayoutNode::Leaf(t(1)),
         LayoutNode::Leaf(t(2)),
         LayoutNode::Leaf(t(3)),

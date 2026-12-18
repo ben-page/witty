@@ -56,7 +56,7 @@ impl Two {
     /// The tab of `t`.
     fn tab(&self) -> witty_protocol::TabId {
         let mut tabs = self.h.r.model.workspaces().flat_map(|wk| &wk.tabs);
-        let tab = tabs.find(|tab| tab.layout.terminals().contains(&self.t));
+        let tab = tabs.find(|tab| tab.terminals().contains(&self.t));
         tab.expect("a tab holds the terminal").id.into()
     }
 

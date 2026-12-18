@@ -39,7 +39,7 @@ mod crash_notice_tests;
 #[cfg(test)]
 mod cut_notice_tests;
 pub(crate) mod dialogs;
-mod elided;
+use crate::line_text as elided;
 mod feedback;
 pub(crate) mod frame;
 mod keys;

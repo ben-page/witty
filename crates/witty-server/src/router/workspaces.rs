@@ -42,7 +42,8 @@ fn spawned(fx: &[Effect]) -> Option<TerminalId> {
 /// nothing moved or was placed, so nothing is delivered (the refusal's notice
 /// says why).
 fn refused(fx: &[Effect]) -> bool {
-    fx.iter().any(|e| matches!(e, Effect::WorkspaceFull(_)))
+    fx.iter()
+        .any(|e| matches!(e, Effect::WorkspaceFull(_) | Effect::GitTabsFull(_)))
 }
 
 /// Whether a move to `dest` follows it in switcher mode: "Move to
@@ -463,10 +464,7 @@ impl Router {
             .model
             .workspace(ws)
             .and_then(|wk| wk.tabs.iter().find(|t| t.id == tab))
-            .map_or_default(|t| t.layout.terminals());
-        if terms.is_empty() {
-            return;
-        }
+            .map_or_default(witty_core::Tab::terminals);
         let Some((to, fx)) = self.model.move_tab_to(ws, tab, dest, self.now.unix) else {
             return;
         };

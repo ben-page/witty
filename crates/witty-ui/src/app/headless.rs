@@ -132,6 +132,7 @@ impl ClientApp {
             render_changes: RenderChanges::default(),
             transparent: false,
             settings: SettingsState::new(settings, p.settings_port),
+            git: super::git::GitUi::default(),
             mirror: crate::mirror::Mirror::default(),
             activity_outputs: super::activity::OutputCache::default(),
             seqs: Vec::new(),

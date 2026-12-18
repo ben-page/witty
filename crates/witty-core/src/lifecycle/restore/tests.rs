@@ -72,17 +72,15 @@ fn saved_layout_lists_detached_workspaces_first_and_keeps_the_tree() {
     assert_eq!(api.tabs.len(), 1);
     let tab = &api.tabs[0];
     assert_eq!(tab.custom_title.as_deref(), Some("servers"));
-    assert_eq!(tab.focused, 2);
-    let SavedPane::Split { dir, ratio, .. } = &tab.tree else {
+    assert!(matches!(
+        tab.content,
+        TabContent::Terminals { focused: 2, .. }
+    ));
+    let SavedPane::Split { dir, ratio, .. } = tab.tree().unwrap() else {
         panic!("a split");
     };
     assert_eq!((*dir, *ratio), (SplitDir::Right, 0.3));
-    let cwds: Vec<Option<&str>> = tab
-        .tree
-        .terminals()
-        .iter()
-        .map(|t| t.cwd.as_deref())
-        .collect();
+    let cwds: Vec<Option<&str>> = tab.terminals().iter().map(|t| t.cwd.as_deref()).collect();
     assert_eq!(cwds, [Some("/a"), Some("/a"), Some("/c")]);
     assert_eq!(
         api.scratch.as_ref().and_then(|s| s.cwd.as_deref()),
@@ -146,9 +144,9 @@ fn restore_brings_the_workspaces_back_detached_with_fresh_shells() {
     assert_eq!(api.name, "api");
     assert!(api.scratch.is_some_and(|s| !s.shown));
     let tab = &api.tabs[0];
-    assert_eq!(tab.focused, tab.layout.terminals()[2]);
+    assert_eq!(tab.focused().unwrap(), tab.terminals()[2]);
     assert_eq!(
-        r.terminal(tab.focused).unwrap().cwd.path(),
+        r.terminal(tab.focused().unwrap()).unwrap().cwd.path(),
         Some("/c"),
         "the shell starts in its saved folder"
     );
@@ -264,8 +262,10 @@ fn workspace(name: &str, tabs: Vec<SavedTab>) -> SavedWorkspace {
 fn tab(tree: SavedPane) -> SavedTab {
     SavedTab {
         id: None,
-        tree,
-        focused: 99,
+        content: crate::TabContent::Terminals {
+            layout: tree,
+            focused: 99,
+        },
         custom_title: None,
     }
 }
@@ -313,8 +313,8 @@ fn restore_skips_what_it_cannot_use_and_clamps_the_rest() {
     let wk = r.workspace(r.detached()[1]).unwrap();
     assert_eq!(wk.active_tab, 1);
     let t = &wk.tabs[0];
-    assert_eq!(t.focused, t.layout.terminals()[2]);
-    let Layout::Split { ratio, b, .. } = &t.layout else {
+    assert_eq!(t.focused().unwrap(), t.terminals()[2]);
+    let Layout::Split { ratio, b, .. } = t.layout().unwrap() else {
         panic!("a split")
     };
     assert!((ratio - 0.5).abs() < f32::EPSILON);
@@ -357,7 +357,7 @@ fn without_ids(mut layout: SavedLayout) -> SavedLayout {
     }
     for wk in &mut layout.workspaces {
         for t in &mut wk.tabs {
-            pane(&mut t.tree);
+            pane(t.tree_mut().unwrap());
         }
         if let Some(s) = &mut wk.scratch {
             s.id = None;

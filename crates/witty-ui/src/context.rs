@@ -38,15 +38,20 @@ pub fn tint_slot(repo: &str) -> usize {
     TINT_SLOTS[fnv1a32(repo) as usize % TINT_SLOTS.len()]
 }
 
+/// A branch label from a terminal or an interactive Git read.
+pub(crate) fn short_branch(name: &str) -> String {
+    match name.char_indices().nth(MAX_BRANCH_LABEL) {
+        Some((cut, _)) => format!("{}…", &name[..cut]),
+        None => name.to_owned(),
+    }
+}
+
 /// The label for a branch: the name cut to [`MAX_BRANCH_LABEL`] characters,
 /// `@` and 7 hex digits when detached, nothing when unknown.
 #[must_use]
 pub fn branch_label(b: &BranchView) -> Option<String> {
     match b {
-        BranchView::Named(name) => Some(match name.char_indices().nth(MAX_BRANCH_LABEL) {
-            Some((cut, _)) => format!("{}…", &name[..cut]),
-            None => name.to_string(),
-        }),
+        BranchView::Named(name) => Some(short_branch(name)),
         BranchView::Detached(id) => Some(format!(
             "@{}",
             id.chars().take(DETACHED_HEX).collect::<String>()
@@ -78,27 +83,49 @@ pub fn tab_decos(ws: &WorkspaceView, palette: &[Rgb; 16], out: &mut Vec<TabDeco>
     let contexts: Vec<_> = ws
         .tabs
         .iter()
-        .map(|tab| {
-            ws.terminals
+        .map(|tab| match &tab.content {
+            witty_protocol::TabContentView::Git { folder, .. } => {
+                let path = folder.as_ref()?;
+                ws.terminals
+                    .iter()
+                    .filter_map(|t| t.context.as_ref())
+                    .find(|c| c.worktree.as_ref().unwrap_or(&c.repo) == path)
+            }
+            witty_protocol::TabContentView::Terminals { focused, .. } => ws
+                .terminals
                 .iter()
-                .find(|t| t.id == tab.focused)
-                .and_then(|t| t.context.as_ref())
+                .find(|t| t.id == *focused)
+                .and_then(|t| t.context.as_ref()),
         })
         .collect();
     let labels = RepoLabels::of(contexts.iter().copied().flatten());
-    out.extend(contexts.into_iter().map(|ctx| match ctx {
-        Some(c) => {
-            let label = labels.get(c);
-            TabDeco {
-                branch: branch_label(&c.branch),
-                tint: Some(palette[tint_slot(&c.repo)]),
-                repo_name: Some(c.repo_name.to_string()),
-                repo_label: (label != c.repo_name.as_str()).then(|| label.to_owned()),
-                repo_path: Some(c.worktree.as_ref().unwrap_or(&c.repo).to_string()),
-            }
-        }
-        None => TabDeco::default(),
-    }));
+    out.extend(
+        contexts
+            .into_iter()
+            .zip(ws.tabs.iter())
+            .map(|(ctx, tab)| match ctx {
+                Some(c) => {
+                    let label = labels.get(c);
+                    TabDeco {
+                        branch: branch_label(&c.branch),
+                        tint: Some(palette[tint_slot(&c.repo)]),
+                        repo_name: Some(c.repo_name.to_string()),
+                        repo_label: (label != c.repo_name.as_str()).then(|| label.to_owned()),
+                        repo_path: Some(c.worktree.as_ref().unwrap_or(&c.repo).to_string()),
+                    }
+                }
+                None => match &tab.content {
+                    witty_protocol::TabContentView::Git {
+                        folder: Some(path), ..
+                    } => TabDeco {
+                        repo_path: Some(path.to_string()),
+                        tint: Some(palette[tint_slot(path)]),
+                        ..TabDeco::default()
+                    },
+                    _ => TabDeco::default(),
+                },
+            }),
+    );
 }
 
 #[cfg(test)]
@@ -129,7 +156,10 @@ mod tests {
 
     fn tab(focused: u64) -> TabView {
         let mut t = TabView::default();
-        t.focused = TerminalId::from(focused);
+        t.content = witty_protocol::TabContentView::Terminals {
+            layout: witty_protocol::LayoutView::default(),
+            focused: TerminalId::from(focused),
+        };
         t
     }
 

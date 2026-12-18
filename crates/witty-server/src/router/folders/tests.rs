@@ -288,7 +288,7 @@ struct OneSaved;
 impl LayoutStore for OneSaved {
     fn load(&self) -> Result<SavedLayout, StoreError> {
         let mut tab = chain(0);
-        tab.tree = SavedPane::Leaf(SavedTerminal {
+        *tab.tree_mut().unwrap() = SavedPane::Leaf(SavedTerminal {
             id: Some(TerminalId::from(5)),
             cwd: Some("/p".to_owned()),
             ..SavedTerminal::default()

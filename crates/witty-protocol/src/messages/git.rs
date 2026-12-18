@@ -1,0 +1,218 @@
+//! Git view controls. The workspace carries only navigation state.
+
+use crate::{LayoutNode, LayoutView, TerminalId, WirePath};
+use serde::{Deserialize, Serialize};
+
+/// Source for an explicit Open Git action.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub enum GitOpen {
+    /// The server looks up the terminal's context in the named workspace.
+    Terminal(TerminalId),
+    /// A folder entered by the user or chosen in the worktree list.
+    Folder(WirePath),
+    /// Open the repository picker.
+    Picker,
+}
+
+/// Which page to display in a Git tab.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GitPageView {
+    /// Choose based on the first status.
+    Auto,
+    /// Working directory and index.
+    Changes,
+    /// Commit graph.
+    History,
+}
+
+/// A terminal tab always has a focused pane. A Git tab never receives terminal input.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub enum TabContentView {
+    /// Split tree with the focused leaf.
+    Terminals {
+        /// Layout of the terminal panes.
+        layout: LayoutView,
+        /// Focused terminal.
+        focused: TerminalId,
+    },
+    /// A Git view. A folder identifies a candidate, never consent to run a command.
+    Git {
+        /// Local directory, absent in the picker.
+        folder: Option<WirePath>,
+        /// Preferred return terminal, if still a match.
+        source: Option<TerminalId>,
+        /// View chosen before switching away.
+        page: GitPageView,
+    },
+}
+
+impl Default for TabContentView {
+    fn default() -> Self {
+        Self::Terminals {
+            layout: LayoutView::default(),
+            focused: TerminalId::default(),
+        }
+    }
+}
+
+impl super::TabView {
+    /// The terminal layout, absent for Git tabs.
+    #[must_use]
+    pub fn layout(&self) -> Option<&LayoutView> {
+        match &self.content {
+            TabContentView::Terminals { layout, .. } => Some(layout),
+            TabContentView::Git { .. } => None,
+        }
+    }
+
+    /// The terminal layout for local split-ratio edits.
+    pub fn layout_mut(&mut self) -> Option<&mut LayoutView> {
+        match &mut self.content {
+            TabContentView::Terminals { layout, .. } => Some(layout),
+            TabContentView::Git { .. } => None,
+        }
+    }
+
+    /// Flat terminal tree in reading order, empty for Git tabs.
+    #[must_use]
+    pub fn nodes(&self) -> &[LayoutNode] {
+        self.layout().map_or(&[], |l| l.nodes.as_slice())
+    }
+
+    /// The currently focused pane, absent for Git tabs.
+    #[must_use]
+    pub fn focused(&self) -> Option<TerminalId> {
+        match self.content {
+            TabContentView::Terminals { focused, .. } => Some(focused),
+            TabContentView::Git { .. } => None,
+        }
+    }
+}
+
+/// An explicit approval or a selection from this tab's last snapshot. A row number can only
+/// select paths and commits returned by the server, never arbitrary arguments.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub enum GitQuery {
+    /// Approve exactly the path displayed to the user. First snapshot only.
+    Approve(WirePath),
+    /// Refresh the same pinned target.
+    Refresh,
+    /// Compare a file with the index, or the index with HEAD.
+    File {
+        /// Zero-based row in the snapshot's files.
+        row: u32,
+        /// The index comparison.
+        staged: bool,
+    },
+    /// Inspect a commit by row in the snapshot's graph.
+    Commit(u32),
+}
+
+use crate::{WireText, WireVec};
+use witty_core::git::{MAX_COMMITS, MAX_FILES, MAX_PATCH, MAX_WORKTREES};
+
+/// A response for one requesting window. It never becomes part of a workspace broadcast.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub enum GitAnswer {
+    /// This request ID becomes the new generation for selections.
+    Snapshot(Box<GitSnapshot>),
+    /// A comparison, potentially cut to the preview budget.
+    Preview {
+        /// Plain text, never passed through the terminal.
+        text: WireText<MAX_PATCH>,
+        /// More content exists.
+        truncated: bool,
+    },
+    /// A diagnostic without command output.
+    Error {
+        /// What failed.
+        message: WireText<256>,
+        /// New approval needed to proceed.
+        reconnect: bool,
+    },
+}
+
+/// A checkout with a Git operation waiting for the user.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GitOperationView {
+    /// Merge waiting for resolution or commit.
+    Merge,
+    /// Rebase stopped at a commit.
+    Rebase,
+    /// Cherry-pick waiting for resolution.
+    CherryPick,
+    /// Revert waiting for resolution.
+    Revert,
+}
+
+/// A bounded board of status rows and one graph page. Exact path bytes remain server-side.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+pub struct GitSnapshot {
+    /// Validated worktree or bare root.
+    pub root: WirePath,
+    /// Common Git directory, used to match the terminal repo tint.
+    pub repo: WirePath,
+    /// No index or working files.
+    pub bare: bool,
+    /// Operation detected in this worktree.
+    pub operation: Option<GitOperationView>,
+    /// Branch name or abbreviated detached commit.
+    pub branch: WireText<1024>,
+    /// Current commit, absent until the first commit.
+    pub head: Option<WireText<64>>,
+    /// Upstream name, ahead and behind counts.
+    pub upstream: Option<(WireText<1024>, u64, u64)>,
+    /// Status including untracked files.
+    pub files: WireVec<GitFile, MAX_FILES>,
+    /// Entries from the repository's worktree list.
+    pub worktrees: WireVec<GitWorktree, MAX_WORKTREES>,
+    /// Graph page, newest first.
+    pub commits: WireVec<GitCommit, MAX_COMMITS>,
+    /// Some records were omitted.
+    pub incomplete: bool,
+    /// Older history exists.
+    pub more_commits: bool,
+}
+
+/// Display fields for a changed path.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct GitFile {
+    /// Index and worktree status bytes.
+    pub xy: [u8; 2],
+    /// Escaped name, never used as a path.
+    pub path: WireText<16384>,
+    /// Original name of a rename or copy.
+    pub original: Option<WireText<16384>>,
+    /// The path has unresolved stages.
+    pub conflict: bool,
+}
+
+/// Worktree sidebar entry.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct GitWorktree {
+    /// Folder to open.
+    pub path: WirePath,
+    /// Branch or abbreviated detached commit.
+    pub branch: WireText<1024>,
+    /// Folder missing.
+    pub prunable: bool,
+    /// Protected against pruning.
+    pub locked: bool,
+}
+
+/// A history row, including the parents needed to draw the graph.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+pub struct GitCommit {
+    /// Full object ID.
+    pub oid: WireText<64>,
+    /// Parent IDs, in commit order.
+    pub parents: WireVec<WireText<64>, 32>,
+    /// Author name.
+    pub author: WireText<512>,
+    /// Author date and offset.
+    pub date: WireText<64>,
+    /// Short message.
+    pub subject: WireText<1024>,
+    /// Branch and tag decorations.
+    pub refs: WireText<2048>,
+}

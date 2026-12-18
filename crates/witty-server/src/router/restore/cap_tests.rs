@@ -20,8 +20,10 @@ pub(in crate::router) fn chain(depth: usize) -> SavedTab {
     }
     SavedTab {
         id: None,
-        tree,
-        focused: 0,
+        content: witty_core::TabContent::Terminals {
+            layout: tree,
+            focused: 0,
+        },
         custom_title: None,
     }
 }
@@ -47,12 +49,7 @@ fn only_the_tabs_a_restore_brings_back_count() {
     let mut tabs = vec![chain(MAX_SPLIT_DEPTH)];
     tabs.extend(std::iter::repeat_n(chain(MAX_SPLIT_DEPTH + 1), deep));
     let sw = workspace(tabs, true);
-    let saved: usize = sw
-        .tabs
-        .iter()
-        .map(|t| t.tree.terminals().len())
-        .sum::<usize>()
-        + 1;
+    let saved: usize = sw.tabs.iter().map(|t| t.terminals().len()).sum::<usize>() + 1;
     assert!(
         saved > MAX_WORKSPACE_TERMINALS,
         "saved past the cap: {saved}"

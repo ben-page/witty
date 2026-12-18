@@ -161,7 +161,7 @@ pub(super) fn texts(rows: &[Row], group: GroupBy, home: Option<&str>) -> Vec<Row
                     here,
                     ..
                 } => header_text(&mut t, name, repo_line, *place, *here),
-                Row::Group { label } => {
+                Row::Group { label, .. } => {
                     t.depth = 1;
                     t.main.clone_from(label);
                 }
@@ -334,6 +334,7 @@ pub(super) fn action_label(
     homes: &[WorkspaceSummary],
 ) -> String {
     match a {
+        RowAction::OpenGit => "Open Git".to_owned(),
         RowAction::Open | RowAction::OpenWorkspace => "Open".to_owned(),
         RowAction::MoveToNewWindow => "Move to New Window".to_owned(),
         RowAction::MoveToWorkspace(id) => {

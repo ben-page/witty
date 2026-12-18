@@ -4,6 +4,7 @@ expression: out
 ---
 File (f)
   n New Window [Ctrl+Shift+N]
+  g Open Git
   ---
   p Command Palette… [Ctrl+Shift+P]
   s Settings… [Ctrl+Comma]

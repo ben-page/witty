@@ -444,13 +444,15 @@ fn layout(ws: u64) -> SavedLayout {
             repo: None,
             tabs: vec![SavedTab {
                 id: Some(TabId::from(8)),
-                tree: SavedPane::Split {
-                    dir: SplitDir::Right,
-                    ratio: 0.5,
-                    a: Box::new(SavedPane::Leaf(saved(5))),
-                    b: Box::new(SavedPane::Leaf(saved(6))),
+                content: witty_core::TabContent::Terminals {
+                    layout: SavedPane::Split {
+                        dir: SplitDir::Right,
+                        ratio: 0.5,
+                        a: Box::new(SavedPane::Leaf(saved(5))),
+                        b: Box::new(SavedPane::Leaf(saved(6))),
+                    },
+                    focused: 0,
                 },
-                focused: 0,
                 custom_title: None,
             }],
             active_tab: 0,
@@ -540,7 +542,7 @@ fn step_1_restores_the_layout_with_screens_and_keeps_ids() {
 fn step_2_a_rejected_layout_puts_every_terminal_in_recovered_with_screens() {
     let newer = String::from_utf8(JsonLayoutCodec.encode(&layout(7)))
         .expect("json")
-        .replacen("\"version\": 4", "\"version\": 99", 1);
+        .replacen("\"version\": 5", "\"version\": 99", 1);
     assert!(newer.contains("\"version\": 99"), "{newer}");
     for (what, bytes) in [
         ("corrupt", b"not a layout".to_vec()),
@@ -596,7 +598,7 @@ fn step_3_a_version_mismatch_restores_from_disk_with_blank_screens() {
 /// "Recovered", and `Ready` says so.
 #[test]
 fn step_3_without_a_layout_on_disk_recovers_every_terminal() {
-    for content in ["{ broken", r#"{"version":5,"workspaces":[]}"#] {
+    for content in ["{ broken", r#"{"version":6,"workspaces":[]}"#] {
         let mut old = Old::start();
         std::fs::write(old.state.path().join("layouts.json"), content).expect("write");
         let mut new = start(&old, &[5, 6], |_, _| {});
@@ -1004,7 +1006,7 @@ fn a_layout_whose_workspace_ids_are_not_all_kept_is_not_kept() {
     let mut second = repeated.workspaces[0].clone();
     second.name = "again".into();
     second.tabs[0].id = Some(TabId::from(9));
-    second.tabs[0].tree = SavedPane::Leaf(saved(10));
+    *second.tabs[0].tree_mut().unwrap() = SavedPane::Leaf(saved(10));
     repeated.workspaces.push(second);
     for (what, saved_layout) in [("id 0", layout(0)), ("a repeated id", repeated)] {
         let old = Old::start();
@@ -1221,8 +1223,10 @@ fn layout_shown() -> SavedLayout {
         repo: None,
         tabs: vec![SavedTab {
             id: Some(TabId::from(10 + id)),
-            tree: SavedPane::Leaf(saved(t)),
-            focused: 0,
+            content: witty_core::TabContent::Terminals {
+                layout: SavedPane::Leaf(saved(t)),
+                focused: 0,
+            },
             custom_title: None,
         }],
         active_tab: 0,
@@ -1362,7 +1366,7 @@ fn a_new_workspace_attach_never_waits() {
 fn without_the_layout_kept_nothing_waits() {
     let newer = String::from_utf8(JsonLayoutCodec.encode(&layout_shown()))
         .expect("json")
-        .replacen("\"version\": 4", "\"version\": 99", 1);
+        .replacen("\"version\": 5", "\"version\": 99", 1);
     assert!(newer.contains("\"version\": 99"), "{newer}");
     let mut old = Old::start();
     let mut new = start(&old, &[5, 6, 7], |_, _| {});

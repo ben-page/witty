@@ -24,7 +24,7 @@ use witty_ui::{ConnState, ConnectRequest, Connection, Incoming, ServerStart, con
 /// The focused terminal of `w`'s active tab, once it has one.
 fn focused(w: &WorkspaceView) -> Option<TerminalId> {
     let tab = usize::try_from(w.active_tab).ok()?;
-    w.tabs.get(tab).map(|t| t.focused)
+    w.tabs.get(tab).and_then(witty_protocol::TabView::focused)
 }
 
 /// Picks the first workspace view's focused terminal.

@@ -18,7 +18,7 @@ Each line names a crate's direct workspace dependencies (`cargo tree -p <crate> 
 
 ```
 composition roots: apps/* (and tools/*)
-  apps/server ─► server, pty, term, agents, context, persist, config, protocol, platform, core
+  apps/server ─► server, pty, term, agents, context, git, persist, config, protocol, platform, core
   apps/client ─► ui, preview, persist, config, protocol, platform, core
   apps/tray   ─► tray, dbus, config, protocol, platform
   apps/keeper ─► protocol, platform
@@ -28,7 +28,7 @@ server side                          client side                           tray 
             protocol, platform, core              protocol, platform, core         protocol, platform
   pty    ─► term, platform, core       render  ─► config, protocol
   term   ─► vt, protocol, core         preview ─► platform
-  agents, context ─► platform, core
+  agents, context, git ─► platform, core
 
 shared
   config, persist ─► platform, core    (persist: the server's stores, and the client's state)
@@ -62,6 +62,7 @@ crates/
   pty/         # implements the terminal ports on a PTY (portable-pty); shell integration; scripted terminals (feature testing)
   agents/      # AgentAdapter impls: osc7501 generic, claude_code, and the agent host thread
   context/     # ContextProvider impls (git) and the context host thread
+  git/         # explicitly approved Git tab reads, CLI supervision, identity checks and parsing
   dbus/        # our own D-Bus client (SASL, wire format, connection) with Notifications, StatusNotifierItem, dbusmenu and the settings portal; its connection layer is unix-only (`#[cfg(unix)]`); no unsafe
   persist/     # the store port impls, as versioned JSON files: recently closed, saved workspace layouts, agent consent, client state
   server/      # server orchestration (lib): event loop, client registry, flow control
@@ -121,7 +122,7 @@ A new crate needs a reason that its neighbors can't absorb. Prefer a module insi
 - Agent, context and plugin work runs off the hot path. It reaches the server event loop as messages, and has time limits.
 - The router thread never takes a terminal's lock, and a terminal's output cannot grow the router's inbox. The router encodes input from the modes each release of the lock publishes (`SharedTerm::input_modes`), and hands scrolls, resizes and queries of terminal text (a selection, span or search) to the asking window's session thread. That takes the lock once for a scroll or resize, and once per step of a query, each step a bounded number of rows (a line span reads its whole logical line, however long). A terminal's events reach the router through one bounded pending slot per terminal. So a flooding terminal, a resize of a long history or a deep search delays no other window, except that as an upgrade begins the router waits for every reader's batch, which waits for whoever holds that terminal's lock (ADR-0060).
 - The PTY reader's only agent-related work is one relaxed atomic increment per batch (the output-activity counter).
-- No async runtime: the server uses threads and channels. ADR-0060 lists its threads, which of them may take a terminal's lock, and the orders a user can rely on.
+- No async runtime: the server uses threads and channels. ADR-0060 lists its threads, which of them may take a terminal's lock, and the orders a user can rely on. [ADR-0063](../adr/0063-git-tabs-and-interactive-repository-reads.md) covers the Git tab read workers.
 
 ### 1.5 Security of the local server
 - The server can type into every shell the user owns, so its IPC endpoint counts as a credential.

@@ -53,7 +53,7 @@ fn titles(sent: &[ServerMsg], t: TerminalId) -> Vec<Option<String>> {
             ServerMsg::Workspace(v) => Some(
                 v.tabs
                     .iter()
-                    .find(|tab| tab.focused == t)
+                    .find(|tab| tab.focused().expect("terminal tab") == t)
                     .map(|tab| tab.title.as_str().to_owned()),
             ),
             _ => None,
@@ -435,7 +435,7 @@ fn a_pending_window_reads_no_folder_per_event() {
         ServerMsg::Workspace(v) => v
             .tabs
             .iter()
-            .find(|tab| tab.focused == shown)
+            .find(|tab| tab.focused().expect("terminal tab") == shown)
             .map(|tab| tab.status),
         _ => None,
     });
@@ -494,7 +494,7 @@ fn shell_marks_while_pending_send_no_view_and_read_no_folder() {
         ServerMsg::Workspace(v) => v
             .tabs
             .iter()
-            .find(|tab| tab.focused == shown)
+            .find(|tab| tab.focused().expect("terminal tab") == shown)
             .map(|tab| tab.status),
         _ => None,
     });

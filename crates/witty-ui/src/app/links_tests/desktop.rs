@@ -214,8 +214,12 @@ fn a_tab_for_a_terminal_closed_meanwhile_is_not_launched() {
     app.release_with(here, PointerButton::Primary, Modifiers::CTRL);
     // The worker's answer waits; meanwhile the terminal closes (its workspace no longer shows it).
     let mut other = one_pane();
-    other.tabs[0].layout.nodes = [LayoutNode::Leaf(term(2))].into();
-    other.tabs[0].focused = term(2);
+    other.tabs[0].content = witty_protocol::TabContentView::Terminals {
+        layout: witty_protocol::LayoutView {
+            nodes: [LayoutNode::Leaf(term(2))].into(),
+        },
+        focused: term(2),
+    };
     app.inbox.push(ServerMsg::Workspace(other));
     app.drain();
     assert!(app.mirror.term(term(1)).is_none(), "terminal 1 is gone");

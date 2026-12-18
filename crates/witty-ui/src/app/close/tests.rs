@@ -82,8 +82,12 @@ fn three_tabs() -> ClientApp {
     for n in [11, 12] {
         let mut tab = TabView::default();
         tab.id = TabId::from(n);
-        tab.layout.nodes = [LayoutNode::Leaf(term(n))].into();
-        tab.focused = term(n);
+        tab.content = witty_protocol::TabContentView::Terminals {
+            layout: witty_protocol::LayoutView {
+                nodes: [LayoutNode::Leaf(term(n))].into(),
+            },
+            focused: term(n),
+        };
         ws.tabs.try_push(tab).expect("within the cap");
     }
     app.show(ws);

@@ -134,3 +134,32 @@ fn a_tab_moved_into_a_full_workspace_leaves_the_window_where_it_is() {
     assert_eq!(h.r.connections.workspace_of(w(1)), Some(a));
     assert_eq!(h.r.model.workspace(a), Some(&before), "nothing moved");
 }
+
+#[test]
+fn the_git_tab_limit_names_its_own_resource() {
+    let mut h = RouterHarness::new(test_support::config());
+    h.attach(1, AttachTo::Default);
+    let ws = h.r.connections.workspace_of(w(1)).expect("window 1's");
+    for _ in 0..witty_core::MAX_GIT_TABS {
+        let _ =
+            h.r.model
+                .open_git(ws, witty_core::GitTab::new(None, None), true);
+    }
+    let _ = h.sent(1);
+    h.from(
+        1,
+        ClientMsg::OpenGit {
+            workspace: ws.into(),
+            target: witty_protocol::GitOpen::Picker,
+            another: true,
+        },
+        h.r.now,
+    );
+    let name = &h.r.model.workspace(ws).unwrap().name;
+    let notice = ServerMsg::notice(format!(
+        "Workspace “{name}” already has 128 Git tabs. Close one to open another."
+    ));
+    let sent = h.sent(1);
+    assert!(sent.contains(&notice), "{sent:?}");
+    assert_eq!(h.r.model.room(ws), MAX_WORKSPACE_TERMINALS - 1);
+}

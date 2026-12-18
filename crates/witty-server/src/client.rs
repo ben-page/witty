@@ -272,6 +272,7 @@ fn invalid_notice(why: &impl std::fmt::Display) -> ServerMsg {
 /// Decodes and validates client messages until the connection ends, then
 /// reports the client gone. A value over its cap ([`cap_refusal`]) or a message the validator refuses is ignored
 /// with a notice; a malformed or oversized frame drops the client.
+#[allow(clippy::too_many_lines)] // One exhaustive match of validated client messages.
 fn read_loop(
     window: WindowId,
     mut reader: FrameReader<SharedStream>,
@@ -332,6 +333,9 @@ fn read_loop(
             | ClientMsg::CloseTab { .. }
             | ClientMsg::CloseUnlessRunning(_)
             | ClientMsg::Focus { .. }
+            | ClientMsg::OpenGit { .. }
+            | ClientMsg::GitPage { .. }
+            | ClientMsg::GitRead { .. }
             | ClientMsg::SelectTab { .. }
             | ClientMsg::MoveTab { .. }
             | ClientMsg::RenameTab { .. }

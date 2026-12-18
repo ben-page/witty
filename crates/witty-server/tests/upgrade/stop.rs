@@ -37,7 +37,7 @@ fn a_stop_during_a_handoff_records_no_shell_it_never_started() {
         .workspaces
         .iter()
         .flat_map(|w| &w.tabs)
-        .flat_map(|tab| tab.tree.terminals())
+        .flat_map(|tab| tab.terminals())
         .find(|leaf| leaf.id == Some(witty_core::TerminalId::from(t)))
         .map(|leaf| leaf.command.clone());
     assert_eq!(command, Some(vec!["failing-prog".to_owned()]), "{layout:?}");

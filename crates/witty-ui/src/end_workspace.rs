@@ -52,8 +52,7 @@ pub fn window_question(ws: &WorkspaceView, busy: impl Fn(TerminalId) -> bool) ->
             tab.title.to_string()
         };
         let running = tab
-            .layout
-            .nodes
+            .nodes()
             .iter()
             .any(|n| matches!(n, LayoutNode::Leaf(t) if busy(*t)));
         (title, running)

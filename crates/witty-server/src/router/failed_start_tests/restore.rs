@@ -39,8 +39,10 @@ pub(super) fn workspace(
             .into_iter()
             .map(|t| SavedTab {
                 id: None,
-                tree: SavedPane::Leaf(t),
-                focused: 0,
+                content: witty_core::TabContent::Terminals {
+                    layout: SavedPane::Leaf(t),
+                    focused: 0,
+                },
                 custom_title: None,
             })
             .collect(),
@@ -75,7 +77,7 @@ pub(super) fn folders(layout: &SavedLayout) -> Vec<Option<String>> {
         .workspaces
         .iter()
         .flat_map(|w| &w.tabs)
-        .flat_map(|t| t.tree.terminals())
+        .flat_map(|t| t.terminals())
         .map(|t| t.cwd.clone())
         .collect()
 }
@@ -190,7 +192,7 @@ fn a_restored_scratch_that_started_is_recorded_as_it_is_now() {
     let (tab, scratch) = {
         let ws = h.r.model.workspaces().next().expect("the workspace");
         let scratch = ws.scratch.as_ref().expect("its scratch").terminal;
-        (ws.tabs[0].layout.terminals()[0], scratch)
+        (ws.tabs[0].terminals()[0], scratch)
     };
 
     h.terminal(scratch).output(b"\x1b]2;as it is now\x07");

@@ -213,7 +213,7 @@ impl StatusBoard {
     /// A tab's status: the loudest of its terminals' (spec §5.2). The
     /// scratch terminal is in no tab.
     pub(crate) fn tab_status(&self, tab: &Tab) -> Status {
-        loudest(tab.layout.terminals().into_iter().map(|t| self.status(t)))
+        loudest(tab.terminals().into_iter().map(|t| self.status(t)))
     }
 
     /// `t`'s status app (`StatusEngine::app`), if a record names one.

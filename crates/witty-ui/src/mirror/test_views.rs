@@ -18,13 +18,17 @@ pub(crate) fn term(n: u64) -> TerminalId {
 /// right of `a` (`SplitDir::Right`) or below it (`SplitDir::Down`).
 pub(crate) fn split(dir: SplitDir, a: TerminalId, b: TerminalId) -> WorkspaceView {
     let mut tab = TabView::default();
-    tab.layout.nodes = [
-        LayoutNode::Split { dir, ratio: 0.5 },
-        LayoutNode::Leaf(a),
-        LayoutNode::Leaf(b),
-    ]
-    .into();
-    tab.focused = a;
+    tab.content = witty_protocol::TabContentView::Terminals {
+        layout: witty_protocol::LayoutView {
+            nodes: [
+                LayoutNode::Split { dir, ratio: 0.5 },
+                LayoutNode::Leaf(a),
+                LayoutNode::Leaf(b),
+            ]
+            .into(),
+        },
+        focused: a,
+    };
     let mut ws = WorkspaceView::default();
     ws.tabs.try_push(tab).expect("within the cap");
     ws
@@ -37,8 +41,12 @@ pub(crate) fn tabs(tabs: &[(u64, u64)], active: u32) -> WorkspaceView {
     for &(id, n) in tabs {
         let mut tab = TabView::default();
         tab.id = witty_protocol::TabId::from(id);
-        tab.layout.nodes = [LayoutNode::Leaf(term(n))].into();
-        tab.focused = term(n);
+        tab.content = witty_protocol::TabContentView::Terminals {
+            layout: witty_protocol::LayoutView {
+                nodes: [LayoutNode::Leaf(term(n))].into(),
+            },
+            focused: term(n),
+        };
         ws.tabs.try_push(tab).expect("within the cap");
     }
     ws.active_tab = active;

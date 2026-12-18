@@ -931,8 +931,7 @@ fn read_loop(
 
 /// Terminal ids of a tab, in layout order.
 pub fn leaves(tab: &TabView) -> Vec<u64> {
-    tab.layout
-        .nodes
+    tab.nodes()
         .iter()
         .filter_map(|n| match n {
             LayoutNode::Leaf(t) => Some(t.0),

@@ -18,7 +18,7 @@ impl Workspace {
     pub fn closing_tabs(&self, tabs: &[TabId]) -> ClosedBy {
         let (closed, kept): (Vec<_>, Vec<_>) = self.tabs.iter().partition(|t| tabs.contains(&t.id));
         ClosedBy {
-            terminals: closed.iter().flat_map(|t| t.layout.terminals()).collect(),
+            terminals: closed.iter().flat_map(|t| t.terminals()).collect(),
             scratch: self.scratch_if(!closed.is_empty() && kept.is_empty()),
         }
     }
@@ -30,7 +30,7 @@ impl Workspace {
         if !self.terminals().contains(&t) {
             return ClosedBy::default();
         }
-        let last = matches!(self.tabs.as_slice(), [only] if only.layout.terminals() == [t]);
+        let last = matches!(self.tabs.as_slice(), [only] if only.terminals() == [t]);
         ClosedBy {
             terminals: vec![t],
             scratch: self.scratch_if(last),
@@ -76,8 +76,10 @@ mod tests {
                 };
                 Tab {
                     id: tab(terms[0]),
-                    layout,
-                    focused: t(terms[0]),
+                    content: crate::TabContent::Terminals {
+                        layout,
+                        focused: t(terms[0]),
+                    },
                     custom_title: None,
                 }
             })

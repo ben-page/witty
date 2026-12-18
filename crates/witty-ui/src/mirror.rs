@@ -85,6 +85,8 @@ pub(crate) struct Mirror {
     /// What each tab draws of its focused terminal's git context; recomputed
     /// when a workspace view or the colour scheme arrives.
     tab_decos: Vec<TabDeco>,
+    /// Last known branch and palette slot for Git tabs, including those with no matching terminal.
+    git_labels: HashMap<TabId, (String, usize)>,
     /// The active tab's layout as a core layout (ratio overrides applied).
     active_layout: Option<witty_core::Layout>,
     focused: Option<TerminalId>,
@@ -139,9 +141,12 @@ impl Mirror {
         mut ws: WorkspaceView,
         palette: &[Rgb; 16],
     ) -> ViewChange {
-        self.ratios.reconcile(ws.tabs.iter().map(|t| &t.layout));
+        self.ratios
+            .reconcile(ws.tabs.iter().filter_map(TabView::layout));
         for tab in &mut ws.tabs {
-            self.ratios.apply(&mut tab.layout);
+            if let Some(layout) = tab.layout_mut() {
+                self.ratios.apply(layout);
+            }
         }
         let live = |t: TerminalId| in_view(&ws, t);
         let gone: Vec<TerminalId> = self.terms.keys().copied().filter(|t| !live(*t)).collect();
@@ -174,14 +179,20 @@ impl Mirror {
             ),
         };
         let tab = active_tab(&ws);
-        self.focused = tab.map(|t| t.focused);
-        self.active_layout = tab.and_then(|t| match witty_core::Layout::try_from(&t.layout) {
+        self.focused = tab.and_then(TabView::focused);
+        self.active_layout = tab.and_then(|t| match witty_core::Layout::try_from(t.layout()?) {
             Ok(l) => Some(l),
             Err(e) => {
                 tracing::warn!(error = %e, "server sent an invalid layout");
                 None
             }
         });
+        if change.workspace_changed {
+            self.git_labels.clear();
+        } else {
+            self.git_labels
+                .retain(|id, _| ws.tabs.iter().any(|tab| tab.id == *id));
+        }
         self.ws = Some(ws);
         self.refresh_tab_decos(palette);
         self.stopped_previews.clear();
@@ -271,6 +282,34 @@ impl Mirror {
     pub(crate) fn refresh_tab_decos(&mut self, palette: &[Rgb; 16]) {
         if let Some(ws) = &self.ws {
             crate::context::tab_decos(ws, palette, &mut self.tab_decos);
+            if !self.git_labels.is_empty() {
+                for (tab, deco) in ws.tabs.iter().zip(&mut self.tab_decos) {
+                    if let Some((label, slot)) = self.git_labels.get(&tab.id) {
+                        deco.branch = Some(label.clone());
+                        deco.tint = Some(palette[*slot]);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Update only on a snapshot accepted by the current Git view. A new server session
+    /// or a move to a different workspace drops this cache together with the tab.
+    pub(crate) fn git_label(
+        &mut self,
+        id: TabId,
+        snapshot: &witty_protocol::GitSnapshot,
+        palette: &[Rgb; 16],
+    ) {
+        let label = crate::context::short_branch(&snapshot.branch);
+        let slot = crate::context::tint_slot(&snapshot.repo);
+        if self
+            .git_labels
+            .get(&id)
+            .is_none_or(|(s, i)| *s != label || *i != slot)
+        {
+            self.git_labels.insert(id, (label, slot));
+            self.refresh_tab_decos(palette);
         }
     }
 
@@ -329,12 +368,13 @@ impl Mirror {
         let Some(ws) = &mut self.ws else { return };
         let active = usize::try_from(ws.active_tab).unwrap_or(usize::MAX);
         if let Some(tab) = ws.tabs.get_mut(active)
-            && let Some(LayoutNode::Split { ratio: r, .. }) = tab.layout.nodes.get_mut(sep.node)
+            && let Some(layout) = tab.layout_mut()
+            && let Some(LayoutNode::Split { ratio: r, .. }) = layout.nodes.get_mut(sep.node)
         {
             *r = ratio;
         }
         self.active_layout =
-            active_tab(ws).and_then(|t| witty_core::Layout::try_from(&t.layout).ok());
+            active_tab(ws).and_then(|t| witty_core::Layout::try_from(t.layout()?).ok());
         self.invalidate_layout();
     }
 
@@ -471,8 +511,12 @@ mod tests {
     /// One tab showing only `t`.
     fn single_tab(t: TerminalId) -> TabView {
         let mut tab = TabView::default();
-        tab.layout.nodes = [LayoutNode::Leaf(t)].into();
-        tab.focused = t;
+        tab.content = witty_protocol::TabContentView::Terminals {
+            layout: witty_protocol::LayoutView {
+                nodes: [LayoutNode::Leaf(t)].into(),
+            },
+            focused: t,
+        };
         tab
     }
 
@@ -578,7 +622,7 @@ mod tests {
 
         // A split with one child: no core layout can be built from it.
         let mut bad = split(SplitDir::Right, term(1), term(2));
-        bad.tabs[0].layout.nodes = [
+        bad.tabs[0].layout_mut().expect("terminal tab").nodes = [
             LayoutNode::Split {
                 dir: SplitDir::Right,
                 ratio: 0.5,
@@ -624,7 +668,7 @@ mod tests {
 
     /// The ratio of the active tab's first split.
     fn ratio(m: &Mirror) -> f32 {
-        match m.workspace().map(|w| &w.tabs[0].layout.nodes[0]) {
+        match m.workspace().map(|w| &w.tabs[0].nodes()[0]) {
             Some(LayoutNode::Split { ratio, .. }) => *ratio,
             other => panic!("not a split: {other:?}"),
         }

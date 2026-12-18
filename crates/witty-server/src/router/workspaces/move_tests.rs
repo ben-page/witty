@@ -42,7 +42,7 @@ fn alone(mode: WindowModeView) -> (RouterHarness, WorkspaceId, WorkspaceId) {
 fn only(h: &RouterHarness, ws: WorkspaceId) -> (TabId, TerminalId) {
     let tabs = &h.r.model.workspace(ws).expect("open").tabs;
     assert_eq!(tabs.len(), 1, "one tab");
-    (tabs[0].id, tabs[0].layout.terminals()[0])
+    (tabs[0].id, tabs[0].terminals()[0])
 }
 
 #[test]
@@ -120,7 +120,7 @@ fn two_tabs(mode: WindowModeView) -> (RouterHarness, WorkspaceId, WorkspaceId, T
     h.from(1, ClientMsg::NewTab { cwd_from: None }, now);
     h.sent(1);
     let tabs = &h.r.model.workspace(own).expect("open").tabs;
-    let (tab, term) = (tabs[1].id, tabs[1].layout.terminals()[0]);
+    let (tab, term) = (tabs[1].id, tabs[1].terminals()[0]);
     (h, own, detached, tab, term)
 }
 

@@ -29,6 +29,7 @@ impl ClientApp {
         // The model, the layout and every per-terminal map, in one: the
         // needs-you count is 0 until the new server says.
         self.removed.extend(self.mirror.reset());
+        self.git.reset();
         self.activity_outputs = super::activity::OutputCache::default();
         self.seqs.clear();
         self.forget_sent_hz();
@@ -206,6 +207,17 @@ impl ClientApp {
                 own,
                 scratch,
             } => self.close_asks(target, own, scratch),
+            ServerMsg::GitResult {
+                workspace,
+                tab,
+                request,
+                answer,
+            } => {
+                if let Some(data) = self.git.result(workspace, tab, request, answer) {
+                    self.mirror
+                        .git_label(tab, data, &self.settings.get().colors.palette);
+                }
+            }
             ServerMsg::Placed {
                 workspace,
                 name,
@@ -310,6 +322,7 @@ impl ClientApp {
     ///
     /// [`Mirror::set_workspace`]: crate::mirror::Mirror::set_workspace
     pub(super) fn set_workspace(&mut self, ws: WorkspaceView) {
+        self.git.reconcile(&ws);
         let change = self
             .mirror
             .set_workspace(ws, &self.settings.get().colors.palette);

@@ -24,14 +24,16 @@ impl LayoutStore for MakeLayout {
                 repo: None,
                 tabs: vec![SavedTab {
                     id: None,
-                    tree: SavedPane::Leaf(SavedTerminal {
-                        id: Some(TerminalId::from(5)),
-                        cwd: Some("/w".into()),
-                        title: "five".into(),
-                        running: Some("make".into()),
-                        ..SavedTerminal::default()
-                    }),
-                    focused: 0,
+                    content: witty_core::TabContent::Terminals {
+                        layout: SavedPane::Leaf(SavedTerminal {
+                            id: Some(TerminalId::from(5)),
+                            cwd: Some("/w".into()),
+                            title: "five".into(),
+                            running: Some("make".into()),
+                            ..SavedTerminal::default()
+                        }),
+                        focused: 0,
+                    },
                     custom_title: None,
                 }],
                 active_tab: 0,

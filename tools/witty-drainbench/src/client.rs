@@ -109,8 +109,7 @@ pub struct Acker {
 
 fn active_terms(ws: &WorkspaceView) -> Vec<u64> {
     ws.tabs.get(ws.active_tab as usize).map_or_default(|tab| {
-        tab.layout
-            .nodes
+        tab.nodes()
             .iter()
             .filter_map(|n| match n {
                 LayoutNode::Leaf(t) => Some(t.0),
@@ -171,7 +170,8 @@ fn read_loop(
             | ServerMsg::UpgradeAborted { .. }
             | ServerMsg::Exiting
             | ServerMsg::CloseAsks { .. }
-            | ServerMsg::Placed { .. }
+            | ServerMsg::GitResult { .. }
+        | ServerMsg::Placed { .. }
             // Nothing in the bench sends `Sync`.
             | ServerMsg::Synced { .. } => continue,
         };

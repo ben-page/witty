@@ -109,6 +109,7 @@ fn a_binding_of_a_command_without_a_default_chord_runs_it() {
 /// `name` cannot drift.
 const ACTION_NAMES: &[(Action, &str)] = &[
     (Action::NewTab, "New Tab"),
+    (Action::OpenGit, "Open Git"),
     (Action::NewWindow, "New Window"),
     (Action::ClosePane, "Close Pane"),
     (Action::SplitRight, "Split Right"),
@@ -191,7 +192,8 @@ fn tab(terms: &[u64]) -> TabView {
     let mut tab = TabView::default();
     tab.id = TabId::from(terms.first().copied().unwrap_or_default());
     if terms.len() > 1 {
-        tab.layout
+        tab.layout_mut()
+            .expect("terminal tab")
             .nodes
             .try_push(witty_protocol::LayoutNode::Split {
                 dir: witty_protocol::SplitDir::Right,
@@ -200,7 +202,8 @@ fn tab(terms: &[u64]) -> TabView {
             .expect("within the cap");
     }
     for &n in terms {
-        tab.layout
+        tab.layout_mut()
+            .expect("terminal tab")
             .nodes
             .try_push(witty_protocol::LayoutNode::Leaf(t(n)))
             .expect("within the cap");
@@ -272,6 +275,16 @@ fn a_refused_move_says_why() {
 
 #[test]
 fn only_the_lone_terminal_of_a_workspace_cannot_move() {
+    let git = TabView {
+        content: witty_protocol::TabContentView::Git {
+            folder: None,
+            source: None,
+            page: witty_protocol::GitPageView::Auto,
+        },
+        ..TabView::default()
+    };
+    assert!(only_terminal(&[git.clone(), tab(&[1])], t(1)));
+    assert!(!only_terminal(&[git], t(1)));
     assert!(only_terminal(&[tab(&[1])], t(1)));
     assert!(!only_terminal(&[tab(&[1, 2])], t(1)));
     assert!(!only_terminal(&[tab(&[1]), tab(&[2])], t(1)));

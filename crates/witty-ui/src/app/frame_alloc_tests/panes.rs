@@ -17,8 +17,8 @@ fn panes(two: bool) -> ClientApp {
     let mut app = chrome_app(2, "api", |_| {});
     let mut ws = app.mirror.workspace().cloned().expect("a workspace");
     if two {
-        ws.tabs[0].layout = split(SplitDir::Right, term(1), term(2)).tabs[0]
-            .layout
+        ws.tabs[0].content = split(SplitDir::Right, term(1), term(2)).tabs[0]
+            .content
             .clone();
     }
     app.show(ws);

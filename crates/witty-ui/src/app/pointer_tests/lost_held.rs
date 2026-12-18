@@ -215,8 +215,12 @@ fn a_held_press_whose_terminal_closes_is_forgotten() {
     app.mirror.remove_term(term(2));
     let mut ws = WorkspaceView::default();
     let mut tab = TabView::default();
-    tab.layout.nodes = [LayoutNode::Leaf(term(1))].into();
-    tab.focused = term(1);
+    tab.content = witty_protocol::TabContentView::Terminals {
+        layout: witty_protocol::LayoutView {
+            nodes: [LayoutNode::Leaf(term(1))].into(),
+        },
+        focused: term(1),
+    };
     ws.tabs.try_push(tab).expect("within the cap");
     app.show(ws);
     let over_1 = app.pane_rects(term(1)).0.center();

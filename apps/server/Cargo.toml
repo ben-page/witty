@@ -31,6 +31,7 @@ witty-pty.workspace = true
 witty-term.workspace = true
 witty-config.workspace = true
 witty-context.workspace = true
+witty-git.workspace = true
 witty-core.workspace = true
 witty-agents.workspace = true
 anyhow.workspace = true

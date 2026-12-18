@@ -92,6 +92,7 @@ impl ClientApp {
 
         // Before the pane widgets, so the scratch terminal's (registered
         // last) takes the clicks where it covers a panel.
+        self.git_pane(ui, area);
         let from_panel = self.draw_activity_panels(ui);
         let from_pill = self.draw_activity_pills(ui);
         let picked = self.pane_widgets(ui).or(from_panel).or(from_pill);
@@ -191,6 +192,9 @@ impl ClientApp {
     /// Keeps widget focus on the terminal area so egui never moves it
     /// with Tab, arrows or Escape (those keys belong to the terminal).
     pub(super) fn hold_widget_focus(&self, ui: &mut Ui, area: egui::Rect) {
+        if self.git.is_active() && !self.scratch_has_keyboard() && self.overview.is_none() {
+            return;
+        }
         let id = terminal_widget_id();
         let resp = ui.interact(area, id, Sense::focusable_noninteractive());
         if self.dialog.is_open() {
@@ -451,7 +455,8 @@ mod tests {
         );
         // One pane alone is drawn as is.
         let mut one = split(SplitDir::Right, term(1), term(2));
-        one.tabs[0].layout.nodes = [witty_protocol::LayoutNode::Leaf(term(1))].into();
+        one.tabs[0].layout_mut().expect("terminal tab").nodes =
+            [witty_protocol::LayoutNode::Leaf(term(1))].into();
         app.show(one.clone());
         app.mirror.focus(term(1));
         app.mark_keyboard_pane();

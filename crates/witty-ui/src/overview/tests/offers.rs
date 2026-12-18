@@ -111,3 +111,33 @@ fn a_folded_workspace_stays_folded_under_a_filter() {
     );
     assert_eq!(ids(&r), [1]);
 }
+
+#[test]
+fn git_opens_from_a_local_worktree_heading_without_selecting_a_hidden_terminal() {
+    let mut v = sample();
+    for (i, branch) in ["main", "dev"].iter().enumerate() {
+        let tab = &mut v.workspaces[0].tabs[i];
+        let term = tab.terminals[0].clone();
+        tab.terminals[0] = in_repo(term, Some(&format!("/tmp/{branch}")), branch);
+    }
+    let rows = all_rows(&v, &[], Some(1));
+    let group = rows
+        .iter()
+        .find(|r| matches!(r, Row::Group { .. }))
+        .expect("local worktree");
+    assert_eq!(
+        row_actions(group, &v, &[], WindowMode::Window),
+        [RowAction::OpenGit]
+    );
+    let got = outcome(RowAction::OpenGit, group, &v, true, WindowMode::Window);
+    assert!(matches!(
+        got.as_slice(),
+        [
+            Outcome::Send(ClientMsg::OpenGit {
+                target: witty_protocol::GitOpen::Terminal(_),
+                ..
+            }),
+            Outcome::CloseOverlay
+        ]
+    ));
+}

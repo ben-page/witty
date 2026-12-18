@@ -1,0 +1,344 @@
+//! Trust and selection state live with a tab, never with the terminal that opened it.
+//! The `input` tests cover branch clicks and the upgrade overlay.
+use super::*;
+mod input;
+use witty_protocol::{GitFile, TabView, WireText};
+
+fn tab(id: u64) -> TabView {
+    TabView {
+        id: TabId(id),
+        content: TabContentView::Git {
+            folder: WirePath::new("/repo"),
+            source: None,
+            page: GitPageView::Auto,
+        },
+        ..TabView::default()
+    }
+}
+
+fn files(names: &[&str]) -> GitAnswer {
+    let mut s = GitSnapshot::default();
+    for name in names {
+        s.files
+            .try_push(GitFile {
+                path: WireText::cut(*name),
+                xy: *b"MM",
+                original: None,
+                conflict: false,
+            })
+            .expect("room");
+    }
+    GitAnswer::Snapshot(Box::new(s))
+}
+
+#[test]
+fn restoration_requires_approval_and_a_moved_tab_cannot_receive_a_delayed_answer() {
+    let mut git = GitUi::default();
+    let ws = WorkspaceView {
+        tabs: [tab(1), tab(2)].into(),
+        ..WorkspaceView::default()
+    };
+    git.reconcile(&ws);
+    let view = git.views.get_mut(&TabId(1)).expect("first");
+    assert!(view.next_read(0.0, true).is_none());
+    view.pending = Some((7, GitQuery::Approve(WirePath::new("/repo").expect("fits"))));
+    let ws = WorkspaceView {
+        active_tab: 1,
+        ..ws
+    };
+    git.reconcile(&ws);
+    git.result(ws.id, TabId(1), 7, files(&["stale"]));
+    assert!(git.views[&TabId(1)].board.is_none());
+    assert!(git.views[&TabId(2)].board.is_none());
+}
+
+#[test]
+fn refresh_keeps_the_path_and_comparison_even_when_row_numbers_change() {
+    let mut view = View::new(&tab(1)).expect("Git");
+    view.receive(1, GitQuery::Refresh, files(&["src", "tests"]));
+    assert_eq!(view.page(), GitPageView::Changes);
+    view.choose(&GitQuery::File {
+        row: 1,
+        staged: true,
+    });
+    view.receive(3, GitQuery::Refresh, files(&["added", "src", "tests"]));
+    assert_eq!(
+        view.selected(),
+        Some(GitQuery::File {
+            row: 2,
+            staged: true
+        })
+    );
+    assert_eq!(view.next_read(1.0, true), view.selected());
+    view.receive(5, GitQuery::Refresh, files(&[]));
+    assert_eq!(view.page(), GitPageView::Changes);
+    assert!(view.selected().is_none());
+    assert!(view.preview.is_none());
+}
+
+use crate::app::test_support::{FrameIn, term, text, window};
+use witty_protocol::{ContextView, GitCommit, GitWorktree, ServerMsg};
+
+fn click(app: &mut ClientApp, label: &str) {
+    let out = app.frame(FrameIn::idle().after(0.05));
+    let pos = text(&out, label).1.center();
+    app.frame(FrameIn::new(vec![egui::Event::PointerMoved(pos)]).after(0.05));
+    for pressed in [true, false] {
+        app.frame(FrameIn::new(vec![crate::test_events::primary(pos, pressed)]).after(0.05));
+    }
+}
+
+fn read_sent(app: &ClientApp) -> (u64, GitQuery) {
+    let messages = app.take_sent();
+    assert!(!messages.iter().any(|m| matches!(
+        m,
+        ClientMsg::Key { .. }
+            | ClientMsg::Text { .. }
+            | ClientMsg::Paste { .. }
+            | ClientMsg::Resize { .. }
+    )));
+    messages
+        .iter()
+        .find_map(|m| match m {
+            ClientMsg::GitRead { request, query, .. } => Some((*request, query.clone())),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("expected Git read, got {messages:?}"))
+}
+
+fn visible_patch(out: &egui::FullOutput) {
+    let header = text(out, "diff --git a/file b/file").1;
+    let copy = text(out, "Copy").1;
+    let line = text(out, "          1   +after").1;
+    assert!(
+        header.left() >= copy.left() - 12.0,
+        "{header:?} vs {copy:?}"
+    );
+    assert!((line.left() - header.left()).abs() < 1.0);
+    assert!(line.top() > header.bottom());
+}
+
+fn preview(app: &mut ClientApp, workspace: WorkspaceId, id: u64) {
+    app.handle(ServerMsg::GitResult {
+        workspace,
+        tab: TabId(9),
+        request: id,
+        answer: GitAnswer::Preview {
+            text: WireText::cut("diff --git a/file b/file\n@@ -1 +1 @@\n-before\n+after\n"),
+            truncated: false,
+        },
+    });
+}
+
+#[test]
+fn the_window_opens_a_worktree_reads_both_views_and_returns_to_the_agent() {
+    let mut app = ClientApp::keyboard_on_1();
+    let mut ws = app.mirror.workspace().cloned().expect("workspace");
+    let root = WirePath::new("/repo").expect("path");
+    let mut t = tab(9);
+    t.content = TabContentView::Git {
+        folder: Some(root.clone()),
+        source: Some(term(1)),
+        page: GitPageView::Auto,
+    };
+    ws.tabs.try_push(t).expect("room");
+    ws.terminals
+        .try_push(witty_protocol::TerminalView {
+            id: term(1),
+            context: Some(ContextView {
+                worktree: Some(root.clone()),
+                ..ContextView::default()
+            }),
+            ..witty_protocol::TerminalView::default()
+        })
+        .expect("room");
+    ws.active_tab = 1;
+    let workspace = ws.id;
+    app.show(ws);
+    app.frame(FrameIn::idle().after(0.05));
+    assert!(
+        !app.take_sent()
+            .iter()
+            .any(|m| matches!(m, ClientMsg::GitRead { .. }))
+    );
+    click(&mut app, "Trust and Open");
+    let (id, q) = read_sent(&app);
+    assert_eq!(q, GitQuery::Approve(root.clone()));
+    let GitAnswer::Snapshot(mut s) = files(&["file"]) else {
+        unreachable!()
+    };
+    s.root = root;
+    s.repo = WirePath::new("/repo/.git").expect("path");
+    s.branch = WireText::cut("main");
+    s.commits
+        .try_push(GitCommit {
+            oid: WireText::cut("1234567812345678123456781234567812345678"),
+            subject: WireText::cut("First commit"),
+            ..GitCommit::default()
+        })
+        .expect("room");
+    let linked = WirePath::new("/linked").expect("path");
+    s.worktrees
+        .try_push(GitWorktree {
+            path: linked.clone(),
+            branch: WireText::cut("feature"),
+            prunable: false,
+            locked: false,
+        })
+        .expect("room");
+    app.handle(ServerMsg::GitResult {
+        workspace,
+        tab: TabId(9),
+        request: id,
+        answer: GitAnswer::Snapshot(s),
+    });
+    app.frame(FrameIn::idle().after(0.05));
+    assert_eq!(app.mirror.tab_decos()[1].branch.as_deref(), Some("main"));
+    let (id, q) = read_sent(&app);
+    assert_eq!(
+        q,
+        GitQuery::File {
+            row: 0,
+            staged: false
+        }
+    );
+    preview(&mut app, workspace, id);
+    let out = app.frame(FrameIn::idle().after(0.05));
+    visible_patch(&out);
+    text(&out, "Staged   1");
+    click(&mut app, "History");
+    app.frame(FrameIn::idle().after(0.05));
+    let (id, q) = read_sent(&app);
+    assert_eq!(q, GitQuery::Commit(0));
+    preview(&mut app, workspace, id);
+    let out = app.frame(FrameIn::idle().after(0.05));
+    text(&out, "First commit");
+    visible_patch(&out);
+    let small = app.frame(FrameIn::new(Vec::new()).screen(window(420.0, 560.0)));
+    text(&small, "Show diff");
+    app.frame(FrameIn::idle().after(0.05));
+    text(&out, "feature");
+    click(&mut app, "linked");
+    assert!(app.take_sent().contains(&ClientMsg::OpenGit {
+        workspace,
+        target: GitOpen::Folder(linked),
+        another: false
+    }));
+    click(&mut app, "Go to Terminal");
+    assert!(
+        app.take_sent()
+            .contains(&ClientMsg::Focus { term: term(1) })
+    );
+}
+
+#[test]
+fn typing_pasting_and_confirming_a_folder_do_not_reach_the_hidden_shell() {
+    let mut app = ClientApp::keyboard_on_1();
+    let mut ws = app.mirror.workspace().cloned().expect("workspace");
+    let workspace = ws.id;
+    let mut picker = tab(9);
+    picker.content = TabContentView::Git {
+        folder: None,
+        source: None,
+        page: GitPageView::Auto,
+    };
+    ws.tabs.try_push(picker).expect("room");
+    ws.active_tab = 1;
+    app.show(ws);
+    app.frame(FrameIn::idle());
+    app.take_sent();
+    click(&mut app, "/home/me/projects/repo");
+    app.frame(vec![crate::test_events::text("/local/")]);
+    app.frame(vec![egui::Event::Paste("folder".to_owned())]);
+    app.frame(crate::test_events::tap(egui::Key::Enter));
+    let sent = app.take_sent();
+    assert!(
+        sent.contains(&ClientMsg::OpenGit {
+            workspace,
+            target: GitOpen::Folder(WirePath::new("/local/folder").expect("path")),
+            another: false
+        }),
+        "{sent:?}"
+    );
+    assert!(!sent.iter().any(|m| matches!(
+        m,
+        ClientMsg::Key { .. }
+            | ClientMsg::Paste { .. }
+            | ClientMsg::Text { .. }
+            | ClientMsg::Resize { .. }
+            | ClientMsg::GitRead { .. }
+    )));
+}
+
+#[test]
+fn selecting_during_refresh_waits_for_the_new_row_number() {
+    let mut app = ClientApp::keyboard_on_1();
+    let mut ws = app.mirror.workspace().cloned().expect("workspace");
+    let workspace = ws.id;
+    ws.tabs.try_push(tab(9)).expect("room");
+    ws.active_tab = 1;
+    app.show(ws);
+    let view = app.git.views.get_mut(&TabId(9)).expect("view");
+    view.receive(1, GitQuery::Refresh, files(&["a", "b"]));
+    app.git.serial = 1;
+    app.take_sent();
+    app.git_action(Action::Read(GitQuery::Refresh), 0.0);
+    let (request, _) = read_sent(&app);
+    app.git_action(
+        Action::Read(GitQuery::File {
+            row: 1,
+            staged: false,
+        }),
+        0.1,
+    );
+    assert!(
+        app.take_sent().is_empty(),
+        "no request against the outgoing snapshot"
+    );
+    app.handle(ServerMsg::GitResult {
+        workspace,
+        tab: TabId(9),
+        request,
+        answer: files(&["a", "added", "b"]),
+    });
+    app.frame(FrameIn::idle());
+    let (_, query) = read_sent(&app);
+    assert_eq!(
+        query,
+        GitQuery::File {
+            row: 2,
+            staged: false
+        }
+    );
+}
+
+#[test]
+fn idle_refresh_needs_focus_and_an_approved_board_and_stops_after_an_error() {
+    let mut view = View::new(&tab(1)).expect("Git");
+    assert!(view.next_read(99.0, true).is_none());
+    view.start(1, &GitQuery::Refresh, 100.0);
+    view.pending = None;
+    view.receive(1, GitQuery::Refresh, files(&[]));
+    assert!(view.next_read(101.0, true).is_none());
+    assert!(view.next_read(106.0, false).is_none());
+    assert_eq!(view.next_read(107.0, true), Some(GitQuery::Refresh));
+    view.start(2, &GitQuery::Refresh, 107.0);
+    assert!(view.next_read(117.0, true).is_none());
+    view.pending = None;
+    view.receive(
+        2,
+        GitQuery::Refresh,
+        GitAnswer::Error {
+            message: WireText::cut("git failed"),
+            reconnect: false,
+        },
+    );
+    assert!(view.next_read(130.0, true).is_none());
+    view.start(3, &GitQuery::Refresh, 131.0);
+    view.pending = None;
+    view.receive(3, GitQuery::Refresh, files(&[]));
+    assert!(view.next_read(132.0, false).is_none());
+    assert_eq!(view.next_read(133.0, true), Some(GitQuery::Refresh));
+    view.leave();
+    assert!(view.board.is_none());
+}

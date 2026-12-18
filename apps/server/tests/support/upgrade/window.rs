@@ -96,7 +96,8 @@ impl Window {
         if let ServerMsg::Workspace(view) = shown {
             window.workspace = Some(view.id);
             window.first = view.tabs[0]
-                .layout
+                .layout()
+                .expect("terminal tab")
                 .nodes
                 .iter()
                 .find_map(|n| match n {

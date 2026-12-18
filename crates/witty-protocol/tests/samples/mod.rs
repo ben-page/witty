@@ -12,15 +12,15 @@
 use witty_protocol::{
     ActivityEntryView, AttachTo, AttentionView, BranchView, CaseMode, ClientEnv, ClientMsg,
     ClientPrefs, CloseTarget, Color, ConsentChoice, ConsentView, ContextView,
-    CrashProtectionOffView, CursorShape, Direction, EncodedRow, EntryStateView, HandoffRequest,
-    KeyCode, KeyEvent, KeyKind, KeyName, LaunchCwd, LaunchPlace, LaunchSpec, LayoutNode,
-    LayoutView, LinkTargetView, LinkView, Modes, MouseEvent, MouseKind, MouseMode,
-    NotificationView, NotifySourceView, OccasionView, OverviewRequest, OverviewTab,
-    OverviewTerminal, OverviewView, OverviewWorkspace, PatternKind, PlacedView, Pos, PosRange, Run,
-    ScratchView, ScreenView, SearchFrom, SearchOutcome, SearchQuery, ServerMsg, SessionId,
-    SessionView, SpanKind, SplitDir, StatusView, Style, TabId, TabView, TermUpdate, TerminalId,
-    TerminalView, UrgencyView, WindowId, WindowModeView, WireText, WorkspaceId, WorkspaceSummary,
-    WorkspaceTarget, WorkspaceView,
+    CrashProtectionOffView, CursorShape, Direction, EncodedRow, EntryStateView, GitAnswer, GitOpen,
+    GitPageView, GitQuery, HandoffRequest, KeyCode, KeyEvent, KeyKind, KeyName, LaunchCwd,
+    LaunchPlace, LaunchSpec, LayoutNode, LayoutView, LinkTargetView, LinkView, Modes, MouseEvent,
+    MouseKind, MouseMode, NotificationView, NotifySourceView, OccasionView, OverviewRequest,
+    OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace, PatternKind, PlacedView, Pos,
+    PosRange, Run, ScratchView, ScreenView, SearchFrom, SearchOutcome, SearchQuery, ServerMsg,
+    SessionId, SessionView, SpanKind, SplitDir, StatusView, Style, TabContentView, TabId, TabView,
+    TermUpdate, TerminalId, TerminalView, UrgencyView, WindowId, WindowModeView, WireText,
+    WorkspaceId, WorkspaceSummary, WorkspaceTarget, WorkspaceView,
 };
 
 /// An enum's index table and its samples.
@@ -147,8 +147,10 @@ fn workspace_view() -> WorkspaceView {
     let mut tab_view = TabView::default();
     tab_view.id = tab(1);
     tab_view.title = witty_protocol::WireName::cut("zsh");
-    tab_view.layout = layout;
-    tab_view.focused = term(2);
+    tab_view.content = TabContentView::Terminals {
+        layout,
+        focused: term(2),
+    };
     tab_view.status = StatusView::NeedsYou;
     let mut scratch = ScratchView::default();
     scratch.term = term(9);
@@ -723,6 +725,31 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
             "CloseUnlessRunning",
             ClientMsg::CloseUnlessRunning(CloseTarget::Terminal(term(1))),
         ),
+        m(
+            "OpenGit",
+            ClientMsg::OpenGit {
+                workspace: workspace_id(1),
+                target: GitOpen::Terminal(term(1)),
+                another: false,
+            },
+        ),
+        m(
+            "GitPage",
+            ClientMsg::GitPage {
+                tab: tab(1),
+                page: GitPageView::Changes,
+            },
+        ),
+        m(
+            "GitRead",
+            ClientMsg::GitRead {
+                workspace: workspace_id(1),
+                tab: tab(1),
+                request: 1,
+                generation: 0,
+                query: GitQuery::Refresh,
+            },
+        ),
     ];
     WireEnum {
         name: "ClientMsg",
@@ -789,6 +816,9 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
             ("PasteRaw", 59),
             ("SetWittyMode", 60),
             ("CloseUnlessRunning", 61),
+            ("OpenGit", 62),
+            ("GitPage", 63),
+            ("GitRead", 64),
         ],
         samples,
         labels: labels!(
@@ -856,6 +886,9 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
                 ClientMsg::PasteRaw { .. } => "PasteRaw",
                 ClientMsg::SetWittyMode { .. } => "SetWittyMode",
                 ClientMsg::CloseUnlessRunning(_) => "CloseUnlessRunning",
+                ClientMsg::OpenGit {..} => "OpenGit",
+                ClientMsg::GitPage {..} => "GitPage",
+                ClientMsg::GitRead {..} => "GitRead",
             ]
         ),
     }
@@ -1086,6 +1119,18 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
             },
         ),
         m(
+            "GitResult",
+            ServerMsg::GitResult {
+                workspace: workspace_id(2),
+                tab: tab(1),
+                request: 1,
+                answer: GitAnswer::Preview {
+                    text: WireText::cut("diff"),
+                    truncated: true,
+                },
+            },
+        ),
+        m(
             "Placed",
             ServerMsg::Placed {
                 workspace: workspace_id(2),
@@ -1133,6 +1178,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
             ("Exiting", 32),
             ("CloseAsks", 33),
             ("Placed", 34),
+            ("GitResult", 35),
         ],
         samples,
         labels: labels!(
@@ -1173,6 +1219,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
                 ServerMsg::Exiting => "Exiting",
                 ServerMsg::CloseAsks { .. } => "CloseAsks",
                 ServerMsg::Placed { .. } => "Placed",
+                ServerMsg::GitResult { .. } => "GitResult",
             ]
         ),
     }
@@ -1280,6 +1327,56 @@ wire_enum!(
         ("Existing", 0, WorkspaceTarget::Existing(..) => WorkspaceTarget::Existing(workspace_id(2))),
         ("New", 1, WorkspaceTarget::New => WorkspaceTarget::New),
         ("Repo", 2, WorkspaceTarget::Repo => WorkspaceTarget::Repo),
+    ]
+);
+
+wire_enum!(
+    git_open,
+    GitOpen,
+    [
+        ("Terminal", 0, GitOpen::Terminal(..) => GitOpen::Terminal(term(2))),
+        ("Folder", 1, GitOpen::Folder(..) => GitOpen::Folder(witty_protocol::WirePath::new("/r").expect("fits"))),
+        ("Picker", 2, GitOpen::Picker => GitOpen::Picker),
+    ]
+);
+
+wire_enum!(
+    git_query,
+    GitQuery,
+    [
+        ("Approve", 0, GitQuery::Approve(..) => GitQuery::Approve(witty_protocol::WirePath::new("/r").expect("fits"))),
+        ("Refresh", 1, GitQuery::Refresh => GitQuery::Refresh),
+        ("File", 2, GitQuery::File { .. } => GitQuery::File { row: 2, staged: false }),
+        ("Commit", 3, GitQuery::Commit(..) => GitQuery::Commit(1)),
+    ]
+);
+
+wire_enum!(
+    git_answer,
+    GitAnswer,
+    [
+        ("Snapshot", 0, GitAnswer::Snapshot(..) => GitAnswer::Snapshot(Box::default())),
+        ("Preview", 1, GitAnswer::Preview { .. } => GitAnswer::Preview { text: WireText::cut("diff"), truncated: false }),
+        ("Error", 2, GitAnswer::Error { .. } => GitAnswer::Error { message: WireText::cut("Offline"), reconnect: true }),
+    ]
+);
+
+wire_enum!(
+    git_page,
+    GitPageView,
+    [
+        ("Auto", 0, GitPageView::Auto => GitPageView::Auto),
+        ("Changes", 1, GitPageView::Changes => GitPageView::Changes),
+        ("History", 2, GitPageView::History => GitPageView::History),
+    ]
+);
+
+wire_enum!(
+    tab_content,
+    TabContentView,
+    [
+        ("Terminals", 0, TabContentView::Terminals {..} => TabContentView::Terminals {layout:LayoutView::default(),focused:term(1)}),
+        ("Git", 1, TabContentView::Git {..} => TabContentView::Git {folder:None,source:None,page:GitPageView::Auto}),
     ]
 );
 

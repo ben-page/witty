@@ -9,7 +9,7 @@ use crate::ids::{ID_LIMIT, TabId, TerminalId, WorkspaceId};
 use crate::layout::{Layout, MAX_SPLIT_RATIO, MIN_SPLIT_RATIO};
 use crate::model::{
     AgentInfo, Launch, MAX_WORKSPACE_NAME, MAX_WORKSPACE_TERMINALS, Origin, Scratch, Tab,
-    TerminalInfo, cut_chars,
+    TabContent, TerminalInfo, cut_chars,
 };
 use crate::saved::{SavedAgent, SavedLayout, SavedPane, SavedTab, SavedTerminal, SavedWorkspace};
 use crate::time::UnixSeconds;
@@ -104,17 +104,23 @@ impl Model {
             .tabs
             .iter()
             .filter_map(|tab| {
-                let tree = self.saved_pane(&tab.layout)?;
-                let focused = tab
-                    .layout
-                    .terminals()
-                    .iter()
-                    .position(|t| *t == tab.focused)
-                    .unwrap_or(0);
+                let content = match &tab.content {
+                    TabContent::Terminals { layout, focused } => TabContent::Terminals {
+                        layout: self.saved_pane(layout)?,
+                        focused: layout
+                            .terminals()
+                            .iter()
+                            .position(|t| t == focused)
+                            .unwrap_or(0),
+                    },
+                    TabContent::Git(git) => TabContent::Git(crate::GitTab {
+                        source: None,
+                        ..git.clone()
+                    }),
+                };
                 Some(SavedTab {
                     id: Some(tab.id),
-                    tree,
-                    focused,
+                    content,
                     custom_title: tab.custom_title.clone(),
                 })
             })
@@ -296,12 +302,20 @@ impl Model {
         // Invariant 7: tabs in order while they fit, then the scratch if room remains. A skipped leaf taken over
         // stays in `adopting`, so `recover` takes it.
         let mut room = MAX_WORKSPACE_TERMINALS;
+        let mut git_room = crate::MAX_GIT_TABS;
         let tabs: Vec<SavedTab> = sw
             .tabs
             .into_iter()
             .filter(SavedTab::restorable)
             .filter(|t| {
-                let n = t.tree.terminals().len();
+                if matches!(t.content, TabContent::Git(_)) {
+                    if git_room == 0 {
+                        return false;
+                    }
+                    git_room -= 1;
+                    return true;
+                }
+                let n = t.terminals().len();
                 let fits = n <= room;
                 if fits {
                     room -= n;
@@ -322,12 +336,20 @@ impl Model {
         let restored: Vec<Tab> = tabs
             .into_iter()
             .map(|st| {
-                let layout = self.restore_pane(st.tree, r);
-                let order = layout.terminals();
+                let content = match st.content {
+                    TabContent::Git(git) => TabContent::Git(git),
+                    TabContent::Terminals { layout, focused } => {
+                        let layout = self.restore_pane(layout, r);
+                        let order = layout.terminals();
+                        TabContent::Terminals {
+                            focused: order[focused.min(order.len() - 1)],
+                            layout,
+                        }
+                    }
+                };
                 Tab {
                     id: self.restored_tab_id(st.id, r),
-                    focused: order[st.focused.min(order.len() - 1)],
-                    layout,
+                    content,
                     custom_title: st.custom_title,
                 }
             })
@@ -566,12 +588,7 @@ impl Model {
     /// Terminal `id`, taken over with nothing saved about it, in a new last tab of `ws`.
     fn recover_into(&mut self, ws: WorkspaceId, id: TerminalId, fx: &mut Vec<Effect>) {
         self.adopt_terminal(id, None, fx);
-        let tab = Tab {
-            id: self.ids.next(),
-            layout: Layout::Leaf(id),
-            focused: id,
-            custom_title: None,
-        };
+        let tab = Tab::single(self.ids.next(), id);
         if let Some(wk) = self.workspaces.get_mut(&ws) {
             wk.tabs.push(tab);
         }
@@ -636,7 +653,7 @@ fn saved_ids(saved: &SavedLayout) -> impl Iterator<Item = u64> + '_ {
         let terminals = w
             .tabs
             .iter()
-            .flat_map(|t| t.tree.terminals())
+            .flat_map(SavedTab::terminals)
             .chain(w.scratch.as_ref())
             .filter_map(|t| t.id.map(TerminalId::get));
         let tabs = w.tabs.iter().filter_map(|t| t.id.map(TabId::get));

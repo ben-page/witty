@@ -34,6 +34,7 @@ use crate::status::clears_on_sight;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum RowKey {
     Terminal(TerminalId),
+    Worktree(TerminalId),
     Workspace(WorkspaceId),
     Closed(SessionId),
     ClosedHeader,
@@ -47,7 +48,8 @@ pub(super) fn key_of(r: &Row) -> Option<RowKey> {
         Row::Closed { session, .. } => Some(RowKey::Closed(*session)),
         Row::ClosedHeader { .. } => Some(RowKey::ClosedHeader),
         Row::QuietHeader { .. } => Some(RowKey::QuietHeader),
-        Row::Notice { .. } | Row::Group { .. } | Row::StatusHeader { .. } => None,
+        Row::Group { git, .. } => git.map(|(_, t)| RowKey::Worktree(t)),
+        Row::Notice { .. } | Row::StatusHeader { .. } => None,
     }
 }
 

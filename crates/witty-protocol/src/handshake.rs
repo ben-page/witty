@@ -163,6 +163,7 @@ where
         | ServerMsg::UpgradeAborted { .. }
         | ServerMsg::Exiting
         | ServerMsg::CloseAsks { .. }
+        | ServerMsg::GitResult { .. }
         | ServerMsg::Placed { .. } => Err(HandshakeError::NotWelcome),
     }
 }

@@ -529,6 +529,7 @@ mod tests {
     /// the table pinned before the command table.
     const OUTCOMES: &str = r"
 action                 none                   none+closed            one                            two                            split                          scratch                         single                         closed                         selection
+open_git               -                      -                      OpenGit(Some(t(1)))            OpenGit(Some(t(1)))            OpenGit(Some(t(1)))            OpenGit(Some(t(99)))            OpenGit(Some(t(1)))            OpenGit(Some(t(1)))            OpenGit(Some(t(1)))
 new_tab                NewTab                 NewTab                 NewTab                         NewTab                         NewTab                         NewTab                          NewTab                         NewTab                         NewTab
 # U16: in single window mode `run(NewWindow)` starts a workspace here, as the early return did.
 new_window             NewWindow              NewWindow              NewWindow                      NewWindow                      NewWindow                      NewWindow                       NewWindow                      NewWindow                      NewWindow

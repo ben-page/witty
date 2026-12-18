@@ -515,6 +515,13 @@ fn the_state_part_sends_the_layout_each_screen_and_four_fds() {
     let t2 = leaves(&view.tabs[1])[0];
     script(&older.spawner, t2).output(b"hello from two");
     c.wait_screen(t2, "hello from two");
+    let folder = witty_protocol::WirePath::new("/local/checkout").expect("folder");
+    c.send(&ClientMsg::OpenGit {
+        workspace: view.id,
+        target: witty_protocol::GitOpen::Folder(folder),
+        another: false,
+    });
+    let mixed = c.wait_workspace(|w| w.tabs.len() == 3);
     let mut peer = older.request();
     let state = peer.take_state();
 
@@ -526,10 +533,19 @@ fn the_state_part_sends_the_layout_each_screen_and_four_fds() {
     let ids: Vec<u64> = saved
         .tabs
         .iter()
-        .flat_map(|tab| tab.tree.terminals())
+        .flat_map(|tab| tab.terminals())
         .filter_map(|t| t.id.map(witty_core::TerminalId::get))
         .collect();
     assert_eq!(ids, [t1, t2]);
+    assert_eq!(saved.active_tab, 2);
+    assert_eq!(
+        saved.tabs[2].id.map(witty_core::TabId::get),
+        Some(mixed.tabs[2].id.0)
+    );
+    assert!(matches!(
+        &saved.tabs[2].content,
+        witty_core::TabContent::Git(git) if git.folder.as_deref() == Some("/local/checkout")
+    ));
     let disk = JsonLayoutStore::new(older.state.path())
         .load()
         .expect("on disk");

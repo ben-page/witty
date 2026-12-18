@@ -373,6 +373,7 @@ fn run_server(
     cfg.integration_dir = integration_dir;
     cfg.host_name = witty_platform::host_name();
     cfg.context = context;
+    cfg.git = Some(Arc::new(witty_git::Git::new(std::env::vars_os())));
     cfg.agents = agents;
     cfg.inbox = inbox;
     cfg.hook_socket = hook_socket;

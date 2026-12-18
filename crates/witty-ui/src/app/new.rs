@@ -183,6 +183,7 @@ impl ClientApp {
             grid_limit: witty_render::GridLimit::of_device(&rs.device),
             render_changes: RenderChanges::default(),
             transparent,
+            git: super::git::GitUi::default(),
             mirror: Mirror::default(),
             activity_outputs: activity::OutputCache::default(),
             seqs: Vec::new(),

@@ -124,10 +124,12 @@ fn server_builds_a_workspace_and_its_list() {
         tabs: [TabView {
             id: TabId(1),
             title: witty_protocol::WireName::cut("zsh"),
-            layout: LayoutView {
-                nodes: [LayoutNode::Leaf(TerminalId(9))].into(),
+            content: witty_protocol::TabContentView::Terminals {
+                layout: LayoutView {
+                    nodes: [LayoutNode::Leaf(TerminalId(9))].into(),
+                },
+                focused: TerminalId(9),
             },
-            focused: TerminalId(9),
             status: StatusView::Working,
         }]
         .into(),

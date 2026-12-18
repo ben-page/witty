@@ -110,6 +110,7 @@ const PANE_MENU: &[Row] = &[
     Id(C::Paste),
     Id(C::PasteRaw),
     Sep,
+    Id(C::OpenGit),
     Id(C::SplitRight),
     Id(C::SplitDown),
     Row::SplitWithProfile,
@@ -126,6 +127,7 @@ const SCRATCH_MENU: &[Row] = &[
     Id(C::Paste),
     Id(C::PasteRaw),
     Sep,
+    Id(C::OpenGit),
     Id(C::PromoteScratch),
     Id(C::ToggleScratch),
 ];

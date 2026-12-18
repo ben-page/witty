@@ -56,6 +56,8 @@ pub struct ServerConfig {
     pub selection_limit: usize,
     /// Resolves terminals' contexts; [`NoContext`] for none.
     pub context: Box<dyn ContextSpawner>,
+    /// Explicit reads for Git tabs, independent of the terminal context service.
+    pub git: Option<Arc<dyn witty_core::git::Reader>>,
     /// The agent host ([`NoAgents`] for none).
     pub agents: Arc<dyn AgentService>,
     /// The router's inbox. The composition root makes it before the agent
@@ -139,6 +141,7 @@ impl ServerConfig {
             exit_waits: ExitWaits::default(),
             selection_limit: MAX_SELECTION_BYTES,
             context: Box::new(NoContext),
+            git: None,
             agents: Arc::new(NoAgents),
             inbox: RouterInbox::new(),
             hook_socket: None,

@@ -72,7 +72,8 @@ impl Command {
             Self::MovePaneToWorkspace(term, choice) => {
                 Workspace(WorkspaceCommand::MovePane(term, choice))
             }
-            Self::CloseTerminal(_)
+            Self::OpenGit(_)
+            | Self::CloseTerminal(_)
             | Self::OpenOverview
             | Self::CloseWindow
             | Self::QuitAll
@@ -171,6 +172,7 @@ mod tests {
                 )),
             ),
             // A sample of the rest, near misses first.
+            (Command::OpenGit(Some(t(1))), Other),
             (Command::CloseTerminal(t(1)), Other),
             (Command::OpenOverview, Other),
             (Command::CloseWindow, Other),

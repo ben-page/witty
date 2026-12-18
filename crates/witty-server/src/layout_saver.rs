@@ -168,7 +168,9 @@ fn without_titles(layout: &SavedLayout) -> SavedLayout {
     let mut out = layout.clone();
     for w in &mut out.workspaces {
         for t in &mut w.tabs {
-            walk(&mut t.tree);
+            if let Some(tree) = t.tree_mut() {
+                walk(tree);
+            }
         }
         if let Some(s) = &mut w.scratch {
             blank(s);
@@ -192,12 +194,14 @@ mod tests {
                 repo: None,
                 tabs: vec![SavedTab {
                     id: None,
-                    tree: SavedPane::Leaf(SavedTerminal {
-                        cwd: Some(cwd.into()),
-                        title: title.into(),
-                        ..SavedTerminal::default()
-                    }),
-                    focused: 0,
+                    content: witty_core::TabContent::Terminals {
+                        layout: SavedPane::Leaf(SavedTerminal {
+                            cwd: Some(cwd.into()),
+                            title: title.into(),
+                            ..SavedTerminal::default()
+                        }),
+                        focused: 0,
+                    },
                     custom_title: None,
                 }],
                 active_tab: 0,

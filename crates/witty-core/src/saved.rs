@@ -8,6 +8,7 @@ use crate::context::RepoId;
 use crate::ids::{SessionId, TabId, TerminalId, WorkspaceId};
 use crate::layout::{MAX_SPLIT_DEPTH, SplitDir};
 use crate::lifecycle::DEFAULT_TITLE;
+use crate::model::TabContent;
 use crate::session::{AgentSessionRef, SessionRecord};
 use crate::time::UnixSeconds;
 
@@ -45,10 +46,8 @@ pub struct SavedWorkspace {
 pub struct SavedTab {
     /// Its id when it was saved; a restore keeps it. `None` in a layout saved before ids were kept.
     pub id: Option<TabId>,
-    /// The split tree.
-    pub tree: SavedPane,
-    /// The focused terminal, as an index into the tree's reading order.
-    pub focused: usize,
+    /// Split tree and focused leaf index or a Git target with no terminal state.
+    pub content: TabContent<SavedPane, usize>,
     /// A user-chosen title, if any.
     pub custom_title: Option<String>,
 }
@@ -58,7 +57,31 @@ impl SavedTab {
     /// deeper tab is skipped whole (`Model::restore`).
     #[must_use]
     pub fn restorable(&self) -> bool {
-        self.tree.depth() <= MAX_SPLIT_DEPTH
+        self.tree()
+            .is_none_or(|tree| tree.depth() <= MAX_SPLIT_DEPTH)
+    }
+
+    /// The saved terminal layout, if any.
+    #[must_use]
+    pub fn tree(&self) -> Option<&SavedPane> {
+        match &self.content {
+            TabContent::Terminals { layout, .. } => Some(layout),
+            TabContent::Git(_) => None,
+        }
+    }
+
+    /// The saved terminal layout for an in-place edit, if any.
+    pub fn tree_mut(&mut self) -> Option<&mut SavedPane> {
+        match &mut self.content {
+            TabContent::Terminals { layout, .. } => Some(layout),
+            TabContent::Git(_) => None,
+        }
+    }
+
+    /// Terminals held by this tab in reading order.
+    #[must_use]
+    pub fn terminals(&self) -> Vec<&SavedTerminal> {
+        self.tree().map_or_default(SavedPane::terminals)
     }
 }
 
@@ -386,8 +409,10 @@ mod tests {
             }
             SavedTab {
                 id: None,
-                tree,
-                focused: 0,
+                content: crate::TabContent::Terminals {
+                    layout: tree,
+                    focused: 0,
+                },
                 custom_title: None,
             }
         };

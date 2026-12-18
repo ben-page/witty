@@ -39,7 +39,7 @@ fn terminals(l: &SavedLayout) -> usize {
     l.workspaces
         .iter()
         .flat_map(|w| &w.tabs)
-        .map(|t| t.tree.terminals().len())
+        .map(|t| t.terminals().len())
         .sum()
 }
 
@@ -137,7 +137,7 @@ fn closing_a_window_keeps_its_layout_saved() {
 #[test]
 fn an_older_build_keeps_its_layouts_beside_a_newer_file() {
     let state = tempfile::tempdir().expect("state dir");
-    let newer = r#"{"version":5,"generation":3,"workspaces":[],"windows":[]}"#;
+    let newer = r#"{"version":6,"generation":3,"workspaces":[],"windows":[]}"#;
     let file = state.path().join("layouts.json");
     std::fs::write(&file, newer).expect("write");
 
@@ -161,7 +161,7 @@ fn an_older_build_keeps_its_layouts_beside_a_newer_file() {
 #[test]
 fn an_older_build_stopped_unused_leaves_only_the_newer_file() {
     let state = tempfile::tempdir().expect("state dir");
-    let newer = r#"{"version":5,"generation":3,"workspaces":[],"windows":[]}"#;
+    let newer = r#"{"version":6,"generation":3,"workspaces":[],"windows":[]}"#;
     let file = state.path().join("layouts.json");
     std::fs::write(&file, newer).expect("write");
 
@@ -222,7 +222,7 @@ fn after_a_crash_a_held_command_runs_only_when_asked() {
         l.workspaces
             .iter()
             .flat_map(|w| &w.tabs)
-            .all(|t| t.tree.terminals().iter().all(|s| s.held.is_none()))
+            .all(|t| t.terminals().iter().all(|s| s.held.is_none()))
             && terminals(l) == 2
     });
 }
@@ -394,4 +394,56 @@ fn a_held_command_runs_at_once_when_the_shell_owns_the_foreground_before_the_fir
     );
     let typed = written(spawner, t);
     assert!(typed.contains("echo held-$((40+2))"), "{typed:?}");
+}
+
+#[test]
+fn detached_git_only_layout_survives_idle_exit_and_restores_no_shell() {
+    use witty_protocol::{GitOpen, GitPageView, TabContentView, WirePath};
+    let state = tempfile::tempdir().expect("state");
+    let (mut server, spawner) = TestServer::scripted_in(state.path(), |_| {});
+    let (mut client, shell) = attach(&server);
+    let workspace = client.workspace.as_ref().expect("shown").id;
+    client.send(&ClientMsg::OpenGit {
+        workspace,
+        target: GitOpen::Folder(WirePath::new("/no-longer-here").expect("fits")),
+        another: false,
+    });
+    let git = client.wait_workspace(|w| w.tabs.len() == 2).tabs[1].id;
+    client.send(&ClientMsg::GitPage {
+        tab: git,
+        page: GitPageView::History,
+    });
+    script(&spawner, shell).exit(Some(0));
+    client.wait_workspace(|w| {
+        w.terminals.is_empty()
+            && matches!(
+                w.tabs[0].content,
+                TabContentView::Git {
+                    page: GitPageView::History,
+                    ..
+                }
+            )
+    });
+    client.send(&ClientMsg::Detach);
+    client.wait_eof();
+    server.wait_exit();
+    let saved = JsonLayoutStore::new(state.path())
+        .load()
+        .expect("final layout");
+    assert_eq!(terminals(&saved), 0);
+    assert_eq!(saved.workspaces.len(), 1);
+    let (server, _) = TestServer::scripted_in(state.path(), |_| {});
+    let mut c = server.connect();
+    let restored = c.wait_workspace(|w| !w.tabs.is_empty());
+    assert_eq!(restored.tabs.len(), 1);
+    assert_eq!(restored.terminals.len(), 0);
+    assert_eq!(restored.tabs[0].id, git);
+    assert_eq!(
+        restored.tabs[0].content,
+        TabContentView::Git {
+            folder: WirePath::new("/no-longer-here"),
+            source: None,
+            page: GitPageView::History
+        }
+    );
 }

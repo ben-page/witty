@@ -81,6 +81,8 @@ const MAX_LABEL: usize = 60;
 pub enum TrayAction {
     /// Raise the window showing the terminal and focus it.
     Reveal(TerminalId),
+    /// Bring a Git-only workspace to the front.
+    Workspace(WorkspaceId),
     /// Open the Overview.
     OpenOverview,
     /// Open a new window.
@@ -203,7 +205,8 @@ fn terminal_entries(view: &OverviewView, a: &mut MenuActions, menu: &mut Vec<Men
         let before = entries.len();
         entries.retain(|(t, _)| terminal_id(t.view.id).is_some());
         more |= entries.len() < before;
-        if entries.is_empty() {
+        let git_only = entries.is_empty() && w.tabs.iter().any(|t| t.terminals.is_empty());
+        if entries.is_empty() && !git_only {
             continue;
         }
         if workspaces == MAX_WORKSPACES || listed == MAX_TERMINALS {
@@ -215,6 +218,14 @@ fn terminal_entries(view: &OverviewView, a: &mut MenuActions, menu: &mut Vec<Men
             Some(id) => format!("{} — window {}", clean(&w.name, MAX_LABEL), id.0),
             None => format!("{} — detached", clean(&w.name, MAX_LABEL)),
         };
+        if git_only {
+            menu.push(a.item(
+                submenu_id,
+                format!("{name} — Git"),
+                TrayAction::Workspace(w.id),
+            ));
+            continue;
+        }
         let room = MAX_TERMINALS - listed;
         more |= entries.len() > room;
         let items = entries

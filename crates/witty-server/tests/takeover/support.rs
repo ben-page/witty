@@ -103,13 +103,15 @@ pub(super) fn layout() -> SavedLayout {
             repo: None,
             tabs: vec![SavedTab {
                 id: None,
-                tree: SavedPane::Split {
-                    dir: SplitDir::Right,
-                    ratio: 0.5,
-                    a: Box::new(SavedPane::Leaf(saved(5, "/a"))),
-                    b: Box::new(SavedPane::Leaf(saved(6, "/b"))),
+                content: witty_core::TabContent::Terminals {
+                    layout: SavedPane::Split {
+                        dir: SplitDir::Right,
+                        ratio: 0.5,
+                        a: Box::new(SavedPane::Leaf(saved(5, "/a"))),
+                        b: Box::new(SavedPane::Leaf(saved(6, "/b"))),
+                    },
+                    focused: 0,
                 },
-                focused: 0,
                 custom_title: None,
             }],
             active_tab: 0,
@@ -289,7 +291,7 @@ pub(super) fn saved_ids(layout: &SavedLayout) -> Vec<u64> {
     layout
         .workspaces
         .iter()
-        .flat_map(|w| w.tabs.iter().flat_map(|t| t.tree.terminals()))
+        .flat_map(|w| w.tabs.iter().flat_map(|t| t.terminals()))
         .filter_map(|l| l.id.map(CoreTerminalId::get))
         .collect()
 }
@@ -299,7 +301,7 @@ pub(super) fn saved_held(layout: &SavedLayout, id: u64) -> Option<String> {
     layout
         .workspaces
         .iter()
-        .flat_map(|w| w.tabs.iter().flat_map(|t| t.tree.terminals()))
+        .flat_map(|w| w.tabs.iter().flat_map(|t| t.terminals()))
         .find(|l| l.id == Some(CoreTerminalId::from(id)))
         .and_then(|l| l.held.clone())
 }

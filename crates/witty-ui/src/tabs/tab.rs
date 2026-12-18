@@ -89,6 +89,8 @@ pub(super) fn repo_marker_area(tab: Rect, marker: RepoMarker) -> Rect {
 enum Pointed {
     /// The status marker.
     Status,
+    /// Open Git for this terminal.
+    Branch,
     /// The repo marker.
     Repo,
     /// Anywhere else on the tab (the close button included).
@@ -148,6 +150,14 @@ fn describe_tab(resp: &egui::Response, tab: &TabInput<'_>, pointed: Pointed) {
                 status_tip(ui, m);
             });
         }
+        (Pointed::Branch, _) => {
+            own_tooltip(resp, "branch", |ui| {
+                ui.label("Open Git");
+                if let Some(path) = &deco.repo_path {
+                    ui.label(path);
+                }
+            });
+        }
         (Pointed::Repo, _) => {
             own_tooltip(resp, "repo", |ui| {
                 if let Some(name) = &deco.repo_name {
@@ -158,10 +168,15 @@ fn describe_tab(resp: &egui::Response, tab: &TabInput<'_>, pointed: Pointed) {
                 }
             });
         }
-        _ if cut || marker.is_some() => {
+        _ if cut || marker.is_some() || tab.terminal.is_none() => {
             own_tooltip(resp, "tab", |ui| {
                 if cut {
                     ui.label(tab.full_title);
+                }
+                if tab.terminal.is_none()
+                    && let Some(path) = &deco.repo_path
+                {
+                    ui.label(path);
                 }
                 if let Some(m) = marker {
                     status_tip(ui, m);
@@ -192,7 +207,7 @@ fn paint_tab_face(
     hovered: bool,
     font: &FontId,
     colors: &ChromeColors,
-) {
+) -> Rect {
     // The text is guarded against the pill's fill (`tab_text` at rest and
     // under the pointer, `strong` and `tab_active_text` selected).
     let (title_color, second_color) = if tab.active {
@@ -212,7 +227,7 @@ fn paint_tab_face(
         &title_font(tab.active, font),
         title_color,
     );
-    if let Some(branch) = tab.branch {
+    let branch_rect = if let Some(branch) = tab.branch {
         kept_text::paint(
             painter,
             pos2(title_rect.right() + PAD / 2.0, rect.center().y),
@@ -220,11 +235,14 @@ fn paint_tab_face(
             branch,
             font,
             second_color,
-        );
-    }
+        )
+    } else {
+        Rect::NOTHING
+    };
     if let Some(t) = tab.deco.tint {
         paint_repo_marker(painter, rect, chrome::color32(t), tab.repo);
     }
+    branch_rect
 }
 
 /// Paints a tab's bordered pill in `rect`: selected (`active`), under the
@@ -369,7 +387,7 @@ pub(super) fn place_tab<'a>(
     let resp = ui.interact(rect, tab_widget_id(tab.id), Sense::CLICK | Sense::DRAG);
     let start = next_shape(ui);
     let hot = resp.hovered() && is_on(close_in_view(rect, visible), hover);
-    paint_tab(
+    let branch = paint_tab(
         ui.painter(),
         rect,
         &tab.face,
@@ -378,17 +396,30 @@ pub(super) fn place_tab<'a>(
         font,
         colors,
     );
+    let branch = branch.intersect(visible);
     let shapes = (start, next_shape(ui));
     let mut picked = None;
     if resp.clicked() {
         let at = resp.interact_pointer_pos();
-        picked = Some(click_command(tab.id, rect, visible, at));
+        picked = Some(
+            if tab.terminal.is_some() && is_on(branch, at) && !is_on(close_rect(rect), at) {
+                Command::OpenGit(tab.terminal)
+            } else {
+                click_command(tab.id, rect, visible, at)
+            },
+        );
     }
     if resp.middle_clicked() {
         picked = Some(Command::CloseTab(tab.id));
     }
     resp.dnd_set_drag_payload(TabDrag { tab: tab.id });
-    describe_tab(&resp, tab, pointed(&tab.face, rect, visible, hover));
+    let tip = if tab.terminal.is_some() && resp.hovered() && is_on(branch, hover) && !hot {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        Pointed::Branch
+    } else {
+        pointed(&tab.face, rect, visible, hover)
+    };
+    describe_tab(&resp, tab, tip);
     if popup_wanted(&resp, egui::Popup::default_response_id(&resp)) {
         let styles = chrome::menu_styles(ui.ctx(), colors);
         egui::Popup::context_menu(&resp)
@@ -417,9 +448,10 @@ pub(super) fn paint_tab(
     hot: bool,
     font: &FontId,
     colors: &ChromeColors,
-) {
-    paint_tab_face(painter, rect, face, hovered, font, colors);
+) -> Rect {
+    let branch = paint_tab_face(painter, rect, face, hovered, font, colors);
     paint_close(painter, rect, face.active, hot, font, colors);
+    branch
 }
 
 /// Draws a status marker centred in `slot` (see [`status_slot`]): a filled

@@ -332,8 +332,12 @@ fn workspace(tabs: u64) -> WorkspaceView {
         let mut tab = TabView::default();
         tab.id = TabId::from(n);
         tab.title = WireName::cut(tab_title(n));
-        tab.layout.nodes = [LayoutNode::Leaf(TerminalId::from(n))].into();
-        tab.focused = TerminalId::from(n);
+        tab.content = witty_protocol::TabContentView::Terminals {
+            layout: witty_protocol::LayoutView {
+                nodes: [LayoutNode::Leaf(TerminalId::from(n))].into(),
+            },
+            focused: TerminalId::from(n),
+        };
         ws.tabs.try_push(tab).expect("within the cap");
         let mut t = TerminalView::default();
         t.id = TerminalId::from(n);

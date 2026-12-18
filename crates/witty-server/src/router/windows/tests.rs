@@ -334,9 +334,7 @@ fn a_claimed_drop_of_a_switching_window_s_only_tab_shows_a_detached_workspace_th
             "{mode:?}: window 1 did not"
         );
         let shown = tabs_of(&h, d)[0];
-        let term = h.r.model.workspace(d).expect("a workspace").tabs[0]
-            .layout
-            .terminals()[0];
+        let term = h.r.model.workspace(d).expect("a workspace").tabs[0].terminals()[0];
         assert_eq!(tabs(&h, 2), vec![shown], "{mode:?}");
         assert!(
             types(&mut h, 2, term, last_chance),

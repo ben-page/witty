@@ -461,7 +461,9 @@ fn saved_terminals(layout: &SavedLayout) -> Vec<TerminalId> {
     let mut out = Vec::new();
     for w in &layout.workspaces {
         for tab in &w.tabs {
-            walk(&tab.tree, &mut out);
+            if let Some(tree) = tab.tree() {
+                walk(tree, &mut out);
+            }
         }
         out.extend(w.scratch.as_ref().and_then(|t: &SavedTerminal| t.id));
     }

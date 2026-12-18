@@ -159,8 +159,12 @@ pub(super) fn two_tabs() -> ClientApp {
     let mut ws = with_scratch(split(SplitDir::Right, term(1), term(2)), term(99));
     let mut tab = TabView::default();
     tab.id = TabId::from(1);
-    tab.layout.nodes = [LayoutNode::Leaf(term(3))].into();
-    tab.focused = term(3);
+    tab.content = witty_protocol::TabContentView::Terminals {
+        layout: witty_protocol::LayoutView {
+            nodes: [LayoutNode::Leaf(term(3))].into(),
+        },
+        focused: term(3),
+    };
     ws.tabs.try_push(tab).expect("within the cap");
     let mut app = ClientApp::for_test();
     app.show(ws);

@@ -108,7 +108,7 @@ pub fn saved_terminals(tmp: &Path) -> Vec<TerminalId> {
     };
     let layout = decode_layout(&bytes).expect("the saved layouts");
     let tabs = layout.workspaces.iter().flat_map(|w| &w.tabs);
-    tabs.flat_map(|t| t.tree.terminals())
+    tabs.flat_map(|t| t.terminals())
         .filter_map(|t| t.id.map(|id| TerminalId(id.get())))
         .collect()
 }
@@ -387,7 +387,8 @@ pub fn shows(rows: &[String], text: &str) -> bool {
 /// The terminals of a tab.
 pub fn leaves(view: &WorkspaceView, tab: usize) -> Vec<TerminalId> {
     view.tabs[tab]
-        .layout
+        .layout()
+        .expect("terminal tab")
         .nodes
         .iter()
         .filter_map(|n| match n {

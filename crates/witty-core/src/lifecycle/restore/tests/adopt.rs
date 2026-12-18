@@ -16,10 +16,8 @@ fn saved_layout_writes_each_terminals_id() {
     let (m, a, _) = sample();
     let saved = m.saved_layout();
     let api = &saved.workspaces[1];
-    let written: Vec<Option<TerminalId>> =
-        api.tabs[0].tree.terminals().iter().map(|t| t.id).collect();
+    let written: Vec<Option<TerminalId>> = api.tabs[0].terminals().iter().map(|t| t.id).collect();
     let live: Vec<Option<TerminalId>> = m.workspace(a).unwrap().tabs[0]
-        .layout
         .terminals()
         .into_iter()
         .map(Some)
@@ -53,7 +51,7 @@ fn an_adopted_leaf_keeps_its_id_and_holds_nothing() {
 
     assert_eq!(adopt_effects(&fx), ids(&[5]));
     let wk = r.workspace(r.detached()[0]).unwrap();
-    let panes = wk.tabs[0].layout.terminals();
+    let panes = wk.tabs[0].terminals();
     assert_eq!(panes[0], TerminalId::from(5), "in place, under its own id");
     let info = r.terminal(panes[0]).unwrap();
     assert_eq!(info.held, None, "its program still runs: nothing is held");
@@ -153,11 +151,7 @@ fn adopted_ids_no_leaf_names_go_to_a_recovered_workspace() {
     assert_eq!(recovered.name, "Recovered");
     assert_eq!(recovered.shown_in, None);
     assert_eq!(recovered.detached_at, Some(UnixSeconds(5)));
-    let tabs: Vec<Vec<TerminalId>> = recovered
-        .tabs
-        .iter()
-        .map(|t| t.layout.terminals())
-        .collect();
+    let tabs: Vec<Vec<TerminalId>> = recovered.tabs.iter().map(crate::Tab::terminals).collect();
     assert_eq!(tabs, [ids(&[7]), ids(&[9])], "one tab per terminal");
     for t in ids(&[7, 9]) {
         assert_eq!(r.terminal(t).unwrap().held, None);
@@ -243,7 +237,7 @@ fn restore_keeps_saved_workspace_tab_and_terminal_ids() {
         .map(|id| {
             let wk = r.workspace(*id).unwrap();
             let t = &wk.tabs[0];
-            (id.get(), t.id.get(), t.focused.get())
+            (id.get(), t.id.get(), t.focused().unwrap().get())
         })
         .collect();
     assert_eq!(got, [(40, 41, 42), (7, 8, 9)]);
@@ -286,7 +280,7 @@ fn ids_generated_after_restore_never_collide() {
         assert!(seen.insert(("ws", wk.id.get())));
         for t in &wk.tabs {
             assert!(seen.insert(("tab", t.id.get())));
-            for term in t.layout.terminals() {
+            for term in t.terminals() {
                 assert!(seen.insert(("term", term.get())));
             }
         }

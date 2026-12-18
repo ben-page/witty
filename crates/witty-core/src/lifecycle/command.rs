@@ -48,7 +48,7 @@ mod tests {
         let mut m = Model::new(vec![]);
         let (ws, _) = m.attach_window(w(1)).unwrap();
         m.new_tab(ws, Some("/proj".into()));
-        let t = m.workspace(ws).unwrap().tabs[1].layout.terminals()[0];
+        let t = m.workspace(ws).unwrap().tabs[1].terminals()[0];
         (m, ws, t)
     }
 
@@ -134,14 +134,7 @@ mod tests {
         );
 
         m.new_tab(ws, None);
-        let plain = m
-            .workspace(ws)
-            .unwrap()
-            .tabs
-            .last()
-            .unwrap()
-            .layout
-            .terminals()[0];
+        let plain = m.workspace(ws).unwrap().tabs.last().unwrap().terminals()[0];
         m.close_terminal(plain, UnixSeconds(6));
         let sid = m.recently_closed()[0].id;
         let fx = m.reopen_closed(ws, sid, true, None);

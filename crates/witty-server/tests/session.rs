@@ -111,14 +111,18 @@ fn new_tab_split_close_reflected_in_workspace_view() {
     });
     let ws = c.wait_workspace(|w| w.tabs.len() == 2 && leaves(&w.tabs[1]).len() == 2);
     assert!(matches!(
-        ws.tabs[1].layout.nodes[0],
+        ws.tabs[1].nodes()[0],
         LayoutNode::Split {
             dir: SplitDir::Right,
             ..
         }
     ));
     let new = leaves(&ws.tabs[1])[1];
-    assert_eq!(ws.tabs[1].focused.0, new, "the new pane takes focus");
+    assert_eq!(
+        ws.tabs[1].focused().expect("terminal tab").0,
+        new,
+        "the new pane takes focus"
+    );
 
     c.send(&ClientMsg::CloseTerminal {
         term: TerminalId::from(new),
@@ -205,7 +209,7 @@ fn busy_reported_for_background_tabs() {
 }
 
 fn root_ratio(ws: &witty_protocol::WorkspaceView) -> Option<f32> {
-    match ws.tabs.first()?.layout.nodes.first()? {
+    match ws.tabs.first()?.nodes().first()? {
         LayoutNode::Split { ratio, .. } => Some(*ratio),
         LayoutNode::Leaf(_) => None,
     }
@@ -339,7 +343,11 @@ fn title_spam_from_an_unfocused_terminal_sends_no_views() {
     });
     let ws = c.wait_workspace(|w| leaves(&w.tabs[0]).len() == 2);
     let t2 = leaves(&ws.tabs[0])[1];
-    assert_eq!(ws.tabs[0].focused.0, t2, "the new pane takes focus");
+    assert_eq!(
+        ws.tabs[0].focused().expect("terminal tab").0,
+        t2,
+        "the new pane takes focus"
+    );
     c.sync();
 
     // t1 is not focused: its titles cannot change any tab title. The titles

@@ -98,7 +98,8 @@ fn start_real(
 /// The layout of [`layout`](super::layout) with terminal 5 alone.
 fn layout_of_five() -> Vec<u8> {
     let mut l = layout(7);
-    l.workspaces[0].tabs[0].tree = witty_core::SavedPane::Leaf(super::saved(5));
+    *l.workspaces[0].tabs[0].tree_mut().expect("split fixture") =
+        witty_core::SavedPane::Leaf(super::saved(5));
     JsonLayoutCodec.encode(&l)
 }
 

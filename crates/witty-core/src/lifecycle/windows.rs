@@ -21,22 +21,21 @@ impl Model {
         now_unix: UnixSeconds,
     ) -> Vec<Effect> {
         checked!(self, {
-            let known = from != to
-                && self.workspaces.contains_key(&to)
-                && self
-                    .workspaces
-                    .get(&from)
-                    .is_some_and(|wk| wk.tabs.iter().any(|t| t.id == tab));
-            if !known {
+            let Some(dst) = self.workspaces.get(&to).filter(|_| from != to) else {
                 return Vec::new();
-            }
-            // Before the tab is taken, so a refusal leaves both workspaces as they were.
-            let size = self
+            };
+            let Some(source) = self
                 .workspaces
                 .get(&from)
                 .and_then(|wk| wk.tabs.iter().find(|t| t.id == tab))
-                .map_or(0, |t| t.layout.terminals().len());
-            if size > self.room(to) {
+            else {
+                return Vec::new();
+            };
+            // Check both caps before taking the tab, so a refusal changes neither workspace.
+            if source.git().is_some() && dst.git_count() >= crate::MAX_GIT_TABS {
+                return vec![Effect::GitTabsFull(to)];
+            }
+            if source.terminals().len() > self.room(to) {
                 return vec![Effect::WorkspaceFull(to)];
             }
             let Some(moved) = self.take_tab(from, tab) else {

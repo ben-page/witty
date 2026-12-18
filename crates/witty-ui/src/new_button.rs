@@ -45,8 +45,9 @@ pub const PINNED_W: f32 = TAB_H + PINNED_LIST_W;
 const GLYPH: &str = "+";
 
 /// The table commands of the "▾" list, after the profiles, in order.
-const COMMANDS: [CommandId; 3] = [
+const COMMANDS: [CommandId; 4] = [
     CommandId::NewWindow,
+    CommandId::OpenGit,
     CommandId::SplitRight,
     CommandId::SplitDown,
 ];
@@ -400,6 +401,7 @@ mod tests {
             vec![
                 NewItem::Profile(0),
                 NewItem::Separator,
+                NewItem::Command(CommandId::OpenGit),
                 NewItem::Command(CommandId::SplitRight),
                 NewItem::Command(CommandId::SplitDown)
             ]
@@ -423,6 +425,7 @@ mod tests {
                 NewItem::Profile(1),
                 NewItem::Separator,
                 NewItem::Command(CommandId::NewWindow),
+                NewItem::Command(CommandId::OpenGit),
                 NewItem::Command(CommandId::SplitRight),
                 NewItem::Command(CommandId::SplitDown)
             ]
@@ -468,7 +471,7 @@ mod tests {
             |bindings: &[(Chord, Action)], id: CommandId| chord_label(bindings, id.spec().action);
         for id in COMMANDS {
             let got = shortcuts.of(id).map(str::to_owned);
-            assert!(got.is_some(), "{id:?} has a default chord");
+            assert_eq!(got.is_some(), id != CommandId::OpenGit, "{id:?}");
             assert_eq!(got, label(&bindings, id), "{id:?}");
         }
         // A settings reload rebuilds them from the new bindings.

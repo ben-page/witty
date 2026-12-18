@@ -21,6 +21,12 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
         };
         match action {
             TrayAction::Reveal(term) => self.reveal(term, token, now),
+            TrayAction::Workspace(workspace) => {
+                self.ask(token, now, |activation_token| ClientMsg::RaiseWorkspace {
+                    workspace,
+                    activation_token,
+                });
+            }
             TrayAction::OpenOverview => {
                 self.ask(token, now, |activation_token| ClientMsg::ShowOverview {
                     activation_token,

@@ -244,6 +244,17 @@ pub enum ServerMsg {
         /// Another window shows the workspace; else no window does.
         elsewhere: bool,
     },
+    /// Completion of this window's active Git request.
+    GitResult {
+        /// Workspace shown when the request was issued.
+        workspace: WorkspaceId,
+        /// Tab for this result.
+        tab: TabId,
+        /// Request being answered.
+        request: u64,
+        /// A bounded result, sent only to the requesting window.
+        answer: super::GitAnswer,
+    },
 }
 
 impl ServerMsg {

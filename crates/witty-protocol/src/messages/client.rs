@@ -460,6 +460,35 @@ pub enum ClientMsg {
     /// [`ServerMsg::CloseAsks`](crate::ServerMsg::CloseAsks). Ids the server does not know are skipped. Added in
     /// `PROTO_VERSION` 34.
     CloseUnlessRunning(CloseTarget),
+    /// Open a native Git tab beside the active tab.
+    OpenGit {
+        /// Workspace where the command was invoked.
+        workspace: WorkspaceId,
+        /// Target terminal or local folder.
+        target: super::GitOpen,
+        /// Force a new view even if this folder is already open.
+        another: bool,
+    },
+    /// Remember the active Git tab's page across moves and restarts.
+    GitPage {
+        /// Active Git tab.
+        tab: TabId,
+        /// Selected page.
+        page: super::GitPageView,
+    },
+    /// Read from the visible Git tab. Every request supersedes prior work for that window.
+    GitRead {
+        /// Workspace displayed by this window.
+        workspace: WorkspaceId,
+        /// Active Git tab.
+        tab: TabId,
+        /// Strictly increasing within the window.
+        request: u64,
+        /// Snapshot request being used. Zero for initial approval.
+        generation: u64,
+        /// The requested operation.
+        query: super::GitQuery,
+    },
 }
 
 #[cfg(test)]

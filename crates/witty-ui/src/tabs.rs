@@ -326,6 +326,7 @@ pub fn tab_bar(
             let tab = TabInput {
                 face: face(i),
                 id: tabs[i].id,
+                terminal: tabs[i].focused(),
                 full_title: &tabs[i].title,
                 width: widths[i] - GAP,
                 reveal: reveal && i == active,
@@ -477,6 +478,7 @@ struct TabFace<'a> {
 struct TabInput<'a> {
     face: TabFace<'a>,
     id: TabId,
+    terminal: Option<witty_protocol::TerminalId>,
     full_title: &'a str,
     width: f32,
     /// Scroll the tab into view: it became active this frame.
@@ -529,7 +531,7 @@ pub fn tab_message<'a, S: BuildHasher>(
     tab: &TabView,
     terminals: &'a HashMap<TerminalId, TerminalView, S>,
 ) -> Option<&'a str> {
-    tab.layout.nodes.iter().find_map(|n| match n {
+    tab.nodes().iter().find_map(|n| match n {
         LayoutNode::Leaf(t) => terminals
             .get(t)
             .filter(|v| v.status == tab.status)

@@ -109,8 +109,8 @@ fn the_unstarted_half_of_a_split_leaves_the_first_terminal_focused() {
     let id = spawned(&m.split(a, t0, SplitDir::Right, None));
     m.drop_unstarted(id, UnixSeconds(9));
     let tab = &m.workspace(a).unwrap().tabs[0];
-    assert_eq!(tab.layout.terminals(), vec![t0]);
-    assert_eq!(tab.focused, t0);
+    assert_eq!(tab.terminals(), vec![t0]);
+    assert_eq!(tab.focused().unwrap(), t0);
     assert_eq!(m.recently_closed().len(), 0);
 }
 

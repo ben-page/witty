@@ -305,7 +305,7 @@ fn an_aborted_upgrade_leaves_the_old_server_working() {
             unreachable!("the predicate picked a workspace view")
         };
         let active = usize::try_from(view.active_tab).expect("an index");
-        term = view.tabs[active].focused;
+        term = view.tabs[active].focused().expect("terminal tab");
         assert_ne!(term, window.first, "{stage}: the new tab is active");
     }
     assert!(old.stop(LIVENESS), "the old server kept running");
@@ -407,7 +407,7 @@ fn a_new_server_failing_after_ready_leaves_every_program_running() {
     assert_ne!(pid, old_pid, "the old server answers");
     let shows_shell = |m: &ServerMsg| {
         matches!(m, ServerMsg::Workspace(view) if view.tabs.iter().any(|tab| {
-            tab.layout.nodes.iter().any(|n| matches!(n, LayoutNode::Leaf(t) if *t == term))
+            tab.nodes().iter().any(|n| matches!(n, LayoutNode::Leaf(t) if *t == term))
         }))
     };
     restarted.wait("the shell's terminal on the restarted server", shows_shell);

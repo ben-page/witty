@@ -34,7 +34,9 @@ impl ClientApp {
             FocusDir::Up | FocusDir::Down => self.cell_px.1,
         };
         let step = f32::from(cells) * cell_px / self.ppp;
-        if let Some((sep, ratio)) = crate::panes::nudge(&tab.layout, area, from, dir, step) {
+        if let Some(layout) = tab.layout()
+            && let Some((sep, ratio)) = crate::panes::nudge(layout, area, from, dir, step)
+        {
             self.commit_ratio(&sep, ratio);
         }
     }

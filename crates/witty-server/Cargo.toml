@@ -28,6 +28,8 @@ witty-server = { path = ".", features = ["testing"] }
 tracing-subscriber.workspace = true
 witty-core = { workspace = true, features = ["conformance"] }
 witty-persist.workspace = true
+# Real repository reads inside the private-socket tests only.
+witty-git.workspace = true
 # The slot's property test compares against `witty_term::testing::status`.
 witty-term = { workspace = true, features = ["testing"] }
 tempfile.workspace = true

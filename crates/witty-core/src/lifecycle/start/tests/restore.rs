@@ -14,8 +14,10 @@ fn saved_workspace(name: &str, leaves: Vec<SavedTerminal>) -> SavedWorkspace {
             .into_iter()
             .map(|t| SavedTab {
                 id: None,
-                tree: SavedPane::Leaf(t),
-                focused: 0,
+                content: crate::TabContent::Terminals {
+                    layout: SavedPane::Leaf(t),
+                    focused: 0,
+                },
                 custom_title: None,
             })
             .collect(),

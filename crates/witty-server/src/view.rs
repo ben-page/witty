@@ -2,8 +2,8 @@
 
 use witty_core::{DEFAULT_TITLE, Model, Tab, TerminalId, Workspace};
 use witty_protocol::{
-    AgentView, LayoutView, MAX_WORKSPACE_TERMINALS, ScratchView, StatusView, TabView, TerminalView,
-    WireName, WirePath, WireText, WireVec, WorkspaceView, convert,
+    AgentView, MAX_WORKSPACE_TABS, MAX_WORKSPACE_TERMINALS, ScratchView, StatusView, TabView,
+    TerminalView, WireName, WirePath, WireText, WireVec, WorkspaceView, convert,
 };
 
 use crate::router::StatusBoard;
@@ -16,7 +16,7 @@ pub(crate) struct ViewInputs<'a> {
 }
 
 /// The full view of a workspace, as sent on attach and on every change. A workspace holds at most
-/// [`MAX_WORKSPACE_TERMINALS`] terminals (core invariant 7), and so at most that many tabs: the view is always whole,
+/// [`MAX_WORKSPACE_TERMINALS`] terminals (core invariant 7), and at most [`MAX_WORKSPACE_TABS`] tabs: the view is always whole,
 /// and the `take`s only state the wire's cap.
 pub(crate) fn workspace_view(
     wk: &Workspace,
@@ -29,8 +29,8 @@ pub(crate) fn workspace_view(
         tabs: WireVec::cut(
             wk.tabs
                 .iter()
-                .take(MAX_WORKSPACE_TERMINALS)
-                .map(|tab| tab_view(tab, model, inputs))
+                .take(MAX_WORKSPACE_TABS)
+                .map(|tab| tab_view(tab, wk, model, inputs))
                 .collect(),
         ),
         active_tab: u32::try_from(wk.active_tab).unwrap_or(u32::MAX),
@@ -44,12 +44,11 @@ pub(crate) fn workspace_view(
     }
 }
 
-fn tab_view(tab: &Tab, model: &Model, inputs: &ViewInputs<'_>) -> TabView {
+fn tab_view(tab: &Tab, wk: &Workspace, model: &Model, inputs: &ViewInputs<'_>) -> TabView {
     TabView {
         id: tab.id.into(),
-        title: WireName::cut(tab_title(tab, model, inputs)),
-        layout: LayoutView::from(&tab.layout),
-        focused: tab.focused.into(),
+        title: WireName::cut(tab_title(tab, wk, model, inputs)),
+        content: (&tab.content).into(),
         status: inputs.status.tab_status(tab).into(),
     }
 }
@@ -175,13 +174,49 @@ pub(crate) fn status_parts(wk: &Workspace, model: &Model, status: &StatusBoard) 
     }
 }
 
-/// A tab's title, first of: its custom title, else its focused
-/// terminal's [`terminal_title`].
-pub(crate) fn tab_title(tab: &Tab, model: &Model, inputs: &ViewInputs<'_>) -> String {
+/// Include enough parents to distinguish different checkouts with the same basename.
+/// Two independent views of a single checkout deliberately share a title.
+fn git_name<'a>(path: &'a str, wk: &Workspace) -> &'a str {
+    if path == "/" {
+        return path;
+    }
+    let shared = wk
+        .tabs
+        .iter()
+        .filter_map(|t| t.git()?.folder.as_deref())
+        .filter(|other| *other != path)
+        .map(|other| {
+            path.rsplit('/')
+                .zip(other.rsplit('/'))
+                .take_while(|(a, b)| a == b)
+                .count()
+        })
+        .max()
+        .unwrap_or(0);
+    path.rmatch_indices('/')
+        .nth(shared)
+        .map_or(path, |(i, _)| &path[i + 1..])
+}
+
+/// A custom title takes precedence over the focused terminal or Git folder.
+pub(crate) fn tab_title(
+    tab: &Tab,
+    wk: &Workspace,
+    model: &Model,
+    inputs: &ViewInputs<'_>,
+) -> String {
     if let Some(t) = &tab.custom_title {
         return t.clone();
     }
-    terminal_title(tab.focused, model, inputs)
+    match &tab.content {
+        witty_core::TabContent::Terminals { focused, .. } => {
+            terminal_title(*focused, model, inputs)
+        }
+        witty_core::TabContent::Git(git) => git.folder.as_deref().map_or_else(
+            || "Git".into(),
+            |path| format!("Git · {}", git_name(path, wk)),
+        ),
+    }
 }
 
 /// A terminal's title, first of: its detected agent's session name
@@ -263,11 +298,8 @@ mod tests {
         assert_eq!(v.name, wk.name);
         assert!(v.name.contains('-'), "{}", v.name);
         assert_eq!(v.tabs.len(), 1);
-        assert_eq!(v.tabs[0].layout.nodes.len(), 3);
-        assert!(matches!(
-            v.tabs[0].layout.nodes[0],
-            LayoutNode::Split { .. }
-        ));
+        assert_eq!(v.tabs[0].nodes().len(), 3);
+        assert!(matches!(v.tabs[0].nodes()[0], LayoutNode::Split { .. }));
         // The new pane has focus and the default title.
         assert_eq!(v.tabs[0].title, "terminal");
 
@@ -275,6 +307,26 @@ mod tests {
         m.rename_tab(ws, tab, Some("build".into()));
         let v = workspace_view(m.workspace(ws).expect("workspace"), &m, &inputs(&board));
         assert_eq!(v.tabs[0].title, "build");
+    }
+
+    #[test]
+    fn git_titles_disambiguate_duplicate_basenames_and_honor_renames() {
+        let mut m = Model::new(Vec::new());
+        let (ws, _) = m.attach_window(WindowId::from(100)).unwrap();
+        for folder in ["/a/work/app", "/b/work/app", "/c/other"] {
+            m.open_git(
+                ws,
+                witty_core::GitTab::new(Some(folder.into()), None),
+                false,
+            );
+        }
+        let view = |m: &Model| workspace_view(m.workspace(ws).unwrap(), m, &inputs(&board()));
+        let v = view(&m);
+        assert_eq!(v.tabs[1].title, "Git · a/work/app");
+        assert_eq!(v.tabs[2].title, "Git · b/work/app");
+        assert_eq!(v.tabs[3].title, "Git · other");
+        m.rename_tab(ws, v.tabs[1].id.into(), Some("review".into()));
+        assert_eq!(view(&m).tabs[1].title, "review");
     }
 
     #[test]
@@ -521,6 +573,6 @@ mod tests {
 
     fn active_terminal(m: &Model, ws: witty_core::WorkspaceId) -> TerminalId {
         let wk = m.workspace(ws).expect("workspace");
-        wk.tabs[wk.active_tab].focused
+        wk.tabs[wk.active_tab].focused().expect("terminal tab")
     }
 }

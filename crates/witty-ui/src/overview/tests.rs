@@ -322,7 +322,7 @@ fn render_as(rows: &[Row], by_status: bool) -> String {
                 };
                 (0, format!("{} {name}{repo}  {place}", fold(*collapsed)))
             }
-            Row::Group { label } => (1, label.clone()),
+            Row::Group { label, .. } => (1, label.clone()),
             Row::Terminal {
                 title,
                 branch,
@@ -1808,6 +1808,7 @@ fn terminal_rows_offer_new_and_repo_workspace() {
         row_actions(&row_of(&r, 1), &v, &homes, WindowMode::Switcher),
         vec![
             RowAction::Open,
+            RowAction::OpenGit,
             RowAction::MoveToNewWindow,
             RowAction::MoveToWorkspace(WorkspaceId::from(2)),
             RowAction::MoveToNewWorkspace,
@@ -1820,6 +1821,7 @@ fn terminal_rows_offer_new_and_repo_workspace() {
     );
     // No context: no repo workspace, but a new one.
     let a = row_actions(&row_of(&r, 2), &v, &homes, WindowMode::Switcher);
+    assert!(!a.contains(&RowAction::OpenGit), "no Git context");
     assert!(a.contains(&RowAction::MoveToNewWorkspace), "{a:?}");
     assert!(
         !a.iter()
@@ -1827,6 +1829,7 @@ fn terminal_rows_offer_new_and_repo_workspace() {
     );
     // The only terminal of its workspace: neither.
     let a = row_actions(&row_of(&r, 3), &v, &homes, WindowMode::Switcher);
+    assert!(!a.contains(&RowAction::OpenGit), "another workspace");
     assert!(!a.contains(&RowAction::MoveToNewWorkspace), "{a:?}");
     assert!(
         !a.iter()

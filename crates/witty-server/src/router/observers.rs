@@ -134,6 +134,9 @@ impl Router {
             | ClientMsg::CloseTab { .. }
             | ClientMsg::CloseUnlessRunning(_)
             | ClientMsg::Focus { .. }
+            | ClientMsg::OpenGit { .. }
+            | ClientMsg::GitPage { .. }
+            | ClientMsg::GitRead { .. }
             | ClientMsg::SelectTab { .. }
             | ClientMsg::MoveTab { .. }
             | ClientMsg::RenameTab { .. }
@@ -225,6 +228,9 @@ impl Router {
             | ClientMsg::CloseTab { .. }
             | ClientMsg::CloseUnlessRunning(_)
             | ClientMsg::Focus { .. }
+            | ClientMsg::OpenGit { .. }
+            | ClientMsg::GitPage { .. }
+            | ClientMsg::GitRead { .. }
             | ClientMsg::SelectTab { .. }
             | ClientMsg::MoveTab { .. }
             | ClientMsg::RenameTab { .. }

@@ -304,8 +304,8 @@ impl Router {
         true
     }
 
-    /// When `t` is the only terminal left in the tabs of the workspace a
-    /// window shows, opens a shell tab in `t`'s folder first, so ending `t`
+    /// When `t` is alone in the last tab of the workspace a window shows,
+    /// opens a shell tab in `t`'s folder first, so ending `t`
     /// does not retire the workspace, which would close the window that was
     /// just told why (a window in switcher or single window mode would be
     /// switched to another workspace instead).
@@ -315,12 +315,9 @@ impl Router {
             .holder_of(t)
             .and_then(|w| self.connections.workspace_of(w))
             .filter(|ws| {
-                self.model.workspace(*ws).is_some_and(|wk| {
-                    wk.tabs
-                        .iter()
-                        .flat_map(|tab| tab.layout.terminals())
-                        .eq([t])
-                })
+                self.model.workspace(*ws).is_some_and(
+                    |wk| matches!(wk.tabs.as_slice(), [only] if only.terminals() == [t]),
+                )
             })
         else {
             return;

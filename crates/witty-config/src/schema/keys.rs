@@ -51,6 +51,7 @@ macro_rules! actions {
 
 actions! {
     NewTab => "new_tab", "Open a new tab.";
+    OpenGit => "open_git", "Open Git in the current workspace.";
     NewWindow => "new_window", "Open a new window on a new workspace.";
     ClosePane => "close_pane", "Close the focused pane.";
     SplitRight => "split_right", "Split the focused pane side by side.";
@@ -620,7 +621,13 @@ mod tests {
             .collect();
         assert_eq!(default_bindings(), expected);
         assert_eq!(bindings(&KeyOverrides::default()).unwrap(), expected);
-        assert_eq!(Action::ALL.len(), 66);
+        assert_eq!(Action::ALL.len(), 67);
+        assert!(
+            "open_git"
+                .parse::<Action>()
+                .is_ok_and(|a| a == Action::OpenGit)
+        );
+        assert!(expected.iter().all(|(_, a)| *a != Action::OpenGit));
         for a in Action::ALL {
             assert_eq!(a.name().parse::<Action>().unwrap(), *a);
         }

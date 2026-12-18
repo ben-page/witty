@@ -65,6 +65,7 @@ pub(super) fn blamed(msg: &RouterMsg) -> Option<Blame> {
             ..
         })
         | RouterMsg::Attach(_)
+        | RouterMsg::Git(_)
         | RouterMsg::ClientGone(_)
         | RouterMsg::HelperEnded(..)
         | RouterMsg::KeeperLost
@@ -141,6 +142,9 @@ fn command_terminal(msg: &ClientMsg) -> Option<TerminalId> {
         | ClientMsg::NewTab { .. }
         | ClientMsg::CloseTab { .. }
         | ClientMsg::CloseUnlessRunning(CloseTarget::Tabs(_))
+        | ClientMsg::OpenGit { .. }
+        | ClientMsg::GitPage { .. }
+        | ClientMsg::GitRead { .. }
         | ClientMsg::SelectTab { .. }
         | ClientMsg::MoveTab { .. }
         | ClientMsg::RenameTab { .. }
@@ -210,6 +214,9 @@ fn command_window(msg: &ClientMsg, w: WindowId) -> Option<WindowId> {
         | ClientMsg::CloseTab { .. }
         | ClientMsg::CloseUnlessRunning(_)
         | ClientMsg::Focus { .. }
+        | ClientMsg::OpenGit { .. }
+        | ClientMsg::GitPage { .. }
+        | ClientMsg::GitRead { .. }
         | ClientMsg::SelectTab { .. }
         | ClientMsg::MoveTab { .. }
         | ClientMsg::RenameTab { .. }

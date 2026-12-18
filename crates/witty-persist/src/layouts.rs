@@ -4,17 +4,17 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::Path;
 use witty_core::{
-    AdapterId, AgentSessionId, ID_LIMIT, LayoutCodec, LayoutDecodeError, LayoutStore, RepoId,
-    SavedAgent, SavedLayout, SavedPane, SavedTab, SavedTerminal, SavedWorkspace, SplitDir,
-    StoreError, TabId, TerminalId, WorkspaceId,
+    AdapterId, AgentSessionId, GitPage, GitTab, ID_LIMIT, LayoutCodec, LayoutDecodeError,
+    LayoutStore, RepoId, SavedAgent, SavedLayout, SavedPane, SavedTab, SavedTerminal,
+    SavedWorkspace, SplitDir, StoreError, TabContent, TabId, TerminalId, WorkspaceId,
 };
 
 use crate::store::{MAX_PROFILE_NAME, is_valid_profile_name, keep, text_if};
 use crate::versioned::{JsonFormat, VersionedJsonFile, decode, encode, no_older_version};
 
 /// Stores the saved workspace layouts in `<dir>/layouts.json`
-/// (`{"version":4,"generation":7,"workspaces":[…]}`; the shared rules of `versioned` apply: an unreadable file is moved
-/// aside, and while the file is a newer build's, this one keeps its layouts in `layouts.v4.json` beside it).
+/// (`{"version":5,"generation":7,"workspaces":[…]}`; the shared rules of `versioned` apply: an unreadable file is moved
+/// aside, and while the file is a newer build's, this one keeps its layouts in `layouts.v5.json` beside it).
 pub struct JsonLayoutStore {
     file: VersionedJsonFile<LayoutFormat>,
 }
@@ -31,12 +31,12 @@ impl JsonLayoutStore {
 
 const FILE_NAME: &str = "layouts.json";
 
-/// `layouts.json`, at version 4. Version 2 added each terminal's `id` (ADR-0037); version 3 added each workspace's
-/// and tab's; version 4 added each workspace's `shown`.
+/// `layouts.json`, at version 5. Version 2 added each terminal's `id` (ADR-0037); version 3 added each workspace's
+/// and tab's; version 4 added each workspace's `shown`; version 5 added Git tabs.
 struct LayoutFormat;
 
 impl JsonFormat for LayoutFormat {
-    const VERSION: u32 = 4;
+    const VERSION: u32 = 5;
     const SAVES_BESIDE: bool = true;
     type Body = BodyDto;
 
@@ -47,7 +47,8 @@ impl JsonFormat for LayoutFormat {
             // as corrupt at this step.
             // Version 3 added a workspace's and a tab's optional `id`, which version 2 never wrote: the same.
             // Version 4 added a workspace's `shown`, which defaults to false: an older layout has nothing shown.
-            1..=3 => serde_json::to_value(BodyDto::deserialize(body)?),
+            // Version 5 preserves the original terminal representation and adds Git as a separate tab kind.
+            1..=4 => serde_json::to_value(BodyDto::deserialize(body)?),
             // Version 1 is the first: no older version exists.
             _ => Err(no_older_version(from)),
         }
@@ -84,11 +85,37 @@ struct TabDto {
     /// Since version 3.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     id: Option<u64>,
-    tree: PaneDto,
-    #[serde(default)]
-    focused: usize,
+    #[serde(flatten)]
+    content: TabDtoContent,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     custom_title: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum TabDtoContent {
+    Terminals {
+        tree: PaneDto,
+        #[serde(default)]
+        focused: usize,
+    },
+    Git {
+        git: GitDto,
+    },
+}
+
+#[derive(Serialize, Deserialize)]
+struct GitDto {
+    folder: Option<String>,
+    page: GitPageDto,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum GitPageDto {
+    Auto,
+    Changes,
+    History,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -157,8 +184,22 @@ impl From<&SavedTab> for TabDto {
     fn from(t: &SavedTab) -> Self {
         Self {
             id: t.id.map(TabId::get),
-            tree: PaneDto::from(&t.tree),
-            focused: t.focused,
+            content: match &t.content {
+                TabContent::Terminals { layout, focused } => TabDtoContent::Terminals {
+                    tree: PaneDto::from(layout),
+                    focused: *focused,
+                },
+                TabContent::Git(g) => TabDtoContent::Git {
+                    git: GitDto {
+                        folder: g.folder.clone(),
+                        page: match g.page {
+                            GitPage::Auto => GitPageDto::Auto,
+                            GitPage::Changes => GitPageDto::Changes,
+                            GitPage::History => GitPageDto::History,
+                        },
+                    },
+                },
+            },
             custom_title: t.custom_title.clone(),
         }
     }
@@ -240,8 +281,24 @@ impl From<TabDto> for SavedTab {
     fn from(t: TabDto) -> Self {
         Self {
             id: keep_id(t.id, TabId::from),
-            tree: SavedPane::from(t.tree),
-            focused: t.focused,
+            content: match t.content {
+                TabDtoContent::Terminals { tree, focused } => TabContent::Terminals {
+                    layout: SavedPane::from(tree),
+                    focused,
+                },
+                TabDtoContent::Git { git } => TabContent::Git(GitTab {
+                    source: None,
+                    folder: git
+                        .folder
+                        .filter(|s| witty_core::git::valid_folder(s))
+                        .map(witty_core::git::folder_key),
+                    page: match git.page {
+                        GitPageDto::Auto => GitPage::Auto,
+                        GitPageDto::Changes => GitPage::Changes,
+                        GitPageDto::History => GitPage::History,
+                    },
+                }),
+            },
             custom_title: t.custom_title.as_deref().map(display_text),
         }
     }

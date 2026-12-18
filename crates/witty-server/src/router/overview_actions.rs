@@ -43,6 +43,9 @@ pub(super) fn is_row_action(msg: &ClientMsg) -> bool {
         | ClientMsg::NewTab { .. }
         | ClientMsg::Split { .. }
         | ClientMsg::Focus { .. }
+        | ClientMsg::OpenGit { .. }
+        | ClientMsg::GitPage { .. }
+        | ClientMsg::GitRead { .. }
         | ClientMsg::SelectTab { .. }
         | ClientMsg::MoveTab { .. }
         | ClientMsg::ReopenClosed { .. }

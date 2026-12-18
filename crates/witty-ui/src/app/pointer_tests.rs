@@ -220,8 +220,12 @@ pub(super) fn hold_over_2(app: &mut ClientApp) -> Cell {
 /// `ws` with a second tab, the active one, showing only terminal 3.
 pub(super) fn on_other_tab(mut ws: WorkspaceView) -> WorkspaceView {
     let mut tab = TabView::default();
-    tab.layout.nodes = [LayoutNode::Leaf(term(3))].into();
-    tab.focused = term(3);
+    tab.content = witty_protocol::TabContentView::Terminals {
+        layout: witty_protocol::LayoutView {
+            nodes: [LayoutNode::Leaf(term(3))].into(),
+        },
+        focused: term(3),
+    };
     ws.tabs.try_push(tab).expect("within the cap");
     ws.active_tab = 1;
     ws

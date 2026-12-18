@@ -57,7 +57,7 @@ fn an_ended_leaf_is_recorded_closed_not_offered() {
     let (m, fx) = restore_one(saved, &taken(&[], &ended, false));
 
     let wk = first_workspace(&m);
-    assert_eq!(wk.tabs[0].layout.terminals(), ids(&[5]));
+    assert_eq!(wk.tabs[0].terminals(), ids(&[5]));
     assert!(m.terminal(TerminalId::from(6)).is_none());
     assert!(m.terminal(TerminalId::from(5)).is_some());
     assert_eq!(spawned(&fx), ids(&[5]));
@@ -83,7 +83,7 @@ fn a_leaf_both_adopted_and_ended_is_adopted() {
     };
     let (adopted, ended) = (ids(&[6]), ids(&[6]));
     let (m, fx) = restore_one(saved, &taken(&adopted, &ended, false));
-    assert_eq!(first_workspace(&m).tabs[0].layout.terminals(), ids(&[5, 6]));
+    assert_eq!(first_workspace(&m).tabs[0].terminals(), ids(&[5, 6]));
     assert!(m.terminal(TerminalId::from(6)).is_some());
     assert_eq!(m.recently_closed().len(), 0);
     assert!(fx.contains(&Effect::AdoptTerminal {
@@ -163,7 +163,7 @@ fn reserving_still_gives_the_other_shells_new_ids() {
     };
     let ended = ids(&[6]);
     let (m, fx) = restore_one(saved, &taken(&[], &ended, true));
-    let live = first_workspace(&m).tabs[0].layout.terminals();
+    let live = first_workspace(&m).tabs[0].terminals();
     assert_eq!(live.len(), 1);
     assert!(live[0].get() > 6, "{live:?}");
     assert_eq!(spawned(&fx), live);

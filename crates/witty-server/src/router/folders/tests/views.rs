@@ -185,7 +185,7 @@ fn a_new_tabs_first_view_names_its_folder() {
             let tab = workspace
                 .tabs
                 .iter()
-                .find(|tab| tab.focused == t.into())
+                .find(|tab| tab.focused().expect("terminal tab") == t.into())
                 .expect("new pane focused");
             assert_eq!(tab.title, "os");
             scripts.terminal(t).unwrap().set_cwd(Some("/source".into()));

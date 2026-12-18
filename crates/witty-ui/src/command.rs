@@ -42,6 +42,8 @@ pub enum Command {
     /// Open a tab with the default profile (in the keyboard's terminal's
     /// folder when the profile starts in the current folder).
     NewTab,
+    /// Open Git for this terminal, or pick a local worktree.
+    OpenGit(Option<TerminalId>),
     /// Open a tab with the profile at this index of the settings' profiles.
     NewTabWith(usize),
     /// Open a window on a new workspace (its tab in the keyboard's
@@ -350,14 +352,11 @@ pub fn tab_index(tabs: &[TabView], tab: TabId) -> Option<usize> {
     tabs.iter().position(|t| t.id == tab)
 }
 
-/// Whether `term` is the workspace's only terminal (its only tab holds only
-/// it): it cannot be moved out (the scratch terminal does not count).
+/// A workspace's only terminal cannot move out as a pane. Git tabs and
+/// the scratch terminal do not count.
 #[must_use]
 pub fn only_terminal(tabs: &[TabView], term: TerminalId) -> bool {
-    match tabs {
-        [only] => tab_terms(only).eq([term]),
-        _ => false,
-    }
+    tabs.iter().flat_map(tab_terms).eq([term])
 }
 
 /// Whether `term` is its tab's only terminal (false for the scratch terminal
@@ -371,7 +370,7 @@ pub fn alone_in_tab(tabs: &[TabView], term: TerminalId) -> bool {
 
 /// The terminal ids of a tab.
 pub fn tab_terms(tab: &TabView) -> impl Iterator<Item = TerminalId> + '_ {
-    tab.layout.nodes.iter().filter_map(|n| match n {
+    tab.nodes().iter().filter_map(|n| match n {
         LayoutNode::Leaf(t) => Some(*t),
         LayoutNode::Split { .. } => None,
     })

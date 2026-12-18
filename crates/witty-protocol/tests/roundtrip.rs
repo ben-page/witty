@@ -144,6 +144,11 @@ macro_rules! every_enum {
         $check(&samples::branch_view());
         $check(&samples::window_mode_view());
         $check(&samples::workspace_target());
+        $check(&samples::git_open());
+        $check(&samples::git_query());
+        $check(&samples::git_answer());
+        $check(&samples::git_page());
+        $check(&samples::tab_content());
         $check(&samples::close_target());
         $check(&samples::placed_view());
         $check(&samples::status_view());

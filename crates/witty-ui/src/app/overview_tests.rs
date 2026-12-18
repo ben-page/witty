@@ -259,7 +259,7 @@ fn the_pane_pass_sends_its_own_size_while_its_terminal_is_previewed() {
     // The panes change size under the Overview (the split moves): both
     // terminals' sizes go out, terminal 1's, which the preview shows, too.
     let mut ws = split(SplitDir::Right, term(1), term(2));
-    ws.tabs[0].layout.nodes = [
+    ws.tabs[0].layout_mut().expect("terminal tab").nodes = [
         LayoutNode::Split {
             dir: SplitDir::Right,
             ratio: 0.3,

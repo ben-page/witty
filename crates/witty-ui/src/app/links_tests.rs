@@ -36,8 +36,12 @@ mod repaint;
 /// A workspace whose one tab shows terminal 1 alone.
 fn one_pane() -> WorkspaceView {
     let mut tab = TabView::default();
-    tab.layout.nodes = [LayoutNode::Leaf(term(1))].into();
-    tab.focused = term(1);
+    tab.content = witty_protocol::TabContentView::Terminals {
+        layout: witty_protocol::LayoutView {
+            nodes: [LayoutNode::Leaf(term(1))].into(),
+        },
+        focused: term(1),
+    };
     let mut ws = WorkspaceView::default();
     ws.tabs = [tab].into();
     ws

@@ -16,7 +16,7 @@ fn workspace_of(h: &RouterHarness, n: u64) -> WorkspaceId {
 /// Workspace `ws`'s tabs, each with its first terminal, in order; empty when it is gone.
 fn tabs(h: &RouterHarness, ws: WorkspaceId) -> Vec<(TabId, TerminalId)> {
     h.r.model.workspace(ws).map_or_default(|wk| {
-        let first = |t: &witty_core::Tab| (t.id, t.layout.terminals()[0]);
+        let first = |t: &witty_core::Tab| (t.id, t.terminals()[0]);
         wk.tabs.iter().map(first).collect()
     })
 }

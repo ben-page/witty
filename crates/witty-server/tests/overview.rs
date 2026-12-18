@@ -587,7 +587,9 @@ fn attach_split_focused_second(server: &TestServer) -> (TestClient, u64, u64) {
     c.send(&ClientMsg::Focus {
         term: TerminalId::from(b),
     });
-    c.wait_workspace(|w| w.active_tab == 0 && w.tabs[0].focused == TerminalId::from(b));
+    c.wait_workspace(|w| {
+        w.active_tab == 0 && w.tabs[0].focused().expect("terminal tab") == TerminalId::from(b)
+    });
     (c, a, b)
 }
 
@@ -605,7 +607,7 @@ fn raise_workspace_raises_its_window_and_changes_nothing_in_it() {
     let (mut a, _) = attach(&server);
     let unchanged = |c: &TestClient| {
         let ws = c.workspace.as_ref().expect("view");
-        (ws.active_tab, ws.tabs[0].focused)
+        (ws.active_tab, ws.tabs[0].focused().expect("terminal tab"))
     };
 
     // From another window: raised with the token, its tab and focus kept.

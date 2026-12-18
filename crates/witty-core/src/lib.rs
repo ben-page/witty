@@ -65,8 +65,8 @@ pub use links::{
     detect as detect_link, host_is_remote, resolve as resolve_link,
 };
 pub use model::{
-    AgentInfo, Attention, Cwd, Launch, MAX_DISPLAY_NAME, MAX_WORKSPACE_NAME,
-    MAX_WORKSPACE_TERMINALS, Scratch, Tab, TerminalInfo, Workspace,
+    AgentInfo, Attention, Cwd, GitPage, GitTab, Launch, MAX_DISPLAY_NAME, MAX_GIT_TABS,
+    MAX_WORKSPACE_NAME, MAX_WORKSPACE_TERMINALS, Scratch, Tab, TabContent, TerminalInfo, Workspace,
 };
 pub use notify::{
     MAX_NOTIFY_BODY, MAX_NOTIFY_TITLE, NotifySource, Occasion, TerminalNotification, Urgency,

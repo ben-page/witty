@@ -5,8 +5,8 @@ use crate::test_logs;
 use std::fs;
 use tempfile::TempDir;
 
-/// What a build of version 5 left, with a field this one does not know.
-const NEWER: &str = r#"{"version": 5, "generation": 3, "workspaces": [], "windows": []}"#;
+/// What a build of version 6 left, with a field this one does not know.
+const NEWER: &str = r#"{"version": 6, "generation": 3, "workspaces": [], "windows": []}"#;
 
 /// A folder whose `layouts.json` is [`NEWER`].
 fn folder() -> TempDir {
@@ -26,8 +26,8 @@ fn layouts_are_saved_beside_a_newer_file_and_load_back() {
 
     let text = |name: &str| fs::read_to_string(dir.path().join(name)).unwrap();
     assert_eq!(text("layouts.json"), NEWER);
-    let saved: Value = serde_json::from_str(&text("layouts.v4.json")).unwrap();
-    assert_eq!(saved["version"], 4);
+    let saved: Value = serde_json::from_str(&text("layouts.v5.json")).unwrap();
+    assert_eq!(saved["version"], 5);
     assert_eq!(saved["generation"], 4);
     assert_eq!(JsonLayoutStore::new(dir.path()).load().unwrap(), layout);
 }
@@ -56,5 +56,5 @@ fn the_layout_store_meets_the_contract_beside_a_newer_file() {
 fn a_layout_sent_without_a_file_has_no_generation() {
     let bytes = encode_layout(&SavedLayout::default());
     let sent: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(sent, serde_json::json!({"version": 4, "workspaces": []}));
+    assert_eq!(sent, serde_json::json!({"version": 5, "workspaces": []}));
 }
