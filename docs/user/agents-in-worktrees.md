@@ -36,6 +36,15 @@ Run `claude` directly. Without shell integration, Witty's [close check](workspac
 misses `exec claude`. Witty can't [detect Claude Code by process](agents.md#claude-code) inside tmux,
 though tmux can pass status reports through.
 
+## Review the changes
+
+Click **docs/api-guide** on the first tab. Check that the [Git tab](workspaces.md#git-tabs) points
+to `~/harbor-api-guide` before trusting it. Pick an unstaged file under **Changes**, then pick a
+commit in **History**. **Go to Terminal** takes you back to the same agent.
+
+Return to that Git tab and open `harbor-rate-limits` under **Worktrees**. Review the second agent's
+changes in its own tab. You can switch back and forth without moving either agent or checking out a branch.
+
 ## Find the agent that needs you
 
 Press **Ctrl+Shift+O** for the [Overview](notifications-and-tray.md#the-overview).

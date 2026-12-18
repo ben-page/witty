@@ -84,7 +84,7 @@ greyed, not removed, so its letter stays. The built-in letters are pinned by a t
 Menu letters: File **f**, Edit **e**, Pane **p**, Tab **t**, Workspace **w**, Help **h**. Entries, in the menu's
 order:
 
-- **File**: New Window **n**, Command Palette **p**, Settings **s**, Close Window **c**, Quit and End Everything
+- **File**: New Window **n**, Open Git **g**, Command Palette **p**, Settings **s**, Close Window **c**, Quit and End Everything
   **q**.
 - **Edit**: Copy **c**, Paste **p**, Paste Raw **r**, Select All **a**, Find **f**, Select Mode **m**, Font Bigger
   **b**, Font Smaller **s**, Font Reset **0**, Save Font Size as Default **d**, Witty Mode **w**.
@@ -208,7 +208,7 @@ A selection larger than 63 MiB, made with the keyboard or the mouse, is not copi
 
 The menus are by noun.
 
-- **File**: New Window, Command Palette, Settings (the [Settings dialog](settings.md#the-settings-dialog), shown with
+- **File**: New Window, [Open Git](workspaces.md#git-tabs), Command Palette, Settings (the [Settings dialog](settings.md#the-settings-dialog), shown with
   its shortcut Ctrl+Comma), Close Window, Quit and End Everything.
 - **Edit**: Copy, Paste, Paste Raw, Select All, Find, Select Mode, Font Bigger, Font Smaller, Font Reset, Save Font
   Size as Default, Witty Mode (checked while on).
@@ -289,7 +289,7 @@ alternate file) in some terminals. While the second or sixth profile exists, Wit
 still send those keys. To give a chord back to programs, give the profile in that place its own `shortcut`.
 
 These actions have no shortcut until you bind one: `paste_raw` (paste with control characters kept),
-`promote_scratch`, `promote_pane`, `move_tab_to_new_window`, `close_window`, `quit_all`, `resize_left`,
+`open_git`, `promote_scratch`, `promote_pane`, `move_tab_to_new_window`, `close_window`, `quit_all`, `resize_left`,
 `resize_right`, `resize_up`, `resize_down`, `close_tab`, `rename_tab`, `reopen_closed`, `new_workspace`,
 `rename_workspace`, `end_workspace` (ends this window's workspace, after asking; see
 [ending a workspace](workspaces.md#ending-a-workspace)), `show_shortcuts`, `open_user_guides`,

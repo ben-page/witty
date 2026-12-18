@@ -2,7 +2,7 @@
 
 Witty knows which git repository, worktree and branch each terminal is in. Tabs show the branch and a colour per
 repository. Workspaces group tabs: you can create, rename, switch and end them, and move tabs and panes between them.
-With auto workspace per repo on, new tabs go to their repository's workspace.
+With auto workspace per repo on, new terminal tabs go to their repository's workspace. [Git tabs](#git-tabs) open beside the current tab.
 
 ## Settings
 
@@ -28,7 +28,7 @@ applies to every open window. An unknown value or key is an error, like every ot
 ## The tab bar
 
 - **The New button** sits after the last tab: one bordered control with two halves. **+** (**+ New** in the Scroll tab
-  style) opens a tab with the default profile. **▾** lists the profiles, then New Window, Split Right and Split Down.
+  style) opens a tab with the default profile. **▾** lists the profiles, then New Window, Open Git, Split Right and Split Down.
   The splits act on the focused terminal; with no focused terminal they are disabled. With the Scroll tab style the
   tabs scroll and the button stays put at their right; with Wrap (the default) it follows the last tab, on the bottom
   row.
@@ -71,7 +71,7 @@ A split (Split Right, Split Down, their shortcuts) opens a shell in the same pla
 
 - **Closing a window detaches its workspace.** Its terminals keep running in the Witty server, and the workspace stays
   in the switcher and the [Overview](notifications-and-tray.md#the-overview), ready to open again.
-- **When a window's workspace ends** (its last tab or pane closes, its last terminal exits, you end it, or its only
+- **When a window's workspace ends** (its last tab closes or exits, you end it, or its only
   tab is dropped on another window), a window in window mode closes. In switcher and single window mode it shows the
   workspace detached most recently and stays open; it closes only when no workspace is detached.
 - **Running `witty`** opens the workspace you detached most recently, or a new workspace when none is detached. (In
@@ -216,12 +216,50 @@ Upgrade… falls back a step at a time rather than failing:
   workspaces saved as the upgrade began. If it is the old build's, the reopened windows, now the new build, offer
   Upgrade… again, so you can try again.
 
+## Git tabs
+
+Click the branch on a terminal tab to review that worktree. You can also choose **File → Open Git**,
+**▾ → Open Git**, or **Open Git** in the command palette or a terminal's right-click menu. In the
+Overview, right-click a worktree in the current workspace. In a split, the focused pane supplies the folder.
+If there's no local Git context, choose a known worktree or type the full path to a local repository
+root under **Open Folder**.
+
+Check the path before choosing **Trust and Open**. Only open repositories you trust. Git can run
+configured programs such as filters even when reading changes. Approval applies to this tab in this
+window. After a reconnect, a move to another workspace or a repository replacement, check the folder
+again. Witty saves the tab, folder and selected page. It starts no shell and stores no approval or diff
+in the saved layout.
+
+- **Changes** opens first when there are changes. Select a file under **Unstaged** to see the difference
+  between the index and the working tree, or under **Staged** to compare HEAD with the index. A file
+  can appear in both lists. Conflicts have their own group. The branch line can also show a merge
+  in progress or a paused rebase, cherry-pick or revert. **Copy** copies the returned preview.
+- **History** opens first on a clean checkout or a bare repository. Select a commit to read its message,
+  summary and patch. A merge shows changes from its first parent. The filter searches the displayed
+  page by subject, author, ref or commit ID. Clear it to see the graph again.
+- **Worktrees** lists linked checkouts and matching terminals. Select a checkout to open or focus its
+  Git tab in this workspace. This leaves both shells in place and changes no branch. **Go to Terminal**
+  returns to the source while it still matches. Otherwise choose a matching terminal or **New Terminal Here**.
+- Opening the same folder again brings its existing Git tab forward. Use **More → Open in Another Tab**
+  to compare two selections independently. Drag pane borders to resize. In a narrow window, use
+  **Show list** and **Show diff** to move between a list and its preview.
+
+The tab is read-only. Use a terminal for staging, commits, fetching and pushing. **Refresh** rereads
+the local state, including upstream counts based on refs you already have. Witty checks again on focus
+and about every five seconds while the tab is visible and focused. After an error, check the folder or
+Git installation and retry. The first view holds up to 1,024 changed paths, 128 worktrees and 128 commits.
+Each patch preview is limited to 512 KiB. A notice marks incomplete results.
+
+A workspace can have up to 128 Git tabs. Its Git tabs stay open when its last shell exits. Closing a Git
+tab adds nothing to Recently Closed. Closing the last tab still checks a running scratch terminal.
+
 ## Branch label and repo marker
 
-Each tab shows the context of its focused terminal:
+Each terminal tab shows the context of its focused terminal. A Git tab follows its chosen folder.
 
-- **The branch,** after the title: the branch name, cut to 24 characters with `…`. A detached `HEAD` shows `@` and
-  the first 7 digits of the commit id. A terminal outside a repository shows nothing.
+- **The branch** follows the title, shortened to 24 characters with `…`. A detached `HEAD` shows `@` and
+  a short commit ID. Terminal labels use the first 7 digits and the Git view uses 8. A terminal outside a
+  repository shows nothing.
 - **The repo marker:** a small dot before the tab's close button, or a line along the tab's bottom edge (the
   `tabs.repo_marker` setting: [`dot` or `underline`](settings.md#tabs)). The colour comes from your colour scheme's palette (red, green,
   yellow, blue, magenta and cyan, normal and bright) and is chosen by the repository, so it is the same in every window
@@ -230,15 +268,16 @@ Each tab shows the context of its focused terminal:
 
 ## How repositories and worktrees are recognised
 
-Witty asks `git` where a folder's repository keeps its data. One repository is one git common directory, so every
-worktree of a repository is the same repository: the worktrees share a colour and a workspace, and each shows its own
-branch.
+Witty asks `git` where a folder's repository keeps its data. Worktrees with the same Git common directory
+share a colour and count as one repository for automatic workspace placement. Each shows its own branch.
+Opening a Git tab keeps you in the current workspace.
 
 - A repository's name is the name of the folder that holds its `.git`, or for a bare repository its folder's name
   without `.git` (`proj.git` is `proj`).
 - A submodule is a repository of its own, named after the submodule.
 - Inside a bare repository or inside `.git`, the terminal is in the repository but in no worktree.
-- A repository that `git` refuses to read, such as one owned by another user (`safe.directory`), shows nothing.
+- When Git refuses to read a repository, for example because of its ownership (`safe.directory`), the
+  terminal label stays blank. A Git tab reports that it could not open the repository.
 
 The context updates when a terminal's folder changes, at each prompt (at most once a second per terminal), and within
 about 2 seconds of a branch switch made elsewhere, for example in another terminal or an editor.
@@ -395,9 +434,14 @@ Witty runs the `git` program found on the Witty server's `PATH`, and your git co
 terminals have no context: no branch labels, no repo markers, no placement by repository and no offers. Witty shows no
 notice; the server logs one line and checks again every minute.
 
-Witty only ever runs `git rev-parse`, at low priority, with a 2-second time limit and without prompts. It never runs
-hooks, takes locks or touches the network. Most refreshes read the branch from `HEAD` directly and start no process. A
-`git` that hangs, crashes or prints nonsense gives that folder no context for a while and never delays a terminal.
+Automatic terminal labels use `git rev-parse` at low priority, with a two-second limit and no prompts.
+Most refreshes read the branch directly from `HEAD`. A failed lookup leaves the folder without context
+for a while.
+
+[Git tabs](#git-tabs) use additional local commands after approval. The installed Git needs
+`--no-lazy-fetch`, NUL-delimited worktree listings and porcelain v2 status. Witty disables pagers,
+optional locks, prompts, lazy fetching, hooks, external diff programs and text conversion for these
+reads. Your repository's configuration and Git's ownership checks still apply.
 
 ## Known limits
 

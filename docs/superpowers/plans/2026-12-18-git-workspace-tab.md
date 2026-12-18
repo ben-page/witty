@@ -84,6 +84,71 @@ graph and change states. Show progress, cancellation where safe, errors and rece
 | Keep a tab pinned to a validated worktree. Scope shared refs and write coordination to the common Git directory. | Serializing Witty writes across linked worktrees can delay an unrelated commit during a fetch. It gives shared refs and stashes a consistent order. External writers remain independent. |
 | Keep repository data out of full workspace updates. | Adds a paged request protocol. It prevents scrolling through history or opening a large diff from multiplying the cost of terminal updates. |
 
+## First review checkpoint · 2026-12-18
+
+Implementation started at `d5a6a42f2`. See [ADR 0063](../../adr/0063-git-tabs-and-interactive-repository-reads.md)
+for tab ownership, trust, deadlines and migration. This checkpoint covers the two-agent demonstration.
+The rest of step 3 and all repository-changing actions are still open.
+
+### Reference actions
+
+Compared the [Fork overview](https://git-fork.com/), [Windows 2.24, 6 November](https://git-fork.com/releasenoteswin)
+and [Mac 2.72, 20 November](https://git-fork.com/releasenotes) on 18 December 2026.
+Windows calls out vertical-tab closing and side-by-side alignment. Mac calls out filtering branch choices
+and copying paths from repository menus. Check both for future parity reviews. Their shortcuts differ,
+including Ctrl+Shift+G versus Shift+Command+G for tagging. Use Witty's configurable shortcuts and menu
+letters on Linux. Keep per-worktree view preferences separate from shared repository configuration.
+
+| User action to exercise | Step | Acceptance scenario |
+| --- | --- | --- |
+| Open from a branch, menu, palette or worktree and return to a running agent | 1–3 | Use the first demonstration, then move the tab, restart and open the same folder without a terminal |
+| Inspect staged and unstaged changes, a merge and a linked checkout | 2–3 | An edit appears on both sides of the index, the merge names its base and the second checkout keeps its own index |
+| Search history, inspect a revision, compare branches, follow a rename and blame a line | 3 | Filter a long graph, cross a page boundary, follow a rename through a merge and navigate back |
+| Switch between unified and split views, copy a patch and open a file at a line | 3 | Verify alignment and editor line numbers on additions, deletions and mixed line endings |
+| Stage, unstage, discard, amend, sign and commit | 4 | Use a hunk context menu and keyboard selection. Edit the file externally before confirmation and verify only reviewed lines can change |
+| Manage branches, tags, worktrees and stashes | 5 | Use toolbar, context menu and keyboard paths. Handle identical folder names, a checked-out branch and a locked worktree |
+| Merge, rebase, cherry-pick, revert and resolve conflicts | 6 | Interrupt and continue, abort a second operation and retain a conflicting stash |
+| Clone, fetch, pull, publish, push and edit remotes | 7 | Filter many branch choices, use a local bare remote and reject a stale lease and failed authentication |
+| Reorder, squash, split, reset, bisect and recover | 8 | Recover a tip from the reflog and compare the recovered tree after a rewrite |
+| Group repositories, edit settings, run actions, review submodules and use LFS | 9 | Find an existing repo, copy its path, follow a submodule to its parent, exercise absent helpers and compare two worktrees' settings |
+| Work with accounts, issues, requests, notifications and agent suggestions | 10 | Simulate two hosts and a revoked session. Check explicit review of any content sent to an agent |
+| Check shortcuts, context menus, accessibility, interruption and recovery across all rows | 11 | Run the first demonstration, then the daily-use scenario in a fresh workspace |
+
+### Rulings and open costs
+
+- Keep the real Git tab, migration and both protocol peers in one buildable change. This touches many
+  fixtures but eliminates the invalid combination of a Git view and a keyboard target in a hidden shell.
+  A window-local experiment would be appropriate only if movement, recovery and detach were unnecessary.
+- Run the installed Git with an explicit trust prompt per attached tab. Older executables without the
+  required global options cannot read the repository. The CLI shares Git's own worktree and config
+  semantics. An alternative reader must demonstrate equivalent behavior and a measurable benefit.
+- Refresh the visible, focused tab every five seconds, on demand and when focus returns. This avoids
+  recursive watches and missed filesystem events, but repeats history reads even in an idle checkout.
+  Automatic terminal context continues on its independent schedule. The event-driven part of step 2
+  remains open, including the explicit notification after a branch-changing operation.
+- Cap the first graph page and each preview, and mark partial results. The viewer virtualizes visible
+  rows and builds its bounded line and lane indexes when a reply arrives. Revisit that work before
+  adding pages, split diff or syntax coloring. Large or long-running queries can hit a limit.
+- The first picker offers local workspace checkouts and typed absolute paths. Recent repositories,
+  cloning and initialization belong with the later repository manager and remote operations. A tab
+  matches by folder spelling after removing trailing slashes. Aliases through symlinks can open separate
+  tabs, each validated by canonical identity.
+
+### Verification of this checkpoint
+
+- Before integration, `scripts/check.sh` recorded 7,833 Rust tests passed, 0 failed and 53 ignored,
+  plus 387 script tests passed and 0 failed. Formatting, Clippy, documentation and dependency checks passed.
+- The reader built independently and passed all 14 tests. A separate disposable SHA-256 repository
+  had 2,048 commits and 2,501 changed paths. All 128 displayed IDs matched Git's topological order.
+  The last displayed patch opened, both limits were reported and HEAD and the index stayed unchanged.
+- [The socket test](../../../crates/witty-server/tests/git.rs) used scripted agent terminals and real
+  linked Git worktrees. It read the first checkout's unstaged patch and commit, sent input back to that
+  agent, read the second checkout's staged patch and refreshed after an external edit. Both terminal
+  contexts kept their original directories.
+- [Window tests](../../../crates/witty-ui/src/app/git/tests.rs) exercised selection, refresh and return
+  to the agent. Offscreen renders with sample data covered Changes, History, a narrow window and the
+  trust prompt. The desktop release checks remain for step 11.
+
 ## Delivery sequence
 
 Each numbered step ends with a working tree that builds. Within a step land small end-to-end
@@ -92,16 +157,16 @@ into tests before enabling the actions.
 
 ### 0 · Check the contracts and define parity
 
-- [ ] At the implementation base, check current plans, open issues and the pinned toolchain and
+- [x] At the implementation base, check current plans, open issues and the pinned toolchain and
       crates. Trace a tab from `witty-core/src/model.rs` through `witty-server/src/view.rs`,
       `witty-protocol/src/messages/views.rs` and `witty-ui`. Trace save, restore, upgrade and
       shutdown separately. Search for assumptions about `focused`, `layout`, terminal counts,
       `should_exit` and empty workspaces. Paths under crate names here are relative to `crates/`.
-- [ ] Review [engineering standards](../../engineering/standards.md), ADRs 0028, 0029, 0034,
+- [x] Review [engineering standards](../../engineering/standards.md), ADRs 0028, 0029, 0034,
       0044, 0051, 0053, 0055, 0057, 0058 and 0060. Check the installed Git's formats and optional
       capabilities in disposable repos. Record decisions on tab ownership, trust, process lifetime
       and compatibility in ADRs numbered at landing.
-- [ ] Compare [Fork's overview](https://git-fork.com/), [Windows notes](https://git-fork.com/releasenoteswin)
+- [x] Compare [Fork's overview](https://git-fork.com/), [Windows notes](https://git-fork.com/releasenoteswin)
       and [Mac notes](https://git-fork.com/releasenotes). Record the reference releases, platform
       differences and a checklist of user actions, each mapped to a step and an acceptance scenario.
       Include context menus, shortcuts and recovery paths. Track differences explicitly as the
@@ -109,16 +174,16 @@ into tests before enabling the actions.
 
 ### 1 · Make Git a native tab
 
-- [ ] Introduce the two tab kinds across the core, server, protocol, UI, Overview, tray and saved
+- [x] Introduce the two tab kinds across the core, server, protocol, UI, Overview, tray and saved
       layouts. Support an unbound picker and bound targets. Give Git tabs real tab IDs and zero
       PTYs, terminal sessions, keeper descriptors or Recently closed terminal entries. Give tab
       counts their own limits and recheck worst-case workspace and Overview frame sizes.
-- [ ] Implement open, focus, rename, reorder, move, tear off where allowed, close, detach and
+- [x] Implement open, focus, rename, reorder, move, tear off where allowed, close, detach and
       reattach. Preserve mode-specific last-tab behavior and scratch close checks. A workspace with
       only Git tabs remains usable after its last shell exits. Keep terminal-based repo adoption
       independent of Git tabs. Never send a Git keystroke, paste, resize or focus event to a hidden
       shell. Respect the scratch overlay, dialogs, IME and global shortcuts.
-- [ ] Version the wire and pin bytes under the compatibility policy in force. Migrate old layouts
+- [x] Version the wire and pin bytes under the compatibility policy in force. Migrate old layouts
       as terminal tabs. Save target, order, active tab and lightweight view preferences. Restore a
       missing or changed target as a reconnect prompt. Save detached Git-only layouts before idle
       server exit. Restore them without spawning a shell or running Git operations in the background.
@@ -129,26 +194,27 @@ no extra processes and no keystrokes reaching the old window.
 
 ### 2 · Connect the selected worktree and show live status
 
-- [ ] Use `GitContext` as a candidate. Resolve and validate the common directory, per-worktree Git
+- [x] Use `GitContext` as a candidate. Resolve and validate the common directory, per-worktree Git
       directory and root on the server. Keep index, HEAD, operation state and selections isolated
       across worktrees. Handle bare, nested and submodule repositories, symlinks, detached and
       unborn HEADs, missing Git, unavailable mounts and ownership refusals. A bare repo offers
       history and refs with worktree-only actions disabled.
-- [ ] Put pure identity and intent types in `witty-core`, the narrow service port beside its types,
+- [x] Put pure identity and intent types in `witty-core`, the narrow service port beside its types,
       CLI execution and parsing in a proposed `witty-git` adapter, orchestration in `witty-server`
       and composition in `apps/server`. Keep `witty-context` responsible for terminal labels.
       Audit its runner for reusable process safeguards. Give interactive operations independent
       queues and deadlines so a long fetch cannot starve context discovery or another repository.
-- [ ] Bind requests to the attached workspace, tab, validated target, request ID and generation.
+- [x] Bind requests to the attached workspace, tab, validated target, request ID and generation.
       Reject stale or cross-window actions on the server. Send capped summaries, then requested
       pages or chunks with backpressure. Supersede old reads, release subscriptions on detach and
       discard late replies. Keep Git, filesystem access, heavy parsing and waits off the UI,
       router and PTY loops.
-- [ ] Populate Changes, branch, upstream counts and worktrees from machine-readable
+- [x] Populate Changes, branch, upstream counts and worktrees from machine-readable
       [status](https://git-scm.com/docs/git-status) and [worktree](https://git-scm.com/docs/git-worktree)
-      output. Refresh on focus, explicit request, operation completion and coalesced filesystem
-      events. Cover shared refs and per-worktree changes. Recover from dropped events by resyncing.
-      Stop idle polling for detached views. Notify terminal context after a branch change.
+      output. Refresh on focus, on request and every five seconds while visible and focused.
+      Stop polling when the view is detached.
+- [ ] Refresh after a write and coalesce filesystem events. Cover shared refs and per-worktree
+      changes. Recover from dropped events by resyncing. Notify terminal context after a branch change.
 
 **Exit check** — Two linked worktrees show different indexes. An external edit and checkout refresh
 the correct views. A delayed reply after a tab move cannot overwrite newer state. A stuck Git process
@@ -156,7 +222,7 @@ leaves another window's terminal interactive.
 
 ### 3 · Review history and changes
 
-- [ ] First ship a narrow path through both views. Show status, an unstaged and staged text diff,
+- [x] First ship a narrow path through both views. Show status, an unstaged and staged text diff,
       a first page of graph rows, commit details and the selected commit’s diff. Include the
       worktree switch and return to terminal. Verify the two-agent demonstration before expanding
       search, comparison and file tools.
