@@ -3,7 +3,7 @@
 //! opens it, and the choice is saved for every window; and the panel's look.
 //! `selection` holds an output selection's tests while something covers the
 //! panes; `presses` which presses end one; `copy` the Copy command's with an
-//! output's selection.
+//! output's selection. `resize` counts the sizes sent when a panel opens or closes.
 
 use egui::{Color32, Event, FullOutput, Pos2, Shape, Stroke, pos2};
 use witty_config::{MenuPosition, PanelSide, SettingEdit, SettingValue};
@@ -420,6 +420,7 @@ fn a_hovered_row_has_the_hover_fill() {
 
 mod copy;
 mod presses;
+mod resize;
 mod selection;
 
 pub(super) use selection::{big_frame, selected_activity_output};
