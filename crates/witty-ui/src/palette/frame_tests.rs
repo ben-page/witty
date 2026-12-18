@@ -6,7 +6,7 @@ use egui::{Key, Modifiers};
 use witty_config::Chord;
 use witty_config::{Action, default_bindings};
 
-struct Profiles;
+pub(super) struct Profiles;
 impl PaletteSource for Profiles {
     fn entries(&self, _: &WindowFacts<'_>, out: &mut Vec<PaletteEntry>) {
         out.push(PaletteEntry {

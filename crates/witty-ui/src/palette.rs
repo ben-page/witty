@@ -5,6 +5,7 @@
 //! `score_tests` tests the score alone; `tests` the rows and their ranking;
 //! `frame_tests` the palette's frames, chord and enabled rows; `view_tests`
 //! what it draws and how its rows take clicks and page keys.
+//! `conformance` runs the same source contract against every implementation.
 
 use crate::chords::chord_label;
 use crate::command::{Command, CommandId, Offer, WindowFacts, WorkspaceChoice};
@@ -85,7 +86,9 @@ pub struct PaletteEntry {
 
 /// Contributes palette entries.
 pub trait PaletteSource {
-    /// Appends this source's entries.
+    /// Appends this source's rows in display order, leaving earlier rows untouched.
+    /// Called on the window thread when the palette opens. Use the supplied facts
+    /// without blocking. A source can contribute no rows.
     fn entries(&self, facts: &WindowFacts<'_>, out: &mut Vec<PaletteEntry>);
 }
 
@@ -353,6 +356,8 @@ mod view;
 pub(crate) use view::modal_id;
 pub use view::show;
 
+#[cfg(test)]
+mod conformance;
 #[cfg(test)]
 mod frame_tests;
 #[cfg(test)]
