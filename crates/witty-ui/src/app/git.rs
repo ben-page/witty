@@ -128,6 +128,9 @@ impl GitUi {
         let view = self.views.get_mut(&tab)?;
         let now = ui.input(|i| i.time);
         let focused = enabled && super::window_has_focus(ui.ctx());
+        if let Some(wait) = view.remaining(now) {
+            ui.ctx().request_repaint_after(wait);
+        }
         let action = ui
             .scope_builder(
                 egui::UiBuilder::new().max_rect(area).id_salt(("git", tab)),

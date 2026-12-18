@@ -129,6 +129,9 @@ letters on Linux. Keep per-worktree view preferences separate from shared reposi
 - Cap the first graph page and each preview, and mark partial results. The viewer virtualizes visible
   rows and builds its bounded line and lane indexes when a reply arrives. Revisit that work before
   adding pages, split diff or syntax coloring. Large or long-running queries can hit a limit.
+- Rebased on `b9ea66313`, which used protocol version 35 for returning terminals. Version 36 carries
+  both changes. A tab that disappears and returns between workspace updates can miss a cancellation.
+  A fifteen-second client timeout makes the read retryable and drops late replies.
 - The first picker offers local workspace checkouts and typed absolute paths. Recent repositories,
   cloning and initialization belong with the later repository manager and remote operations. A tab
   matches by folder spelling after removing trailing slashes. Aliases through symlinks can open separate
@@ -136,8 +139,9 @@ letters on Linux. Keep per-worktree view preferences separate from shared reposi
 
 ### Verification of this checkpoint
 
-- Before integration, `scripts/check.sh` recorded 7,833 Rust tests passed, 0 failed and 53 ignored,
-  plus 387 script tests passed and 0 failed. Formatting, Clippy, documentation and dependency checks passed.
+- After integrating `b9ea66313`, `scripts/check.sh` recorded 7,873 Rust tests passed, 0 failed and
+  53 ignored, plus 387 script tests passed and 0 failed. Formatting, Clippy, documentation and
+  dependency checks passed.
 - The reader built independently and passed all 14 tests. A separate disposable SHA-256 repository
   had 2,048 commits and 2,501 changed paths. All 128 displayed IDs matched Git's topological order.
   The last displayed patch opened, both limits were reported and HEAD and the index stayed unchanged.
@@ -147,7 +151,12 @@ letters on Linux. Keep per-worktree view preferences separate from shared reposi
   contexts kept their original directories.
 - [Window tests](../../../crates/witty-ui/src/app/git/tests.rs) exercised selection, refresh and return
   to the agent. Offscreen renders with sample data covered Changes, History, a narrow window and the
-  trust prompt. The desktop release checks remain for step 11.
+  trust prompt.
+- On an isolated Xvfb display with Openbox and software rendering, the debug client and server opened
+  Git from the branch and File menu. A real repository showed different staged and unstaged patches
+  for one file, an untracked file, a merge and a filtered graph. Returning to the terminal accepted
+  keystrokes there. Reopening Git kept the selected commit. A linked checkout refreshed after an external
+  edit. Both indexes and HEADs stayed unchanged. Full release checks remain for step 11.
 
 ## Delivery sequence
 

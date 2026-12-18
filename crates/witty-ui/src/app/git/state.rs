@@ -79,6 +79,7 @@ pub(super) struct View {
     pub preview: Option<diff::Patch>,
     pub error: Option<String>,
     pub pending: Option<(u64, GitQuery)>,
+    pending_until: f64,
     pub generation: u64,
     pub refresh_at: f64,
     pub compact_patch: bool,
@@ -104,6 +105,7 @@ impl View {
             preview: None,
             error: None,
             pending: None,
+            pending_until: 0.0,
             generation: 0,
             refresh_at: 0.0,
             compact_patch: false,
@@ -220,12 +222,33 @@ impl View {
 
     pub fn start(&mut self, id: u64, query: &GitQuery, now: f64) {
         self.pending = Some((id, query.clone()));
+        // Allow the router's twelve-second timeout to arrive before recovering locally.
+        self.pending_until = now + 15.0;
         self.error = None;
         self.refresh_at = now + REFRESH_SECS;
         if matches!(query, GitQuery::File { .. } | GitQuery::Commit(_)) {
             self.choose(query);
             self.load_preview = false;
         }
+    }
+
+    /// The server cancels reads when their tab leaves. A coalesced workspace view
+    /// can hide that departure from us. Bound the wait even if no reply is coming.
+    pub fn remaining(&mut self, now: f64) -> Option<std::time::Duration> {
+        self.pending.as_ref()?;
+        if now < self.pending_until {
+            return Some(std::time::Duration::from_secs_f64(self.pending_until - now));
+        }
+        self.pending = None;
+        self.preview = None;
+        self.error = Some(if self.board.is_some() {
+            "Git read interrupted. Refresh to try again.".into()
+        } else {
+            self.authorized = false;
+            self.leave();
+            "Git read interrupted. Check the folder and try again.".into()
+        });
+        None
     }
 
     pub fn next_read(&mut self, now: f64, focused: bool) -> Option<GitQuery> {

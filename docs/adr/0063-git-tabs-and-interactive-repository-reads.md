@@ -65,10 +65,14 @@ permissions and queue. The router neither runs Git nor waits for a child.
 One pending read per window and eight slots overall cover queued work, worker execution and
 completed replies waiting in the router. Each query has a ten-second budget across its subprocesses.
 Cancellation, the output limit and deadlines stop the child process group and reap the direct child.
-The router applies its own twelve-second deadline if a filesystem call stalls. On shutdown,
-including the upgrade path that deliberately skips router destructors, pending jobs are cancelled
-and the server gives the worker pool up to 500 ms to finish reaping its children. That deadline cannot
-release a worker blocked in the kernel. Excess requests receive a retryable error.
+The router applies its own twelve-second deadline if a filesystem call stalls. If a window switches
+away and back before receiving the intervening workspace update, it can miss a cancellation. After
+fifteen seconds the window retires the pending request, ignores any late reply and offers a retry.
+An unanswered approval grants no access.
+
+On shutdown, including the upgrade path that deliberately skips router destructors, the server
+cancels pending jobs and gives the workers up to 500 ms to finish reaping their children. That
+deadline cannot release a worker blocked in the kernel. Excess requests receive a retryable error.
 
 Commands use fixed argument lists, literal pathspecs and bounded output. Background reads disable
 optional locks, pagers, hooks, external diffs, text conversion, lazy object fetching and Git prompts.
