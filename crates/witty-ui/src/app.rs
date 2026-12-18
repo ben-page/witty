@@ -634,6 +634,7 @@ impl ClientApp {
         // Closing the window leaves the open dialog unanswered: a consent
         // dialog answers Not now.
         self.close_dialog();
+        self.finish_preview_on_exit();
         if self.life.detach() {
             self.send(ClientMsg::Detach);
         }

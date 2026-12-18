@@ -2,7 +2,7 @@
 //! rules (what changed, what is remembered) are `crate::focus_report`; the window-focus report is
 //! `raise`.
 
-use witty_protocol::ClientMsg;
+use witty_protocol::{ClientMsg, TerminalId};
 
 use super::ClientApp;
 use crate::focus_report::{ReportedFocus, focus_changes, remembered_focus};
@@ -16,7 +16,9 @@ impl ClientApp {
     /// Under the upgrade overlay nothing is sent, so nothing is taken as sent: the first frame after an abort
     /// reports the current focus.
     pub(super) fn send_focus_reports(&mut self) {
-        if self.upgrade.holds_input() {
+        // A close can send Detach during the pass. Do not focus the
+        // preview again at the end of that pass.
+        if self.life.detached() || self.upgrade.holds_input() {
             return;
         }
         // While the Overview is open its preview has the keys, or nothing.
@@ -37,8 +39,23 @@ impl ClientApp {
         }
         self.keys.forget();
         for (term, focused) in changes {
-            // The window may have got too narrow for the preview that had the keys.
-            self.send_about(term, ClientMsg::FocusReport { term, focused });
+            self.send(ClientMsg::FocusReport { term, focused });
+        }
+    }
+
+    /// Send the old preview its focus-out before its access ends.
+    pub(super) fn leave_preview_focus(&mut self, term: TerminalId) {
+        // Closing onto the same pane keeps its focus. Otherwise the usual
+        // frame-end check owes only the next terminal its focus-in.
+        if self.reported_focus.window
+            && self.reported_focus.target == Some(term)
+            && (self.overview.is_some() || self.key_target() != Some(term))
+            && self.try_send(ClientMsg::FocusReport {
+                term,
+                focused: false,
+            })
+        {
+            self.reported_focus.target = None;
         }
     }
 

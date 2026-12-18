@@ -182,3 +182,48 @@ fn a_toggles_chord_on_a_held_keys_twin_flips_it_once() {
         assert_eq!(flips(&app), 1, "pressed again");
     }
 }
+
+#[test]
+fn leaving_the_preview_releases_both_twins_and_text_only_multiply() {
+    let tap = FakeTap::default();
+    let mut app = ClientApp::with_key_tap(&tap);
+    in_the_overview_preview(&mut app);
+    let multiply = (KeypadKey::Multiply.into(), 55);
+    for k in [MAIN, KEYPAD, multiply] {
+        tap.push(record(k, KeyAction::Press));
+        app.frame(if k == multiply {
+            vec![text("*")]
+        } else {
+            down()
+        });
+    }
+    let kp_mul = KeyCode::Named(KeyName::KpMultiply);
+    let sent = app.take_sent();
+    assert_eq!(
+        keys_to(&sent, term(1))
+            .into_iter()
+            .map(|(_, k, _)| k)
+            .collect::<Vec<_>>(),
+        [C5, KP5, kp_mul]
+    );
+    // The lock changed since the previous key pass.
+    tap.set_mods(Some(KeyMods::CAPS_LOCK));
+    super::overview_tests::select_term(&mut app, term(2));
+    app.frame(FrameIn::idle());
+    app.frame(down());
+    app.frame(vec![text("*")]);
+    for k in [MAIN, KEYPAD, multiply] {
+        tap.push(record(k, KeyAction::Release));
+        app.frame(if k == multiply { vec![] } else { up() });
+    }
+    let sent = app.take_sent();
+    let released = |key| (KeyKind::Release, key, String::new());
+    assert_eq!(
+        keys_to(&sent, term(1)),
+        [released(C5), released(KP5), released(kp_mul)]
+    );
+    assert_eq!(keys_to(&sent, term(2)), []);
+    assert!(sent.iter().all(
+        |m| !matches!(m, ClientMsg::Key {event,..} if event.mods != KeyMods::CAPS_LOCK.bits())
+    ));
+}

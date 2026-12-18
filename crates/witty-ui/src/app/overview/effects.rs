@@ -1,7 +1,7 @@
 //! The Overview overlay's effects carried out: what it asks the window for, its layout kept
 //! for the next window, and its dialog shown as one of the window's own.
 
-use witty_protocol::CloseTarget;
+use witty_protocol::{ClientMsg, CloseTarget, KeyCode, KeyEvent, KeyName, TerminalId};
 
 use super::super::{ClientApp, Confirmed, Dialog, PasteFrom, WindowTarget};
 use crate::command::Command;
@@ -34,6 +34,7 @@ impl ClientApp {
         for e in effects {
             match e {
                 Effect::Send(m) => self.send(m),
+                Effect::FinishPreview(term, releases) => self.finish_preview(term, releases),
                 Effect::CloseTerminal { term, question } => {
                     self.close_unless_running(CloseTarget::Terminal(term), question);
                 }
@@ -67,6 +68,60 @@ impl ClientApp {
             }
         }
         self.show_overview_dialog();
+    }
+
+    /// Window close can bypass the Overview's own close action.
+    pub(in crate::app) fn finish_preview_on_exit(&mut self) {
+        if let Some((term, releases)) = self
+            .overview
+            .as_mut()
+            .and_then(OverviewState::take_preview_input)
+        {
+            self.finish_preview(term, releases);
+        }
+    }
+
+    /// Key-ups can be lost while the upgrade overlay takes all input. End
+    /// only the presses sent before the pause. Focus is still the frame's.
+    pub(in crate::app) fn release_paused_preview(&mut self) {
+        if let Some((term, releases)) = self
+            .overview
+            .as_mut()
+            .and_then(OverviewState::take_preview_input)
+        {
+            self.release_preview_keys(term, releases);
+        }
+    }
+
+    fn release_preview_keys(&mut self, term: TerminalId, releases: Vec<KeyEvent>) {
+        if releases.is_empty() {
+            return;
+        }
+        // A new view can change the selection before this frame's key pass.
+        // Read the tap's current modifiers without draining its records.
+        let platform = if crate::app::window_has_focus(&self.ctx) {
+            self.raise.key_tap(self.other_key_tap.as_mut()).mods_now()
+        } else {
+            None
+        };
+        let mods = self.ctx.input(|i| crate::input::egui_mod_bits(i.modifiers))
+            | crate::input::platform_mod_bits(platform);
+        for mut event in releases {
+            // Keypad multiply has no egui event. All its modifiers are the tap's.
+            event.mods = if event.key == KeyCode::Named(KeyName::KpMultiply) {
+                platform.map_or(0, witty_platform::KeyMods::bits)
+            } else {
+                mods
+            };
+            self.send(ClientMsg::Key { term, event });
+        }
+    }
+
+    /// The server accepts these messages only while the window owns or
+    /// previews this terminal. Send them before telling it about the change.
+    pub(super) fn finish_preview(&mut self, term: TerminalId, releases: Vec<KeyEvent>) {
+        self.release_preview_keys(term, releases);
+        self.leave_preview_focus(term);
     }
 
     /// Shows the overlay's dialog as one of the window's own (so the rename,

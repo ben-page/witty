@@ -39,7 +39,6 @@ impl WindowLife {
     }
 
     /// Whether the window has nothing (more) to detach from.
-    #[cfg(test)]
     pub(crate) fn detached(&self) -> bool {
         self.detached
     }

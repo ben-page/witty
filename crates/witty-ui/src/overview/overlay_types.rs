@@ -95,6 +95,8 @@ pub(super) const SHOW_FILTERS: [StateFilter; 7] = [
 pub(crate) enum Effect {
     /// Send this message.
     Send(ClientMsg),
+    /// Finish any held keys and reported focus before the next Preview message.
+    FinishPreview(TerminalId, Vec<witty_protocol::KeyEvent>),
     /// Close this terminal unless a program is running in it; `question` is asked if one is.
     CloseTerminal { term: TerminalId, question: String },
     /// Close the overlay.

@@ -738,14 +738,8 @@ fn a_window_that_gets_too_narrow_takes_the_focus_from_its_previews_terminal() {
     let focus = |term, focused| ClientMsg::FocusReport { term, focused };
     let preview = |term| ClientMsg::Preview { term };
     // The server takes it for this window's own terminals and its preview.
-    let own = vec![preview(None), focus(term(1), false)];
-    let streamed = vec![
-        preview(None),
-        preview(Some(term(3))),
-        focus(term(3), false),
-        preview(None),
-    ];
-    for (t, wanted) in [(term(1), own), (term(3), streamed)] {
+    for t in [term(1), term(3)] {
+        let wanted = vec![focus(t, false), preview(None)];
         let mut app = with_two_cards();
         select_term(&mut app, t);
         move_keyboard(&mut app, KeyboardAt::Preview);
@@ -794,13 +788,8 @@ fn a_key_held_as_the_window_gets_too_narrow_is_released_in_its_terminal() {
                 .after(0.1),
         );
         settled_in(&mut app, narrow);
-        app.take_sent();
+        assert_eq!(keys(&app), [pressed, released, (None, None)], "{t:?}");
         app.frame(FrameIn::new(up()).screen(narrow).after(0.1));
-        let wanted = if t == term(3) {
-            vec![(None, Some(t)), released, (None, None)]
-        } else {
-            vec![released]
-        };
-        assert_eq!(keys(&app), wanted, "{t:?}");
+        assert!(keys(&app).is_empty(), "{t:?}");
     }
 }

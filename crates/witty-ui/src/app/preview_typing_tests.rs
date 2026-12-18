@@ -4,7 +4,8 @@
 //! an input method's commit, a preedit starting and a paste. Only a terminal
 //! of the window's own workspace: another window's is never scrolled from a
 //! preview (the server refuses it). The preview's own keys type nothing and
-//! scroll nothing.
+//! scroll nothing. The child `releases` checks key and focus changes as a
+//! preview stops being shown.
 
 use egui::{Key, Modifiers};
 use witty_protocol::{ClientMsg, KeyKind, OverviewRequest, Pos, SplitDir, TerminalId, WireText};
@@ -212,3 +213,5 @@ fn typing_into_a_preview_drops_a_selection_only_in_its_terminal() {
         "the typed terminal's goes"
     );
 }
+
+mod releases;

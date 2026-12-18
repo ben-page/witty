@@ -65,9 +65,12 @@ impl ClientApp {
     /// and search for the next opening. (In a window with no workspace
     /// closing the overlay closes the window instead: see `close_overlay`.)
     pub(super) fn close_overview(&mut self) {
-        let Some(ov) = self.overview.take() else {
+        let Some(mut ov) = self.overview.take() else {
             return;
         };
+        if let Some((term, releases)) = ov.take_preview_input() {
+            self.finish_preview(term, releases);
+        }
         self.overview_list = ov.list_options();
         // Its updates still in flight are dropped, not kept as a stray copy
         // (only while the window has a workspace: see
@@ -228,6 +231,11 @@ impl ClientApp {
     /// asks for (a new `Preview`, a waiting dialog). Cheap when nothing
     /// changed; runs every `logic`.
     pub(super) fn refresh_overview(&mut self) {
+        // Keep the current selection while messages are suppressed. The
+        // latest view will rebuild the rows when an abort lifts the overlay.
+        if self.upgrade.holds_input() {
+            return;
+        }
         let mine = self.mirror.workspace().map(|w| w.id);
         let (now, hidden) = self
             .ctx

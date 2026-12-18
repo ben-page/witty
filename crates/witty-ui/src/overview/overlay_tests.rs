@@ -282,7 +282,10 @@ fn selection_change_sends_preview_for_own_terminals_too() {
     s.select(row_of(&s, 2));
     assert_eq!(
         s.take_effects(),
-        vec![Effect::Send(ClientMsg::Preview { term: Some(t(2)) })]
+        vec![
+            Effect::FinishPreview(t(1), vec![]),
+            Effect::Send(ClientMsg::Preview { term: Some(t(2)) })
+        ]
     );
     assert!(!s.streams(t(2)));
     s.select(row_of(&s, 2));
@@ -292,7 +295,10 @@ fn selection_change_sends_preview_for_own_terminals_too() {
     s.select(row_of(&s, 3));
     assert_eq!(
         s.take_effects(),
-        vec![Effect::Send(ClientMsg::Preview { term: Some(t(3)) })]
+        vec![
+            Effect::FinishPreview(t(2), vec![]),
+            Effect::Send(ClientMsg::Preview { term: Some(t(3)) })
+        ]
     );
     assert!(s.streams(t(3)));
     // A new view with the same selection: nothing again.
@@ -305,6 +311,7 @@ fn selection_change_sends_preview_for_own_terminals_too() {
     assert_eq!(
         s.take_effects(),
         vec![
+            Effect::FinishPreview(t(3), vec![]),
             Effect::StreamStopped(t(3)),
             Effect::Send(ClientMsg::Preview { term: Some(t(1)) }),
         ]
@@ -855,7 +862,8 @@ fn late_updates_of_a_stopped_preview_are_dropped_and_the_live_screen_wins() {
     // and an update for A still in flight is dropped (no copy is made).
     s.select(row_of(&s, 4));
     let effects = s.take_effects();
-    assert_eq!(effects[0], Effect::StreamStopped(t(3)));
+    assert_eq!(effects[0], Effect::FinishPreview(t(3), vec![]));
+    assert_eq!(effects[1], Effect::StreamStopped(t(3)));
     assert_eq!(s.streamed(), Some(t(4)));
 
     // Back to A: streamed again, so its updates are the preview's even if
@@ -903,7 +911,7 @@ fn two_selections_in_one_frame_stop_each_stream_once() {
     assert!(s.screen(None).is_none());
     s.apply_preview(&update(1, 2));
     assert!(s.screen(None).is_none(), "terminal 1's update shown");
-    // The key held in the first preview is released to no terminal.
+    // The old preview already released it. The physical release sends nothing.
     press(&mut s, &release);
     assert_eq!(s.take_effects(), vec![]);
 }

@@ -3,7 +3,7 @@
 //! or the Overview's own chord).
 
 use witty_config::{Action, Chord};
-use witty_protocol::{ClientMsg, KeyKind, WireText};
+use witty_protocol::{ClientMsg, KeyEvent, KeyKind, TerminalId, WireText};
 
 use super::PreviewState;
 use crate::input::is_modifier;
@@ -14,6 +14,14 @@ use crate::overview::overlay::Effect;
 use crate::overview::paste_pin::{PasteFor, PastePin};
 
 impl PreviewState {
+    /// Finish the held keys while the server still knows this preview.
+    pub(in crate::overview) fn take_input(&mut self) -> Option<(TerminalId, Vec<KeyEvent>)> {
+        // A heading can have the keyboard with no preview. Its keys also
+        // end here, but no terminal is owed their releases.
+        let releases = self.keys.release_all();
+        self.looked_at().map(|term| (term, releases))
+    }
+
     /// Types `text` into the previewed terminal as `ClientMsg::Text`, the
     /// path a key's text takes (an input method's commit).
     pub(in crate::overview) fn type_text(&mut self, text: String, effects: &mut Vec<Effect>) {
@@ -52,6 +60,14 @@ impl PreviewState {
         effects: &mut Vec<Effect>,
     ) {
         let mut routed = Vec::new();
+        // Keypad multiply has no egui key event. Its repeats follow only
+        // the preview that sent the press.
+        if unit
+            .text_keypad
+            .is_some_and(|k| k.kind == KeyKind::Repeat && !self.keys.holds_text(k.key))
+        {
+            return;
+        }
         self.keys.route(unit, tagger, exempt, &[], &mut routed);
         self.take_routed(routed, pin, effects);
     }
@@ -96,8 +112,7 @@ impl PreviewState {
                             self.typed = Some(term);
                             effects.push(Effect::Typing(term));
                         }
-                        // A release may come after the preview went undrawn.
-                        self.send_about(term, ClientMsg::Key { term, event }, effects);
+                        effects.push(Effect::Send(ClientMsg::Key { term, event }));
                     }
                 }
                 Routed::Text(text) => self.type_text(text, effects),

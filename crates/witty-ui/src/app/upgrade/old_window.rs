@@ -87,6 +87,7 @@ impl ClientApp {
         self.upgrade.serve();
         self.upgrade.hold_server_start(now);
         if !ended {
+            self.release_paused_preview();
             self.show_notice(UPGRADE_SILENT);
             self.ask_held_closes();
         }
@@ -127,7 +128,11 @@ impl ClientApp {
     /// carry out asks now. The message where a tab went goes: its button could switch this window away.
     pub(in crate::app) fn upgrade_aborted(&mut self, text: String) {
         tracing::warn!(%text, "the upgrade aborted");
+        let paused = self.upgrade.holds_input();
         self.upgrade.abort(text);
+        if paused {
+            self.release_paused_preview();
+        }
         self.toasts.withdraw_placed();
         self.ask_held_closes();
         self.ctx.request_repaint();

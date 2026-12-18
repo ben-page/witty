@@ -86,7 +86,12 @@ impl ClientApp {
         let preedit = self.ime.preedit_in(ImeTarget::OverviewSearch);
         let Some(ov) = &mut self.overview else { return };
         ov.set_lines(rows, rects.list.width());
-        ov.set_preview_drawn(rects.shows_preview());
+        // During upgrade, paint the Overview under the veil without changing
+        // the preview the server knows or acting on clicks through the veil.
+        let held = self.upgrade.holds_input();
+        if !held {
+            ov.set_preview_drawn(rects.shows_preview());
+        }
         let f = frame::draw(
             &self.ctx,
             ov,
@@ -95,6 +100,9 @@ impl ClientApp {
             &look,
             preedit,
         );
+        if held {
+            return;
+        }
         if let Some((rect, caret)) = f.search_caret() {
             self.ime_field_drawn(&self.ctx, ImeTarget::OverviewSearch, rect, caret);
         }

@@ -131,11 +131,20 @@ impl PreviewState {
     /// when that changes what is looked at.
     pub(super) fn set_drawn(&mut self, drawn: bool, effects: &mut Vec<Effect>) {
         if drawn != self.drawn {
+            self.finish_input(effects);
             self.drawn = drawn;
             self.current = false;
             if self.term.is_some() {
                 self.tell(effects);
             }
+        }
+    }
+
+    /// End this preview's input while the server still accepts it. A later
+    /// physical release cannot fall through to the next preview.
+    fn finish_input(&mut self, effects: &mut Vec<Effect>) {
+        if let Some((term, releases)) = self.take_input() {
+            effects.push(Effect::FinishPreview(term, releases));
         }
     }
 
@@ -281,11 +290,10 @@ impl PreviewState {
     ) {
         let changed = term != self.term;
         if changed {
+            self.finish_input(effects);
             self.term = term;
             self.current = false;
             self.typed = None;
-            // A release owed to the old preview must not reach the new one.
-            self.keys.forget();
             self.shown.mark_stale();
         }
         self.title.clear();

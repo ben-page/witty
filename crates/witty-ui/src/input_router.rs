@@ -45,10 +45,12 @@ struct Press {
     repeats: Option<usize>,
 }
 
-/// A press sent and not yet released.
+/// A press sent and still held physically.
 #[derive(Clone, Debug)]
 struct HeldPress {
-    event: KeyEvent,
+    /// Taken when a preview ends the press early. Keep its identity until
+    /// key-up so autorepeat and its text cannot type in the next preview.
+    event: Option<KeyEvent>,
     /// The press as egui reported it, and the keypad key it went as: its repeats go as that key too.
     pressed: PressedKey,
     /// The platform's code of the key: what tells it from its twin. `None` for a press without a tag.
@@ -96,7 +98,7 @@ impl HeldPress {
 /// last unit, [`finish_frame`](Self::finish_frame).
 #[derive(Debug, Default)]
 pub struct KeyRouter {
-    /// The presses sent and not yet released, in press order: at most one
+    /// The presses sent and still held, in press order: at most one
     /// for each key code, and one without a code for each key egui can tell
     /// from the others.
     held: Vec<HeldPress>,
@@ -143,15 +145,18 @@ impl KeyRouter {
                 .or_else(|| newest(&|h| h.code.is_none())),
             None => newest(&|_| true),
         };
-        let released = found.map(|i| self.held.remove(i).event);
+        let released = found.and_then(|i| self.held.remove(i).event);
         if let Some(press) = &released {
             out.push(Routed::Key(release_of(press, mods)));
         }
         self.held.retain(|h| {
             let stale = h.code.is_some() && !h.is_down(tagger) && at_place(h);
             // The same key's, pressed again since: one release is enough.
-            if stale && released.as_ref().is_none_or(|r| r.key != h.event.key) {
-                out.push(Routed::Key(release_of(&h.event, mods)));
+            if stale
+                && let Some(event) = &h.event
+                && released.as_ref().is_none_or(|r| r.key != event.key)
+            {
+                out.push(Routed::Key(release_of(event, mods)));
             }
             !stale
         });
@@ -184,6 +189,9 @@ impl KeyRouter {
                     Some(_) => None,
                     None => self.repeated(*key, physical, *repeat, tagger),
                 };
+                if repeats.is_some_and(|i| self.held[i].event.is_none()) {
+                    return;
+                }
                 let kind = if unit.tag.is_none() && (*repeat || repeats.is_some()) {
                     KeyKind::Repeat
                 } else {
@@ -267,6 +275,25 @@ impl KeyRouter {
         // egui reports no event for the key, so every modifier is the tap's.
         release.mods = mods.map_or(0, KeyMods::bits);
         out.push(Routed::Key(release));
+    }
+
+    /// Whether a text-only key is still held by this router.
+    pub(crate) fn holds_text(&self, key: KeypadKey) -> bool {
+        self.held_text.contains(&key)
+    }
+
+    /// Releases every press still held, preserving each key's wire identity.
+    /// The window supplies the current modifiers when it sends the releases.
+    pub(crate) fn release_all(&mut self) -> Vec<KeyEvent> {
+        self.held
+            .iter_mut()
+            .filter_map(|h| h.event.take().map(|event| release_of(&event, 0)))
+            .chain(
+                self.held_text
+                    .drain(..)
+                    .map(|k| KeyEvent::new(KeyCode::Named(keypad_name(k)), KeyKind::Release)),
+            )
+            .collect()
     }
 
     /// Forgets the presses sent and not released, so their releases are not
@@ -375,7 +402,9 @@ impl KeyRouter {
         match press.repeats.map(|i| &self.held[i]) {
             Some(held) if held.code.is_some() => {
                 // The same key whatever a modifier makes of it now: its release names its press.
-                event.key = held.event.key;
+                if let Some(previous) = &held.event {
+                    event.key = previous.key;
+                }
             }
             _ => self.hold(press, &event),
         }
@@ -396,7 +425,7 @@ impl KeyRouter {
             h.code != press.code || (h.code.is_none() && !same_key)
         });
         self.held.push(HeldPress {
-            event: event.clone(),
+            event: Some(event.clone()),
             pressed,
             code: press.code,
         });

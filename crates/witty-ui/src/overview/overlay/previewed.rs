@@ -4,7 +4,7 @@
 
 use std::time::{Duration, Instant};
 
-use witty_protocol::{ClientMsg, TermUpdate, TerminalId};
+use witty_protocol::{ClientMsg, KeyEvent, TermUpdate, TerminalId};
 use witty_render::GridView;
 
 use super::{KeyboardAt, OverviewState};
@@ -14,6 +14,11 @@ use crate::overview::preview_state::PreviewState;
 use crate::term_view::TermView;
 
 impl OverviewState {
+    /// The drawn preview and its owed releases, taken on close or after an upgrade pause.
+    pub(crate) fn take_preview_input(&mut self) -> Option<(TerminalId, Vec<KeyEvent>)> {
+        self.preview.take_input()
+    }
+
     /// The terminal the keyboard types into: the previewed one while the
     /// keys are in the preview, else none (the list and filter take them).
     #[must_use]
