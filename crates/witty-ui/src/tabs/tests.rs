@@ -8,6 +8,7 @@ use super::tab::{click_command, close_rect, repo_marker_area, status_slot, title
 use super::*;
 use crate::chrome;
 use crate::new_button::PINNED_W;
+use crate::test_events::{button, primary};
 use crate::test_frame::HeadlessUi;
 use egui::{Color32, FontId, pos2};
 use witty_config::{RepoMarker, Rgb, TAB_MAX_WIDTH_DEFAULT, TAB_MAX_WIDTH_MIN};
@@ -405,15 +406,6 @@ fn bar_of(list: &[TabView]) -> Bar {
     bar
 }
 
-fn button(pos: egui::Pos2, button: egui::PointerButton, pressed: bool) -> egui::Event {
-    egui::Event::PointerButton {
-        pos,
-        button,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    }
-}
-
 /// Presses on tab `from` of `list` and drags it onto `onto` (a point);
 /// returns what each frame picked.
 fn start_drag(
@@ -425,7 +417,7 @@ fn start_drag(
     let at = bar.rects[from].center();
     let picked = vec![
         bar.step(list, vec![egui::Event::PointerMoved(at)]),
-        bar.step(list, vec![button(at, egui::PointerButton::Primary, true)]),
+        bar.step(list, vec![primary(at, true)]),
         bar.step(list, vec![egui::Event::PointerMoved(at + vec2(10.0, 0.0))]),
         bar.step(list, vec![egui::Event::PointerMoved(onto)]),
         bar.step(list, Vec::new()),
@@ -448,8 +440,8 @@ fn dragged(bar: &Bar) -> Option<TabId> {
 fn click(bar: &mut Bar, list: &[TabView], at: egui::Pos2) -> Vec<Option<Command>> {
     vec![
         bar.step(list, vec![egui::Event::PointerMoved(at)]),
-        bar.step(list, vec![button(at, egui::PointerButton::Primary, true)]),
-        bar.step(list, vec![button(at, egui::PointerButton::Primary, false)]),
+        bar.step(list, vec![primary(at, true)]),
+        bar.step(list, vec![primary(at, false)]),
     ]
 }
 
@@ -458,7 +450,7 @@ fn click(bar: &mut Bar, list: &[TabView], at: egui::Pos2) -> Vec<Option<Command>
 fn release(bar: &mut Bar, list: &[TabView], at: egui::Pos2) -> Vec<Option<Command>> {
     vec![
         bar.step(list, vec![egui::Event::PointerMoved(at)]),
-        bar.step(list, vec![button(at, egui::PointerButton::Primary, false)]),
+        bar.step(list, vec![primary(at, false)]),
     ]
 }
 
@@ -581,13 +573,7 @@ fn a_click_after_a_lost_tab_release_selects() {
     picked.push(bar.step(&all, vec![egui::Event::WindowFocused(true)]));
     let second = bar.rects[1].center();
     picked.push(bar.step(&all, vec![egui::Event::PointerMoved(second)]));
-    picked.push(bar.step(
-        &all,
-        vec![
-            button(second, egui::PointerButton::Primary, true),
-            button(second, egui::PointerButton::Primary, false),
-        ],
-    ));
+    picked.push(bar.step(&all, vec![primary(second, true), primary(second, false)]));
     assert_eq!(
         commands(picked),
         vec![Command::SelectTab(TabId::from(1))],
@@ -599,13 +585,7 @@ fn a_click_after_a_lost_tab_release_selects() {
     let mut bar = bar_of(&all);
     let at = front(bar.rects[0]);
     let mut picked = start_drag(&mut bar, &all, 3, at);
-    picked.push(bar.step(
-        &all,
-        vec![
-            button(at, egui::PointerButton::Primary, false),
-            button(at, egui::PointerButton::Primary, true),
-        ],
-    ));
+    picked.push(bar.step(&all, vec![primary(at, false), primary(at, true)]));
     assert_eq!(
         commands(picked),
         vec![Command::MoveTab {
@@ -1102,13 +1082,18 @@ fn a_drop_keeps_its_order_until_the_new_order_arrives() {
 /// each frame picked.
 fn open_menu(bar: &mut Bar, list: &[TabView], index: usize) -> Vec<Option<Command>> {
     let at = bar.rects[index].center();
+    let secondary = |pressed| {
+        button(
+            at,
+            egui::PointerButton::Secondary,
+            pressed,
+            egui::Modifiers::NONE,
+        )
+    };
     let picked = vec![
         bar.step(list, vec![egui::Event::PointerMoved(at)]),
-        bar.step(list, vec![button(at, egui::PointerButton::Secondary, true)]),
-        bar.step(
-            list,
-            vec![button(at, egui::PointerButton::Secondary, false)],
-        ),
+        bar.step(list, vec![secondary(true)]),
+        bar.step(list, vec![secondary(false)]),
         bar.step(list, Vec::new()),
     ];
     assert!(bar.text_rect("Close").is_some(), "the tab menu is open");
@@ -1122,11 +1107,7 @@ fn click_entry(bar: &mut Bar, list: &[TabView], entry: &str) -> Vec<Option<Comma
         .text_rect(entry)
         .unwrap_or_else(|| panic!("no menu entry {entry:?}"))
         .center();
-    vec![
-        bar.step(list, vec![egui::Event::PointerMoved(at)]),
-        bar.step(list, vec![button(at, egui::PointerButton::Primary, true)]),
-        bar.step(list, vec![button(at, egui::PointerButton::Primary, false)]),
-    ]
+    click(bar, list, at)
 }
 
 #[test]
@@ -2947,6 +2928,50 @@ fn a_drop_on_the_picker_lands_before_the_first_tab() {
             "{width}"
         );
     }
+}
+
+#[test]
+fn a_drop_beside_the_picker_on_an_empty_first_row_appends() {
+    // Equal widths keep the end slot at the last tab's original bounds.
+    let all = tabs(&["tab 0"; 4]);
+    let width = 160.0 + numbered_tab_width() / 2.0;
+    let mut bar = led_bar(&all, 160.0, width);
+    let picker = bar.lead_rect;
+    let rows = bar.rows();
+    assert!(
+        rows.len() >= 2 && rows[0].is_empty(),
+        "only the picker belongs on row one: {rows:?}"
+    );
+
+    // The pointer is on the bar, past the picker and beyond the next row's reach.
+    let area = bar.cache.area.expect("the tab bar was drawn");
+    let at = pos2(
+        f32::midpoint(picker.right(), area.right()),
+        picker.center().y,
+    );
+    assert!(picker.is_positive() && at.x > picker.right() && area.contains(at));
+    assert!(bar.rects[0].top() - at.y > crate::tab_drag::ROW_REACH);
+
+    let end = bar.rects[3];
+    let preview = start_drag(&mut bar, &all, 2, at);
+    assert!(
+        commands(preview).is_empty(),
+        "the drag only previews the move"
+    );
+    assert_eq!(bar.lead_rect, picker, "the picker stays in place");
+    let slot = bar.slot().expect("a slot is open");
+    assert!(
+        !slot.intersect(picker).is_positive(),
+        "{slot:?} covers {picker:?}"
+    );
+    assert!(near(slot, end), "slot {slot:?}, expected {end:?}");
+    assert_eq!(
+        commands(release(&mut bar, &all, at)),
+        vec![Command::MoveTab {
+            tab: all[2].id,
+            to: 3
+        }]
+    );
 }
 
 #[test]

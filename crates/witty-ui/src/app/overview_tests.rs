@@ -19,7 +19,7 @@ use super::ClientApp;
 use super::test_support::{AREA, CELL_PX, FrameIn, callback_rects, split, term, term_view};
 use crate::mirror::test_views::update;
 use crate::overview::{CARD_GAP, GroupBy, KeyboardAt, Row, SEEN_DWELL, frame};
-use crate::test_events::press_with;
+use crate::test_events::{press_with, primary};
 
 mod opening;
 
@@ -359,12 +359,14 @@ pub(super) fn with_two_cards() -> ClientApp {
 /// A primary click at `pos`: the press in one frame, the release in the
 /// next, with `after` drawn over the Overview in both.
 fn click(app: &mut ClientApp, pos: Pos2, mut after: impl FnMut(&egui::Context)) {
-    let button = |pressed| crate::test_events::primary(pos, pressed);
     app.frame_then(
-        FrameIn::new(vec![Event::PointerMoved(pos), button(true)]).after(0.1),
+        FrameIn::new(vec![Event::PointerMoved(pos), primary(pos, true)]).after(0.1),
         &mut after,
     );
-    app.frame_then(FrameIn::new(vec![button(false)]).after(0.1), &mut after);
+    app.frame_then(
+        FrameIn::new(vec![primary(pos, false)]).after(0.1),
+        &mut after,
+    );
 }
 
 fn layout() -> frame::OverlayRects {
@@ -593,13 +595,12 @@ fn clicks_apart_with(
     gap: f64,
     between: impl FnOnce(&mut ClientApp, f64),
 ) {
-    let button = |pressed| crate::test_events::primary(pos, pressed);
     let t0 = app.ctx.input(|i| i.time) + 1.0;
-    app.frame(FrameIn::new(vec![Event::PointerMoved(pos), button(true)]).at(t0));
-    app.frame(FrameIn::new(vec![button(false)]).at(t0 + 0.05));
+    app.frame(FrameIn::new(vec![Event::PointerMoved(pos), primary(pos, true)]).at(t0));
+    app.frame(FrameIn::new(vec![primary(pos, false)]).at(t0 + 0.05));
     between(app, t0);
-    app.frame(FrameIn::new(vec![button(true)]).at(t0 + gap));
-    app.frame(FrameIn::new(vec![button(false)]).at(t0 + gap + 0.05));
+    app.frame(FrameIn::new(vec![primary(pos, true)]).at(t0 + gap));
+    app.frame(FrameIn::new(vec![primary(pos, false)]).at(t0 + gap + 0.05));
     app.frame(FrameIn::new(vec![]).at(t0 + gap + 0.15));
 }
 
@@ -675,20 +676,14 @@ fn a_double_click_right_after_a_click_on_another_row_opens() {
         };
         (at(2), at(4))
     };
-    let button = |pos, pressed| Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    };
     let t0 = app.ctx.input(|i| i.time) + 1.0;
     let frames = [
-        (0.0, vec![Event::PointerMoved(a), button(a, true)]),
-        (0.05, vec![button(a, false)]),
-        (0.15, vec![Event::PointerMoved(b), button(b, true)]),
-        (0.2, vec![button(b, false)]),
-        (0.3, vec![button(b, true)]),
-        (0.35, vec![button(b, false)]),
+        (0.0, vec![Event::PointerMoved(a), primary(a, true)]),
+        (0.05, vec![primary(a, false)]),
+        (0.15, vec![Event::PointerMoved(b), primary(b, true)]),
+        (0.2, vec![primary(b, false)]),
+        (0.3, vec![primary(b, true)]),
+        (0.35, vec![primary(b, false)]),
         (0.45, vec![]),
     ];
     for (n, (dt, events)) in frames.into_iter().enumerate() {
@@ -965,20 +960,14 @@ fn a_click_elsewhere_between_two_clicks_on_a_row_is_no_double_click() {
     };
     let sheet = layout().sheet;
     let blank = pos2(sheet.left() + 6.0, sheet.center().y);
-    let button = |pos, pressed| Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    };
     let t0 = app.ctx.input(|i| i.time) + 1.0;
     for (dt, events) in [
-        (0.0, vec![Event::PointerMoved(row), button(row, true)]),
-        (0.05, vec![button(row, false)]),
-        (0.1, vec![Event::PointerMoved(blank), button(blank, true)]),
-        (0.15, vec![button(blank, false)]),
-        (0.2, vec![Event::PointerMoved(row), button(row, true)]),
-        (0.25, vec![button(row, false)]),
+        (0.0, vec![Event::PointerMoved(row), primary(row, true)]),
+        (0.05, vec![primary(row, false)]),
+        (0.1, vec![Event::PointerMoved(blank), primary(blank, true)]),
+        (0.15, vec![primary(blank, false)]),
+        (0.2, vec![Event::PointerMoved(row), primary(row, true)]),
+        (0.25, vec![primary(row, false)]),
         (0.35, vec![]),
     ] {
         app.frame(FrameIn::new(events).at(t0 + dt));
@@ -1034,23 +1023,17 @@ fn a_click_on_a_heading_between_two_clicks_on_a_row_is_no_double_click() {
         };
         (at(x), at(h))
     };
-    let button = |pos, pressed| Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    };
     let t0 = app.ctx.input(|i| i.time) + 1.0;
     for (dt, events) in [
-        (0.0, vec![Event::PointerMoved(row), button(row, true)]),
-        (0.05, vec![button(row, false)]),
+        (0.0, vec![Event::PointerMoved(row), primary(row, true)]),
+        (0.05, vec![primary(row, false)]),
         (
             0.1,
-            vec![Event::PointerMoved(heading), button(heading, true)],
+            vec![Event::PointerMoved(heading), primary(heading, true)],
         ),
-        (0.15, vec![button(heading, false)]),
-        (0.2, vec![Event::PointerMoved(row), button(row, true)]),
-        (0.25, vec![button(row, false)]),
+        (0.15, vec![primary(heading, false)]),
+        (0.2, vec![Event::PointerMoved(row), primary(row, true)]),
+        (0.25, vec![primary(row, false)]),
         (0.35, vec![]),
     ] {
         app.frame(FrameIn::new(events).at(t0 + dt));
@@ -1467,11 +1450,10 @@ fn a_streamed_terminal_a_pane_comes_to_show_stops_streaming() {
 /// unfocused, so the preview's dwell asks for none.
 fn repaints_for_click(app: &mut ClientApp, pos: Pos2) -> Vec<egui::RepaintCause> {
     let crate_dir = file!().split("/src/").next().expect("a path");
-    let button = |pressed| crate::test_events::primary(pos, pressed);
     let mut asked = Vec::new();
     for (n, events) in [
-        vec![Event::PointerMoved(pos), button(true)],
-        vec![button(false)],
+        vec![Event::PointerMoved(pos), primary(pos, true)],
+        vec![primary(pos, false)],
         vec![],
     ]
     .into_iter()

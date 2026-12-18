@@ -325,6 +325,7 @@ fn list_menu(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_events::{click_at, primary};
     use crate::test_frame::HeadlessUi;
     use witty_config::WindowMode;
     use witty_protocol::{SplitDir, TerminalId};
@@ -362,13 +363,7 @@ mod tests {
         let _ = frame(vec![]);
         let at = click(area.get());
         let _ = frame(vec![egui::Event::PointerMoved(at)]);
-        let button = |pressed| egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        };
-        frame(vec![button(true), button(false)]).clicked_labels()
+        frame(vec![primary(at, true), primary(at, false)]).clicked_labels()
     }
 
     #[test]
@@ -520,7 +515,7 @@ mod tests {
         let _ = frame(vec![]);
         let list = pos2(area.get().right() - 4.0, area.get().center().y);
         let _ = frame(vec![egui::Event::PointerMoved(list)]);
-        let _ = frame(crate::test_events::click_at(list));
+        let _ = frame(click_at(list));
         frame
     }
 
@@ -530,7 +525,7 @@ mod tests {
         let mut frame = open_list(facts);
         let at = frame(vec![]).1.text_rect(label).center();
         let _ = frame(vec![egui::Event::PointerMoved(at)]);
-        frame(crate::test_events::click_at(at)).0
+        frame(click_at(at)).0
     }
 
     /// New Window is in the drawn list in switcher mode and window mode, and not in single window mode.
@@ -665,13 +660,7 @@ mod tests {
         fn open_list_and_leave(&self) -> Drawn {
             let at = self.right();
             let _ = self.hover(at);
-            let button = |pressed| egui::Event::PointerButton {
-                pos: at,
-                button: egui::PointerButton::Primary,
-                pressed,
-                modifiers: egui::Modifiers::NONE,
-            };
-            let _ = self.frame(vec![button(true), button(false)]);
+            let _ = self.frame(vec![primary(at, true), primary(at, false)]);
             self.hover(pos2(500.0, 500.0))
         }
     }
@@ -764,7 +753,7 @@ mod tests {
                 let _ = frame(vec![]);
                 let p = at(area.get());
                 let _ = frame(vec![egui::Event::PointerMoved(p)]);
-                let picked = frame(crate::test_events::click_at(p)).0;
+                let picked = frame(click_at(p)).0;
                 let open = frame(vec![]).1.has_text("New Window");
                 (picked, open)
             };
@@ -836,14 +825,14 @@ mod tests {
             let _ = frame(vec![]);
             let arrow = frame(vec![]).text_rect(ARROW).center();
             let _ = frame(vec![egui::Event::PointerMoved(arrow)]);
-            let mut drawn = frame(crate::test_events::click_at(arrow));
+            let mut drawn = frame(click_at(arrow));
             // Until the list has faded in.
             for _ in 0..12 {
                 drawn = frame(vec![]);
             }
             let row = drawn.text_rect(shortcut).center();
             let _ = frame(vec![egui::Event::PointerMoved(row)]);
-            let drawn = frame(vec![crate::test_events::primary(row, true)]);
+            let drawn = frame(vec![primary(row, true)]);
             let fill = drawn.fill_under(shortcut);
             assert_eq!(fill, colors.menu_hover, "{name}");
             let r = contrast32(drawn.text_color(shortcut), fill);
