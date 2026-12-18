@@ -24,13 +24,14 @@ pub(super) fn background(ui: &Ui, r: &Response, active: bool, c: &ChromeColors) 
 
 pub(super) fn navigation(
     ui: &mut Ui,
+    id: egui::Id,
     title: &str,
     detail: &str,
     active: bool,
     c: &ChromeColors,
 ) -> Response {
-    let (rect, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), 44.0), egui::Sense::click());
+    let (_, rect) = ui.allocate_space(vec2(ui.available_width(), 40.0));
+    let response = ui.interact(rect, id, egui::Sense::click());
     if ui.is_rect_visible(rect) {
         background(ui, &response, active, c);
         let text = |s: &str, y, font, color| {
@@ -100,4 +101,120 @@ pub(super) fn file(
             format!("{code} {name}"),
         )
     });
+}
+
+/// The two pages stay in reach even when a repository has many refs.
+pub(super) fn page(
+    ui: &mut Ui,
+    title: &str,
+    count: Option<usize>,
+    active: bool,
+    c: &ChromeColors,
+) -> Response {
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(ui.available_width(), 32.0), egui::Sense::click());
+    let color = if !ui.is_enabled() {
+        c.dim
+    } else if active {
+        c.link_text
+    } else {
+        c.strong
+    };
+    background(ui, &response, active, c);
+    let p = ui.painter();
+    let mid = rect.left_center() + vec2(18.0, 0.0);
+    let stroke = egui::Stroke::new(1.4, color);
+    if let Some(count) = count {
+        // Document with two lines.
+        p.rect_stroke(
+            egui::Rect::from_center_size(mid, vec2(11.0, 14.0)),
+            1.5,
+            stroke,
+            egui::StrokeKind::Middle,
+        );
+        for y in [-2.0, 2.0] {
+            p.line_segment([mid + vec2(-3.0, y), mid + vec2(3.0, y)], stroke);
+        }
+        if count > 0 {
+            number(ui, rect, count, color);
+        }
+    } else {
+        p.circle_stroke(mid, 7.0, stroke);
+        p.line_segment([mid - vec2(0.0, 4.5), mid], stroke);
+        p.line_segment([mid, mid + vec2(3.5, 2.0)], stroke);
+    }
+    line_text::paint(
+        p,
+        title,
+        rect.left() + 35.0,
+        rect.right() - 36.0,
+        mid.y,
+        (&FontId::proportional(14.0), color),
+    );
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Tab, ui.is_enabled(), active, title)
+    });
+    response
+}
+
+fn number(ui: &Ui, rect: egui::Rect, count: usize, color: Color32) {
+    ui.painter().text(
+        rect.right_center() - vec2(8.0, 0.0),
+        egui::Align2::RIGHT_CENTER,
+        count.to_string(),
+        FontId::proportional(12.0),
+        color,
+    );
+}
+
+pub(super) fn section(
+    ui: &mut Ui,
+    label: &str,
+    count: usize,
+    open: &mut bool,
+    c: &ChromeColors,
+) -> bool {
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(ui.available_width(), 25.0), egui::Sense::click());
+    if response.clicked() {
+        *open = !*open;
+    }
+    if ui.is_rect_visible(rect) {
+        background(ui, &response, false, c);
+        let mid = rect.left_center() + vec2(10.0, 0.0);
+        let points = if *open {
+            [
+                mid + vec2(-4.0, -2.0),
+                mid + vec2(0.0, 2.0),
+                mid + vec2(4.0, -2.0),
+            ]
+        } else {
+            [
+                mid + vec2(-2.0, -4.0),
+                mid + vec2(2.0, 0.0),
+                mid + vec2(-2.0, 4.0),
+            ]
+        };
+        ui.painter().add(egui::Shape::line(
+            points.to_vec(),
+            egui::Stroke::new(1.5, c.dim),
+        ));
+        line_text::paint(
+            ui.painter(),
+            label,
+            rect.left() + 22.0,
+            rect.right() - 40.0,
+            mid.y,
+            (&FontId::proportional(13.0), c.strong),
+        );
+        number(ui, rect, count, c.dim);
+    }
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::Role::Button,
+            ui.is_enabled(),
+            format!("{label}, {count}"),
+        )
+    });
+    *open
 }

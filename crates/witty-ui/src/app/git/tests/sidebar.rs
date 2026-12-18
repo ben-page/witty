@@ -1,0 +1,350 @@
+//! Clicks on the actual worktree and terminal rows, including keyboard focus and renames.
+//! The `gestures` tests also cover compact layouts and interrupted clicks.
+mod gestures;
+use super::*;
+use crate::app::test_support::{shapes, split, tabs};
+use egui::{Modifiers, PointerButton};
+use witty_protocol::{AgentView, ScratchView, SplitDir, TerminalView, WireName};
+
+fn path(p: &str) -> WirePath {
+    WirePath::new(p).expect("fits")
+}
+
+fn terminal(n: u64) -> TerminalView {
+    TerminalView {
+        id: term(n),
+        context: Some(ContextView {
+            worktree: Some(path("/repo")),
+            ..ContextView::default()
+        }),
+        agent: Some(AgentView {
+            name: WireName::cut("Detected agent"),
+            title: Some(WireName::cut("Different session")),
+            ..AgentView::default()
+        }),
+        ..TerminalView::default()
+    }
+}
+
+fn showing(mut ws: WorkspaceView) -> ClientApp {
+    let mut app = ClientApp::keyboard_on_1();
+    let mut git = tab(9);
+    git.title = WireName::cut("Git · repo");
+    if let TabContentView::Git { source, .. } = &mut git.content {
+        *source = Some(term(1));
+    }
+    ws.tabs.try_push(git).expect("room");
+    ws.active_tab = 1;
+    app.show(ws);
+    let mut s = GitSnapshot {
+        root: path("/repo"),
+        repo: path("/repo/.git"),
+        branch: WireText::cut("main"),
+        upstream: Some((WireText::cut("origin/main"), 2, 3)),
+        ..GitSnapshot::default()
+    };
+    for name in ["/repo", "/linked", "/third", "/gone"] {
+        s.worktrees
+            .try_push(GitWorktree {
+                path: path(name),
+                branch: WireText::cut("feature"),
+                prunable: name == "/gone",
+                locked: false,
+            })
+            .expect("room");
+    }
+    app.git.views.get_mut(&TabId(9)).expect("view").receive(
+        1,
+        GitQuery::Refresh,
+        GitAnswer::Snapshot(Box::new(s)),
+    );
+    app.git.serial = 1;
+    app.frame(FrameIn::idle().after(0.05));
+    app.take_sent();
+    app
+}
+
+fn review() -> ClientApp {
+    showing(tabs(&[(3, 1)], 0))
+}
+
+fn sidebar_title(out: &egui::FullOutput, label: &str) -> Vec<egui::Pos2> {
+    let below = text(out, "Terminals").1.bottom();
+    shapes(out)
+        .into_iter()
+        .filter_map(|shape| match shape {
+            egui::Shape::Text(t) if t.pos.y > below && t.galley.text() == label => {
+                Some(t.galley.rect.translate(t.pos.to_vec2()).center())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn point(app: &mut ClientApp, pos: egui::Pos2, button: PointerButton) {
+    app.frame(FrameIn::new(vec![egui::Event::PointerMoved(pos)]).after(0.03));
+    for pressed in [true, false] {
+        let e = crate::test_events::button(pos, button, pressed, Modifiers::NONE);
+        app.frame(FrameIn::new(vec![e]).after(0.03));
+    }
+}
+
+#[test]
+fn a_terminal_uses_its_live_tab_title_and_keeps_its_own_focus_target() {
+    let mut ws = tabs(&[(3, 1)], 0);
+    ws.tabs[0].title = WireName::cut("My review");
+    ws.terminals.try_push(terminal(1)).expect("room");
+    let mut app = showing(ws);
+    let out = app.frame(FrameIn::idle());
+    assert_eq!(sidebar_title(&out, "My review").len(), 1);
+    let mut renamed = app.mirror.workspace().cloned().expect("workspace");
+    renamed.tabs[0].title = WireName::cut("Renamed review");
+    app.show(renamed);
+    let out = app.frame(FrameIn::idle());
+    assert_eq!(sidebar_title(&out, "My review"), []);
+    let positions = sidebar_title(&out, "Renamed review");
+    assert_eq!(positions.len(), 1);
+    point(&mut app, positions[0], PointerButton::Primary);
+    assert!(
+        app.take_sent()
+            .contains(&ClientMsg::Focus { term: term(1) })
+    );
+}
+
+#[test]
+fn split_panes_share_the_tab_title_but_keep_separate_destinations_and_scratch_is_named() {
+    let mut ws = split(SplitDir::Right, term(1), term(2));
+    ws.tabs[0].title = WireName::cut("Work in progress");
+    ws.scratch = Some(ScratchView {
+        term: term(3),
+        shown: false,
+    });
+    // Match by ID even if the terminal records are in a different order.
+    ws.terminals = [terminal(2), terminal(1), terminal(3)].into();
+    let mut app = showing(ws);
+    let out = app.frame(FrameIn::idle());
+    let positions = sidebar_title(&out, "Work in progress");
+    assert_eq!(positions.len(), 2);
+    assert_eq!(sidebar_title(&out, "Scratch Terminal").len(), 1);
+    point(&mut app, positions[1], PointerButton::Primary);
+    assert!(
+        app.take_sent()
+            .contains(&ClientMsg::Focus { term: term(2) })
+    );
+}
+
+fn opens(app: &ClientApp) -> Vec<ClientMsg> {
+    app.take_sent()
+        .into_iter()
+        .filter(|m| matches!(m, ClientMsg::OpenGit { .. }))
+        .collect()
+}
+
+#[test]
+fn a_double_click_opens_only_one_new_neighbor_without_switching_the_original() {
+    let mut app = review();
+    click(&mut app, "linked");
+    assert!(
+        opens(&app).is_empty(),
+        "the first click must leave the original alone"
+    );
+    click(&mut app, "linked");
+    assert!(matches!(
+        opens(&app).as_slice(),
+        [ClientMsg::OpenGit { another: true, .. }]
+    ));
+    app.frame(FrameIn::idle().after(0.6));
+    assert_eq!(opens(&app), []);
+}
+
+#[test]
+fn the_worktree_context_menu_can_open_in_the_next_tab() {
+    let mut app = review();
+    let pos = text(&app.frame(FrameIn::idle()), "linked").1.center();
+    point(&mut app, pos, PointerButton::Secondary);
+    assert_eq!(opens(&app), []);
+    click(&mut app, "Open in Next Tab");
+    assert!(matches!(
+        opens(&app).as_slice(),
+        [ClientMsg::OpenGit { another: true, .. }]
+    ));
+}
+
+#[test]
+fn tabs_lead_the_sidebar_and_the_repository_summary_stays_on_the_right() {
+    let mut app = review();
+    let out = app.frame(FrameIn::idle());
+    let mut previous = text(&out, "Working Copy").1;
+    let summary = text(&out, "origin/main   ·   2 ahead   3 behind").1;
+    assert!(summary.top() > previous.top());
+    assert!(previous.right() < text(&out, "Refresh").1.left());
+    for label in [
+        "History",
+        "Worktrees",
+        "Branches",
+        "Remotes",
+        "Tags",
+        "Stashes",
+        "Submodules",
+        "Terminals",
+    ] {
+        let row = text(&out, label).1;
+        assert!(row.top() > previous.bottom(), "{label} above {previous:?}");
+        assert!(row.right() < summary.left(), "{label} overlaps summary");
+        previous = row;
+    }
+    click(&mut app, "Working Copy");
+    assert!(app.take_sent().contains(&ClientMsg::GitPage {
+        tab: TabId(9),
+        page: GitPageView::Changes
+    }));
+    text(&app.frame(FrameIn::idle()), "Working tree clean");
+    click(&mut app, "History");
+    assert!(app.take_sent().contains(&ClientMsg::GitPage {
+        tab: TabId(9),
+        page: GitPageView::History
+    }));
+}
+
+#[test]
+fn a_single_click_switches_the_original_only_once_and_only_for_the_last_live_target() {
+    let mut app = review();
+    click(&mut app, "linked");
+    click(&mut app, "third");
+    assert_eq!(opens(&app), []);
+    app.frame(FrameIn::idle().after(0.5));
+    assert_eq!(
+        opens(&app),
+        vec![ClientMsg::OpenGit {
+            workspace: app.git.workspace.expect("workspace"),
+            target: GitOpen::Worktree {
+                tab: TabId(9),
+                path: path("/third")
+            },
+            another: false
+        }]
+    );
+    app.frame(FrameIn::idle().after(0.5));
+    assert_eq!(opens(&app), []);
+    for row in ["repo", "gone · Missing"] {
+        click(&mut app, row);
+        app.frame(FrameIn::idle().after(0.5));
+        assert_eq!(opens(&app), []);
+    }
+}
+
+#[test]
+fn changing_the_folder_discards_old_results_and_rechecks_only_this_tabs_recent_paths() {
+    let mut app = review();
+    let mut ws = app.mirror.workspace().cloned().expect("workspace");
+    let git = TabId(9);
+    app.git
+        .views
+        .get_mut(&git)
+        .expect("view")
+        .start(42, &GitQuery::Refresh, 0.0);
+    app.handle(ServerMsg::GitResult {
+        workspace: ws.id,
+        tab: git,
+        request: 42,
+        answer: GitAnswer::Snapshot(Box::new(GitSnapshot {
+            root: path("/repo"),
+            branch: WireText::cut("old-branch"),
+            ..GitSnapshot::default()
+        })),
+    });
+    assert_eq!(
+        app.mirror.tab_decos()[1].branch.as_deref(),
+        Some("old-branch")
+    );
+    app.git
+        .views
+        .get_mut(&git)
+        .expect("view")
+        .start(43, &GitQuery::Refresh, 0.0);
+    let target = |ws: &mut WorkspaceView, name: &str| {
+        if let TabContentView::Git { folder, .. } = &mut ws.tabs[1].content {
+            *folder = Some(path(name));
+        }
+    };
+    target(&mut ws, "/linked");
+    app.show(ws.clone());
+    assert_ne!(
+        app.mirror.tab_decos()[1].branch.as_deref(),
+        Some("old-branch")
+    );
+    assert!(!app.git.views[&git].authorized);
+    assert!(app.git.result(ws.id, git, 43, files(&["stale"])).is_none());
+    assert!(app.git.views[&git].board.is_none());
+    // A switch can be abandoned before giving an unfamiliar path access.
+    click(&mut app, "Back to Previous Worktree");
+    assert!(
+        matches!(opens(&app).as_slice(),[ClientMsg::OpenGit{target:GitOpen::Worktree{tab:TabId(9),path:p},another:false,..}] if p.as_str()=="/repo")
+    );
+    target(&mut ws, "/repo");
+    app.show(ws.clone());
+    app.frame(FrameIn::idle());
+    assert_eq!(read_sent(&app).1, GitQuery::Refresh);
+    ws.tabs[1].id = TabId(99);
+    app.show(ws);
+    assert!(!app.git.views[&TabId(99)].authorized);
+}
+
+#[test]
+fn selecting_a_branch_reveals_its_commit_and_an_off_page_tag_still_has_a_patch() {
+    use witty_protocol::{GitRefKind, GitReference};
+    let mut app = review();
+    let git = TabId(9);
+    let view = app.git.views.get_mut(&git).expect("view");
+    let mut s = view.board.take().expect("board").data;
+    let tip = WireText::cut("a".repeat(40));
+    let older = WireText::cut("b".repeat(40));
+    s.references = [
+        GitReference {
+            name: WireText::cut("feature/sidebar"),
+            kind: GitRefKind::Branch,
+            oid: Some(tip.clone()),
+        },
+        GitReference {
+            name: WireText::cut("v1"),
+            kind: GitRefKind::Tag,
+            oid: Some(older),
+        },
+    ]
+    .into();
+    s.commits = [
+        GitCommit {
+            oid: WireText::cut("c".repeat(40)),
+            subject: WireText::cut("Latest"),
+            ..GitCommit::default()
+        },
+        GitCommit {
+            oid: tip,
+            subject: WireText::cut("Earlier"),
+            ..GitCommit::default()
+        },
+    ]
+    .into();
+    s.more_commits = true;
+    view.pending = None;
+    view.receive(3, GitQuery::Refresh, GitAnswer::Snapshot(s));
+    view.switch(GitPageView::Changes);
+    view.search = "does not match".to_owned();
+    app.git.serial = 3;
+    app.frame(FrameIn::idle());
+    app.take_sent();
+    click(&mut app, "feature/sidebar");
+    let out = app.frame(FrameIn::idle());
+    text(&out, "Earlier");
+    let (req, query) = read_sent(&app);
+    assert_eq!(query, GitQuery::Commit(1));
+    let ws = app.git.workspace.expect("workspace");
+    preview(&mut app, ws, req);
+    click(&mut app, "Tags");
+    click(&mut app, "v1");
+    app.frame(FrameIn::idle());
+    let (req, query) = read_sent(&app);
+    assert_eq!(query, GitQuery::Reference(1));
+    preview(&mut app, ws, req);
+    visible_patch(&app.frame(FrameIn::idle()));
+}

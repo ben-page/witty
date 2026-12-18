@@ -10,7 +10,7 @@ pub fn oid(bytes: &[u8]) -> bool {
     matches!(bytes.len(), 40 | 64) && bytes.iter().all(u8::is_ascii_hexdigit)
 }
 
-fn label(bytes: &[u8]) -> String {
+pub(super) fn label(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes)
         .chars()
         .map(|c| {
@@ -53,7 +53,7 @@ fn header(s: &mut Snapshot, line: &[u8]) {
 }
 
 /// Never include an incomplete record when the subprocess filled its output budget.
-fn records(output: &Output) -> impl Iterator<Item = &[u8]> {
+pub(super) fn records(output: &Output) -> impl Iterator<Item = &[u8]> {
     output
         .bytes
         .split_inclusive(|b| *b == 0)

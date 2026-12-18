@@ -9,7 +9,7 @@ use std::sync::{
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::Sender;
-use witty_core::git::{Failure, File, Identity, Query, Reader, Scope};
+use witty_core::git::{Failure, File, Identity, Query, Reader, Scope, WorktreePins};
 use witty_core::{TabId, WindowId, WorkspaceId};
 use witty_protocol::{GitAnswer, GitQuery, ServerMsg};
 
@@ -40,8 +40,10 @@ impl Tag {
 struct Rows {
     tab: TabId,
     generation: u64,
+    worktrees: Vec<String>,
     files: Vec<File>,
     commits: Vec<String>,
+    references: Vec<Option<String>>,
 }
 
 impl Rows {
@@ -80,7 +82,7 @@ impl Drop for Pending {
 struct Window {
     workspace: Option<WorkspaceId>,
     last: u64,
-    pins: HashMap<TabId, Identity>,
+    pins: HashMap<TabId, WorktreePins<Identity>>,
     rows: Option<Rows>,
     pending: Option<Pending>,
 }
@@ -97,17 +99,27 @@ impl Window {
             if generation != 0 || path.as_str() != folder {
                 return Err(Failure::Invalid);
             }
-            self.pins.remove(&tag.tab);
+            if let Some(pins) = self.pins.get_mut(&tag.tab) {
+                pins.forget(folder);
+            }
             self.rows = None;
             return Ok((None, Query::Snapshot));
         }
-        let id = self.pins.get(&tag.tab).ok_or(Failure::Replaced)?;
+        let id = self
+            .pins
+            .get(&tag.tab)
+            .and_then(|p| p.get(folder))
+            .ok_or(Failure::Replaced)?;
         let rows = self
             .rows
             .as_ref()
             .filter(|r| r.tab == tag.tab && r.generation == generation);
         let read = match query {
             GitQuery::Refresh => Some(Query::Snapshot),
+            GitQuery::Reference(i) => rows
+                .and_then(|r| r.references.get(i as usize))
+                .and_then(Clone::clone)
+                .map(Query::Commit),
             GitQuery::Commit(i) => rows
                 .and_then(|r| r.commits.get(i as usize))
                 .cloned()
@@ -194,6 +206,48 @@ impl Reads {
 }
 
 impl Router {
+    /// Use the exact path that was listed, even if a refresh reordered the rows.
+    /// Never redirect a delayed click to a different tab or carry an old read across a switch.
+    pub(super) fn select_worktree(
+        &mut self,
+        window: WindowId,
+        ws: WorkspaceId,
+        tab: TabId,
+        folder: String,
+        another: bool,
+    ) -> Vec<witty_core::Effect> {
+        let Some(w) = self.git.windows.get_mut(&window) else {
+            return Vec::new();
+        };
+        let listed = match &w.rows {
+            Some(rows) => rows.tab == tab && rows.worktrees.contains(&folder),
+            None => {
+                !another && w.pins.get(&tab).and_then(WorktreePins::latest) == Some(folder.as_str())
+            }
+        };
+        if w.workspace != Some(ws)
+            || !listed
+            || self
+                .model
+                .workspace(ws)
+                .and_then(|wk| wk.tabs.get(wk.active_tab))
+                .is_none_or(|t| t.id != tab)
+        {
+            return Vec::new();
+        }
+        if another {
+            return self
+                .model
+                .open_git(ws, witty_core::GitTab::new(Some(folder), None), true);
+        }
+        let changes = self.model.switch_git_worktree(ws, tab, folder);
+        if !changes.is_empty() {
+            w.pending = None;
+            w.rows = None;
+        }
+        changes
+    }
+
     pub(super) fn read_git(
         &mut self,
         window: WindowId,
@@ -233,19 +287,20 @@ impl Router {
             return;
         }
         w.pending = None;
-        if self.connections.workspace_of(tag.window) != Some(tag.workspace)
-            || !self.model.workspace(tag.workspace).is_some_and(|ws| {
-                ws.tabs
-                    .get(ws.active_tab)
-                    .is_some_and(|t| t.id == tag.tab && t.git().is_some())
-            })
-        {
+        let Some(folder) = self
+            .model
+            .workspace(tag.workspace)
+            .filter(|_| self.connections.workspace_of(tag.window) == Some(tag.workspace))
+            .and_then(|ws| ws.tabs.get(ws.active_tab))
+            .filter(|t| t.id == tag.tab)
+            .and_then(|t| t.git()?.folder.as_deref())
+        else {
             return;
-        }
+        };
         let answer = match done.result {
             Ok(reply) => {
                 if let Some((id, rows)) = reply.board {
-                    w.pins.insert(tag.tab, id);
+                    w.pins.entry(tag.tab).or_default().remember(folder, id);
                     w.rows = Some(rows);
                 }
                 reply.answer
@@ -255,7 +310,9 @@ impl Router {
                     e,
                     Failure::Replaced | Failure::Repository | Failure::Unavailable
                 ) {
-                    w.pins.remove(&tag.tab);
+                    if let Some(pins) = w.pins.get_mut(&tag.tab) {
+                        pins.forget(folder);
+                    }
                     w.rows = None;
                 }
                 e.into()

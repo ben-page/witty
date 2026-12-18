@@ -1,82 +1,194 @@
-//! Worktree and terminal navigation, used both in the sidebar and the compact menu.
+//! Shared full-height sidebar and compact popup. The page tabs stay above the scrolling lists.
+//! Worktree gestures live in `worktrees`, repository lists in `references`.
 
-use egui::{RichText, ScrollArea, Ui};
-use witty_protocol::{GitOpen, GitSnapshot, TerminalId, TerminalView, WorkspaceView};
+use std::fmt::Write as _;
+
+use egui::{Popup, PopupCloseBehavior, ScrollArea, Ui};
+use witty_protocol::{GitPageView, GitSnapshot, TabContentView, TabId, TerminalId, TerminalView};
 
 use super::{Action, ChromeColors, row};
+use crate::mirror::Mirror;
 
-pub(super) fn matching<'a>(
-    ws: &'a WorkspaceView,
-    data: &'a GitSnapshot,
-) -> impl Iterator<Item = &'a TerminalView> {
-    ws.terminals.iter().filter(|t| {
-        t.context
-            .as_ref()
-            .is_some_and(|ctx| ctx.worktree.as_ref().unwrap_or(&ctx.repo) == &data.root)
-    })
+mod references;
+mod worktrees;
+pub(in crate::app::git) use references::Lists;
+
+#[allow(clippy::struct_excessive_bools)] // Independent visibility and disclosure toggles.
+pub(in crate::app::git) struct Sidebar {
+    pub visible: bool,
+    pub(super) popup: bool,
+    worktrees: bool,
+    sections: references::Sections,
+    terminals: bool,
+    click: Option<worktrees::Click>,
 }
 
-pub(super) fn navigation(
-    ui: &mut Ui,
-    ws: &WorkspaceView,
-    data: &GitSnapshot,
-    source: Option<TerminalId>,
-    c: &ChromeColors,
-) -> Option<Action> {
-    let mut action = None;
-    ScrollArea::vertical().id_salt("git-tree").show(ui, |ui| {
-        ui.strong("Worktrees");
-        ui.add_space(4.0);
-        for wt in &data.worktrees {
-            let active = wt.path == data.root;
-            let label = if wt.prunable {
-                "Missing"
-            } else if wt.locked {
-                "Locked"
-            } else {
-                ""
-            };
-            let name = wt.path.rsplit('/').next().unwrap_or_default();
-            let title = if label.is_empty() {
-                name.to_owned()
-            } else {
-                format!("{name} · {label}")
-            };
-            if ui
-                .add_enabled_ui(!wt.prunable, |ui| {
-                    row::navigation(ui, &title, &wt.branch, active, c)
-                })
-                .inner
-                .on_hover_text(format!("{}\n{}", wt.path, wt.branch))
-                .clicked()
-                && !active
-            {
-                action = Some(Action::Open(GitOpen::Folder(wt.path.clone()), false));
-            }
+impl Default for Sidebar {
+    fn default() -> Self {
+        Self {
+            visible: true,
+            popup: false,
+            worktrees: true,
+            sections: references::Sections::default(),
+            terminals: true,
+            click: None,
+        }
+    }
+}
+
+impl Sidebar {
+    pub fn dismiss(&mut self) {
+        self.click = None;
+        self.popup = false;
+    }
+}
+
+pub(super) struct Navigation<'a> {
+    pub data: &'a GitSnapshot,
+    pub lists: &'a Lists,
+    pub tab: TabId,
+    pub page: GitPageView,
+    pub mirror: &'a Mirror,
+    pub c: &'a ChromeColors,
+}
+
+impl Navigation<'_> {
+    fn matches(&self, id: TerminalId) -> Option<&TerminalView> {
+        self.mirror.statuses().get(&id).filter(|t| {
+            t.context
+                .as_ref()
+                .is_some_and(|ctx| ctx.worktree.as_ref().unwrap_or(&ctx.repo) == &self.data.root)
+        })
+    }
+
+    pub fn source(&self) -> Option<TerminalId> {
+        let ws = self.mirror.workspace()?;
+        let TabContentView::Git {
+            source: Some(id), ..
+        } = ws.tabs.get(ws.active_tab as usize)?.content
+        else {
+            return None;
+        };
+        self.matches(id).map(|t| t.id)
+    }
+
+    pub fn popup(&self, ui: &mut Ui, state: &mut Sidebar) -> Option<Action> {
+        let button = ui.selectable_label(state.popup, "Sidebar");
+        let mut open = state.popup ^ button.clicked();
+        let mut action = None;
+        let height = (ui.ctx().content_rect().height() - button.rect.bottom() - 22.0).max(120.0);
+        Popup::from_response(&button)
+            .open_bool(&mut open)
+            .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| {
+                ui.set_width(260.0_f32.min(ui.ctx().content_rect().width() - 24.0));
+                ui.set_max_height(height);
+                action = self.draw(ui, state);
+                if action.is_some() {
+                    ui.close();
+                }
+            });
+        state.popup = open;
+        if !open {
+            state.click = None;
+        }
+        action
+    }
+
+    pub fn draw(&self, ui: &mut Ui, state: &mut Sidebar) -> Option<Action> {
+        let mut action = None;
+        let data = self.data;
+        let c = self.c;
+        ui.spacing_mut().item_spacing.y = 2.0;
+        if ui
+            .add_enabled_ui(!data.bare, |ui| {
+                row::page(
+                    ui,
+                    "Working Copy",
+                    Some(data.files.len()),
+                    self.page == GitPageView::Changes,
+                    c,
+                )
+            })
+            .inner
+            .clicked()
+        {
+            action = Some(Action::Page(GitPageView::Changes));
+        }
+        if row::page(ui, "History", None, self.page == GitPageView::History, c).clicked() {
+            action = Some(Action::Page(GitPageView::History));
         }
         ui.separator();
-        ui.strong("Terminals");
-        for t in matching(ws, data) {
-            let name = t.agent.as_ref().map_or("Terminal", |a| a.name.as_str());
-            let label = crate::status::marker(t.status).map_or("Idle", |m| m.label);
-            let origin = if source == Some(t.id) {
-                " · source"
-            } else {
-                ""
-            };
-            let title = format!("{name} {}{origin}", t.id.0);
-            if row::navigation(ui, &title, label, false, c)
-                .on_hover_text(&title)
-                .clicked()
-            {
-                action = Some(Action::Focus(t.id));
+        ScrollArea::vertical()
+            .id_salt("git-tree")
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                if row::section(
+                    ui,
+                    "Worktrees",
+                    data.worktrees.len(),
+                    &mut state.worktrees,
+                    c,
+                ) {
+                    action = self.worktrees(ui, &mut state.click).or(action.take());
+                } else {
+                    state.click = None;
+                }
+                action = self.references(ui, &mut state.sections).or(action.take());
+                action = self.terminals(ui, &mut state.terminals).or(action.take());
+            });
+        action
+    }
+
+    /// Use the very same title as the tab strip. One tab can have several matching
+    /// panes, which remain individually selectable even when the title is shared.
+    fn terminals(&self, ui: &mut Ui, open: &mut bool) -> Option<Action> {
+        let ws = self.mirror.workspace()?;
+        let source = self.source();
+        let entries = || {
+            let panes = ws.tabs.iter().flat_map(|tab| {
+                crate::command::tab_terms(tab)
+                    .enumerate()
+                    .map(move |(index, id)| {
+                        (
+                            id,
+                            tab.title.as_str(),
+                            (tab.nodes().len() > 1).then_some(index + 1),
+                        )
+                    })
+            });
+            let scratch = ws
+                .scratch
+                .as_ref()
+                .map(|s| (s.term, "Scratch Terminal", None));
+            panes
+                .chain(scratch)
+                .filter_map(|(id, title, pane)| Some((self.matches(id)?, title, pane)))
+        };
+        let mut action = None;
+        if row::section(ui, "Terminals", entries().count(), open, self.c) {
+            for (t, title, pane) in entries() {
+                let mut detail = crate::status::marker(t.status)
+                    .map_or("Idle", |m| m.label)
+                    .to_owned();
+                if let Some(n) = pane {
+                    let _ = write!(detail, " · pane {n}");
+                }
+                if Some(t.id) == source {
+                    detail.push_str(" · source");
+                }
+                let id = ui.scope_id().with(("terminal", t.id));
+                if row::navigation(ui, id, title, &detail, false, self.c)
+                    .on_hover_text(format!("{title}\n{detail}"))
+                    .clicked()
+                {
+                    action = Some(Action::Focus(t.id));
+                }
+            }
+            if ui.button("New Terminal Here").clicked() {
+                action = Some(Action::Shell(self.data.root.clone()));
             }
         }
-        if ui.button("New Terminal Here").clicked() {
-            action = Some(Action::Shell(data.root.clone()));
-        }
-        ui.add_space(14.0);
-        ui.colored_label(c.dim, RichText::new("Local · read only").small());
-    });
-    action
+        action
+    }
 }

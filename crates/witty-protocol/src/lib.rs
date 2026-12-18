@@ -39,14 +39,14 @@ pub use messages::{
     ActivityEntryView, AgentView, AttachTo, AttentionView, BranchView, ClientEnv, ClientMsg,
     ClientPrefs, CloseTarget, ConsentChoice, ConsentView, ContextView, CrashProtectionOffView,
     CursorShape, CursorView, DesktopServicesView, EntryStateView, GitAnswer, GitCommit, GitFile,
-    GitOpen, GitOperationView, GitPageView, GitQuery, GitSnapshot, GitWorktree, HandoffRequest,
-    LAUNCH_TOKEN_VAR, LaunchCwd, LaunchPlace, LaunchSpec, LayoutError, LayoutNode, LayoutView,
-    LinkTargetView, LinkView, MAX_LAYOUT_DEPTH, Modes, MouseEvent, MouseKind, MouseMode,
-    NotificationView, NotifySourceView, OccasionView, OverviewRequest, OverviewTab,
-    OverviewTerminal, OverviewView, OverviewWorkspace, PlacedView, ScratchView, ServerMsg,
-    SessionId, SessionView, SplitDir, StatusView, TabContentView, TabId, TabView, TermUpdate,
-    TerminalId, TerminalView, UrgencyView, WindowId, WindowModeView, WorkspaceId, WorkspaceSummary,
-    WorkspaceTarget, WorkspaceView,
+    GitOpen, GitOperationView, GitPageView, GitQuery, GitRefKind, GitReference, GitSnapshot,
+    GitWorktree, HandoffRequest, LAUNCH_TOKEN_VAR, LaunchCwd, LaunchPlace, LaunchSpec, LayoutError,
+    LayoutNode, LayoutView, LinkTargetView, LinkView, MAX_LAYOUT_DEPTH, Modes, MouseEvent,
+    MouseKind, MouseMode, NotificationView, NotifySourceView, OccasionView, OverviewRequest,
+    OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace, PlacedView, ScratchView,
+    ServerMsg, SessionId, SessionView, SplitDir, StatusView, TabContentView, TabId, TabView,
+    TermUpdate, TerminalId, TerminalView, UrgencyView, WindowId, WindowModeView, WorkspaceId,
+    WorkspaceSummary, WorkspaceTarget, WorkspaceView,
 };
 pub use positions::{Pos, PosRange, ScreenView, SpanKind};
 pub use row::{Color, DecodedCell, EncodedRow, RowBuilder, Run, Style, decode_row, flags};
@@ -120,4 +120,6 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 /// - 35: `WorkspaceView::resize_after_return` tells a window which terminals to size again after views coalesce (#702).
 /// - 36: Git and terminal tab contents, independent tab caps, `OpenGit`, `GitPage` and
 ///   private `GitRead`/`GitResult` snapshots and previews.
-pub const PROTO_VERSION: u32 = 36;
+/// - 37: `GitOpen::Worktree` identifies the Git tab whose worktree list was used.
+///   Git snapshots include sidebar refs and submodules. `GitQuery::Reference` selects a tip.
+pub const PROTO_VERSION: u32 = 37;

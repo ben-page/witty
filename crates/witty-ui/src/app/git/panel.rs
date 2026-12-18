@@ -8,14 +8,13 @@ use super::{
 };
 use crate::chrome::ChromeColors;
 use egui::{Button, Frame, Label, Margin, Panel, RichText, ScrollArea, TextEdit, Ui};
-use witty_protocol::{
-    GitOpen, GitPageView, GitQuery, GitSnapshot, TabContentView, TabId, WorkspaceView,
-};
+use witty_protocol::{GitOpen, GitPageView, GitQuery, GitSnapshot, TabId};
 
 mod navigation;
 mod picker;
 
-use navigation::{matching, navigation};
+use navigation::Navigation;
+pub(super) use navigation::{Lists, Sidebar};
 
 const COMPACT: f32 = 595.0;
 const SIDEBAR: f32 = 875.0;
@@ -28,7 +27,7 @@ fn frame(fill: egui::Color32) -> Frame {
 
 pub(super) fn draw(
     ui: &mut Ui,
-    ws: &WorkspaceView,
+    mirror: &crate::mirror::Mirror,
     tab: TabId,
     view: &mut View,
     c: &ChromeColors,
@@ -46,11 +45,10 @@ pub(super) fn draw(
             ui.centered_and_justified(Ui::spinner);
             return None;
         }
-        return picker::draw(ui, ws, view, c);
+        return picker::draw(ui, mirror.workspace()?, tab, view, c);
     }
-    let compact = ui.available_width() < COMPACT;
-    let action = toolbar(ui, ws, tab, view, c);
-    contents(ui, tab, view, c, compact).or(action)
+    let action = toolbar(ui, mirror, tab, view, c);
+    contents(ui, tab, view, c, ui.available_width() < COMPACT).or(action)
 }
 
 fn more_actions(ui: &mut Ui, data: &GitSnapshot, action: &mut Option<Action>) {
@@ -90,7 +88,8 @@ fn summary(ui: &mut Ui, data: &GitSnapshot, error: Option<&str>, c: &ChromeColor
         if let Some((upstream, ahead, behind)) = &data.upstream {
             ui.label(format!("{upstream}   ·   {ahead} ahead   {behind} behind"));
         }
-        ui.add(Label::new(RichText::new(data.root.as_str()).color(c.dim).small()).truncate())
+        ui.colored_label(c.dim, RichText::new("Local · read only").size(12.0));
+        ui.add(Label::new(RichText::new(data.root.as_str()).color(c.dim).size(12.0)).truncate())
             .on_hover_text(data.root.as_str());
     });
     if let Some(err) = error {
@@ -103,7 +102,7 @@ fn summary(ui: &mut Ui, data: &GitSnapshot, error: Option<&str>, c: &ChromeColor
 
 fn toolbar(
     ui: &mut Ui,
-    ws: &WorkspaceView,
+    mirror: &crate::mirror::Mirror,
     tab: TabId,
     view: &mut View,
     c: &ChromeColors,
@@ -112,53 +111,47 @@ fn toolbar(
     let data = &board.data;
     let mut action = None;
     let width = ui.available_width();
-    let compact = width < COMPACT;
-    let page = view.page();
-
-    let source = ws
-        .tabs
-        .get(ws.active_tab as usize)
-        .and_then(|t| match t.content {
-            TabContentView::Git { source, .. } => source,
-            TabContentView::Terminals { .. } => None,
-        });
-    let preferred = matching(ws, data)
-        .find(|t| Some(t.id) == source)
-        .map(|t| t.id);
+    let nav = Navigation {
+        data,
+        lists: &board.lists,
+        tab,
+        page: view.page(),
+        mirror,
+        c,
+    };
+    // Allocate the full height first. All repository status and actions belong
+    // to the remaining content column, even when the summary wraps.
+    let wide = width >= SIDEBAR;
+    if wide && view.sidebar.visible {
+        if view.sidebar.popup {
+            view.sidebar.dismiss();
+        }
+        Panel::left(("git-sidebar", tab))
+            .default_size(220.0)
+            .size_range(184.0..=(width * 0.32))
+            .resizable(true)
+            .frame(frame(c.card))
+            .show(ui, |ui| {
+                action = nav.draw(ui, &mut view.sidebar);
+            });
+    }
+    let compact = ui.available_width() < COMPACT;
+    let preferred = nav.source();
     Panel::top(("git-toolbar", tab))
         .resizable(false)
         .frame(frame(c.card_header))
         .show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                let label = format!("Changes  {}", data.files.len());
-                if ui
-                    .add_enabled(
-                        !data.bare,
-                        Button::selectable(page == GitPageView::Changes, label),
-                    )
-                    .clicked()
-                {
-                    action = Some(Action::Page(GitPageView::Changes));
-                }
-                if ui
-                    .selectable_label(page == GitPageView::History, "History")
-                    .clicked()
-                {
-                    action = Some(Action::Page(GitPageView::History));
-                }
-                ui.separator();
-                if width >= SIDEBAR {
-                    if ui.selectable_label(view.sidebar, "Worktrees").clicked() {
-                        view.sidebar = !view.sidebar;
+                if wide {
+                    if ui
+                        .selectable_label(view.sidebar.visible, "Sidebar")
+                        .clicked()
+                    {
+                        view.sidebar.visible = !view.sidebar.visible;
+                        view.sidebar.dismiss();
                     }
-                } else {
-                    ui.menu_button("Worktrees", |ui| {
-                        ui.set_max_width(330.0);
-                        if let Some(a) = navigation(ui, ws, data, preferred, c) {
-                            action = Some(a);
-                            ui.close();
-                        }
-                    });
+                } else if let Some(a) = nav.popup(ui, &mut view.sidebar) {
+                    action = Some(a);
                 }
                 if let Some(t) = preferred
                     && ui.button("Go to Terminal").clicked()
@@ -186,18 +179,6 @@ fn toolbar(
             });
             summary(ui, data, view.error.as_deref(), c);
         });
-    if width >= SIDEBAR && view.sidebar {
-        Panel::left(("git-worktrees", tab))
-            .default_size(200.0)
-            .size_range(150.0..=(width * 0.32))
-            .resizable(true)
-            .frame(frame(c.card))
-            .show(ui, |ui| {
-                if let Some(a) = navigation(ui, ws, data, preferred, c) {
-                    action = Some(a);
-                }
-            });
-    }
     action
 }
 
@@ -218,9 +199,9 @@ fn contents(
             if page == GitPageView::History {
                 ui.horizontal(|ui| {
                     ui.strong(if data.more_commits {
-                        "History · first 128"
+                        "Commits · first 128"
                     } else {
-                        "History"
+                        "Commits"
                     });
                     ui.add(
                         TextEdit::singleline(&mut view.search)
@@ -229,7 +210,14 @@ fn contents(
                     );
                 });
                 ui.add_space(4.0);
-                picked = graph::draw(ui, board, selection.as_ref(), &view.search, c);
+                picked = graph::draw(
+                    ui,
+                    board,
+                    selection.as_ref(),
+                    &view.search,
+                    std::mem::take(&mut view.reveal),
+                    c,
+                );
             } else {
                 picked = changes(ui, board, selection.as_ref(), c);
             }
@@ -354,6 +342,17 @@ fn comparison(ui: &mut Ui, v: &View, b: &Board, choice: Option<&GitQuery>, c: &C
                 "Index → Working tree"
             };
             (format!("{base}   ·   {}", file.path), file.path.as_str())
+        }
+        Some(GitQuery::Reference(row)) => {
+            let r = &b.data.references[*row as usize];
+            let Some(oid) = r.oid.as_deref() else {
+                return;
+            };
+            let short = oid.get(..8).unwrap_or(oid);
+            (
+                format!("{}   ·   {short}   ·   Outside this history page", r.name),
+                oid,
+            )
         }
         Some(GitQuery::Commit(row)) => {
             let commit = &b.data.commits[*row as usize];

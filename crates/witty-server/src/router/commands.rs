@@ -149,7 +149,7 @@ impl Router {
                 if WorkspaceId::from(workspace) != ws {
                     return;
                 }
-                self.open_git(ws, target, another)
+                self.open_git(w, ws, target, another)
             }
             ClientMsg::GitRead {
                 workspace,

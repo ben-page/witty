@@ -42,8 +42,8 @@ fn assert_bytes<T: serde::Serialize>(msg: &T, want: &str) {
 }
 
 #[test]
-fn proto_version_is_36() {
-    assert_eq!(PROTO_VERSION, 36);
+fn proto_version_is_37() {
+    assert_eq!(PROTO_VERSION, 37);
 }
 
 #[test]
@@ -190,7 +190,7 @@ fn client_messages_are_pinned() {
             proto: PROTO_VERSION,
             client_version: "witty".into(),
         },
-        "08 00 00 00 00 24 05 77 69 74 74 79",
+        "08 00 00 00 00 25 05 77 69 74 74 79",
     );
     // Appended in PROTO_VERSION 3: Attach is ClientMsg variant 20 (0x14),
     // ClaimDroppedTab variant 23 (0x17).
@@ -1098,6 +1098,17 @@ fn git_tabs_and_requests_have_distinct_encodings() {
         "05 00 00 00 3e 01 00 09 00",
     );
     assert_bytes(
+        &ClientMsg::OpenGit {
+            workspace: WorkspaceId(1),
+            target: GitOpen::Worktree {
+                tab: TabId(4),
+                path: WirePath::new("/r").expect("fits"),
+            },
+            another: false,
+        },
+        "08 00 00 00 3e 01 03 04 02 2f 72 00",
+    );
+    assert_bytes(
         &ClientMsg::GitPage {
             tab: TabId::from(4),
             page: GitPageView::History,
@@ -1117,6 +1128,7 @@ fn git_tabs_and_requests_have_distinct_encodings() {
 #[test]
 fn git_reads_use_a_separate_request_and_result() {
     use witty_protocol::{GitAnswer, GitQuery};
+    assert_bytes(&GitQuery::Reference(7), "02 00 00 00 04 07");
     assert_bytes(
         &ClientMsg::GitRead {
             workspace: WorkspaceId(2),

@@ -116,6 +116,7 @@ pub(super) fn draw(
     board: &Board,
     selected: Option<&GitQuery>,
     search: &str,
+    reveal: bool,
     c: &ChromeColors,
 ) -> Option<Action> {
     let data = &board.data;
@@ -156,26 +157,30 @@ pub(super) fn draw(
     };
     let mut action = None;
     ui.spacing_mut().item_spacing.y = 0.0;
-    ScrollArea::vertical()
+    let mut scroll = ScrollArea::vertical()
         .id_salt("commits")
-        .auto_shrink([false, false])
-        .show_rows(ui, HEIGHT, rows.len(), |ui, range| {
-            for &(i, commit) in &rows[range] {
-                let q = GitQuery::Commit(i);
-                let head = data.head.as_ref() == Some(&commit.oid);
-                let (rect, response) =
-                    ui.allocate_exact_size(vec2(ui.available_width(), HEIGHT), Sense::click());
-                let picked = selected == Some(&q);
-                super::row::background(ui, &response, picked, c);
-                if width > 0.0 {
-                    paint(ui, &board.lanes[i as usize], rect, c, head);
-                }
-                describe(ui, &response, commit, width, c, head);
-                if response.clicked() {
-                    action = Some(Action::Read(q));
-                }
+        .auto_shrink([false, false]);
+    if reveal && let Some(GitQuery::Commit(index)) = selected {
+        let center = (f32::from(u16::try_from(*index).unwrap_or_default()) + 0.5) * HEIGHT;
+        scroll = scroll.vertical_scroll_offset((center - ui.available_height() * 0.5).max(0.0));
+    }
+    scroll.show_rows(ui, HEIGHT, rows.len(), |ui, range| {
+        for &(i, commit) in &rows[range] {
+            let q = GitQuery::Commit(i);
+            let head = data.head.as_ref() == Some(&commit.oid);
+            let (rect, response) =
+                ui.allocate_exact_size(vec2(ui.available_width(), HEIGHT), Sense::click());
+            let picked = selected == Some(&q);
+            super::row::background(ui, &response, picked, c);
+            if width > 0.0 {
+                paint(ui, &board.lanes[i as usize], rect, c, head);
             }
-        });
+            describe(ui, &response, commit, width, c, head);
+            if response.clicked() {
+                action = Some(Action::Read(q));
+            }
+        }
+    });
     action
 }
 

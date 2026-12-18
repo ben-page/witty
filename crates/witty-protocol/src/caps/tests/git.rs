@@ -9,7 +9,7 @@ use crate::{
 };
 use witty_core::{
     MAX_GIT_TABS,
-    git::{MAX_COMMITS, MAX_FILES, MAX_WORKTREES},
+    git::{MAX_COMMITS, MAX_FILES, MAX_REFS, MAX_SUBMODULES, MAX_WORKTREES},
 };
 
 #[test]
@@ -22,6 +22,14 @@ fn only_unambiguous_local_git_paths_pass_validation() {
             target: GitOpen::Folder(path.clone()),
             another: false,
         };
+        let switch = ClientMsg::OpenGit {
+            workspace,
+            target: GitOpen::Worktree {
+                tab: TabId(1),
+                path: path.clone(),
+            },
+            another: false,
+        };
         let approve = ClientMsg::GitRead {
             workspace,
             tab: TabId(1),
@@ -30,6 +38,7 @@ fn only_unambiguous_local_git_paths_pass_validation() {
             query: GitQuery::Approve(path),
         };
         assert!(validate_client_msg(&open).is_err());
+        assert!(validate_client_msg(&switch).is_err());
         assert!(validate_client_msg(&approve).is_err());
     }
 }
@@ -94,7 +103,17 @@ fn largest_git_snapshot_round_trips() {
         bare: false,
         operation: Some(crate::GitOperationView::Rebase),
         branch: WireText::cut("x".repeat(1024)),
-        head: Some(oid),
+        head: Some(oid.clone()),
+        references: WireVec::try_new(vec![
+            crate::GitReference {
+                name: WireText::cut("x".repeat(1024)),
+                kind: crate::GitRefKind::Stash,
+                oid: Some(oid),
+            };
+            MAX_REFS
+        ])
+        .expect("refs"),
+        submodules: WireVec::try_new(vec![longest_path(); MAX_SUBMODULES]).expect("submodules"),
         upstream: Some((WireText::cut("x".repeat(1024)), u64::MAX, u64::MAX)),
         files: WireVec::try_new(vec![file; MAX_FILES]).expect("files"),
         worktrees: WireVec::try_new(vec![worktree; MAX_WORKTREES]).expect("worktrees"),

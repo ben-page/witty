@@ -37,6 +37,7 @@ pub(super) struct GitUi {
 enum Action {
     Read(GitQuery),
     Page(GitPageView),
+    Inspect(u32),
     Open(GitOpen, bool),
     Focus(TerminalId),
     Shell(WirePath),
@@ -67,13 +68,10 @@ impl GitUi {
         }
         if !self.views.is_empty() {
             self.views.retain(|tab, v| {
-                ws.tabs.iter().any(|t| {
-                    t.id == *tab
-                        && matches!(
-                            &t.content,
-                            TabContentView::Git { folder, .. } if *folder == v.folder
-                        )
-                })
+                ws.tabs
+                    .iter()
+                    .find(|t| t.id == *tab)
+                    .is_some_and(|t| v.reconcile(t))
             });
         }
         let active = ws
@@ -120,7 +118,7 @@ impl GitUi {
         &mut self,
         ui: &mut Ui,
         area: Rect,
-        ws: &WorkspaceView,
+        mirror: &crate::mirror::Mirror,
         colors: &crate::chrome::ChromeColors,
         enabled: bool,
     ) -> Option<Action> {
@@ -128,6 +126,9 @@ impl GitUi {
         let view = self.views.get_mut(&tab)?;
         let now = ui.input(|i| i.time);
         let focused = enabled && super::window_has_focus(ui.ctx());
+        if !focused {
+            view.sidebar.dismiss();
+        }
         if let Some(wait) = view.remaining(now) {
             ui.ctx().request_repaint_after(wait);
         }
@@ -139,11 +140,12 @@ impl GitUi {
                     if !enabled {
                         ui.disable();
                     }
-                    panel::draw(ui, ws, tab, view, colors)
+                    panel::draw(ui, mirror, tab, view, colors)
                 },
             )
             .inner;
         if enabled && action.is_some() {
+            view.sidebar.dismiss();
             return action;
         }
         if focused && view.authorized && view.error.is_none() {
@@ -178,10 +180,7 @@ impl ClientApp {
             && !self.scratch_has_keyboard()
             && self.is_live()
             && !self.upgrade.holds_input();
-        let Some(ws) = self.mirror.workspace() else {
-            return;
-        };
-        if let Some(action) = self.git.draw(ui, area, ws, &self.chrome, enabled) {
+        if let Some(action) = self.git.draw(ui, area, &self.mirror, &self.chrome, enabled) {
             self.git_action(action, ui.input(|i| i.time));
         }
     }
@@ -213,6 +212,14 @@ impl ClientApp {
                     request,
                     generation,
                     query,
+                }
+            }
+            Action::Inspect(row) => {
+                view.inspect(row);
+                self.ctx.request_repaint();
+                ClientMsg::GitPage {
+                    tab,
+                    page: GitPageView::History,
                 }
             }
             Action::Page(page) => {

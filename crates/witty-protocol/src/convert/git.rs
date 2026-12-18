@@ -3,8 +3,8 @@
 use std::fmt::Write as _;
 
 use crate::{
-    GitAnswer, GitCommit, GitFile, GitOperationView, GitSnapshot, GitWorktree, WirePath, WireText,
-    WireVec,
+    GitAnswer, GitCommit, GitFile, GitOperationView, GitRefKind, GitReference, GitSnapshot,
+    GitWorktree, WirePath, WireText, WireVec,
 };
 use witty_core::git::{Commit, Failure, File, Preview, Snapshot, Worktree};
 
@@ -36,6 +36,23 @@ impl From<&File> for GitFile {
             conflict: file.conflict,
             path: display(&file.path),
             original: file.original.as_deref().map(display),
+        }
+    }
+}
+
+impl From<&witty_core::git::Reference> for GitReference {
+    fn from(r: &witty_core::git::Reference) -> Self {
+        use witty_core::git::RefKind;
+        Self {
+            kind: match r.kind {
+                RefKind::Branch => GitRefKind::Branch,
+                RefKind::Remote => GitRefKind::Remote,
+                RefKind::RemoteBranch => GitRefKind::RemoteBranch,
+                RefKind::Tag => GitRefKind::Tag,
+                RefKind::Stash => GitRefKind::Stash,
+            },
+            name: WireText::cut(&r.name),
+            oid: r.oid.as_ref().map(WireText::cut),
         }
     }
 }
@@ -98,6 +115,14 @@ impl TryFrom<&Snapshot> for GitSnapshot {
                 .map(|(name, a, b)| (WireText::cut(name), *a, *b)),
             files: WireVec::cut(s.files.iter().map(GitFile::from).collect()),
             worktrees: WireVec::cut(worktrees),
+            references: WireVec::cut(s.references.iter().map(GitReference::from).collect()),
+            submodules: WireVec::cut(
+                s.submodules
+                    .iter()
+                    .map(WirePath::new)
+                    .collect::<Option<Vec<_>>>()
+                    .ok_or(Failure::Invalid)?,
+            ),
             commits: WireVec::cut(s.commits.iter().map(GitCommit::from).collect()),
             incomplete: s.incomplete,
             more_commits: s.more_commits,

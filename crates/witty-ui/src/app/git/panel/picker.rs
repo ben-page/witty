@@ -4,13 +4,14 @@ use std::collections::HashSet;
 
 use egui::{Button, RichText, ScrollArea, TextEdit, Ui};
 use witty_core::git::valid_folder;
-use witty_protocol::{GitOpen, GitQuery, WirePath, WorkspaceView};
+use witty_protocol::{GitOpen, GitQuery, TabId, WirePath, WorkspaceView};
 
 use super::{Action, ChromeColors, View};
 
 pub(super) fn draw(
     ui: &mut Ui,
     ws: &WorkspaceView,
+    tab: TabId,
     view: &mut View,
     c: &ChromeColors,
 ) -> Option<Action> {
@@ -32,6 +33,15 @@ pub(super) fn draw(
                 let approved = approval(ui, view, c);
                 if let Some(message) = &view.error {
                     ui.colored_label(c.error_text, message);
+                }
+                if let Some(path) = view.previous()
+                    && ui
+                        .button("Back to Previous Worktree")
+                        .on_hover_text(path.as_str())
+                        .clicked()
+                {
+                    action = Some(Action::Open(GitOpen::Worktree { tab, path }, false));
+                    return;
                 }
                 let selected = worktrees(ui, ws, view);
                 action = entry(ui, &mut view.path, c).or(selected).or(approved);

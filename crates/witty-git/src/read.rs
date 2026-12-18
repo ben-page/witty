@@ -10,7 +10,7 @@ use witty_core::git::{
 use crate::parse;
 use crate::runner::{Output, Run};
 
-const RECORD_BYTES: usize = 2 * 1024 * 1024;
+pub(super) const RECORD_BYTES: usize = 2 * 1024 * 1024;
 
 /// Git's pseudo-refs live in the per-worktree directory, even when refs and objects
 /// are shared. A rebase may itself be replaying a cherry-pick or a merge.
@@ -76,6 +76,7 @@ impl Run<'_> {
                 RECORD_BYTES,
             )?,
         )?;
+        self.sidebar(&mut s)?;
         Ok(s)
     }
 

@@ -5,6 +5,10 @@
 pub const MAX_FILES: usize = 1024;
 /// Maximum number of worktrees per snapshot.
 pub const MAX_WORKTREES: usize = 128;
+/// Maximum number of names in the branch, remote, tag and stash lists together.
+pub const MAX_REFS: usize = 4096;
+/// Maximum number of indexed submodule paths.
+pub const MAX_SUBMODULES: usize = 128;
 /// First page size.
 pub const MAX_COMMITS: usize = 128;
 /// Maximum size in bytes of a preview, including its header.
@@ -117,6 +121,32 @@ pub struct Worktree {
     pub locked: bool,
 }
 
+/// Repository names in the sidebar. A configured remote might have no fetched branches.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RefKind {
+    /// A local branch.
+    Branch,
+    /// A configured remote name, without its URL.
+    Remote,
+    /// A remote-tracking branch.
+    RemoteBranch,
+    /// A lightweight or annotated tag.
+    Tag,
+    /// A stash reflog entry.
+    Stash,
+}
+
+/// A display name and, when applicable, the commit to inspect.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reference {
+    /// Which list this entry belongs to.
+    pub kind: RefKind,
+    /// Never parsed as a revision or sent to a subprocess.
+    pub name: String,
+    /// Peeled commit ID. Absent for remote names and tags of non-commit objects.
+    pub oid: Option<String>,
+}
+
 /// One topologically ordered history entry.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Commit {
@@ -168,9 +198,13 @@ pub struct Snapshot {
     pub files: Vec<File>,
     /// Main and linked worktrees.
     pub worktrees: Vec<Worktree>,
+    /// Branches, remote names and refs, tags and stash entries.
+    pub references: Vec<Reference>,
+    /// Absolute candidate folders from the indexed .gitmodules, never approved by discovery.
+    pub submodules: Vec<String>,
     /// Topologically ordered commits with refs.
     pub commits: Vec<Commit>,
-    /// Some files or worktrees could not be included.
+    /// Some repository entries could not be included.
     pub incomplete: bool,
     /// More history exists beyond this page.
     pub more_commits: bool,
@@ -189,7 +223,7 @@ pub struct Preview {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Data {
     /// Lightweight repository information.
-    Snapshot(Snapshot),
+    Snapshot(Box<Snapshot>),
     /// A comparison.
     Preview(Preview),
 }
@@ -231,4 +265,69 @@ pub trait Reader: Send + Sync {
         query: &Query,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<(Identity, Data), Failure>;
+}
+
+/// Recently approved paths for one Git tab in one attached window. The server stores
+/// the validated identity. A window keeps only hints about where it can try a refresh.
+/// Switching tabs or worktrees never gives a different path access to an identity.
+pub struct WorktreePins<T>(Vec<(String, T)>);
+
+impl<T> Default for WorktreePins<T> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
+
+impl<T> WorktreePins<T> {
+    /// Return the pin for this exact path, including its spelling through symlinks.
+    #[must_use]
+    pub fn get(&self, folder: &str) -> Option<&T> {
+        self.0
+            .iter()
+            .find(|(path, _)| path == folder)
+            .map(|(_, pin)| pin)
+    }
+
+    /// Exact return path if the next worktree is declined at its approval prompt.
+    #[must_use]
+    pub fn latest(&self) -> Option<&str> {
+        self.0.last().map(|(path, _)| path.as_str())
+    }
+
+    /// Keep the last eight targets so all the tabs in a window have a bounded cost.
+    pub fn remember(&mut self, folder: &str, pin: T) {
+        if let Some((path, last)) = self.0.last_mut()
+            && path == folder
+        {
+            *last = pin;
+            return;
+        }
+        self.forget(folder);
+        if self.0.len() == 8 {
+            self.0.remove(0);
+        }
+        self.0.push((folder.to_owned(), pin));
+    }
+
+    /// Invalidate only this target when its checkout is replaced or approval restarts.
+    pub fn forget(&mut self, folder: &str) {
+        self.0.retain(|(path, _)| path != folder);
+    }
+}
+
+#[test]
+fn only_recent_worktree_targets_in_a_tab_can_be_reused() {
+    let mut pins = WorktreePins::default();
+    for i in 0..8 {
+        pins.remember(&format!("/root/{i}"), i);
+    }
+    pins.remember("/root/0", 99);
+    pins.remember("/new", 8);
+    assert_eq!(pins.get("/root/0"), Some(&99));
+    assert_eq!(pins.get("/root/1"), None);
+    assert_eq!(pins.get("/root/2"), Some(&2));
+    assert_eq!(pins.get("/root/2/alias"), None);
+    pins.forget("/root/0");
+    assert_eq!(pins.get("/root/0"), None);
+    assert_eq!(pins.get("/new"), Some(&8));
 }

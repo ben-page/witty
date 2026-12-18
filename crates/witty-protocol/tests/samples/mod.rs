@@ -13,14 +13,14 @@ use witty_protocol::{
     ActivityEntryView, AttachTo, AttentionView, BranchView, CaseMode, ClientEnv, ClientMsg,
     ClientPrefs, CloseTarget, Color, ConsentChoice, ConsentView, ContextView,
     CrashProtectionOffView, CursorShape, Direction, EncodedRow, EntryStateView, GitAnswer, GitOpen,
-    GitPageView, GitQuery, HandoffRequest, KeyCode, KeyEvent, KeyKind, KeyName, LaunchCwd,
-    LaunchPlace, LaunchSpec, LayoutNode, LayoutView, LinkTargetView, LinkView, Modes, MouseEvent,
-    MouseKind, MouseMode, NotificationView, NotifySourceView, OccasionView, OverviewRequest,
-    OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace, PatternKind, PlacedView, Pos,
-    PosRange, Run, ScratchView, ScreenView, SearchFrom, SearchOutcome, SearchQuery, ServerMsg,
-    SessionId, SessionView, SpanKind, SplitDir, StatusView, Style, TabContentView, TabId, TabView,
-    TermUpdate, TerminalId, TerminalView, UrgencyView, WindowId, WindowModeView, WireText,
-    WorkspaceId, WorkspaceSummary, WorkspaceTarget, WorkspaceView,
+    GitPageView, GitQuery, GitRefKind, HandoffRequest, KeyCode, KeyEvent, KeyKind, KeyName,
+    LaunchCwd, LaunchPlace, LaunchSpec, LayoutNode, LayoutView, LinkTargetView, LinkView, Modes,
+    MouseEvent, MouseKind, MouseMode, NotificationView, NotifySourceView, OccasionView,
+    OverviewRequest, OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace, PatternKind,
+    PlacedView, Pos, PosRange, Run, ScratchView, ScreenView, SearchFrom, SearchOutcome,
+    SearchQuery, ServerMsg, SessionId, SessionView, SpanKind, SplitDir, StatusView, Style,
+    TabContentView, TabId, TabView, TermUpdate, TerminalId, TerminalView, UrgencyView, WindowId,
+    WindowModeView, WireText, WorkspaceId, WorkspaceSummary, WorkspaceTarget, WorkspaceView,
 };
 
 /// An enum's index table and its samples.
@@ -1337,6 +1337,9 @@ wire_enum!(
         ("Terminal", 0, GitOpen::Terminal(..) => GitOpen::Terminal(term(2))),
         ("Folder", 1, GitOpen::Folder(..) => GitOpen::Folder(witty_protocol::WirePath::new("/r").expect("fits"))),
         ("Picker", 2, GitOpen::Picker => GitOpen::Picker),
+        ("Worktree", 3, GitOpen::Worktree { .. } => GitOpen::Worktree {
+            tab: tab(4), path: witty_protocol::WirePath::new("/r").expect("fits")
+        }),
     ]
 );
 
@@ -1348,6 +1351,19 @@ wire_enum!(
         ("Refresh", 1, GitQuery::Refresh => GitQuery::Refresh),
         ("File", 2, GitQuery::File { .. } => GitQuery::File { row: 2, staged: false }),
         ("Commit", 3, GitQuery::Commit(..) => GitQuery::Commit(1)),
+        ("Reference", 4, GitQuery::Reference(..) => GitQuery::Reference(2)),
+    ]
+);
+
+wire_enum!(
+    git_ref_kind,
+    GitRefKind,
+    [
+        ("Branch", 0, GitRefKind::Branch => GitRefKind::Branch),
+        ("Remote", 1, GitRefKind::Remote => GitRefKind::Remote),
+        ("RemoteBranch", 2, GitRefKind::RemoteBranch => GitRefKind::RemoteBranch),
+        ("Tag", 3, GitRefKind::Tag => GitRefKind::Tag),
+        ("Stash", 4, GitRefKind::Stash => GitRefKind::Stash),
     ]
 );
 

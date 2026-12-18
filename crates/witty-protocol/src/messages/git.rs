@@ -1,6 +1,6 @@
 //! Git view controls. The workspace carries only navigation state.
 
-use crate::{LayoutNode, LayoutView, TerminalId, WirePath};
+use crate::{LayoutNode, LayoutView, TabId, TerminalId, WirePath};
 use serde::{Deserialize, Serialize};
 
 /// Source for an explicit Open Git action.
@@ -8,10 +8,19 @@ use serde::{Deserialize, Serialize};
 pub enum GitOpen {
     /// The server looks up the terminal's context in the named workspace.
     Terminal(TerminalId),
-    /// A folder entered by the user or chosen in the worktree list.
+    /// A folder entered by the user or opened as an independent view.
     Folder(WirePath),
     /// Open the repository picker.
     Picker,
+    /// A listed worktree or the last approved path when backing out of a switch.
+    /// Reuse the active Git tab unless
+    /// `another` requests a new tab immediately after it.
+    Worktree {
+        /// The tab that displayed this worktree.
+        tab: TabId,
+        /// Exact root from the displayed list, independent of ordering.
+        path: WirePath,
+    },
 }
 
 /// Which page to display in a Git tab.
@@ -106,10 +115,12 @@ pub enum GitQuery {
     },
     /// Inspect a commit by row in the snapshot's graph.
     Commit(u32),
+    /// Inspect a commit from a branch, tag or stash row, including off-page tips.
+    Reference(u32),
 }
 
 use crate::{WireText, WireVec};
-use witty_core::git::{MAX_COMMITS, MAX_FILES, MAX_PATCH, MAX_WORKTREES};
+use witty_core::git::{MAX_COMMITS, MAX_FILES, MAX_PATCH, MAX_REFS, MAX_SUBMODULES, MAX_WORKTREES};
 
 /// A response for one requesting window. It never becomes part of a workspace broadcast.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -166,6 +177,10 @@ pub struct GitSnapshot {
     pub files: WireVec<GitFile, MAX_FILES>,
     /// Entries from the repository's worktree list.
     pub worktrees: WireVec<GitWorktree, MAX_WORKTREES>,
+    /// Repository sidebar names, independent of graph paging.
+    pub references: WireVec<GitReference, MAX_REFS>,
+    /// Unapproved submodule folder candidates.
+    pub submodules: WireVec<WirePath, MAX_SUBMODULES>,
     /// Graph page, newest first.
     pub commits: WireVec<GitCommit, MAX_COMMITS>,
     /// Some records were omitted.
@@ -198,6 +213,32 @@ pub struct GitWorktree {
     pub prunable: bool,
     /// Protected against pruning.
     pub locked: bool,
+}
+
+/// Repository sidebar entry.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct GitReference {
+    /// Which list contains this entry.
+    pub kind: GitRefKind,
+    /// Display label only.
+    pub name: WireText<1024>,
+    /// Commit to locate in History, absent on a remote name or non-commit tag.
+    pub oid: Option<WireText<64>>,
+}
+
+/// Which sidebar group a repository name belongs to.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GitRefKind {
+    /// Local branch.
+    Branch,
+    /// Remote without its URL.
+    Remote,
+    /// Remote-tracking branch.
+    RemoteBranch,
+    /// Annotated or lightweight tag.
+    Tag,
+    /// Stash reflog entry.
+    Stash,
 }
 
 /// A history row, including the parents needed to draw the graph.

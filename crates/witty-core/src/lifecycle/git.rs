@@ -54,6 +54,33 @@ impl Model {
         })
     }
 
+    /// Select a linked checkout in the invoking tab, even if a second tab already
+    /// shows it. The page, title and original return terminal belong to the tab.
+    pub fn switch_git_worktree(
+        &mut self,
+        ws: WorkspaceId,
+        tab: TabId,
+        folder: String,
+    ) -> Vec<Effect> {
+        checked!(self, {
+            if !crate::git::valid_folder(&folder) {
+                return Vec::new();
+            }
+            let folder = crate::git::folder_key(folder);
+            if let Some(wk) = self.workspaces.get_mut(&ws)
+                && let Some(active) = wk.tabs.get_mut(wk.active_tab)
+                && active.id == tab
+                && let TabContent::Git(git) = &mut active.content
+                && let Some(current) = &mut git.folder
+                && *current != folder
+            {
+                *current = folder;
+                return vec![Effect::WorkspaceChanged(ws)];
+            }
+            Vec::new()
+        })
+    }
+
     /// Saves the selected page, ignoring stale changes and terminal tabs.
     pub fn set_git_page(&mut self, ws: WorkspaceId, tab: TabId, page: GitPage) -> Vec<Effect> {
         checked!(self, {

@@ -1,0 +1,181 @@
+//! A worktree row belongs to the tab that supplied it. Moving the view keeps repository access local.
+use super::*;
+use witty_protocol::{TabContentView, WorkspaceView};
+
+fn select(c: &TestClient, ws: WorkspaceId, tab: TabId, path: &WirePath, another: bool) {
+    c.send(&ClientMsg::OpenGit {
+        workspace: ws,
+        target: GitOpen::Worktree {
+            tab,
+            path: path.clone(),
+        },
+        another,
+    });
+}
+
+fn shows(ws: &WorkspaceView, at: usize, path: &WirePath) -> bool {
+    ws.tabs.get(at).is_some_and(|t| {
+        matches!(
+            &t.content, TabContentView::Git { folder: Some(p), .. } if p == path
+        )
+    })
+}
+
+#[test]
+fn a_switch_keeps_the_slot_isolates_approval_and_forgets_the_previous_rows() {
+    let (_tmp, base) = common::canonical_tempdir();
+    let root = std::path::Path::new(&base);
+    let (api_dir, docs_dir, _) = linked_checkouts(root);
+    let api = api_dir.to_str().expect("api");
+    let api_path = WirePath::new(api).expect("path");
+    let docs = WirePath::new(docs_dir.to_str().expect("docs")).expect("path");
+    let (server, _) = TestServer::scripted_with(|cfg| {
+        cfg.git = Some(Arc::new(witty_git::Git::new(env(root))));
+    });
+    let (mut client, _) = attach(&server);
+    let ws = client.workspace.as_ref().expect("attached").id;
+    let (first, _) = open(&mut client, ws, api, GitOpen::Folder(api_path.clone()), 1);
+    select(
+        &client,
+        ws,
+        first,
+        &WirePath::new("/not-listed").expect("fits"),
+        false,
+    );
+    client.sync();
+    assert!(shows(
+        client.workspace.as_ref().expect("workspace"),
+        1,
+        &api_path
+    ));
+
+    select(&client, ws, first, &docs, false);
+    let view = client.wait_workspace(|w| shows(w, 1, &docs));
+    assert_eq!(
+        (view.tabs.len(), view.active_tab, view.tabs[1].id),
+        (2, 1, first)
+    );
+    ask(&client, ws, first, 2, 1, GitQuery::Refresh);
+    assert!(matches!(
+        answer(&mut client, 2),
+        GitAnswer::Error {
+            reconnect: true,
+            ..
+        }
+    ));
+    ask(&client, ws, first, 3, 0, GitQuery::Approve(docs.clone()));
+    assert!(matches!(answer(&mut client,3), GitAnswer::Snapshot(s) if s.branch.as_str() == "docs"));
+    ask(&client, ws, first, 4, 1, GitQuery::Commit(0));
+    assert!(matches!(answer(&mut client, 4), GitAnswer::Error { .. }));
+    select(&client, ws, first, &api_path, false);
+    client.wait_workspace(|w| shows(w, 1, &api_path));
+    ask(&client, ws, first, 5, 0, GitQuery::Refresh);
+    assert!(matches!(answer(&mut client,5), GitAnswer::Snapshot(s) if s.branch.as_str() == "main"));
+
+    // Open beside the source even when a tab for that worktree already exists.
+    select(&client, ws, first, &docs, true);
+    let next = client.wait_workspace(|w| w.tabs.len() == 3 && shows(w, 2, &docs));
+    let second = next.tabs[2].id;
+    assert_eq!(next.active_tab, 2);
+    assert_ne!(first, second);
+    assert!(shows(&next, 1, &api_path));
+    ask(&client, ws, second, 6, 0, GitQuery::Refresh);
+    assert!(matches!(
+        answer(&mut client, 6),
+        GitAnswer::Error {
+            reconnect: true,
+            ..
+        }
+    ));
+    ask(&client, ws, second, 7, 0, GitQuery::Approve(docs.clone()));
+    assert!(matches!(answer(&mut client, 7), GitAnswer::Snapshot(_)));
+    select(&client, ws, first, &api_path, false);
+    client.sync();
+    assert!(shows(
+        client.workspace.as_ref().expect("workspace"),
+        2,
+        &docs
+    ));
+    select(&client, ws, second, &api_path, true);
+    let third = client.wait_workspace(|w| w.tabs.len() == 4 && shows(w, 3, &api_path));
+    assert_eq!(third.active_tab, 3);
+    assert!(shows(&third, 2, &docs));
+    assert_ne!(third.tabs[3].id, first);
+}
+
+#[test]
+fn a_reference_row_previews_the_exact_snapshot_commit_only_in_its_generation() {
+    let (_tmp, base) = common::canonical_tempdir();
+    let root = std::path::Path::new(&base);
+    let (api_dir, _, _) = linked_checkouts(root);
+    let api = api_dir.to_str().expect("api");
+    git(&api_dir, &["tag", "v1"]);
+    let (server, _) = TestServer::scripted_with(|cfg| {
+        cfg.git = Some(Arc::new(witty_git::Git::new(env(root))));
+    });
+    let (mut client, _) = attach(&server);
+    let ws = client.workspace.as_ref().expect("attached").id;
+    let (tab, s) = open(
+        &mut client,
+        ws,
+        api,
+        GitOpen::Folder(WirePath::new(api).expect("path")),
+        1,
+    );
+    let (tag, _) = (0_u32..)
+        .zip(s.references.iter())
+        .find(|(_, r)| r.name.as_str() == "v1")
+        .expect("tag");
+    // The name moves after the snapshot. The original tip still owns this row.
+    git(&api_dir, &["commit", "--allow-empty", "-m", "Later"]);
+    git(&api_dir, &["tag", "-f", "v1"]);
+    ask(&client, ws, tab, 2, 1, GitQuery::Reference(tag));
+    assert!(
+        matches!(answer(&mut client,2),GitAnswer::Preview{text,..} if text.contains("Shared base") && !text.contains("Later"))
+    );
+    ask(&client, ws, tab, 3, 1, GitQuery::Reference(u32::MAX));
+    assert!(matches!(answer(&mut client, 3), GitAnswer::Error { .. }));
+    ask(&client, ws, tab, 4, 1, GitQuery::Refresh);
+    assert!(matches!(answer(&mut client, 4), GitAnswer::Snapshot(_)));
+    ask(&client, ws, tab, 5, 1, GitQuery::Reference(tag));
+    assert!(matches!(answer(&mut client, 5), GitAnswer::Error { .. }));
+}
+
+#[test]
+fn switching_back_from_the_prompt_does_not_require_approving_a_new_folder() {
+    let (_tmp, base) = common::canonical_tempdir();
+    let root = std::path::Path::new(&base);
+    let (api_dir, docs_dir, _) = linked_checkouts(root);
+    let api = api_dir.to_str().expect("api");
+    let original = WirePath::new(api).expect("path");
+    let docs = WirePath::new(docs_dir.to_str().expect("docs")).expect("path");
+    let (server, _) = TestServer::scripted_with(|cfg| {
+        cfg.git = Some(Arc::new(witty_git::Git::new(env(root))));
+    });
+    let (mut client, _) = attach(&server);
+    let ws = client.workspace.as_ref().expect("attached").id;
+    let (tab, _) = open(&mut client, ws, api, GitOpen::Folder(original.clone()), 1);
+    select(&client, ws, tab, &docs, false);
+    client.wait_workspace(|w| shows(w, 1, &docs));
+    select(&client, ws, tab, &original, true);
+    select(
+        &client,
+        ws,
+        tab,
+        &WirePath::new("/unlisted").expect("path"),
+        false,
+    );
+    client.sync();
+    let view = client.workspace.as_ref().expect("attached");
+    assert!(shows(view, 1, &docs));
+    assert_eq!(view.tabs.len(), 2);
+    select(&client, ws, tab, &original, false);
+    client.sync();
+    assert!(shows(
+        client.workspace.as_ref().expect("view"),
+        1,
+        &original
+    ));
+    ask(&client, ws, tab, 2, 0, GitQuery::Refresh);
+    assert!(matches!(answer(&mut client,2),GitAnswer::Snapshot(s) if s.root==original));
+}

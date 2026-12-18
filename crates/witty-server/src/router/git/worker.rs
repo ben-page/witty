@@ -47,11 +47,18 @@ impl Job {
         }
         match data {
             Data::Snapshot(s) => {
-                let snapshot = GitSnapshot::try_from(&s)?;
+                let snapshot = GitSnapshot::try_from(s.as_ref())?;
                 let rows = Rows {
                     tab: self.tag.tab,
                     generation: self.tag.request,
+                    worktrees: s
+                        .worktrees
+                        .into_iter()
+                        .filter(|tree| !tree.prunable)
+                        .map(|tree| tree.path)
+                        .collect(),
                     files: s.files,
+                    references: s.references.into_iter().map(|r| r.oid).collect(),
                     commits: s.commits.into_iter().map(|c| c.oid).collect(),
                 };
                 Ok(Reply {

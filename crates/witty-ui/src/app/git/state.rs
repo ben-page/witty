@@ -10,6 +10,7 @@ pub(super) struct Board {
     pub data: Box<GitSnapshot>,
     pub changes: Vec<Change>,
     pub lanes: Vec<graph::Lane>,
+    pub lists: super::panel::Lists,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -61,10 +62,12 @@ impl Board {
             }
         }
         let lanes = graph::lanes(&data.commits);
+        let lists = super::panel::Lists::new(&data);
         Self {
             data,
             changes,
             lanes,
+            lists,
         }
     }
 }
@@ -83,8 +86,10 @@ pub(super) struct View {
     pub generation: u64,
     pub refresh_at: f64,
     pub compact_patch: bool,
+    pub reveal: bool,
     pub search: String,
-    pub sidebar: bool,
+    pub sidebar: super::panel::Sidebar,
+    recent: witty_core::git::WorktreePins<()>,
     page: GitPageView,
     file: Option<(String, bool)>,
     commit: Option<String>,
@@ -109,8 +114,10 @@ impl View {
             generation: 0,
             refresh_at: 0.0,
             compact_patch: false,
+            reveal: false,
             search: String::new(),
-            sidebar: true,
+            sidebar: super::panel::Sidebar::default(),
+            recent: witty_core::git::WorktreePins::default(),
             page: *page,
             file: None,
             commit: None,
@@ -119,13 +126,42 @@ impl View {
         })
     }
 
+    /// A worktree change keeps the tab ID. Keep view preferences and an indication
+    /// of which paths the server can recheck, never a board or an in-flight read.
+    pub fn reconcile(&mut self, tab: &TabView) -> bool {
+        let TabContentView::Git { folder, .. } = &tab.content else {
+            return false;
+        };
+        if *folder != self.folder {
+            let Some(mut next) = Self::new(tab) else {
+                return false;
+            };
+            next.recent = std::mem::take(&mut self.recent);
+            next.authorized = folder
+                .as_deref()
+                .is_some_and(|f| next.recent.get(f).is_some());
+            self.sidebar.dismiss();
+            next.sidebar = std::mem::take(&mut self.sidebar);
+            *self = next;
+        }
+        true
+    }
+
     pub fn leave(&mut self) {
+        self.sidebar.dismiss();
         self.board = None;
         self.preview = None;
         self.pending = None;
         self.refresh_at = 0.0;
         self.load_preview = false;
         self.focused = false;
+    }
+
+    pub fn previous(&self) -> Option<WirePath> {
+        let path = self.recent.latest()?;
+        (path != self.folder.as_deref()?)
+            .then(|| WirePath::new(path))
+            .flatten()
     }
 
     pub fn page(&self) -> GitPageView {
@@ -141,14 +177,34 @@ impl View {
         self.compact_patch = false;
         self.error = None;
         self.search.clear();
+        if self.pending.as_ref().is_some_and(|(_, q)| {
+            matches!(
+                q,
+                GitQuery::File { .. } | GitQuery::Commit(_) | GitQuery::Reference(_)
+            )
+        }) {
+            self.pending = None;
+        }
+        self.load_preview = true;
+    }
+
+    /// Resolve by commit, so a name moving during refresh never silently changes
+    /// the inspected patch. Prefer the graph row when the commit is on this page.
+    pub fn inspect(&mut self, row: u32) {
+        self.switch(GitPageView::History);
+        self.search.clear();
+        self.choose(&GitQuery::Reference(row));
         if self
             .pending
             .as_ref()
-            .is_some_and(|(_, q)| matches!(q, GitQuery::File { .. } | GitQuery::Commit(_)))
+            .is_some_and(|(_, q)| !matches!(q, GitQuery::Refresh))
         {
             self.pending = None;
         }
         self.load_preview = true;
+        self.reveal = true;
+        self.compact_patch = true;
+        self.error = None;
     }
 
     pub fn selected(&self) -> Option<GitQuery> {
@@ -156,11 +212,21 @@ impl View {
         match self.page {
             GitPageView::History => {
                 let id = self.commit.as_deref().or(b.data.head.as_deref());
-                let index = (0_u32..)
-                    .zip(b.data.commits.iter())
-                    .find(|(_, c)| Some(c.oid.as_str()) == id)
-                    .map_or(0, |(i, _)| i);
-                (!b.data.commits.is_empty()).then_some(GitQuery::Commit(index))
+                if let Some(id) = id {
+                    if let Some((i, _)) = (0_u32..)
+                        .zip(b.data.commits.iter())
+                        .find(|(_, c)| c.oid.as_str() == id)
+                    {
+                        return Some(GitQuery::Commit(i));
+                    }
+                    if let Some((i, _)) = (0_u32..)
+                        .zip(b.data.references.iter())
+                        .find(|(_, r)| r.oid.as_deref() == Some(id))
+                    {
+                        return Some(GitQuery::Reference(i));
+                    }
+                }
+                (!b.data.commits.is_empty()).then_some(GitQuery::Commit(0))
             }
             GitPageView::Auto | GitPageView::Changes => b
                 .changes
@@ -194,14 +260,20 @@ impl View {
                 }
                 self.file = Some((f.path.to_string(), staged));
             }
-            GitQuery::Commit(row) => {
-                let Some(c) = b.data.commits.get(row as usize) else {
-                    return;
+            GitQuery::Commit(row) | GitQuery::Reference(row) => {
+                let id = if matches!(query, GitQuery::Commit(_)) {
+                    b.data.commits.get(row as usize).map(|c| &c.oid)
+                } else {
+                    b.data
+                        .references
+                        .get(row as usize)
+                        .and_then(|r| r.oid.as_ref())
                 };
-                if self.commit.as_deref() == Some(c.oid.as_str()) {
+                let Some(id) = id else { return };
+                if self.commit.as_deref() == Some(id.as_str()) {
                     return;
                 }
-                self.commit = Some(c.oid.to_string());
+                self.commit = Some(id.to_string());
             }
             GitQuery::Approve(_) | GitQuery::Refresh => return,
         }
@@ -212,7 +284,10 @@ impl View {
     /// Apply a click to the current list now, then resolve its identity against that snapshot.
     pub fn wait_for_refresh(&mut self, query: &GitQuery) -> bool {
         if matches!(self.pending, Some((_, GitQuery::Refresh))) {
-            if matches!(query, GitQuery::File { .. } | GitQuery::Commit(_)) {
+            if matches!(
+                query,
+                GitQuery::File { .. } | GitQuery::Commit(_) | GitQuery::Reference(_)
+            ) {
                 self.choose(query);
             }
             return true;
@@ -226,7 +301,10 @@ impl View {
         self.pending_until = now + 15.0;
         self.error = None;
         self.refresh_at = now + REFRESH_SECS;
-        if matches!(query, GitQuery::File { .. } | GitQuery::Commit(_)) {
+        if matches!(
+            query,
+            GitQuery::File { .. } | GitQuery::Commit(_) | GitQuery::Reference(_)
+        ) {
             self.choose(query);
             self.load_preview = false;
         }
@@ -268,6 +346,9 @@ impl View {
     pub fn receive(&mut self, id: u64, query: GitQuery, answer: GitAnswer) {
         match answer {
             GitAnswer::Snapshot(data) => {
+                if let Some(path) = self.folder.as_deref() {
+                    self.recent.remember(path, ());
+                }
                 self.authorized = true;
                 self.generation = id;
                 if self.page == GitPageView::Auto || data.bare {
@@ -296,6 +377,9 @@ impl View {
                 self.preview = None;
                 self.error = Some(message.into_string());
                 if reconnect || matches!(query, GitQuery::Approve(_)) {
+                    if let Some(path) = self.folder.as_deref() {
+                        self.recent.forget(path);
+                    }
                     self.authorized = false;
                     self.leave();
                 }

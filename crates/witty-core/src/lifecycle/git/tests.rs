@@ -134,3 +134,52 @@ fn accept_only_absolute_displayable_git_roots() {
     }
     assert_eq!(m.workspace(a).unwrap().git_count(), 1);
 }
+
+#[test]
+fn switching_a_worktree_reuses_the_active_tab_even_when_the_target_is_open() {
+    let (mut m, a, _) = two_windows();
+    m.select_tab(a, 0);
+    let source = first_terminal(&m, a);
+    m.open_git(a, GitTab::new(Some("/linked".into()), None), false);
+    m.open_git(a, GitTab::new(Some("/repo".into()), Some(source)), false);
+    let wk = m.workspace(a).unwrap();
+    let original = wk.tabs[2].id;
+    let existing = wk.tabs[1].id;
+    let terminals = wk.terminals();
+    let count = wk.tabs.len();
+    m.rename_tab(a, original, Some("Compare".into()));
+    m.set_git_page(a, original, GitPage::History);
+    assert!(
+        m.switch_git_worktree(a, existing, "/wrong".into())
+            .is_empty()
+    );
+    assert!(
+        m.switch_git_worktree(a, original, "relative".into())
+            .is_empty()
+    );
+    assert_eq!(
+        m.switch_git_worktree(a, original, "/linked/".into()),
+        [Effect::WorkspaceChanged(a)]
+    );
+    assert!(
+        m.switch_git_worktree(a, original, "/linked".into())
+            .is_empty()
+    );
+    let wk = m.workspace(a).unwrap();
+    assert_eq!((wk.active_tab, wk.tabs.len()), (2, count));
+    assert_eq!(wk.terminals(), terminals);
+    assert_eq!(wk.tabs[1].id, existing);
+    let tab = &wk.tabs[2];
+    assert_eq!(tab.id, original);
+    assert_eq!(tab.custom_title.as_deref(), Some("Compare"));
+    let git = tab.git().unwrap();
+    assert_eq!(git.folder.as_deref(), Some("/linked"));
+    assert_eq!(git.page, GitPage::History);
+    assert_eq!(git.source, Some(source));
+    m.select_tab(a, 0);
+    let terminal_tab = m.workspace(a).unwrap().tabs[0].id;
+    assert!(
+        m.switch_git_worktree(a, terminal_tab, "/repo".into())
+            .is_empty()
+    );
+}

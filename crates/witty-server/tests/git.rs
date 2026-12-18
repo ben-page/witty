@@ -1,6 +1,8 @@
 //! Interactive Git over the private socket, including authorization and stale selections.
 #![allow(clippy::expect_used)]
 mod common;
+#[path = "git/sidebar.rs"]
+mod sidebar;
 
 use common::{TestClient, TestServer, attach, flush};
 use std::{fs, process::Command, sync::Arc};

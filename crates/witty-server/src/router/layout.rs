@@ -22,6 +22,7 @@ impl Router {
     /// approval before the first read, including for folders reported by a shell.
     pub(super) fn open_git(
         &mut self,
+        window: witty_core::WindowId,
         ws: WorkspaceId,
         target: witty_protocol::GitOpen,
         another: bool,
@@ -44,6 +45,9 @@ impl Router {
                         .unwrap_or_else(|| g.repo.as_str().to_owned())
                 });
                 (folder, Some(t))
+            }
+            GitOpen::Worktree { tab, path } => {
+                return self.select_worktree(window, ws, tab.into(), path.into_string(), another);
             }
             GitOpen::Picker => (None, None),
             GitOpen::Folder(path) => (Some(path.into_string()), None),

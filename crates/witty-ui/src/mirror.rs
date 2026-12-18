@@ -190,8 +190,20 @@ impl Mirror {
         if change.workspace_changed {
             self.git_labels.clear();
         } else {
-            self.git_labels
-                .retain(|id, _| ws.tabs.iter().any(|tab| tab.id == *id));
+            // Switching worktrees can keep the tab ID. Its old branch must not
+            // be painted on the new target, even while waiting for approval.
+            self.git_labels.retain(|id, _| {
+                use witty_protocol::TabContentView::Git;
+                let target = |tab: &&TabView| tab.id == *id;
+                let Some(old) = prev.and_then(|w| w.tabs.iter().find(target)) else {
+                    return false;
+                };
+                let Some(new) = ws.tabs.iter().find(target) else {
+                    return false;
+                };
+                matches!((&old.content, &new.content),
+                    (Git {folder:a,..}, Git {folder:b,..}) if a == b)
+            });
         }
         self.ws = Some(ws);
         self.refresh_tab_decos(palette);

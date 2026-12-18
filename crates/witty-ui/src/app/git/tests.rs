@@ -1,7 +1,9 @@
 //! Trust and selection state live with a tab, never with the terminal that opened it.
-//! The `input` tests cover branch clicks and the upgrade overlay.
+//! The `input` tests cover branch clicks and the upgrade overlay. The `sidebar` tests exercise
+//! worktree and terminal navigation.
 use super::*;
 mod input;
+mod sidebar;
 use witty_protocol::{GitFile, TabView, WireText};
 
 fn tab(id: u64) -> TabView {
@@ -136,11 +138,9 @@ fn the_window_opens_a_worktree_reads_both_views_and_returns_to_the_agent() {
     let mut ws = app.mirror.workspace().cloned().expect("workspace");
     let root = WirePath::new("/repo").expect("path");
     let mut t = tab(9);
-    t.content = TabContentView::Git {
-        folder: Some(root.clone()),
-        source: Some(term(1)),
-        page: GitPageView::Auto,
-    };
+    if let TabContentView::Git { source, .. } = &mut t.content {
+        *source = Some(term(1));
+    }
     ws.tabs.try_push(t).expect("room");
     ws.terminals
         .try_push(witty_protocol::TerminalView {
@@ -219,9 +219,13 @@ fn the_window_opens_a_worktree_reads_both_views_and_returns_to_the_agent() {
     app.frame(FrameIn::idle().after(0.05));
     text(&out, "feature");
     click(&mut app, "linked");
+    app.frame(FrameIn::idle().after(0.5));
     assert!(app.take_sent().contains(&ClientMsg::OpenGit {
         workspace,
-        target: GitOpen::Folder(linked),
+        target: GitOpen::Worktree {
+            tab: TabId(9),
+            path: linked
+        },
         another: false
     }));
     click(&mut app, "Go to Terminal");

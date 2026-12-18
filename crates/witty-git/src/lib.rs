@@ -12,6 +12,7 @@ mod identity;
 mod parse;
 mod read;
 mod runner;
+mod sidebar;
 
 /// Deadline shared by all subprocesses of a query.
 const BUDGET: Duration = Duration::from_secs(10);
@@ -51,7 +52,7 @@ impl Reader for Git {
         }
         let (id, bare) = run.identify(pinned)?;
         let data = match query {
-            Query::Snapshot => Data::Snapshot(run.snapshot(&id, bare)?),
+            Query::Snapshot => Data::Snapshot(Box::new(run.snapshot(&id, bare)?)),
             Query::File {
                 scope,
                 path,

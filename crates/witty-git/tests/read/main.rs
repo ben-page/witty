@@ -54,7 +54,7 @@ fn snapshot(git: &Git, dir: &Path) -> (Identity, Snapshot) {
     let (id, Data::Snapshot(snapshot)) = read(git, dir, None, Query::Snapshot).unwrap() else {
         panic!()
     };
-    (id, snapshot)
+    (id, *snapshot)
 }
 
 fn preview(git: &Git, dir: &Path, id: &Identity, query: Query) -> String {
@@ -72,6 +72,7 @@ fn file(scope: Scope, path: &[u8]) -> Query {
     }
 }
 
+mod sidebar;
 mod worktrees;
 
 #[test]

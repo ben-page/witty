@@ -460,7 +460,7 @@ pub enum ClientMsg {
     /// [`ServerMsg::CloseAsks`](crate::ServerMsg::CloseAsks). Ids the server does not know are skipped. Added in
     /// `PROTO_VERSION` 34.
     CloseUnlessRunning(CloseTarget),
-    /// Open a native Git tab beside the active tab.
+    /// Open a Git tab or select a worktree in the invoking Git tab.
     OpenGit {
         /// Workspace where the command was invoked.
         workspace: WorkspaceId,

@@ -146,6 +146,7 @@ macro_rules! every_enum {
         $check(&samples::workspace_target());
         $check(&samples::git_open());
         $check(&samples::git_query());
+        $check(&samples::git_ref_kind());
         $check(&samples::git_answer());
         $check(&samples::git_page());
         $check(&samples::tab_content());

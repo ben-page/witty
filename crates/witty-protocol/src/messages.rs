@@ -15,8 +15,8 @@ mod views;
 
 pub use client::ClientMsg;
 pub use git::{
-    GitAnswer, GitCommit, GitFile, GitOpen, GitOperationView, GitPageView, GitQuery, GitSnapshot,
-    GitWorktree, TabContentView,
+    GitAnswer, GitCommit, GitFile, GitOpen, GitOperationView, GitPageView, GitQuery, GitRefKind,
+    GitReference, GitSnapshot, GitWorktree, TabContentView,
 };
 pub use ids::{SessionId, TabId, TerminalId, WindowId, WorkspaceId};
 pub use launch::{
