@@ -127,6 +127,19 @@ struct Opened {
 }
 
 impl Opened {
+    /// A tab on a later row must be visible. Hidden tabs have no positive rect.
+    fn assert_tabs_wrap_under_the_picker(&self) {
+        assert!(
+            self.app
+                .windows
+                .tab_rects()
+                .iter()
+                .any(|tab| tab.is_positive() && tab.top() >= self.button.bottom()),
+            "the tabs must wrap under the picker {:?} for this to mean anything",
+            self.button
+        );
+    }
+
     /// Asserts the list opens directly under the picker: its top a small
     /// gap below the picker's bottom, its left edge on the picker's, inside
     /// the window.
@@ -151,6 +164,12 @@ impl Opened {
             "{what}: the list {:?} does not open just above the picker {:?}",
             self.list,
             self.button
+        );
+        assert!(
+            !self.list.intersects(self.file),
+            "{what}: the list {:?} covers the menu bar's File {:?}",
+            self.list,
+            self.file
         );
         self.assert_on_the_picker_s_left_edge(what);
     }
@@ -202,18 +221,7 @@ fn from_a_top_tab_bar_the_list_opens_under_the_picker_over_wrapped_rows() {
         setup.style = style;
         let open = setup.open();
         if style == TabStyle::Wrap {
-            let under = open
-                .app
-                .windows
-                .tab_rects()
-                .iter()
-                .filter(|t| t.top() >= open.button.bottom())
-                .count();
-            assert!(
-                under > 0,
-                "the tabs must wrap under the picker {:?} for this to mean anything",
-                open.button
-            );
+            open.assert_tabs_wrap_under_the_picker();
         }
         open.assert_under_the_picker(&format!("{style:?}"));
     }
@@ -226,13 +234,17 @@ fn from_a_bottom_tab_bar_the_list_opens_above_the_picker() {
         setup.style = style;
         let open = setup.open();
         open.assert_above_the_picker(&format!("{style:?}"));
-        assert!(
-            !open.list.intersects(open.file),
-            "{style:?}: the list {:?} covers the menu bar's File {:?}",
-            open.list,
-            open.file
-        );
     }
+}
+
+#[test]
+fn a_wrapped_bottom_tab_bar_opens_the_list_directly_above_the_picker() {
+    let mut setup = Setup::new(TabPosition::Bottom, MenuPosition::Bottom, 2);
+    setup.count = 30;
+    setup.style = TabStyle::Wrap;
+    let open = setup.open();
+    open.assert_tabs_wrap_under_the_picker();
+    open.assert_above_the_picker("wrapped bottom bar");
 }
 
 #[test]
