@@ -11,13 +11,17 @@ use witty_core::git::{Data, Failure, Identity, Query, Reader};
 pub mod askpass;
 mod compare;
 mod explore;
+mod extensions;
 mod history;
 mod identity;
 mod integration;
+mod local;
 mod manage;
 mod parse;
 mod read;
+mod recovery;
 mod remote;
+mod rewrite;
 mod runner;
 mod sidebar;
 mod stage;
@@ -32,11 +36,19 @@ const BUDGET: Duration = Duration::from_secs(10);
 pub struct Git {
     env: Vec<(OsString, OsString)>,
     trust: trust::Book,
+    settings: local::Book,
     observers: watch::Budget,
     askpass: Option<std::path::PathBuf>,
 }
 
 impl Git {
+    /// Attach the private preferences store shared by linked checkouts.
+    #[must_use]
+    pub fn with_settings(mut self, store: Box<dyn witty_core::git::local::Store>) -> Self {
+        self.settings.store = Some(store);
+        self
+    }
+
     /// Use a server binary which dispatches `askpass::handle` before normal startup.
     #[must_use]
     pub fn with_askpass(mut self, program: Option<std::path::PathBuf>) -> Self {
@@ -57,6 +69,7 @@ impl Git {
         Self {
             env: runner::environment(env),
             trust: trust::Book::default(),
+            settings: local::Book::default(),
             observers: watch::Budget::default(),
             askpass: None,
         }

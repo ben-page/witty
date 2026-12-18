@@ -25,6 +25,7 @@ pub(super) struct Rows {
     pub walk: Walk,
     pub basis: Basis,
     remote: HashSet<String>,
+    recovery: HashSet<String>,
     known: HashSet<String>,
     replies: VecDeque<(usize, Publication)>,
     retained: usize,
@@ -58,6 +59,7 @@ impl Rows {
                 ..Basis::default()
             },
             remote: HashSet::new(),
+            recovery: HashSet::new(),
             replies: VecDeque::new(),
             retained: 0,
         }
@@ -77,7 +79,19 @@ impl Rows {
                     .map(|c| c.oid.clone())
                     .collect();
             }
-            Details::Stage(_) | Details::Manage(_) => {}
+            Details::Recovery(d) => {
+                use witty_core::git::recovery::{CANDIDATES, Details::Log};
+                self.recovery.clear();
+                if let Log(entries) = d.as_ref() {
+                    self.recovery
+                        .extend(entries.iter().take(CANDIDATES).map(|e| e.oid.clone()));
+                }
+            }
+            Details::Stage(_)
+            | Details::Manage(_)
+            | Details::Rewrite(_)
+            | Details::Extensions(_)
+            | Details::Local(_) => {}
         }
     }
 
@@ -173,6 +187,7 @@ impl Selections for Rows {
     fn oid(&self, id: &Oid) -> Result<String, Failure> {
         if self.known.contains(id.as_str())
             || self.remote.contains(id.as_str())
+            || self.recovery.contains(id.as_str())
             || self.replies.iter().rev().any(|(_, p)| p.contains(id))
         {
             Ok(id.to_string())

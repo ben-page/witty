@@ -64,7 +64,7 @@ pub struct Author {
 }
 
 impl Author {
-    fn valid(&self) -> bool {
+    pub(super) fn valid(&self) -> bool {
         [&self.name, &self.email].iter().all(|s| {
             !s.is_empty()
                 && s.len() <= MAX_IDENT

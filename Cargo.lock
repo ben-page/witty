@@ -1616,6 +1616,8 @@ dependencies = [
  "num-traits",
  "png",
  "tiff",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -4903,6 +4905,7 @@ dependencies = [
 name = "witty-git"
 version = "0.1.0"
 dependencies = [
+ "image",
  "notify",
  "tempfile",
  "witty-core",

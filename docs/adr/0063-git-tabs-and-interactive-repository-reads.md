@@ -1,6 +1,6 @@
 # 0063. Git tabs and interactive repository reads
 
-- Status: Accepted; revised 2026-12-18 (#605); revised 2026-12-18 (Git workspace plan)
+- Status: Accepted; revised 2026-12-18 (#605); revised 2026-12-18 (Git workspace plan); revised 2026-12-18 (history and local tools)
 - Date: 2026-12-18
 - Deciders: Codex session, following the workspace Git plan
 
@@ -177,6 +177,27 @@ Push binds one source object and one destination to the advertised old tip using
 [explicit lease](https://git-scm.com/docs/git-push). Ordinary branch updates also check ancestry.
 The adapter verifies the destination after a push and reports uncertainty when verification fails.
 
+### History edits and repository tools
+
+Wire version 41 adds bounded replay, recovery and tool selections to the same confirmation
+path. The server validates every member of a rewrite against immutable commits and compiles
+the sequence. Commit messages stay out of command syntax. Git owns paused rebases and bisects.
+Before reset, split or interactive rebase, the adapter records the original tip at
+`refs/witty/recovery/<oid>`. Recovery creates a new branch at a reviewed object ID. Neither
+recovery refs nor the reflog are a backup of working files.
+
+The server keeps identity profiles, issue URL templates and external action definitions
+in a private, versioned `git-settings.json` keyed by the common directory and its filesystem
+identity. A preference grants no access. Each invocation rechecks approval, the saved
+definition, executable and selection, and starts a supervised process with separate arguments.
+External comparisons receive temporary copies. Git helpers for submodules, LFS, verification
+and branch workflows use typed commands. Submodules retain independent repository approvals.
+
+Media decoding and ZIP generation run on workers. Compressed bytes, source dimensions,
+decoded previews and archive output have independent bounds. Root ignore and attribute files
+stay in their checkout. A reviewed save compares the old contents and guards replacement
+with a filesystem stamp.
+
 ### Detach, interruption and recovery
 
 A detached review cannot authorize an action. A confirmed command can finish in the server
@@ -267,3 +288,9 @@ In **Alternatives considered**, bounded notifications now complement polling.
 > - Recursive watchers can exceed per-user limits on large worktrees. The first checkpoint refreshes
 >   on demand, on focus and periodically while visible. This costs repeated local reads and can show
 >   a change several seconds late. Revisit event coalescing with measurements of large checkouts.
+
+### 2026-12-18 · Git workspace plan, history and local tools
+
+Added **History edits and repository tools** to Decision. The new operations need a recoverable
+tip, separate worktree and repository state, and explicit control of executable definitions.
+The addition leaves the earlier decisions intact.

@@ -60,6 +60,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 insta = "1"
 png = "0.18"
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
 criterion = "0.8"
 rand = "0.9"
 ashpd = { version = "0.14", default-features = false, features = ["async-io", "screencast"] }

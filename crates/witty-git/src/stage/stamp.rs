@@ -143,7 +143,7 @@ fn capture<'a>(run: &Run<'_>, id: &Identity, paths: impl Iterator<Item = &'a [u8
 }
 
 /// Do not cross a symlink in a parent. Missing parent directories also describe deletions.
-pub(super) fn checked_path(root: &str, name: &OsStr) -> Option<PathBuf> {
+pub(crate) fn checked_path(root: &str, name: &OsStr) -> Option<PathBuf> {
     let full = Path::new(root).join(name);
     let mut current = PathBuf::from(root);
     for part in Path::new(name).parent()?.components() {

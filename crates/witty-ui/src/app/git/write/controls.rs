@@ -37,6 +37,10 @@ impl State {
         self.stage.active()
             || self.integration.active()
             || self.manage.active()
+            || self.rewrite.active()
+            || self.recovery.active()
+            || self.extensions.active()
+            || self.local.active()
             || self.remote.active()
     }
     pub(in crate::app::git) fn active(&self) -> bool {
@@ -72,6 +76,20 @@ impl State {
                 ui.disable();
             }
             for intent in [
+                ui.menu_button("Tools", |ui| {
+                    ui.set_min_width(160.);
+                    [
+                        self.rewrite.button(ui, cx),
+                        self.recovery.button(ui, cx),
+                        self.extensions.button(ui, cx),
+                        self.local.button(ui, cx),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .next()
+                })
+                .inner
+                .flatten(),
                 self.remote.button(ui, cx),
                 self.integration.button(ui, cx),
                 self.manage.button(ui, cx),
@@ -178,6 +196,18 @@ impl State {
             c,
         );
         ui.scope(|ui| {
+            if self.rewrite.active() {
+                return self.rewrite.draw(ui, &cx);
+            }
+            if self.recovery.active() {
+                return self.recovery.draw(ui, &cx);
+            }
+            if self.extensions.active() {
+                return self.extensions.draw(ui, &cx);
+            }
+            if self.local.active() {
+                return self.local.draw(ui, &cx);
+            }
             if self.stage.active() {
                 self.stage.draw(ui, &cx)
             } else if self.integration.active() {

@@ -307,3 +307,33 @@ fn local_failure(code: i32, error: &str, input: &[u8]) -> Problem {
 
 #[cfg(test)]
 mod tests;
+
+/// Run only a user-defined executable with literal arguments and no Git bridge.
+pub(crate) fn external(
+    read: &Run<'_>,
+    program: &std::path::Path,
+    args: &[OsString],
+) -> Result<(), Problem> {
+    read.remaining()?;
+    let mut child=Command::new(program)
+        .env_clear()
+        .envs(read.git.env.iter().map(|(k,v)|(k,v)))
+        .current_dir(read.folder)
+        .args(args)
+        .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped())
+        .process_group(0).spawn().map_err(|_|Problem::new("Cannot start the action. Check the executable and its permissions in Repository settings."))?;
+    match collect(read, &mut child, &[], || Ok(())) {
+        Ok(out) if out.code == 0 => Ok(()),
+        Ok(_) => Err(Problem::uncertain(
+            "The action reported a failure. Check for partial changes.",
+        )),
+        Err(_) => {
+            let _ = signal_group(child.id(), Signal::Kill);
+            let _ = child.kill();
+            let _ = child.wait();
+            Err(Problem::uncertain(
+                "The action was interrupted. Inspect the working copy before retrying.",
+            ))
+        }
+    }
+}

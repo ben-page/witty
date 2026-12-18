@@ -2,11 +2,15 @@
 //! The server pins the identity in memory for one attached view only.
 
 pub mod explore;
+pub mod extensions;
 pub mod history;
 pub mod integration;
+pub mod local;
 pub mod manage;
+pub mod recovery;
 pub mod remote;
 mod review;
+pub mod rewrite;
 pub mod stage;
 pub mod trust;
 pub mod write;

@@ -6,6 +6,8 @@ mod lifecycle;
 mod remote;
 #[path = "actions/resolver.rs"]
 mod resolver;
+#[path = "actions/tools.rs"]
+mod tools;
 use super::*;
 use std::path::{Path, PathBuf};
 use witty_core::git::{Data, Failure, Identity, Query, Reader};

@@ -4,6 +4,7 @@
 //! actions live in `trees`, with `member` verifying their registration and status.
 
 mod checked;
+pub(crate) use checked::reference;
 mod member;
 mod refs;
 mod stashes;
@@ -61,7 +62,7 @@ fn plan(title: &str, confirm: &str, description: String, destructive: bool) -> P
     }
 }
 
-fn complete(run: &Run<'_>, args: &[&str], limit: usize) -> Result<Vec<u8>, Problem> {
+pub(crate) fn complete(run: &Run<'_>, args: &[&str], limit: usize) -> Result<Vec<u8>, Problem> {
     let out = run.run(args, limit)?;
     if out.cut {
         return Err(Problem::new(
@@ -71,7 +72,7 @@ fn complete(run: &Run<'_>, args: &[&str], limit: usize) -> Result<Vec<u8>, Probl
     Ok(out.bytes)
 }
 
-fn idle(task: &Task<'_>) -> Result<(), Problem> {
+pub(crate) fn idle(task: &Task<'_>) -> Result<(), Problem> {
     if task.bare {
         return Err(Problem::invalid());
     }
@@ -83,7 +84,7 @@ fn idle(task: &Task<'_>) -> Result<(), Problem> {
     Ok(())
 }
 
-fn clean(task: &Task<'_>) -> Result<(), Problem> {
+pub(crate) fn clean(task: &Task<'_>) -> Result<(), Problem> {
     idle(task)?;
     let status = task.read.run(
         &[

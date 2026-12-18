@@ -266,6 +266,51 @@ See [the Git tab guide](../../user/workspaces.md#git-tabs) for the controls and
   tests and 391 script checks with 53 Rust tests ignored. The focus test first reproduced
   a picker missing an approval in another window, then passed for both tab and window changes.
 
+### History repair and local tools · 2026-12-18
+
+The owner requested steps 8 and 9 with the repository manager omitted. The existing picker
+remains. Favorites, groups, cross-repository search, summaries, statistics and a recent-workspace
+dashboard are out of scope. Hosting and agent integration remain in step 10.
+
+#### Rulings and limits
+
+- Wire version 41 extends the reviewed commands with typed history, recovery, extension and
+  local requests. One change to the version covers these dependent request and reply variants.
+  A raw todo editor would allow arbitrary commands. The worker instead rebuilds a first-parent
+  range, checks every original ID exactly once and emits only supported instructions. Keep the
+  64-commit and 8 KiB message limits until a larger plan has a bounded editor and review.
+  Replaying a two-parent merge can require resolving its conflicts again. Other merge shapes
+  need their own topology checks before they can be enabled.
+- Native rebase and bisect state supports reopening. Reset, split and rebase create local
+  recovery refs without overwriting another target. These keep objects alive. Automatic removal
+  could abandon the user's last copy and needs an explicit retention decision. Split creates
+  two commits by path using a private index, preserves the author and final tree, and skips
+  commit hooks and the original signature. Staged patch import checks both index and working
+  files. Patch exchange is limited to 512 KiB.
+- A repository cannot provide action definitions through tracked settings. The user's private
+  versioned settings share the common-directory identity across worktrees. One scope selects
+  each action's inputs and each argument occupies a separate line. File editors compare exact
+  contents and check the target stamp before replacement. Identity profiles apply to the Witty
+  commit editor. Hosting-specific issue discovery remains separate from numeric HTTPS links.
+- Reuse the locked image decoder with only PNG and JPEG enabled here. Check dimensions before
+  decoding on a worker. Each side takes at most 7 MiB input, 8,192 pixels per axis and 16 million
+  pixels overall. The window gets at most 512 × 512 RGBA pixels per side. ZIP export keeps
+  up to 15 MiB of reviewed output in the server's operation budget. Larger exports would need
+  streaming with a separate lifetime for a private temporary file.
+
+#### Verification
+
+- Disposable checkouts exercise replay, conflict resolution, a new client at an Edit stop,
+  native continue and abort, old-tip recovery, exact final trees, protected and hidden paths,
+  reordered merges, patch exchange, a known regression, skipped revisions and bisect reset.
+- A linked parent and submodule fixture checks separate approval and returning to the parent.
+  Signature checks use a disposable SSH key. Stand-in Git LFS and git-flow helpers exercise
+  arguments, endpoint and lock failures and missing programs without a hosting account.
+- Server and adapter tests cover stale editors, linked profiles, a real commit, private diff
+  copies, unusual filename bytes passed as one argument, oversized image rejection and ZIP
+  destination collisions. Headless UI tests cover narrow dialogs, dirty drafts and selection
+  changes. These checks do not exercise a live LFS service or a desktop diff program.
+
 ## Delivery sequence
 
 Each numbered step ends with a working tree that builds. Within a step land small end-to-end
@@ -436,10 +481,10 @@ without deleting pre-existing files. This completes the daily-use milestone.
 
 ### 8 · Rewrite and recover history
 
-- [ ] Implement visual interactive rebase with reorder, pick, edit, reword, squash, fixup, drop,
+- [x] Implement visual interactive rebase with reorder, pick, edit, reword, squash, fixup, drop,
       autosquash, preview and recovery. Validate the proposed sequence against the selected range.
       Preserve merge topology when supported and explain unsupported plans before starting.
-- [ ] Add commit splitting, patch export/import with applicability preview, soft/mixed/hard reset,
+- [x] Add commit splitting, patch export/import with applicability preview, soft/mixed/hard reset,
       reflog and lost-commit recovery to a new branch, and a guided bisect with good/bad/skip/reset.
       Expose the old tip and a recovery ref before destructive history edits. Explain which
       uncommitted changes cannot be recovered from a ref.
@@ -449,11 +494,12 @@ original tip and compare trees. Bisect a known regression, skip a revision and r
 
 ### 9 · Complete local repository tools
 
-- [ ] Expand the picker into a repository manager with favorites, groups, search, summaries,
-      statistics and recent workspaces. Add per-repository settings, identity profiles, ignore and
+The owner excluded the repository manager from this step. Keep the existing picker.
+
+- [x] Add per-repository settings, identity profiles, ignore and
       attribute editing, issue links, external diff tools and user-defined actions with explicit
       scope and arguments. Keep executable actions under user control.
-- [ ] Add image comparison with bounded decoding, archive/export, submodule init/update/sync and
+- [x] Add image comparison with bounded decoding, archive/export, submodule init/update/sync and
       parent navigation, Git LFS tracking, fetch/pull and locks, signature inspection and Git-flow
       operations. Detect missing tools and explain how to enable each capability.
 

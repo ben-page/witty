@@ -11,11 +11,11 @@ use witty_core::git::integration::{Kind, Ongoing, Request};
 use witty_core::git::write::{Details, Prepared, Preview as Plan, Problem, Success};
 use witty_core::git::{Identity, Snapshot};
 
-mod ignored;
+pub(crate) mod ignored;
 mod index;
 mod markers;
 mod resolve;
-mod review;
+pub(crate) mod review;
 mod sequence;
 mod tool;
 mod working;
@@ -63,7 +63,7 @@ fn operation(run: &Run<'_>, id: &Identity, path: Option<&[u8]>) -> Option<Ongoin
 
 /// Escape controls and invalid bytes in confirmation paths without using the
 /// resulting label for Git or filesystem access.
-fn display(path: &[u8]) -> String {
+pub(crate) fn display(path: &[u8]) -> String {
     let mut text = String::new();
     for chunk in path.utf8_chunks() {
         for c in chunk.valid().chars() {

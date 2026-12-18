@@ -7,7 +7,7 @@ mod session;
 use witty_protocol::{
     GitQuery, GitSnapshot, TabId, WirePath,
     review::Oid,
-    write::{integration, manage, remote, stage},
+    write::{extensions, integration, local, manage, recovery, remote, rewrite, stage},
 };
 
 pub(super) struct Context<'a> {
@@ -21,6 +21,10 @@ pub(super) struct Context<'a> {
     pub background: Option<&'a str>,
 }
 pub(super) enum Intent {
+    Rewrite(rewrite::Request),
+    Recovery(recovery::Request),
+    Extensions(extensions::Request),
+    Local(local::Request),
     Stage(stage::Request),
     Remote(remote::Request),
     Background(Option<remote::Name>),
@@ -28,7 +32,9 @@ pub(super) enum Intent {
     Integration(integration::Request),
     Review(super::review::Intent),
     Open(WirePath),
+    Parent(WirePath),
     Shell(WirePath),
+    Issue(String),
     Compose,
     Control(witty_protocol::write::Command),
 }
@@ -65,6 +71,10 @@ pub(super) struct State {
     pub stage: super::stage::State,
     pub manage: super::manage::State,
     pub integration: super::integration::State,
+    pub rewrite: super::rewrite::State,
+    pub recovery: super::recovery::State,
+    pub extensions: super::extensions::State,
+    pub local: super::local::State,
     pub remote: super::remote::State,
     pub running: bool,
     pub request: Option<u64>,
@@ -86,7 +96,14 @@ pub(super) struct State {
 
 impl State {
     pub(super) fn dirty(&self) -> bool {
-        self.stage.dirty() || self.manage.dirty() || self.integration.dirty() || self.remote.dirty()
+        self.rewrite.dirty()
+            || self.recovery.dirty()
+            || self.extensions.dirty()
+            || self.local.dirty()
+            || self.stage.dirty()
+            || self.manage.dirty()
+            || self.integration.dirty()
+            || self.remote.dirty()
     }
 }
 
@@ -102,6 +119,10 @@ impl State {
     fn finished(&mut self, success: bool) {
         use witty_protocol::write::Request;
         match self.submit.take() {
+            Some(Request::Rewrite(r)) => self.rewrite.finished(&r, success),
+            Some(Request::Recovery(r)) => self.recovery.finished(&r, success),
+            Some(Request::Extensions(r)) => self.extensions.finished(&r, success),
+            Some(Request::Local(r)) => self.local.finished(&r, success),
             Some(Request::Stage(r)) => self.stage.finished(&r, success),
             Some(Request::Manage(r)) => self.manage.finished(&r, success),
             Some(Request::Integration(r)) => self.integration.finished(&r, success),
@@ -145,6 +166,10 @@ impl State {
             Event::Details(d) => {
                 let id = self.request.unwrap_or_default();
                 match d {
+                    Details::Rewrite(s) => self.rewrite.details(id, &s),
+                    Details::Recovery(s) => self.recovery.details(id, &s),
+                    Details::Extensions(s) => self.extensions.details(id, &s),
+                    Details::Local(s) => self.local.details(id, &s),
                     Details::Stage(s) => self.stage.details(id, &s),
                     Details::Manage(s) => self.manage.details(id, &s),
                     Details::Integration(s) => self.integration.details(id, &s),

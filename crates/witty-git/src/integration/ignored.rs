@@ -12,7 +12,7 @@ use crate::write::Task;
 use witty_core::git::integration::{Action, Kind, MAX_SEQUENCE, Ongoing};
 use witty_core::git::write::Problem;
 
-pub(super) struct Paths {
+pub(crate) struct Paths {
     names: BTreeSet<Vec<u8>>,
 }
 
@@ -21,18 +21,19 @@ fn too_large() -> Problem {
 }
 
 impl Paths {
-    pub(super) fn read(task: &Task<'_>) -> Result<Self, Problem> {
-        let out = task.read.run(
-            &[
-                "ls-files",
-                "-z",
-                "--others",
-                "--ignored",
-                "--exclude-standard",
-                "--directory",
-            ],
-            RECORD_BYTES,
-        )?;
+    pub(crate) fn read(task: &Task<'_>) -> Result<Self, Problem> {
+        Self::read_with(task, &["--ignored", "--exclude-standard"])
+    }
+
+    /// Include untracked files as well when Git may overwrite either class.
+    pub(crate) fn all(task: &Task<'_>) -> Result<Self, Problem> {
+        Self::read_with(task, &[])
+    }
+
+    fn read_with(task: &Task<'_>, options: &[&str]) -> Result<Self, Problem> {
+        let mut args = vec!["ls-files", "-z", "--others", "--directory"];
+        args.extend_from_slice(options);
+        let out = task.read.run(&args, RECORD_BYTES)?;
         if out.cut {
             return Err(too_large());
         }
@@ -87,16 +88,16 @@ impl Paths {
 
     /// Comparing the two tips misses a file introduced and then removed by
     /// commits being replayed. Each intermediate checkout can touch it.
-    pub(super) fn replay(
+    pub(crate) fn replay(
         &self,
         task: &Task<'_>,
         original: &str,
-        onto: &str,
+        onto: Option<&str>,
     ) -> Result<(), Problem> {
         if self.names.is_empty() {
             return Ok(());
         }
-        let range = format!("{onto}..{original}");
+        let range = onto.map_or_else(|| original.to_owned(), |id| format!("{id}..{original}"));
         let changed = task.read.run(
             &[
                 "log",
@@ -105,7 +106,8 @@ impl Paths {
                 "--no-renames",
                 "--no-ext-diff",
                 "--no-textconv",
-                "--no-merges",
+                "--root",
+                "--diff-merges=separate",
                 "--no-notes",
                 "-z",
                 &range,
@@ -165,7 +167,7 @@ impl Paths {
         Ok(())
     }
 
-    pub(super) fn check(
+    pub(crate) fn check(
         &self,
         task: &Task<'_>,
         out: &crate::runner::Output,
@@ -181,7 +183,7 @@ impl Paths {
             literal(path)?;
             if self.collision(root, path)? {
                 return Err(Problem::new(format!(
-                    "The change to {} could overwrite ignored data. Move it to a safe location and retry.",
+                    "The change to {} could overwrite ignored or untracked data. Move it to a safe location and retry.",
                     super::display(path)
                 )));
             }
@@ -205,7 +207,7 @@ pub(super) fn transition(task: &Task<'_>, state: &Ongoing, action: Action) -> Re
         if action == Action::Abort {
             reset.clone_from(&rebase.original);
         } else {
-            excluded.replay(task, &rebase.original, &rebase.onto)?;
+            excluded.replay(task, &rebase.original, Some(&rebase.onto))?;
         }
     } else if state.remaining.is_some() {
         if action == Action::Abort {

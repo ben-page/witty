@@ -42,8 +42,8 @@ fn assert_bytes<T: serde::Serialize>(msg: &T, want: &str) {
 }
 
 #[test]
-fn proto_version_is_40() {
-    assert_eq!(PROTO_VERSION, 40);
+fn proto_version_is_41() {
+    assert_eq!(PROTO_VERSION, 41);
     assert_bytes(
         &ClientMsg::CreateWorkspaceIn {
             directory: WirePath::new("/a").expect("fits"),
@@ -205,7 +205,7 @@ fn client_messages_are_pinned() {
             proto: PROTO_VERSION,
             client_version: "witty".into(),
         },
-        "08 00 00 00 00 28 05 77 69 74 74 79",
+        "08 00 00 00 00 29 05 77 69 74 74 79",
     );
     // Appended in PROTO_VERSION 3: Attach is ClientMsg variant 20 (0x14),
     // ClaimDroppedTab variant 23 (0x17).
@@ -1185,7 +1185,7 @@ fn git_reads_use_a_separate_request_and_result() {
 fn git_writes_confirm_server_ids_and_secrets_have_no_debug_representation() {
     use witty_protocol::{
         WireText,
-        write::{Command, Event, Request, remote},
+        write::{Command, Event, Request, extensions, local, recovery, remote, rewrite},
     };
     let action = |command| ClientMsg::GitAction {
         workspace: WorkspaceId(2),
@@ -1204,6 +1204,26 @@ fn git_writes_confirm_server_ids_and_secrets_have_no_debug_representation() {
         )))),
         "08 00 00 00 43 02 03 07 06 00 03 01",
     );
+    for (request, bytes) in [
+        (
+            Request::Rewrite(Box::new(rewrite::Request::Inspect(WireText::cut("a")))),
+            "04 00 00 00 04 00 01 61",
+        ),
+        (
+            Request::Recovery(Box::new(recovery::Request::Log)),
+            "02 00 00 00 05 05",
+        ),
+        (
+            Request::Extensions(Box::new(extensions::Request::Parent)),
+            "02 00 00 00 06 00",
+        ),
+        (
+            Request::Local(Box::new(local::Request::Read(local::Document::Ignore))),
+            "03 00 00 00 07 00 01",
+        ),
+    ] {
+        assert_bytes(&request, bytes);
+    }
     let reply = action(Command::Reply {
         operation: 8,
         challenge: 2,

@@ -9,7 +9,7 @@ use witty_core::git::{
 
 use super::complete;
 
-pub(super) struct Reference<'a> {
+pub(crate) struct Reference<'a> {
     pub name: &'a str,
     pub oid: &'a str,
     pub full: String,
@@ -40,7 +40,7 @@ pub(super) fn tip<'a>(
     Ok((kind, tip))
 }
 
-pub(super) fn reference<'a>(
+pub(crate) fn reference<'a>(
     task: &'a Task<'_>,
     row: u32,
     kinds: &[RefKind],

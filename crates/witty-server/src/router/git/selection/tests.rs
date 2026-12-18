@@ -87,3 +87,22 @@ fn the_original_name_of_a_status_rename_is_addressable_even_if_display_is_lossy(
     );
     assert!(sample().path(old).is_err());
 }
+
+#[test]
+fn recovery_list_grants_only_the_latest_candidates() {
+    use witty_core::git::{recovery, write};
+    let mut rows = sample();
+    let old = Oid::cut("c".repeat(40));
+    assert!(rows.oid(&old).is_err());
+    let log = |entries| write::Details::Recovery(Box::new(recovery::Details::Log(entries)));
+    rows.remember_details(
+        8,
+        &log(vec![recovery::Entry {
+            oid: old.to_string(),
+            label: "old".into(),
+        }]),
+    );
+    assert_eq!(rows.oid(&old).expect("published"), old.as_str());
+    rows.remember_details(9, &log(vec![]));
+    assert!(rows.oid(&old).is_err());
+}

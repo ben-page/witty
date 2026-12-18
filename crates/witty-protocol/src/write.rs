@@ -1,9 +1,13 @@
 //! Bounded, private Git operations. The server holds selection evidence and the actual
 //! command while the user decides. Confirmation never resends a request or draft.
 //! Requests for `stage`, `manage`, `integration` and `remote` are distinct types.
+pub mod extensions;
 pub mod integration;
+pub mod local;
 pub mod manage;
+pub mod recovery;
 pub mod remote;
+pub mod rewrite;
 pub mod stage;
 
 use crate::{
@@ -61,6 +65,14 @@ pub enum Request {
     Integration(Box<integration::Request>),
     /// Initialization, transport and settings.
     Remote(Box<remote::Request>),
+    /// Rewrite tools.
+    Rewrite(Box<rewrite::Request>),
+    /// Recovery tools.
+    Recovery(Box<recovery::Request>),
+    /// Extensions tools.
+    Extensions(Box<extensions::Request>),
+    /// Local tools.
+    Local(Box<local::Request>),
 }
 
 impl Request {
@@ -81,6 +93,10 @@ impl Request {
             Self::Remote(r) if !matches!(**r, remote::Request::New { .. }) => {
                 R::Remote(Box::new(r.resolve()))
             }
+            Self::Rewrite(r) => R::Rewrite(Box::new(r.resolve(basis, selection)?)),
+            Self::Recovery(r) => R::Recovery(Box::new(r.resolve(basis, selection)?)),
+            Self::Extensions(r) => R::Extensions(Box::new(r.resolve(basis, selection)?)),
+            Self::Local(r) => R::Local(Box::new(r.resolve(basis, selection)?)),
             Self::Remote(_) => return Err(domain::Problem::invalid()),
         })
     }
@@ -109,6 +125,14 @@ pub enum Details {
     Integration(Box<integration::Details>),
     /// Incoming and outgoing commits.
     Remote(Box<remote::Details>),
+    /// Rewrite tools.
+    Rewrite(Box<rewrite::Details>),
+    /// Recovery tools.
+    Recovery(Box<recovery::Details>),
+    /// Extensions tools.
+    Extensions(Box<extensions::Details>),
+    /// Local tools.
+    Local(Box<local::Details>),
 }
 
 impl From<&domain::Details> for Details {
@@ -120,6 +144,10 @@ impl From<&domain::Details> for Details {
             D::Integration(s) => {
                 Self::Integration(Box::new(integration::Details::from(s.as_ref())))
             }
+            D::Rewrite(s) => Self::Rewrite(Box::new(rewrite::Details::from(s.as_ref()))),
+            D::Recovery(s) => Self::Recovery(Box::new(recovery::Details::from(s.as_ref()))),
+            D::Extensions(s) => Self::Extensions(Box::new(extensions::Details::from(s.as_ref()))),
+            D::Local(s) => Self::Local(Box::new(local::Details::from(s.as_ref()))),
             D::Remote(s) => Self::Remote(Box::new(remote::Details::from(s.as_ref()))),
         }
     }

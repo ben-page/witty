@@ -149,6 +149,10 @@ pub(in crate::stage) fn details(
         template: template(run)?,
         ..Details::default()
     };
+    if let Some(profile) = crate::local::author(task)? {
+        info.author = format!("{} <{}>", profile.name, profile.email);
+        info.committer.clone_from(&info.author);
+    }
     if let Some(path) = expected {
         if info.template.as_deref() != Some(path) {
             return Err(Problem::stale());

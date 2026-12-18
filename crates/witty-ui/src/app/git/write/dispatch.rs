@@ -12,6 +12,8 @@ impl From<Intent> for Action {
     fn from(i: Intent) -> Self {
         match i {
             Intent::Review(i) => Self::Review(i),
+            Intent::Issue(url) => Self::Issue(url),
+            Intent::Parent(path) => Self::Open(GitOpen::Folder(path), false),
             Intent::Open(path) => Self::Open(GitOpen::Folder(path), true),
             Intent::Shell(path) => Self::Shell(path),
             intent => Self::Write(Box::new(intent)),
@@ -133,11 +135,19 @@ impl State {
             Intent::Stage(req) => Command::Prepare(Request::Stage(Box::new(req))),
             Intent::Manage(req) => Command::Prepare(Request::Manage(Box::new(req))),
             Intent::Integration(req) => Command::Prepare(Request::Integration(Box::new(req))),
+            Intent::Rewrite(req) => Command::Prepare(Request::Rewrite(Box::new(req))),
+            Intent::Recovery(req) => Command::Prepare(Request::Recovery(Box::new(req))),
+            Intent::Extensions(req) => Command::Prepare(Request::Extensions(Box::new(req))),
+            Intent::Local(req) => Command::Prepare(Request::Local(Box::new(req))),
             Intent::Remote(req) => Command::Prepare(Request::Remote(Box::new(req))),
             Intent::Background(Some(name)) => Command::Watch(name),
             Intent::Background(None) => Command::Stop,
             Intent::Control(c) => c,
-            Intent::Review(_) | Intent::Open(_) | Intent::Shell(_) => return None,
+            Intent::Issue(_)
+            | Intent::Review(_)
+            | Intent::Open(_)
+            | Intent::Parent(_)
+            | Intent::Shell(_) => return None,
         })
     }
 
@@ -166,6 +176,10 @@ impl State {
     fn leave(&mut self) {
         self.review = None;
         self.prompt = None;
+        self.rewrite.reset();
+        self.recovery.reset();
+        self.extensions.reset();
+        self.local.reset();
         self.remote.reset();
         self.manage.reset();
         self.stage.reset();

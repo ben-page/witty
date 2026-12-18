@@ -22,15 +22,21 @@ fn validate(task: &Task<'_>, draft: &Commit) -> Result<(), Problem> {
         ));
     }
     let board = &task.basis.board;
-    if board.files.iter().any(|f| f.conflict)
-        || board.ongoing.is_some()
-        || crate::integration::ongoing(&task.read, task.id, board).is_some()
-    {
+    let live = crate::integration::ongoing(&task.read, task.id, board);
+    if live != board.ongoing {
+        return Err(Problem::stale());
+    }
+    if board.files.iter().any(|f| f.conflict) || (live.is_some() && !draft.amend) {
         return Err(Problem::new(
             "Resolve conflicts and finish the current Git operation before committing.",
         ));
     }
     if draft.amend {
+        if live.is_some() {
+            // Git explicitly invites an amendment at a rebase Edit stop.
+            // A resolved conflict must still go through Continue.
+            crate::recovery::edit_stop(task)?;
+        }
         if board.head.is_none() {
             return Err(Problem::new("There is no commit to amend yet."));
         }
@@ -48,12 +54,15 @@ fn identity(task: &Task<'_>, draft: &Commit) -> Result<(String, String), Problem
         let name = format!("{} <{}>", person.name, person.email);
         return Ok((name.clone(), name));
     }
+    let profile = crate::local::author(task)?.map(|p| format!("{} <{}>", p.name, p.email));
     let author = if draft.amend {
         defaults::previous_author(&task.read).unwrap_or_default()
     } else {
-        defaults::person(&task.read, "GIT_AUTHOR_IDENT")
+        profile
+            .clone()
+            .unwrap_or_else(|| defaults::person(&task.read, "GIT_AUTHOR_IDENT"))
     };
-    let committer = defaults::person(&task.read, "GIT_COMMITTER_IDENT");
+    let committer = profile.unwrap_or_else(|| defaults::person(&task.read, "GIT_COMMITTER_IDENT"));
     if author.is_empty() || committer.is_empty() {
         return Err(Problem::new(
             "Set a name and email for this commit or configure your identity in Git.",
@@ -243,14 +252,17 @@ pub(super) fn apply(task: &Task<'_>, draft: &Commit) -> Result<Success, Problem>
         "--no-gpg-sign"
     });
     let mut env = Vec::new();
-    if let Some(author) = &draft.identity {
+    let profile = if draft.identity.is_none() {
+        crate::local::author(task)?
+    } else {
+        None
+    };
+    if let Some(author) = draft.identity.as_ref().or(profile.as_ref()) {
         let (name, email) = (OsStr::new(&author.name), OsStr::new(&author.email));
-        env.extend([
-            ("GIT_AUTHOR_NAME", name),
-            ("GIT_AUTHOR_EMAIL", email),
-            ("GIT_COMMITTER_NAME", name),
-            ("GIT_COMMITTER_EMAIL", email),
-        ]);
+        if !draft.amend || draft.identity.is_some() {
+            env.extend([("GIT_AUTHOR_NAME", name), ("GIT_AUTHOR_EMAIL", email)]);
+        }
+        env.extend([("GIT_COMMITTER_NAME", name), ("GIT_COMMITTER_EMAIL", email)]);
     }
     let command = args.into_iter().map(OsString::from).collect::<Vec<_>>();
     task.control

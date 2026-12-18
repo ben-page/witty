@@ -130,4 +130,5 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 /// - 40: Git tab presence in workspace summaries, persistent repository trust, operation
 ///   preview, confirmation, progress, interaction and recovery. Git snapshots carry
 ///   ongoing conflict state and receive coalesced change notifications.
-pub const PROTO_VERSION: u32 = 40;
+/// - 41: history rewriting and recovery, repository settings, tools and media.
+pub const PROTO_VERSION: u32 = 41;

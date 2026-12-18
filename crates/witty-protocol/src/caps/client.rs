@@ -186,6 +186,18 @@ fn check_git_prepare(request: &crate::write::Request) -> Result<(), CapError> {
         manage::{Request as Manage, Tree},
     };
     match request {
+        Request::Rewrite(r) => r.valid().then_some(()).ok_or(CapError::BadText {
+            field: "Git rewrite request",
+        }),
+        Request::Recovery(r) => r.valid().then_some(()).ok_or(CapError::BadText {
+            field: "Git recovery request",
+        }),
+        Request::Extensions(r) => r.valid().then_some(()).ok_or(CapError::BadText {
+            field: "Git extensions request",
+        }),
+        Request::Local(r) => r.valid().then_some(()).ok_or(CapError::BadText {
+            field: "Git local request",
+        }),
         Request::Remote(remote) => check_remote(remote),
         Request::Manage(action) => {
             if let Manage::Add { path, .. }

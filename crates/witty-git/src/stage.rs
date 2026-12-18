@@ -12,9 +12,9 @@ mod compose;
 mod files;
 mod partial;
 mod stamp;
-pub(crate) use stamp::{integration_proof, proof, receipt, snapshot};
+pub(crate) use stamp::{checked_path, integration_proof, proof, receipt, snapshot};
 
-fn label(path: &[u8]) -> String {
+pub(crate) fn label(path: &[u8]) -> String {
     let mut result = String::new();
     for chunk in path.utf8_chunks() {
         for c in chunk.valid().chars() {

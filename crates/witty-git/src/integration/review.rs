@@ -19,7 +19,7 @@ use witty_core::git::{
     write::Problem,
 };
 
-pub(super) fn status(task: &Task<'_>) -> Result<Snapshot, Problem> {
+pub(crate) fn status(task: &Task<'_>) -> Result<Snapshot, Problem> {
     let mut fresh = Snapshot::default();
     let out = task.read.run(
         &[
@@ -53,7 +53,7 @@ pub(super) fn unlocked(task: &Task<'_>) -> Result<(), Problem> {
     Ok(())
 }
 
-pub(super) fn checked(task: &Task<'_>) -> Result<(String, Vec<u8>), Problem> {
+pub(crate) fn checked(task: &Task<'_>) -> Result<(String, Vec<u8>), Problem> {
     unlocked(task)?;
     let fresh = status(task)?;
     let board = &task.basis.board;
@@ -185,7 +185,7 @@ pub(super) fn targets(
         let changed = changes(task, parent.as_deref(), id)?;
         excluded.check(task, &changed)?;
         if start.mode == Mode::Rebase {
-            excluded.replay(task, head, id)?;
+            excluded.replay(task, head, Some(id))?;
         }
         limited |= changed.cut;
         for path in parse::records(&changed) {

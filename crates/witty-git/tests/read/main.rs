@@ -247,8 +247,12 @@ fn a_preview_and_status_tell_the_reader_when_they_are_partial() {
 }
 mod remote;
 
+mod extensions;
 mod integration;
+mod local;
 mod manage;
+mod recovery;
+mod rewrite;
 mod stage;
 
 fn basis(s: &Snapshot) -> witty_core::git::write::Basis {

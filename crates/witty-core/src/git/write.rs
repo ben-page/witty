@@ -1,7 +1,10 @@
 //! Commands originate in a window, but only the server holds the review evidence and
 //! the confirmed plan. A preview never grants the client an arbitrary command line.
 
-use super::{Failure, Identity, Snapshot, integration, manage, remote, stage};
+use super::{
+    Failure, Identity, Snapshot, extensions, integration, local, manage, recovery, remote, rewrite,
+    stage,
+};
 use std::{fmt, sync::Arc};
 
 /// The publications the user could see when choosing a command. References are cheap
@@ -29,6 +32,14 @@ pub enum Request {
     Integration(Box<integration::Request>),
     /// Repository setup, configuration and transport.
     Remote(Box<remote::Request>),
+    /// Rewrite tools.
+    Rewrite(Box<rewrite::Request>),
+    /// Recovery tools.
+    Recovery(Box<recovery::Request>),
+    /// Extensions tools.
+    Extensions(Box<extensions::Request>),
+    /// Local tools.
+    Local(Box<local::Request>),
 }
 
 impl fmt::Debug for Request {
@@ -48,6 +59,14 @@ pub enum Details {
     Integration(Box<integration::Details>),
     /// Local or remote reference state.
     Remote(Box<remote::Details>),
+    /// Rewrite tools.
+    Rewrite(Box<rewrite::Details>),
+    /// Recovery tools.
+    Recovery(Box<recovery::Details>),
+    /// Extensions tools.
+    Extensions(Box<extensions::Details>),
+    /// Local tools.
+    Local(Box<local::Details>),
 }
 
 impl fmt::Debug for Details {

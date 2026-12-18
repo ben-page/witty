@@ -362,6 +362,89 @@ fingerprint with the server administrator before accepting. Witty sends each pro
 and does not save it. Prompts expire after two minutes. A helper or signing program that needs
 its own window may require separate setup.
 
+### Rewrite and recover history
+
+Select the **oldest commit to include** in History. Choose **Tools → Interactive rebase** and
+**Load commits**. The range ends at this checkout's HEAD. Check the order from oldest to newest
+and the destination before starting. Rewriting a published branch changes commit IDs for everyone
+using it.
+
+- Move rows, keep a commit with **Pick**, change its message with **Reword**, or remove it with
+  **Drop**. **Squash** combines a commit with the preceding one and lets you edit the message.
+  **Fixup** keeps the earlier message. **Autosquash** proposes where matching fixup, squash and
+  amend commits belong. Review the resulting list.
+- **Edit** pauses Git at that commit. Amend it in the commit editor or choose **Tools → Split HEAD**.
+  Check the paths for the first commit, leave the rest for the second and enter both messages.
+  Split requires a single parent and 2–512 changed paths. It keeps the final tree and author,
+  skips commit hooks and removes the original signature. For a split
+  within one file, you can instead use a mixed reset to the parent outside a rebase and stage
+  the parts separately.
+- If a conflict interrupts the replay, [resolve it](#integrate-and-resolve-conflicts), then
+  continue or abort under **Integrate**. You can reopen the worktree to resume. A plan can
+  include up to 64 commits with messages up to 8 KiB each. Supported two-parent merges keep
+  their topology and have restricted edits. Unsupported ranges are rejected before starting.
+
+**Tools → Reset to commit** moves the current tip to the selected commit. Soft leaves the index
+and working files alone. Mixed resets the index too. Hard also replaces tracked working files.
+**Save uncommitted work first.** Before reset, split or interactive rebase, Witty shows the old tip
+and creates a local ref under `refs/witty/recovery/` when you confirm. That ref can recover commits.
+It cannot restore uncommitted edits or staging choices. **Tools → Reflog and recovery** creates a
+new branch from a saved tip, reflog entry or lost commit without switching branches. Git may
+already have pruned a lost commit.
+
+**Tools → Bisect** starts with a known good and a known bad revision. Test the checked-out
+revision, then reopen Bisect and mark it **Good**, **Bad** or **Skip**. Skipping can leave several
+possible first bad commits. Use **Reset** in Bisect to return to the original checkout.
+
+To share a change without rewriting history, use **Tools → Export patch** for tracked unstaged
+changes, staged changes or a single non-merge commit. **Import patch** checks applicability and
+then applies and stages the change after review. Use absolute paths and patches up to 512 KiB.
+**Export ZIP** writes the tracked snapshot of the selected commit or HEAD to a new archive of
+up to 15 MiB. Both exports require a new file name.
+
+### Repository settings and local tools
+
+Open **Tools → Repository settings**. Witty saves these preferences in its private state for
+this repository and its linked worktrees. Each tab keeps its own selection and unsaved edits.
+**Forget Repository** revokes approval separately.
+
+- Under **Identity profiles**, add names and email addresses. Pick one for commits made through
+  the Witty commit editor, or select **Use Git defaults**. Amend keeps the original author unless
+  you explicitly override it. These choices leave Git's own configuration alone.
+- Under **Issue links**, enter an HTTPS address such as `https://example.org/issues/{id}`.
+  Select a number from the displayed commit subject or type one. Check the address before
+  opening it in your browser.
+- Under **Actions and diff**, give each action a name, an absolute path to a trusted program
+  outside the repository and a scope. Enter one argument per line, without shell quoting.
+  Put each placeholder on its own line. All scopes accept `{root}`. File actions require
+  `{path}` for an absolute working path and commit actions require `{commit}` for the full ID.
+  External diff uses `{old}` and `{new}` for temporary copies. A missing side is empty. Choose a
+  tool that waits until you close its window. Edits to copies are discarded. Save the definition
+  before choosing **Review and run**. Programs run on the server with your permissions and have
+  a five-minute limit. Keep secrets out of saved arguments.
+- Choose **Edit .gitignore** or **Edit .gitattributes** under **Tools** for the current checkout's
+  root file. Save leaves the change unstaged. The editors accept regular UTF-8 files up to
+  128 KiB. If another program changes the file, copy your edits before discarding and reopening.
+- Select a changed file in Working Copy or a file comparison in History. **Compare images** shows
+  PNG or JPEG previews side by side, with original dimensions. Each input is limited to 7 MiB,
+  8,192 pixels on either edge and 16 megapixels. Each preview fits within 512 × 512 pixels.
+  The 7 MiB input limit also applies to external diff.
+
+### Submodules and optional Git tools
+
+- **Tools → Submodules** offers **Initialize**, **Update** and **Sync** for the selected child.
+  Open the child in a separate tab and approve its own repository. In that tab use **Find parent**
+  and **Return to parent** to revisit the enclosing worktree.
+- **Tools → Git LFS** requires Git LFS on the server's PATH. Track a pattern, review the
+  resulting attributes file, fetch objects, pull them into the checkout, list locks or lock
+  and unlock a file. Check the remote and endpoint before confirming. If another user holds a
+  lock, contact the owner before retrying.
+- **Tools → Verify signature** checks the selected commit or a tag. Configure the verifier and
+  trusted keys for the signature format in Git on the server.
+- **Tools → Git-flow** requires the AVH edition of git-flow on the server's PATH. Initialize the
+  workflow or start and finish a feature, release or hotfix. Finish keeps the source branch.
+  Publish changes separately through the remote controls.
+
 ### If an operation stops
 
 A review expires after five minutes. If a file or ref changes while you decide, refresh and review

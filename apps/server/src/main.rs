@@ -388,6 +388,7 @@ fn run_server(
     cfg.git = Some(Arc::new(
         witty_git::Git::new(std::env::vars_os())
             .with_askpass(std::env::current_exe().ok())
+            .with_settings(Box::new(witty_persist::JsonGitSettings::new(&base.state)))
             .with_trust(Box::new(witty_persist::JsonGitTrust::new(&base.state))),
     ));
     cfg.agents = agents;

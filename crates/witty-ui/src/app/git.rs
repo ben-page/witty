@@ -5,6 +5,7 @@
 //! patch rows off the render thread.
 //! Navigation is in `review`. The `explore` module draws trees, file lists and blame.
 //! The `write` module coordinates `stage`, `manage`, `remote` and `integration` actions.
+//! History tools live in `rewrite` and `recovery`. Repository tools live in `extensions` and `local`.
 //! Shared list feedback is in `row`. The `state` module tracks requests and selection identities.
 
 use std::collections::HashMap;
@@ -20,13 +21,17 @@ use super::ClientApp;
 
 mod diff;
 mod explore;
+mod extensions;
 mod graph;
 mod integration;
+mod local;
 mod manage;
 mod panel;
 mod prepare;
+mod recovery;
 mod remote;
 mod review;
+mod rewrite;
 mod row;
 mod stage;
 mod state;
@@ -58,6 +63,7 @@ enum Action {
     Open(GitOpen, bool),
     Focus(TerminalId),
     Shell(WirePath),
+    Issue(String),
 }
 
 impl GitUi {
@@ -231,6 +237,16 @@ impl ClientApp {
         }
     }
 
+    fn open_issue(&mut self, url: String) {
+        use super::link_worker::{Job, Open, Origin};
+        if url.starts_with("https://") {
+            self.link_worker.send(Job::Open {
+                open: Open::Url(url),
+                origin: Origin::Link,
+            });
+        }
+    }
+
     fn git_action(&mut self, action: Action, now: f64) {
         let (Some(workspace), Some(tab)) = (self.git.workspace, self.git.active) else {
             return;
@@ -239,6 +255,7 @@ impl ClientApp {
             return;
         };
         let msg = match action {
+            Action::Issue(url) => return self.open_issue(url),
             Action::Write(intent) => {
                 if let Some(message) = self.git.send_intent(*intent) {
                     self.send(message);

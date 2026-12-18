@@ -15,7 +15,7 @@ pub(super) struct Book {
     grants: Mutex<Option<Vec<Grant>>>,
 }
 
-fn created(common: &Location) -> Option<(u64, u32)> {
+pub(super) fn created(common: &Location) -> Option<(u64, u32)> {
     let time = std::fs::metadata(&common.path).ok()?.created().ok()?;
     let age = time.duration_since(std::time::UNIX_EPOCH).ok()?;
     Some((age.as_secs(), age.subsec_nanos()))

@@ -5,12 +5,16 @@
 use std::ffi::{OsStr, OsString};
 use std::time::{Duration, Instant};
 
-use crate::{Git, identity, integration, manage, remote, runner::Run, stage};
+use crate::{
+    Git, extensions, identity, integration, local, manage, recovery, remote, rewrite, runner::Run,
+    stage,
+};
 use witty_core::git::{
     Failure, Identity,
     write::{Basis, Control, Prepared, Preview, Problem, Request, Success, Writer},
 };
 mod process;
+pub(crate) use process::external;
 
 const DEADLINE: Duration = Duration::from_secs(300);
 
@@ -82,6 +86,10 @@ impl Writer for Git {
             return Err(Failure::Cancelled.into());
         }
         let result = match request {
+            Request::Rewrite(r) => rewrite::apply(&task, r, plan),
+            Request::Recovery(r) => recovery::apply(&task, r, plan),
+            Request::Extensions(r) => extensions::apply(&task, r, plan),
+            Request::Local(r) => local::apply(&task, r, plan),
             Request::Stage(r) => stage::apply(&task, r, plan),
             Request::Manage(r) => manage::apply(&task, r, plan),
             Request::Integration(r) => integration::apply(&task, r, plan),
@@ -146,7 +154,12 @@ impl<'a> Task<'a> {
         {
             return Err(Problem::invalid());
         }
+        recovery::check_bisect(self, request)?;
         let proposal = match request {
+            Request::Rewrite(r) => rewrite::prepare(self, r),
+            Request::Recovery(r) => recovery::prepare(self, r),
+            Request::Extensions(r) => extensions::prepare(self, r),
+            Request::Local(r) => local::prepare(self, r),
             Request::Stage(r) if !self.bare => stage::prepare(self, r),
             Request::Manage(r) => manage::prepare(self, r),
             Request::Integration(r) if !self.bare => integration::prepare(self, r),
