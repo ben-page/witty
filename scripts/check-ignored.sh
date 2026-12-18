@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Owner-run tests the gate skips. No arguments runs gpu, dbus, x11 and wayland.
+# Owner-run tests the gate skips. No arguments runs gpu, dbus, x11, wayland and fonts.
 # Usage: scripts/check-ignored.sh [gpu] [dbus] [x11] [wayland] [fonts] [pty] [latency]
 #   gpu   witty-render's tests/gpu_smoke.rs (renders offscreen and sends a real validation error through the window's
 #         uncaptured-error handler) and witty-ui's app/gpu_tests.rs (the window's frames on a headless render state:
@@ -26,7 +26,7 @@ shopt -s lastpipe  # Keep run_command's counters in this shell while streaming p
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 sets=("$@")
-[ ${#sets[@]} -gt 0 ] || sets=(gpu dbus x11 wayland)
+[ ${#sets[@]} -gt 0 ] || sets=(gpu dbus x11 wayland fonts)
 for set in "${sets[@]}"; do
   case "$set" in
     gpu|dbus|x11|wayland|fonts|pty|latency) ;;

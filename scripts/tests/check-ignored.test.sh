@@ -23,6 +23,7 @@ sandbox() {
 #!/bin/sh
 echo "\$*" >>"$D/cargo.log"
 case "\$*" in
+  *atlas::fonts::tests::*) cat "$D/fonts.out" ;;
   *witty-render*) cat "$D/render.out" ;;
   *witty-ui*) cat "$D/ui.out" ;;
   *witty-dbus*) cat "$D/dbus.out" ;;
@@ -46,6 +47,7 @@ STUB
   result() { printf 'test result: %s. %s passed; %s failed; %s ignored; 0 measured; 0 filtered out; finished in 0.01s\n' "$@"; }
   result ok 5 0 0 >"$D/ui.out"; result ok 2 0 0 >"$D/x11.out"; result ok 3 0 0 >"$D/platform.out"
   result ok 1 0 0 >"$D/keys.out"
+  result ok 8 0 0 >"$D/fonts.out"
   result ok 1 0 0 >"$D/capture.out"
   result ok 1 0 0 >"$D/single.out"
 }
@@ -98,8 +100,16 @@ test --locked -p witty-platform --features wayland,x11 --lib -- --ignored x11
 test --locked -p witty-client-app --test x11_raise -- --ignored
 test --locked -p witty-client-app --test x11_keys -- --ignored
 build --locked -p witty-server-app -p witty-keeper-app
-test --locked -p witty-client-app --test wayland_raise -- --ignored"
+test --locked -p witty-client-app --test wayland_raise -- --ignored
+test --locked -p witty-render --lib -- --ignored atlas::fonts::tests::"
   [ $rc -eq 0 ] && [ "$(cat "$D/cargo.log")" = "$want" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$D/cargo.log") out=$out"
+}
+t_a_font_failure_alone_blocks_a_release() {
+  sandbox missingfont; result ok 5 0 0 >"$D/render.out"; result ok 7 0 0 >"$D/dbus.out"
+  result FAILED 7 1 0 >"$D/fonts.out"
+  out="$(run)"; rc=$?
+  [ $rc -eq 1 ] && grep -q '^fonts: Passed: 7, Failed: 1' <<<"$out" \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
 }
 t_missing_dbus_daemon_is_refused() {
   sandbox g; result ok 5 0 0 >"$D/render.out"
@@ -160,7 +170,7 @@ t_unknown_set_is_refused() {
 }
 
 t_fonts_and_pty_run_the_system_fonts_and_print_the_trace() {
-  sandbox fonts; result ok 8 0 0 >"$D/render.out"
+  sandbox fonts
   out="$(run fonts pty)"; rc=$?
   want="test --locked -p witty-render --lib -- --ignored atlas::fonts::tests::
 test --locked -p witty-pty --test pty -- --ignored --exact --nocapture large_paste_flood_progress_trace"
