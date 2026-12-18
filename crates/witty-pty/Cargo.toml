@@ -23,6 +23,8 @@ tracing.workspace = true
 [dev-dependencies]
 # This crate's own tests use the scripted terminals.
 witty-pty = { path = ".", features = ["testing"] }
+# The feed tests locate rows with `TermState::position_at_line`.
+witty-term = { workspace = true, features = ["testing"] }
 anyhow.workspace = true
 crossbeam-channel.workspace = true
 tempfile.workspace = true

@@ -339,6 +339,7 @@ impl TermState {
 
     /// The position of a live-relative `(line, col)` (0 is the top row of the live screen, history is negative),
     /// clamped to the text held. `None` when the engine names no position there.
+    #[cfg(any(test, feature = "testing"))]
     #[must_use]
     pub fn position_at_line(&self, line: i32, col: u16) -> Option<Pos> {
         let history = i64::try_from(self.term.grid().history().len()).unwrap_or(i64::MAX);

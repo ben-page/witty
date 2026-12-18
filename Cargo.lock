@@ -5090,6 +5090,7 @@ dependencies = [
  "thiserror 2.0.21",
  "witty-core",
  "witty-protocol",
+ "witty-term",
  "witty-vt",
 ]
 
