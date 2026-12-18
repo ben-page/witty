@@ -8,6 +8,7 @@ mod remote;
 mod resolver;
 use super::*;
 use std::path::{Path, PathBuf};
+use witty_core::git::{Data, Failure, Identity, Query, Reader};
 use witty_protocol::{
     WireText,
     review::PathKey,
@@ -25,11 +26,15 @@ struct Checkout {
 
 impl Checkout {
     fn new() -> Self {
+        Self::with_reader(|git| Arc::new(git))
+    }
+
+    fn with_reader(reader: impl FnOnce(witty_git::Git) -> Arc<dyn Reader>) -> Self {
         let (home, base) = common::canonical_tempdir();
         let root = Path::new(&base);
         let (dir, _, _) = linked_checkouts(root);
         let (server, _) = TestServer::scripted_with(|cfg| {
-            cfg.git = Some(Arc::new(witty_git::Git::new(env(root))));
+            cfg.git = Some(reader(witty_git::Git::new(env(root))));
         });
         let (mut client, _) = attach(&server);
         let ws = client.workspace.as_ref().expect("workspace").id;
@@ -120,6 +125,35 @@ impl Checkout {
             answer(&mut self.client, req),
             GitAnswer::Snapshot(_)
         ));
+    }
+
+    fn expect_change(&mut self, what: &str, generation: u64) {
+        let notice = ServerMsg::GitChanged {
+            workspace: self.ws,
+            tab: self.tab,
+            generation,
+        };
+        self.client.wait_for(what, |_, msg| *msg == notice);
+        self.check_changes(&[]);
+    }
+
+    /// Check exactly the notifications already sent to the router.
+    fn check_changes(&mut self, expected: &[u64]) {
+        let mut seen = Vec::new();
+        self.client.send(&ClientMsg::Sync { id: 170 });
+        self.client.wait_for("watcher barrier", |_, m| {
+            if let ServerMsg::GitChanged {
+                workspace,
+                tab,
+                generation,
+            } = m
+            {
+                assert_eq!((*workspace, *tab), (self.ws, self.tab));
+                seen.push(*generation);
+            }
+            matches!(m, ServerMsg::Synced { id: 170 })
+        });
+        assert_eq!(seen, expected);
     }
 }
 
@@ -278,33 +312,92 @@ fn forgetting_a_repository_in_a_second_window_revokes_an_open_offer() {
     ));
 }
 
+/// Start each edit with a fresh checkout. A Git command can deliver more
+/// callbacks after Sync and after the next refresh has rearmed the watch.
 #[test]
 fn edits_and_linked_branch_changes_each_wake_the_current_snapshot_once() {
-    let mut w = Checkout::new();
-    let (workspace, tab) = (w.ws, w.tab);
-    let changed = |m: &ServerMsg| match m {
-        ServerMsg::GitChanged {
-            workspace: ws,
-            tab: t,
-            generation,
-        } if *ws == workspace && *t == tab => Some(*generation),
-        _ => None,
-    };
-    for line in ["first", "second", "third"] {
-        fs::write(w.dir.join("file"), line).expect("edit");
+    {
+        let mut w = Checkout::new();
+        for line in ["first", "second", "third"] {
+            fs::write(w.dir.join("file"), line).expect("edit");
+        }
+        w.expect_change("file edit", 1);
     }
-    w.client.wait_for("file edit", |_, m| changed(m) == Some(1));
-    w.client.send(&ClientMsg::Sync { id: 170 });
-    w.client.wait_for("one notification per burst", |_, m| {
-        assert!(changed(m).is_none(), "duplicate file notice");
-        matches!(m, ServerMsg::Synced { id: 170 })
-    });
-    w.refresh(2);
-    let linked = w.dir.parent().expect("home").join("docs");
-    git(&linked, &["branch", "another-branch"]);
-    w.client
-        .wait_for("linked branch", |_, m| changed(m) == Some(2));
+    {
+        let mut w = Checkout::new();
+        w.refresh(2);
+        let linked = w.dir.parent().expect("home").join("docs");
+        git(&linked, &["branch", "another-branch"]);
+        w.expect_change("linked branch", 2);
+    }
+    let mut w = Checkout::new();
     w.refresh(3);
     git(&w.dir, &["add", "file"]);
-    w.client.wait_for("index", |_, m| changed(m) == Some(3));
+    w.expect_change("index", 3);
+}
+
+/// Keep the real Git reads but control when the listener wakes the router and
+/// when a refresh may publish its result.
+struct HeldRefresh {
+    git: witty_git::Git,
+    listener: crossbeam_channel::Sender<Box<dyn Fn() + Send>>,
+    release: crossbeam_channel::Receiver<()>,
+}
+
+impl Reader for HeldRefresh {
+    fn read(
+        &self,
+        folder: &str,
+        pin: Option<&Identity>,
+        query: &Query,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<(Identity, Data), Failure> {
+        let result = self.git.read(folder, pin, query, cancelled)?;
+        if pin.is_some() {
+            self.release
+                .recv_timeout(common::LIVENESS)
+                .expect("release refresh");
+        }
+        Ok(result)
+    }
+
+    fn observe(&self, _: &Identity, changed: Box<dyn Fn() + Send>) -> Option<Box<dyn Send>> {
+        self.listener.try_send(changed).expect("one listener");
+        Some(Box::new(()))
+    }
+}
+
+#[test]
+fn a_refresh_rearms_the_watch_at_the_start_of_the_check() {
+    let (listener, events) = crossbeam_channel::bounded(1);
+    let (release, gate) = crossbeam_channel::bounded(1);
+    let mut w = Checkout::with_reader(|git| {
+        Arc::new(HeldRefresh {
+            git,
+            listener,
+            release: gate,
+        })
+    });
+    let changed = events.recv_timeout(common::LIVENESS).expect("listener");
+
+    changed();
+    changed();
+    w.check_changes(&[1]);
+
+    ask(&w.client, w.ws, w.tab, 2, 1, GitQuery::Refresh);
+    w.client.sync(); // The check started. Its result cannot yet reach the router.
+    changed();
+    changed();
+    w.check_changes(&[1]);
+    release.try_send(()).expect("release snapshot");
+    assert!(matches!(answer(&mut w.client, 2), GitAnswer::Snapshot(_)));
+
+    // Installing the result does not rearm the watch a second time.
+    changed();
+    w.check_changes(&[]);
+    release.try_send(()).expect("allow next refresh");
+    w.refresh(3);
+    changed();
+    changed();
+    w.check_changes(&[3]);
 }
