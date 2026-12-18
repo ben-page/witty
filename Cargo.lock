@@ -4900,6 +4900,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "witty-git"
+version = "0.1.0"
+dependencies = [
+ "tempfile",
+ "witty-core",
+ "witty-platform",
+]
+
+[[package]]
 name = "witty-keeper-app"
 version = "0.1.0"
 dependencies = [

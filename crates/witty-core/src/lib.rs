@@ -10,6 +10,7 @@ mod command;
 mod command_line;
 mod context;
 mod elsewhere;
+pub mod git;
 mod ids;
 mod layout;
 mod lifecycle;

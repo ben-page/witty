@@ -43,6 +43,7 @@ witty-render = { version = "0.1.0", path = "crates/witty-render" }
 witty-ui = { version = "0.1.0", path = "crates/witty-ui" }
 witty-vt = { version = "0.1.0", path = "crates/witty-vt" }
 witty-agents = { version = "0.1.0", path = "crates/witty-agents" }
+witty-git = { version = "0.1.0", path = "crates/witty-git" }
 witty-context = { version = "0.1.0", path = "crates/witty-context" }
 witty-dbus = { version = "0.1.0", path = "crates/witty-dbus" }
 witty-preview = { version = "0.1.0", path = "crates/witty-preview" }

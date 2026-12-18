@@ -1,0 +1,172 @@
+//! One deadline for the entire query, a bounded stdout pipe and an isolated process group.
+//! A worker never starts a second child before reaping the first.
+
+use std::ffi::{OsStr, OsString};
+use std::io::{ErrorKind, Read};
+use std::os::unix::process::CommandExt as _;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use witty_core::git::Failure;
+use witty_platform::{Signal, signal_group, wait_readable};
+
+use crate::Git;
+
+/// The worker checks for cancellation even if the pipe is silent.
+const POLL: Duration = Duration::from_millis(40);
+
+/// Output with an explicit flag for commands cut short at the cap.
+pub(super) struct Output {
+    pub bytes: Vec<u8>,
+    pub cut: bool,
+}
+
+pub(super) struct Run<'a> {
+    pub git: &'a Git,
+    pub folder: &'a str,
+    pub deadline: Instant,
+    pub cancelled: &'a dyn Fn() -> bool,
+}
+
+impl Run<'_> {
+    pub fn remaining(&self) -> Result<Duration, Failure> {
+        if (self.cancelled)() {
+            return Err(Failure::Cancelled);
+        }
+        self.deadline
+            .checked_duration_since(Instant::now())
+            .ok_or(Failure::Timeout)
+    }
+
+    pub fn run(&self, args: &[&str], limit: usize) -> Result<Output, Failure> {
+        self.paths(args, &[], limit, false)
+    }
+
+    pub fn paths(
+        &self,
+        args: &[&str],
+        paths: &[&OsStr],
+        limit: usize,
+        no_index: bool,
+    ) -> Result<Output, Failure> {
+        self.remaining()?;
+        let mut child = Command::new("git")
+            .env_clear()
+            .envs(self.git.env.iter().map(|(k, v)| (k, v)))
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("GIT_ALLOW_PROTOCOL", "")
+            .env("GIT_ATTR_NOSYSTEM", "1")
+            .env("LC_ALL", "C")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .args([
+                "--no-pager",
+                "--literal-pathspecs",
+                "--no-optional-locks",
+                "--no-lazy-fetch",
+                "-c",
+                "core.fsmonitor=false",
+                "-c",
+                "color.ui=false",
+                "-c",
+                "log.showSignature=false",
+                "-c",
+                "maintenance.auto=false",
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-C",
+                self.folder,
+            ])
+            .args(args)
+            .args(paths)
+            .spawn()
+            .map_err(|e| {
+                if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::PermissionDenied) {
+                    Failure::Unavailable
+                } else {
+                    Failure::Read
+                }
+            })?;
+        let mut bytes = Vec::new();
+        let result = self.collect(&mut child, &mut bytes, limit);
+        match result {
+            Ok(Some(0)) => Ok(Output { bytes, cut: false }),
+            Ok(Some(1)) if no_index => Ok(Output { bytes, cut: false }),
+            // Git's usage error on an unsupported global option.
+            Ok(Some(129)) => Err(Failure::Unavailable),
+            Ok(Some(_)) => Err(Failure::Read),
+            // Still unreaped, so the pid cannot have been reused. Include slow or orphaned helpers.
+            Ok(None) | Err(_) => {
+                let _ = signal_group(child.id(), Signal::Kill);
+                let _ = child.kill();
+                let _ = child.wait();
+                result?;
+                Ok(Output { bytes, cut: true })
+            }
+        }
+    }
+
+    /// None means the output filled up before EOF. All error paths leave reaping to the caller.
+    fn collect(
+        &self,
+        child: &mut Child,
+        bytes: &mut Vec<u8>,
+        limit: usize,
+    ) -> Result<Option<i32>, Failure> {
+        let mut stdout = child.stdout.take().ok_or(Failure::Read)?;
+        let mut buffer = [0u8; 8192];
+        loop {
+            if !wait_readable(&stdout, Some(self.remaining()?.min(POLL)))
+                .map_err(|_| Failure::Read)?
+            {
+                continue;
+            }
+            let n = match stdout.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                Err(_) => return Err(Failure::Read),
+            };
+            let keep = n.min(limit - bytes.len());
+            bytes.extend_from_slice(&buffer[..keep]);
+            if keep < n {
+                return Ok(None);
+            }
+        }
+        loop {
+            if let Some(status) = child.try_wait().map_err(|_| Failure::Read)? {
+                return Ok(Some(status.code().unwrap_or(-1)));
+            }
+            std::thread::sleep(self.remaining()?.min(Duration::from_millis(2)));
+        }
+    }
+}
+
+/// A caller cannot redirect Git to a different repository or supply a config through the environment.
+/// Restrict PATH to absolute entries so a cwd cannot supply the executable.
+pub(super) fn environment(
+    vars: impl IntoIterator<Item = (OsString, OsString)>,
+) -> Vec<(OsString, OsString)> {
+    let mut env: Vec<_> = vars
+        .into_iter()
+        .filter(|(k, v)| {
+            !k.as_encoded_bytes().starts_with(b"GIT_") || (k == "GIT_CONFIG_NOSYSTEM" && v == "1")
+        })
+        .collect();
+    for (k, v) in &mut env {
+        if k == "PATH" {
+            let safe = std::env::join_paths(std::env::split_paths(v).filter(|p| p.is_absolute()));
+            // An empty PATH also searches the working directory.
+            *v = safe
+                .ok()
+                .filter(|p| !p.is_empty())
+                .unwrap_or_else(|| "/dev/null".into());
+        }
+    }
+    env
+}
+
+#[cfg(test)]
+mod tests;
