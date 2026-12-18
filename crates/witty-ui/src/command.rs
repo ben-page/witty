@@ -22,7 +22,7 @@ mod kind;
 mod rules;
 mod specs;
 
-pub(crate) use close::{OTHER_TABS_RUN, PANE_RUNS, TAB_RUNS, close_question};
+pub(crate) use close::CloseQuestion;
 #[cfg(test)]
 pub use fixed_keys::OVERVIEW_KEYS;
 pub use fixed_keys::{FIXED_KEYS, FixedKeys};

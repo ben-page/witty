@@ -1173,12 +1173,20 @@ fn end_carries_the_question_the_server_may_need() {
     let v = sample();
     let r = all_rows(&v, &[], Some(1));
     // Terminal 1 is idle and 2 busy by the Overview's flag: the server decides.
-    for (t, title) in [(1, "claude: plan"), (2, "cargo watch")] {
+    for (t, title, other) in [
+        (1, "claude: plan", None),
+        (2, "cargo watch", None),
+        (4, "vim notes", Some("docs")),
+        (5, "ssh box", Some("old")),
+    ] {
         assert_eq!(
             outcome(RowAction::End, &row_of(&r, t), &v, true, WindowMode::Window),
             vec![Outcome::CloseTerminal {
                 term: TerminalId::from(t),
-                question: format!("\"{title}\" is still running. Close it?"),
+                question: crate::command::CloseQuestion::Overview {
+                    title: title.into(),
+                    other_workspace: other.map(String::from)
+                },
             }]
         );
     }

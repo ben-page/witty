@@ -8,6 +8,7 @@ use witty_config::Action;
 use witty_protocol::{AttachTo, ClientMsg, StatusView, TerminalId, WorkspaceId};
 
 use super::row_types::{GroupBy, StateFilter};
+use crate::command::CloseQuestion;
 use crate::window_target::WindowTarget;
 
 /// Where the overlay's keys go.
@@ -98,7 +99,10 @@ pub(crate) enum Effect {
     /// Finish any held keys and reported focus before the next Preview message.
     FinishPreview(TerminalId, Vec<witty_protocol::KeyEvent>),
     /// Close this terminal unless a program is running in it; `question` is asked if one is.
-    CloseTerminal { term: TerminalId, question: String },
+    CloseTerminal {
+        term: TerminalId,
+        question: CloseQuestion,
+    },
     /// Close the overlay.
     Close,
     /// Run this shortcut action (the Overview's own binding: one owner).

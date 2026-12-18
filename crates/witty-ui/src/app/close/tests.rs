@@ -1,5 +1,8 @@
 //! Closes through the real `ClientApp`: the one message each sends, the question the server's answer opens, and what
 //! confirming it sends. The server's side is `witty-server`'s `router/closing`.
+//! The child `overview` checks delayed replies for a terminal in another workspace.
+
+mod overview;
 
 use egui::{Key, Modifiers};
 use witty_protocol::{
@@ -267,7 +270,12 @@ fn the_overviews_close_terminal_asks_with_its_title() {
         );
         app.close_dialog();
         app.deliver(asks(target, false, true));
-        assert_eq!(question(&app), Some(SCRATCH));
+        let scratch = if t == term(1) {
+            SCRATCH
+        } else {
+            overview::OTHER_SCRATCH
+        };
+        assert_eq!(question(&app), Some(scratch));
         let sent = confirm(&mut app);
         assert!(
             sent.contains(&ClientMsg::CloseTerminal { term: t }),

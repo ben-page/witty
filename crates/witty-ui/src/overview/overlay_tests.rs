@@ -593,7 +593,10 @@ fn list_keys_open_end_and_rename() {
         s.take_effects(),
         vec![Effect::CloseTerminal {
             term: t(2),
-            question: "\"cargo watch\" is still running. Close it?".into(),
+            question: crate::command::CloseQuestion::Overview {
+                title: "cargo watch".into(),
+                other_workspace: None
+            },
         }]
     );
     assert_eq!(s.take_dialog(), None);

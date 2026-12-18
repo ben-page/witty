@@ -8,6 +8,7 @@ use witty_protocol::{
 };
 
 use super::row_types::{Place, Row};
+use crate::command::CloseQuestion;
 use crate::status::clears_on_sight;
 use crate::window_target::WindowTarget;
 
@@ -76,7 +77,7 @@ pub enum Outcome {
         /// The terminal.
         term: TerminalId,
         /// The question.
-        question: String,
+        question: CloseQuestion,
     },
     /// Ask first; send `then` on confirmation.
     Confirm {
@@ -229,6 +230,28 @@ pub fn row_actions(
     }
 }
 
+/// Hold the chosen names for a delayed reply, even if the row disappears.
+fn end_terminal(row: &Row) -> Vec<Outcome> {
+    let Row::Terminal {
+        id,
+        tab: Some(_),
+        title,
+        here,
+        ws_name,
+        ..
+    } = row
+    else {
+        return Vec::new();
+    };
+    vec![Outcome::CloseTerminal {
+        term: *id,
+        question: CloseQuestion::Overview {
+            title: title.clone(),
+            other_workspace: (!here).then(|| ws_name.clone()),
+        },
+    }]
+}
+
 /// What choosing `action` on `row` does. `has_workspace` is false in a
 /// window that shows only the Overview; `mode` is the window mode. An action
 /// the row does not offer does nothing (empty).
@@ -311,18 +334,7 @@ pub fn outcome(
         (RowAction::Unmute | RowAction::Unwatch, Row::Terminal { id, .. }) => {
             attention(*id, AttentionView::Normal)
         }
-        (
-            RowAction::End,
-            Row::Terminal {
-                id,
-                tab: Some(_),
-                title,
-                ..
-            },
-        ) => vec![Outcome::CloseTerminal {
-            term: *id,
-            question: format!("\"{title}\" is still running. Close it?"),
-        }],
+        (RowAction::End, _) => end_terminal(row),
         (
             RowAction::Restore | RowAction::Open,
             Row::Closed {

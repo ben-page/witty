@@ -5,7 +5,7 @@
 use witty_protocol::{ClientMsg, CloseTarget, TabId, TerminalId, WireVec};
 
 use super::{ClientApp, Confirmed, Dialog};
-use crate::command::{OTHER_TABS_RUN, PANE_RUNS, TAB_RUNS, close_question};
+use crate::command::CloseQuestion;
 
 /// Shown when the server's answer finds a dialog open, so no question can be.
 const NOT_CLOSED: &str = "Not closed: another dialog is open.";
@@ -14,7 +14,7 @@ const NOT_CLOSED: &str = "Not closed: another dialog is open.";
 #[derive(Default)]
 pub(super) struct Closes {
     /// The last close sent and the question its command asks. An answer may be to an earlier one.
-    last: Option<(CloseTarget, String)>,
+    last: Option<(CloseTarget, CloseQuestion)>,
     /// Answers (a `CloseAsks`' target, `own` and `scratch`) that came under an upgrade's overlay, where no dialog
     /// opens: to closes the server held meanwhile and handled before it said the upgrade aborted.
     held: Vec<(CloseTarget, bool, bool)>,
@@ -30,13 +30,13 @@ impl Closes {
 impl ClientApp {
     /// Closes the pane showing `term` (or the scratch terminal).
     pub(super) fn close_terminal(&mut self, term: TerminalId) {
-        self.close_unless_running(CloseTarget::Terminal(term), PANE_RUNS.to_owned());
+        self.close_unless_running(CloseTarget::Terminal(term), CloseQuestion::Pane);
     }
 
     /// Closes `tab`; nothing when the workspace no longer has it.
     pub(super) fn close_tab(&mut self, tab: TabId) {
         if self.has_tab(tab) {
-            self.close_unless_running(CloseTarget::Tabs([tab].into()), TAB_RUNS.to_owned());
+            self.close_unless_running(CloseTarget::Tabs([tab].into()), CloseQuestion::Tab);
         }
     }
 
@@ -54,12 +54,12 @@ impl ClientApp {
         if !others.is_empty() {
             // Never cut: the view's own list of tabs has the same cap.
             let others = CloseTarget::Tabs(WireVec::cut(others));
-            self.close_unless_running(others, OTHER_TABS_RUN.to_owned());
+            self.close_unless_running(others, CloseQuestion::OtherTabs);
         }
     }
 
     /// Sends the close of `target`, keeping `question` for the server's answer.
-    pub(super) fn close_unless_running(&mut self, target: CloseTarget, question: String) {
+    pub(super) fn close_unless_running(&mut self, target: CloseTarget, question: CloseQuestion) {
         if self.try_send(ClientMsg::CloseUnlessRunning(target.clone())) {
             self.closes.last = Some((target, question));
         }
@@ -75,12 +75,12 @@ impl ClientApp {
             return;
         }
         let question = match (&self.closes.last, &target) {
-            (Some((last, question)), _) if *last == target => question.as_str(),
-            (_, CloseTarget::Terminal(_)) => PANE_RUNS,
-            (_, CloseTarget::Tabs(tabs)) if tabs.len() > 1 => OTHER_TABS_RUN,
-            (_, CloseTarget::Tabs(_)) => TAB_RUNS,
+            (Some((last, question)), _) if *last == target => question,
+            (_, CloseTarget::Terminal(_)) => &CloseQuestion::Pane,
+            (_, CloseTarget::Tabs(tabs)) if tabs.len() > 1 => &CloseQuestion::OtherTabs,
+            (_, CloseTarget::Tabs(_)) => &CloseQuestion::Tab,
         };
-        let text = close_question(own, scratch, question).to_owned();
+        let text = question.text(own, scratch);
         let then = plain_closes(&target);
         // The same close sent twice (a double click): its question is open already.
         let asking = match self.dialog.as_ref() {
