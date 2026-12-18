@@ -248,17 +248,16 @@ pub trait TerminalIo: Send + Sync {
     /// Close-on-exec copies of the PTY master and of a handle on the
     /// terminal's process (a pidfd), for the keeper to hold (ADR-0037): the
     /// caller owns them. Cheap (two `fcntl` calls); does not block on the
-    /// terminal.
+    /// terminal. A wrapper must forward this call to keep its terminal
+    /// protected against a server crash.
     ///
     /// # Errors
-    /// [`std::io::ErrorKind::Unsupported`] (the default) for a terminal with
-    /// no PTY or process of its own, such as a scripted one; otherwise the
-    /// failed copy (for example, too many open files). A terminal whose
-    /// copies cannot be had is not held by the keeper and works all the same.
+    /// A terminal with no PTY or process of its own, such as a scripted one,
+    /// returns [`std::io::ErrorKind::Unsupported`]. Otherwise the error is
+    /// from the failed copy (for example, too many open files). The terminal
+    /// keeps running without the keeper's protection.
     #[cfg(unix)]
-    fn keeper_fds(&self) -> std::io::Result<(OwnedFd, OwnedFd)> {
-        Err(std::io::ErrorKind::Unsupported.into())
-    }
+    fn keeper_fds(&self) -> std::io::Result<(OwnedFd, OwnedFd)>;
 }
 
 /// Creates terminals. The server holds an `Arc<dyn TerminalSpawner>`.
@@ -282,22 +281,17 @@ pub trait TerminalSpawner: Send + Sync {
     /// The terminal works as a spawned one does, except that its exit code is the one `spec.exit` brings: after the
     /// end of its output the reader waits a bounded time for it, then reports `None`. `sink` is notified from
     /// the reader thread, `exited` once and last.
+    /// A wrapper must forward this call for the server to recover an orphan.
     ///
     /// # Errors
-    /// The terminal could not be started on the PTY (a copy of a descriptor or a thread could not be had). The
-    /// default, for a spawner with no PTYs of its own, is a [`PtyError::Io`] of kind
-    /// [`Unsupported`](std::io::ErrorKind::Unsupported). The program is left running: the caller decides its end.
+    /// The terminal could not be started on the PTY (a copy of a descriptor or a thread could not be had).
+    /// A spawner that cannot take over a terminal returns [`PtyError::Io`] of kind
+    /// [`Unsupported`](std::io::ErrorKind::Unsupported). The program is left running. The caller decides its end.
     #[cfg(unix)]
     fn adopt(
         &self,
         id: TerminalId,
-        _spec: AdoptSpec,
-        _sink: Arc<dyn TerminalSink>,
-    ) -> Result<Box<dyn TerminalIo>, PtyError> {
-        Err(PtyError::Io {
-            id,
-            op: "take over a terminal",
-            source: std::io::ErrorKind::Unsupported.into(),
-        })
-    }
+        spec: AdoptSpec,
+        sink: Arc<dyn TerminalSink>,
+    ) -> Result<Box<dyn TerminalIo>, PtyError>;
 }

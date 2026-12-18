@@ -170,6 +170,25 @@ fn a_terminal_taken_over_is_closed_in_the_keeper_however_it_ends() {
 }
 
 #[test]
+fn a_spawn_recorder_forwards_adoption_without_starting_a_shell() {
+    let state = tempfile::tempdir().expect("state dir");
+    let spawner = ScriptedSpawner::new();
+    let (tx, starts) = crossbeam_channel::unbounded();
+    let recorder = common::RecordingSpawner::wrapping(spawner.clone(), tx);
+    let (server, log, _exits) = start_on(state.path(), Arc::new(recorder), &[5]);
+    let (mut c, terminal) = common::attach(&server);
+    c.sync();
+
+    let log = calls(&log);
+    assert!(!log.contains(&Call::Close(5)), "{log:?}");
+    assert_eq!(spawner.adopted(), [CoreTerminalId::from(5)]);
+    assert_eq!(terminal, 5);
+    assert!(starts.is_empty());
+    script(&spawner, 5).output(b"still here");
+    c.wait_screen(5, "still here");
+}
+
+#[test]
 fn an_orphan_that_cannot_be_taken_over_is_closed_in_the_keeper() {
     let state = tempfile::tempdir().expect("state dir");
     JsonLayoutStore::new(state.path())

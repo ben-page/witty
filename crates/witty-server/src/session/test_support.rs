@@ -1,5 +1,6 @@
 //! What the session's unit tests share: a session on one end of a socket, and terminals to ask it about.
 
+use std::os::fd::OwnedFd;
 use std::sync::{Arc, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -287,6 +288,9 @@ impl TerminalIo for Hooked {
     }
     fn kill(&self) {
         self.inner.kill();
+    }
+    fn keeper_fds(&self) -> std::io::Result<(OwnedFd, OwnedFd)> {
+        self.inner.keeper_fds()
     }
 }
 

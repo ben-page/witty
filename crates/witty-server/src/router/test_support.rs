@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 use std::io;
+use std::os::fd::OwnedFd;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::thread;
@@ -16,7 +17,7 @@ use witty_protocol::{AttachTo, ClientMsg, LaunchSpec, ServerMsg};
 use witty_pty::testing::{ScriptedSpawner, TerminalScript};
 use witty_term::TermState;
 use witty_term::ports::{
-    PtyError, SharedTerm, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
+    AdoptSpec, PtyError, SharedTerm, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
 };
 
 use super::{Moment, Router, RouterMsg, Wake};
@@ -90,6 +91,9 @@ impl TerminalIo for KillCounting {
     fn kill(&self) {
         self.kills.fetch_add(1, Ordering::SeqCst);
         assert!(!self.kill_panics, "deliberate panic in kill");
+    }
+    fn keeper_fds(&self) -> io::Result<(OwnedFd, OwnedFd)> {
+        Err(io::ErrorKind::Unsupported.into())
     }
 }
 
@@ -198,6 +202,19 @@ impl TerminalSpawner for CwdPanicSpawner {
             cwd_panics: Some(Arc::clone(&self.cwd)),
             kill_panics: false,
         }))
+    }
+
+    fn adopt(
+        &self,
+        id: TerminalId,
+        _spec: AdoptSpec,
+        _sink: Arc<dyn TerminalSink>,
+    ) -> Result<Box<dyn TerminalIo>, PtyError> {
+        Err(PtyError::Io {
+            id,
+            op: "take over a terminal",
+            source: io::ErrorKind::Unsupported.into(),
+        })
     }
 }
 

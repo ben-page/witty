@@ -8,7 +8,9 @@ use common::{TestServer, attach};
 use witty_core::TerminalId as CoreTerminalId;
 use witty_protocol::ClientMsg;
 use witty_pty::PtySpawner;
-use witty_term::ports::{PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
+use witty_term::ports::{
+    AdoptSpec, PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
+};
 
 /// Fails to start `bad`; starts anything else on a real PTY.
 struct RejectingSpawner {
@@ -26,6 +28,15 @@ impl TerminalSpawner for RejectingSpawner {
             return Err(PtyError::EmptyShell { id });
         }
         PtySpawner.spawn(id, spec, sink)
+    }
+
+    fn adopt(
+        &self,
+        id: CoreTerminalId,
+        spec: AdoptSpec,
+        sink: Arc<dyn TerminalSink>,
+    ) -> Result<Box<dyn TerminalIo>, PtyError> {
+        PtySpawner.adopt(id, spec, sink)
     }
 }
 

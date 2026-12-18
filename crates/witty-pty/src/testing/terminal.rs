@@ -2,6 +2,7 @@
 //! [`TerminalIo`] ([`ScriptedTerminal`]).
 
 use std::io;
+use std::os::fd::OwnedFd;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -536,6 +537,10 @@ impl TerminalIo for ScriptedTerminal {
     fn kill(&self) {
         self.0.0.kills.fetch_add(1, Ordering::SeqCst);
         self.0.hang_up();
+    }
+
+    fn keeper_fds(&self) -> io::Result<(OwnedFd, OwnedFd)> {
+        Err(io::ErrorKind::Unsupported.into())
     }
 }
 

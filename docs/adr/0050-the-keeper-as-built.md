@@ -1,6 +1,6 @@
 # 0050. The keeper as built
 
-- Status: Accepted; revised 2026-12-15 (#440, #441, #442)
+- Status: Accepted; revised 2026-12-15 (#440, #441, #442); revised 2026-12-18 (#445)
 - Date: 2026-12-12
 - Deciders: owner, Claude session
 
@@ -50,15 +50,16 @@ messages" (now with the lower of two versions spoken). In ADR-0039 it supersedes
 - **A terminal taken over after a crash has no shell-integration nonce**, which lived only in the dead server: its marks
   are tracked but never trusted for the rest of its life, so its commands are not offered to re-run (#426).
 - **The keeper's port methods live in `witty_term::ports` as `#[cfg(unix)]` items**: `TerminalSpawner::adopt`,
-  `AdoptSpec` and `TerminalIo::keeper_fds`. Their default methods answer `Unsupported`; `witty-pty` overrides them for
-  its PTYs, so a ConPTY terminal still needs nothing from its Unix code.
+  `AdoptSpec` and `TerminalIo::keeper_fds`. Both methods are required. Wrappers forward them to preserve crash
+  protection and recovery. An implementation without the corresponding capability returns `Unsupported`.
+  A ConPTY terminal still needs nothing from the Unix code.
 
 ## Alternatives considered
 - **Refuse to start without a keeper.** A missing or broken keeper would stop Witty starting at all.
 - **Restart a crashing server without a bound.** A server that crashes at start would loop; the bound mirrors the tray
   helper's (ADR-0021).
 - **An extension trait in `witty-pty`, or an opaque handle type (ADR-0039's options).** The server would name an
-  adapter crate, or every implementation would convert handles; `#[cfg(unix)]` defaults cost a ConPTY port nothing.
+  adapter crate, or every implementation would convert handles; `#[cfg(unix)]` methods cost a ConPTY port nothing.
 - **Read "no `--keeper`" as "no keeper".** A server run by hand with `--foreground`, and every server on a platform with
   no keeper, would warn of something nobody can put right.
 - **A row that can be dismissed.** It needs a stored mark per window or per server, and the state is hidden again.
@@ -72,7 +73,7 @@ messages" (now with the lower of two versions spoken). In ADR-0039 it supersedes
   `NO_KEEPER_ARG` (`apps/server/src/log.rs`); `ServerConfig::crash_protection_off` and `crash_protection_ends`
   (`crates/witty-server/src/config.rs`, `crates/witty-server/src/router/crash_protection.rs`); the text,
   `CrashProtectionOffView::lines` (`crates/witty-protocol/src/messages/views.rs`); `KEEPER_PROTO`,
-  `KEEPER_MAX_PACKET` and `KEEPER_MAX_ENV` (`crates/witty-protocol/src/keeper.rs`); the port defaults
+  `KEEPER_MAX_PACKET` and `KEEPER_MAX_ENV` (`crates/witty-protocol/src/keeper.rs`); the required port methods
   (`crates/witty-term/src/ports/spawn.rs`);
   `CommandState::apply` (`crates/witty-core/src/command.rs`).
 - Tests: `a_missing_keeper_falls_back_to_a_plain_start`, `a_large_environment_still_starts_through_the_keeper`,
@@ -107,3 +108,8 @@ messages" (now with the lower of two versions spoken). In ADR-0039 it supersedes
   Consequences, the code replaced: "`KeeperLink` and `KEEPER_LOST_NOTICE` (`apps/server/src/keeper.rs`,
   `crates/witty-server/src/keeper.rs`)". Why: the warning line reached nobody when a window started the server, and the
   one notice for a lost keeper reached only the windows open then, so programs ran unprotected with nothing saying so.
+- 2026-12-18 (#445). The Decision replaced "Their default methods answer `Unsupported`; `witty-pty` overrides them for
+  its PTYs, so a ConPTY terminal still needs nothing from its Unix code."
+  Alternatives considered replaced "`#[cfg(unix)]` defaults cost a ConPTY port nothing."
+  Consequences replaced "the port defaults". A missing method in a wrapper could silently leave a terminal
+  unprotected or cause the server to close an orphan.

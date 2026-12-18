@@ -38,7 +38,9 @@ use witty_server::{
     ExitWaits, HelperExit, HelperLauncher, LiveSettings, Served, ServerConfig, ServerError,
     Upgrade, run_with_shutdown, take_over,
 };
-use witty_term::ports::{PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
+use witty_term::ports::{
+    AdoptSpec, PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
+};
 
 #[allow(unused_imports)] // only some test binaries use the fake
 pub use context::{Call, FakeContext, FakeGate, FakeLog, FakeMap};
@@ -1115,6 +1117,15 @@ impl TerminalSpawner for HomeSpawner {
         }
         spec.env.push(("HOME".into(), home));
         PtySpawner.spawn(id, spec, sink)
+    }
+
+    fn adopt(
+        &self,
+        id: witty_core::TerminalId,
+        spec: AdoptSpec,
+        sink: Arc<dyn TerminalSink>,
+    ) -> Result<Box<dyn TerminalIo>, PtyError> {
+        PtySpawner.adopt(id, spec, sink)
     }
 }
 

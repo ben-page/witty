@@ -14,7 +14,9 @@ use witty_protocol::{
     WirePath,
 };
 use witty_pty::testing::ScriptedSpawner;
-use witty_term::ports::{PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
+use witty_term::ports::{
+    AdoptSpec, PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
+};
 
 use crate::router::RouterMsg;
 use crate::router::restore::cap_tests::{chain, workspace};
@@ -354,6 +356,15 @@ impl TerminalSpawner for StartsInOs {
         let script = self.0.terminal(id).expect("just started");
         script.set_cwd(Some("/os".to_owned()));
         Ok(io)
+    }
+
+    fn adopt(
+        &self,
+        id: TerminalId,
+        spec: AdoptSpec,
+        sink: Arc<dyn TerminalSink>,
+    ) -> Result<Box<dyn TerminalIo>, PtyError> {
+        self.0.adopt(id, spec, sink)
     }
 }
 

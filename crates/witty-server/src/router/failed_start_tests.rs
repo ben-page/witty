@@ -13,7 +13,9 @@ use witty_core::{
 use witty_protocol::convert::session_views;
 use witty_protocol::{AttachTo, ClientMsg, LaunchSpec, ServerMsg, WireName, WireText, WireVec};
 use witty_pty::testing::ScriptedSpawner;
-use witty_term::ports::{PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
+use witty_term::ports::{
+    AdoptSpec, PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
+};
 
 use crate::client::{Inbox, Outgoing};
 use crate::router::test_support::{LIVENESS, config, memory_link, router_of};
@@ -64,6 +66,15 @@ impl TerminalSpawner for NeverStarts {
             });
         }
         self.inner.spawn(id, spec, sink)
+    }
+
+    fn adopt(
+        &self,
+        id: TerminalId,
+        spec: AdoptSpec,
+        sink: Arc<dyn TerminalSink>,
+    ) -> Result<Box<dyn TerminalIo>, PtyError> {
+        self.inner.adopt(id, spec, sink)
     }
 }
 

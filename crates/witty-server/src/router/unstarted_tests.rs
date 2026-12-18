@@ -7,7 +7,9 @@ use std::sync::Arc;
 use witty_core::{SplitDir, TerminalId, WindowId};
 use witty_protocol::{AttachTo, ServerMsg};
 use witty_pty::testing::ScriptedSpawner;
-use witty_term::ports::{PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
+use witty_term::ports::{
+    AdoptSpec, PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
+};
 
 use crate::client::Outgoing;
 use crate::router::Router;
@@ -100,6 +102,15 @@ impl TerminalSpawner for FirstOnly {
             });
         }
         self.inner.spawn(id, spec, sink)
+    }
+
+    fn adopt(
+        &self,
+        id: TerminalId,
+        spec: AdoptSpec,
+        sink: Arc<dyn TerminalSink>,
+    ) -> Result<Box<dyn TerminalIo>, PtyError> {
+        self.inner.adopt(id, spec, sink)
     }
 }
 

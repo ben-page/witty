@@ -6,7 +6,8 @@ use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
 use witty_protocol::{Pos, PosRange, ScreenView, TerminalId};
 use witty_term::TermState;
 use witty_term::ports::{
-    PtyError, SharedTerm, SpawnSpec, TermGuard, TerminalIo, TerminalSink, TerminalSpawner,
+    AdoptSpec, PtyError, SharedTerm, SpawnSpec, TermGuard, TerminalIo, TerminalSink,
+    TerminalSpawner,
 };
 
 fn resize(t: u64, (cols, rows): (u16, u16)) -> ClientMsg {
@@ -164,6 +165,15 @@ struct RepliesAtThePause {
     signals: Signals,
 }
 
+impl RepliesAtThePause {
+    fn wrap(&self, inner: Box<dyn TerminalIo>) -> Box<dyn TerminalIo> {
+        Box::new(RepliesIo {
+            inner,
+            signals: self.signals.clone(),
+        })
+    }
+}
+
 impl TerminalSpawner for RepliesAtThePause {
     fn spawn(
         &self,
@@ -171,10 +181,16 @@ impl TerminalSpawner for RepliesAtThePause {
         spec: SpawnSpec,
         sink: Arc<dyn TerminalSink>,
     ) -> Result<Box<dyn TerminalIo>, PtyError> {
-        Ok(Box::new(RepliesIo {
-            inner: self.inner.spawn(id, spec, sink)?,
-            signals: self.signals.clone(),
-        }))
+        Ok(self.wrap(self.inner.spawn(id, spec, sink)?))
+    }
+
+    fn adopt(
+        &self,
+        id: witty_core::TerminalId,
+        spec: AdoptSpec,
+        sink: Arc<dyn TerminalSink>,
+    ) -> Result<Box<dyn TerminalIo>, PtyError> {
+        Ok(self.wrap(self.inner.adopt(id, spec, sink)?))
     }
 }
 
@@ -226,6 +242,9 @@ impl TerminalIo for RepliesIo {
     }
     fn kill(&self) {
         self.inner.kill();
+    }
+    fn keeper_fds(&self) -> std::io::Result<(OwnedFd, OwnedFd)> {
+        self.inner.keeper_fds()
     }
 }
 

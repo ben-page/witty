@@ -5,6 +5,7 @@
 
 mod common;
 
+use std::os::fd::OwnedFd;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
@@ -26,7 +27,7 @@ use witty_pty::testing::ScriptedSpawner;
 use witty_server::{ExitWaits, ServerConfig, ServerError};
 use witty_term::TermState;
 use witty_term::ports::{
-    PtyError, SharedTerm, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
+    AdoptSpec, PtyError, SharedTerm, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
 };
 
 /// Starts scripted terminals whose `resize` panics, and whose `state` panics
@@ -89,6 +90,19 @@ impl TerminalIo for PanickingIo {
     fn kill(&self) {
         self.inner.kill();
     }
+    fn keeper_fds(&self) -> std::io::Result<(OwnedFd, OwnedFd)> {
+        self.inner.keeper_fds()
+    }
+}
+
+impl PanickingSpawner {
+    fn wrap(&self, id: CoreTerminalId, inner: Box<dyn TerminalIo>) -> Box<dyn TerminalIo> {
+        Box::new(PanickingIo {
+            inner,
+            id: id.get(),
+            armed: Arc::clone(&self.panic_on_state),
+        })
+    }
 }
 
 impl TerminalSpawner for PanickingSpawner {
@@ -98,11 +112,16 @@ impl TerminalSpawner for PanickingSpawner {
         spec: SpawnSpec,
         sink: Arc<dyn TerminalSink>,
     ) -> Result<Box<dyn TerminalIo>, PtyError> {
-        Ok(Box::new(PanickingIo {
-            inner: self.inner.spawn(id, spec, sink)?,
-            id: id.get(),
-            armed: Arc::clone(&self.panic_on_state),
-        }))
+        Ok(self.wrap(id, self.inner.spawn(id, spec, sink)?))
+    }
+
+    fn adopt(
+        &self,
+        id: CoreTerminalId,
+        spec: AdoptSpec,
+        sink: Arc<dyn TerminalSink>,
+    ) -> Result<Box<dyn TerminalIo>, PtyError> {
+        Ok(self.wrap(id, self.inner.adopt(id, spec, sink)?))
     }
 }
 
@@ -137,6 +156,15 @@ impl TerminalSpawner for InFolder {
     ) -> Result<Box<dyn TerminalIo>, PtyError> {
         spec.cwd.get_or_insert_with(|| self.folder.clone());
         self.inner.spawn(id, spec, sink)
+    }
+
+    fn adopt(
+        &self,
+        id: CoreTerminalId,
+        spec: AdoptSpec,
+        sink: Arc<dyn TerminalSink>,
+    ) -> Result<Box<dyn TerminalIo>, PtyError> {
+        self.inner.adopt(id, spec, sink)
     }
 }
 

@@ -19,7 +19,7 @@ use witty_pty::PtySpawner;
 use witty_server::{ExitWaits, KeeperEvents, TakenOrphans, TerminalKeeper};
 use witty_term::TermState;
 use witty_term::ports::{
-    PtyError, SharedTerm, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
+    AdoptSpec, PtyError, SharedTerm, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
 };
 
 /// What the keeper and the terminals were asked, in order.
@@ -142,6 +142,16 @@ impl TerminalIo for KillLoggingIo {
     }
 }
 
+impl KillLogging {
+    fn wrap(&self, id: CoreTerminalId, inner: Box<dyn TerminalIo>) -> Box<dyn TerminalIo> {
+        Box::new(KillLoggingIo {
+            inner,
+            id: id.get(),
+            log: self.log.clone(),
+        })
+    }
+}
+
 impl TerminalSpawner for KillLogging {
     fn spawn(
         &self,
@@ -149,11 +159,16 @@ impl TerminalSpawner for KillLogging {
         spec: SpawnSpec,
         sink: Arc<dyn TerminalSink>,
     ) -> Result<Box<dyn TerminalIo>, PtyError> {
-        Ok(Box::new(KillLoggingIo {
-            inner: PtySpawner.spawn(id, spec, sink)?,
-            id: id.get(),
-            log: self.log.clone(),
-        }))
+        Ok(self.wrap(id, PtySpawner.spawn(id, spec, sink)?))
+    }
+
+    fn adopt(
+        &self,
+        id: CoreTerminalId,
+        spec: AdoptSpec,
+        sink: Arc<dyn TerminalSink>,
+    ) -> Result<Box<dyn TerminalIo>, PtyError> {
+        Ok(self.wrap(id, PtySpawner.adopt(id, spec, sink)?))
     }
 }
 

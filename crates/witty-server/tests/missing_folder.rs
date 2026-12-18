@@ -14,7 +14,9 @@ use witty_persist::JsonSessionStore;
 use witty_protocol::ClientMsg;
 use witty_protocol::{LaunchCwd, LaunchPlace, LaunchSpec, WirePath};
 use witty_pty::testing::ScriptedSpawner;
-use witty_term::ports::{PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
+use witty_term::ports::{
+    AdoptSpec, PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
+};
 
 #[test]
 fn a_reopen_into_a_removed_folder_keeps_the_entry() {
@@ -82,6 +84,15 @@ impl TerminalSpawner for StalledStart {
             let _ = self.release.recv();
         }
         self.scripts.spawn(id, spec, sink)
+    }
+
+    fn adopt(
+        &self,
+        id: witty_core::TerminalId,
+        spec: AdoptSpec,
+        sink: Arc<dyn TerminalSink>,
+    ) -> Result<Box<dyn TerminalIo>, PtyError> {
+        self.scripts.adopt(id, spec, sink)
     }
 }
 

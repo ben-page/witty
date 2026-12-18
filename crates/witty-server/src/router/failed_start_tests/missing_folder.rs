@@ -7,7 +7,9 @@ use witty_core::{Effect, Launch, SavedLayout, SplitDir, TerminalId, WindowId, Wo
 use witty_protocol::convert::session_views;
 use witty_protocol::{AttachTo, ServerMsg};
 use witty_pty::testing::ScriptedSpawner;
-use witty_term::ports::{PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
+use witty_term::ports::{
+    AdoptSpec, PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
+};
 
 use super::restore::{assert_whole, folders, saved, workspace};
 use super::{
@@ -48,6 +50,15 @@ impl TerminalSpawner for NoSuchFolder {
             });
         }
         self.inner.spawn(id, spec, sink)
+    }
+
+    fn adopt(
+        &self,
+        id: TerminalId,
+        spec: AdoptSpec,
+        sink: Arc<dyn TerminalSink>,
+    ) -> Result<Box<dyn TerminalIo>, PtyError> {
+        self.inner.adopt(id, spec, sink)
     }
 }
 

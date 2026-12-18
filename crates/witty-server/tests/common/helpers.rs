@@ -7,15 +7,16 @@ use crossbeam_channel::Sender;
 use witty_protocol::{ClientMsg, KeyCode, KeyEvent, KeyKind, KeyName, TerminalId};
 use witty_pty::PtySpawner;
 use witty_pty::testing::{ScriptedSpawner, TerminalScript};
-use witty_term::ports::{PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
+use witty_term::ports::{
+    AdoptSpec, PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
+};
 
 use tempfile::TempDir;
 use witty_server::ServerConfig;
 
 use super::{HomeSpawner, TestClient, TestServer};
 
-/// Sends every spec it is given, before its inner spawner starts the terminal: a spawn on the router's thread
-/// is recorded by the end of the turn that made it.
+/// Sends each [`SpawnSpec`] before starting its terminal. Taking over a running program records no start.
 pub struct RecordingSpawner {
     inner: Arc<dyn TerminalSpawner>,
     specs: Sender<SpawnSpec>,
@@ -42,6 +43,15 @@ impl TerminalSpawner for RecordingSpawner {
     ) -> Result<Box<dyn TerminalIo>, PtyError> {
         let _ = self.specs.send(spec.clone());
         self.inner.spawn(id, spec, sink)
+    }
+
+    fn adopt(
+        &self,
+        id: witty_core::TerminalId,
+        spec: AdoptSpec,
+        sink: Arc<dyn TerminalSink>,
+    ) -> Result<Box<dyn TerminalIo>, PtyError> {
+        self.inner.adopt(id, spec, sink)
     }
 }
 
