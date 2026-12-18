@@ -419,8 +419,19 @@ pub fn random(seed: u64) -> Case {
                 n(&mut g, 256),
                 n(&mut g, 256)
             ),
-            23 => ["\x1b[?1049h", "\x1b[?1049l", "\x1b[?47h", "\x1b[?47l"][n(&mut g, 4) as usize]
-                .into(),
+            23 => {
+                const MODES: [&str; 8] = [
+                    "\x1b[?1049h",
+                    "\x1b[?1049l",
+                    "\x1b[?47h",
+                    "\x1b[?47l",
+                    "\x1b[?1047h",
+                    "\x1b[?1047l",
+                    "\x1b[?1048h",
+                    "\x1b[?1048l",
+                ];
+                MODES[n(&mut g, MODES.len() as u64) as usize].into()
+            }
             24 => [
                 "\x1b[4h", "\x1b[4l", "\x1b[?7l", "\x1b[?7h", "\x1b[?6h", "\x1b[?6l",
             ][n(&mut g, 6) as usize]

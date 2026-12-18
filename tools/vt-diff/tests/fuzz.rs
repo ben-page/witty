@@ -372,6 +372,23 @@ fn the_generators_are_deterministic_and_the_malformed_ones_are_not_empty() {
     assert!(corpus::random_bytes(3).steps.len() > 1);
 }
 
+#[test]
+fn the_random_generator_sets_and_resets_modes_47_1047_1048_and_1049() {
+    let mut missing = Vec::new();
+    for mode in [47, 1047, 1048, 1049] {
+        missing.push(format!("\x1b[?{mode}h"));
+        missing.push(format!("\x1b[?{mode}l"));
+    }
+    for seed in 1..=STREAMS {
+        for step in corpus::random(seed).steps {
+            if let corpus::Step::Bytes(bytes) = step {
+                missing.retain(|sequence| sequence.as_bytes() != bytes);
+            }
+        }
+    }
+    assert!(missing.is_empty(), "missing sequences: {missing:?}");
+}
+
 /// Whether the bytes end inside an escape sequence or a string.
 fn ends_open(bytes: &[u8]) -> bool {
     let Some(esc) = bytes.iter().rposition(|b| *b == 0x1b) else {

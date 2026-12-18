@@ -1,6 +1,6 @@
 # 0059. The reference engines live outside the workspace, in `tools/vt-reference`
 
-- Status: Accepted; revised 2026-12-15 (#625)
+- Status: Accepted; revised 2026-12-15 (#625); revised 2026-12-18 (#672)
 - Date: 2026-12-10
 - Deciders: owner, Claude session
 - Amends: [0020](0020-own-vt-engine.md) decision 6
@@ -37,8 +37,9 @@ ADR-0020 decision 6 kept rio-vt and alacritty_terminal as comparison engines in 
    knows. If the difference goes, or only an intended one remains (rows a reflow kept over the cap), it is a reference
    gap, listed in its own section and count. If any other remains, it is a lead, with a note that the modes do not
    explain it. If the references differ in the replay, it proves nothing and the stream stays a lead. A panic in
-   witty-vt is never a reference gap. The generator is unchanged: it keeps emitting `?47`, and emits neither `?1047`
-   nor `?1048`, so the fuzz does not exercise those two; the corpus does.
+   witty-vt is never a reference gap. The generator in `vt-diff` mixes the set and reset forms of `?47`, `?1047`,
+   `?1048` and `?1049` with other sequences and resizes. Reproducing a stream takes both the generator
+   revision and the seed.
    Bound: a fault in witty-vt's own handling of these modes also reads as a gap. So does a fault that shows only on
    the screen the mode leads to, such as a resize fault on the alternate screen entered by `?47h`: the replay never
    makes that switch. The corpus is what checks both.
@@ -65,3 +66,8 @@ not in `vt-diff`, and the gate no longer runs them.
 ## Revisions
 - 2026-12-15 (#625): Added, replacing no text: Decision 4 and its Consequences line. Why: a stream that uses a mode
   only witty-vt implements was reported as a lead, though the references' silence says nothing about witty-vt.
+- 2026-12-18 (#672) replaced the following text in Decision 4. The fuzz runs now exercise all three modes in the
+  reference gap check, including cursor save and restore alongside screen switches.
+
+  > The generator is unchanged: it keeps emitting `?47`, and emits neither `?1047`
+  > nor `?1048`, so the fuzz does not exercise those two; the corpus does.
