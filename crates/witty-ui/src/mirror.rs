@@ -159,6 +159,9 @@ impl Mirror {
         self.activity.panels.retain(|t, _| live(*t));
         self.activity.open.retain(live);
         self.resizes.retain(live);
+        for &term in &ws.resize_after_return {
+            self.resizes.forget(term);
+        }
         self.scroll_fades.retain(|t, _| live(*t));
         let prev = self.ws.as_ref();
         let change = ViewChange {

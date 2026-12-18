@@ -39,6 +39,7 @@ pub(crate) fn workspace_view(
             shown: s.shown,
         }),
         terminals: terminal_views(wk, model, inputs.status),
+        resize_after_return: WireVec::default(),
         repo: wk.repo.as_ref().and_then(|r| WirePath::new(r.as_str())),
     }
 }

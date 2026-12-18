@@ -115,4 +115,5 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 /// - 33: `OverviewView::crash_protection_off` (`CrashProtectionOffView`): crash protection is off, and why (#442).
 /// - 34: `ClientMsg::CloseUnlessRunning` with `ServerMsg::CloseAsks`: the server decides whether a close asks (#173).
 ///   `ServerMsg::Placed`: a tab that left the window says where it went (#183).
-pub const PROTO_VERSION: u32 = 34;
+/// - 35: `WorkspaceView::resize_after_return` tells a window which terminals to size again after views coalesce (#702).
+pub const PROTO_VERSION: u32 = 35;

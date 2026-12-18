@@ -559,6 +559,11 @@ fn the_largest_server_views_fit_the_frame() {
         terminals: crate::WireVec::try_new(vec![widest_terminal_view(); MAX_WORKSPACE_TERMINALS])
             .expect("within the cap"),
         repo: Some(longest_path()),
+        resize_after_return: crate::WireVec::try_new(vec![
+            crate::TerminalId(u64::MAX);
+            MAX_WORKSPACE_TERMINALS
+        ])
+        .expect("within the cap"),
     });
     let len = framed_len(&workspace);
     assert!(len <= MAX_SERVER_FRAME, "the workspace view is {len} bytes");
@@ -585,6 +590,27 @@ fn over_cap_server_fields_are_refused_while_decoding() {
     assert!(decode(summaries(MAX_WORKSPACES)).is_ok());
     assert_eq!(
         decode(summaries(MAX_WORKSPACES + 1)),
+        Err(postcard::Error::SerdeDeCustom)
+    );
+    let workspace = index(&ServerMsg::Workspace(crate::WorkspaceView::default()));
+    let returned = |n: usize| {
+        let w = crate::WorkspaceView::default();
+        postcard::to_allocvec(&(
+            workspace,
+            w.id,
+            w.name,
+            w.tabs,
+            w.active_tab,
+            w.scratch,
+            w.terminals,
+            w.repo,
+            vec![crate::TerminalId(1); n],
+        ))
+        .expect("encodes")
+    };
+    assert!(decode(returned(MAX_WORKSPACE_TERMINALS)).is_ok());
+    assert_eq!(
+        decode(returned(MAX_WORKSPACE_TERMINALS + 1)),
         Err(postcard::Error::SerdeDeCustom)
     );
     let placed = |name: crate::WireName| ServerMsg::Placed {

@@ -44,6 +44,9 @@ pub struct WorkspaceView {
     /// The id of the repository this workspace belongs to, if any (at most 4096 bytes): assigned when the server
     /// created it as that repo's workspace, or adopted from its only terminal. Its terminals may be in other repos.
     pub repo: Option<WirePath>,
+    /// Terminals in this view missing from at least one view it replaced in the queue. Forget their last sent
+    /// sizes, as if the missing view had arrived. A terminal with no remembered size needs no special handling.
+    pub resize_after_return: WireVec<TerminalId, MAX_WORKSPACE_TERMINALS>,
 }
 
 /// A terminal's branch, as shown to clients.

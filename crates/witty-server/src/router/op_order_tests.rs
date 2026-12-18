@@ -214,3 +214,38 @@ fn a_detached_terminals_last_resize_applies() {
     assert_eq!(run(&last), Ready::Run);
     assert_eq!(two.size(), (100, 40));
 }
+
+/// Window 1 misses both absences. Its first resize is either overwritten by window 2 or dropped while the tab
+/// is away. The correction is itself dropped on the second trip.
+#[test]
+fn each_coalesced_round_trip_tells_the_window_to_resize_again() {
+    for overwritten in [false, true] {
+        let mut two = Two::new();
+        let original = two.size();
+        let mut resize = two.resize(1, (100, 40));
+        two.h.sent(1);
+        for trip in 1..=2 {
+            let apply = overwritten && trip == 1;
+            if apply {
+                assert_eq!(run(&resize), Ready::Run);
+            }
+            two.drag(1, 2);
+            if apply {
+                assert_eq!(run(&two.resize(2, (120, 50))), Ready::Run);
+            } else {
+                assert_eq!(run(&resize), Ready::Gone);
+            }
+            two.drag(2, 1);
+            assert_eq!(two.size(), if overwritten { (120, 50) } else { original });
+            let mut views = two.h.sent(1).into_iter().filter_map(|msg| match msg {
+                witty_protocol::ServerMsg::Workspace(view) => Some(view),
+                _ => None,
+            });
+            assert_eq!(views.next().unwrap().resize_after_return, [two.t.into()]);
+            assert!(views.next().is_none(), "a single coalesced view");
+            resize = two.resize(1, (100, 40));
+        }
+        assert_eq!(run(&resize), Ready::Run);
+        assert_eq!(two.size(), (100, 40));
+    }
+}

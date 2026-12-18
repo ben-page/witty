@@ -81,6 +81,86 @@ fn busy_flags_coalesce_per_terminal() {
     assert!(matches!(&got[1], ServerMsg::ForegroundBusy { term, busy: true } if term.0 == 2));
 }
 
+fn workspace(ids: &[u64]) -> WorkspaceView {
+    let terminals = ids.iter().map(|&id| witty_protocol::TerminalView {
+        id: id.into(),
+        ..Default::default()
+    });
+    WorkspaceView {
+        terminals: WireVec::try_new(terminals.collect()).unwrap(),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_return_survives_a_reorder_and_a_rename_until_the_view_is_taken() {
+    let (out, inbox) = outbox(QueueBudget::default());
+    for ids in [&[1, 2][..], &[2], &[1, 2], &[2, 1]] {
+        assert!(out.msg(ServerMsg::Workspace(workspace(ids))));
+    }
+    let mut renamed = workspace(&[2, 1]);
+    renamed.name = witty_protocol::WireName::cut("new");
+    assert!(out.msg(ServerMsg::Workspace(renamed.clone())));
+    assert_eq!(inbox.rx.len(), 1);
+    renamed.resize_after_return = [1.into()].into();
+    assert_eq!(written(&inbox), [ServerMsg::Workspace(renamed)]);
+
+    // A new group, just a reorder.
+    assert!(out.msg(ServerMsg::Workspace(workspace(&[2, 1]))));
+    assert!(out.msg(ServerMsg::Workspace(workspace(&[1, 2]))));
+    assert_eq!(written(&inbox), [ServerMsg::Workspace(workspace(&[1, 2]))]);
+}
+
+#[test]
+fn only_current_members_are_marked_even_when_full_workspaces_replace_one_another() {
+    let (out, inbox) = outbox(QueueBudget::default());
+    let n = u64::try_from(witty_protocol::MAX_WORKSPACE_TERMINALS).unwrap();
+    for i in 0..3 {
+        let ids = (i * n..(i + 1) * n).collect::<Vec<_>>();
+        assert!(out.msg(ServerMsg::Workspace(workspace(&ids))));
+    }
+    let written = written(&inbox);
+    let [ServerMsg::Workspace(view)] = written.as_slice() else {
+        panic!("expected one workspace");
+    };
+    assert_eq!(
+        view.resize_after_return.len(),
+        witty_protocol::MAX_WORKSPACE_TERMINALS
+    );
+    assert!(
+        view.resize_after_return
+            .iter()
+            .map(|id| id.0)
+            .eq(2 * n..3 * n)
+    );
+}
+
+#[test]
+fn a_coalesced_workspace_keeps_its_place_before_both_shows() {
+    let (out, inbox) = outbox(QueueBudget::default());
+    assert!(out.msg(ServerMsg::Workspace(workspace(&[1]))));
+    assert!(out.show(vec![shown(1)]));
+    assert!(out.msg(ServerMsg::Workspace(workspace(&[1, 2]))));
+    assert!(out.msg(ServerMsg::Workspace(workspace(&[1]))));
+    assert!(out.msg(ServerMsg::Workspace(workspace(&[1, 3]))));
+    assert!(out.show(vec![shown(3)]));
+    assert!(matches!(inbox.rx.try_recv(), Ok(Outgoing::Latest)));
+    let mut got = Vec::new();
+    inbox.latest.take_into(&mut got);
+    let mut expected = workspace(&[1, 3]);
+    expected.resize_after_return = [3.into()].into();
+    assert_eq!(got, [ServerMsg::Workspace(expected)]);
+    for id in [1, 3] {
+        let Ok(Outgoing::Show(list)) = inbox.rx.try_recv() else {
+            panic!("expected Show {id}");
+        };
+        assert_eq!(list[0].id, TerminalId::from(id));
+        inbox.latest.uncount_show(list.len());
+    }
+    assert!(inbox.rx.is_empty());
+    assert_eq!(inbox.latest.queued_msgs(), 0);
+}
+
 #[test]
 fn workspaces_list_is_coalesced() {
     let (out, inbox) = outbox(QueueBudget::default());

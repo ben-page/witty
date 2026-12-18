@@ -1,6 +1,6 @@
 //! The queue from the router to one window, including the views it coalesces and the backlog it counts.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -125,6 +125,30 @@ struct LatestSlot {
     busy: BTreeMap<TerminalId, bool>,
     /// An [`Outgoing::Latest`] is queued and not yet taken.
     queued: bool,
+}
+
+impl LatestSlot {
+    /// A window forgets the size it sent when it sees a terminal leave. Preserve that absence across
+    /// replacements, even when the terminal leaves and returns more than once before the session writes.
+    fn replace_workspace(&mut self, mut view: WorkspaceView) {
+        if let Some(previous) = self.workspace.take() {
+            let old = previous.terminals.iter().map(|t| t.id);
+            let new = view.terminals.iter().map(|t| t.id);
+            view.resize_after_return = if old.clone().eq(new.clone()) {
+                // The common case of a title or status change needs no allocation.
+                previous.resize_after_return
+            } else {
+                // Only unmarked members have been present in every view since the last take. Select
+                // from the newest view, so the list stays within the workspace cap and drops departed ids.
+                let mut continuous: HashSet<_> = old.collect();
+                for id in &previous.resize_after_return {
+                    continuous.remove(id);
+                }
+                WireVec::cut(new.filter(|id| !continuous.contains(id)).collect())
+            };
+        }
+        self.workspace = Some(view);
+    }
 }
 
 impl Latest {
@@ -271,7 +295,7 @@ impl Outbox {
     pub(crate) fn msg(&self, msg: ServerMsg) -> bool {
         let mut slot = self.latest.slot.lock();
         match msg {
-            ServerMsg::Workspace(v) => slot.workspace = Some(v),
+            ServerMsg::Workspace(v) => slot.replace_workspace(v),
             ServerMsg::ClosedSessions(list) => slot.closed = Some(list),
             ServerMsg::Overview(v) => slot.overview = Some(v),
             ServerMsg::TerminalNotification(n) => {

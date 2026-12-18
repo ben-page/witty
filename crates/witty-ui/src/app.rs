@@ -86,7 +86,7 @@
 //! key and its keypad twin held together), `overview_tests`,
 //! `overview_look_tests`, `overview_toolbar_tests`, `overview_room_tests`
 //! (the Overview's texts stay in their room), `preview_typing_tests`,
-//! `hints_tests`, `grid_limit_tests` (what size a pane asks for),
+//! `hints_tests`, `grid_limit_tests` (what size a pane asks for), `resize_tests` (a returning pane),
 //! `cut_search_tests` (what a search cut at its cap says, in the search bar
 //! and the Overview), `frame_alloc_tests` (what a frame of the chrome
 //! allocates and lays out again), `system_fonts_tests`, `tab_bar_tests`, `switcher_tests` (where the
@@ -179,6 +179,8 @@ mod raise;
 mod render_changes;
 mod reopen;
 mod requests;
+#[cfg(test)]
+mod resize_tests;
 mod scratch;
 mod screenshot;
 mod scrollbar;

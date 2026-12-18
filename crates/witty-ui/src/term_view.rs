@@ -296,9 +296,8 @@ pub fn grid_fit_delta(
     ))
 }
 
-/// Remembers the size last sent for each terminal, so a resize goes out
-/// only when a pane's grid size really changes (at most once per terminal
-/// per frame, since each pane is measured once per frame).
+/// Remembers the size last sent for each terminal while it stays in the workspace.
+/// A returning pane sends its size again, even if its grid dimensions are unchanged.
 #[derive(Debug, Default)]
 pub struct ResizeTracker(HashMap<TerminalId, (u16, u16)>);
 
@@ -318,6 +317,11 @@ impl ResizeTracker {
     /// Forgets terminals not in `keep`.
     pub fn retain(&mut self, keep: impl Fn(TerminalId) -> bool) {
         self.0.retain(|t, _| keep(*t));
+    }
+
+    /// Forgets the size of a terminal missing from a view the server replaced before sending it.
+    pub(crate) fn forget(&mut self, term: TerminalId) {
+        self.0.remove(&term);
     }
 
     /// Forgets everything (after reconnecting).

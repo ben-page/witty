@@ -137,6 +137,7 @@ fn server_builds_a_workspace_and_its_list() {
             shown: true,
         }),
         terminals: [terminal_view(9), terminal_view(10)].into(),
+        resize_after_return: [TerminalId(9)].into(),
         repo: Some(witty_protocol::WirePath::new("/r/.git").unwrap()),
     };
     let summary = WorkspaceSummary {

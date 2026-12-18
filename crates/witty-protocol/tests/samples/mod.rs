@@ -159,6 +159,7 @@ fn workspace_view() -> WorkspaceView {
     ws.tabs = [tab_view].into();
     ws.scratch = Some(scratch);
     ws.terminals = [terminal_view(), TerminalView::default()].into();
+    ws.resize_after_return = [term(3)].into();
     ws.repo = Some(witty_protocol::WirePath::new("/r/.git").expect("fits"));
     ws
 }

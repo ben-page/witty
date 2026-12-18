@@ -188,8 +188,10 @@ writing to sockets. The others:
   `SharedTerm::with` nor `try_lock_for`.
 - A terminal that lives on after its window closed can keep an old size: the server's close drops the ops still
   waiting, and a detach may lose some or run them late. The next window to show it sends its own.
-- Bound: views replace each other while they wait, so a slow window can lose a terminal to another window and get it
-  back without knowing. It then does not send its size again, and the terminal can keep the other window's.
+- A workspace view can replace one still waiting. It names each terminal it contains that was missing from any
+  view it replaced (`WorkspaceView::resize_after_return`, client protocol 35). The window forgets those sizes
+  just as it would if it saw the absence. The next frame showing the pane with input allowed sends its size once.
+  This adds at most one id per workspace terminal and no extra queue item. A stale screen alone triggers no resize.
 - A terminal costs two threads and a connection two, with about a dozen for the server.
 
 ## Revisions
@@ -198,3 +200,7 @@ writing to sockets. The others:
   window. The previous paragraph on router waits said
   “It starts terminals and the tray helper itself, so it waits for their `exec`, and
   first for the check of a terminal's folder: a folder on a dead disk would hold it up.”
+- 2026-12-18 (#702) covered a return between views, including a second trip that drops the correction. The
+  previous bound said “Bound: views replace each other while they wait, so a slow window can lose a terminal to
+  another window and get it back without knowing. It then does not send its size again, and the terminal can keep
+  the other window's.”
