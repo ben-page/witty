@@ -59,11 +59,11 @@ pub(crate) fn take_over(runtime: &Path, state: &Path, log: &Path) -> TookOver {
     if let Err(line) = crate::upgrade::new_client() {
         return TookOver::Failed(line);
     }
-    let deadline = Instant::now() + crate::daemon::DAEMON_WAIT;
+    let mut deadline = Instant::now() + crate::daemon::DAEMON_WAIT;
     let started = std::env::current_exe()
         .context("locate own executable")
         .and_then(|exe| {
-            let (keeper, proto) = ensure_keeper(runtime, state, deadline)?;
+            let (keeper, proto) = ensure_keeper(runtime, state, &mut deadline)?;
             let (start, fds) = start_request(
                 proto,
                 exe.into_os_string().into_vec(),

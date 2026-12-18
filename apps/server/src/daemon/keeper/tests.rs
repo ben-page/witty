@@ -170,8 +170,8 @@ fn each_keeper_version_gets_its_start() {
         let dir = tempfile::tempdir().expect("dir");
         let keeper = fake_keeper(dir.path(), proto, start_failed);
         let log = dir.path().join("server.log");
-        let deadline = Instant::now() + Duration::from_secs(10);
-        let got = start_server(dir.path(), dir.path(), &log, deadline);
+        let mut deadline = Instant::now() + Duration::from_secs(10);
+        let got = start_server(dir.path(), dir.path(), &log, &mut deadline);
         assert!(
             matches!(&got, Err(KeeperStartError::Failed(e)) if format!("{e}").contains("no such file")),
             "v{proto}: {got:?}"
@@ -188,8 +188,8 @@ fn a_start_the_keeper_closes_on_is_unanswered() {
     let dir = tempfile::tempdir().expect("dir");
     let keeper = fake_keeper(dir.path(), 3, |_| {});
     let log = dir.path().join("server.log");
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let got = start_server(dir.path(), dir.path(), &log, deadline);
+    let mut deadline = Instant::now() + Duration::from_secs(10);
+    let got = start_server(dir.path(), dir.path(), &log, &mut deadline);
     assert!(
         matches!(&got, Err(KeeperStartError::Unanswered(_))),
         "{got:?}"

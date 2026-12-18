@@ -57,7 +57,7 @@ pub(crate) fn start_server(
     runtime: &Path,
     state: &Path,
     log: &Path,
-    deadline: Instant,
+    deadline: &mut Instant,
 ) -> Result<Started, KeeperStartError> {
     let exe = std::env::current_exe()
         .context("locate own executable")
@@ -78,7 +78,7 @@ pub(crate) fn start_server(
     drop(fds);
     let unanswered = KeeperStartError::Unanswered;
     let mut buf = vec![0u8; KEEPER_MAX_PACKET];
-    let answer = recv_by(&keeper, &mut buf, deadline)
+    let answer = recv_by(&keeper, &mut buf, *deadline)
         .context("the keeper's answer to the start")
         .map_err(unanswered)?;
     match answer {
@@ -111,7 +111,7 @@ pub(crate) fn start_server(
     Ok(wait_for_start(
         || connect_at(&socket).is_ok(),
         || exits.poll(),
-        |d| pause_until(deadline, d),
+        |d| pause_until(*deadline, d),
     ))
 }
 
@@ -211,12 +211,12 @@ fn os_bytes(args: Vec<OsString>) -> Vec<Vec<u8>> {
 pub(crate) fn ensure_keeper(
     runtime: &Path,
     state: &Path,
-    deadline: Instant,
+    deadline: &mut Instant,
 ) -> anyhow::Result<(SeqStream, u32)> {
     let socket = keeper_socket_in(runtime);
     let mut started: Option<Child> = None;
     loop {
-        let why = match hello(&socket, deadline) {
+        let why = match hello(&socket, *deadline) {
             Ok(HelloAnswer::Welcome(stream, proto)) => return Ok((stream, proto)),
             Ok(HelloAnswer::Refused { keeper_proto }) => bail!(
                 "the keeper speaks keeper protocol {keeper_proto}, this witty-server {KEEPER_PROTO}; \
@@ -239,10 +239,15 @@ pub(crate) fn ensure_keeper(
             Some(Err(e)) => return Err(e).context("check on the keeper started"),
         };
         if !starting {
+            #[cfg(feature = "test-hooks")]
+            if started.is_none() {
+                // Both starters have to choose to launch before either keeper listens.
+                witty_server_app::test_hooks::hold_keeper(deadline)?;
+            }
             let program = launch::sibling_binary(launch::KEEPER_PROGRAM);
             started = Some(spawn_keeper_at(&program, &keeper_log_in(state))?);
         }
-        if !pause_until(deadline, DAEMON_POLL) {
+        if !pause_until(*deadline, DAEMON_POLL) {
             bail!(
                 "no keeper answered in time: {why:#}; see {}",
                 keeper_log_in(state).display()

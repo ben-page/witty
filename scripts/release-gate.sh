@@ -95,7 +95,7 @@ INTERNAL=(
 # in neither this list nor the next; the names read through a closure or inside a library are listed by hand.
 BINARY_ENV=(WITTY_LATENCY_TRACE WITTY_LOG WITTY_TAKEOVER_FAIL WITTY_TAKEOVER_HOLD WITTY_TAKEOVER_HOLD_BIND
   WITTY_TAKEOVER_PROTO WITTY_TEST_PANIC_FILE WGPU_POWER_PREF)
-BINARY_ENV+=(WITTY_TEST_HOLD_START WITTY_TEST_KILL_AFTER_REGISTER)
+BINARY_ENV+=(WITTY_TEST_HOLD_KEEPER WITTY_TEST_HOLD_START WITTY_TEST_KILL_AFTER_REGISTER)
 # Read inside libraries, so listed by hand: the variables that choose the GPU, its driver or wgpu's backend. WGPU_BACKEND
 # (egui-wgpu's default setup, which witty-ui keeps); DRI_PRIME, MESA_LOADER_DRIVER_OVERRIDE and MESA_VK_DEVICE_SELECT
 # (Mesa); VK_ICD_FILENAMES and VK_DRIVER_FILES (the Vulkan loader); __NV_PRIME_RENDER_OFFLOAD (NVIDIA's driver).

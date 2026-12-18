@@ -162,10 +162,10 @@ fn state_folder(dir: Result<PathBuf, PlatformError>) -> Result<PathBuf, String> 
 #[cfg(target_os = "linux")]
 fn start_in_background(state: &Path, log: &Path) -> anyhow::Result<Started> {
     let stdio = server_stdio(log);
-    let deadline = Instant::now() + DAEMON_WAIT;
+    let mut deadline = Instant::now() + DAEMON_WAIT;
     let cause = match runtime_dir().context("find the runtime folder") {
         Ok(runtime) => {
-            let result = keeper::start_server(&runtime, state, log, deadline);
+            let result = keeper::start_server(&runtime, state, log, &mut deadline);
             let answered = || answered_by(&socket_path_in(&runtime), deadline);
             match after_keeper_start(result, answered)? {
                 AfterKeeper::Done(started) => return Ok(started),

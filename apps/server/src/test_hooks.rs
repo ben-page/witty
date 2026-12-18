@@ -5,6 +5,8 @@
 //! - `WITTY_TEST_PANIC_FILE=<path>`: the next terminal started while a file exists at `<path>` panics the router
 //!   instead, with no terminal to blame (a new tab's start blames none), once: the file is removed first, so the
 //!   restarted server starts terminals as usual.
+//! - `WITTY_TEST_HOLD_KEEPER=<path>` (Linux): a starter that needs to launch a keeper signals
+//!   its decision and waits for the test to let it launch.
 //! - `WITTY_TEST_HOLD_START=<path>`: a starting server waits, before its locks and its keeper link, while a file
 //!   exists at `<path>`, for at most [`START_HOLD`] ([`hold_start`]). The keeper then runs with no server connected
 //!   for as long as a test needs.
@@ -27,6 +29,10 @@ use witty_term::ports::{PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalS
 /// The environment variable naming the trigger file.
 const PANIC_FILE: &str = "WITTY_TEST_PANIC_FILE";
 
+/// The environment variable naming the barrier before a starter launches a keeper.
+#[cfg(target_os = "linux")]
+const HOLD_KEEPER: &str = "WITTY_TEST_HOLD_KEEPER";
+
 /// The environment variable naming the file a starting server waits for the end of.
 const HOLD_START: &str = "WITTY_TEST_HOLD_START";
 
@@ -43,6 +49,27 @@ pub const START_HOLD: Duration = Duration::from_secs(20);
 
 /// How often a held start looks for its file.
 const HOLD_POLL: Duration = Duration::from_millis(10);
+
+/// After a failed Hello, mark this starter ready with its pid as the hold file's
+/// extension. Wait for release, excluding only the barrier from the daemon budget.
+///
+/// # Errors
+/// The marker could not be written, or the test did not release the starters.
+#[cfg(target_os = "linux")]
+pub fn hold_keeper(deadline: &mut Instant) -> std::io::Result<()> {
+    let Some(path) = std::env::var_os(HOLD_KEEPER).map(PathBuf::from) else {
+        return Ok(());
+    };
+    if path.exists() {
+        let start = Instant::now();
+        std::fs::write(path.with_extension(std::process::id().to_string()), b"")?;
+        if !gone_within(&path, START_HOLD) {
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        *deadline += start.elapsed();
+    }
+    Ok(())
+}
 
 /// Holds this server's start while the file `WITTY_TEST_HOLD_START` names exists, for at most [`START_HOLD`]; past it
 /// the start goes on, logged at `warn`. Returns at once when the variable is not set or no file is there.
