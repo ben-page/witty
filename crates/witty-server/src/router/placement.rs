@@ -86,6 +86,11 @@ impl Placement {
             .collect()
     }
 
+    /// A window on the old build closed before its placement answer arrived.
+    pub(super) fn forget_window(&mut self, w: WindowId) {
+        self.pending.retain(|_, (tab, _)| tab.window != w);
+    }
+
     /// The earliest deadline of a waiting tab.
     pub(super) fn next_deadline(&self) -> Option<Instant> {
         self.pending.values().map(|(_, d)| *d).min()

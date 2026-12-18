@@ -90,6 +90,9 @@ pub struct ServerConfig {
     /// The layouts as bytes in the stored format, which an upgrade sends to the newer build's server (ADR-0037).
     /// `None`: this server cannot hand itself over, and refuses an upgrade.
     pub layout_codec: Option<Arc<dyn LayoutCodec>>,
+    /// Refuse the next attempt to start the outgoing takeover thread, after the pause.
+    #[cfg(feature = "testing")]
+    pub fail_takeover_spawn: bool,
     /// Called on the takeover thread when this server hands itself over, after the new server's `Hello` and before
     /// the state part (or `Refused`): a test seam that holds the handoff there (`witty-server-app`'s
     /// `takeover-faults`). It returns within a bound of its own. `None` in a shipped server: nothing is held.
@@ -146,6 +149,8 @@ impl ServerConfig {
             live: crossbeam_channel::never(),
             locks: None,
             layout_codec: None,
+            #[cfg(feature = "testing")]
+            fail_takeover_spawn: false,
             takeover_hold: None,
         }
     }

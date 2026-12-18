@@ -75,7 +75,12 @@ pub(super) fn spawn(
     channel: Arc<SeqStream>,
     out: Outgoing,
     router: Sender<RouterMsg>,
+    #[cfg(feature = "testing")] refuse: bool,
 ) -> std::io::Result<Thread> {
+    #[cfg(feature = "testing")]
+    if refuse {
+        return Err(std::io::Error::other("injected thread creation failure"));
+    }
     let (release, release_rx) = crossbeam_channel::bounded(1);
     let (released_tx, released) = crossbeam_channel::bounded(1);
     thread::Builder::new()

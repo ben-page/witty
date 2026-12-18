@@ -279,6 +279,65 @@ fn a_writer_still_waiting_after_the_pause_lets_the_ops_run() {
     assert_eq!((size(&w.t1.1), offset(&w.t2.1)), ((101, 31), 5));
 }
 
+/// A failure after the saver and the operations were held. The blocked resume
+/// lets the test release the lock before the abort can wake the session.
+#[test]
+fn a_takeover_thread_that_cannot_start_resumes_before_telling_the_windows() {
+    let (resuming, resumes) = unbounded();
+    let (go_on, wait) = bounded(0);
+    let older = Older::start_with(LIVENESS, |cfg| {
+        cfg.fail_takeover_spawn = true;
+        cfg.spawner = Arc::new(RepliesAtThePause {
+            inner: Arc::clone(&cfg.spawner),
+            signals: Signals {
+                looked: unbounded().0,
+                resuming,
+                go_on: wait,
+            },
+        });
+    });
+    let mut w = Waiting::on(older);
+    // Dropped before the server on failure.
+    let go_on = go_on;
+    let t1 = w.t1.1.clone();
+    let guard = lock(&t1);
+    w.send_ops();
+    let mut peer = w.older.request();
+    resumes.recv_timeout(LIVENESS).expect("a resume");
+    drop(guard);
+    for c in [&mut w.c, &mut w.other] {
+        unanswered(c, "UpgradeAborted", |m| {
+            matches!(m, ServerMsg::UpgradeAborted { .. })
+        });
+    }
+    drop(go_on);
+    for c in [&mut w.c, &mut w.other] {
+        let text = aborted(c);
+        assert!(text.contains("the takeover thread did not start"), "{text}");
+    }
+    assert!(peer.closed(), "the channel stays open");
+    w.c.wait_until("Synced 1", |c| c.synced == [1]);
+    assert_eq!((size(&w.t1.1), offset(&w.t2.1)), ((101, 31), 5));
+    for t in [w.t1.0, w.t2.0] {
+        assert!(!script(&w.older.spawner, t).is_paused());
+    }
+    w.c.send(&ClientMsg::NewTab { cwd_from: None });
+    w.c.wait_workspace(|ws| ws.tabs.len() == 3);
+    let disk = JsonLayoutStore::new(w.older.state.path());
+    poll_until("the saver resumed", || {
+        disk.load()
+            .expect("on disk")
+            .workspaces
+            .iter()
+            .any(|ws| ws.tabs.len() == 3)
+    });
+
+    let mut second = w.older.request();
+    assert_eq!(second.take_state().screens.len(), 3);
+    abort(&second);
+    let _ = aborted(&mut w.c);
+}
+
 /// The body length of the next frame the server wrote to `window`; its body is not read.
 fn frame(window: &mut UnixStream) -> usize {
     let mut len = [0; 4];

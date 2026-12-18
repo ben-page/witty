@@ -223,7 +223,33 @@ impl Router {
             // Reopened meanwhile (a second request for the same session).
             return;
         }
-        let git = ctx.as_ref().and_then(|c| c.git.as_ref());
+        let mut git = ctx.as_ref().and_then(|c| c.git.as_ref());
+        // Decide before creating a workspace or taking a closed session. An
+        // old window can neither open another window nor leave its own tabs.
+        let mut redirected = false;
+        if self.connections.must_stay_visible(p.window) {
+            if let Some(g) = git
+                && self
+                    .model
+                    .repo_workspace(&g.repo)
+                    .and_then(|id| self.model.workspace(id)?.shown_in)
+                    .is_none()
+            {
+                git = None;
+                redirected = true;
+            }
+            if git.is_none()
+                && self
+                    .model
+                    .workspace(p.workspace)
+                    .and_then(|ws| ws.shown_in)
+                    .is_none()
+            {
+                self.connections.send(p.window, ServerMsg::notice(
+                    "Could not open the tab because its original workspace is no longer visible."));
+                return;
+            }
+        }
         let by_repo = git.is_some();
         let placed = match (git, p.what) {
             (Some(g), PendingWhat::Launch(launch)) => {
@@ -267,11 +293,20 @@ impl Router {
         let Some((dest, fx)) = placed else {
             return;
         };
-        if let (Some(t), Some(ctx)) = (spawned(&fx), ctx) {
+        let spawned_id = spawned(&fx);
+        if let (Some(t), Some(ctx)) = (spawned_id, ctx) {
             self.model.set_context(t, ctx);
         }
         let full = refused(&fx);
         self.apply(fx);
+        if redirected && spawned_id.is_some_and(|t| self.terminals.contains(t)) {
+            self.connections.send(
+                p.window,
+                ServerMsg::notice(
+                    "Opened the tab in its original workspace because the upgrade did not finish.",
+                ),
+            );
+        }
         // Only a tab placed by its repo is followed. One that fell back to
         // the workspace it was asked from stays there: if the window left
         // that workspace meanwhile, it is not pulled back (no jumps).
@@ -311,6 +346,21 @@ impl Router {
         self.connections.give_workspaces(w);
     }
 
+    /// A window kept on its old build cannot open another window to get
+    /// these terminals back. Warn the affected window even for a tray action.
+    pub(super) fn refuse_detach(&mut self, w: WindowId) -> bool {
+        if !self.connections.get(w).is_some_and(|c| c.upgrade_aborted) {
+            return false;
+        }
+        self.connections.send(
+            w,
+            ServerMsg::notice(
+                "The upgrade did not finish. Launch the new build before moving these terminals out of view.",
+            ),
+        );
+        true
+    }
+
     /// Shows workspace `to` in window `w`: a detached one replaces `w`'s
     /// workspace (which is detached), one shown in another window is swapped
     /// with `w`'s (ADR-0028), and `NewWorkspace` starts a new one with
@@ -329,6 +379,14 @@ impl Router {
         let (other, fx) = match to {
             AttachTo::Workspace(id) => {
                 let to = WorkspaceId::from(*id);
+                if self
+                    .model
+                    .workspace(to)
+                    .is_some_and(|ws| ws.shown_in.is_none())
+                    && self.refuse_detach(w)
+                {
+                    return;
+                }
                 let Some((swapped, fx)) = self.model.switch_window(w, to, now) else {
                     return;
                 };
@@ -339,6 +397,9 @@ impl Router {
                 (swapped, fx)
             }
             AttachTo::NewWorkspace { cwd_from, name } => {
+                if self.refuse_detach(w) {
+                    return;
+                }
                 let cwd = self.new_workspace_cwd(launch, *cwd_from);
                 let launch = launch.map_or_default(model_launch);
                 let Some((ws, fx)) = self.new_named_workspace(name.as_deref(), |m| {
@@ -391,6 +452,9 @@ impl Router {
     /// is its own workspace changes nothing; a full destination changes
     /// nothing either, and only its notice is sent.
     pub(super) fn move_tab(&mut self, w: WindowId, tab: TabId, to: &WorkspaceTarget) {
+        if self.refuse_detach(w) {
+            return;
+        }
         let Some(ws) = self.model.workspace_of_tab(tab) else {
             return;
         };
@@ -423,6 +487,9 @@ impl Router {
     /// workspace changes nothing; a full destination changes nothing either,
     /// and only its notice is sent.
     pub(super) fn move_terminal(&mut self, w: WindowId, t: TerminalId, to: &WorkspaceTarget) {
+        if self.refuse_detach(w) {
+            return;
+        }
         let dest = WorkspaceDest::from(to);
         if !self.terminals.contains(t) {
             return;

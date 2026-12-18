@@ -250,6 +250,8 @@ pub(crate) struct Router {
     view_pace: ViewPace<WindowId>,
     /// An upgrade to a newer build's server, while one runs (see `takeover`).
     takeover: Takeover,
+    #[cfg(feature = "testing")]
+    fail_takeover_spawn: bool,
     /// After an upgrade that kept the layout, the wait of a plain attach for the relaunched windows (see
     /// `reattach`).
     reattach: Option<reattach::Reattach>,
@@ -329,6 +331,8 @@ impl Router {
                 witty_platform::home_dir().and_then(|p| p.into_os_string().into_string().ok()),
             ),
             view_pace: ViewPace::new(cfg.intervals.view_pace),
+            #[cfg(feature = "testing")]
+            fail_takeover_spawn: cfg.fail_takeover_spawn,
             takeover: Takeover::new(tx_takeover, cfg.locks, cfg.layout_codec, cfg.takeover_hold),
             reattach: None,
             crash_protection_off: None,

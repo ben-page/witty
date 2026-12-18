@@ -319,6 +319,20 @@ impl Connections {
         }
     }
 
+    /// Remember exactly the windows served through this abort, including empty
+    /// windows. A new connection that attaches later starts with a clean slate.
+    pub(super) fn protect_old_windows(&mut self) {
+        for c in self.all.values_mut().filter(|c| c.is_window()) {
+            c.upgrade_aborted = true;
+        }
+    }
+
+    /// A window without a workspace can still take a detached one safely.
+    pub(super) fn must_stay_visible(&self, w: WindowId) -> bool {
+        self.get(w)
+            .is_some_and(|c| c.upgrade_aborted && c.shows().is_some())
+    }
+
     /// Sends `msg` to every window with a workspace.
     pub(super) fn broadcast(&mut self, msg: &ServerMsg) {
         self.send_where(msg, |c| c.shows().is_some());

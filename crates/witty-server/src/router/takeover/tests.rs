@@ -31,6 +31,18 @@ fn begin_handoff(h: &mut RouterHarness, deadline: u64) -> SeqStream {
     theirs
 }
 
+impl RouterHarness {
+    /// Simulate a handoff. Keep the peer open until [`Self::fail_handoff`].
+    pub(in crate::router) fn handoff(&mut self) -> SeqStream {
+        begin_handoff(self, 3_600_000)
+    }
+
+    /// Fail the handoff, including replay of the commands it held.
+    pub(in crate::router) fn fail_handoff(&mut self) {
+        self.msg(reports(PeerEvent::Failed("no answer".into())), self.r.now);
+    }
+}
+
 /// The takeover thread of [`begin_handoff`]'s handoff reports `event`.
 fn reports(event: PeerEvent) -> RouterMsg {
     RouterMsg::Takeover(TakeoverMsg::Peer { id: 1, event })

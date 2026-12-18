@@ -36,6 +36,9 @@ impl Router {
     /// there, `w` stays where it is and is told so (ADR-0031). Nothing happens
     /// when `tab` is unknown or its workspace's only tab.
     pub(super) fn move_tab_to_new_window(&mut self, w: WindowId, tab: TabId) {
+        if self.refuse_detach(w) {
+            return;
+        }
         let Some(ws) = self.model.workspace_of_tab(tab) else {
             return;
         };
@@ -56,6 +59,9 @@ impl Router {
     /// mode but single, where it stays detached and `w` is told so (ADR-0031).
     /// The scratch terminal or its workspace's only terminal changes nothing.
     pub(super) fn move_terminal_to_new_window(&mut self, w: WindowId, t: TerminalId) {
+        if self.refuse_detach(w) {
+            return;
+        }
         if !self.terminals.contains(t) {
             return;
         }

@@ -427,3 +427,177 @@ fn a_move_out_of_sight_from_an_overview_window_is_told() {
         assert_eq!(shown(&h.r, 3), None, "{mode:?}: the window shows it");
     }
 }
+
+#[test]
+fn after_an_abort_detached_repo_tabs_stay_in_the_visible_origin() {
+    for mode in MODES {
+        for reopen in [false, true] {
+            let (mut h, b, session) = beside_repo_b(mode);
+            let now = h.r.now;
+            h.from(2, ClientMsg::Detach, now);
+            let own = shown(&h.r, 1).unwrap();
+            let before = h.r.model.workspace(own).unwrap().tabs.len();
+            if reopen {
+                h.from(
+                    1,
+                    ClientMsg::ReopenClosed {
+                        session: session.into(),
+                        rerun: false,
+                        launch: None,
+                    },
+                    now,
+                );
+            }
+            let _peer = h.handoff();
+            if reopen {
+                // The context reply waits through the upgrade, the tab
+                // is placed only after the window learned of the abort.
+                answers(&mut h, 2);
+            }
+            h.fail_handoff();
+            if !reopen {
+                opens_in_b(&mut h);
+                answers(&mut h, 2);
+            }
+            assert_eq!(shown(&h.r, 1), Some(own), "{mode:?}");
+            assert_eq!(h.r.model.workspace(own).unwrap().tabs.len(), before + 1);
+            assert_eq!(h.r.model.workspace(b).unwrap().tabs.len(), 1);
+            assert_eq!(h.r.model.recently_closed().is_empty(), reopen);
+            let sent = told(&mut h, 1);
+            assert_eq!(opened(&sent), []);
+            assert!(
+                sent.iter().any(|m| matches!(m, ServerMsg::Notice { .. })),
+                "{sent:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_aborted_upgrade_does_not_reopen_a_session_unseen_after_its_window_ended() {
+    for answered in [false, true] {
+        for detach in [false, true] {
+            let (mut h, b, session) = beside_repo_b(WindowModeView::Window);
+            let now = h.r.now;
+            let own = shown(&h.r, 1).unwrap();
+            h.from(2, ClientMsg::Detach, now);
+            h.from(
+                1,
+                ClientMsg::ReopenClosed {
+                    session: session.into(),
+                    rerun: false,
+                    launch: None,
+                },
+                now,
+            );
+            let _peer = h.handoff();
+            if answered {
+                answers(&mut h, 2);
+            }
+            let close = if detach {
+                // A detach passes through the overlay, an end waits for replay.
+                ClientMsg::Detach
+            } else {
+                ClientMsg::EndWorkspace {
+                    workspace: own.into(),
+                }
+            };
+            h.from(1, close, now);
+            h.fail_handoff();
+            if !answered {
+                answers(&mut h, 2);
+            }
+            assert_eq!(shown(&h.r, 1), None);
+            assert_eq!(h.r.model.workspace(b).unwrap().tabs.len(), 1);
+            assert!(h.r.model.recently_closed().iter().any(|r| r.id == session));
+        }
+    }
+}
+
+#[test]
+fn the_tray_does_not_consume_a_reopen_it_cannot_show_after_an_abort() {
+    let (mut h, _, session) = beside_repo_b(WindowModeView::Single);
+    let now = h.r.now;
+    h.from(2, ClientMsg::Detach, now);
+    h.attach(3, AttachTo::Tray { launch_token: None });
+    let _peer = h.handoff();
+    h.fail_handoff();
+    let own = shown(&h.r, 1);
+    h.from(
+        3,
+        ClientMsg::ReopenClosed {
+            session: session.into(),
+            rerun: false,
+            launch: None,
+        },
+        now,
+    );
+    assert!(h.r.model.recently_closed().iter().any(|r| r.id == session));
+    assert_eq!(shown(&h.r, 1), own);
+}
+
+#[test]
+fn a_move_held_before_the_abort_does_not_move_a_tab_out_of_sight() {
+    let (mut h, home) = home(WindowModeView::Window);
+    let own = shown(&h.r, 1);
+    let _peer = h.handoff();
+    tab_to(&mut h, &home, WorkspaceTarget::New);
+    h.fail_handoff();
+    assert_eq!(h.r.model.workspace_of(home.in_tab), own);
+}
+
+#[test]
+fn after_an_abort_a_repo_that_has_no_workspace_gets_no_detached_tab() {
+    let (mut h, b, _) = beside_repo_b(WindowModeView::Switcher);
+    let now = h.r.now;
+    let own = shown(&h.r, 1).unwrap();
+    h.from(
+        2,
+        ClientMsg::EndWorkspace {
+            workspace: b.into(),
+        },
+        now,
+    );
+    let _peer = h.handoff();
+    h.fail_handoff();
+    opens_in_b(&mut h);
+    answers(&mut h, 2);
+    assert_eq!(h.r.model.workspaces().count(), 1);
+    assert_eq!(h.r.model.workspace(own).unwrap().tabs.len(), 2);
+}
+
+#[test]
+fn an_empty_window_can_reopen_a_session_held_during_the_upgrade() {
+    let (mut h, _, session) = beside_repo_b(WindowModeView::Window);
+    h.attach(3, AttachTo::Overview);
+    let _peer = h.handoff();
+    h.from(
+        3,
+        ClientMsg::ReopenClosed {
+            session: session.into(),
+            rerun: false,
+            launch: None,
+        },
+        h.r.now,
+    );
+    h.fail_handoff();
+    assert!(shown(&h.r, 3).is_some());
+    assert_eq!(h.r.model.recently_closed(), []);
+}
+
+#[test]
+fn an_empty_window_cannot_hide_another_windows_tab_after_an_abort() {
+    let (mut h, home) = home(WindowModeView::Window);
+    let own = shown(&h.r, 1);
+    h.attach(3, AttachTo::Overview);
+    let _peer = h.handoff();
+    h.fail_handoff();
+    h.from(
+        3,
+        ClientMsg::MoveTabToNewWindow {
+            tab: home.tab.into(),
+        },
+        h.r.now,
+    );
+    assert_eq!(h.r.model.workspace_of(home.in_tab), own);
+}

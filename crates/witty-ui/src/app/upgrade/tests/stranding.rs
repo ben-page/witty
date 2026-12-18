@@ -101,7 +101,7 @@ fn a_raise_that_would_switch_the_window_is_held_back_after_an_abort() {
         assert!(goes(&mut app, &raise(SHOWN)), "{mode:?}");
         assert!(goes(&mut app, &raise(OWN)), "{mode:?}");
     }
-    // The server asks this window to open one for it, which says that new windows are off.
+    // The server checks the destination before asking for a new window.
     assert!(goes(&mut aborted(WindowMode::Window), &raise(DETACHED)));
 }
 
@@ -155,5 +155,27 @@ fn an_abort_takes_where_a_tab_went_away() {
             .map(|t| t.about)
             .collect();
         assert_eq!(up, [crate::toast::About::Offer(term(1))]);
+    }
+}
+
+#[test]
+fn a_reveal_waiting_for_a_token_still_goes_after_the_overview_closed() {
+    for mode in [WindowMode::Window, WindowMode::Switcher, WindowMode::Single] {
+        let mut app = aborted(mode);
+        let frame = eframe::Frame::_new_kittest();
+        app.reveal_with_token(crate::raise::Bring::Terminal(term(3)));
+        app.reveal_tokens(&frame);
+        app.close_overview();
+        app.take_sent();
+        app.raise.toolkit.answered("tok");
+        app.reveal_tokens(&frame);
+        assert_eq!(
+            app.take_sent(),
+            [ClientMsg::Reveal {
+                term: term(3),
+                activation_token: witty_protocol::WireToken::try_new("tok").ok(),
+            }],
+            "{mode:?}"
+        );
     }
 }

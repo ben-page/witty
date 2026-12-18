@@ -1,6 +1,6 @@
 # 0031. Single window mode and the launch handoff
 
-- Status: Accepted (2026-12-09, the owner approved single window mode in the UI feedback round); revised 2026-12-15 (#644); revised 2026-12-16 (#185, #183)
+- Status: Accepted (2026-12-09, the owner approved single window mode in the UI feedback round); revised 2026-12-15 (#644); revised 2026-12-16 (#185, #183); revised 2026-12-17 (#695)
 - Date: 2026-12-09
 - Deciders: owner, Claude session
 
@@ -44,6 +44,9 @@ append-only and versioned (ADR-0012, ADR-0029).
     `Workspace` shown in another window raises that window instead, whatever its mode.
   - Otherwise, the same connection attaches as the request maps (`Default`, `NewWorkspace`, `Workspace`),
     and the process goes on to show its window.
+    This includes a new or detached workspace when switching would hide the workspace of a window protected
+    after an aborted upgrade (ADR-0055). The launch can open a second window even in single window mode.
+    Plain raises, already visible workspaces and a target window with no workspace still allow handoff.
   - A `Raise` that finds no such window after an upgrade waits for the relaunched windows, as a plain attach does
     (ADR-0055). Once they are back it looks for a window again, so it is handed to one of them, or to the window of a
     launch that waited before it. When they do not come back in time, it opens a window of its own.
@@ -72,6 +75,8 @@ append-only and versioned (ADR-0012, ADR-0029).
 - `ServerMsg::HandedOff` is a link state (`ConnState::HandedOff`) the banner ignores.
 
 ## Revisions
+- 2026-12-17 (#695). Added the abort exception to “The launch handoff”. A protected window has to refuse
+  a switch that would hide its work. Answering `HandedOff` in that case lost the requested launch.
 - 2026-12-15 (#644). Decision, "The launch handoff", added: the item on a launch handed off while an upgrade runs;
   it replaced nothing. Consequences, the bullet on new paths that open a window, replaced: "or the mode leaks a second
   window." Why: a launch that waited for the upgrade is relaunched as a relaunched window, which never hands off, so

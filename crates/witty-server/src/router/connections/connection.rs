@@ -24,6 +24,8 @@ pub(in crate::router) struct Connection {
     /// said single window mode, which the launch read from the settings (ADR-0031).
     prefs: Option<ClientPrefs>,
     pub(in crate::router) role: Role,
+    /// This connection's window stayed on the old build after an unsuccessful handoff.
+    pub(in crate::router) upgrade_aborted: bool,
     /// What [`Visibility::of`] last gave for its inputs: written only by
     /// [`Connections::sync_visibility`](super::Connections::sync_visibility).
     derived: Visibility,
@@ -116,6 +118,7 @@ impl Connection {
             preview: None,
             prefs,
             role,
+            upgrade_aborted: false,
             derived: Visibility::default(),
             overflowed: false,
         }

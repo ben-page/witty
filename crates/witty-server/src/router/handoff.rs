@@ -19,13 +19,20 @@ impl Router {
     /// the workspace it asks for, whatever its mode (it is only raised), else
     /// the one the launch may switch (`Connections::single_window_target`).
     pub(super) fn handoff_target(&self, request: HandoffRequest) -> Option<WindowId> {
-        let shown = match request {
-            HandoffRequest::Workspace(id) => self.model.workspace(id.into()),
-            HandoffRequest::Raise | HandoffRequest::NewWorkspace { .. } => None,
+        let needs_switch = match request {
+            HandoffRequest::Raise => false,
+            HandoffRequest::NewWorkspace { .. } => true,
+            HandoffRequest::Workspace(id) => match self.model.workspace(id.into()) {
+                Some(ws) if ws.shown_in.is_some() => return ws.shown_in,
+                Some(_) => true,
+                None => false, // An unknown workspace only raises the last window.
+            },
         };
-        shown
-            .and_then(|wk| wk.shown_in)
-            .or_else(|| self.connections.single_window_target(true))
+        // After an abort, let the launch attach for itself if this window
+        // would refuse the switch. HandedOff would lose the launch.
+        self.connections
+            .single_window_target(true)
+            .filter(|&w| !needs_switch || !self.connections.must_stay_visible(w))
     }
 
     /// Carries out launch `link`'s `request` in window `target`, then raises

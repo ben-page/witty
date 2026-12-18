@@ -280,3 +280,202 @@ fn a_launchs_window_whose_workspace_ends_at_once_shows_another() {
         assert_eq!(closed, !stays);
     }
 }
+
+#[test]
+fn an_aborted_upgrade_keeps_the_tray_from_detaching_the_focused_workspace() {
+    let (mut h, dest, t) = two_windows(WindowModeView::Window, WindowModeView::Single);
+    let old = shown(&h.r, 2).unwrap();
+    let _peer = h.handoff();
+    h.fail_handoff();
+    assert!(
+        h.sent(2)
+            .iter()
+            .any(|m| matches!(m, ServerMsg::UpgradeAborted { .. }))
+    );
+    assert_eq!(opened(&tray_reveals(&mut h, t)), []);
+    assert_eq!(shown(&h.r, 2), Some(old));
+    assert_eq!(h.r.model.workspace(dest).unwrap().shown_in, None);
+    let sent = h.sent(2);
+    assert!(!raised(&sent));
+    assert!(sent.iter().any(|m| matches!(m, ServerMsg::Notice { .. })));
+    let here = h.r.connections.terms_of(1.into())[0];
+    h.from(
+        2,
+        ClientMsg::Reveal {
+            term: here.into(),
+            activation_token: None,
+        },
+        h.r.now,
+    );
+    assert!(raised(&h.sent(1)), "a visible terminal is still reachable");
+    assert_eq!(shown(&h.r, 2), Some(old));
+}
+
+#[test]
+fn switches_cannot_strand_a_workspace_even_during_abort_replay() {
+    let (mut h, dest, _) = two_windows(WindowModeView::Window, WindowModeView::Single);
+    let old = shown(&h.r, 2);
+    let switch = |to| ClientMsg::SwitchWorkspace { to, launch: None };
+    let _peer = h.handoff();
+    h.from(2, switch(AttachTo::Workspace(dest.into())), h.r.now);
+    h.from(2, switch(NEW), h.r.now);
+    h.fail_handoff();
+    assert_eq!(shown(&h.r, 2), old);
+    let sent = h.sent(2);
+    assert!(
+        sent.iter()
+            .position(|m| matches!(m, ServerMsg::Notice { .. }))
+            .unwrap()
+            < sent
+                .iter()
+                .position(|m| matches!(m, ServerMsg::UpgradeAborted { .. }))
+                .unwrap()
+    );
+    // A visible swap strands neither workspace.
+    let other = shown(&h.r, 1).unwrap();
+    h.from(2, switch(AttachTo::Workspace(other.into())), h.r.now);
+    assert_eq!(shown(&h.r, 2), Some(other));
+    assert_eq!(shown(&h.r, 1), old);
+    // A window that attached later did not get UpgradeAborted.
+    h.attach(3, NEW);
+    h.from(3, switch(AttachTo::Workspace(dest.into())), h.r.now);
+    assert_eq!(shown(&h.r, 3), Some(dest));
+}
+
+#[test]
+fn an_upgrade_refused_before_pausing_also_protects_the_window() {
+    let (mut h, dest, _) = two_windows(WindowModeView::Window, WindowModeView::Switcher);
+    let old = shown(&h.r, 2);
+    // Still in the restore queue at the start of this turn. The terminal
+    // closed while waiting, so resuming the restore will skip it.
+    h.r.starts
+        .pending
+        .push_back(witty_core::Effect::SpawnTerminal {
+            id: TerminalId::from(999),
+            cwd: None,
+            launch: witty_core::Launch::default(),
+        });
+    let (ours, _peer) = witty_platform::seq_pair().unwrap();
+    h.msg(
+        crate::router::RouterMsg::Takeover(crate::router::takeover::TakeoverMsg::Requested {
+            client: b"/opt/witty/witty".to_vec(),
+            channel: ours.into(),
+        }),
+        h.r.now,
+    );
+    assert!(h.sent(2).iter().any(
+        |m| matches!(m, ServerMsg::UpgradeAborted { text } if text.contains("still being restored"))
+    ));
+    h.from(
+        2,
+        ClientMsg::RaiseWorkspace {
+            workspace: dest.into(),
+            activation_token: None,
+        },
+        h.r.now,
+    );
+    assert_eq!(shown(&h.r, 2), old);
+}
+
+#[test]
+fn a_delayed_reveal_of_a_detached_terminal_cannot_open_a_window_after_an_abort() {
+    let (mut h, dest, t) = two_windows(WindowModeView::Window, WindowModeView::Window);
+    let old = shown(&h.r, 1);
+    let _peer = h.handoff();
+    h.fail_handoff();
+    h.sent(1);
+    h.from(
+        1,
+        ClientMsg::Reveal {
+            term: t.into(),
+            activation_token: witty_protocol::WireToken::try_new("tok").ok(),
+        },
+        h.r.now,
+    );
+    let sent = h.sent(1);
+    assert_eq!(opened(&sent), []);
+    assert!(sent.iter().any(|m| matches!(m, ServerMsg::Notice { .. })));
+    assert_eq!(shown(&h.r, 1), old);
+    assert_eq!(h.r.model.workspace(dest).unwrap().shown_in, None);
+}
+
+#[test]
+fn the_tray_can_still_show_a_terminal_in_an_empty_window_after_an_abort() {
+    let (mut h, dest, t) = two_windows(WindowModeView::Window, WindowModeView::Single);
+    h.attach(3, AttachTo::Overview);
+    says(&mut h, 3, WindowModeView::Single);
+    focuses(&mut h, 3, 1000);
+    let _peer = h.handoff();
+    h.fail_handoff();
+    assert_eq!(opened(&tray_reveals(&mut h, t)), []);
+    assert_eq!(shown(&h.r, 3), Some(dest));
+    assert!(raised(&h.sent(3)));
+}
+
+#[test]
+fn after_an_abort_a_new_workspace_launch_starts_its_command_in_its_own_window() {
+    use witty_protocol::{LaunchSpec, WireText, WireVec};
+
+    for waiting in [false, true] {
+        let (mut h, _, _) = two_windows(WindowModeView::Window, WindowModeView::Single);
+        let old = shown(&h.r, 2);
+        let started = h.specs().len();
+        let _peer = h.handoff();
+        if !waiting {
+            h.fail_handoff();
+        }
+        h.attach_launching(
+            LAUNCH,
+            handoff(HandoffRequest::NewWorkspace { cwd_from: None }),
+            LaunchSpec {
+                command: WireVec::cut(vec![WireText::cut("launched-program")]),
+                ..LaunchSpec::default()
+            },
+        );
+        if waiting {
+            h.fail_handoff();
+        }
+        assert!(!h.sent(LAUNCH).contains(&ServerMsg::HandedOff));
+        assert_eq!(shown(&h.r, 2), old);
+        let workspace = shown(&h.r, LAUNCH).expect("the launch opened a workspace");
+        assert_ne!(Some(workspace), old);
+        let specs = h.specs();
+        assert_eq!(specs.len(), started + 1);
+        let (term, spec) = &specs[started];
+        assert_eq!(h.r.model.workspace_of(*term), Some(workspace));
+        assert!(spec.shell.iter().any(|s| s.contains("launched-program")));
+    }
+}
+
+#[test]
+fn after_an_abort_a_detached_workspace_opens_in_the_launching_window() {
+    let (mut h, dest, _) = two_windows(WindowModeView::Window, WindowModeView::Single);
+    let old = shown(&h.r, 2);
+    let _peer = h.handoff();
+    h.fail_handoff();
+    let started = h.specs().len();
+    h.attach(LAUNCH, handoff(HandoffRequest::Workspace(dest.into())));
+    assert!(!h.sent(LAUNCH).contains(&ServerMsg::HandedOff));
+    assert_eq!(shown(&h.r, LAUNCH), Some(dest));
+    assert_eq!(shown(&h.r, 2), old);
+    assert_eq!(h.specs().len(), started);
+}
+
+#[test]
+fn after_an_abort_a_raise_or_visible_target_still_hands_off() {
+    let (mut h, _, _) = two_windows(WindowModeView::Window, WindowModeView::Single);
+    let old = [shown(&h.r, 1), shown(&h.r, 2)];
+    let _peer = h.handoff();
+    h.fail_handoff();
+    let visible = old[0].unwrap();
+    for (id, request, target) in [
+        (LAUNCH, HandoffRequest::Raise, 2),
+        (LAUNCH + 1, HandoffRequest::Workspace(visible.into()), 1),
+    ] {
+        h.attach(id, handoff(request));
+        assert!(h.sent(id).contains(&ServerMsg::HandedOff));
+        assert!(raised(&h.sent(target)));
+        assert_eq!([shown(&h.r, 1), shown(&h.r, 2)], old);
+        assert_eq!(shown(&h.r, id), None);
+    }
+}

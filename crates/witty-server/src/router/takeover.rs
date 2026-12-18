@@ -268,6 +268,11 @@ impl Takeover {
         }
     }
 
+    /// A window closed during the upgrade or its replay, before its held tab could be placed.
+    pub(super) fn forget_placements(&mut self, w: WindowId) {
+        self.placements.retain(|(tab, _)| tab.window != w);
+    }
+
     /// Window `w` left: what it holds goes with it, and if it waited to attach, it no longer does.
     pub(super) fn forget_window(&mut self, w: WindowId) {
         self.held.forget_window(w);

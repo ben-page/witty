@@ -1,6 +1,6 @@
 # 0055. The upgrade as built
 
-- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516, #520, #523); revised 2026-12-15 (#577, #580, #661, #646, #644, #660, #669, #604, #671, #674, #647, #658); revised 2026-12-16 (#185, #412)
+- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516, #520, #523); revised 2026-12-15 (#577, #580, #661, #646, #644, #660, #669, #604, #671, #674, #647, #658); revised 2026-12-16 (#185, #412); revised 2026-12-17 (#695, #703)
 - Date: 2026-12-13
 - Deciders: owner, Claude session
 
@@ -87,6 +87,16 @@ what is saved each workspace's, tab's and terminal's id, which every restore kee
   in the keeper, and drops the held commands, the waiting windows and the waiting tabs, so it writes nothing and starts
   nothing on its way out; it records no session for a terminal it refused, and the layouts saved stay those saved as the
   upgrade began, since an exit came since (ADR-0034).
+- **Keep the old windows' work visible after an abort (#695).** An old window can no longer open another window.
+  Before applying held exits or replaying commands, the server marks the windows it serves. It also marks them when
+  it refuses an upgrade before the handoff. Windows waiting to attach do not inherit the mark. The server refuses
+  moves from a marked window and switches that would detach its workspace, including switches requested by the tray.
+  A visible workspace can still be raised or swapped, and an empty window can still take a workspace. The server
+  checks where a terminal is when a delayed activation token arrives, even after the Overview closed.
+  For a new or reopened tab whose repo would take it out of sight (ADR-0028 D6), the server uses the original
+  workspace and tells the window why. If the original workspace is no longer visible, the server starts nothing
+  there. The window closing during the upgrade or after an abort cancels its outstanding placements. A refused
+  reopen leaves the session in Recently Closed.
 - **A mouse release owed for a press lost during an upgrade is written after an abort, never after a success (#510).**
   Written after the writers' wait, it could still wait in a writer when the old server exits. Cost: a program may see
   a press without its release when a window closes mid-press during a successful upgrade, as when a window is
@@ -315,6 +325,9 @@ A new build keeps reading what an older build writes; each item changes only by 
   4 migrates with nothing shown. `witty-core`'s `LayoutCodec` port encodes and decodes a layout as bytes in that
   format, so an upgrade sends it without a file; `witty-persist` implements it over `encode_layout` and
   `decode_layout`. A `ServerConfig` without one refuses upgrades.
+- The server tests can refuse the next takeover thread on one router (#703). The socket test
+  `a_takeover_thread_that_cannot_start_resumes_before_telling_the_windows` checks the readers, queued operations,
+  layout saver and a second attempt. The switch exists only with the `testing` feature.
 - Tests: `the_frozen_takeover_messages_keep_their_bytes` (`crates/witty-protocol/tests/handoff.rs`);
   `step_1_restores_the_layout_with_screens_and_keeps_ids`,
   `step_2_a_rejected_layout_puts_every_terminal_in_recovered_with_screens`,
@@ -408,6 +421,9 @@ A new build keeps reading what an older build writes; each item changes only by 
 - As after a crash, a terminal taken over has no shell-integration nonce, so its marks are never trusted (#426).
 
 ## Revisions
+- 2026-12-17 (#695, #703). Added the old windows' visibility rule in "How the servers meet" and the takeover
+  thread refusal test in "Consequences". Only the server knows where a delayed repo lookup or tray action would
+  take a window. A failed thread start must also release the paused readers, operations and saver.
 - 2026-12-16 (#412). Decision, "How the servers meet", added: the item on a scroll or a resize still waiting as the
   upgrade begins; and the item on what is served after an abort, replaced: "The readers resume and the saver goes on".
   Decision, "Every bound", the Old server item, added: no wait for them. Consequences, added: the tests. Why: they ran

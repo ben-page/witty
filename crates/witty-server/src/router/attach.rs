@@ -220,6 +220,11 @@ impl Router {
     /// routing stops, the status board learns what it no longer shows and a
     /// view waiting for its interval is dropped.
     pub(super) fn forget_connection(&mut self, w: WindowId, c: &Connection) {
+        if c.upgrade_aborted || self.takeover.is_active() {
+            // Never consume a reopened session after its old window closed.
+            self.placement.forget_window(w);
+            self.takeover.forget_placements(w);
+        }
         self.view_pace.forget(w);
         self.terminals.stop_streaming(&c.link.damage, c.streamed());
         let elsewhere = self.connections.shown_elsewhere(w);

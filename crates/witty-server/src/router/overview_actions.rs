@@ -88,6 +88,18 @@ pub(super) fn is_row_action(msg: &ClientMsg) -> bool {
 }
 
 impl Router {
+    /// Check before a reveal changes focus or a reopen consumes a session.
+    /// The tray may be acting through a single window, an empty window can
+    /// always attach, and other windows would have to switch or open another.
+    fn refuse_detached_action(&mut self, w: WindowId) -> bool {
+        let target = if self.connections.is_tray(w) {
+            self.connections.single_window_target(false)
+        } else {
+            Some(w)
+        };
+        target.is_some_and(|t| self.connections.shows(t).is_some() && self.refuse_detach(t))
+    }
+
     /// Brings terminal `t` to the front for connection `w`: its tab is
     /// selected and focused (or its scratch shown). Shown in `w`: nothing
     /// more. Shown in another window: that window gets its view, then
@@ -103,6 +115,15 @@ impl Router {
         t: TerminalId,
         activation_token: Option<WireToken>,
     ) {
+        if self
+            .model
+            .workspace_of(t)
+            .and_then(|id| self.model.workspace(id))
+            .is_some_and(|ws| ws.shown_in.is_none())
+            && self.refuse_detached_action(w)
+        {
+            return;
+        }
         let Some((ws, fx)) = self.model.reveal(t) else {
             return;
         };
@@ -129,10 +150,13 @@ impl Router {
         ws: WorkspaceId,
         activation_token: Option<WireToken>,
     ) {
-        let Some(wk) = self.model.workspace(ws) else {
+        let Some(shown_in) = self.model.workspace(ws).map(|wk| wk.shown_in) else {
             return;
         };
-        match wk.shown_in {
+        if shown_in.is_none() && self.refuse_detached_action(w) {
+            return;
+        }
+        match shown_in {
             Some(shown) if shown == w => {}
             Some(shown) => self
                 .connections
@@ -224,6 +248,9 @@ impl Router {
         rerun: bool,
         launch: Option<Launch>,
     ) {
+        if self.refuse_detached_action(w) {
+            return;
+        }
         let Some((ws, fx)) =
             self.model
                 .reopen_closed_detached(session, rerun, launch, self.now.unix)

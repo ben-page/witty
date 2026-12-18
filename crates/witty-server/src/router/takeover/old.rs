@@ -106,7 +106,14 @@ impl Router {
         self.takeover.last_id += 1;
         let id = self.takeover.last_id;
         let channel = Arc::new(channel);
-        let thread = match peer::spawn(id, Arc::clone(&channel), out, self.takeover.tx.clone()) {
+        let thread = match peer::spawn(
+            id,
+            Arc::clone(&channel),
+            out,
+            self.takeover.tx.clone(),
+            #[cfg(feature = "testing")]
+            std::mem::take(&mut self.fail_takeover_spawn),
+        ) {
             Ok(thread) => thread,
             Err(e) => {
                 self.resume(&paused);

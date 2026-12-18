@@ -115,6 +115,9 @@ impl Router {
             self.layouts.unhold(self.now.at);
         }
         if ending == Ending::Abort {
+            // Before applying exits or replaying anything, including commands
+            // sent before the windows could see the upgrade overlay.
+            self.connections.protect_old_windows();
             self.takeover.state = TakeoverState::Idle;
         }
         for (t, code, at) in exits {
@@ -138,6 +141,9 @@ impl Router {
 
     /// Tells every window the upgrade did not happen, `why`.
     pub(super) fn tell_aborted(&mut self, why: &str) {
+        // An early refusal (including thread creation failure) takes no
+        // handoff through end_handoff. Waiting windows attach after this.
+        self.connections.protect_old_windows();
         tracing::warn!(why, "the upgrade did not happen; serving on");
         let text = format!(
             "The upgrade to the new build did not finish ({why}). This window and its terminals stay with the \

@@ -249,14 +249,15 @@ impl ClientApp {
         ));
     }
 
-    /// Whether bringing `target` to the front switches this window to it: no window is known to show it (the lists are
-    /// cut at their caps, and the Overview's view goes with it), and this one switches between workspaces. In window
-    /// mode the server asks for a new window instead.
+    /// Whether our current lists suggest that bringing `target` to the front would switch this window to it.
+    /// When the Overview has closed, only the server can tell which window shows another terminal.
     pub(in crate::app) fn switches_to(&self, target: Bring) -> bool {
         let shown = match target {
             Bring::Terminal(term) => {
                 self.mirror.in_workspace(term)
-                    || self.overview.as_ref().is_some_and(|ov| ov.shown(term))
+                    // The activation token can arrive after the Overview
+                    // closed. Only the server still knows the target window.
+                    || self.overview.as_ref().is_none_or(|ov| ov.shown(term))
             }
             Bring::Workspace(id) => {
                 self.mirror.workspace().is_some_and(|ws| ws.id == id)
