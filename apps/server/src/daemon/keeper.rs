@@ -216,7 +216,7 @@ pub(crate) fn ensure_keeper(
     let socket = keeper_socket_in(runtime);
     let mut started: Option<Child> = None;
     loop {
-        let why = match hello(&socket, *deadline) {
+        let why = match hello(&socket, *deadline, own_euid) {
             Ok(HelloAnswer::Welcome(stream, proto)) => return Ok((stream, proto)),
             Ok(HelloAnswer::Refused { keeper_proto }) => bail!(
                 "the keeper speaks keeper protocol {keeper_proto}, this witty-server {KEEPER_PROTO}; \
@@ -271,10 +271,14 @@ enum HelloAnswer {
 /// # Errors
 /// Nothing to connect to, the keeper closed before answering or did not answer by `deadline`, or the exchange
 /// failed: every one worth another try.
-fn hello(socket: &Path, deadline: Instant) -> anyhow::Result<HelloAnswer> {
+fn hello(
+    socket: &Path,
+    deadline: Instant,
+    starter_uid: impl FnOnce() -> u32,
+) -> anyhow::Result<HelloAnswer> {
     let stream = seq_connect_at(socket)?;
     let uid = stream.peer_uid().context("the keeper's user")?;
-    if uid != own_euid() {
+    if uid != starter_uid() {
         return Ok(HelloAnswer::Stranger { uid });
     }
     send(

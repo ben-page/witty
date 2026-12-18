@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::thread;
 use std::time::Duration;
 
-use witty_platform::seq_listen_at;
+use witty_platform::{SeqListener, seq_listen_at};
 use witty_protocol::keeper::decode_env;
 
 use super::*;
@@ -129,6 +129,66 @@ fn a_start_with_no_memory_file_names_why() {
     assert!(text.contains(&errno), "{text}");
 }
 
+fn accept_starter(listener: &SeqListener) -> SeqStream {
+    assert!(wait_readable(listener, Some(Duration::from_secs(10))).expect("wait for starter"));
+    listener.accept().expect("accept")
+}
+
+fn expect_hello(listener: &SeqListener) -> SeqStream {
+    let conn = accept_starter(listener);
+    let hello = ToKeeper::Hello {
+        proto: KEEPER_PROTO,
+        role: Role::Starter,
+    };
+    assert_eq!(from_starter(&conn), (hello, 0));
+    conn
+}
+
+fn from_starter(conn: &SeqStream) -> (ToKeeper, usize) {
+    let mut buf = vec![0u8; KEEPER_MAX_PACKET];
+    let (n, fds) = recv_with_fds(conn, &mut buf, KEEPER_MAX_FDS).expect("receive");
+    (decode::<ToKeeper>(&buf[..n]).expect("a message"), fds.len())
+}
+
+fn expect_close(conn: &SeqStream) {
+    assert!(wait_readable(conn, Some(Duration::from_secs(10))).expect("wait for close"));
+    let (n, fds) = recv_with_fds(conn, &mut [0], 0).expect("no packet");
+    assert_eq!((n, fds.len()), (0, 0));
+}
+
+/// Keep the kernel's peer credentials and simulate a different user only on the starter's side.
+#[test]
+fn a_stranger_gets_no_hello() {
+    let dir = tempfile::tempdir().expect("dir");
+    let socket = keeper_socket_in(dir.path());
+    let listener = seq_listen_at(&socket).expect("listen");
+    let answer = hello(&socket, Instant::now(), || own_euid() ^ 1);
+    expect_close(&accept_starter(&listener));
+    assert!(matches!(answer, Ok(HelloAnswer::Stranger { uid }) if uid == own_euid()));
+}
+
+#[test]
+fn a_refused_hello_names_both_protocols_and_sends_no_start() {
+    let dir = tempfile::tempdir().expect("dir");
+    let listener = seq_listen_at(&keeper_socket_in(dir.path())).expect("listen");
+    let keeper_proto = KEEPER_PROTO + 1;
+    let keeper = thread::spawn(move || {
+        let conn = expect_hello(&listener);
+        let refusal = encode(&FromKeeper::Refused { keeper_proto }).expect("encode");
+        send_with_fds(&conn, &refusal, &[]).expect("refuse");
+        expect_close(&conn);
+    });
+    let log = dir.path().join("server.log");
+    let mut deadline = Instant::now() + Duration::from_secs(10);
+    let got = start_server(dir.path(), dir.path(), &log, &mut deadline);
+    keeper.join().expect("refusing keeper");
+    let Err(KeeperStartError::NoKeeper(error)) = got else {
+        panic!("expected no keeper, got {got:?}");
+    };
+    let versions = format!("keeper protocol {keeper_proto}, this witty-server {KEEPER_PROTO}");
+    assert!(error.to_string().contains(&versions), "{error}");
+}
+
 /// A fake keeper at `keeper_socket_in(runtime)`, for one starter: it welcomes it with `proto`, reads its start, and
 /// then does `then` on the connection, which closes as `then` returns. The thread's result is the start and how
 /// many descriptors came beside it.
@@ -139,16 +199,10 @@ fn fake_keeper(
 ) -> thread::JoinHandle<(ToKeeper, usize)> {
     let listener = seq_listen_at(&keeper_socket_in(runtime)).expect("listen");
     thread::spawn(move || {
-        let conn = listener.accept().expect("accept");
-        let mut buf = vec![0u8; KEEPER_MAX_PACKET];
-        let mut next = || {
-            let (n, fds) = recv_with_fds(&conn, &mut buf, KEEPER_MAX_FDS).expect("receive");
-            (decode::<ToKeeper>(&buf[..n]).expect("a message"), fds.len())
-        };
-        assert!(matches!(next().0, ToKeeper::Hello { .. }));
+        let conn = expect_hello(&listener);
         let welcome = encode(&FromKeeper::Welcome { proto }).expect("encode");
         send_with_fds(&conn, &welcome, &[]).expect("send");
-        let start = next();
+        let start = from_starter(&conn);
         then(&conn);
         start
     })

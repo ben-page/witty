@@ -110,7 +110,7 @@ fn require_built(name: &str, command: &str) {
     }
 }
 
-/// The sources a dep-info file lists (`<target>: <source> <source> ...`; no workspace path holds a space) that
+/// The sources a dep-info file lists (`<target>: <source> <source> ...`) that
 /// were changed after `built`. A source that is gone is left out: the list may be older than the binary (see
 /// [`require_built`]), and a tree that still builds after losing a source has an edit in the listed file that named
 /// it (its `mod` line), which is reported.
@@ -118,15 +118,26 @@ fn newer_sources(dep_info: &str, built: SystemTime) -> Vec<PathBuf> {
     let Some((_, sources)) = dep_info.lines().next().and_then(|l| l.split_once(": ")) else {
         return Vec::new();
     };
-    sources
-        .split_whitespace()
-        .map(PathBuf::from)
-        .filter(|p| {
-            std::fs::metadata(p)
-                .and_then(|m| m.modified())
-                .is_ok_and(|changed| changed > built)
-        })
-        .collect()
+    // Cargo writes a backslash before each space within a path.
+    let mut parts = sources.split(' ');
+    let mut newer = Vec::new();
+    while let Some(first) = parts.next() {
+        let mut path = first.to_owned();
+        while path.ends_with('\\')
+            && let Some(next) = parts.next()
+        {
+            path.pop();
+            path.push(' ');
+            path.push_str(next);
+        }
+        if std::fs::metadata(&path)
+            .and_then(|m| m.modified())
+            .is_ok_and(|changed| changed > built)
+        {
+            newer.push(PathBuf::from(path));
+        }
+    }
+    newer
 }
 
 /// The keeper's log in the sandbox `tmp`, for failure messages.
@@ -270,8 +281,11 @@ mod tests {
 
     /// A dep-info file's text for a binary that read `sources`.
     fn dep_info(sources: &[&Path]) -> String {
-        let listed: Vec<_> = sources.iter().map(|s| s.display().to_string()).collect();
-        format!("/target/debug/witty: {}\n", listed.join(" "))
+        let listed: Vec<_> = sources
+            .iter()
+            .map(|s| s.display().to_string().replace(' ', "\\ "))
+            .collect();
+        format!("/target\\ dir/debug/witty: {}\n", listed.join(" "))
     }
 
     #[test]
@@ -290,10 +304,14 @@ mod tests {
         let dir = tempfile::tempdir().expect("temp dir");
         let gone = dir.path().join("gone.rs");
         let kept = source(dir.path(), "kept.rs", built() - Duration::from_secs(60));
-        let edited = source(dir.path(), "edited.rs", built() + Duration::from_secs(60));
+        let checkout = dir.path().join("a checkout with spaces");
+        std::fs::create_dir(&checkout).expect("checkout");
+        let changed = built() + Duration::from_secs(60);
+        let edited = source(&checkout, "edited  file.rs", changed);
+        let other = source(dir.path(), "other.rs", changed);
 
-        let newer = newer_sources(&dep_info(&[&gone, &kept, &edited]), built());
+        let newer = newer_sources(&dep_info(&[&gone, &edited, &kept, &other]), built());
 
-        assert_eq!(newer, vec![edited]);
+        assert_eq!(newer, vec![edited, other]);
     }
 }
