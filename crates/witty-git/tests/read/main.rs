@@ -9,6 +9,14 @@ use witty_core::git::{Data, Failure, Identity, Query, Reader, Scope, Snapshot};
 use witty_git::Git;
 
 fn git(dir: &Path, args: &[&str]) -> String {
+    String::from_utf8(git_bytes(dir, args))
+        .unwrap()
+        .trim_end()
+        .to_owned()
+}
+
+/// Keep the exact bytes when a trailing newline matters.
+fn git_bytes(dir: &Path, args: &[&str]) -> Vec<u8> {
     let mut cmd = Command::new("git");
     cmd.current_dir(dir).env_clear().envs(environment(dir));
     let out = cmd
@@ -21,7 +29,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
         "git {args:?} failed: {}",
         String::from_utf8_lossy(&out.stderr)
     );
-    String::from_utf8(out.stdout).unwrap().trim_end().to_owned()
+    out.stdout
 }
 
 fn environment(dir: &Path) -> Vec<(OsString, OsString)> {

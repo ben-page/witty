@@ -196,6 +196,13 @@ fn split_preserves_final_tree_and_original_tip() {
 #[test]
 fn patch_roundtrip_checks_contents_before_applying() {
     let repo = Repo::new();
+    let check = |working: &[u8], staged: &[u8]| {
+        assert_eq!(fs::read(repo.dir.join("a")).unwrap(), working);
+        assert_eq!(
+            super::git_bytes(&repo.dir, &["cat-file", "blob", ":a"]),
+            staged
+        );
+    };
     let path = repo
         .home
         .path()
@@ -212,18 +219,55 @@ fn patch_roundtrip_checks_contents_before_applying() {
     assert!(repo.preview(export).is_err());
     let import = Action::Import { path: path.clone() };
     assert!(repo.preview(import.clone()).is_err());
-    repo.change("first\n");
+    check(b"hello", b"first\n");
+
+    // A byte-for-byte rewrite can leave the index stat data out of date.
+    // Let Git restore the tracked file before checking the patch with --index.
+    git(&repo.dir, &["restore", "--worktree", "--", "a"]);
+    check(b"first\n", b"first\n");
     let (id, board) = snapshot(&repo.reader, &repo.dir);
     let base = basis(&board);
     let req = request(import.clone());
     let plan = confirmed(prepare(&repo.reader, &id, &base, &req).unwrap());
     assert!(plan.description.contains("hello"));
-    let content = fs::read(&path).unwrap();
+    let refuse = |working: &[u8], staged: &[u8]| {
+        assert!(apply(&repo.reader, &id, &base, &req, &plan).is_err());
+        check(working, staged);
+    };
+
+    let content = fs::read_to_string(&path).unwrap();
     fs::write(&path, b"oops").unwrap();
-    assert!(apply(&repo.reader, &id, &base, &req, &plan).is_err());
+    refuse(b"first\n", b"first\n");
+    // A different patch that also applies must not inherit the confirmation.
+    fs::write(&path, content.replace("+hello", "+other")).unwrap();
+    let other = confirmed(repo.preview(import.clone()).unwrap());
+    assert!(other.description.contains("other"));
+    refuse(b"first\n", b"first\n");
     fs::write(&path, content).unwrap();
+
+    repo.change("local\n");
+    refuse(b"local\n", b"first\n");
+    git(&repo.dir, &["add", "--", "a"]);
+    git(
+        &repo.dir,
+        &["restore", "--source=HEAD", "--worktree", "--", "a"],
+    );
+    refuse(b"first\n", b"local\n");
+
+    git(
+        &repo.dir,
+        &[
+            "restore",
+            "--source=HEAD",
+            "--staged",
+            "--worktree",
+            "--",
+            "a",
+        ],
+    );
+    check(b"first\n", b"first\n");
     repo.run(import).unwrap();
-    assert_eq!(git(&repo.dir, &["show", ":a"]), "hello");
+    check(b"hello", b"hello");
 }
 
 #[test]
