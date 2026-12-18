@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Owner-run: the `#[ignore]`d tests the gate skips, because they need a GPU, a real D-Bus daemon, an X11 desk or mutter.
-# Usage: scripts/check-ignored.sh [gpu] [dbus] [x11] [wayland]   (no argument runs all four)
+# Owner-run tests the gate skips. No arguments runs gpu, dbus, x11 and wayland.
+# Usage: scripts/check-ignored.sh [gpu] [dbus] [x11] [wayland] [fonts] [pty] [latency]
 #   gpu   witty-render's tests/gpu_smoke.rs (renders offscreen and sends a real validation error through the window's
 #         uncaptured-error handler) and witty-ui's app/gpu_tests.rs (the window's frames on a headless render state:
 #         what the end of a frame gives back); both need a GPU adapter
@@ -13,19 +13,24 @@
 #   wayland witty-client-app's tests/wayland_raise.rs (raising Witty's windows under headless mutter; needs mutter,
 #         dbus-run-session and lavapipe, and fails naming one that is missing); builds witty-server and witty-keeper
 #         first, as x11 does
+#   fonts system JetBrains Mono, DejaVu Sans Mono, Noto Sans Mono CJK SC and Noto Sans CJK JP
+#   pty   20 s paste progress trace under output flood on a Linux PTY
+#   latency interactive Wayland desktop only. Needs PipeWire screen sharing, /dev/uinput and Alacritty.
+#         Builds the spike. Follow the capture prompt, then leave the keyboard and mouse alone.
 # Prints `<set>: Passed: N, Failed: M` per set, summed over its commands. Exit 0 when every command of every requested
 # set ran tests and none failed; 1 when a set failed, one of its commands ran zero tests (a filter that matches
 # nothing exits 0 in cargo; named), a build failed (named) or cargo failed; 2 on a bad argument or a missing
 # dbus-daemon (named, before any cargo run). Runs from the repo root, with `--locked` like scripts/check.sh.
 set -uo pipefail
+shopt -s lastpipe  # Keep run_command's counters in this shell while streaming prompts.
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 sets=("$@")
 [ ${#sets[@]} -gt 0 ] || sets=(gpu dbus x11 wayland)
 for set in "${sets[@]}"; do
   case "$set" in
-    gpu|dbus|x11|wayland) ;;
-    *) echo "usage: scripts/check-ignored.sh [gpu] [dbus] [x11] [wayland]" >&2; exit 2 ;;
+    gpu|dbus|x11|wayland|fonts|pty|latency) ;;
+    *) echo "usage: scripts/check-ignored.sh [gpu] [dbus] [x11] [wayland] [fonts] [pty] [latency]" >&2; exit 2 ;;
   esac
 done
 for set in "${sets[@]}"; do
@@ -38,20 +43,23 @@ done
 # Runs one command of set `$set` and adds its counts to `passed` and `failed`; sets `status` to 1 when cargo failed
 # or the command ran no tests (named).
 run_command() {
-  local out rc line p=0 f=0
-  out="$("$@" 2>&1)"; rc=$?
-  printf '%s\n' "$out"
+  local rc line p=0 f=0
   # One `test result:` line per test binary; sum them.
-  while IFS= read -r line; do
+  "$@" 2>&1 | while IFS= read -r line || [ -n "$line" ]; do
+    printf '%s\n' "$line"
     if [[ "$line" =~ ^test\ result:\ .*\ ([0-9]+)\ passed\;\ ([0-9]+)\ failed ]]; then
       p=$((p + BASH_REMATCH[1])); f=$((f + BASH_REMATCH[2]))
     fi
-  done <<<"$out"
+  done
+  rc=${PIPESTATUS[0]}
   passed=$((passed + p)); failed=$((failed + f))
-  [ $rc -eq 0 ] || status=1
   if [ $((p + f)) -eq 0 ]; then
     echo "check-ignored: $set: \`$*\` ran no tests" >&2
+    rc=1
+  fi
+  if [ $rc -ne 0 ] || [ $f -ne 0 ]; then
     status=1
+    return 1
   fi
 }
 
@@ -60,7 +68,23 @@ run_build() {
   if ! "$@"; then
     echo "check-ignored: $set: \`$*\` failed" >&2
     status=1
+    return 1
   fi
+}
+
+# The capture check needs motion and the timings need stillness. Each test owns the desktop
+# alone. Stop at the first failure, before any later test can inject keys.
+run_latency() {
+  local probe=(cargo test --release --locked -p witty-latency-probe --test live -- --ignored --exact --nocapture)
+  echo "Owner only. Wayland screen sharing, /dev/uinput and Alacritty required. The probe types into real windows."
+  # The preset looks under spike/target even when CARGO_TARGET_DIR is set.
+  run_build cargo build --release --locked --manifest-path spike/Cargo.toml --workspace --target-dir spike/target || return 1
+  echo "Approve screen sharing if asked. Scroll or drag only during the NOW prompt."
+  run_command "${probe[@]}" live_capture_delivers_frames || return 1
+  echo "Hands off the keyboard and mouse during timing. The probe types a period and Backspace."
+  run_command "${probe[@]}" live_uinput_device_creates_and_drops || return 1
+  run_command "${probe[@]}" live_alacritty_is_plausible || return 1
+  run_command "${probe[@]}" live_gate_spike_vs_alacritty
 }
 
 status=0
@@ -82,6 +106,9 @@ for set in "${sets[@]}"; do
       run_build cargo build --locked -p witty-server-app -p witty-keeper-app
       run_command cargo test --locked -p witty-client-app --test wayland_raise -- --ignored
       ;;
+    fonts) run_command cargo test --locked -p witty-render --lib -- --ignored atlas::fonts::tests:: ;;
+    pty) run_command cargo test --locked -p witty-pty --test pty -- --ignored --exact --nocapture large_paste_flood_progress_trace ;;
+    latency) run_latency ;;
   esac
   echo "$set: Passed: $passed, Failed: $failed"
   [ $failed -eq 0 ] || status=1

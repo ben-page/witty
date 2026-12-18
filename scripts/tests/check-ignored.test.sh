@@ -27,6 +27,12 @@ case "\$*" in
   *witty-ui*) cat "$D/ui.out" ;;
   *witty-dbus*) cat "$D/dbus.out" ;;
   *witty-platform*) cat "$D/platform.out" ;;
+  *witty-pty*) echo "paste trace"; cat "$D/single.out" ;;
+  *live_capture_delivers_frames*)
+    echo "NOW: scroll a page"
+    if [ -p "$D/seen" ]; then timeout 5 head -n1 <"$D/seen" >/dev/null || exit 1; fi
+    cat "$D/capture.out" ;;
+  *witty-latency-probe*) echo "timing"; cat "$D/single.out" ;;
   *x11_keys*) cat "$D/keys.out" ;;
   *witty-client-app*) cat "$D/x11.out" ;;
   build\ *) exit \${BUILD_RC:-0} ;;
@@ -40,6 +46,8 @@ STUB
   result() { printf 'test result: %s. %s passed; %s failed; %s ignored; 0 measured; 0 filtered out; finished in 0.01s\n' "$@"; }
   result ok 5 0 0 >"$D/ui.out"; result ok 2 0 0 >"$D/x11.out"; result ok 3 0 0 >"$D/platform.out"
   result ok 1 0 0 >"$D/keys.out"
+  result ok 1 0 0 >"$D/capture.out"
+  result ok 1 0 0 >"$D/single.out"
 }
 run() { PATH="$D/bin:$SYS_PATH" bash "$HERE/scripts/check-ignored.sh" "$@" 2>&1; }
 
@@ -149,6 +157,50 @@ t_a_failed_build_fails_the_wayland_set() {
 t_unknown_set_is_refused() {
   sandbox i; out="$(run gpu bogus)"; rc=$?
   [ $rc -eq 2 ] && grep -qi 'usage' <<<"$out" && [ ! -e "$D/cargo.log" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
+}
+
+t_fonts_and_pty_run_the_system_fonts_and_print_the_trace() {
+  sandbox fonts; result ok 8 0 0 >"$D/render.out"
+  out="$(run fonts pty)"; rc=$?
+  want="test --locked -p witty-render --lib -- --ignored atlas::fonts::tests::
+test --locked -p witty-pty --test pty -- --ignored --exact --nocapture large_paste_flood_progress_trace"
+  [ $rc -eq 0 ] && [ "$(cat "$D/cargo.log")" = "$want" ] && grep -q '^fonts: Passed: 8, Failed: 0' <<<"$out" \
+    && grep -q '^pty: Passed: 1, Failed: 0' <<<"$out" && grep -q 'paste trace' <<<"$out" \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
+}
+
+t_latency_streams_the_capture_prompt_then_runs_the_timings_serially() {
+  sandbox live
+  # The stand-in waits for the reader to see NOW before it can finish. Keep both FIFO ends
+  # open so the reader can still acknowledge a late prompt after the stand-in times out.
+  mkfifo "$D/seen"
+  exec {seen}<>"$D/seen"
+  out="$(run latency | while IFS= read -r line; do
+    echo "$line"
+    if [[ $line = NOW:* ]]; then echo yes >&"$seen"; fi
+  done)"; rc=$?
+  exec {seen}>&-
+  probe="test --release --locked -p witty-latency-probe --test live -- --ignored --exact --nocapture"
+  want="build --release --locked --manifest-path spike/Cargo.toml --workspace --target-dir spike/target
+$probe live_capture_delivers_frames
+$probe live_uinput_device_creates_and_drops
+$probe live_alacritty_is_plausible
+$probe live_gate_spike_vs_alacritty"
+  [ $rc -eq 0 ] && [ "$(cat "$D/cargo.log")" = "$want" ] \
+    && [[ "$out" = *"screen sharing"*"NOW: scroll"*"Hands off"*"timing"*"latency: Passed: 4, Failed: 0"* ]] \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
+}
+t_latency_does_not_open_the_desktop_after_a_failed_build() {
+  sandbox build
+  out="$(BUILD_RC=101 run latency)"; rc=$?
+  [ $rc -eq 1 ] && grep -q 'latency: `cargo build .*` failed' <<<"$out" && ! grep -q '^test ' "$D/cargo.log" \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
+}
+t_latency_does_not_type_after_a_missing_capture_test() {
+  sandbox missing; result ok 0 0 0 >"$D/capture.out"
+  out="$(run latency)"; rc=$?
+  [ $rc -eq 1 ] && grep -q 'live_capture_delivers_frames.*ran no tests' <<<"$out" && ! grep -q 'alacritty' "$D/cargo.log" \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
 }
 
 for t in $(declare -F | awk '{print $3}' | grep '^t_'); do "$t"; done
