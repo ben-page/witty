@@ -9,7 +9,7 @@ fn repo_line(ws_name: &str, terms: &[OverviewTerminal]) -> String {
         .iter()
         .filter_map(|t| t.view.context.as_ref())
         .collect();
-    let labels = model::RepoLabels::of(contexts.iter().copied());
+    let labels = crate::context::RepoLabels::of(contexts.iter().copied());
     model::repo_line(ws_name, &contexts, &labels)
 }
 

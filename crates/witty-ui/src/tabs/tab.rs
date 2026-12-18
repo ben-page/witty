@@ -131,7 +131,7 @@ fn describe_tab(resp: &egui::Response, tab: &TabInput<'_>, pointed: Pointed) {
                 label.push_str(msg);
             }
         }
-        if let Some(repo) = &deco.repo_name {
+        if let Some(repo) = deco.repo_label.as_ref().or(deco.repo_name.as_ref()) {
             label.push_str(", repo ");
             label.push_str(repo);
         }

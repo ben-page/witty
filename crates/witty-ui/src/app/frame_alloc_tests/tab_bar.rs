@@ -6,9 +6,9 @@ use std::sync::{Arc, Weak};
 use egui::epaint::TextShape;
 use egui::{Event, FullOutput, Galley, Key, PointerButton, Pos2, Rect, Shape, pos2};
 use witty_config::TabStyle;
-use witty_protocol::WireName;
+use witty_protocol::{WireName, WirePath};
 
-use super::{chrome_app, click, frame_cost, step, text_at, title};
+use super::{chrome_app, click, frame_cost, settle, step, text_at, title, workspace};
 use crate::app::ClientApp;
 use crate::app::test_support::{shapes, text};
 use crate::system_fonts::SystemFonts;
@@ -27,7 +27,17 @@ fn a_tab_costs_no_allocation() {
         let mut app = chrome_app(n, "api", |app| {
             app.settings.choose_tab_style(TabStyle::Scroll);
         });
-        frame_cost(&mut app)
+        let shared = frame_cost(&mut app);
+        // One clone per tab: computing their distinguishing labels belongs to the view change.
+        let mut ws = workspace(n, "api");
+        for (i, terminal) in ws.terminals.iter_mut().enumerate() {
+            terminal.context.as_mut().unwrap().repo =
+                WirePath::new(format!("/{i}/repo/.git")).unwrap();
+        }
+        app.show(ws);
+        settle(&mut app);
+        assert_eq!(frame_cost(&mut app), shared, "{n} clones");
+        shared
     };
     let (twenty, forty) = (cost(20), cost(40));
     assert_eq!(twenty, forty, "20 tabs, 40 tabs");
@@ -186,4 +196,54 @@ fn a_font_provider_gives_its_first_frame_tabs_new_widths() {
     assert_ne!(before, want, "the font's widths differ from the box's");
     assert_eq!(next, want, "the frame after the fonts arrived");
     assert_eq!(arrived, want, "the frame the fonts arrived in");
+}
+
+#[test]
+fn accessible_repo_names_follow_context_and_tab_changes() {
+    let mut app = chrome_app(2, "api", |_| {});
+    app.ctx.enable_accesskit();
+    let labels = |app: &mut ClientApp, ws| {
+        app.show(ws);
+        let out = step(app, Vec::new());
+        let update = out.platform_output.accesskit_update.as_ref().unwrap();
+        let mut labels: Vec<_> = update
+            .nodes
+            .iter()
+            .filter_map(|(_, node)| node.label())
+            .filter(|label| label.contains(", repo "))
+            .map(str::to_owned)
+            .collect();
+        labels.sort();
+        labels
+    };
+    let mut ws = workspace(2, "api");
+    let repo = |dir: &str| WirePath::new(format!("/home/u/{dir}/repo/.git")).unwrap();
+    ws.terminals[0].context.as_mut().unwrap().repo = repo("work");
+    ws.terminals[1].context.as_mut().unwrap().repo = repo("forks");
+    assert_eq!(
+        labels(&mut app, ws.clone()),
+        [
+            "tab 01, Working, repo work/repo",
+            "tab 02, Working, repo forks/repo"
+        ]
+    );
+
+    // Two tabs in the same clone need only the repository name.
+    ws.terminals[1].context.as_mut().unwrap().repo = repo("work");
+    assert_eq!(
+        labels(&mut app, ws.clone()),
+        ["tab 01, Working, repo repo", "tab 02, Working, repo repo"]
+    );
+    ws.terminals[1].context.as_mut().unwrap().repo = repo("other");
+    assert_eq!(
+        labels(&mut app, ws.clone()),
+        [
+            "tab 01, Working, repo work/repo",
+            "tab 02, Working, repo other/repo"
+        ]
+    );
+
+    ws.tabs = [ws.tabs[0].clone()].into();
+    ws.terminals = [ws.terminals[0].clone()].into();
+    assert_eq!(labels(&mut app, ws), ["tab 01, Working, repo repo"]);
 }

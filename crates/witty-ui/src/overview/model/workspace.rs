@@ -7,9 +7,8 @@ use std::collections::{HashMap, HashSet};
 
 use witty_protocol::{ContextView, OverviewTerminal, OverviewWorkspace, WindowId};
 
-use super::labels::{RepoLabels, WorktreeLabels, worktree_key};
 use super::{Entry, SCRATCH_TITLE, terminal_matches, terminal_row, terminal_title};
-use crate::context::branch_label;
+use crate::context::{RepoLabels, WorktreeLabels, branch_label, worktree_key};
 use crate::overview::row_types::{Collapsed, Keep, ListOptions, Place, Row, StateFilter};
 
 /// What every section of one list shares.

@@ -2268,6 +2268,7 @@ fn repo_deco() -> TabDeco {
         branch: None,
         tint: Some(TINT),
         repo_name: Some("witty".to_owned()),
+        repo_label: None,
         repo_path: Some("/src/witty".to_owned()),
     }
 }

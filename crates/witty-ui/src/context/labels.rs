@@ -1,4 +1,4 @@
-//! What the Overview calls a repository or a worktree, so that two with the same name are told apart.
+//! What the tabs and the Overview call a repository or a worktree, so that two with the same name are told apart.
 //!
 //! The rule, for a set of items that each have a name and a folder ([`distinct`]). Items of one name in one folder are
 //! the same place (a checkout and the inside of its own `.git`, or a submodule's git folder,
@@ -19,6 +19,7 @@
 //! A repository's folder is the one its git folder is in, a worktree's is its root ([`Named::repo`],
 //! [`Named::worktree`]). What is compared with what:
 //!
+//! - A tab's accessible label: the focused terminals of all tabs in the window.
 //! - A card's header: every repository in the Overview ([`RepoLabels`]), also those of cards that are folded or hidden
 //!   by the filter or the search. A repository is one id, so its worktrees are never compared with each other.
 //! - A heading inside a card: every worktree of that card's tabs ([`WorktreeLabels`]), hidden terminals' included.
@@ -170,40 +171,40 @@ fn by_key<'a>(items: impl Iterator<Item = (&'a str, Named<'a>)>) -> HashMap<&'a 
 }
 
 /// A label per repository.
-pub(in crate::overview) struct RepoLabels<'a>(HashMap<&'a str, String>);
+pub(crate) struct RepoLabels<'a>(HashMap<&'a str, String>);
 
 impl<'a> RepoLabels<'a> {
     /// Labels for the repositories of `contexts`, compared with each other.
-    pub(in crate::overview) fn of(contexts: impl Iterator<Item = &'a ContextView>) -> Self {
+    pub(crate) fn of(contexts: impl Iterator<Item = &'a ContextView>) -> Self {
         Self(by_key(contexts.map(|c| (&*c.repo, Named::repo(c)))))
     }
 
     /// The label of `c`'s repository; its own name when it was not among those compared.
-    pub(super) fn get<'s>(&'s self, c: &'s ContextView) -> &'s str {
+    pub(crate) fn get<'s>(&'s self, c: &'s ContextView) -> &'s str {
         self.0.get(&*c.repo).map_or(&c.repo_name, String::as_str)
     }
 }
 
 /// A label per worktree.
-pub(super) struct WorktreeLabels<'a>(HashMap<&'a str, String>);
+pub(crate) struct WorktreeLabels<'a>(HashMap<&'a str, String>);
 
 impl<'a> WorktreeLabels<'a> {
     /// Labels for the worktrees of `contexts`, compared with each other.
-    pub(super) fn of(contexts: impl Iterator<Item = &'a ContextView>) -> Self {
+    pub(crate) fn of(contexts: impl Iterator<Item = &'a ContextView>) -> Self {
         Self(by_key(
             contexts.map(|c| (worktree_key(c), Named::worktree(c))),
         ))
     }
 
     /// The label of `c`'s worktree; its path when it was not among those compared.
-    pub(super) fn get<'s>(&'s self, c: &'s ContextView) -> &'s str {
+    pub(crate) fn get<'s>(&'s self, c: &'s ContextView) -> &'s str {
         let key = worktree_key(c);
         self.0.get(key).map_or(key, String::as_str)
     }
 }
 
 /// The worktree a context is in: its root, or the repository when it is in none.
-pub(super) fn worktree_key(c: &ContextView) -> &str {
+pub(crate) fn worktree_key(c: &ContextView) -> &str {
     c.worktree.as_deref().unwrap_or(&c.repo)
 }
 

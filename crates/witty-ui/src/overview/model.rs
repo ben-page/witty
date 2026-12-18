@@ -5,14 +5,11 @@
 //! point and the row builders its children share: `status` (the list by
 //! status) and `workspace` (the list by workspace, with its worktree groups
 //! and repo line), which takes its repository and worktree names from
-//! `labels`.
+//! `crate::context`.
 
-mod labels;
 mod status;
 mod workspace;
 
-#[cfg(test)]
-pub(super) use labels::RepoLabels;
 use status::status_view;
 #[cfg(test)]
 pub(super) use workspace::repo_line;

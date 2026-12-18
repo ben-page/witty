@@ -1,10 +1,15 @@
 //! What a tab shows of its focused terminal's git context: a branch label,
-//! a per-repo tint, and the repo's name and path for its tooltip.
+//! a per-repo tint, and the repo's name and path for its tooltip. The
+//! `labels` module distinguishes clones for the tab's accessibility label
+//! and the Overview.
 //!
 //! Pure: the server sends each terminal's context in `WorkspaceView`; the
 //! client never reads git or the filesystem. Decorations are computed when a
 //! workspace view or the colour scheme arrives, never per frame.
 
+mod labels;
+
+pub(crate) use labels::{RepoLabels, WorktreeLabels, worktree_key};
 use witty_config::Rgb;
 use witty_protocol::{BranchView, WorkspaceView};
 
@@ -59,6 +64,8 @@ pub struct TabDeco {
     pub tint: Option<Rgb>,
     /// The repo's name, if the focused terminal is in a repository.
     pub repo_name: Option<String>,
+    /// The path suffix to announce in place of the name when tabs show different clones of that name.
+    pub repo_label: Option<String>,
     /// The repo's path, if the focused terminal is in a repository: its
     /// worktree's root, or the repo's git directory when it has none.
     pub repo_path: Option<String>,
@@ -68,21 +75,29 @@ pub struct TabDeco {
 /// focused terminal. Reuses `out`'s capacity.
 pub fn tab_decos(ws: &WorkspaceView, palette: &[Rgb; 16], out: &mut Vec<TabDeco>) {
     out.clear();
-    out.extend(ws.tabs.iter().map(|tab| {
-        let ctx = ws
-            .terminals
-            .iter()
-            .find(|t| t.id == tab.focused)
-            .and_then(|t| t.context.as_ref());
-        match ctx {
-            Some(c) => TabDeco {
+    let contexts: Vec<_> = ws
+        .tabs
+        .iter()
+        .map(|tab| {
+            ws.terminals
+                .iter()
+                .find(|t| t.id == tab.focused)
+                .and_then(|t| t.context.as_ref())
+        })
+        .collect();
+    let labels = RepoLabels::of(contexts.iter().copied().flatten());
+    out.extend(contexts.into_iter().map(|ctx| match ctx {
+        Some(c) => {
+            let label = labels.get(c);
+            TabDeco {
                 branch: branch_label(&c.branch),
                 tint: Some(palette[tint_slot(&c.repo)]),
                 repo_name: Some(c.repo_name.to_string()),
+                repo_label: (label != c.repo_name.as_str()).then(|| label.to_owned()),
                 repo_path: Some(c.worktree.as_ref().unwrap_or(&c.repo).to_string()),
-            },
-            None => TabDeco::default(),
+            }
         }
+        None => TabDeco::default(),
     }));
 }
 
@@ -183,6 +198,7 @@ mod tests {
                 branch: Some("dev".into()),
                 tint: Some(palette()[tint_slot(repo)]),
                 repo_name: Some("name-of-main".into()),
+                repo_label: None,
                 repo_path: Some(repo.into()),
             }]
         );
