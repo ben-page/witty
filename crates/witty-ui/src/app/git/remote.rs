@@ -20,7 +20,7 @@ mod tests;
 mod transport;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Page {
+pub(super) enum Page {
     Init,
     Clone,
     Peers,
@@ -31,7 +31,7 @@ enum Page {
 }
 
 impl Page {
-    fn title(self) -> &'static str {
+    pub(super) fn title(self) -> &'static str {
         match self {
             Self::Init => "Initialize repository",
             Self::Clone => "Clone repository",
@@ -99,26 +99,19 @@ impl State {
         result
     }
 
-    pub(super) fn button(&mut self, ui: &mut Ui, cx: &Context<'_>) -> Option<Intent> {
-        let mut intent = None;
-        ui.menu_button("Remote", |ui| {
-            for page in [
-                Page::Fetch,
-                Page::Pull,
-                Page::Push,
-                Page::Changes,
-                Page::Peers,
-            ] {
-                if cx.data.bare && matches!(page, Page::Pull | Page::Changes) {
-                    continue;
-                }
-                if ui.button(format!("{}…", page.title())).clicked() {
-                    self.open(page, cx.generation, cx.data);
-                    intent = Some(Intent::Remote(Request::Inspect));
-                    ui.close();
-                }
-            }
-        });
+    pub(super) fn show(&mut self, cx: &Context<'_>, page: Page, peer: Option<&Name>) -> Intent {
+        self.open(page, cx.generation, cx.data);
+        if let Some(peer) = peer {
+            self.peer = Some(peer.clone());
+            self.transport.select(&self.refs, peer);
+        }
+        Intent::Remote(Request::Inspect)
+    }
+
+    pub(super) fn publish(&mut self, cx: &Context<'_>, name: &Name, tag: bool) -> Intent {
+        let intent = self.show(cx, Page::Push, None);
+        self.transport
+            .publish(&self.refs, self.peer.as_ref(), name, tag);
         intent
     }
 
@@ -315,7 +308,11 @@ impl State {
         ) && self.peer.as_ref() != Some(&name)
         {
             self.settings.changed_peer();
-            self.transport.select(&self.refs, &name);
+            if self.page == Some(Page::Push) {
+                self.transport.change_peer(&self.refs, &name);
+            } else {
+                self.transport.select(&self.refs, &name);
+            }
             self.peer = Some(name);
         }
         if let Some(items) = &self.details

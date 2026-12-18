@@ -1,6 +1,7 @@
 //! Clicks on the actual worktree and terminal rows, including keyboard focus and renames.
-//! The `gestures` tests also cover compact layouts and interrupted clicks.
+//! The `menus` tests exercise commands. The `gestures` tests also cover compact layouts and interrupted clicks.
 mod gestures;
+mod menus;
 use super::*;
 use crate::app::test_support::{shapes, split, tabs};
 use egui::{Modifiers, PointerButton};
@@ -88,7 +89,7 @@ fn sidebar_title(out: &egui::FullOutput, label: &str) -> Vec<egui::Pos2> {
         .collect()
 }
 
-fn point(app: &mut ClientApp, pos: egui::Pos2, button: PointerButton) {
+pub(super) fn point(app: &mut ClientApp, pos: egui::Pos2, button: PointerButton) {
     app.frame(FrameIn::new(vec![egui::Event::PointerMoved(pos)]).after(0.03));
     for pressed in [true, false] {
         let e = crate::test_events::button(pos, button, pressed, Modifiers::NONE);

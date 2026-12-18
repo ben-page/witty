@@ -48,6 +48,12 @@ impl State {
             self.loading = false;
             self.error = None;
             self.draft.defaults(answer);
+            if self.draft.amending()
+                && !self.dirty()
+                && let Some(message) = &answer.previous_message
+            {
+                self.draft.offer(message);
+            }
             self.data = Some(answer.clone());
         }
     }
@@ -80,6 +86,26 @@ impl State {
         self.loading = true;
         self.error = None;
         Some(Intent::Stage(Request::Compose { template: None }))
+    }
+
+    pub(super) fn message(&mut self, ui: &mut Ui, cx: &Context<'_>, tall: bool) {
+        self.draft.summary(ui, cx);
+        if tall {
+            self.draft
+                .body(ui, cx, (ui.available_height() - 40.).max(32.), false);
+        }
+    }
+
+    pub(super) fn amend(&mut self, ui: &mut Ui, cx: &Context<'_>) {
+        self.draft.amend(ui, cx, None);
+    }
+
+    pub(super) fn commit_label(&self, cx: &Context<'_>) -> String {
+        if self.draft.amending() {
+            "Amend…".to_string()
+        } else {
+            format!("Commit ({})…", files::count(cx.data, Action::Unstage))
+        }
     }
 
     fn messages(&mut self, ui: &mut Ui) -> Option<Intent> {

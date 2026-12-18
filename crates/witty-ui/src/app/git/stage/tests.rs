@@ -70,7 +70,10 @@ impl Window {
                 patch: None,
                 background: None,
             };
-            let button = self.state.button(ui, &cx);
+            let button = State::bulk(ui, &cx, false);
+            if ui.button("Choose files…").clicked() {
+                self.state.choose(&cx);
+            }
             let modal = self.state.draw(ui, &cx);
             intent = button.or(modal);
         });
@@ -168,17 +171,15 @@ fn amend_offers_head_message_and_signoff_while_protection_prevents_rewriting() {
 fn bulk_actions_bind_current_rows_and_never_mix_delete_with_restore() {
     let mut w = Window::new();
     w.frame(vec![]);
-    w.click("Commit (1)");
     let Some(Intent::Stage(Request::Files {
         action: Action::Stage,
         paths,
-    })) = w.click("Stage all (2)")
+    })) = w.click("Stage all")
     else {
         panic!()
     };
     assert_eq!(paths.iter().map(|p| p.index).collect::<Vec<_>>(), [0, 1]);
     assert!(paths.iter().all(|key| key.request == 7));
-    w.click("Commit (1)");
     w.click("Choose files…");
     w.click("Discard edits");
     w.click("Select all");

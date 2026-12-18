@@ -8,7 +8,7 @@ use egui::{TextEdit, Ui};
 use witty_protocol::{
     GitRefKind, GitSnapshot,
     review::Oid,
-    write::manage::{Details, Name, Request, Stash, Tag},
+    write::manage::{Details, Name, Request, Tag},
 };
 
 mod picker;
@@ -19,7 +19,7 @@ mod tests;
 mod trees;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Page {
+pub(super) enum Page {
     Branches,
     Remotes,
     Tags,
@@ -63,6 +63,8 @@ pub(super) struct State {
     page: Option<Page>,
     generation: u64,
     at: Option<Oid>,
+    source: Option<Oid>,
+    expand: Option<&'static str>,
     picker: picker::Picker,
     upstream: picker::Picker,
     tag: refs::TagDraft,
@@ -77,102 +79,34 @@ pub(super) struct State {
 }
 
 impl State {
-    fn open(&mut self, cx: &Context<'_>, page: Page, row: Option<u32>) {
+    pub(super) fn open(&mut self, cx: &Context<'_>, page: Page, row: Option<u32>) {
         self.reset();
         self.generation = cx.generation;
         self.page = Some(page);
         self.at = cx.commit.or(cx.data.head.as_ref()).cloned();
+        self.source = cx.commit.cloned();
         self.picker = picker::Picker::new(row);
         if page == Page::Save {
             self.save.select(cx.data);
         }
     }
 
-    pub(super) fn button(&mut self, ui: &mut Ui, cx: &Context<'_>) -> Option<Intent> {
-        let mut intent = None;
-        ui.menu_button("Manage", |ui| {
-            for page in [Page::Create, Page::NewTag, Page::Add, Page::Save] {
-                if page == Page::Save && cx.data.bare {
-                    continue;
-                }
-                if ui.button(format!("{}…", page.title())).clicked() {
-                    self.open(cx, page, None);
-                    ui.close();
-                }
-            }
-            if !cx.data.bare
-                && let Some(at) = cx.commit
-                && ui.button("Detach at selected commit…").clicked()
-            {
-                if stashes::can_restore(cx) {
-                    intent = Some(Intent::Manage(Request::Detach(at.clone())));
-                } else {
-                    self.open(cx, Page::Detach, None);
-                }
-                ui.close();
-            }
-            ui.separator();
-            for page in [
-                Page::Branches,
-                Page::Remotes,
-                Page::Tags,
-                Page::Stashes,
-                Page::Worktrees,
-            ] {
-                if ui.button(page.title()).clicked() {
-                    self.open(cx, page, None);
-                    ui.close();
-                }
-            }
+    pub(super) fn focus(&mut self, cx: &Context<'_>, page: Page, row: u32, section: &'static str) {
+        self.open(cx, page, Some(row));
+        self.expand = Some(section);
+    }
+
+    fn section(&mut self, title: &'static str) -> egui::CollapsingHeader<'static> {
+        let expand = (self.expand == Some(title)).then(|| {
+            self.expand = None;
+            true
         });
-        intent
+        egui::CollapsingHeader::new(title).open(expand)
     }
 
-    pub(super) fn reference(&mut self, ui: &mut Ui, cx: &Context<'_>, row: u32) -> Option<Intent> {
-        let item = cx.data.references.get(row as usize)?;
-        let page = Page::reference(item.kind)?;
-        let label = match item.kind {
-            GitRefKind::Branch => "Manage branch…",
-            GitRefKind::RemoteBranch => "Manage tracking branch…",
-            GitRefKind::Tag => "Manage tag…",
-            GitRefKind::Stash => "Inspect and manage stash…",
-            GitRefKind::Remote => return None,
-        };
-        if ui.button(label).clicked() {
-            self.open(cx, page, Some(row));
-            ui.close();
-            if page == Page::Stashes {
-                return Some(Intent::Manage(Request::Stash {
-                    row,
-                    action: Stash::Inspect(witty_protocol::review::Options::default()),
-                }));
-            }
-        }
-        if item.kind == GitRefKind::Branch
-            && let Some(w) = cx
-                .data
-                .worktrees
-                .iter()
-                .find(|w| w.branch == item.name && !w.prunable)
-        {
-            ui.weak("Checked out in");
-            ui.label(w.path.as_str());
-        }
-        None
-    }
-
-    pub(super) fn worktree(&mut self, ui: &mut Ui, cx: &Context<'_>, row: u32) -> Option<Intent> {
-        let tree = cx.data.worktrees.get(row as usize)?;
-        if ui.button("Manage worktree…").clicked() {
-            self.open(cx, Page::Worktrees, Some(row));
-            ui.close();
-        }
-        if !(tree.prunable || cx.data.bare && row == 0) && ui.button("New Terminal Here").clicked()
-        {
-            ui.close();
-            return Some(Intent::Shell(tree.path.clone()));
-        }
-        None
+    pub(super) fn tracking(&mut self, cx: &Context<'_>, row: u32, short: &str) {
+        self.open(cx, Page::Remotes, Some(row));
+        short.clone_into(&mut self.name);
     }
 
     pub(super) fn draw(&mut self, ui: &mut Ui, cx: &Context<'_>) -> Option<Intent> {

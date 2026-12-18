@@ -18,7 +18,7 @@ mod forms;
 mod tests;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Page {
+pub(super) enum Page {
     Reset,
     Split,
     Log,
@@ -38,7 +38,7 @@ impl Page {
             Self::Import => "Import patch",
         }
     }
-    fn lookup(self) -> Option<Intent> {
+    pub(super) fn lookup(self) -> Option<Intent> {
         Some(Intent::Recovery(match self {
             Self::Split => Request::InspectSplit,
             Self::Log => Request::Log,
@@ -67,11 +67,16 @@ pub(super) struct State {
 }
 
 impl State {
-    fn open(&mut self, cx: &Context<'_>, page: Page) {
+    pub(super) fn open(&mut self, cx: &Context<'_>, page: Page) {
         self.reset();
         self.generation = cx.generation;
         self.page = Some(page);
         self.at = cx.commit.or(cx.data.head.as_ref()).cloned();
+        if page == Page::Export
+            && let Some(at) = cx.commit
+        {
+            self.source = Source::Commit(at.clone());
+        }
         if page == Page::Bisect {
             self.bad.clone_from(&cx.data.head);
             if self.at == self.bad {
@@ -87,7 +92,6 @@ impl State {
         ui.separator();
         for page in [
             Page::Split,
-            Page::Reset,
             Page::Log,
             Page::Bisect,
             Page::Export,

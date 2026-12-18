@@ -6,6 +6,7 @@ use std::fmt::Write as _;
 use egui::{Popup, PopupCloseBehavior, ScrollArea, Ui};
 use witty_protocol::{GitPageView, GitSnapshot, TabContentView, TabId, TerminalId, TerminalView};
 
+use super::super::context::{self, Group};
 use super::{Action, ChromeColors, row};
 use crate::mirror::Mirror;
 
@@ -56,6 +57,22 @@ pub(super) struct Navigation<'a> {
 }
 
 impl Navigation<'_> {
+    fn section(
+        &mut self,
+        ui: &mut Ui,
+        label: &str,
+        count: usize,
+        open: &mut bool,
+        group: Group,
+    ) -> Option<Action> {
+        let response = row::section(ui, label, count, open, self.c);
+        let mut action = None;
+        if !self.state.active() {
+            response
+                .context_menu(|ui| action = context::folder(ui, self.state, self.commands, group));
+        }
+        action
+    }
     fn matches(&self, id: TerminalId) -> Option<&TerminalView> {
         self.mirror.statuses().get(&id).filter(|t| {
             t.context
@@ -154,13 +171,16 @@ impl Navigation<'_> {
             .id_salt("git-tree")
             .auto_shrink([false, true])
             .show(ui, |ui| {
-                if row::section(
-                    ui,
-                    "Worktrees",
-                    data.worktrees.len(),
-                    &mut state.worktrees,
-                    c,
-                ) {
+                action = self
+                    .section(
+                        ui,
+                        "Worktrees",
+                        data.worktrees.len(),
+                        &mut state.worktrees,
+                        Group::Worktrees,
+                    )
+                    .or(action.take());
+                if state.worktrees {
                     action = self.worktrees(ui, &mut state.click).or(action.take());
                 } else {
                     state.click = None;
@@ -197,7 +217,13 @@ impl Navigation<'_> {
                 .filter_map(|(id, title, pane)| Some((self.matches(id)?, title, pane)))
         };
         let mut action = None;
-        if row::section(ui, "Terminals", entries().count(), open, self.c) {
+        row::section(ui, "Terminals", entries().count(), open, self.c).context_menu(|ui| {
+            if ui.button("New Terminal Here").clicked() {
+                action = Some(Action::Shell(self.data.root.clone()));
+                ui.close();
+            }
+        });
+        if *open {
             for (t, title, pane) in entries() {
                 let mut detail = crate::status::marker(t.status)
                     .map_or("Idle", |m| m.label)
@@ -209,7 +235,18 @@ impl Navigation<'_> {
                     detail.push_str(" · source");
                 }
                 let id = ui.scope_id().with(("terminal", t.id));
-                if row::navigation(ui, id, title, &detail, false, self.c)
+                let response = row::navigation(ui, id, title, &detail, false, self.c);
+                response.context_menu(|ui| {
+                    if ui.button("Go to Terminal").clicked() {
+                        action = Some(Action::Focus(t.id));
+                        ui.close();
+                    }
+                    if ui.button("New Terminal Here").clicked() {
+                        action = Some(Action::Shell(self.data.root.clone()));
+                        ui.close();
+                    }
+                });
+                if response
                     .on_hover_text(format!("{title}\n{detail}"))
                     .clicked()
                 {

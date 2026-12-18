@@ -5,6 +5,7 @@ use crate::{
     app::test_support::{text, window},
     test_events,
 };
+use witty_protocol::write::manage::Stash;
 use witty_protocol::{GitFile, GitReference, GitWorktree, TabId, WirePath, WireText};
 
 struct Window {

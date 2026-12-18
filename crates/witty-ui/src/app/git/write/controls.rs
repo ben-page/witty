@@ -1,6 +1,6 @@
 //! Activity belongs in the right-hand pane. Every modal shares one decision path
 //! with Escape and outside clicks declining a review or authentication request.
-use super::super::{Action, View};
+use super::super::{Action, View, remote::Page};
 use super::{Context, Intent, Prompt, State, modal};
 use crate::chrome::ChromeColors;
 use egui::{Align, Button, Label, Layout, RichText, TextEdit, Ui};
@@ -90,10 +90,16 @@ impl State {
                 })
                 .inner
                 .flatten(),
-                self.remote.button(ui, cx),
-                self.integration.button(ui, cx),
-                self.manage.button(ui, cx),
-                self.stage.button(ui, cx),
+                [Page::Push, Page::Pull, Page::Fetch]
+                    .into_iter()
+                    .find_map(|page| {
+                        if (page != Page::Pull || !cx.data.bare)
+                            && ui.button(page.title()).clicked()
+                        {
+                            return Some(self.remote.show(cx, page, None));
+                        }
+                        None
+                    }),
             ]
             .into_iter()
             .flatten()
@@ -104,6 +110,16 @@ impl State {
                 ui.weak(format!("Fetching {name} every 5 min"));
             }
         });
+        if self.integration.dirty() || cx.data.ongoing.is_some() {
+            ui.separator();
+            action = ui
+                .add_enabled_ui(!busy && !self.active(), |ui| {
+                    self.integration.operation(ui, cx)
+                })
+                .inner
+                .map(Action::from)
+                .or(action);
+        }
         self.status(ui, cx.c).or(action)
     }
 

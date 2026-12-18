@@ -105,7 +105,7 @@ impl State {
                 intent = action(Tree::Unlock);
             }
         } else {
-            ui.collapsing("Lock worktree", |ui| {
+            self.section("Lock worktree").show(ui, |ui| {
                 field(ui, cx, &mut self.reason, "Optional lock reason");
                 if let Ok(reason) = Name::try_new(&self.reason)
                     && ui.button("Lock…").clicked()
@@ -114,7 +114,7 @@ impl State {
                 }
             });
             if !here {
-                ui.collapsing("Move worktree", |ui| {
+                self.section("Move worktree").show(ui, |ui| {
                     if let Some(to) = destination(ui, cx, &mut self.path)
                         && ui.button("Review move").clicked()
                     {

@@ -30,6 +30,10 @@ impl Navigation<'_> {
             let active = wt.path == self.data.root;
             let armed = pending.as_ref().is_some_and(|p| p.path == wt.path);
             let response = self.checkout(ui, wt, active, armed);
+            response.context_menu(|ui| {
+                action = super::context::worktree(ui, self.state, self.commands, index)
+                    .or(action.take());
+            });
             if wt.prunable {
                 continue;
             }
@@ -55,15 +59,6 @@ impl Navigation<'_> {
                             && pending.as_ref().is_some_and(|p| now <= p.until))
                 });
             }
-            response.context_menu(|ui| {
-                if let Some(i) = self.state.manage.worktree(ui, self.commands, index) {
-                    action = Some(i.into());
-                }
-                if ui.button("Open in Next Tab").clicked() {
-                    action = Some(self.open(wt.path.clone(), true));
-                    ui.close();
-                }
-            });
         }
         if !keep || action.is_some() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             *pending = None;
@@ -98,13 +93,9 @@ impl Navigation<'_> {
             name.to_owned()
         };
         let id = ui.scope_id().with(("worktree", wt.path.as_str()));
-        let r = ui
-            .add_enabled_ui(!wt.prunable, |ui| {
-                self.single_line(ui, id, &title, &wt.branch, active || armed)
-            })
-            .inner;
+        let r = self.single_line(ui, id, &title, &wt.branch, active || armed);
         if wt.prunable {
-            return r.on_disabled_hover_text(wt.path.as_str());
+            return r.on_hover_text(wt.path.as_str());
         }
         r.on_hover_text(format!(
             "{}\n{}\nDouble-click to open in the next tab.",
@@ -122,7 +113,7 @@ impl Navigation<'_> {
     ) -> Response {
         use crate::line_text;
         use egui::{FontId, vec2};
-        let (_, rect) = ui.allocate_space(vec2(ui.available_width(), 22.0));
+        let (_, rect) = ui.allocate_space(vec2(ui.available_width(), 24.0));
         let response = ui.interact(rect, id, egui::Sense::click());
         if ui.is_rect_visible(rect) {
             row::background(ui, &response, active, self.c);

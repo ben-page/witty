@@ -137,7 +137,18 @@ impl Editor {
         if ui.available_width() >= 650.0 {
             ui.columns(3, |columns| {
                 for (i, col) in columns.iter_mut().enumerate() {
-                    if let Some(action) = self.pane(col, i) {
+                    let pane = egui::Frame::new()
+                        .fill(c.field)
+                        .stroke(egui::Stroke::new(1., c.divider))
+                        .inner_margin(8.)
+                        .corner_radius(4.);
+                    if let Some(action) = pane
+                        .show(col, |ui| {
+                            ui.set_min_width(ui.available_width());
+                            self.pane(ui, i)
+                        })
+                        .inner
+                    {
                         result = Some(self.request(action));
                     }
                 }

@@ -82,45 +82,57 @@ impl Draft {
         }
     }
 
-    pub(super) fn editor(&mut self, ui: &mut Ui, cx: &Context<'_>) {
-        self.replacement(ui, cx);
+    pub(super) fn summary(&mut self, ui: &mut Ui, cx: &Context<'_>) {
         let summary = TextEdit::singleline(&mut self.summary)
             .hint_text("Summary")
             .desired_width(f32::INFINITY)
             .char_limit(MAX_MESSAGE + 1);
         chrome::text_field(ui, cx.c, summary);
-        ScrollArea::vertical()
-            .max_height(170.0)
-            .id_salt("body")
-            .show(ui, |ui| {
-                let body = TextEdit::multiline(&mut self.body)
-                    .hint_text("Description")
-                    .desired_rows(5)
-                    .desired_width(f32::INFINITY)
-                    .char_limit(MAX_MESSAGE + 1);
-                chrome::text_field(ui, cx.c, body);
-            });
+    }
+
+    pub(super) fn editor(&mut self, ui: &mut Ui, cx: &Context<'_>) {
+        self.replacement(ui, cx);
+        self.summary(ui, cx);
+        self.body(ui, cx, 170., true);
         if self.summary.len() + self.body.len() + 2 > MAX_MESSAGE {
             ui.colored_label(cx.c.warn_text, "Keep the message within 64 KiB.");
         }
     }
+    pub(super) fn body(&mut self, ui: &mut Ui, cx: &Context<'_>, height: f32, modal: bool) {
+        ScrollArea::vertical()
+            .max_height(height)
+            .auto_shrink([false, modal])
+            .id_salt("body")
+            .show(ui, |ui| {
+                let body = TextEdit::multiline(&mut self.body)
+                    .hint_text("Description")
+                    .desired_rows(if modal { 5 } else { 3 })
+                    .desired_width(f32::INFINITY)
+                    .char_limit(MAX_MESSAGE + 1);
+                chrome::text_field(ui, cx.c, body);
+            });
+    }
+
+    pub(super) fn amend(&mut self, ui: &mut Ui, cx: &Context<'_>, info: Option<&Details>) {
+        let mut amend = self.amending();
+        let enabled = amend || (cx.data.head.is_some() && info.is_none_or(|i| !i.protected));
+        if ui
+            .add_enabled(enabled, egui::Checkbox::new(&mut amend, "Amend"))
+            .changed()
+        {
+            self.amend = if amend { cx.data.head.clone() } else { None };
+            if amend
+                && !self.dirty()
+                && let Some(message) = info.and_then(|i| i.previous_message.as_ref())
+            {
+                self.load(message);
+            }
+        }
+    }
 
     pub(super) fn options(&mut self, ui: &mut Ui, cx: &Context<'_>, info: &Details) {
-        let mut amend = self.amending();
-        let enabled = amend || (cx.data.head.is_some() && !info.protected);
         ui.horizontal_wrapped(|ui| {
-            if ui
-                .add_enabled(enabled, egui::Checkbox::new(&mut amend, "Amend"))
-                .changed()
-            {
-                self.amend = if amend { cx.data.head.clone() } else { None };
-                if amend
-                    && !self.dirty()
-                    && let Some(message) = &info.previous_message
-                {
-                    self.load(message);
-                }
-            }
+            self.amend(ui, cx, Some(info));
             ui.checkbox(&mut self.sign_off, "Sign off")
                 .on_hover_text("Add a Signed-off-by trailer.");
             ui.checkbox(self.sign.get_or_insert(info.sign), "Sign commit")

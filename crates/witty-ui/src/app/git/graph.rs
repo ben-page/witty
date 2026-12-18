@@ -2,7 +2,7 @@
 //! `refs` manages pins and branch selection, and `paint` draws the server's geometry.
 //! Headless interactions live in `tests`.
 
-use super::review::Intent;
+use super::{Action, context, review::Intent, write};
 use crate::chrome::ChromeColors;
 use egui::{ScrollArea, Sense, Ui, vec2};
 use witty_protocol::{
@@ -93,9 +93,11 @@ pub(super) fn draw(
     ui: &mut Ui,
     h: &mut History,
     input: Input<'_>,
-    c: &ChromeColors,
-) -> Option<Intent> {
-    let action = controls::draw(ui, h, input, c);
+    cx: &write::Context<'_>,
+    state: &mut write::State,
+) -> Option<Action> {
+    let c = cx.c;
+    let action = controls::draw(ui, h, input, c).map(Action::Review);
     let commits = input.commits();
     h.filter(commits);
     if h.visible.is_empty() {
@@ -143,7 +145,15 @@ pub(super) fn draw(
                 continue;
             }
             paint::row(ui, &response, commit, input, index, width, c);
-            selected = activate(ui, &response, commit, input).or(selected.take());
+            selected = activate(ui, &response, commit, input)
+                .map(Action::Review)
+                .or(selected.take());
+            response.context_menu(|ui| {
+                context::popup(ui, |ui| {
+                    selected =
+                        context::commit(ui, state, cx, commit, input.marked).or(selected.take());
+                });
+            });
         }
     });
     selected.or(action)
@@ -172,49 +182,10 @@ fn activate(ui: &Ui, r: &egui::Response, commit: &GitCommit, input: Input<'_>) -
             Intent::Inspect(id.clone())
         });
     }
-    let mut action = None;
-    r.context_menu(|ui| {
-        if ui.button("Inspect commit").clicked() {
-            action = Some(Intent::Inspect(id.clone()));
-        }
-        if ui.button("Browse tree").clicked() {
-            action = Some(tree());
-        }
-        if ui.button("Changed files").clicked() {
-            action = Some(Intent::Files(Comparison::commit(id.clone())));
-        }
-        if ui.button("History from here").clicked() {
-            action = Some(Intent::History(history::Request::branch(id.clone())));
-        }
-        ui.separator();
-        if commit.parents.len() > 1
-            && let Some(range) = parent_comparison(ui, commit)
-        {
-            action = Some(Intent::Range(range));
-        }
-        if ui.button("Mark for comparison").clicked() {
-            action = Some(Intent::Mark(id.clone()));
-        }
-        if can_compare {
-            if ui.button("Compare with marked").clicked() {
-                action = Some(compare(false));
-            }
-            if ui.button("Compare from merge base").clicked() {
-                action = Some(compare(true));
-            }
-        }
-        if ui.button("Copy commit ID").clicked() {
-            ui.ctx().copy_text(id.to_string());
-            ui.close();
-        }
-        if action.is_some() {
-            ui.close();
-        }
-    });
-    action
+    None
 }
 
-fn parent_comparison(ui: &mut Ui, commit: &GitCommit) -> Option<Comparison> {
+pub(super) fn parent_comparison(ui: &mut Ui, commit: &GitCommit) -> Option<Comparison> {
     let mut selected = None;
     ScrollArea::vertical().max_height(120.0).show(ui, |ui| {
         for (i, parent) in commit.parents.iter().enumerate() {

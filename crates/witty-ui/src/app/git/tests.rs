@@ -147,6 +147,24 @@ fn visible_patch(out: &egui::FullOutput) {
     assert!(line.top() > header.bottom());
 }
 
+fn narrow_patch(app: &mut ClientApp) {
+    let narrow = window(620., 550.);
+    app.frame(FrameIn::idle().after(0.05).screen(narrow));
+    let out = app.frame(FrameIn::idle().after(0.05).screen(narrow));
+    let diff = crate::app::test_support::shapes(&out)
+        .into_iter()
+        .find_map(|shape| match shape {
+            egui::Shape::Text(t) if t.galley.text().ends_with("+after") => {
+                Some(t.galley.rect.translate(t.pos.to_vec2()))
+            }
+            _ => None,
+        })
+        .expect("the added line fits above the editor");
+    assert!(diff.top() > text(&out, "File actions").1.bottom());
+    assert!(diff.bottom() < text(&out, "Summary").1.top());
+    app.frame(FrameIn::idle().after(0.05));
+}
+
 fn preview(app: &mut ClientApp, workspace: WorkspaceId, id: u64) {
     app.handle(ServerMsg::GitResult {
         workspace,
@@ -238,6 +256,7 @@ fn the_window_opens_a_worktree_reads_both_views_and_returns_to_the_agent() {
     let out = app.frame(FrameIn::idle().after(0.05));
     visible_patch(&out);
     text(&out, "Staged   1");
+    narrow_patch(&mut app);
     click(&mut app, "History");
     app.frame(FrameIn::idle().after(0.05));
     let (id, q) = read_sent(&app);

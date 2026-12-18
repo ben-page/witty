@@ -193,7 +193,7 @@ impl State {
                         intent = Some(action(row, Stash::Pop(self.index)));
                     }
                 });
-                ui.collapsing("Branch from stash", |ui| {
+                self.section("Branch from stash").show(ui, |ui| {
                     field(ui, cx, &mut self.name, "New branch name");
                     if let Some(name) = short_name(ui, &self.name)
                         && ui.button("Create branch from stash…").clicked()

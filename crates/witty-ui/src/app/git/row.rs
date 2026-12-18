@@ -12,7 +12,7 @@ pub(super) fn background(ui: &Ui, r: &Response, active: bool, c: &ChromeColors) 
     }
     if active {
         let mut mark = r.rect.shrink2(vec2(0.0, 4.0));
-        mark.set_width(2.5);
+        mark.set_width(3.0);
         ui.painter().rect_filled(mark, 1.0, c.accent);
     }
     if r.has_focus() {
@@ -176,41 +176,25 @@ pub(super) fn section(
     count: usize,
     open: &mut bool,
     c: &ChromeColors,
-) -> bool {
+) -> Response {
     let (rect, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), 25.0), egui::Sense::click());
+        ui.allocate_exact_size(vec2(ui.available_width(), 28.0), egui::Sense::click());
     if response.clicked() {
         *open = !*open;
     }
     if ui.is_rect_visible(rect) {
         background(ui, &response, false, c);
         let mid = rect.left_center() + vec2(10.0, 0.0);
-        let points = if *open {
-            [
-                mid + vec2(-4.0, -2.0),
-                mid + vec2(0.0, 2.0),
-                mid + vec2(4.0, -2.0),
-            ]
-        } else {
-            [
-                mid + vec2(-2.0, -4.0),
-                mid + vec2(2.0, 0.0),
-                mid + vec2(-2.0, 4.0),
-            ]
-        };
-        ui.painter().add(egui::Shape::line(
-            points.to_vec(),
-            egui::Stroke::new(1.5, c.dim),
-        ));
+        chevron(ui, mid, *open, c);
         line_text::paint(
             ui.painter(),
             label,
             rect.left() + 22.0,
             rect.right() - 40.0,
             mid.y,
-            (&FontId::proportional(13.0), c.strong),
+            (&FontId::proportional(14.0), c.strong),
         );
-        number(ui, rect, count, c.dim);
+        number(ui, rect, count, c.text);
     }
     response.widget_info(|| {
         egui::WidgetInfo::labeled(
@@ -219,5 +203,25 @@ pub(super) fn section(
             format!("{label}, {count}"),
         )
     });
-    *open
+    response
+}
+
+pub(super) fn chevron(ui: &Ui, mid: egui::Pos2, open: bool, c: &ChromeColors) {
+    let points = if open {
+        [
+            mid + vec2(-4.0, -2.0),
+            mid + vec2(0.0, 2.0),
+            mid + vec2(4.0, -2.0),
+        ]
+    } else {
+        [
+            mid + vec2(-2.0, -4.0),
+            mid + vec2(2.0, 0.0),
+            mid + vec2(-2.0, 4.0),
+        ]
+    };
+    ui.painter().add(egui::Shape::line(
+        points.to_vec(),
+        egui::Stroke::new(1.5, c.dim),
+    ));
 }

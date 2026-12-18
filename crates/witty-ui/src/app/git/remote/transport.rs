@@ -62,6 +62,19 @@ impl Transport {
         self.branch.clone_from(&self.destination);
     }
 
+    pub fn change_peer(&mut self, refs: &Index, peer: &Name) {
+        self.refresh();
+        self.reset_destination(refs, peer);
+    }
+
+    pub fn publish(&mut self, refs: &Index, peer: Option<&Name>, name: &Name, tag: bool) {
+        self.source = Some(name.clone());
+        self.tag = tag;
+        if let Some(peer) = peer {
+            self.reset_destination(refs, peer);
+        }
+    }
+
     fn reset_destination(&mut self, refs: &Index, peer: &Name) {
         self.destination = match (&self.source, self.mode) {
             (_, Mode::Delete) | (None, _) => String::new(),

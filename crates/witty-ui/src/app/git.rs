@@ -6,6 +6,7 @@
 //! Navigation is in `review`. The `explore` module draws trees, file lists and blame.
 //! The `write` module coordinates `stage`, `manage`, `remote` and `integration` actions.
 //! History tools live in `rewrite` and `recovery`. Repository tools live in `extensions` and `local`.
+//! Row actions live in `context`.
 //! Shared list feedback is in `row`. The `state` module tracks requests and selection identities.
 
 use std::collections::HashMap;
@@ -19,6 +20,7 @@ use witty_protocol::{
 
 use super::ClientApp;
 
+mod context;
 mod diff;
 mod explore;
 mod extensions;

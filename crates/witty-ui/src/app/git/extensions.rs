@@ -39,6 +39,7 @@ impl Page {
 pub(super) struct State {
     page: Option<Page>,
     generation: u64,
+    commit: Option<witty_protocol::review::Oid>,
     selected: usize,
     // Reference indices only. Labels in the snapshot are display text.
     rows: Vec<u32>,
@@ -53,6 +54,7 @@ impl State {
     fn open(&mut self, page: Page, cx: &Context<'_>) {
         self.reset();
         self.generation = cx.generation;
+        self.commit = cx.commit.cloned();
         self.page = Some(page);
         let kind = match page {
             Page::Signature => GitRefKind::Tag,
@@ -72,10 +74,23 @@ impl State {
         }
     }
 
+    pub(super) fn verify(&mut self, cx: &Context<'_>, tag: Option<u32>) -> Option<Intent> {
+        self.open(Page::Signature, cx);
+        Some(Intent::Extensions(if let Some(row) = tag {
+            self.selected = self.rows.iter().position(|&i| i == row)?;
+            Request::Tag(row)
+        } else {
+            Request::Commit(cx.commit?.clone())
+        }))
+    }
+
+    pub(super) fn modules_dialog(&mut self, cx: &Context<'_>) {
+        self.open(Page::Modules, cx);
+    }
     pub(super) fn button(&mut self, ui: &mut Ui, cx: &Context<'_>) -> Option<Intent> {
         ui.separator();
-        for page in [Page::Modules, Page::Lfs, Page::Signature, Page::Flow] {
-            if cx.data.bare && page != Page::Signature {
+        for page in [Page::Lfs, Page::Flow] {
+            if cx.data.bare {
                 continue;
             }
             if ui.button(format!("{}…", page.title())).clicked() {
@@ -189,8 +204,8 @@ impl State {
     }
 
     fn signature(&mut self, ui: &mut Ui, cx: &Context<'_>) -> Option<Intent> {
-        if let Some(commit) = cx.commit.or(cx.data.head.as_ref()) {
-            ui.label(if cx.commit.is_some() {
+        if let Some(commit) = self.commit.as_ref().or(cx.data.head.as_ref()) {
+            ui.label(if self.commit.is_some() {
                 "Selected commit"
             } else {
                 "Current commit"

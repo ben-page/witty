@@ -154,56 +154,43 @@ impl Picker {
 }
 
 impl State {
-    pub(in crate::app::git) fn button(&mut self, ui: &mut Ui, cx: &Context<'_>) -> Option<Intent> {
-        if cx.data.bare {
+    pub(in crate::app::git) fn bulk(ui: &mut Ui, cx: &Context<'_>, staged: bool) -> Option<Intent> {
+        let (action, label) = if staged {
+            (Action::Unstage, "Unstage all")
+        } else {
+            (Action::Stage, "Stage all")
+        };
+        if ui
+            .add_enabled(
+                !cx.data.incomplete && count(cx.data, action) > 0,
+                Button::new(label),
+            )
+            .on_disabled_hover_text("Requires a complete list of eligible files.")
+            .clicked()
+        {
+            return send(
+                cx.generation,
+                action,
+                matching(cx.data, action).map(|(i, _)| i),
+            );
+        }
+        None
+    }
+
+    pub(in crate::app::git) fn choose(&mut self, cx: &Context<'_>) {
+        self.picker = Some(Picker::new(cx.generation));
+    }
+
+    pub(in crate::app::git) fn toggle(cx: &Context<'_>, row: u32, staged: bool) -> Option<Intent> {
+        let action = if staged {
+            Action::Unstage
+        } else {
+            Action::Stage
+        };
+        if !accepts(cx.data.files.get(row as usize)?, action) {
             return None;
         }
-        let staged = count(cx.data, Action::Unstage);
-        let title = if self.dirty() {
-            format!("Draft ({staged})")
-        } else {
-            format!("Commit ({staged})")
-        };
-        ui.menu_button(title, |ui| {
-            let compose = if self.dirty() {
-                "Resume commit…"
-            } else {
-                "Write commit…"
-            };
-            if ui.button(compose).clicked() {
-                ui.close();
-                return self.compose();
-            }
-            ui.separator();
-            for (action, label) in [
-                (Action::Stage, "Stage all"),
-                (Action::Unstage, "Unstage all"),
-            ] {
-                let n = count(cx.data, action);
-                if ui
-                    .add_enabled(
-                        n > 0 && !cx.data.incomplete,
-                        Button::new(format!("{label} ({n})")),
-                    )
-                    .on_disabled_hover_text("Requires a complete list of eligible files.")
-                    .clicked()
-                {
-                    ui.close();
-                    return send(
-                        cx.generation,
-                        action,
-                        matching(cx.data, action).map(|(i, _)| i),
-                    );
-                }
-            }
-            if ui.button("Choose files…").clicked() {
-                self.picker = Some(Picker::new(cx.generation));
-                ui.close();
-            }
-            None
-        })
-        .inner
-        .flatten()
+        send(cx.generation, action, std::iter::once(row as usize))
     }
 
     pub(in crate::app::git) fn file(

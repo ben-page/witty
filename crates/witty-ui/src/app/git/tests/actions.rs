@@ -35,8 +35,7 @@ fn action(app: &ClientApp) -> (u64, u64, Command) {
 }
 
 fn stage(app: &mut ClientApp) -> u64 {
-    click(app, "Commit (1)");
-    click(app, "Stage all (1)");
+    click(app, "Stage all");
     let (request, generation, command) = action(app);
     assert_eq!(generation, 2);
     assert!(matches!(command,Command::Prepare(Request::Stage(r))
@@ -123,7 +122,19 @@ fn drafts_stay_with_their_worktree_and_end_with_their_tab() {
 #[test]
 fn the_open_action_menu_keeps_the_current_rows_until_the_user_decides() {
     let mut app = ready();
-    click(&mut app, "Commit (1)");
+    let out = app.frame(FrameIn::idle());
+    let pos = crate::app::test_support::shapes(&out)
+        .iter()
+        .filter_map(|s| match s {
+            egui::Shape::Text(t) if t.galley.text() == "src" => {
+                Some(t.galley.rect.translate(t.pos.to_vec2()).center())
+            }
+            _ => None,
+        })
+        .max_by(|a, b| a.y.total_cmp(&b.y))
+        .expect("staged file");
+    super::sidebar::point(&mut app, pos, egui::PointerButton::Secondary);
+    text(&app.frame(FrameIn::idle()), "Unstage file");
     app.take_sent();
     app.frame(FrameIn::idle().after(31.));
     assert!(
@@ -131,7 +142,7 @@ fn the_open_action_menu_keeps_the_current_rows_until_the_user_decides() {
             .iter()
             .any(|m| matches!(m, ClientMsg::GitRead { .. }))
     );
-    click(&mut app, "Stage all (1)");
+    click(&mut app, "Unstage file");
     assert_eq!(action(&app).1, 2);
 }
 
@@ -310,4 +321,128 @@ fn forgetting_a_repository_stops_the_watch_even_if_the_same_path_is_approved_aga
         GitAnswer::Approval(witty_protocol::WireVec::default()),
     );
     assert!(app.git.edits[&key].background.is_none());
+}
+
+#[test]
+fn working_copy_keeps_both_lists_and_the_message_editor_in_reach() {
+    let mut app = ready();
+    for (width, height) in [
+        (1280., 850.),
+        (890., 650.),
+        (620., 550.),
+        (420., 560.),
+        (340., 480.),
+    ] {
+        let screen = window(width, height);
+        app.frame(FrameIn::idle().screen(screen));
+        let out = app.frame(FrameIn::idle().screen(screen));
+        let rect = |s| text(&out, s).1;
+        let top = rect("Unstaged   1");
+        let bottom = rect("Staged   1");
+        assert!(top.bottom() + 25. < bottom.top());
+        assert!(rect("Stage all").left() > top.right());
+        assert!(rect("Unstage all").left() > bottom.right());
+        let commit = rect("Commit (1)…");
+        let stash = rect("Stash…");
+        assert!(
+            commit.left() > stash.right() && stash.top() > rect("Summary").bottom(),
+            "{width} {commit:?} {stash:?}"
+        );
+        assert!(
+            screen.contains_rect(commit) && screen.contains_rect(stash),
+            "{width} {commit:?} {stash:?}"
+        );
+        if width >= 620. {
+            assert!(rect("Summary").left() > bottom.right());
+        } else {
+            assert!(rect("Summary").top() > bottom.bottom());
+        }
+    }
+}
+
+#[test]
+fn staging_and_stashing_have_separate_entry_points() {
+    let mut app = ready();
+    click(&mut app, "Stash…");
+    app.frame(FrameIn::idle());
+    text(&app.frame(FrameIn::idle()), "Stash changes");
+    assert!(
+        !app.take_sent()
+            .iter()
+            .any(|m| matches!(m, ClientMsg::GitAction { .. }))
+    );
+    let mut app = ready();
+    click(&mut app, "Summary");
+    app.frame(FrameIn::new(vec![crate::test_events::text(
+        "Draft from Working Copy",
+    )]));
+    click(&mut app, "Commit (1)…");
+    assert!(
+        matches!(action(&app).2,Command::Prepare(Request::Stage(r)) if matches!(*r,stage::Request::Compose{..}))
+    );
+    app.frame(FrameIn::idle());
+    text(&app.frame(FrameIn::idle()), "Draft from Working Copy");
+}
+
+#[test]
+fn folders_collapse_independently_and_keep_the_original_status_row() {
+    let mut app = ready();
+    let view = app.git.views.get_mut(&TabId(9)).unwrap();
+    view.receive(3, &GitQuery::Refresh, files(&["plain", "src/lib.rs"]));
+    view.next_read(0., true);
+    view.refresh_at = 60.;
+    app.git.serial = 3;
+    let out = app.frame(FrameIn::idle());
+    let staged = text(&out, "Staged   2").1.top();
+    assert!(text(&out, "lib.rs").1.top() < staged);
+    click(&mut app, "src");
+    let out = app.frame(FrameIn::idle());
+    assert!(text(&out, "lib.rs").1.top() > staged);
+    click(&mut app, "lib.rs");
+    assert_eq!(
+        read_sent(&app).1,
+        GitQuery::File {
+            row: 1,
+            staged: true
+        }
+    );
+}
+
+#[test]
+fn conflicted_file_explains_rebase_sides_and_resolves_the_selected_row() {
+    use witty_protocol::write::integration::{Kind, Ongoing, Request as Integration};
+    let mut app = ready();
+    let view = app.git.views.get_mut(&TabId(9)).unwrap();
+    let GitAnswer::Snapshot(mut data) = files(&["first", "second"]) else {
+        panic!()
+    };
+    for file in &mut data.files {
+        file.conflict = true;
+        file.xy = *b"UU";
+    }
+    data.ongoing = Some(Ongoing {
+        kind: Kind::Rebase,
+        target: None,
+        progress: Some((1, 3)),
+        remaining: None,
+        unresolved: true,
+    });
+    view.receive(3, &GitQuery::Refresh, GitAnswer::Snapshot(data));
+    view.choose(&GitQuery::File {
+        row: 1,
+        staged: false,
+    });
+    view.next_read(0., true);
+    view.refresh_at = 60.;
+    app.git.serial = 3;
+    app.frame(FrameIn::idle());
+    let out = app.frame(FrameIn::idle());
+    text(&out, "Current · rebased work");
+    text(&out, "Incoming · replayed commit");
+    text(&out, "2 conflicts");
+    text(&out, "Abort…");
+    click(&mut app, "Resolve…");
+    assert!(
+        matches!(action(&app).2,Command::Prepare(Request::Integration(r)) if matches!(*r,Integration::Open(path) if path.index==1 && path.request==3))
+    );
 }

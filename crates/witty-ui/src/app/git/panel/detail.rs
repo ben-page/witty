@@ -300,9 +300,20 @@ pub(super) fn draw(
     } else {
         String::new()
     };
-    let mut action = header_actions(ui, view, data, choice, range.as_ref(), &header);
+    let compact = ui.available_width() < 540. && matches!(choice, Some(GitQuery::File { .. }));
+    let mut action = if compact {
+        None
+    } else {
+        header_actions(ui, view, data, choice, range.as_ref(), &header)
+    };
     if let Some(GitQuery::File { row, staged }) = choice {
         let cx = super::write::Context::new(tab, view, data, None, None, c);
+        if compact {
+            action = file_menu(ui, view, &cx, *row, *staged, &header, state);
+        }
+        if data.files[*row as usize].conflict {
+            conflict(ui, &cx, *row);
+        }
         ui.horizontal_wrapped(|ui| {
             if state.running
                 || matches!(
@@ -312,7 +323,7 @@ pub(super) fn draw(
             {
                 ui.disable();
             }
-            if let Some(i) = state.file(ui, &cx, *row, *staged) {
+            if !compact && let Some(i) = state.file(ui, &cx, *row, *staged) {
                 action = Some(i.into());
             }
             if let Some(p) = &view.preview
@@ -332,4 +343,89 @@ pub(super) fn draw(
         ui.spinner();
     }
     action
+}
+
+fn conflict(ui: &mut Ui, cx: &super::write::Context<'_>, row: u32) {
+    use witty_protocol::write::integration::Kind;
+    let file = &cx.data.files[row as usize];
+    let operation = cx.data.ongoing.as_ref();
+    let c = cx.c;
+    ui.add_space(4.);
+    ui.colored_label(c.warn_text, "Unresolved conflict");
+    ui.columns(2, |columns| {
+        for (i, col) in columns.iter_mut().enumerate() {
+            let title = match (operation.map(|o| o.kind), i) {
+                (Some(Kind::Rebase), 0) => "Current · rebased work",
+                (Some(Kind::Rebase), _) => "Incoming · replayed commit",
+                (Some(Kind::Stash), 1) => "Incoming · stash",
+                (Some(Kind::Revert), 1) => "Incoming · parent of reverted commit",
+                (_, 0) => "Current",
+                _ => "Incoming",
+            };
+            let id = if i == 0 {
+                cx.data.head.as_ref()
+            } else {
+                operation
+                    .filter(|o| o.kind != Kind::Revert)
+                    .and_then(|o| o.target.as_ref())
+            };
+            egui::Frame::new()
+                .fill(c.field)
+                .stroke(egui::Stroke::new(1., c.divider))
+                .inner_margin(10.)
+                .corner_radius(4.)
+                .show(col, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    ui.label(egui::RichText::new(title).strong().color(c.strong));
+                    ui.horizontal_wrapped(|ui| {
+                        if let Some(oid) = id {
+                            ui.monospace(short(oid)).on_hover_text(oid.as_str());
+                        }
+                        ui.label(match file.xy[i] {
+                            b'A' => "Added",
+                            b'D' => "Deleted",
+                            _ => "Modified",
+                        });
+                    });
+                });
+        }
+    });
+    ui.label("Choose Resolve to compare both versions, take a side or edit the result.");
+}
+
+fn file_menu(
+    ui: &mut Ui,
+    view: &View,
+    cx: &super::write::Context<'_>,
+    row: u32,
+    staged: bool,
+    header: &str,
+    state: &mut super::write::State,
+) -> Option<Action> {
+    let mut picked = None;
+    ui.allocate_ui_with_layout(
+        egui::vec2(ui.available_width(), 26.),
+        egui::Layout::right_to_left(egui::Align::Center),
+        |ui| {
+            ui.menu_button("File actions", |ui| {
+                if let Some(i) = state.file(ui, cx, row, staged) {
+                    picked = Some(i.into());
+                    ui.close();
+                }
+                if let Some(a) = working(ui, cx.data, cx.generation, row, view.viewer.line()) {
+                    picked = Some(a);
+                    ui.close();
+                }
+                if let Some(patch) = &view.preview
+                    && ui.button("Copy").clicked()
+                {
+                    patch.copy(ui);
+                    ui.close();
+                }
+            });
+            ui.add(Label::new(RichText::new(header).strong()).truncate())
+                .on_hover_text(header);
+        },
+    );
+    picked
 }

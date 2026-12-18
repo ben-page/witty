@@ -1,34 +1,31 @@
 //! Git tab layout. The navigation column collapses on small screens. Changes and history
 //! use the same patch pane, with a list-to-preview switch when the window is narrow.
-//! Repository controls are in `toolbar`. Actions for each comparison are in `detail`.
+//! The `changes` module draws Working Copy. Repository controls are in `toolbar`. Actions for each comparison are in `detail`.
 //! The `picker` collects approval. The `navigation` module connects worktrees and terminals.
 
-use super::{
-    Action, graph,
-    review::Intent,
-    row,
-    state::{Board, Group, View},
-    write,
-};
+use super::{Action, graph, review::Intent, row, state::View, write};
 use crate::chrome::ChromeColors;
-use egui::{Frame, Margin, Panel, ScrollArea, Ui};
+use egui::{Frame, Margin, Panel, Ui};
 use witty_protocol::{GitPageView, GitQuery, TabId};
 
+mod changes;
 mod detail;
 mod navigation;
 mod picker;
 mod toolbar;
 
+pub(super) use changes::Tree;
 use navigation::Navigation;
 pub(super) use navigation::{Lists, Sidebar};
 
 const COMPACT: f32 = 595.0;
 const SIDEBAR: f32 = 875.0;
 
-fn frame(fill: egui::Color32) -> Frame {
+fn frame(c: &ChromeColors, fill: egui::Color32) -> Frame {
     Frame::new()
         .fill(fill)
-        .inner_margin(Margin::symmetric(10, 8))
+        .stroke(egui::Stroke::new(1., c.divider))
+        .inner_margin(Margin::symmetric(12, 10))
 }
 
 pub(super) fn draw(
@@ -42,11 +39,15 @@ pub(super) fn draw(
     ui.painter().rect_filled(ui.max_rect(), 0.0, c.well);
     let style = ui.style_mut();
     style.visuals.override_text_color = Some(c.text);
+    style.visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1., c.divider);
+    style.visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1., c.button_edge);
+    style.visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1., c.link_text);
     style.visuals.widgets.inactive.bg_fill = c.button;
     style.visuals.widgets.hovered.bg_fill = c.button_hover;
     style.visuals.selection.bg_fill = c.selection;
     style.visuals.extreme_bg_color = c.field;
-    style.spacing.button_padding = egui::vec2(8.0, 5.0);
+    style.spacing.item_spacing = egui::vec2(8., 6.);
+    style.spacing.button_padding = egui::vec2(9.0, 5.0);
     if view.board.is_none() {
         if (view.authorized || !view.checked) && view.error.is_none() {
             ui.centered_and_justified(Ui::spinner);
@@ -99,7 +100,7 @@ fn toolbar(
             .default_size(220.0)
             .size_range(184.0..=(width * 0.32))
             .resizable(true)
-            .frame(frame(c.card))
+            .frame(frame(c, c.card))
             .show(ui, |ui| {
                 action = nav.draw(ui, &mut view.sidebar);
             });
@@ -107,7 +108,7 @@ fn toolbar(
     let compact = ui.available_width() < COMPACT;
     Panel::top(("git-toolbar", tab))
         .resizable(false)
-        .frame(frame(c.card_header))
+        .frame(frame(c, c.card_header))
         .show(ui, |ui| {
             let controls = toolbar::Controls {
                 wide,
@@ -148,7 +149,20 @@ fn contents(
     let page = view.page();
     let selection = view.selected();
     let mut picked = None;
+    if compact && page == GitPageView::Changes {
+        picked = footer(ui, tab, view, c, state);
+    }
     if !compact || !view.compact_patch {
+        let cx = write::Context {
+            tab,
+            data,
+            c,
+            generation: view.generation,
+            selected: selection.clone(),
+            commit: view.review.here.commit.as_ref(),
+            patch: view.patch_id,
+            background: None,
+        };
         let mut list = |ui: &mut Ui| {
             if page == GitPageView::History {
                 if matches!(selection, Some(GitQuery::History(_))) {
@@ -164,24 +178,14 @@ fn contents(
                     marked: view.review.marked.as_deref(),
                     reveal: std::mem::take(&mut view.reveal),
                 };
-                picked = graph::draw(ui, &mut view.history, input, c).map(Action::Review);
+                picked = graph::draw(ui, &mut view.history, input, &cx, state);
             } else {
-                let cx = write::Context {
-                    tab,
-                    data,
-                    c,
-                    generation: view.generation,
-                    selected: selection.clone(),
-                    commit: None,
-                    patch: view.patch_id,
-                    background: None,
-                };
-                picked = changes(ui, board, &cx, state);
+                picked = changes::draw(ui, board, &cx, state, &mut view.trees).or(picked.take());
             }
         };
         if compact {
             egui::CentralPanel::default()
-                .frame(frame(c.well))
+                .frame(frame(c, c.well))
                 .show(ui, list);
         } else if page == GitPageView::History {
             let h = ui.available_height();
@@ -189,7 +193,7 @@ fn contents(
                 .resizable(true)
                 .default_size(h * 0.44)
                 .size_range(76.0..=(h - 184.0).max(76.0))
-                .frame(frame(c.field))
+                .frame(frame(c, c.field))
                 .show(ui, |ui| {
                     // The spinner, an empty search and a full page all keep the user's divider.
                     ui.set_min_height(ui.available_height());
@@ -198,15 +202,18 @@ fn contents(
         } else {
             Panel::left(("git-paths", tab))
                 .resizable(true)
-                .default_size(260.0)
-                .size_range(170.0..=(ui.available_width() * 0.54).max(170.0))
-                .frame(frame(c.field))
+                .default_size(280.0)
+                .size_range(210.0..=(ui.available_width() * 0.48).max(210.0))
+                .frame(frame(c, c.field))
                 .show(ui, list);
         }
     }
+    if !compact && page == GitPageView::Changes {
+        picked = footer(ui, tab, view, c, state).or(picked);
+    }
     if !compact || view.compact_patch {
         egui::CentralPanel::default()
-            .frame(frame(c.well))
+            .frame(frame(c, c.well))
             .show(ui, |ui| {
                 if let Some(action) = detail::draw(ui, view, selection.as_ref(), c, tab, state) {
                     picked = Some(action);
@@ -219,85 +226,24 @@ fn contents(
     picked
 }
 
-fn changes(
+fn footer(
     ui: &mut Ui,
-    b: &Board,
-    cx: &write::Context<'_>,
+    tab: TabId,
+    view: &View,
+    c: &ChromeColors,
     state: &mut write::State,
 ) -> Option<Action> {
-    let (generation, selected, c) = (cx.generation, cx.selected.as_ref(), cx.c);
-    if b.changes.is_empty() {
-        ui.strong("Working tree clean");
-        ui.label("Select History to inspect a commit.");
-        return None;
-    }
-    let mut picked = None;
-    ScrollArea::vertical().id_salt("git-files").show(ui, |ui| {
-        let mut offset = 0;
-        for group in [Group::Conflicts, Group::Unstaged, Group::Staged] {
-            let count = b.changes[offset..]
-                .iter()
-                .take_while(|change| change.group == group)
-                .count();
-            if count == 0 {
-                continue;
-            }
-            ui.strong(format!("{}   {count}", group.label()));
-            ui.add_space(5.0);
-            let row_height = 26.0;
-            let step = row_height + ui.spacing().item_spacing.y;
-            let top = ui.next_widget_position().y;
-            let (rect, _) = ui.allocate_exact_size(
-                egui::vec2(
-                    ui.available_width(),
-                    f32::from(u16::try_from(count).unwrap_or_default()) * step,
-                ),
-                egui::Sense::hover(),
-            );
-            for (i, change) in b.changes[offset..offset + count].iter().enumerate() {
-                let mut cell = rect;
-                cell.set_top(top + f32::from(u16::try_from(i).unwrap_or_default()) * step);
-                cell.set_height(row_height);
-                if !ui.is_rect_visible(cell) {
-                    continue;
-                }
-                let file = &b.data.files[change.row as usize];
-                let code = if file.conflict {
-                    'U'
-                } else {
-                    char::from(file.xy[usize::from(group != Group::Staged)])
-                };
-                let q = change.query();
-                let name = file.original.as_ref().map_or_else(
-                    || file.path.to_string(),
-                    |from| format!("{from} → {}", file.path),
-                );
-                let color = match code {
-                    'A' | '?' => c.status_text.done,
-                    'U' | 'D' => c.error_text,
-                    _ => c.text,
-                };
-                let id = ui.scope_id().with((group.label(), file.path.as_str()));
-                let response = ui.interact(cell, id, egui::Sense::click());
-                row::file(ui, &response, selected == Some(&q), code, &name, color, c);
-                response.context_menu(|ui| {
-                    if let Some(intent) = state.file(ui, cx, change.row, group == Group::Staged) {
-                        picked = Some(intent.into());
-                        ui.close();
-                    }
-                    if let Some(action) = detail::working(ui, &b.data, generation, change.row, None)
-                    {
-                        picked = Some(action);
-                        ui.close();
-                    }
-                });
-                if response.on_hover_text(name).clicked() {
-                    picked = Some(Action::Read(q));
-                }
-            }
-            offset += count;
-            ui.add_space(10.0);
-        }
-    });
-    picked
+    let data = &view.board.as_ref()?.data;
+    let cx = write::Context::new(tab, view, data, None, None, c);
+    let h = ui.available_height();
+    Panel::bottom(("git-message", tab))
+        .resizable(true)
+        .default_size(152.)
+        .size_range(78.0..=(h - 160.0).max(78.))
+        .frame(frame(c, c.card))
+        .show(ui, |ui| {
+            ui.set_min_height(ui.available_height());
+            changes::footer(ui, &cx, state)
+        })
+        .inner
 }

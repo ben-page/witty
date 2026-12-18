@@ -249,7 +249,7 @@ includes **Hide Navigation** and **Show Navigation**. In a narrow window, the li
 
 - **Working Copy** opens first when there are changes. Select a file under **Unstaged** to see the difference
   between the index and the working tree, or under **Staged** to compare HEAD with the index. A file
-  can appear in both lists. Conflicts have their own group. The branch line can also show a merge
+  can appear in both panes. Conflicted files have a red **U** in **Unstaged**. The branch line can also show a merge
   in progress or a paused rebase, cherry-pick or revert. **Copy** copies the returned preview.
 - **History** opens first on a clean checkout or a bare repository. Select a commit to read its message,
   summary and patch. A merge starts with the first parent. Use **Parents** to choose another.
@@ -281,18 +281,21 @@ tab adds nothing to Recently Closed. Closing the last tab still checks a running
 
 ### Stage and commit
 
-1. In **Working Copy**, select the file and review its diff. Use **Stage file** or **Unstage file**.
-   For several files, use **Commit → Choose files**. **Stage all** and **Unstage all** require
-   a complete list. The number on **Commit** counts staged files.
+1. In **Working Copy**, scroll the two file panes independently. Click a folder to fold it.
+   Select a file and review its diff. Double-click to stage or unstage it, or right-click for
+   file actions. **Stage all** and **Unstage all** require a complete list. Right-click either
+   pane heading for **Choose files**. In narrow previews use **File actions** for whole-file
+   commands. The number on **Commit** counts staged files.
 2. To include part of a text change, right-click a hunk or check individual added and removed
    lines in the gutter. Space checks lines in a selection. For a replacement, check both the
    removed and added lines. Review the patch that will actually apply. If the diff is incomplete,
    try **Show more**. Witty stops if it cannot apply just your selection.
-3. Choose **Commit → Write commit**, enter the summary and description, then **Review commit**.
+3. Enter the summary and description below the diff. Choose **Commit**, then **Review commit**.
+   To save unfinished work instead, choose **Stash** beside **Commit**.
    **Recent messages** and **Load template** can fill in the message. You can change the author
    for this commit, add a sign-off or request a signed commit. **Amend** replaces the tip.
    Check its ID and the preview before confirming.
-4. After a failed hook, check **Details** and the refreshed file lists. **Draft → Resume commit**
+4. After a failed hook, check **Details** and the refreshed file lists. **Commit**
    returns to the message. **Keep draft and close** also leaves it available when you come back
    to this tab and worktree in the same window.
 
@@ -301,8 +304,10 @@ removes selected untracked files. Check which paths the confirmation lists befor
 
 ### Manage branches, stashes and worktrees
 
-Use **Manage** or right-click an item in the sidebar. Inspect a commit first to use it as the
-starting point for a new branch, tag or worktree.
+Right-click a sidebar heading to create or manage entries, even when the list is empty.
+For example, right-click **Worktrees** and choose **New worktree**. Right-click a branch to
+start a worktree there, or right-click a commit to create a branch or tag at that revision.
+These actions use the row you clicked, even if the diff shows another commit.
 
 - **Branches** shows where a branch is checked out. You can switch, create, rename, set an
   upstream, track a remote branch or check out a commit with a detached HEAD. If local changes
@@ -320,8 +325,10 @@ starting point for a new branch, tag or worktree.
 
 ### Integrate and resolve conflicts
 
-Choose **Integrate** to fast-forward, merge, squash, rebase, cherry-pick or revert. Review the
-execution order for a sequence of up to 64 commits. A squash leaves changes for you to commit.
+Right-click the source branch or commit to merge into your current branch or rebase the
+current branch onto that revision. Right-click a commit to cherry-pick or revert it. **More
+actions** includes fast-forward, squash merge and sequences of up to 64 commits. Review the
+execution order before confirming. A squash leaves changes for you to commit.
 If Git stopped during an operation, even one started in a terminal, return to its worktree to
 see the available actions.
 
@@ -342,12 +349,12 @@ From the Git picker choose **Init** or **Clone** and enter the absolute path of 
 under an existing parent. Open the result with **Open in Next Tab**. After an interrupted clone,
 inspect the destination before starting again.
 
-On a repository, choose **Remote → Manage remotes** to add, change or remove a remote. Enter
+Right-click **Remotes** and choose **Manage remotes** to add, change or remove a remote. Enter
 an absolute local path or a Git transport address such as `git@host:team/project.git` or
 `https://host/team/project.git`. Keep credentials out of the address.
 
 - **Fetch** updates local tracking refs. Check **Prune stale tracking refs** to review removals.
-  **Incoming and outgoing** uses local data, so fetch first for the latest commits.
+  Right-click **Remotes** for **Incoming and outgoing**. Fetch first for the latest commits.
 - **Fetch every five minutes** asks you to review the remote once. It runs while the Git tab is
   active and focused, skips pruning and cannot prompt for credentials. You can select one remote
   per tab. Use **Stop automatic fetch** to turn it off. It ends when the workspace detaches.
@@ -356,6 +363,8 @@ an absolute local path or a Git transport address such as `git@host:team/project
 - **Push** lets you choose a local branch or tag and the destination name, including a new one.
   Check both before confirming. You can also set a branch's upstream. **Force with lease** and
   **Delete remote ref** depend on the remote tip shown in the review. If it moves, review again.
+  On a remote branch, **Delete local tracking ref** removes only your local copy of the ref.
+  **Delete remote branch** requests deletion on the server.
 
 Git can use your configured credential helpers, signing setup and SSH agent. Check a new SSH host
 fingerprint with the server administrator before accepting. Witty sends each prompt answer once
@@ -364,8 +373,8 @@ its own window may require separate setup.
 
 ### Rewrite and recover history
 
-Select the **oldest commit to include** in History. Choose **Tools → Interactive rebase** and
-**Load commits**. The range ends at this checkout's HEAD. Check the order from oldest to newest
+Right-click the **oldest commit to include** in History. Choose **More actions →
+Interactive rebase from here**. The range ends at this checkout's HEAD. Check the order from oldest to newest
 and the destination before starting. Rewriting a published branch changes commit IDs for everyone
 using it.
 
@@ -380,11 +389,11 @@ using it.
   within one file, you can instead use a mixed reset to the parent outside a rebase and stage
   the parts separately.
 - If a conflict interrupts the replay, [resolve it](#integrate-and-resolve-conflicts), then
-  continue or abort under **Integrate**. You can reopen the worktree to resume. A plan can
+  choose **Continue** or **Abort** above the file panes. You can reopen the worktree to resume. A plan can
   include up to 64 commits with messages up to 8 KiB each. Supported two-parent merges keep
   their topology and have restricted edits. Unsupported ranges are rejected before starting.
 
-**Tools → Reset to commit** moves the current tip to the selected commit. Soft leaves the index
+Right-click the destination commit and choose **Reset … to here** to move the current tip. Soft leaves the index
 and working files alone. Mixed resets the index too. Hard also replaces tracked working files.
 **Save uncommitted work first.** Before reset, split or interactive rebase, Witty shows the old tip
 and creates a local ref under `refs/witty/recovery/` when you confirm. That ref can recover commits.
@@ -399,7 +408,7 @@ possible first bad commits. Use **Reset** in Bisect to return to the original ch
 To share a change without rewriting history, use **Tools → Export patch** for tracked unstaged
 changes, staged changes or a single non-merge commit. **Import patch** checks applicability and
 then applies and stages the change after review. Use absolute paths and patches up to 512 KiB.
-**Export ZIP** writes the tracked snapshot of the selected commit or HEAD to a new archive of
+Right-click a commit and choose **More actions → Export ZIP** to write its tracked files to a new archive of
 up to 15 MiB. Both exports require a new file name.
 
 ### Repository settings and local tools
@@ -432,14 +441,16 @@ this repository and its linked worktrees. Each tab keeps its own selection and u
 
 ### Submodules and optional Git tools
 
-- **Tools → Submodules** offers **Initialize**, **Update** and **Sync** for the selected child.
-  Open the child in a separate tab and approve its own repository. In that tab use **Find parent**
+- Right-click a submodule for **Initialize**, **Update** and **Sync**.
+  Open the child in a separate tab and approve its own repository. Right-click **Submodules**,
+  choose **Manage submodules**, then use **Find parent**
   and **Return to parent** to revisit the enclosing worktree.
 - **Tools → Git LFS** requires Git LFS on the server's PATH. Track a pattern, review the
   resulting attributes file, fetch objects, pull them into the checkout, list locks or lock
   and unlock a file. Check the remote and endpoint before confirming. If another user holds a
   lock, contact the owner before retrying.
-- **Tools → Verify signature** checks the selected commit or a tag. Configure the verifier and
+- Right-click a tag for **Verify tag signature**, or a commit for **More actions → Verify commit
+  signature**. Configure the verifier and
   trusted keys for the signature format in Git on the server.
 - **Tools → Git-flow** requires the AVH edition of git-flow on the server's PATH. Initialize the
   workflow or start and finish a feature, release or hotfix. Finish keeps the source branch.
@@ -473,8 +484,8 @@ Use **Search history** for a message, author, commit ID or prefix, dates or a re
 path. Dates use the committer's day in UTC, including both endpoints. The search uses the starting
 ref selected under **Refs**. Choose **Reset** to return to all refs.
 
-1. Right-click the older commit or a sidebar branch and choose **Mark for comparison**.
-2. Right-click the other commit or branch. **Compare with marked** shows the difference between
+1. Right-click the older commit or a sidebar branch and choose **Compare → Mark for comparison**.
+2. Right-click the other commit or branch. **Compare → Compare with marked** shows the difference between
    their trees. **Compare from merge base** shows what changed on the second side since their
    common ancestor. Witty asks you to choose another comparison if there is no single merge base.
 3. Choose **Files** for the changed paths, then a path for its patch. A rename shows both names.

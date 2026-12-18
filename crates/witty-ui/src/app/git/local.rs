@@ -98,16 +98,12 @@ impl State {
             ui.close();
             return Some(Intent::Local(Request::Images(selected?)));
         }
-        let commit = cx.commit.or(cx.data.head.as_ref());
-        if ui
-            .add_enabled(commit.is_some(), Button::new("Export ZIP…"))
-            .clicked()
-        {
-            self.archive = commit.cloned();
-            self.open = true;
-            ui.close();
-        }
         None
+    }
+
+    pub(super) fn archive(&mut self, at: &Oid) {
+        self.archive = Some(at.clone());
+        self.open = true;
     }
     pub(super) fn active(&self) -> bool {
         self.open

@@ -256,7 +256,7 @@ impl Picks {
                 self.over_limit = false;
                 self.anchor = None;
             }
-            if count == 0 && ui.available_width() > 190.0 {
+            if count == 0 && ui.available_size_before_wrap().x > 190.0 {
                 ui.colored_label(cx.c.dim, "Check lines or press Space");
             }
         });

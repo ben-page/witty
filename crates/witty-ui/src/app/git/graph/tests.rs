@@ -69,8 +69,22 @@ impl Screen {
                     marked: None,
                     reveal: self.selected.is_some(),
                 },
-                &c,
-            );
+                &write::Context {
+                    tab: witty_protocol::TabId(1),
+                    data: &self.data,
+                    c: &c,
+                    generation: 1,
+                    selected: None,
+                    commit: None,
+                    patch: None,
+                    background: None,
+                },
+                &mut write::State::default(),
+            )
+            .and_then(|a| match a {
+                Action::Review(i) => Some(i),
+                _ => None,
+            });
         });
         out.textures_delta.clear();
         (out, action)

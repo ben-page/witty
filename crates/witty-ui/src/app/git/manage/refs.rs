@@ -66,7 +66,7 @@ impl TagDraft {
 
 impl State {
     pub(super) fn create(&mut self, ui: &mut Ui, cx: &Context<'_>, page: Page) -> Option<Intent> {
-        if let (Some(commit), Some(head)) = (cx.commit, cx.data.head.as_ref())
+        if let (Some(commit), Some(head)) = (self.source.as_ref(), cx.data.head.as_ref())
             && commit != head
         {
             ui.horizontal_wrapped(|ui| {
@@ -205,7 +205,7 @@ impl State {
         }
         let editable = occupied.is_none_or(|w| w.path == cx.data.root);
         if editable {
-            ui.collapsing("Rename branch", |ui| {
+            self.section("Rename branch").show(ui, |ui| {
                 field(ui, cx, &mut self.name, "New branch name");
                 let valid = short_name(ui, &self.name).filter(|s| s != &item.name);
                 if let Some(name) = valid
@@ -214,7 +214,7 @@ impl State {
                     intent = Some(Intent::Manage(Request::Rename { row, name }));
                 }
             });
-            ui.collapsing("Set upstream", |ui| {
+            self.section("Set upstream").show(ui, |ui| {
                 if let Some(remote) = self.upstream.draw(ui, cx, Page::Remotes)
                     && ui.button("Review upstream").clicked()
                 {

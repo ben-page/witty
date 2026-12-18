@@ -10,6 +10,7 @@ use witty_protocol::{
     write::{extensions, integration, local, manage, recovery, remote, rewrite, stage},
 };
 
+#[derive(Clone)]
 pub(super) struct Context<'a> {
     pub tab: TabId,
     pub data: &'a GitSnapshot,

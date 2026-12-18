@@ -28,21 +28,20 @@ pub(super) struct State {
 
 impl State {
     pub(super) fn button(&mut self, ui: &mut Ui, cx: &Context<'_>) -> Option<Intent> {
-        let available = !cx.data.bare && cx.data.head.is_some() && cx.data.ongoing.is_none();
-        if ui
-            .add_enabled(available, Button::new("Interactive rebase…"))
-            .on_disabled_hover_text("Check out a branch and finish the current Git operation.")
-            .clicked()
-        {
-            ui.close();
-            if !self.dirty() {
-                self.generation = cx.generation;
-                cx.data.branch.as_str().clone_into(&mut self.branch);
-                self.first = cx.commit.or(cx.data.head.as_ref()).cloned();
-            }
+        if self.dirty() && !cx.data.bare && ui.button("Resume interactive rebase…").clicked() {
             self.open = true;
+            ui.close();
         }
         None
+    }
+
+    pub(super) fn start(&mut self, cx: &Context<'_>, at: &Oid) -> Intent {
+        self.reset();
+        self.open = true;
+        self.generation = cx.generation;
+        cx.data.branch.as_str().clone_into(&mut self.branch);
+        self.first = Some(at.clone());
+        Intent::Rewrite(Request::Inspect(at.clone()))
     }
 
     pub(super) fn active(&self) -> bool {

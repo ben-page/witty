@@ -1,4 +1,4 @@
-//! The Integrate menu and worktree-local resolver. `picker` orders commits,
+//! Ongoing operations and worktree-local resolver. `picker` orders commits,
 //! `editor` labels the three stages, `blocks` finds editable conflicts and
 //! `page` bounds text layout. `tests` exercises recovery and both layouts.
 
@@ -35,64 +35,70 @@ pub(super) struct State {
 }
 
 impl State {
-    pub(super) fn button(&mut self, ui: &mut Ui, cx: &Context<'_>) -> Option<Intent> {
+    pub(super) fn pick(&mut self, mode: witty_protocol::write::integration::Mode, at: &Oid) {
+        self.picker = Some(Picker::new(mode, Some(at)));
+        self.open = true;
+    }
+
+    pub(super) fn operation(&mut self, ui: &mut Ui, cx: &Context<'_>) -> Option<Intent> {
         if cx.data.bare {
             return None;
         }
-        let title = if self.dirty() {
-            "Resolve •"
-        } else {
-            "Integrate"
-        };
-        let mut result = None;
-        ui.menu_button(title, |ui| {
-            if self.dirty() {
-                if ui.button("Resume edited result…").clicked() {
-                    self.open = true;
-                    ui.close();
-                }
-                ui.label("Save or discard the current edits before changing the operation.");
-                return;
+        if self.dirty() {
+            if ui.button("Resume edited result…").clicked() {
+                self.open = true;
             }
-            if let Some(state) = &cx.data.ongoing {
-                ui.strong(state.label());
-                if let Some(id) = &state.target {
-                    ui.monospace(short(id)).on_hover_text(id.as_str());
-                }
-                if state.kind == Kind::Stash {
-                    ui.label("These changes match a saved stash.");
-                }
-                if let Some(index) = cx.data.files.iter().position(|f| f.conflict)
-                    && let Ok(row) = u32::try_from(index)
-                    && let Some(intent) = self.conflict(ui, cx, row)
+            return None;
+        }
+        let state = cx.data.ongoing.as_ref()?;
+        let mut result = None;
+        ui.horizontal_wrapped(|ui| {
+            let count = cx.data.files.iter().filter(|f| f.conflict).count();
+            if count > 0 {
+                ui.colored_label(
+                    cx.c.warn_text,
+                    format!(
+                        "{count} {}",
+                        if count == 1 { "conflict" } else { "conflicts" }
+                    ),
+                );
+            }
+            if let Some(id) = &state.target {
+                ui.monospace(short(id)).on_hover_text(id.as_str());
+            }
+            if state.kind == Kind::Stash {
+                ui.label("These changes match a saved stash.");
+            }
+            let selected = match cx.selected {
+                Some(witty_protocol::GitQuery::File { row, .. })
+                    if cx.data.files.get(row as usize).is_some_and(|f| f.conflict) =>
                 {
-                    result = Some(intent);
+                    Some(row)
                 }
-                if state.kind == Kind::Squash
-                    && !state.unresolved
-                    && ui.button("Commit staged changes…").clicked()
-                {
-                    result = Some(Intent::Compose);
-                }
-                for (action, name) in [
-                    (Action::Continue, "Continue…"),
-                    (Action::Skip, "Skip…"),
-                    (Action::Abort, "Abort…"),
-                ] {
-                    if state.permits(action) && ui.button(name).clicked() {
-                        result = Some(Intent::Integration(Request::Transition(action)));
-                    }
-                }
-                if result.is_some() {
-                    ui.close();
-                }
-            } else {
-                for (mode, name) in picker::MODES {
-                    if ui.button(format!("{name}…")).clicked() {
-                        self.picker = Some(Picker::new(mode, cx.commit));
-                        self.open = true;
-                        ui.close();
-                    }
+                _ => None,
+            };
+            if let Some(row) = selected.or_else(|| {
+                cx.data
+                    .files
+                    .iter()
+                    .position(|f| f.conflict)
+                    .and_then(|i| u32::try_from(i).ok())
+            }) {
+                result = self.conflict(ui, cx, row);
+            }
+            if state.kind == Kind::Squash
+                && !state.unresolved
+                && ui.button("Commit staged changes…").clicked()
+            {
+                result = Some(Intent::Compose);
+            }
+            for (action, name) in [
+                (Action::Continue, "Continue…"),
+                (Action::Skip, "Skip…"),
+                (Action::Abort, "Abort…"),
+            ] {
+                if state.permits(action) && ui.button(name).clicked() {
+                    result = Some(Intent::Integration(Request::Transition(action)));
                 }
             }
         });
