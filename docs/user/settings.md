@@ -401,9 +401,13 @@ with its default value. `${HOME}/bin/nvim` doesn't count. Beside `env`, a `$` in
 well, since `env -S` expands a bare `$SHELL` in some versions (uutils coreutils 0.0.27 through 0.9.0, read in its
 source); `nvim -c 'cd $HOME' -c e {file}` is fine.
 
+After a possible shell name, Witty treats any later word containing `${` as a possible command option such as
+`-c`. With `env` or `uu-env`, a bare `$` also counts. Witty checks the template without reading the variables.
+It refuses both `env -S 'bash ${O}' {file}` and `env -S '${EDITOR} ${ARGS}' {file}`. Use a script that takes
+`{file}` as an argument, or name the editor directly, as in `env -S 'nvim ${ARGS}' {file}`.
+
 Witty can't tell when a program runs or evaluates an argument of its own (`watch`, `ssh`, `python -c {file}`,
-`env --split-string={file}`), so don't give it `{file}`. Nor does it see a shell's option that comes from a
-variable (`env -S 'bash ${O}' {file}` with `O` set to `-c`).
+`env --split-string={file}`), so don't give it `{file}`.
 
 A terminal editor opens in a new tab, in the folder of the terminal you clicked. A GUI editor starts on its own. A
 template whose program Witty doesn't know runs as a GUI editor, unless `editor_in_tab` is `true`: then every template

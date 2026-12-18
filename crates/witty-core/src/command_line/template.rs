@@ -23,6 +23,15 @@ pub enum TemplateProblem {
         /// The shell word found.
         word: String,
     },
+    /// A variable in a later word could supply a shell option.
+    #[error(
+        "a variable after \"{word}\" could supply a shell option such as -c and run the file's name as code. \
+         Put the command in a script and give the script {{file}}"
+    )]
+    ShellVariable {
+        /// The shell word found.
+        word: String,
+    },
     /// The words nest too deeply, or flatten to too much text, to check.
     #[error("its quoting is nested too deeply to check")]
     TooNested,
@@ -145,8 +154,17 @@ struct Flat {
     words: Vec<String>,
     /// Where the last word that [`may_give_a_command_string`] stands in `words`.
     last_option: Option<usize>,
+    /// One pair of prefixes per split. The containing word and its parts must not count as two variables.
+    expansions: Vec<BeforeExpansion>,
     /// How many more bytes `words` may take.
     budget: usize,
+}
+
+/// Indices in [`Flat::words`]. Search only the prefix before the last possible variable option in this split.
+struct BeforeExpansion {
+    start: usize,
+    braced: usize,
+    dollar: usize,
 }
 
 impl Flat {
@@ -163,7 +181,15 @@ impl Flat {
     /// Returns `None`, and the caller refuses the template, when there is more to flatten past `depth` levels or the
     /// words would pass the budget.
     fn add(&mut self, words: &[String], of_plus: bool, depth: usize) -> Option<()> {
+        let start = self.words.len();
+        let (mut braced, mut dollar) = (start, start);
         for (i, word) in words.iter().enumerate() {
+            if word.contains('$') {
+                dollar = self.words.len();
+                if word.contains("${") {
+                    braced = dollar;
+                }
+            }
             let plus_head = of_plus && i == 0 && words.len() > 1;
             let value = word
                 .starts_with('-')
@@ -183,6 +209,13 @@ impl Flat {
                     self.add_parts(value, depth)?;
                 }
             }
+        }
+        if dollar > start {
+            self.expansions.push(BeforeExpansion {
+                start,
+                braced,
+                dollar,
+            });
         }
         Some(())
     }
@@ -316,33 +349,60 @@ fn may_give_a_command_string(word: &str) -> bool {
 /// space and a word whose quotes don't balance split at whitespace. This covers `env -S` and `--split-string=`. A
 /// template nested deeper than four splits, or one that flattens past 64 KiB, is refused: the limits fail closed. It
 /// was written against `env`, `busybox`, `nice`, `nohup`, `setsid`, `stdbuf`, `timeout`, `sudo` and `flatpak-spawn`.
-/// The false positive kept: `tool --lang sh --color {file}` is refused. The limit: an option that comes from an
-/// expansion is not seen, as in `env -S 'bash ${O}' {file}` with `O=-c`.
+/// A later variable can also supply an option. Check each split separately so a single expansion cannot be both
+/// the shell and its option. A variable editor with variable arguments is refused even if it names an ordinary editor.
 fn check_no_shell(words: &[String]) -> Result<(), TemplateProblem> {
     let mut flat = Flat {
         words: Vec::new(),
         last_option: None,
+        expansions: Vec::new(),
         budget: FLATTEN_BYTES,
     };
     if flat.add(words, false, FLATTEN_DEPTH).is_none() {
         return Err(TemplateProblem::TooNested);
     }
-    let Some(last) = flat.last_option else {
+    if flat.last_option.is_none() && flat.expansions.is_empty() {
         return Ok(());
-    };
+    }
     let env_splits = flat
         .words
         .iter()
         .any(|w| matches!(file_name(w), "env" | "uu-env"));
-    let mut shells = flat.words[..last]
-        .iter()
-        .filter(|w| is_shell(w, env_splits));
+    if let Some(last) = flat.last_option
+        && let Some(word) = shell_word(&flat.words[..last], env_splits)
+    {
+        return Err(TemplateProblem::RunsShell { word });
+    }
+    for prefix in flat.expansions {
+        let end = if env_splits {
+            prefix.dollar
+        } else {
+            prefix.braced
+        };
+        let earlier = &flat.words[prefix.start..end];
+        if let Some(word) = shell_word(earlier, env_splits) {
+            return Err(TemplateProblem::ShellVariable { word });
+        }
+        // A default like ${X:/my dir/bash} can straddle parts of a split. Check only the prefix
+        // before the possible option, so its own variable cannot make the prefix a shell.
+        if earlier.len() > 1 && earlier.iter().any(|w| w.contains("${")) {
+            let word = earlier.join(" ");
+            if an_expansion_ends_a_path(&word) {
+                return Err(TemplateProblem::ShellVariable { word });
+            }
+        }
+    }
+    Ok(())
+}
+
+fn shell_word(words: &[String], env_splits: bool) -> Option<String> {
+    let mut shells = words.iter().filter(|w| is_shell(w, env_splits));
     // Name the first match that is a word of its own; a match holding whitespace is named only when no part is.
     let first = shells.clone().next();
-    let named = shells.find(|w| !w.contains(char::is_whitespace)).or(first);
-    named.map_or(Ok(()), |word| {
-        Err(TemplateProblem::RunsShell { word: word.clone() })
-    })
+    shells
+        .find(|w| !w.contains(char::is_whitespace))
+        .or(first)
+        .cloned()
 }
 
 #[cfg(test)]

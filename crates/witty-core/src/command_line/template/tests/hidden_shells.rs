@@ -55,6 +55,51 @@ fn an_option_in_the_value_of_another_is_read_too() {
 }
 
 #[test]
+fn a_later_expansion_can_supply_a_shell_option() {
+    // A literal option still gets the original diagnostic, even with a later variable.
+    assert_shells(&[("bash -c ${O} {file}", "bash")]);
+    for (template, shell) in [
+        ("env -S 'bash ${O}' {file}", "bash"),
+        ("env -S 'bash -${O}' {file}", "bash"),
+        ("env -S 'bash ${O:-c}' {file}", "bash"),
+        ("env -S '${EDITOR} ${ARGS}' {file}", "${EDITOR}"),
+        ("sudo /usr/bin/env -S 'sh $O' {file}", "sh"),
+        ("uu-env --split-string='zsh +$O' {file}", "zsh"),
+        (r"env -S'bash\_${O}' {file}", "bash"),
+        ("wrapper bash args=${O} {file}", "bash"),
+        (
+            "env -S '${X:/my dir/bash} ${O}' {file}",
+            "${X:/my dir/bash}",
+        ),
+        ("sh ${O}", "sh"),
+        ("sh ${O} 'open {file}'", "sh"),
+    ] {
+        assert_eq!(
+            problem(template),
+            Some(TemplateProblem::ShellVariable { word: shell.into() }),
+            "{template:?}"
+        );
+    }
+}
+
+#[test]
+fn one_variable_is_not_both_the_program_and_its_option() {
+    assert_loads(&[
+        "nvim +{line} {file}",
+        "./my-open {file}",
+        "sh open.sh {file}",
+        "env -S 'bash open.sh' {file}",
+        "bash $O {file}",
+        "env -S '${EDITOR} --wait' {file}",
+        "env -S 'nvim ${ARGS}' {file}",
+        "env --split-string='nvim $ARGS' {file}",
+        "env -S '${HOME}/bin/nvim ${ARGS}' {file}",
+        "env -S 'X=${VALUE} bash open.sh' {file}",
+        "env -S '${X:/my dir}/bin/nvim ${ARGS}' {file}",
+    ]);
+}
+
+#[test]
 fn an_option_may_start_with_a_plus() {
     assert_shells(&[
         ("bash +c {file}", "bash"),

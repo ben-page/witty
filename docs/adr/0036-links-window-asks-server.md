@@ -1,6 +1,6 @@
 # 0036. Links: the window asks the server; the engine keeps the folder per mark; file checks and opens run in the window's worker
 
-- Status: Accepted (2026-12-11); revised 2026-12-14 (#254, #410); revised 2026-12-15 (#257, #264, #629, #656); revised 2026-12-17 (#263)
+- Status: Accepted (2026-12-11); revised 2026-12-14 (#254, #410); revised 2026-12-15 (#257, #264, #629, #656); revised 2026-12-17 (#263); revised 2026-12-18 (#682)
 - Date: 2026-12-09
 - Deciders: owner, Claude session
 
@@ -89,12 +89,14 @@ The forces:
   program is a placeholder, that is a shell running a command string (`sh -c`, `bash -lc`, …), or that holds `{file}`
   inside a larger word; `plan_open` plans the desktop opener for one. A shell running a command string is refused
   wherever it stands in the template (`env sh -c …`), also behind the quoting of `env -S`, and whether its option starts
-  with `-` or `+`. `{file}` may appear only as a word of its own: bare, `{file}:{line}:{col}`, `--option={file}` or
-  `file://{file}`; a word that holds it inside other text (`nvim -c 'e {file}'`, `vim +e{file}`) is refused, since a
-  program could read the file's name as code. The config says which word and why. Witty can't tell when a program runs
-  or evaluates an argument of its own (`watch`, `ssh`, `python -c {file}`), so a template for such a program is the
-  user's to write safely. A template runs in a tab when the table knows its program as a terminal editor, or when
-  `editor_in_tab` is set.
+  with `-` or `+`. After a possible shell name, any later word containing `${` counts as a possible command option.
+  A bare `$` counts too when the template names `env` or `uu-env`. A single expansion cannot count as both the
+  shell and the option. `{file}` may appear only as a word of its own: bare, `{file}:{line}:{col}`,
+  `--option={file}` or `file://{file}`. A word that holds it inside other text (`nvim -c 'e {file}'`, `vim +e{file}`)
+  is refused since a program could read the file's name as code. The config says which word and why. Witty can't
+  tell when a program runs or evaluates an argument of its own (`watch`, `ssh`, `python -c {file}`), so a template
+  for such a program is the user's to write safely. A template runs in a tab when the table knows its program as
+  a terminal editor, or when `editor_in_tab` is set.
 - **The desktop opener is guarded in layers.** A text file goes to it only with no execute bit, no `#!` start, no
   `.desktop` name, no `[Desktop Entry]` line, and an `xdg-mime query filetype` answer whose default app
   (`xdg-mime query default`, asked afresh) is the default `text/plain` app, whatever its top type: the desktop
@@ -182,6 +184,13 @@ The forces:
   space, which those shells refuse; so `sh open.sh +{line}:{col} {file}` and
   `vim '+set nu' '+call cursor({line},{col})' {file}` load (`nu` is a shell's name). Witty builds no list of programs,
   so `watch nvim {file}`, `ssh host nvim {file}`, `python -c {file}` and `env --split-string={file}` still load.
+- 2026-12-18 (#682) extends the #629 shell rule in Decision. The previous sentence read
+
+  > A shell running a command string is refused wherever it stands in the template (`env sh -c …`), also behind
+  > the quoting of `env -S`, and whether its option starts with `-` or `+`.
+
+  A variable can supply `-c` even when the template spells no option. This also refuses a variable editor
+  followed by variable arguments, since both values are unknown when settings load.
 - 2026-12-15 (#656): a hover's file reads run on a pool with a deadline.
   Replaced, in Decision, the "File checks and opens" bullet's sentence on the hover's check:
   > A hover's check runs on the worker's `witty-links` thread: it `stat`s and sniffs a file target before the underline shows (cached 2 s; only an existing regular file or folder is a link; a FIFO or device is never opened for reading).
