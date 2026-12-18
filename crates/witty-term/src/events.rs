@@ -1,4 +1,8 @@
 //! The engine's events, turned into [`TermEvent`]s under Witty's policies.
+//! `sink_tests` checks every VT event sink against the same feeds.
+
+#[cfg(test)]
+mod sink_tests;
 
 use witty_core::{MAX_COMMAND_LEN, ReportState, StatusReport};
 use witty_protocol::MAX_TITLE;
