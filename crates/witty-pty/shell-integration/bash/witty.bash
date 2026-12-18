@@ -133,11 +133,37 @@ __witty_preexec() {
 }
 
 if [[ -n "${bash_preexec_imported-}${__bp_imported-}" ]]; then
-    # bash-preexec owns the DEBUG trap and PROMPT_COMMAND: use its hooks. It
-    # sets $? for each precmd function itself, so these return 0 (`set -e`).
+    # bash-preexec sets $? for each precmd function itself, so these
+    # return 0 even when the last command failed (`set -e`).
     __witty_bp_precmd() { __witty_precmd || builtin :; }
-    precmd_functions=(__witty_bp_precmd "${precmd_functions[@]}" __witty_last_history)
+    precmd_functions=(__witty_bp_precmd "${precmd_functions[@]}")
     preexec_functions+=(__witty_preexec)
+
+    # bash-preexec runs precmd before the user's PROMPT_COMMAND, which
+    # may import history. Take the baseline after that import, but before
+    # the framework arms DEBUG for the next typed command. In 0.6 and 0.7
+    # this is the delayed installer, or its final hook if already installed.
+    __witty_tail=${__bp_install_string-}
+    if [[ ${PROMPT_COMMAND[*]-} == *__bp_interactive_mode ]]; then
+        __witty_tail=__bp_interactive_mode
+    fi
+    if [[ -n $__witty_tail && ${PROMPT_COMMAND[*]-} == "$__witty_tail" ]]; then
+        # Only the installer. No user prompt command follows precmd.
+        precmd_functions+=(__witty_last_history)
+    elif [[ -n $__witty_tail && ${PROMPT_COMMAND[*]-} == "${PROMPT_COMMAND-}" &&
+            ${PROMPT_COMMAND-} == *$'\n'"$__witty_tail" ]]; then
+        PROMPT_COMMAND=${PROMPT_COMMAND%"$__witty_tail"}$'__witty_last_history\n'"$__witty_tail"
+    elif [[ "$(builtin declare -p PROMPT_COMMAND 2>/dev/null)" == "declare -a"* ]]; then
+        if [[ -n $__witty_tail && ${PROMPT_COMMAND[-1]-} == "$__witty_tail" ]]; then
+            PROMPT_COMMAND[-1]=__witty_last_history
+            PROMPT_COMMAND+=("$__witty_tail")
+        else
+            PROMPT_COMMAND+=(__witty_last_history)
+        fi
+    else
+        PROMPT_COMMAND+=$'\n__witty_last_history'
+    fi
+    builtin unset __witty_tail
 else
     # The last thing PROMPT_COMMAND runs, so nothing may follow it there.
     # The history baseline is taken here, after the user's PROMPT_COMMAND

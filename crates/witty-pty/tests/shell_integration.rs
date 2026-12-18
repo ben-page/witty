@@ -300,6 +300,60 @@ fn bash_history_baseline_follows_the_users_prompt_command() {
     );
 }
 
+// Model bash-preexec's hook order without requiring the framework. It
+// runs precmd before the user's history import. Its delayed installer
+// arms the DEBUG trap for the next command, which must be the user's.
+fn check_bash_preexec_history(set_prompt: &str) {
+    let hooks = r#"
+set -u
+unset PROMPT_COMMAND
+bash_preexec_imported=defined
+__bp_install_string=arm
+HISTIGNORE='echo private'
+PS1='[$?]$ '
+before_prompt() { for hook in "${precmd_functions[@]}"; do "$hook"; done; }
+import_line() { echo from-other-session >> "$HISTFILE"; history -n; }
+arm() { armed=1; }
+on_command() {
+    if [[ -n ${armed-} ]]; then
+        armed=
+        for hook in "${preexec_functions[@]}"; do "$hook"; done
+    fi
+}
+trap on_command DEBUG
+"#;
+    let rc = format!("{hooks}{set_prompt}\n");
+    let mut sh = launch("bash", &[(".bashrc", &rc)], true);
+    sh.wait_prompt();
+    let ev = sh.run("false");
+    assert_eq!(command_lines(&ev, &sh.nonce), ["false"], "{ev:?}");
+    assert!(ev.contains(&sh.authentic(MarkKind::CommandEnd { exit: Some(1) })));
+    sh.wait_text("[1]$");
+    let ev = sh.run("echo private");
+    assert!(ev.contains(&sh.authentic(MarkKind::CommandStart)), "{ev:?}");
+    assert!(command_lines(&ev, &sh.nonce).is_empty(), "{ev:?}");
+    sh.wait_line("private");
+    let ev = sh.run("echo visible");
+    assert_eq!(command_lines(&ev, &sh.nonce), ["echo visible"], "{ev:?}");
+}
+
+#[test]
+fn bash_preexec_baseline_follows_the_users_prompt_command() {
+    check_bash_preexec_history("PROMPT_COMMAND='before_prompt; import_line\narm'");
+}
+
+#[test]
+fn bash_preexec_baseline_follows_separate_prompt_commands() {
+    // Bash 4.4 to 5.0 run separate commands as lines of a scalar.
+    check_bash_preexec_history(
+        r"if (( BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 1) )); then
+    PROMPT_COMMAND=(before_prompt import_line arm)
+else
+    PROMPT_COMMAND=$'before_prompt\nimport_line\narm'
+fi",
+    );
+}
+
 #[test]
 fn bash_startup_files_do_not_see_the_nonce() {
     // Whatever .bashrc starts (exec tmux, keychain) must not inherit it.

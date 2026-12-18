@@ -169,6 +169,8 @@ agent = "claude-code"               # optional agent id: a-z, 0-9, _ and -, up t
   an `if` line, a line starting with a space) isn't recorded either.
 - **Bracketed paste off.** If your line editor never turns bracketed paste on (bash's `set enable-bracketed-paste
   off`), a re-run is typed 150 ms after the prompt, and a multi-line command runs line by line.
-- **Prompt frameworks.** bash-preexec, starship and powerlevel10k haven't been measured. A shared-history
-  `PROMPT_COMMAND` with bash-preexec may record the wrong command.
+- **Prompt frameworks.** Witty takes its history baseline after a shared-history `PROMPT_COMMAND` with
+  bash-preexec 0.6 and 0.7. bash-preexec removes `ignorespace` from `HISTCONTROL` and changes `ignoreboth` to
+  `ignoredups`, so a leading space alone no longer keeps a line out of history. Starship and powerlevel10k
+  haven't been measured.
 - **bash subshell-only lines.** A line that is only `( ... )` gets no marks.
