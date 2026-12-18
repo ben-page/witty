@@ -35,33 +35,47 @@ pub fn runtime_dir_in(base: &Path) -> Result<PathBuf, PlatformError> {
     check_runtime_base(base)?;
     let dir = base.join(APP_ID);
     match fs::symlink_metadata(&dir) {
-        Ok(meta) => {
-            let unsafe_dir = |reason: &str| PlatformError::UnsafeRuntimeDir {
-                path: dir.clone(),
-                reason: reason.to_owned(),
-            };
-            if meta.file_type().is_symlink() {
-                return Err(unsafe_dir("it is a symlink"));
-            }
-            if !meta.is_dir() {
-                return Err(unsafe_dir("it is not a directory"));
-            }
-            if meta.uid() != crate::own_euid() {
-                return Err(unsafe_dir("it is owned by another user"));
-            }
-            if meta.mode() & 0o077 != 0 {
-                return Err(unsafe_dir("group/other permission bits are set"));
-            }
-        }
+        Ok(meta) => check_runtime_dir(&dir, &meta)?,
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            fs::DirBuilder::new()
-                .mode(0o700)
-                .create(&dir)
-                .map_err(|e| PlatformError::io("create", &dir, e))?;
+            create_runtime_dir(&dir)?;
         }
         Err(e) => return Err(PlatformError::io("inspect", &dir, e)),
     }
     Ok(dir)
+}
+
+/// Creates a runtime folder that was missing at the first inspection.
+fn create_runtime_dir(dir: &Path) -> Result<(), PlatformError> {
+    match fs::DirBuilder::new().mode(0o700).create(dir) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            // Another starter may have won the race. Inspect what appeared without following links.
+            let meta =
+                fs::symlink_metadata(dir).map_err(|e| PlatformError::io("inspect", dir, e))?;
+            check_runtime_dir(dir, &meta)
+        }
+        Err(e) => Err(PlatformError::io("create", dir, e)),
+    }
+}
+
+fn check_runtime_dir(dir: &Path, meta: &fs::Metadata) -> Result<(), PlatformError> {
+    let unsafe_dir = |reason: &str| PlatformError::UnsafeRuntimeDir {
+        path: dir.to_path_buf(),
+        reason: reason.to_owned(),
+    };
+    if meta.file_type().is_symlink() {
+        return Err(unsafe_dir("it is a symlink"));
+    }
+    if !meta.is_dir() {
+        return Err(unsafe_dir("it is not a directory"));
+    }
+    if meta.uid() != crate::own_euid() {
+        return Err(unsafe_dir("it is owned by another user"));
+    }
+    if meta.mode() & 0o077 != 0 {
+        return Err(unsafe_dir("group/other permission bits are set"));
+    }
+    Ok(())
 }
 
 /// Refuses a runtime base that is relative (or empty), missing, not a directory, owned by another
@@ -82,16 +96,7 @@ fn check_runtime_base(base: &Path) -> Result<(), PlatformError> {
         }
         Err(e) => return Err(PlatformError::io("inspect", base, e)),
     };
-    if !meta.is_dir() {
-        return Err(unsafe_base("it is not a directory"));
-    }
-    if meta.uid() != crate::own_euid() {
-        return Err(unsafe_base("it is owned by another user"));
-    }
-    if meta.mode() & 0o077 != 0 {
-        return Err(unsafe_base("group/other permission bits are set"));
-    }
-    Ok(())
+    check_runtime_dir(base, &meta)
 }
 
 /// `$XDG_RUNTIME_DIR/witty/server.sock`.
@@ -234,6 +239,49 @@ mod tests {
         assert_eq!(mode & 0o777, 0o700);
         // Idempotent on an existing private directory.
         assert_eq!(runtime_dir_in(base.path()).unwrap(), dir);
+    }
+
+    /// The first inspection missed. Another starter creates the directory before our mkdir.
+    #[test]
+    fn a_concurrent_private_runtime_dir_is_accepted() {
+        let base = private_base();
+        let dir = runtime_dir_in(base.path()).unwrap();
+        create_runtime_dir(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_concurrent_runtime_entry_must_still_be_private() {
+        let base = private_base();
+        let dir = base.path().join(APP_ID);
+        let refused = |why: &str| {
+            assert!(matches!(
+                create_runtime_dir(&dir),
+                Err(PlatformError::UnsafeRuntimeDir { path, reason }) if path == dir && reason == why
+            ));
+        };
+
+        // Following this link would find a perfectly private directory.
+        std::os::unix::fs::symlink(base.path(), &dir).unwrap();
+        refused("it is a symlink");
+        fs::remove_file(&dir).unwrap();
+        fs::write(&dir, b"").unwrap();
+        refused("it is not a directory");
+        fs::remove_file(&dir).unwrap();
+        fs::create_dir(&dir).unwrap();
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o750)).unwrap();
+        refused("group/other permission bits are set");
+    }
+
+    #[test]
+    fn losing_the_runtime_base_preserves_the_creation_error() {
+        let base = private_base();
+        let dir = base.path().join(APP_ID);
+        base.close().unwrap();
+        assert!(matches!(
+            create_runtime_dir(&dir),
+            Err(PlatformError::Io { context: "create", path, source })
+                if path == dir && source.kind() == io::ErrorKind::NotFound
+        ));
     }
 
     #[test]
