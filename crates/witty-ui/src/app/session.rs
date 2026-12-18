@@ -139,7 +139,11 @@ impl ClientApp {
                     // The text under the selection's lines changed or was lost.
                     self.selection.clear();
                 }
+                let screen_changed = view.modes.alt_screen != u.modes.alt_screen;
                 view.apply(&u);
+                if screen_changed {
+                    self.mirror.invalidate_layout();
+                }
                 self.select_mode_updated(u.term);
                 self.seqs.push(u.seq);
                 if let Some(ov) = &mut self.overview {

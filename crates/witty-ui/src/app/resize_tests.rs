@@ -1,4 +1,4 @@
-//! A terminal away from a window and back before its next frame (#702).
+//! When the window sends a new grid size to a terminal.
 
 use witty_protocol::{ServerMsg, SplitDir, WireText};
 use witty_render::GridLimit;
@@ -132,4 +132,53 @@ fn a_return_during_an_upgrade_waits_for_the_abort() {
         size_msgs(app.take_sent()),
         [resize(term(1), pane_size(&app, term(1)))]
     );
+}
+
+#[test]
+fn the_alternate_screen_reclaims_only_its_own_scrollbar_lane() {
+    for id in [1, 3] {
+        let mut app = ClientApp::for_test();
+        app.show(with_scratch(
+            split(SplitDir::Right, term(1), term(2)),
+            term(3),
+        ));
+        app.settle();
+        let t = term(id);
+        let (grid, outer) = app.pane_rects(t);
+        let neighbour = app.pane_rects(term(2));
+        let (cols, rows) = pane_size(&app, t);
+
+        // At the test window's scale the lane is one cell wide.
+        let mut full = update(id, 1);
+        full.modes.alt_screen = true;
+        app.deliver(ServerMsg::TermUpdate(full));
+        app.frame(FrameIn::idle());
+        let mut wider = grid;
+        wider.max.x += crate::panes::SCROLL_LANE;
+        assert_eq!(app.pane_rects(t), (wider, outer));
+        assert_eq!(app.pane_rects(term(2)), neighbour);
+        assert_eq!(size_msgs(app.take_sent()), [resize(t, (cols + 1, rows))]);
+
+        app.deliver(ServerMsg::TermUpdate(update(id, 2)));
+        app.frame(FrameIn::idle());
+        assert_eq!(app.pane_rects(t), (grid, outer));
+        assert_eq!(size_msgs(app.take_sent()), [resize(t, (cols, rows))]);
+    }
+}
+
+#[test]
+fn the_alternate_screen_reclaims_the_lane_without_resizing_for_a_partial_cell() {
+    let mut app = ClientApp::for_test();
+    app.cell_px.0 = 16.0;
+    app.show(tabs(&[(1, 1)], 0));
+    app.settle();
+    let (grid, outer) = app.pane_rects(term(1));
+    let mut full = update(1, 1);
+    full.modes.alt_screen = true;
+    app.deliver(ServerMsg::TermUpdate(full));
+    app.frame(FrameIn::idle());
+    let wider = app.pane_rects(term(1)).0;
+    assert!(wider.width() > grid.width());
+    assert_eq!(wider, crate::panes::grid_rect(outer, app.ppp));
+    assert_eq!(size_msgs(app.take_sent()), []);
 }

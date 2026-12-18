@@ -210,8 +210,9 @@ A selection larger than 63 MiB, made with the keyboard or the mouse, is not copi
   first and last tab ([`[tabs] wheel_switches`](settings.md#tabs), on by default). **Shift+wheel** or a sideways
   scroll there scrolls the bar: a Scroll-style strip, or Wrap rows that overflow.
 - **The scrollbar** sits in a thin lane at the right edge of each pane. It shows while you are scrolled back, while
-  you scroll, and when the pointer is near the right edge, then fades out about a second later. A terminal on the
-  alternate screen, or with no scrollback yet, has none.
+  you scroll, and when the pointer is near the right edge, then fades out about a second later. The lane stays
+  reserved even when there is no scrollback yet. On the alternate screen, the grid takes the lane's space and gains
+  any whole columns that fit. The lane returns when the program switches back to the primary screen.
 - **Drag the thumb** to scroll; **click the lane** above or below it to move a page. Only presses in the lane go to
   the scrollbar; everywhere else the pane takes them.
 - **Typing** (a key, pasted text, or text you compose with an input method) returns a scrolled-back terminal to the live

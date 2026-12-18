@@ -8,7 +8,7 @@ use witty_config::ActivityPanelSettings;
 use witty_protocol::TerminalId;
 
 use super::{Mirror, active_tab};
-use crate::panes::{Separator, min_grid_width, pane_grid_rect, panel_split, separators};
+use crate::panes::{Separator, grid_rect, min_grid_width, pane_grid_rect, panel_split, separators};
 use crate::scratch::scratch_rect;
 
 /// One pane as laid out: its terminal, its grid rect (snapped to physical
@@ -19,7 +19,7 @@ pub(crate) struct PaneRect {
     pub term: TerminalId,
     /// Where the grid is drawn.
     pub grid: Rect,
-    /// The whole pane: padding, scrollbar lane and grid.
+    /// The whole pane: padding, optional scrollbar lane and grid.
     pub outer: Rect,
 }
 
@@ -36,8 +36,8 @@ pub(crate) struct LayoutInput<'a> {
 }
 
 /// Pane geometry of the active tab and the shown scratch terminal,
-/// recomputed only when the layout, the window area, the scratch height or
-/// its visibility changes.
+/// including which grids reserve a scrollbar lane. A screen switch
+/// invalidates this cache even when the window stays the same size.
 pub(super) struct Geometry {
     /// The area the layout fills.
     area: Rect,
@@ -105,6 +105,16 @@ impl Mirror {
         self.lay_out_scratch(input);
     }
 
+    fn pane_rect(&self, term: TerminalId, outer: Rect, ppp: f32) -> PaneRect {
+        // Keep the primary grid stable as scrollback grows and the bar fades.
+        let grid = if self.term(term).is_some_and(|v| v.modes.alt_screen) {
+            grid_rect(outer, ppp)
+        } else {
+            pane_grid_rect(outer, ppp)
+        };
+        PaneRect { term, grid, outer }
+    }
+
     fn lay_out_tab(&mut self, area: Rect, input: &LayoutInput<'_>) {
         let g = &mut self.geom;
         g.area = area;
@@ -137,13 +147,10 @@ impl Mirror {
             } else {
                 (pane, None)
             };
-            g.panes.push(PaneRect {
-                term,
-                grid: pane_grid_rect(outer, input.ppp),
-                outer,
-            });
+            let rect = self.pane_rect(term, outer, input.ppp);
+            self.geom.panes.push(rect);
             if let Some(p) = panel {
-                g.panels.push((term, p));
+                self.geom.panels.push((term, p));
             }
         }
         if let Some(view) = self
@@ -152,7 +159,7 @@ impl Mirror {
             .and_then(active_tab)
             .and_then(|tab| tab.layout())
         {
-            g.seps = separators(view, core);
+            self.geom.seps = separators(view, core);
         }
     }
 
@@ -163,11 +170,7 @@ impl Mirror {
         };
         let cell_h_pt = input.cell_px.1 / input.ppp;
         let outer = scratch_rect(self.geom.area, input.scratch_height, cell_h_pt);
-        self.geom.scratch = Some(PaneRect {
-            term,
-            grid: pane_grid_rect(outer, input.ppp),
-            outer,
-        });
+        self.geom.scratch = Some(self.pane_rect(term, outer, input.ppp));
     }
 
     /// Every pane in paint order: the active tab's, then the shown scratch
