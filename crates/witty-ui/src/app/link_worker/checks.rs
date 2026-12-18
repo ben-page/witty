@@ -21,7 +21,7 @@ use crossbeam_channel::{Receiver, Sender, unbounded};
 use witty_platform::probe::{ProbeError, ProbeGuard, Prober, Walk};
 use witty_preview::{FileFacts, FileHead, FileReader, PreviewError};
 
-/// The most threads a window's hover checks may leave stuck. At it every check is refused until a call returns. Room
+/// The most active or stuck file calls for hovers and clicks together. At it every check is refused until a call returns. Room
 /// for a few dead mounts, each of which takes one, and a read of the mount table that hangs too.
 pub(super) const HOVER_THREADS: usize = 4;
 
@@ -103,6 +103,8 @@ struct Overdue {
 /// ends when its call returns.
 pub(super) struct HoverChecks {
     prober: Prober,
+    guard: ProbeGuard,
+    deadline: Duration,
     files: Arc<dyn FileReader>,
     /// Where each check sends its answer; every check gets a clone.
     late_tx: Sender<LateCheck>,
@@ -116,18 +118,25 @@ pub(super) struct HoverChecks {
 
 impl HoverChecks {
     /// Checks through `files`, each waited for up to `deadline` (and once more when a timeout reads the mount table).
-    /// `guard` keeps the stuck paths of these checks alone, at most [`HOVER_THREADS`], so a window has one of these.
+    /// `guard` keeps the stuck paths of hover and click checks, at most [`HOVER_THREADS`], so a window has one of these.
     pub(super) fn new(files: Arc<dyn FileReader>, guard: ProbeGuard, deadline: Duration) -> Self {
-        let guard = guard.with_max_stuck(HOVER_THREADS);
+        let guard = guard.with_max_active(HOVER_THREADS);
         let (late_tx, late) = unbounded();
         Self {
-            prober: Prober::with_guard(deadline, guard).named(THREAD),
+            prober: Prober::with_guard(deadline, guard.clone()).named(THREAD),
+            guard,
+            deadline,
             files,
             late_tx,
             late,
             overdue: Vec::new(),
             next: 0,
         }
+    }
+
+    /// A click retries slow paths but shares active slots and refusals for stuck mounts.
+    pub(super) fn click_prober(&self) -> Prober {
+        Prober::with_guard(self.deadline, self.guard.clone().retry_slow()).named("witty-open-chk")
     }
 
     /// Where the checks' answers arrive. It stays open as long as `self`.
@@ -221,7 +230,11 @@ impl HoverChecks {
 
 /// What is at `path`, each path named on `walk` before it is touched; `Err` is the step `walk` refused. A read that
 /// fails finds nothing (logged).
-fn look(files: &dyn FileReader, path: &Path, walk: &Walk) -> Result<Option<Found>, ProbeError> {
+pub(super) fn look(
+    files: &dyn FileReader,
+    path: &Path,
+    walk: &Walk,
+) -> Result<Option<Found>, ProbeError> {
     let mut refused = None;
     // A mount point is UTF-8 and a name that is not cannot be one, so a lossy path still names its mount.
     let canonical = files.canonical(path, &mut |at| match walk.step(&at.to_string_lossy()) {

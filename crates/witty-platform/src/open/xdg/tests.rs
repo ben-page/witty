@@ -4,6 +4,10 @@ use super::super::reaper::program_failure;
 use super::super::tests::unwatched;
 use super::*;
 
+fn bounded_stdout(command: &mut Command, limit: Duration) -> Option<Vec<u8>> {
+    super::bounded_stdout(command, limit, None)
+}
+
 #[test]
 fn open_path_refuses_a_relative_path() {
     let err = XdgDesktop::new(None, None, None)
@@ -289,4 +293,31 @@ fn editor_vars_come_from_env_output() {
     let vars = editor_vars(b"EDITOR=\nVISUAL=a\nVISUAL=b\nMY_VISUAL=c\n");
     assert_eq!((vars.visual.as_deref(), vars.editor), (Some("b"), None));
     assert_eq!(editor_vars(b""), ShellEditor::default());
+}
+
+#[test]
+fn a_desktop_file_has_a_byte_limit_and_must_be_regular() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test.desktop");
+    let mut text = String::from("[Desktop Entry]\nName=Reader\n");
+    std::fs::write(&path, &text).unwrap();
+    assert_eq!(application_name(&path).as_deref(), Some("Reader"));
+    text.push_str(&"x".repeat(BOUNDED_OUTPUT_MAX));
+    std::fs::write(&path, text).unwrap();
+    assert!(application_name(&path).is_none());
+    assert!(application_name(dir.path()).is_none());
+    let fifo = dir.path().join("blocked.desktop");
+    rustix::fs::mknodat(
+        rustix::fs::CWD,
+        &fifo,
+        rustix::fs::FileType::Fifo,
+        rustix::fs::Mode::from_raw_mode(0o600),
+        0,
+    )
+    .unwrap();
+    let (answer, received) = crossbeam_channel::bounded(1);
+    std::thread::spawn(move || {
+        let _ = answer.send(application_name(&fifo));
+    });
+    assert_eq!(received.recv_timeout(Duration::from_secs(5)).unwrap(), None);
 }

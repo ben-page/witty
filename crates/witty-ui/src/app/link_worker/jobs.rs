@@ -4,6 +4,7 @@
 
 use std::io;
 use std::sync::Arc;
+use std::time::Instant;
 
 use witty_platform::{DesktopApp, ShellEditor};
 use witty_preview::{FileFacts, FileKind};
@@ -31,6 +32,8 @@ pub(in crate::app) enum Open {
     /// A file or folder the link's check found to be `kind`, with the desktop's opener. The worker
     /// checks it again first: it must still be there and still be `kind`, and never `Other`.
     Path {
+        /// Last instant for dispatch, including time queued on the open lane.
+        deadline: Instant,
         /// The file or folder.
         path: String,
         /// What the hover's check found.
@@ -39,6 +42,8 @@ pub(in crate::app) enum Open {
     /// A GUI editor's `argv`, started detached, opening the text file `file` (checked again as for
     /// [`Open::Path`]).
     Editor {
+        /// Last instant for dispatch, including time queued on the open lane.
+        deadline: Instant,
         /// Program and arguments, `file` one of them.
         argv: Vec<String>,
         /// The text file.
@@ -48,6 +53,8 @@ pub(in crate::app) enum Open {
     /// worker only checks `file` again (as for [`Open::Path`]); on success the window sends the
     /// `Launch`.
     InTab {
+        /// Last instant for dispatch, including time queued on the open lane.
+        deadline: Instant,
         /// Program and arguments, `file` one of them.
         argv: Vec<String>,
         /// The text file.

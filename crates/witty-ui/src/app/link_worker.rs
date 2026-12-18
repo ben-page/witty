@@ -9,8 +9,8 @@
 //!   own with a deadline; see "A file that does not answer" below.
 //! - `witty-open` runs the opens ([`Job::Open`]: their file re-check and their `Desktop` calls) and saves the
 //!   `--screenshot` image ([`Job::SaveScreenshot`]). It has its own core and never asks the login shell, so neither
-//!   waits behind a hover's file check nor the shell. Its jobs wait behind each other, in the order sent; only an open
-//!   whose own file sits on a hung mount holds the jobs after it.
+//!   waits behind a hover's file check nor the shell. Before dispatching a file click, it checks the file
+//!   afresh within [`OPEN_TIMEOUT`] of submission. A late check has no way to open anything.
 //! - `witty-launch` runs the jobs that start or become a process: a new window's process ([`Job::Launch`]) and an
 //!   upgrade's relaunch ([`Job::Relaunch`]). So neither waits behind the login shell or a file check, and one thread
 //!   keeps them in the order sent.
@@ -20,7 +20,8 @@
 //! A hover's file check and its read of a file's first bytes run through [`HoverChecks`], which waits [`PROBE_TIMEOUT`]
 //! for each, and as long again for the mount table after a timeout. A file on a hung mount then holds the hovers behind
 //! it once, by at most that. Its check keeps its thread, and the thread after it runs the next one; at most
-//! [`HOVER_THREADS`](checks::HOVER_THREADS) are left stuck.
+//! [`HOVER_THREADS`](checks::HOVER_THREADS) checks can be running or stuck between both lanes. Clicks can retry
+//! a cooling path but not a still-stuck path or mount. Each lane has two separate desktop query slots.
 //!
 //! - *Refused*: a hover on the stuck path or on its mount, and any hover while every thread is stuck. It is answered
 //!   at once with no facts, so nothing underlines, and nothing is cached: the next hover asks again. A check that
@@ -73,8 +74,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
-use witty_platform::probe::{PROBE_TIMEOUT, ProbeGuard};
-use witty_platform::{Desktop, DesktopApp, MountTable, ShellEditor};
+use witty_platform::probe::{PROBE_TIMEOUT, ProbeGuard, Prober};
+use witty_platform::{Desktop, DesktopApp, DesktopQueries, MountTable, ShellEditor};
 use witty_preview::FileReader;
 
 mod checks;
@@ -97,12 +98,19 @@ pub(super) use test_exec::HeldJobs;
 use thread::spawn_thread;
 use worker_core::Hover;
 
+/// A file click can authorize a launch only within this long of submission.
+pub(super) const OPEN_TIMEOUT: Duration = Duration::from_secs(3);
+
 /// The worker's state and its jobs' work, without the thread.
 struct WorkerCore {
     /// Reads files on the calling thread.
     files: Arc<dyn FileReader>,
     /// Runs a hover's reads with a deadline instead; `None`: a hover reads directly too.
     checks: Option<HoverChecks>,
+    /// The open lane's independent prober, sharing the hover guard.
+    clicks: Option<Prober>,
+    /// An independent budget for desktop queries on this lane.
+    queries: DesktopQueries,
     /// The hover that waits for an overdue check, with the check's number. Only the newest hover ever does.
     wanted: Option<(u64, Hover)>,
     desktop: Arc<dyn Desktop>,
@@ -261,7 +269,8 @@ impl LinkWorker {
         // The launch thread's jobs use neither port: its core only runs them. The open thread never asks the login
         // shell: only a hover's facts carry its answer.
         let launch_core = WorkerCore::new(Arc::clone(&files), Arc::clone(&desktop), false);
-        let open_core = WorkerCore::new(Arc::clone(&files), Arc::clone(&desktop), false);
+        let mut open_core = WorkerCore::new(Arc::clone(&files), Arc::clone(&desktop), false);
+        open_core.clicks = Some(checks.click_prober());
         let links_core = WorkerCore::new(files, desktop, ask_login_shell).with_checks(checks);
         let launch_wake = Arc::clone(&wake);
         let open_wake = Arc::clone(&wake);

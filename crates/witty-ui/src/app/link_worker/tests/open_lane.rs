@@ -42,7 +42,7 @@ impl Desktop for StuckLoginShell {
 }
 
 /// A desktop that hands `/a.txt` to a text app, so opening it succeeds.
-fn desktop_with_a_text_app() -> FakeDesktop {
+pub(super) fn desktop_with_a_text_app() -> FakeDesktop {
     let desktop = FakeDesktop::default();
     desktop
         .file_types
@@ -87,6 +87,7 @@ fn an_open_is_not_held_behind_a_stuck_file_check() {
     );
     // A file open is answered too: it checks its own file, not the hung one.
     let path = Open::Path {
+        deadline: Instant::now() + OPEN_TIMEOUT,
         path: "/a.txt".into(),
         kind: FileKind::Text,
     };

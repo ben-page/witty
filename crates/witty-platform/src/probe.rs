@@ -254,7 +254,7 @@ impl Prober {
         kind: PathKind,
         f: impl FnOnce() -> T + Send + 'static,
     ) -> Result<T, ProbeError> {
-        self.call(path, kind, move |_| f())
+        self.call(path, kind, None, move |_| f())
     }
 
     /// [`run`](Self::run) for a call that resolves `path` itself and goes where it leads: `f` names each canonical path
@@ -271,7 +271,33 @@ impl Prober {
         path: &str,
         f: impl FnOnce(&Walk) -> Result<T, ProbeError> + Send + 'static,
     ) -> Result<T, ProbeError> {
-        self.call(path, PathKind::AsGiven, f)?
+        self.call(path, PathKind::AsGiven, None, f)?
+    }
+
+    /// Like [`Self::run_walk`] with an overall deadline including any mount table read.
+    ///
+    /// # Errors
+    /// As [`Self::run_walk`]. An elapsed deadline refuses the call before starting.
+    pub fn run_walk_until<T: Send + 'static>(
+        &mut self,
+        path: &str,
+        deadline: Instant,
+        f: impl FnOnce(&Walk) -> Result<T, ProbeError> + Send + 'static,
+    ) -> Result<T, ProbeError> {
+        self.call(path, PathKind::AsGiven, Some(deadline), f)?
+    }
+
+    /// Like [`Self::run_canonical`] with an overall deadline including any mount table read.
+    ///
+    /// # Errors
+    /// As [`Self::run_canonical`]. An elapsed deadline refuses the call before starting.
+    pub fn run_canonical_until<T: Send + 'static>(
+        &mut self,
+        path: &str,
+        deadline: Instant,
+        f: impl FnOnce() -> T + Send + 'static,
+    ) -> Result<T, ProbeError> {
+        self.call(path, PathKind::Canonical, Some(deadline), move |_| f())
     }
 
     /// Runs `f` on the worker, with the walk it may name its steps on, and waits up to the timeout for its value.
@@ -280,9 +306,13 @@ impl Prober {
         &mut self,
         path: &str,
         kind: PathKind,
+        deadline: Option<Instant>,
         f: impl FnOnce(&Walk) -> T + Send + 'static,
     ) -> Result<T, ProbeError> {
-        let clock = self.guard.admit(path)?;
+        if deadline.is_some_and(|end| Instant::now() >= end) {
+            return Err(ProbeError::TimedOut(Duration::ZERO));
+        }
+        let (clock, reservation) = self.guard.admit(path)?;
         let (tx, rx) = bounded(1);
         let gates = self
             .gates
@@ -306,21 +336,27 @@ impl Prober {
             self.worker = None;
             return Err(worker_ended());
         }
-        match rx.recv_timeout(self.timeout) {
+        let timeout = deadline.map_or(self.timeout, |end| {
+            self.timeout
+                .min(end.saturating_duration_since(Instant::now()))
+        });
+        match rx.recv_timeout(timeout) {
             Ok(out) => {
                 self.guard.answered(path, &ended);
+                if deadline.is_some_and(|end| Instant::now() >= end) {
+                    return Err(ProbeError::TimedOut(timeout));
+                }
                 out
             }
             Err(RecvTimeoutError::Timeout) => {
-                let (at, kind) = self.guard.abandoned(path, kind, ended.clone());
+                let (at, kind) = self.guard.abandoned(path, kind, ended.clone(), reservation);
                 // Dropping its queue lets the worker end once the call returns.
                 self.worker = None;
                 let mount = if kind == PathKind::Canonical && is_absolute(&at) {
-                    self.read_mounts(&ended)
+                    self.read_mounts(&ended, deadline)
                 } else {
                     None
                 };
-                let timeout = self.timeout;
                 if let Some(mount) = mount {
                     warn!(
                         path,
@@ -351,9 +387,15 @@ impl Prober {
     /// same deadline and refusals, after the canonical call whose worker signals on `ended` timed out. A table gives
     /// that call its mount, which this gives; anything else leaves it with none. The key is relative, so this read's
     /// own timeout reads nothing.
-    fn read_mounts(&mut self, ended: &Receiver<Instant>) -> Option<String> {
+    fn read_mounts(
+        &mut self,
+        ended: &Receiver<Instant>,
+        deadline: Option<Instant>,
+    ) -> Option<String> {
         let table = self.guard.table()?;
-        match self.run(MOUNT_TABLE_KEY, move || table.mount_points()) {
+        match self.call(MOUNT_TABLE_KEY, PathKind::AsGiven, deadline, move |_| {
+            table.mount_points()
+        }) {
             Ok(Ok(points)) => return self.guard.mounts_read(ended, points),
             Ok(Err(e)) => {
                 warn!(error = %e, "the mount table could not be read; the stuck call refuses only its path");
@@ -432,6 +474,8 @@ fn is_under(path: &str, prefix: &str) -> bool {
         .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
+#[cfg(test)]
+mod concurrent_tests;
 /// Helpers for tests of probers, here and in the crates that use them (feature `testing`).
 #[cfg(any(test, feature = "testing"))]
 pub mod test_support;

@@ -3,8 +3,8 @@
 //! The facts and open tests are here, with the helpers. The children hold the rest: `desktop_check` (a hover's
 //! desktop check), `hung` (a hover's file check that hangs, on the threads), `overdue` (the same in a core driven by
 //! hand), `gated_files` (the reader of both), `relaunch`, `launch` and `screenshot` (each job through its port),
-//! `threads` (the lanes apart), `open_lane` (the open lane's own tests), `panics` (a job that panics) and
-//! `panic_message` (how its message reads).
+//! `threads` (the lanes apart), `open_lane` (the open lane's own tests), `stalls` (file and desktop deadlines),
+//! `panics` (a job that panics) and `panic_message` (how its message reads).
 
 use super::super::test_support::{DesktopCall, FakeDesktop, FakeFiles};
 use super::desktop_check::APPS_TTL;
@@ -259,6 +259,7 @@ fn a_file_is_checked_again_before_it_opens() {
     // Cached by a hover's check: the open reads it again all the same.
     core.run(facts_job("/a.png"), now);
     let png_at = |path: &str| Open::Path {
+        deadline: Instant::now() + OPEN_TIMEOUT,
         path: path.into(),
         kind: FileKind::Image,
     };
@@ -266,12 +267,14 @@ fn a_file_is_checked_again_before_it_opens() {
     assert_eq!(files.calls(), 2, "read again at the click");
     // Never an `Other` file, whatever the caller says; nor one whose kind changed.
     let as_other = Open::Path {
+        deadline: Instant::now() + OPEN_TIMEOUT,
         path: "/x".into(),
         kind: FileKind::Other,
     };
     assert!(open_with(&mut core, as_other).is_err());
     assert!(open_with(&mut core, png_at("/x")).is_err());
     let editor = Open::Editor {
+        deadline: Instant::now() + OPEN_TIMEOUT,
         argv: vec!["gedit".into(), "/a.png".into()],
         file: "/a.png".into(),
     };
@@ -395,3 +398,5 @@ mod relaunch;
 mod screenshot;
 #[cfg(test)]
 mod threads;
+
+mod stalls;

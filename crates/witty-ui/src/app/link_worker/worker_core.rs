@@ -6,15 +6,15 @@ use std::collections::HashMap;
 use std::io;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, never};
-use witty_platform::{Desktop, OnOpenerFailure, ShellEditor};
+use witty_platform::{Desktop, DesktopQueries, OnOpenerFailure, ShellEditor};
 use witty_preview::{FileKind, FileReader};
 use witty_protocol::TerminalId;
 
 use super::checks::{Checked, Found, HoverChecks, LateCheck, NoAnswer};
-use super::desktop_check::{TypeApp, Unmade, goes_to_desktop};
+use super::desktop_check::{METADATA_TIMEOUT, TypeApp, Unmade, goes_to_desktop};
 use super::facts_cache::FactsCache;
 use super::jobs::{Job, Open, OpenFailure, Origin, Reply, is_web_url};
 use super::{LateReplies, LoginEditor, WorkerCore};
@@ -37,6 +37,8 @@ impl WorkerCore {
         Self {
             files,
             checks: None,
+            clicks: None,
+            queries: DesktopQueries::new(Arc::clone(&desktop)),
             wanted: None,
             desktop,
             facts: FactsCache::default(),
@@ -80,7 +82,13 @@ impl WorkerCore {
             LoginEditor::NotWanted => None,
             LoginEditor::Known(vars) => vars.clone(),
             LoginEditor::Unasked => {
-                let vars = self.desktop.login_shell_editor();
+                let vars = self
+                    .queries
+                    .login_shell_editor(Instant::now() + Duration::from_secs(3))
+                    .unwrap_or_else(|error| {
+                        tracing::debug!(%error, "the login shell did not answer");
+                        None
+                    });
                 self.login_editor = LoginEditor::Known(vars.clone());
                 vars
             }
@@ -207,15 +215,19 @@ impl WorkerCore {
             path,
             desktop_check,
         } = hover;
-        let app = found.as_ref().and_then(|f| self.app_for(&f.facts, now));
         let editor = if found.as_ref().map(|f| f.facts.kind) == Some(FileKind::Text) {
             self.login_editor()
         } else {
             None
         };
+        let deadline = Instant::now() + METADATA_TIMEOUT;
+        let app = found
+            .as_ref()
+            .and_then(|f| self.app_for(&f.facts, now, deadline));
         // The window knows no editor of its own; the login shell's and the text app's decide here.
         let desktop_check = desktop_check && goes_to_desktop(&path, app.as_ref(), editor.as_ref());
-        let desktop = self.desktop_check(&path, found.as_ref(), desktop_check, unmade, now);
+        let desktop =
+            self.desktop_check(&path, found.as_ref(), desktop_check, unmade, now, deadline);
         Reply::Facts {
             term,
             request,
@@ -236,22 +248,33 @@ impl WorkerCore {
             Open::Url(_) => Err(OpenFailure::Failed(
                 "Witty opens http and https addresses only".to_owned(),
             )),
-            Open::Path { path, kind } => {
-                let found = self.check_again(path, *kind, now)?;
-                if let Some(why) = self.refusal(path, &found, TypeApp::Fresh, now)? {
+            Open::Path {
+                path,
+                kind,
+                deadline,
+            } => {
+                let found = self.check_again(path, *kind, now, *deadline)?;
+                if let Some(why) = self.refusal(path, &found, TypeApp::Fresh(*deadline), now)? {
                     tracing::debug!(?why, ?kind, "a file was not handed to the desktop");
                     return Err(OpenFailure::NotForDesktop {
                         text: *kind == FileKind::Text,
                     });
                 }
+                in_time(*deadline)?;
                 Ok(self.desktop.open_path(Path::new(path), failed)?)
             }
-            Open::Editor { argv, file } => {
-                self.check_again(file, FileKind::Text, now)?;
+            Open::Editor {
+                argv,
+                file,
+                deadline,
+            } => {
+                self.check_again(file, FileKind::Text, now, *deadline)?;
+                in_time(*deadline)?;
                 Ok(self.desktop.spawn_detached(argv, failed)?)
             }
-            Open::InTab { file, .. } => {
-                self.check_again(file, FileKind::Text, now)?;
+            Open::InTab { file, deadline, .. } => {
+                self.check_again(file, FileKind::Text, now, *deadline)?;
+                in_time(*deadline)?;
                 Ok(())
             }
         }
@@ -279,9 +302,16 @@ impl WorkerCore {
         })
     }
 
-    /// Reads `path` afresh (not from the cache) and directly, and requires it to still be there and still be `kind`,
+    /// Reads `path` afresh and requires it to still be there and still be `kind`,
     /// which is never `Other`.
-    fn check_again(&mut self, path: &str, kind: FileKind, now: Instant) -> io::Result<Found> {
+    fn check_again(
+        &mut self,
+        path: &str,
+        kind: FileKind,
+        now: Instant,
+        deadline: Instant,
+    ) -> io::Result<Found> {
+        in_time(deadline)?;
         if kind == FileKind::Other {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -289,7 +319,18 @@ impl WorkerCore {
             ));
         }
         self.facts.remove(path);
-        match self.read(path, now) {
+        let found = if let Some(prober) = &mut self.clicks {
+            let files = Arc::clone(&self.files);
+            let asked = Path::new(path).to_owned();
+            prober
+                .run_walk_until(path, deadline, move |walk| {
+                    super::checks::look(&*files, &asked, walk)
+                })
+                .map_err(disk_error)?
+        } else {
+            self.read(path, now)
+        };
+        match found {
             Some(found) if found.facts.kind == kind => Ok(found),
             Some(_) => Err(io::Error::other("it changed since Witty checked it")),
             None => Err(io::Error::new(
@@ -327,5 +368,29 @@ impl WorkerCore {
         });
         self.facts.insert(path.to_owned(), found.clone(), now);
         found
+    }
+}
+
+/// Check at dispatch too. A worker can answer before expiry but its caller wake up later.
+fn in_time(deadline: Instant) -> io::Result<()> {
+    if Instant::now() >= deadline {
+        return Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "the file check expired",
+        ));
+    }
+    Ok(())
+}
+
+pub(super) fn disk_error(error: witty_platform::probe::ProbeError) -> io::Error {
+    use witty_platform::probe::ProbeError;
+    match error {
+        ProbeError::TimedOut(_) | ProbeError::Blocked(_) | ProbeError::MountBlocked(_) => {
+            io::Error::new(io::ErrorKind::TimedOut, "the disk is not answering")
+        }
+        ProbeError::Full(_) => {
+            io::Error::new(io::ErrorKind::WouldBlock, "all file checks are busy")
+        }
+        other => io::Error::other(other),
     }
 }

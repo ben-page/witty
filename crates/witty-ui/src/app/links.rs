@@ -8,6 +8,8 @@
 //! worker; a terminal editor's new tab (a `Launch`) is sent once the worker has checked its file.
 //! Nothing here touches the file system or the desktop: the worker does.
 
+use std::time::Instant;
+
 use egui::{CursorIcon, LayerId, Pos2};
 use witty_config::LinksSettings;
 use witty_platform::{DesktopApp, EditorEnv, EditorSetting, OpenPlan, plan_open};
@@ -17,7 +19,7 @@ use witty_protocol::{
     WireVec,
 };
 
-use super::link_worker::{Job, Open, OpenFailure, Origin, Reply};
+use super::link_worker::{Job, OPEN_TIMEOUT, Open, OpenFailure, Origin, Reply};
 use super::windows::launch_notice;
 use super::{ClientApp, EditorVars};
 use crate::cell::Cell;
@@ -169,13 +171,27 @@ impl ClientApp {
                     result: Ok(()),
                 } if self.mirror.term(term).is_none() => {}
                 Reply::Opened {
-                    open: Open::InTab { argv, term, .. },
+                    open:
+                        Open::InTab {
+                            argv,
+                            term,
+                            file,
+                            deadline,
+                        },
                     origin: Origin::Link,
                     result: Ok(()),
                 } => {
                     // `profile` names a configured profile (Recently closed reopens by it), so an
                     // editor's name stays out of it. An argument over its cap is refused, never cut.
                     match wire_args(&argv) {
+                        Ok(_) if Instant::now() >= deadline => {
+                            self.show_notice(open_failure_notice(
+                                &file,
+                                true,
+                                "the file check expired",
+                                self.profiles.home.as_deref(),
+                            ));
+                        }
                         Ok(command) => self.send(ClientMsg::Launch {
                             spec: LaunchSpec {
                                 profile: WireName::default(),
@@ -268,9 +284,8 @@ impl ClientApp {
     /// How a text file `hover` names opens: `plan_open` by the `[links] editor` setting,
     /// `$VISUAL`/`$EDITOR` and the desktop's text app the worker named with the hover's facts.
     /// `None` when `hover` is not a text file. The pill and Ctrl+click both ask here, so they agree.
-    /// The worker names the text app before the hover shows, so there is no "not known yet": no
-    /// text app means none is set, and the plan falls back as `plan_open` says (to the desktop
-    /// opener when nothing else names an editor).
+    /// A missing text app can also mean its lookup timed out. The plan can still name the desktop
+    /// opener, which needs fresh checks at the click before it gets the file.
     pub(super) fn text_plan(&self, hover: &Hover) -> Option<OpenPlan> {
         let LinkTargetView::File { path, line, col } = &hover.link.target else {
             return None;
@@ -290,7 +305,8 @@ impl ClientApp {
     /// Whether the worker should check a text file at `path` for the desktop opener with its facts:
     /// `plan_open`, by the window's setting and `$VISUAL`/`$EDITOR` alone, would hand it to the desktop. The
     /// worker, which names the text app and the login shell's editor, then runs the check only if they
-    /// name no editor either. A window with an editor makes no check, so no `xdg-mime` runs on its hovers.
+    /// name no editor either. With an editor the worker skips the file type check, though it can
+    /// still ask for the text app.
     pub(super) fn wants_desktop_check(&self, path: &str) -> bool {
         let env = EditorEnv {
             visual: self.editor_env.visual.as_deref(),
@@ -336,20 +352,24 @@ impl ClientApp {
             return;
         }
         let kind = hover.facts.as_ref().map(|f| f.kind);
+        let deadline = Instant::now() + OPEN_TIMEOUT;
         let open = match (&hover.link.target, kind) {
             (LinkTargetView::Url(url), _) => Open::Url(url.to_string()),
             (LinkTargetView::File { path, .. }, Some(FileKind::Text)) => {
                 match self.text_plan(hover) {
                     Some(OpenPlan::InTab { argv, .. }) => Open::InTab {
+                        deadline,
                         argv,
                         file: path.to_string(),
                         term: hover.term,
                     },
                     Some(OpenPlan::Detached { argv, .. }) => Open::Editor {
+                        deadline,
                         argv,
                         file: path.to_string(),
                     },
                     Some(OpenPlan::Desktop) | None => Open::Path {
+                        deadline,
                         path: path.to_string(),
                         kind: FileKind::Text,
                     },
@@ -361,6 +381,7 @@ impl ClientApp {
                     kind @ (FileKind::Image | FileKind::Audio | FileKind::Video | FileKind::Folder),
                 ),
             ) => Open::Path {
+                deadline,
                 path: path.to_string(),
                 kind,
             },

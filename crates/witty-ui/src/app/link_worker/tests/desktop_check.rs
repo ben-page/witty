@@ -301,3 +301,30 @@ fn a_cached_verdict_is_not_used_when_the_plan_is_an_editor() {
         "a cached Opens is not shown for an editor's file"
     );
 }
+
+#[test]
+fn a_click_cannot_authorize_a_custom_type_with_a_previous_text_app() {
+    let files = FakeFiles::with(&[("/a.txt", Some(text()))]);
+    let desktop = FakeDesktop::default();
+    typed(&desktop, "/a.txt", "text/custom");
+    default_app(&desktop, "text/custom", viewer());
+    default_app(&desktop, "text/plain", viewer());
+    let mut core = WorkerCore::new(files, Arc::new(desktop.clone()), false);
+    let open = || Open::Path {
+        deadline: Instant::now() + OPEN_TIMEOUT,
+        path: "/a.txt".into(),
+        kind: FileKind::Text,
+    };
+    open_with(&mut core, open()).unwrap();
+    desktop
+        .apps
+        .lock()
+        .unwrap()
+        .retain(|(mime, _)| mime != "text/plain");
+    default_app(&desktop, "text/plain", kate());
+    assert!(matches!(
+        open_with(&mut core, open()),
+        Err(OpenFailure::NotForDesktop { text: true })
+    ));
+    assert_eq!(default_app_calls(&desktop, "text/plain"), 2);
+}

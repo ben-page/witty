@@ -92,34 +92,64 @@ impl Desktop for XdgDesktop {
     }
 
     fn default_app(&self, mime: &str) -> Option<DesktopApp> {
+        self.app(mime, None)
+    }
+
+    fn default_app_until(&self, mime: &str, deadline: Instant) -> Option<DesktopApp> {
+        self.app(mime, Some(deadline))
+    }
+
+    fn file_type(&self, path: &Path) -> Option<String> {
+        Self::mime(path, None)
+    }
+
+    fn file_type_until(&self, path: &Path, deadline: Instant) -> Option<String> {
+        Self::mime(path, Some(deadline))
+    }
+
+    fn login_shell_editor(&self) -> Option<ShellEditor> {
+        Self::editor(None)
+    }
+
+    fn login_shell_editor_until(&self, deadline: Instant) -> Option<ShellEditor> {
+        Self::editor(Some(deadline))
+    }
+}
+
+impl XdgDesktop {
+    fn app(&self, mime: &str, deadline: Option<Instant>) -> Option<DesktopApp> {
         if !is_plain_mime(mime) {
             return None;
         }
         let out = bounded_stdout(
             Command::new("xdg-mime").args(["query", "default", mime]),
             XDG_MIME_TIMEOUT,
+            deadline,
         )?;
         let id = String::from_utf8(out).ok()?.trim().to_owned();
         if !is_desktop_id(&id) {
             return None;
         }
         let name = self.applications.iter().find_map(|dir| {
-            let text = std::fs::read_to_string(dir.join(&id)).ok()?;
-            desktop_entry_name(&text)
+            if deadline.is_some_and(|end| Instant::now() >= end) {
+                return None;
+            }
+            application_name(&dir.join(&id))
         })?;
         Some(DesktopApp { id, name })
     }
 
-    fn login_shell_editor(&self) -> Option<ShellEditor> {
+    fn editor(deadline: Option<Instant>) -> Option<ShellEditor> {
         let shell = crate::login_shell()?;
         let out = bounded_stdout(
             Command::new(shell).args(["-l", "-i", "-c", "exec env"]),
             LOGIN_SHELL_TIMEOUT,
+            deadline,
         )?;
         Some(editor_vars(&out))
     }
 
-    fn file_type(&self, path: &Path) -> Option<String> {
+    fn mime(path: &Path, deadline: Option<Instant>) -> Option<String> {
         // An absolute path cannot be read as an option by xdg-mime.
         if !path.is_absolute() {
             return None;
@@ -129,9 +159,25 @@ impl Desktop for XdgDesktop {
                 .args(["query", "filetype"])
                 .arg(path),
             XDG_MIME_TIMEOUT,
+            deadline,
         )?;
         filetype_answer(&out)
     }
+}
+
+/// Ignore nonregular files without waiting for a FIFO writer. Regular files on a dead mount
+/// can still block in open or read, so the whole lookup runs in a bounded worker.
+fn application_name(path: &Path) -> Option<String> {
+    use std::io::Read;
+    let file = crate::open_regular(path).ok()?;
+    let mut text = String::new();
+    file.take(BOUNDED_OUTPUT_MAX as u64 + 1)
+        .read_to_string(&mut text)
+        .ok()?;
+    if text.len() > BOUNDED_OUTPUT_MAX {
+        return None;
+    }
+    desktop_entry_name(&text)
 }
 
 /// Why `xdg-open` failed, by `status`, in its man page's terms; `None` for success.
@@ -161,28 +207,50 @@ const XDG_MIME_TIMEOUT: Duration = Duration::from_secs(2);
 /// fails, writes more than [`BOUNDED_OUTPUT_MAX`], or is still running at the deadline.
 ///
 /// The child runs in a process group of its own. At the deadline the whole group is killed (a helper's own
-/// children with it) and the child is reaped apart, so the caller is not held by a child the kill does not end
-/// ([`reap_apart`]). The output is read while the child runs and, once it has exited,
+/// children with it). A query worker reaps in its own slot, a direct caller uses [`reap_apart`].
+/// The output is read while the child runs and, once it has exited,
 /// until the pipe closes or the deadline: a background process the child left behind that holds the pipe open
 /// can't hold up the answer.
-fn bounded_stdout(command: &mut Command, deadline: Duration) -> Option<Vec<u8>> {
-    use std::io::Read;
+fn bounded_stdout(
+    command: &mut Command,
+    limit: Duration,
+    until: Option<Instant>,
+) -> Option<Vec<u8>> {
     use std::os::unix::process::CommandExt;
-    /// The longest wait between checks on the child.
-    const POLL: Duration = Duration::from_millis(5);
-    let mut child = command
+    command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .process_group(0)
-        .spawn()
-        .ok()?;
+        .process_group(0);
+    capture(limit, until, || command.spawn())
+}
+
+/// Keep the executable search and the wait for exec inside the same budget as the output.
+pub(super) fn capture(
+    limit: Duration,
+    until: Option<Instant>,
+    spawn: impl FnOnce() -> io::Result<std::process::Child>,
+) -> Option<Vec<u8>> {
+    use std::io::Read;
+    /// The longest wait between checks on the child.
+    const POLL: Duration = Duration::from_millis(5);
     let started = Instant::now();
+    let deadline = until.map_or(limit, |end| {
+        limit.min(end.saturating_duration_since(started))
+    });
+    if deadline.is_zero() {
+        return None;
+    }
+    let mut child = spawn().ok()?;
     let mut stdout = child.stdout.take();
     let mut out = Vec::new();
     let mut chunk = [0_u8; 4096];
     let mut exited = None;
     loop {
+        // Executable lookup and exec itself may have consumed the entire budget.
+        if until.is_some_and(|end| Instant::now() >= end) {
+            break;
+        }
         if exited.is_none() {
             match child.try_wait() {
                 Ok(status) => exited = status,
@@ -212,13 +280,18 @@ fn bounded_stdout(command: &mut Command, deadline: Duration) -> Option<Vec<u8>> 
         }
     }
     // Still running at the deadline, too much output, or it cannot be waited on: stop the group and reap it. On a
-    // thread of its own: a child in a filesystem call on a dead mount ignores the kill until the call returns.
+    // query worker the slot stays occupied even when the kill cannot immediately end a filesystem call.
     if exited.is_none() {
         crate::unix::child::kill_group(&child);
         let _ = child.kill();
-        reap_apart(move || {
+        let mut reap = move || {
             let _ = child.wait();
-        });
+        };
+        if until.is_some() {
+            reap();
+        } else {
+            reap_apart(reap);
+        }
     }
     None
 }

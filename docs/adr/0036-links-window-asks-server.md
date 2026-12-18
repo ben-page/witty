@@ -65,22 +65,26 @@ The forces:
   Web URLs stay links. A `file://` URL naming another host is a link that does not open.
   The reader can miss jobs that finish between checks, background jobs and programs hidden behind another
   group leader, including `ssh` inside `tmux`, under a script or later in a pipeline.
-- **File checks and opens run on the window's link worker, each on a thread of its own.** A hover's check is the job of
-  the worker's `witty-links` thread: it `stat`s and sniffs a file target before the underline shows (cached 2 s; only an
-  existing regular file or folder is a link; a FIFO or device is never opened for reading). The reads themselves run on
-  a pool of at most four threads beside it, each waited for up to 1 s (and as long again for the mount table after a
-  timeout), so a file on a hung mount holds the hovers behind it once. The check resolves the path's symlinks one step
-  at a time, so a hung one names its mount. Until it returns, the other files on that mount are no links, and they are
-  refused at once; after it returns, its own path is refused for a while (the prober's cool-down, ADR-0028). A late
-  answer is cached, and shown if the pointer still waits for that file; a hover goes by its last answer while its path
-  cools down (up to five minutes), so a file on a slow disk stays a link. A desktop refusal kept with that answer is
-  left to the click's own check, since a slow disk can cause it. With all four threads stuck no file is a link until one
-  returns. An open runs on the worker's `witty-open` thread, which checks the file again before opening, so an open
-  never waits behind a hover's check stuck on a hung mount; an open whose own file is on a hung mount still holds the
-  opens after it. The worker runs `xdg-mime` with a 2 s deadline and makes every spawn. A helper past its deadline is
-  killed with its process group and reaped on a thread of its own, as one stuck on a hung mount outlives the kill; its
-  output is read with the same deadline, so a child it left holding the pipe can't stall the worker. The render loop
-  only sends jobs and reads replies.
+- **Hovers and opens run on separate threads in the window's link worker.** A hover's
+  `witty-links` thread checks and sniffs the target before the underline shows. Only existing regular files and
+  folders qualify. The file reader never reads a FIFO or device. The worker caches facts for 2 s. Hover and
+  click checks share four slots for active and stuck filesystem calls, including mount table reads. Each call
+  gets up to 1 s. A timeout can take another second to find the mount. Checks resolve symlinks one step at a
+  time so a stalled call can identify its mount. Other checks on a known stuck mount fail immediately.
+  After the call returns, hovers avoid its path and descendants for 5 s, doubling up to 5 minutes (ADR-0028).
+  A late hover result is cached and shown only if the pointer still waits for it. While cooling, a hover can
+  reuse the last facts but leaves a previous desktop refusal to the click. A child with no facts stays unlinked.
+- **A file click expires 3 s after submission.** The `witty-open` thread checks the file afresh and may retry
+  a cooling path. Queueing, disk reads and desktop checks all count toward the limit. Only the open thread
+  dispatches an opener or editor, and the window checks expiry again before sending a tab launch. A timeout
+  or full pool gives one failure notice. Late checks cannot open anything. The deadline ends at dispatch.
+- **Desktop queries for one hover or click share 2 s.** Each thread has two slots for metadata, separate from
+  file probes. The budget includes finding and starting `xdg-mime`, reading its output and looking for the app
+  name in regular desktop files up to 1 MiB. The initial login query has its own 3 s. A helper still running
+  at expiry is killed with its process group. Its slot stays occupied through reaping, even on a dead mount.
+  A timeout or busy worker never supplies a cached answer. When the app is unknown the pill can say “Open”
+  without naming an app. A text handoff requires a fresh match between the file type's app and the default
+  text app at click time. Both lookups count toward the same deadline.
 - **What opens is decided by `plan_open` in `witty-platform`:** `[links] editor` (`auto` or a template); `auto` tries
   `$VISUAL`, `$EDITOR`, the desktop's text app when the editor table knows it, then the desktop opener. `$VISUAL` and
   `$EDITOR` come from the window's environment; when it has neither (a window started from the desktop, which never ran
@@ -219,3 +223,23 @@ The forces:
   > is flagged, a remote program is in front, or the nearest mark or latest OSC 7 names another host. The window reuses a
   > hover target across all returned runs. Within the 64-run limit, omit other runs of the same file link
   > that touch a flagged row.
+
+- 2026-12-18 (#680, #681). A hung file recheck could hold later opens indefinitely. Starting a helper or
+  reading a desktop file could hold later hovers. The deadlines and shared file checks above replace this rule.
+
+  > - **File checks and opens run on the window's link worker, each on a thread of its own.** A hover's check is the job of
+  > the worker's `witty-links` thread: it `stat`s and sniffs a file target before the underline shows (cached 2 s; only an
+  > existing regular file or folder is a link; a FIFO or device is never opened for reading). The reads themselves run on
+  > a pool of at most four threads beside it, each waited for up to 1 s (and as long again for the mount table after a
+  > timeout), so a file on a hung mount holds the hovers behind it once. The check resolves the path's symlinks one step
+  > at a time, so a hung one names its mount. Until it returns, the other files on that mount are no links, and they are
+  > refused at once; after it returns, its own path is refused for a while (the prober's cool-down, ADR-0028). A late
+  > answer is cached, and shown if the pointer still waits for that file; a hover goes by its last answer while its path
+  > cools down (up to five minutes), so a file on a slow disk stays a link. A desktop refusal kept with that answer is
+  > left to the click's own check, since a slow disk can cause it. With all four threads stuck no file is a link until one
+  > returns. An open runs on the worker's `witty-open` thread, which checks the file again before opening, so an open
+  > never waits behind a hover's check stuck on a hung mount; an open whose own file is on a hung mount still holds the
+  > opens after it. The worker runs `xdg-mime` with a 2 s deadline and makes every spawn. A helper past its deadline is
+  > killed with its process group and reaped on a thread of its own, as one stuck on a hung mount outlives the kill; its
+  > output is read with the same deadline, so a child it left holding the pipe can't stall the worker. The render loop
+  > only sends jobs and reads replies.

@@ -8,8 +8,10 @@
 
 use std::io;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+mod queries;
+pub use queries::DesktopQueries;
 mod reaper;
 mod xdg;
 
@@ -67,6 +69,22 @@ pub trait Desktop: Send + Sync {
     /// call it off the render loop, once.
     fn login_shell_editor(&self) -> Option<ShellEditor> {
         None
+    }
+
+    /// [`Self::default_app`] for a [`DesktopQueries`] worker. Backends with helpers should apply the
+    /// remaining deadline and reap before returning, keeping the slot until cleanup finishes.
+    fn default_app_until(&self, mime: &str, _deadline: Instant) -> Option<DesktopApp> {
+        self.default_app(mime)
+    }
+
+    /// [`Self::file_type`] on a worker, with the same contract as [`Self::default_app_until`].
+    fn file_type_until(&self, path: &Path, _deadline: Instant) -> Option<String> {
+        self.file_type(path)
+    }
+
+    /// [`Self::login_shell_editor`] on a worker, with the same contract as [`Self::default_app_until`].
+    fn login_shell_editor_until(&self, _deadline: Instant) -> Option<ShellEditor> {
+        self.login_shell_editor()
     }
 }
 

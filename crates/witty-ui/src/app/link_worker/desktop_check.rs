@@ -2,6 +2,7 @@
 //! the same ([`WorkerCore::refusal`]). A child of [`link_worker`](super).
 
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use witty_platform::{DesktopApp, EditorEnv, EditorSetting, OpenPlan, ShellEditor, plan_open};
@@ -17,13 +18,27 @@ use crate::links::DesktopCheck;
 /// How long a type's default app is reused: a changed default app is seen this soon.
 pub(super) const APPS_TTL: Duration = Duration::from_secs(30);
 
+/// Total time for one request's desktop queries. The filesystem has its own deadlines.
+pub(super) const METADATA_TIMEOUT: Duration = Duration::from_secs(2);
+
 /// Where a file type's default app comes from for a desktop check.
 #[derive(Clone, Copy)]
 pub(super) enum TypeApp {
     /// The [`APPS_TTL`] cache: a hover's check, which the click makes again.
-    Cached,
+    Cached(Instant),
     /// The desktop, asked afresh: a click's check, as a stale answer could hand the file to an app that runs it.
-    Fresh,
+    Fresh(Instant),
+}
+
+impl TypeApp {
+    /// The hover already spent some time querying the app. Give it back only the time reading
+    /// the head. A click starts its desktop checks here, still within its original deadline.
+    fn deadline(self, disk: Duration) -> Instant {
+        match self {
+            Self::Cached(until) => until + disk,
+            Self::Fresh(until) => until.min(Instant::now() + METADATA_TIMEOUT),
+        }
+    }
 }
 
 /// What a hover does when no desktop check it can use is kept with its file's facts.
@@ -50,6 +65,7 @@ impl WorkerCore {
         asked: bool,
         unmade: Unmade,
         now: Instant,
+        deadline: Instant,
     ) -> DesktopCheck {
         let Some(found) = found else {
             return DesktopCheck::NotAsked;
@@ -70,7 +86,7 @@ impl WorkerCore {
             (Some(DesktopCheck::Refused), Unmade::Make) => return DesktopCheck::Refused,
             (Some(DesktopCheck::NotAsked) | None, Unmade::Make) => {}
         }
-        let check = match self.refusal(path, found, TypeApp::Cached, now) {
+        let check = match self.refusal(path, found, TypeApp::Cached(deadline), now) {
             Ok(None) => DesktopCheck::Opens,
             Ok(Some(why)) => {
                 tracing::debug!(?why, ?kind, "a hovered file is not for the desktop");
@@ -86,11 +102,10 @@ impl WorkerCore {
     }
 
     /// Why the file `path`, checked to be `found`, may not go to the desktop opener; `None` when it may. A hover
-    /// and a click both ask here, so they run the same checks; only the type's default app comes from
-    /// `type_app`.
+    /// and a click both ask here. A click gets both default apps afresh under one deadline.
     ///
     /// - Text: no execute bit, no `#!`, no `.desktop` name or `[Desktop Entry]` line, and an `xdg-mime` type
-    ///   whose default app is the default `text/plain` app (that one from the [`APPS_TTL`] cache);
+    ///   whose default app is the default `text/plain` app (a hover can use the [`APPS_TTL`] cache);
     ///   [`desktop_refusal`]. A head that is gone fails: "it is no longer there".
     /// - Image, audio or video: no `.desktop` name, and an `xdg-mime` type of `kind`'s own top type, not
     ///   `image/svg+xml`; [`media_desktop_refusal`]. No execute-bit check (FAT and NTFS mark every file so).
@@ -110,35 +125,74 @@ impl WorkerCore {
             .map_or_else(Default::default, |n| n.to_string_lossy());
         match kind {
             FileKind::Text => {
+                let reading = Instant::now();
                 let head = self
-                    .head(&found.canonical)?
+                    .head(&found.canonical, type_app)?
                     .ok_or_else(|| OpenFailure::Failed("it is no longer there".to_owned()))?;
-                let file_type = self.desktop.file_type(Path::new(path));
-                let own_app = match (file_type.as_deref(), type_app) {
-                    (None, _) => None,
-                    (Some(t), TypeApp::Cached) => self.default_app(t, now),
-                    (Some(t), TypeApp::Fresh) => self.desktop.default_app(t),
+                let deadline = type_app.deadline(reading.elapsed());
+                // A timeout must not hide a refusal the mode, head, name or type already decides.
+                let query = self.queries.file_type(Path::new(path), deadline);
+                let mime = query.as_ref().ok().and_then(|t| t.as_deref());
+                if let Some(why) = desktop_refusal(head.mode, &head.head, &name, mime, None, None)
+                    && why != DesktopRefusal::UnknownType
+                {
+                    return Ok(Some(why));
+                }
+                let Some(file_type) = query? else {
+                    return Ok(Some(DesktopRefusal::UnknownType));
                 };
-                let text_app = self.default_app("text/plain", now);
+                let mut app = |mime: &str| match type_app {
+                    TypeApp::Cached(_) => self.default_app(mime, now, deadline),
+                    TypeApp::Fresh(_) => self.queries.default_app(mime, deadline),
+                };
+                let Some(own_app) = app(&file_type)? else {
+                    return Ok(Some(DesktopRefusal::UnknownType));
+                };
+                let text_app = if file_type == "text/plain" {
+                    Some(own_app.clone())
+                } else {
+                    app("text/plain")?
+                };
                 Ok(desktop_refusal(
                     head.mode,
                     &head.head,
                     &name,
-                    file_type.as_deref(),
-                    own_app.as_ref().map(|a| a.id.as_str()),
+                    Some(&file_type),
+                    Some(&own_app.id),
                     text_app.as_ref().map(|a| a.id.as_str()),
                 ))
             }
             FileKind::Image | FileKind::Audio | FileKind::Video => {
-                let file_type = self.desktop.file_type(Path::new(path));
-                Ok(media_desktop_refusal(kind, &name, file_type.as_deref()))
+                let query = self
+                    .queries
+                    .file_type(Path::new(path), type_app.deadline(Duration::ZERO));
+                let mime = query.as_ref().ok().and_then(|t| t.as_deref());
+                let refusal = media_desktop_refusal(kind, &name, mime);
+                if refusal == Some(DesktopRefusal::UnknownType) {
+                    query?;
+                }
+                Ok(refusal)
             }
             FileKind::Folder | FileKind::Other => Ok(None),
         }
     }
 
     /// The mode and first bytes of the file at `canonical`: with the checks' deadline in a core that has them.
-    fn head(&mut self, canonical: &Path) -> Result<Option<FileHead>, OpenFailure> {
+    fn head(
+        &mut self,
+        canonical: &Path,
+        type_app: TypeApp,
+    ) -> Result<Option<FileHead>, OpenFailure> {
+        if let (TypeApp::Fresh(deadline), Some(prober)) = (type_app, &mut self.clicks) {
+            let files = Arc::clone(&self.files);
+            let at = canonical.to_path_buf();
+            return prober
+                .run_canonical_until(&canonical.to_string_lossy(), deadline, move || {
+                    files.head(&at)
+                })
+                .map_err(super::worker_core::disk_error)?
+                .map_err(|e| OpenFailure::Failed(e.to_string()));
+        }
         match &mut self.checks {
             Some(checks) => checks.head(canonical).map_err(|e| e.to_string()),
             None => self.files.head(canonical).map_err(|e| e.to_string()),
@@ -147,26 +201,36 @@ impl WorkerCore {
     }
 
     /// The desktop's app for a file with `facts`.
-    pub(super) fn app_for(&mut self, facts: &FileFacts, now: Instant) -> Option<DesktopApp> {
+    pub(super) fn app_for(
+        &mut self,
+        facts: &FileFacts,
+        now: Instant,
+        deadline: Instant,
+    ) -> Option<DesktopApp> {
         let mime = match facts.kind {
             // The editor table keys on the default text app, whatever the file's own type.
             FileKind::Text => "text/plain",
             FileKind::Image | FileKind::Audio | FileKind::Video => facts.mime.as_deref()?,
             FileKind::Folder | FileKind::Other => return None,
         };
-        self.default_app(mime, now)
+        self.default_app(mime, now, deadline).unwrap_or_default()
     }
 
     /// The desktop's default app for `mime`, from the cache while the answer is younger than [`APPS_TTL`] at `now`.
-    fn default_app(&mut self, mime: &str, now: Instant) -> Option<DesktopApp> {
+    fn default_app(
+        &mut self,
+        mime: &str,
+        now: Instant,
+        deadline: Instant,
+    ) -> std::io::Result<Option<DesktopApp>> {
         if let Some((at, app)) = self.apps.get(mime)
             && now.saturating_duration_since(*at) < APPS_TTL
         {
-            return app.clone();
+            return Ok(app.clone());
         }
-        let app = self.desktop.default_app(mime);
+        let app = self.queries.default_app(mime, deadline)?;
         self.apps.insert(mime.to_owned(), (now, app.clone()));
-        app
+        Ok(app)
     }
 }
 
