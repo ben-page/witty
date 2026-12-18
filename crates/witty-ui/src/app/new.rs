@@ -196,6 +196,7 @@ impl ClientApp {
             window_focus_lost: false,
             other_key_tap: Box::new(NoKeyTap),
             keys: KeyRouter::default(),
+            dismissed_escape: false,
             ime: crate::ime::ImeUi::default(),
             system_fonts: crate::system_fonts::SystemFonts::start(),
             reported_focus: ReportedFocus::default(),

@@ -372,6 +372,9 @@ pub struct ClientApp {
     /// The key tap while the window has no session: `NoKeyTap`, or a test's.
     other_key_tap: Box<dyn KeyTap>,
     keys: KeyRouter,
+    /// Escape dismissed a popup or was taken by a mode. Its repeats
+    /// belong to that same press until it comes up.
+    dismissed_escape: bool,
     /// Input-method composition: the preedit and the terminal it belongs to.
     ime: crate::ime::ImeUi,
     /// The system's fonts for what the chrome's fonts lack, until egui has them.

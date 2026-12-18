@@ -12,7 +12,7 @@ use std::ops::Range;
 
 use egui::style::ScrollAnimation;
 use egui::text_selection::text_cursor_state::is_word_char;
-use egui::{CursorIcon, Event, Key, OutputCommand, Pos2, Rect, Ui, vec2};
+use egui::{CursorIcon, Event, OutputCommand, Pos2, Rect, Ui, vec2};
 
 use super::chunks::Chunk;
 use super::{OutputInput, OutputState};
@@ -87,11 +87,15 @@ pub(super) fn select(
     state: &mut OutputState,
     input: OutputInput,
 ) {
-    let OutputInput::Open { pressed_panes } = input else {
+    let OutputInput::Open {
+        pressed_panes,
+        escape,
+    } = input
+    else {
         release(ui, text, state);
         return;
     };
-    let (pressed, down, escape) = ui.input(|i| {
+    let (pressed, down) = ui.input(|i| {
         // egui clears only the keys when the window loses focus, so the
         // button reads as still down: the focus loss is the drag's release.
         let unfocused = i
@@ -101,7 +105,6 @@ pub(super) fn select(
         (
             i.pointer.primary_pressed(),
             i.pointer.primary_down() && !unfocused,
-            i.key_pressed(Key::Escape),
         )
     });
     let seen = ui.ctx().pointer_interact_pos();

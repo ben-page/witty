@@ -20,7 +20,8 @@
 //! (`selected_text`). egui's `Copy` and `Cut` events do nothing here: Ctrl+C
 //! is the program's, as in the panes (#663). A selected newline between two
 //! chunks (it is in neither's galley) shows as egui shows one in a galley: a mark half a
-//! row wide after the first chunk's last row. Escape, or a press elsewhere on
+//! row wide after the first chunk's last row. Escape routed to the panes
+//! (after menus and keyboard modes), or a press elsewhere on
 //! the panes, ends it, as do select mode and Select All; a press on the menu
 //! bar, the tab bar or anything drawn over the panes leaves it, so Edit › Copy
 //! can copy it (#665). A drag held past the view's top or
@@ -78,6 +79,8 @@ pub(in crate::app) enum OutputInput {
         /// Whether a button was pressed on the panes: in their area, with
         /// nothing drawn over them there (`ClientApp::pressed_panes`).
         pressed_panes: bool,
+        /// Escape reached the panes after popups, modes and shortcuts.
+        escape: bool,
     },
 }
 
@@ -96,6 +99,8 @@ pub(in crate::app) struct OutputCache {
     /// key pass: a key there that ends the cover (Escape closing the
     /// Overview) is still the cover's when the outputs draw (#579).
     covered_at_start: bool,
+    /// The key pass routed an Escape to the panes this frame.
+    pane_escape: bool,
 }
 
 impl OutputCache {
@@ -115,6 +120,17 @@ impl OutputCache {
     /// key pass; [`Self::take_covered_at_start`] reads it once.
     pub(in crate::app) fn note_covered_at_start(&mut self, covered: bool) {
         self.covered_at_start = covered;
+        self.pane_escape = false;
+    }
+
+    /// Only an Escape the panes got may end an activity selection.
+    pub(in crate::app) fn note_pane_escape(&mut self) {
+        self.pane_escape = true;
+    }
+
+    /// Whether the key pass sent an Escape to the panes this frame.
+    pub(in crate::app) fn take_pane_escape(&mut self) -> bool {
+        std::mem::take(&mut self.pane_escape)
     }
 
     /// Whether the panes were covered as this frame started; false once

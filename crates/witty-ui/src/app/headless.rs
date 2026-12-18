@@ -145,6 +145,7 @@ impl ClientApp {
             window_focus_lost: false,
             other_key_tap: Box::new(witty_platform::NoKeyTap),
             keys: crate::input_router::KeyRouter::default(),
+            dismissed_escape: false,
             ime: crate::ime::ImeUi::default(),
             system_fonts: p.system_fonts,
             reported_focus: crate::focus_report::ReportedFocus::default(),

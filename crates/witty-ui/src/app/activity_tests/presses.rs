@@ -2,6 +2,9 @@
 //! lands on the panes, the scratch terminal included. The menu bar, the tab
 //! bar and anything drawn over the panes leave it, so Edit › Copy, clicked,
 //! copies it. (A dialog and the Overview: `selection`.)
+//! The child `escape` covers Escape while a menu or Find is open.
+
+mod escape;
 
 use egui::{Event, FullOutput, Modifiers, PointerButton, Pos2};
 use witty_protocol::SplitDir;

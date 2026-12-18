@@ -159,6 +159,7 @@ impl Twins {
             let mut out = ctx.run_ui(raw, |ui| {
                 let input = OutputInput::Open {
                     pressed_panes: false,
+                    escape: false,
                 };
                 outputs.begin_frame(|| AtlasState::of(ui.ctx()), input);
                 let mut f = PanelFrame {

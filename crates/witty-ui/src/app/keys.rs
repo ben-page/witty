@@ -6,7 +6,7 @@ mod focus;
 
 use egui::Key;
 use witty_config::Action;
-use witty_protocol::{ClientMsg, KeyEvent, KeyKind, TerminalId, WireText};
+use witty_protocol::{ClientMsg, KeyCode, KeyEvent, KeyKind, KeyName, TerminalId, WireText};
 
 use super::{ClientApp, Dialog};
 use crate::command::Command;
@@ -62,6 +62,7 @@ impl ClientApp {
         }
         let events = self.take_events();
         let mut routed = Vec::new();
+        let mut dismissed_popup = false;
         debug_assert!(
             covers(&self.units, &events),
             "`tag_keys` pairs this frame's events"
@@ -85,7 +86,7 @@ impl ClientApp {
             // the event.
             self.keys.owed_release(&unit, &self.key_tags, &mut routed);
             self.dispatch(&mut routed);
-            if self.mode_event(&unit) {
+            if self.popup_or_mode(&unit, &mut dismissed_popup) {
                 continue;
             }
             // The input method's events, and key presses and text while a
@@ -139,6 +140,35 @@ impl ClientApp {
         self.keys.finish_frame(&mut self.key_tags, &mut routed);
         self.dispatch(&mut routed);
         self.put_back_events(events);
+    }
+
+    /// Give an open popup the Escape that dismisses it, leaving the
+    /// event for egui to close it when drawing. A second tap in this
+    /// pass can already go to the mode or the panes underneath.
+    fn popup_or_mode(&mut self, unit: &KeyUnit<'_>, dismissed_popup: &mut bool) -> bool {
+        let egui::Event::Key {
+            key: Key::Escape,
+            pressed,
+            repeat,
+            ..
+        } = unit.event
+        else {
+            return self.mode_event(unit);
+        };
+        if !pressed {
+            self.dismissed_escape = false;
+            return self.mode_event(unit);
+        }
+        if *repeat && self.dismissed_escape {
+            return true;
+        }
+        if !*dismissed_popup && egui::Popup::is_any_open(&self.ctx) {
+            *dismissed_popup = true;
+            self.dismissed_escape = true;
+        } else {
+            self.dismissed_escape = self.mode_event(unit);
+        }
+        self.dismissed_escape
     }
 
     /// Gives `unit` to the key router: a shortcut (only the toggle's while
@@ -264,6 +294,9 @@ impl ClientApp {
     /// returns the terminal to the live screen first and clears the
     /// selection; releases and modifier keys are just sent.
     fn send_key(&mut self, event: KeyEvent) {
+        if event.kind != KeyKind::Release && event.key == KeyCode::Named(KeyName::Escape) {
+            self.activity_outputs.note_pane_escape();
+        }
         let Some(term) = self.key_target() else {
             return;
         };

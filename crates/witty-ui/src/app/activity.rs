@@ -184,6 +184,7 @@ impl ClientApp {
         } else {
             OutputInput::Open {
                 pressed_panes: self.pressed_panes(ui.layer_id(), ui.max_rect()),
+                escape: self.activity_outputs.take_pane_escape(),
             }
         };
         let outputs = &mut self.activity_outputs;

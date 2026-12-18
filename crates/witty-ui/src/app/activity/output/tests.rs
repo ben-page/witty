@@ -111,7 +111,10 @@ impl Out {
             let input = if *covered {
                 OutputInput::Covered
             } else {
-                OutputInput::Open { pressed_panes }
+                OutputInput::Open {
+                    pressed_panes,
+                    escape: ui.input(|i| i.key_pressed(egui::Key::Escape)),
+                }
             };
             outputs.begin_frame(|| AtlasState::of(ui.ctx()), input);
             let rect = area(*width);
