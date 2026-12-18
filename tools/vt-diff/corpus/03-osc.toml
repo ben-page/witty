@@ -267,13 +267,12 @@ sources = [
 [case.expect]
 output = [ { event = 'program-status state=working:app=claude-code' } ]
 
-# OSC 8 hyperlinks (ADR-0036). CellExpect cannot compare links across the engines, so these cases check
-# only that the text prints, the pen keeps its attributes and the cursor moves as for plain text; the links
-# themselves are pinned in crates/witty-vt/tests/sequences/osc.rs.
+# OSC 8 hyperlinks (ADR-0036). Check the URI, the id when supplied, and the first cell after the link ends.
+# The reference engines generate their own ids when the application omits one.
 
 [[case]]
 name = "osc8_linked_text_prints_with_the_pen"
-covers = ["`OSC 8`"]
+covers = ["`OSC 8`", "Hyperlink storage"]
 size = [10, 1]
 steps = [ { bytes = '\e[1m\e]8;id=x;https://a\e\\ab\e]8;;\x07c' } ]
 principle = 4
@@ -286,8 +285,9 @@ screen = ["abc"]
 cursor = [0, 3]
 output = []
 cells = [
-  { row = 0, col = 0, text = "a", attrs = ["bold"] },
-  { row = 0, col = 2, text = "c", attrs = ["bold"] },
+  { row = 0, col = 0, text = "a", attrs = ["bold"], link = { uri = "https://a", id = "x" } },
+  { row = 0, col = 1, text = "b", link = { uri = "https://a", id = "x" } },
+  { row = 0, col = 2, text = "c", attrs = ["bold"], link = "none" },
 ]
 
 [[case]]
@@ -303,15 +303,15 @@ sources = [
 [case.expect]
 screen = ["ab"]
 cells = [
-  { row = 0, col = 0, attrs = ["bold"], fg = "1" },
-  { row = 0, col = 1, attrs = [], fg = "default" },
+  { row = 0, col = 0, attrs = ["bold"], fg = "1", link = { uri = "https://a" } },
+  { row = 0, col = 1, attrs = [], fg = "default", link = { uri = "https://a" } },
 ]
 
 [[case]]
 name = "osc8_over_long_uri_still_prints_the_text"
 covers = ["`OSC 8`"]
 size = [10, 1]
-steps = [ { bytes = '\e]8;;' }, { bytes = 'u', repeat = 4097 }, { bytes = '\e\\ab\e]8;;\e\\' } ]
+steps = [ { bytes = '\e]8;;prior\e\\a\e]8;;' }, { bytes = 'u', repeat = 4097 }, { bytes = '\e\\b\e]8;;\e\\' } ]
 principle = 5
 sources = [
   "links and previews design (git show 7da71101:docs/superpowers/specs/2026-12-09-links-and-previews-design.md), 1. The engine stores OSC 8 links: \"*My call:* a URI longer than 4096 bytes is dropped (the text prints, unlinked). OSC 8's own guidance is that terminals accept at least 2083 bytes; rio-vt drops above 2047.\"",
@@ -321,3 +321,55 @@ sources = [
 screen = ["ab"]
 cursor = [0, 2]
 output = []
+cells = [
+  { row = 0, col = 0, link = { uri = "prior" } },
+  { row = 0, col = 1, link = "none" },
+]
+
+[[case]]
+name = "osc8_decsc_decrc_restore_the_target_and_id"
+covers = ["`OSC 8`", "Hyperlink storage", "DECSC contents", "`ESC 7`", "`ESC 8`"]
+size = [10, 2]
+steps = [ { bytes = '\e]8;id=x;https://a\e\\\e7\e]8;;\e\\\e[2;1Ha\e8b' } ]
+principle = 4
+sources = [
+  "witty-vt inventory (docs/engineering/vt-inventory.md), DECSC contents: \"Position, SGR, hyperlink, charsets, pending wrap, origin mode\"",
+  "links and previews design (git show 7da71101:docs/superpowers/specs/2026-12-09-links-and-previews-design.md), 1. The engine stores OSC 8 links: \"The current link is part of the pen: written cells carry it, `SGR 0` does not end it, DECSC/DECRC save and restore it, RIS clears it.\"",
+]
+[case.expect]
+screen = ["b", "a"]
+cells = [
+  { row = 0, col = 0, link = { uri = "https://a", id = "x" } },
+  { row = 1, col = 0, link = "none" },
+]
+
+[[case]]
+name = "osc8_ris_ends_the_link"
+covers = ["`OSC 8`", "`ESC c`", "RIS contents"]
+size = [10, 2]
+steps = [ { bytes = '\e]8;id=x;https://a\e\\a\ecb' } ]
+principle = 4
+sources = [
+  "links and previews design (git show 7da71101:docs/superpowers/specs/2026-12-09-links-and-previews-design.md), 1. The engine stores OSC 8 links: \"The current link is part of the pen: written cells carry it, `SGR 0` does not end it, DECSC/DECRC save and restore it, RIS clears it.\"",
+]
+[case.expect]
+screen = ["b", ""]
+cells = [ { row = 0, col = 0, link = "none" } ]
+
+[[case]]
+name = "osc8_decstr_resets_the_pen_but_keeps_the_written_link"
+covers = ["`OSC 8`", "`CSI ! p`", "DECSTR contents"]
+size = [10, 2]
+steps = [ { bytes = '\e]8;id=x;https://a\e\\a\e[!pb' } ]
+principle = 4
+sources = [
+  "witty-vt inventory (docs/engineering/vt-inventory.md), DECSTR contents: \"Soft reset per VT510: modes, SGR, margins, charsets, saved cursor; screen kept\"",
+  "crates/witty-vt/src/ops/reset.rs, soft_reset: \"character sets and the pen go back to their defaults\"",
+  "links and previews design (git show 7da71101:docs/superpowers/specs/2026-12-09-links-and-previews-design.md), 1. The engine stores OSC 8 links: \"The current link is part of the pen: written cells carry it, `SGR 0` does not end it, DECSC/DECRC save and restore it, RIS clears it.\"",
+]
+[case.expect]
+screen = ["ab", ""]
+cells = [
+  { row = 0, col = 0, link = { uri = "https://a", id = "x" } },
+  { row = 0, col = 1, link = "none" },
+]

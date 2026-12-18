@@ -383,7 +383,7 @@ impl Terminal {
         query::prompt(&self.state.screens, from, direction)
     }
 
-    /// The OSC 8 link at `at`, if any: its URI and the ranges it covers.
+    /// The OSC 8 link at `at`, if any: its URI, optional identifier and the ranges it covers.
     ///
     /// The ranges are the contiguous run of cells carrying the link through soft wraps and, when the program gave
     /// the link an `id`, every other run of the same id and URI in the viewport.

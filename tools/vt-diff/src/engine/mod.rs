@@ -7,7 +7,7 @@ mod witty;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use crate::spec::{PositionExpect, Query, QueryResult, SpecStep, ViewportScroll};
+use crate::spec::{LinkExpect, PositionExpect, Query, QueryResult, SpecStep, ViewportScroll};
 
 pub use witty::{WittyVt, WittyVtUnderTest};
 
@@ -265,6 +265,11 @@ pub trait Engine {
     fn snap(&self) -> Snap;
     /// Everything sent since the last call: replies, bell, title, title reset.
     fn take_output(&mut self) -> Vec<Output>;
+    /// The OSC 8 link on a live screen cell. A known unlinked cell returns [`LinkExpect::Absent`].
+    /// `None` means the engine cannot answer, which fails even an expectation of no link.
+    fn link_at(&self, _row: usize, _col: usize) -> Option<LinkExpect> {
+        None
+    }
     /// Modes, keyboard flags and cursor style; `None` when the engine cannot say.
     fn state(&self) -> Option<EngineState> {
         None

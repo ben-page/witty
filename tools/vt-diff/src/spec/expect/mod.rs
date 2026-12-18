@@ -70,6 +70,23 @@ pub struct CellExpect {
     pub bg: Option<Color>,
     /// The underline color, if checked.
     pub underline_color: Option<Color>,
+    /// The OSC 8 target, if checked. Use `link = "none"` for an unlinked cell.
+    pub link: Option<LinkExpect>,
+}
+
+/// An OSC 8 link on a cell. Omitting `link` skips the check altogether.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LinkExpect {
+    /// The cell has no hyperlink.
+    Absent,
+    /// An exact URI and optionally an exact OSC 8 identifier.
+    Linked {
+        /// The URI as sent.
+        uri: String,
+        /// Raw bytes. An expectation can use the case byte escapes. Omit this to check only the URI,
+        /// since some engines generate their own identifier when the program sends none.
+        id: Option<Vec<u8>>,
+    },
 }
 
 /// The width kind of a cell.

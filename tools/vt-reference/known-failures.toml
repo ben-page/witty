@@ -360,6 +360,18 @@ reason = "ignores the bytes of U+0101 inside the CSI and the ESC ( sequence, so 
 
 [[failure]]
 engine = "alacritty"
+case = "osc8_decstr_resets_the_pen_but_keeps_the_written_link"
+reason = "the character written after DECSTR still carries the link"
+mismatches = ['cell (0, 1) link: expected no link, got URI "https://a"']
+
+[[failure]]
+engine = "alacritty"
+case = "osc8_over_long_uri_still_prints_the_text"
+reason = "the link on the next character contains the entire 4097-byte URI"
+mismatches = ['cell (0, 1) link: expected no link, got a 4097-byte URI']
+
+[[failure]]
+engine = "alacritty"
 case = "osc_title_keeps_every_semicolon"
 reason = "cuts the title after the 16th parameter: it ends at \"o\""
 
@@ -827,6 +839,18 @@ reason = "puts 2 rows in scrollback and shows ijkl, mnop, q where the case expec
 engine = "rio"
 case = "non_ascii_in_an_escape_intermediate_or_csi_header_abandons_it"
 reason = "ignores the bytes of U+0101 inside the CSI and the ESC ( sequence, so CSI 1 m and ESC ( c dispatch and the row reads \"ab\""
+
+[[failure]]
+engine = "rio"
+case = "osc8_decstr_resets_the_pen_but_keeps_the_written_link"
+reason = "the character written after DECSTR still carries the link"
+mismatches = ['cell (0, 1) link: expected no link, got URI "https://a"']
+
+[[failure]]
+engine = "rio"
+case = "osc8_over_long_uri_still_prints_the_text"
+reason = "the next character retains the previous link after the 4097-byte URI"
+mismatches = ['cell (0, 1) link: expected no link, got URI "prior"']
 
 [[failure]]
 engine = "rio"

@@ -8,11 +8,13 @@ use super::{QueryError, TextRange, active_point, active_point_past, to_position}
 use crate::grid::{Cell, CellKind, LinkId, Point, Position, Styles};
 use crate::state::State;
 
-/// The OSC 8 link at a position: its URI and the text it covers.
+/// The OSC 8 link at a position: its URI, optional identifier and the text it covers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LinkAt<'a> {
     /// The URI the program gave.
     pub uri: &'a str,
+    /// The program's `id=` parameter, if any. It need not be UTF-8.
+    pub id: Option<&'a [u8]>,
     /// The text to highlight, in text order: the run holding the position and, for a link with an `id`, the other
     /// runs of the same link in the viewport.
     pub ranges: Vec<TextRange>,
@@ -75,6 +77,7 @@ pub(crate) fn link_at(state: &State, at: Position) -> Result<Option<LinkAt<'_>>,
         .collect::<Result<_, QueryError>>()?;
     Ok(Some(LinkAt {
         uri: link.uri(),
+        id: link.id(),
         ranges,
     }))
 }

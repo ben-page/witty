@@ -1,6 +1,7 @@
 //! Adapter for `rio-vt`.
 
 use vt_diff::engine::{Cell, Col, Engine, Output, Snap, attr};
+use vt_diff::spec::LinkExpect;
 
 use super::output::SharedOutput;
 
@@ -150,6 +151,21 @@ impl Engine for Rio {
             cursor: (p.row.0, p.col.0),
             pending_wrap: grid.cursor.should_wrap,
         }
+    }
+
+    fn link_at(&self, row: usize, col: usize) -> Option<LinkExpect> {
+        use r::Dimensions as _;
+        let grid = &self.term.grid;
+        if row >= grid.screen_lines() || col >= grid.columns() {
+            return None;
+        }
+        let link = self
+            .term
+            .cell_hyperlink(r::Line(row.try_into().ok()?), r::Column(col));
+        Some(link.map_or(LinkExpect::Absent, |link| LinkExpect::Linked {
+            uri: link.uri().to_owned(),
+            id: Some(link.id().as_bytes().to_vec()),
+        }))
     }
 
     fn take_output(&mut self) -> Vec<Output> {

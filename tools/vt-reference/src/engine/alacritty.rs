@@ -1,6 +1,7 @@
 //! Adapter for `alacritty_terminal`.
 
 use vt_diff::engine::{Cell, Col, Engine, Output, Snap, attr};
+use vt_diff::spec::LinkExpect;
 
 use super::output::SharedOutput;
 
@@ -145,6 +146,19 @@ impl Engine for Alacritty {
             cursor: (p.line.0, p.column.0),
             pending_wrap: grid.cursor.input_needs_wrap,
         }
+    }
+
+    fn link_at(&self, row: usize, col: usize) -> Option<LinkExpect> {
+        use a::Dimensions as _;
+        let grid = self.term.grid();
+        if row >= grid.screen_lines() || col >= grid.columns() {
+            return None;
+        }
+        let link = grid[a::Line(row.try_into().ok()?)][a::Column(col)].hyperlink();
+        Some(link.map_or(LinkExpect::Absent, |link| LinkExpect::Linked {
+            uri: link.uri().to_owned(),
+            id: Some(link.id().as_bytes().to_vec()),
+        }))
     }
 
     fn take_output(&mut self) -> Vec<Output> {

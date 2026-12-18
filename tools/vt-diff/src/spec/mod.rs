@@ -18,7 +18,7 @@ use crate::engine::attr;
 
 pub use escape::{escape, unescape};
 pub use expect::{
-    CellExpect, DamageExpect, Expect, KindExpect, ModeName, ModesExpect, OutputExpect,
+    CellExpect, DamageExpect, Expect, KindExpect, LinkExpect, ModeName, ModesExpect, OutputExpect,
     PositionExpect, ViewportExpect, cursor_shape_name, mode_names, modify_other_keys_level,
 };
 pub use query::{At, Query, QueryResult, SearchStart};

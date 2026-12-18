@@ -13,7 +13,7 @@ use super::{DamageSnap, Engine, EngineState, Output, Snap, ViewportSnap, row_tex
 use crate::SCROLLBACK;
 use crate::conformance::EngineUnderTest;
 use crate::spec::{
-    ModeName, PositionExpect, Query, QueryResult, SpecCase, SpecStep, ViewportScroll,
+    LinkExpect, ModeName, PositionExpect, Query, QueryResult, SpecCase, SpecStep, ViewportScroll,
     cursor_shape_name, modify_other_keys_level,
 };
 
@@ -88,6 +88,18 @@ impl Engine for WittyVt {
 
     fn snap(&self) -> Snap {
         snap::snap(&self.term)
+    }
+
+    fn link_at(&self, row: usize, col: usize) -> Option<LinkExpect> {
+        let at = self.term.position_at(Point {
+            row: row.try_into().ok()?,
+            col: col.try_into().ok()?,
+        })?;
+        let link = self.term.link_at(at).ok()?;
+        Some(link.map_or(LinkExpect::Absent, |link| LinkExpect::Linked {
+            uri: link.uri.to_owned(),
+            id: link.id.map(<[u8]>::to_vec),
+        }))
     }
 
     fn take_output(&mut self) -> Vec<Output> {

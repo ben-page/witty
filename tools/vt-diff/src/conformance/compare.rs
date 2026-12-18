@@ -5,8 +5,8 @@ use witty_vt::Color;
 use super::observe::Observed;
 use crate::engine::{Cell, Col, EngineState, Output, attr, row_text};
 use crate::spec::{
-    ATTR_NAMES, CellExpect, DamageExpect, Expect, KindExpect, ModeName, ModesExpect, OutputExpect,
-    PositionExpect, SpecCase, cursor_shape_name, escape, modify_other_keys_level,
+    ATTR_NAMES, CellExpect, DamageExpect, Expect, KindExpect, LinkExpect, ModeName, ModesExpect,
+    OutputExpect, PositionExpect, SpecCase, cursor_shape_name, escape, modify_other_keys_level,
 };
 
 /// The names of the attributes set in `bits`, sorted.
@@ -61,7 +61,7 @@ pub(super) fn compare(case: &SpecCase, observed: &Observed) -> Vec<String> {
         }
     }
     for c in &expect.cells {
-        cell_matches(&mut out, c, screen);
+        cell_matches(&mut out, c, screen, observed.links.get(&(c.row, c.col)));
     }
     state_matches(&mut out, expect, observed.state.as_ref());
     if let Some(want) = &expect.output {
@@ -110,12 +110,22 @@ fn text_rows_match(out: &mut Vec<String>, what: &str, want: &[String], got: &[St
     }
 }
 
-fn cell_matches(out: &mut Vec<String>, want: &CellExpect, screen: &[Vec<Cell>]) {
+fn cell_matches(
+    out: &mut Vec<String>,
+    want: &CellExpect,
+    screen: &[Vec<Cell>],
+    link: Option<&LinkExpect>,
+) {
     let at = format!("cell ({}, {})", want.row, want.col);
     let Some(cell) = screen.get(want.row).and_then(|r| r.get(want.col)) else {
         out.push(format!("{at}: outside the screen"));
         return;
     };
+    if let Some(expected) = &want.link
+        && let Some(reason) = link_mismatch(expected, link)
+    {
+        out.push(format!("{at} link: {reason}"));
+    }
     if let Some(text) = &want.text
         && cell.text != *text
     {
@@ -157,6 +167,48 @@ fn cell_matches(out: &mut Vec<String>, want: &CellExpect, screen: &[Vec<Cell>]) 
             && got.is_none_or(|got| !color_matches(want, got, default))
         {
             out.push(format!("{at} {name}: expected {want:?} got {got:?}"));
+        }
+    }
+}
+
+/// Compare explicit ids literally, even if they happen to look like a reference engine's generated id.
+fn link_mismatch(want: &LinkExpect, got: Option<&LinkExpect>) -> Option<String> {
+    use LinkExpect::{Absent, Linked};
+    let Some(got) = got else {
+        return Some("the engine could not answer".into());
+    };
+    match (want, got) {
+        (Absent, Absent) => None,
+        (Absent, Linked { uri, .. }) => {
+            // Keep the overlong URI case legible without hiding which target an engine kept.
+            let target = if uri.len() > 80 {
+                format!("a {}-byte URI", uri.len())
+            } else {
+                format!("URI {uri:?}")
+            };
+            Some(format!("expected no link, got {target}"))
+        }
+        (Linked { uri, .. }, Absent) => Some(format!("expected {uri:?}, got no link")),
+        (
+            Linked { uri, id },
+            Linked {
+                uri: actual,
+                id: found,
+            },
+        ) => {
+            if uri != actual {
+                Some(format!("expected URI {uri:?}, got {actual:?}"))
+            } else if let Some(expected) = id
+                && Some(expected) != found.as_ref()
+            {
+                Some(format!(
+                    "expected id {:?}, got {:?}",
+                    escape(expected),
+                    found.as_deref().map(escape)
+                ))
+            } else {
+                None
+            }
         }
     }
 }
@@ -324,8 +376,14 @@ mod tests {
     use crate::engine::{DamageSnap, Snap, ViewportSnap};
     use crate::spec::{CaseConfig, ViewportExpect};
 
+    #[test]
+    fn an_unobserved_link_fails_even_when_no_link_is_expected() {
+        assert!(link_mismatch(&LinkExpect::Absent, None).is_some());
+    }
+
     fn observed() -> Observed {
         Observed {
+            links: BTreeMap::new(),
             snap: Snap {
                 history: 0,
                 lines: vec![Vec::new(); 2],

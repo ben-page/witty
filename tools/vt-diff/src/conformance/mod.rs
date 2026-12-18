@@ -256,6 +256,30 @@ mod tests {
     }
 
     #[test]
+    fn link_ids_are_bytes_even_when_they_are_not_utf8() {
+        let c = |id: &str| {
+            let text = format!(
+                r#"
+[[case]]
+name = "link"
+covers = ["Hyperlink storage"]
+size = [10, 1]
+steps = [{{ bytes = '\e]8;id=\xff;u\e\\a' }}]
+principle = 4
+sources = ["test"]
+[case.expect]
+cells = [{{ row = 0, col = 0, link = {{ uri = "u", id = '{id}' }} }}]
+"#
+            );
+            crate::spec::parse_file("link.toml", &text)
+                .unwrap()
+                .remove(0)
+        };
+        assert_eq!(check(&c(r"\xff"), &WittyVtUnderTest), Outcome::Pass);
+        assert_eq!(mismatches(&c(r"\xfe")).len(), 1);
+    }
+
+    #[test]
     fn attrs_compare_as_an_exact_set() {
         let cell = |attrs: &[&str]| Expect {
             cells: vec![CellExpect {

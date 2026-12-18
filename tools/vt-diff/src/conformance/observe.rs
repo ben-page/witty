@@ -3,11 +3,13 @@
 use std::collections::BTreeMap;
 
 use crate::engine::{DamageSnap, Engine, EngineState, Output, Snap, ViewportSnap};
-use crate::spec::{PositionExpect, SpecCase, SpecStep};
+use crate::spec::{LinkExpect, PositionExpect, SpecCase, SpecStep};
 
 /// What an engine did and showed over one case.
 pub(super) struct Observed {
     pub(super) snap: Snap,
+    /// Only queried cells. Asking for every cell would make each snapshot walk hyperlink ranges.
+    pub(super) links: BTreeMap<(usize, usize), LinkExpect>,
     pub(super) state: Option<EngineState>,
     /// Everything the engine sent, in order, host input included.
     pub(super) output: Vec<Output>,
@@ -63,6 +65,15 @@ pub(super) fn observe(case: &SpecCase, engine: &mut dyn Engine) -> Observed {
     let expect = &case.expect;
     Observed {
         snap: engine.snap(),
+        links: expect
+            .cells
+            .iter()
+            .filter(|cell| cell.link.is_some())
+            .filter_map(|cell| {
+                let at = (cell.row, cell.col);
+                Some((at, engine.link_at(cell.row, cell.col)?))
+            })
+            .collect(),
         state: engine.state(),
         damage: expect.damage.as_ref().and_then(|_| engine.take_damage()),
         viewport: expect.viewport.as_ref().and_then(|_| engine.viewport()),

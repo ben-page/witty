@@ -268,6 +268,7 @@ viewport = { offset = 1, rows = ["2", "3", "", ""] }
             fg: Some(Color::Default),
             bg: Some(Color::Indexed(4)),
             underline_color: Some(Color::Rgb(255, 0, 0)),
+            link: None,
         }]
     );
     assert_eq!(
@@ -350,4 +351,32 @@ fn constants_match_their_tables() {
     assert_eq!(modes.len(), DecMode::ALL.len() + AnsiMode::ALL.len() + 1);
     assert!(modes.contains(&"?2026".to_owned()) && modes.contains(&"20".to_owned()));
     assert!(modes.contains(&"keypad".to_owned()));
+}
+
+#[test]
+fn a_cell_can_require_a_link_with_an_optional_id_or_no_link() {
+    let case = |link: &str| {
+        doc(
+            "",
+            r#"{ bytes = "a" }"#,
+            &format!("cells = [{{ row = 0, col = 0, link = {link} }}]"),
+        )
+    };
+    for valid in [
+        r#""none""#,
+        r#"{ uri = "u" }"#,
+        r#"{ uri = "u", id = "x" }"#,
+    ] {
+        parse_one(&case(valid));
+    }
+    for invalid in [
+        r#""u""#,
+        r#"{ id = "x" }"#,
+        r#"{ uri = "" }"#,
+        r#"{ uri = "u", id = "" }"#,
+        r#"{ uri = "u", id = 3 }"#,
+        r#"{ uri = "u", iid = "x" }"#,
+    ] {
+        err_message(parse_file("bad.toml", &case(invalid)));
+    }
 }

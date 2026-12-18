@@ -7,7 +7,7 @@ use toml::Value;
 use witty_vt::{Color, CursorShape, KittyFlags, ModifyOtherKeys};
 
 use super::{
-    CellExpect, DamageExpect, Expect, KindExpect, ModeName, ModesExpect, OutputExpect,
+    CellExpect, DamageExpect, Expect, KindExpect, LinkExpect, ModeName, ModesExpect, OutputExpect,
     PositionExpect, ViewportExpect,
 };
 use crate::spec::value::point;
@@ -53,6 +53,30 @@ struct RawCell {
     fg: Option<String>,
     bg: Option<String>,
     underline_color: Option<String>,
+    link: Option<RawLink>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum RawLink {
+    Name(String),
+    Target { uri: String, id: Option<String> },
+}
+
+fn link_expect(raw: RawLink) -> Result<LinkExpect, String> {
+    match raw {
+        RawLink::Name(name) if name == "none" => Ok(LinkExpect::Absent),
+        RawLink::Name(_) => Err("link: expected `none` or a target table".into()),
+        RawLink::Target { uri, id } => {
+            if uri.is_empty() || id.as_deref() == Some("") {
+                return Err("link: empty uri or id".into());
+            }
+            Ok(LinkExpect::Linked {
+                uri,
+                id: id.as_deref().map(unescape).transpose()?,
+            })
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -197,6 +221,7 @@ fn cell_expect(raw: RawCell, cx: &Context) -> Result<CellExpect, String> {
         fg: color("fg", raw.fg)?,
         bg: color("bg", raw.bg)?,
         underline_color: color("underline_color", raw.underline_color)?,
+        link: raw.link.map(link_expect).transpose()?,
     })
 }
 
