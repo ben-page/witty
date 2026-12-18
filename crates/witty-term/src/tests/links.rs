@@ -332,3 +332,36 @@ fn an_offscreen_file_query_keeps_just_the_pointer_run() {
     t.link_origins(at, &mut ranges).unwrap();
     assert_eq!(ranges, [witty_protocol::PosRange::new(at, at)]);
 }
+
+#[test]
+fn a_wrapped_sandbox_path_keeps_all_its_cells_and_rejects_a_cut_token() {
+    let mut t = term();
+    feed(&mut t, "sandbox:/tmp/path.rs:12");
+    let mut scratch = LineText::default();
+    for at in [pos(&t, 0, 2), pos(&t, 1, 1)] {
+        let hit = t.link_at(at, &mut scratch).unwrap().unwrap();
+        assert_eq!(
+            hit.raw,
+            RawLink::Text(DetectedKind::Path {
+                path: "/tmp/path.rs".into(),
+                line: Some(12),
+                col: None,
+            })
+        );
+        assert_eq!(
+            (hit.ranges[0].start, hit.ranges[0].end),
+            (pos(&t, 0, 0), pos(&t, 1, 2))
+        );
+    }
+    // Twenty columns and forty rows. The first cut falls just after a dot.
+    let mut t = term();
+    let long = format!("sandbox:/{}.{}", "a".repeat(310), "b".repeat(480));
+    feed(&mut t, &format!("{long}\r\n"));
+    for line in [0, 39] {
+        assert_eq!(
+            t.link_at(pos(&t, live_row(line, 40), 2), &mut scratch)
+                .unwrap(),
+            None
+        );
+    }
+}

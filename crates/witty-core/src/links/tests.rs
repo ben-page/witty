@@ -194,6 +194,8 @@ const WORK_PER_BYTE: usize = 32;
 fn detection_work_is_linear() {
     let cases = [
         "a".repeat(4096),
+        format!("sandbox:/{}(42,7)", "a".repeat(4000)),
+        format!("sandbox:/{}?", "a".repeat(4000)),
         "(".repeat(4096),
         format!("a{}", ")".repeat(4096)),
         format!("{}{}", "http://".repeat(500), ")".repeat(500)),

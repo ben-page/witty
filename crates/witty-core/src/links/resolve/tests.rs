@@ -162,3 +162,99 @@ fn only_another_machine_is_remote() {
     assert!(host_is_remote("box", ""));
     assert!(!host_is_remote("", ""));
 }
+
+#[test]
+fn sandbox_aliases_are_absolute_files_in_both_forms() {
+    for (suffix, line, col) in [
+        ("", None, None),
+        (":12", Some(12), None),
+        (":12:5", Some(12), Some(5)),
+        ("(12,5)", Some(12), Some(5)),
+    ] {
+        let name = format!("sandbox:/tmp/a/../résumé.md{suffix}");
+        let shown = format!("see ({name}), now");
+        let expected = Some(LinkTarget::File {
+            path: "/tmp/résumé.md".to_owned(),
+            line,
+            col,
+        });
+        for at in [5, 14, name.len() + 4] {
+            let found = crate::detect_link(&shown, at).unwrap();
+            assert_eq!(&shown[found.range], name);
+            assert_eq!(&shown[found.token], format!("{name}),"));
+            for raw in [RawLink::Text(found.kind), uri(&name)] {
+                assert_eq!(r(&raw, None, false), expected, "{name}");
+                assert_eq!(r(&raw, Some("/decoy"), false), expected, "{name}");
+                assert_eq!(r(&raw, Some("/decoy"), true), None, "{name}");
+            }
+        }
+    }
+    assert_eq!(
+        r(&rel("sandbox:/tmp/a.md"), Some("/decoy"), false),
+        r(&rel("/tmp/a.md"), None, false)
+    );
+}
+
+#[test]
+fn invalid_sandbox_forms_cannot_fall_back_to_a_relative_file() {
+    for name in [
+        "sandbox:",
+        "sandbox:/",
+        "sandbox://host/tmp/x",
+        "sandbox:///tmp/x",
+        "sandbox://[::1]/tmp/x",
+        "sandbox:~/tmp/x",
+        "sandbox:relative/path",
+        "sandbox:relative.md",
+        "sandbox:../tmp/x",
+        "SANDBOX:/tmp/x",
+        "SandBox:/tmp/x",
+        "sandbox:/tmp/%20",
+        "sandbox:/tmp/%",
+        "sandbox:/tmp/x?y",
+        "sandbox:/tmp/x?",
+        "sandbox:/tmp/x#y",
+        "sandbox:/tmp/x\\y",
+        "sandbox:/tmp/x\0y",
+        "sandbox:/tmp/file:///other",
+        "sandbox:/tmp/./../?",
+    ] {
+        for at in [0, name.len() - 1] {
+            assert!(crate::detect_link(name, at).is_none(), "{name:?} at {at}");
+        }
+        for raw in [rel(name), uri(name)] {
+            assert!(
+                !matches!(
+                    r(&raw, Some("/decoy"), false),
+                    Some(LinkTarget::File { .. } | LinkTarget::Url(_))
+                ),
+                "{name:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn sandbox_limit_includes_the_prefix_and_suffix() {
+    let path = format!(
+        "sandbox:/{}:1",
+        "a".repeat(MAX_URI_BYTES - "sandbox:/:1".len())
+    );
+    assert!(matches!(
+        r(&uri(&path), None, false),
+        Some(LinkTarget::File { .. })
+    ));
+    assert!(crate::detect_link(&path, 2).is_some());
+    let long = format!("{path}0");
+    assert_eq!(r(&uri(&long), None, false), None);
+    assert!(crate::detect_link(&long, 2).is_none());
+}
+
+#[test]
+fn a_sandbox_authority_inside_parentheses_has_no_local_tail() {
+    for lead in ["", "see ", "see"] {
+        let line = format!("{lead}(sandbox://[::1]/tmp/README.md)");
+        let at = line.find("README").unwrap();
+        assert_eq!(crate::detect_link(&line, at), None, "{line}");
+    }
+}

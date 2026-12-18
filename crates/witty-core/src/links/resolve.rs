@@ -17,7 +17,10 @@ pub fn resolve(
             if base.remote {
                 return None;
             }
-            let full = if let Some(rest) = path.strip_prefix("~/") {
+            let full = if super::sandbox_prefix(path) {
+                // The detector already stripped a valid prefix. Protect direct callers too.
+                super::sandbox_path(path)?.to_owned()
+            } else if let Some(rest) = path.strip_prefix("~/") {
                 format!("{}/{rest}", home?.trim_end_matches('/'))
             } else if path.starts_with('/') {
                 path.clone()
@@ -36,6 +39,17 @@ pub fn resolve(
 fn resolve_uri(uri: &str, base: &Base<'_>, local_host: &str) -> Option<LinkTarget> {
     if uri.len() > MAX_URI_BYTES {
         return None;
+    }
+    if let Some(path) = super::sandbox_path(uri) {
+        let (path, line, col) = super::split_suffix(path, &mut 0);
+        if base.remote || !super::looks_like_path(path, &mut 0) {
+            return None;
+        }
+        return Some(LinkTarget::File {
+            path: normalise(path),
+            line,
+            col,
+        });
     }
     let colon = uri.find(':')?;
     let scheme = &uri[..colon];

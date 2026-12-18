@@ -42,10 +42,10 @@ pub(crate) struct Found {
 }
 
 /// The link at `at` in `state` (one read, reusing `scratch`), with the row flag and nearest mark
-/// folder only for a hit that needs them ([`needs_mark_folder`]).
+/// folder only for a hit that needs them ([`RawLink::may_name_file`]).
 pub(super) fn find(state: &TermState, at: Pos, scratch: &mut LineText) -> Option<Found> {
     let mut hit = state.link_at(at, scratch).ok().flatten()?;
-    let origins = if needs_mark_folder(&hit.raw) {
+    let origins = if hit.raw.may_name_file() {
         // The window reuses a file target across every returned run. Check all the
         // runs of this ID in one walk, including marks between and within them.
         cap_ranges(&mut hit.ranges, at);
@@ -98,18 +98,6 @@ pub(super) fn resolve(found: Found, at: Pos, context: &LinkContext) -> Option<Li
     Some(LinkView::new(ranges, link_target_view(target)?))
 }
 
-/// Whether resolving `raw` needs the folder stored at the nearest mark above it: its path for a relative path,
-/// its host for any plain-text path or `file:` URL (a path printed while on another machine is not ours). A web
-/// URL needs neither, so its lookup never walks the scrollback for a mark.
-fn needs_mark_folder(raw: &RawLink) -> bool {
-    match raw {
-        RawLink::Text(DetectedKind::Path { .. }) => true,
-        RawLink::Uri(uri) | RawLink::Text(DetectedKind::Url(uri)) => uri
-            .get(..5)
-            .is_some_and(|scheme| scheme.eq_ignore_ascii_case("file:")),
-    }
-}
-
 /// Whether resolving `raw` needs a folder at all: only a relative plain-text path does (as [`resolve_link`]
 /// reads it: not `/…` or `~/…`).
 fn needs_folder(raw: &RawLink) -> bool {
@@ -149,19 +137,21 @@ mod tests {
             })
         };
         // A web URL needs neither the folder nor the host: no walk.
-        assert!(!needs_mark_folder(&RawLink::Uri(
-            "https://a.example".into()
-        )));
-        assert!(!needs_mark_folder(&RawLink::Text(DetectedKind::Url(
-            "https://a.example".into()
-        ))));
-        assert!(!needs_mark_folder(&RawLink::Uri("ssh://box".into())));
-        // A relative path needs the folder; any path and a file URL need the host the mark knew.
-        assert!(needs_mark_folder(&path("src/a.rs")));
-        assert!(needs_mark_folder(&path("/etc/hosts")));
-        assert!(needs_mark_folder(&path("~/a")));
-        assert!(needs_mark_folder(&RawLink::Uri("file:///etc/hosts".into())));
-        assert!(needs_mark_folder(&RawLink::Uri("FILE:///etc/hosts".into())));
+        assert!(!RawLink::Uri("https://a.example".into()).may_name_file());
+        assert!(!RawLink::Text(DetectedKind::Url("https://a.example".into())).may_name_file());
+        assert!(!RawLink::Uri("ssh://box".into()).may_name_file());
+        // Even an absolute path needs the host the mark knew.
+        for raw in [
+            path("src/a.rs"),
+            path("/etc/hosts"),
+            path("~/a"),
+            RawLink::Uri("file:///etc/hosts".into()),
+            RawLink::Uri("FILE:///etc/hosts".into()),
+            RawLink::Uri("sandbox:/tmp/x".into()),
+        ] {
+            assert!(raw.may_name_file(), "{raw:?}");
+        }
+        assert!(!needs_folder(&RawLink::Uri("sandbox:/tmp/x".into())));
         // Only a relative path needs a folder at all.
         assert!(needs_folder(&path("src/a.rs")));
         assert!(!needs_folder(&path("/etc/hosts")));

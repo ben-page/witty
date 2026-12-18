@@ -158,10 +158,18 @@ fn a_real_ssh_leaves_no_local_links() {
 
     let server = TestServer::start();
     let (mut c, t) = attach(&server);
+    // Printed locally before ssh starts. Only the current foreground can suppress these links.
+    c.type_str(t, "printf 'sandbox:/etc/profile\\n\\033]8;;sandbox:/etc/profile\\007explicit\\033]8;;\\007\\n'\n");
+    for text in ["sandbox:/etc/profile", "explicit"] {
+        assert_eq!(target(&mut c, t, text), Some(file("/etc/profile")));
+    }
     c.type_str(t, &format!("'{ssh}'\n"));
     wait_row(&mut c, t, "ready");
     // Observe both transitions so a stale idle report cannot stand for the shell's return.
     c.wait_until("ssh in the foreground", |c| c.busy.get(&t) == Some(&true));
+    for text in ["sandbox:/etc/profile", "explicit"] {
+        assert_eq!(target(&mut c, t, text), None);
+    }
     c.type_str(t, "\n");
     wait_row(&mut c, t, "go");
     c.type_str(t, "\n");
@@ -172,32 +180,37 @@ fn a_real_ssh_leaves_no_local_links() {
     c.type_str(t, "echo one\n");
     wait_row(&mut c, t, "one");
     c.type_str(t, "echo /etc/passwd\n");
+    for text in ["sandbox:/etc/profile", "explicit"] {
+        assert_eq!(target(&mut c, t, text), Some(file("/etc/profile")));
+    }
     assert_eq!(target(&mut c, t, "/etc/passwd"), Some(file("/etc/passwd")));
     assert_eq!(target(&mut c, t, "/etc/hosts"), None);
 }
 
 #[test]
 fn a_local_file_hover_cannot_be_reused_on_a_remote_run_with_the_same_id() {
-    let (server, spawner) = server();
-    let (mut c, t) = attach(&server);
-    let term = script(&spawner, t);
-    let run = |text| format!("\x1b]8;id=x;file:///etc/hosts\x07{text}\x1b]8;;\x07\r\n");
-    term.output(run("local").as_bytes());
-    term.set_elsewhere(true);
-    term.output(run("remote").as_bytes());
-    term.set_elsewhere(false);
-    term.output(b"$\r\n");
-    print(&mut c, &spawner, t, &run("again"), "again");
-    let local = wait_row(&mut c, t, "local");
-    let again = wait_row(&mut c, t, "again");
-    let at = pos(&c, t, local, 1);
-    let hit = common::queries::link_at(&mut c, t, 1, at).expect("local run");
-    assert_eq!(hit.target, file("/etc/hosts"));
-    assert_eq!(
-        hit.ranges,
-        [local, again].map(|r| PosRange::new(pos(&c, t, r, 0), pos(&c, t, r, 4)))
-    );
-    assert_eq!(target(&mut c, t, "remote"), None);
+    for uri in ["file:///etc/hosts", "sandbox:/etc/hosts"] {
+        let (server, spawner) = server();
+        let (mut c, t) = attach(&server);
+        let term = script(&spawner, t);
+        let run = |text| format!("\x1b]8;id=x;{uri}\x07{text}\x1b]8;;\x07\r\n");
+        term.output(run("local").as_bytes());
+        term.set_elsewhere(true);
+        term.output(run("remote").as_bytes());
+        term.set_elsewhere(false);
+        term.output(b"$\r\n");
+        print(&mut c, &spawner, t, &run("again"), "again");
+        let local = wait_row(&mut c, t, "local");
+        let again = wait_row(&mut c, t, "again");
+        let at = pos(&c, t, local, 1);
+        let hit = common::queries::link_at(&mut c, t, 1, at).expect("local run");
+        assert_eq!(hit.target, file("/etc/hosts"));
+        assert_eq!(
+            hit.ranges,
+            [local, again].map(|r| PosRange::new(pos(&c, t, r, 0), pos(&c, t, r, 4)))
+        );
+        assert_eq!(target(&mut c, t, "remote"), None);
+    }
 }
 
 #[test]
@@ -221,67 +234,77 @@ fn a_path_with_a_remote_middle_row_does_not_link_at_either_end() {
 
 #[test]
 fn shared_file_links_check_the_shell_mark_for_each_run() {
-    let (server, spawner) = server();
-    let (mut c, t) = attach(&server);
-    // No reader flags. Only the prompt on the intervening line knows about the remote job.
-    let run = |text| format!("\x1b]8;id=x;file:///etc/hosts\x07{text}\x1b]8;;\x07\r\n");
-    let remote = "\x1b]7;file://elsewhere/home\x07\x1b]133;A\x07file://elsewhere/tmp/a\r\n";
-    let output = format!(
-        "{PROMPT}{}{remote}{}{PROMPT}{}",
-        run("first"),
-        run("other"),
-        run("again")
-    );
-    print(&mut c, &spawner, t, &output, "again");
-    let local = [wait_row(&mut c, t, "first"), wait_row(&mut c, t, "again")];
-    assert_eq!(target(&mut c, t, "other"), None);
-    assert_eq!(
-        target(&mut c, t, "file://elsewhere/tmp/a"),
-        Some(LinkTargetView::RefusedHost(WireText::cut("elsewhere")))
-    );
-    for (request, row) in [3, 4].into_iter().zip(local) {
-        let at = pos(&c, t, row, 1);
-        let hit = common::queries::link_at(&mut c, t, request, at).expect("local run");
-        assert_eq!(hit.target, file("/etc/hosts"));
-        assert_eq!(
-            hit.ranges,
-            local.map(|r| PosRange::new(pos(&c, t, r, 0), pos(&c, t, r, 4)))
+    for uri in ["file:///etc/hosts", "sandbox:/etc/hosts"] {
+        let (server, spawner) = server();
+        let (mut c, t) = attach(&server);
+        // No reader flags. Only the prompt on the intervening line knows about the remote job.
+        let run = |text| format!("\x1b]8;id=x;{uri}\x07{text}\x1b]8;;\x07\r\n");
+        let remote = "\x1b]7;file://elsewhere/home\x07\x1b]133;A\x07file://elsewhere/tmp/a\r\n";
+        let output = format!(
+            "{PROMPT}{}{remote}{}{PROMPT}{}",
+            run("first"),
+            run("other"),
+            run("again")
         );
+        print(&mut c, &spawner, t, &output, "again");
+        let local = [wait_row(&mut c, t, "first"), wait_row(&mut c, t, "again")];
+        assert_eq!(target(&mut c, t, "other"), None);
+        assert_eq!(
+            target(&mut c, t, "file://elsewhere/tmp/a"),
+            Some(LinkTargetView::RefusedHost(WireText::cut("elsewhere")))
+        );
+        for (request, row) in [3, 4].into_iter().zip(local) {
+            let at = pos(&c, t, row, 1);
+            let hit = common::queries::link_at(&mut c, t, request, at).expect("local run");
+            assert_eq!(hit.target, file("/etc/hosts"));
+            assert_eq!(
+                hit.ranges,
+                local.map(|r| PosRange::new(pos(&c, t, r, 0), pos(&c, t, r, 4)))
+            );
+        }
     }
 }
 
 #[test]
 fn a_wrapped_file_link_cannot_cross_a_remote_mark() {
-    let (server, spawner) = server();
-    let (mut c, t) = attach(&server);
-    let start = "\x1b]8;id=x;file:///etc/hosts\x07";
-    let end = "\x1b]8;;\x07\r\n";
-    let remote = "\x1b]7;file://elsewhere/tmp\x07\x1b]133;C\x07";
-    let local = "\x1b]7;file:///tmp\x07\x1b]133;C\x07";
-    // Print the first cell of each continuation before marking it, so the soft wrap has happened.
-    let output = format!(
-        "{PROMPT}{start}{}x{remote}{}y{local}end{end}{start}local{end}",
-        "a".repeat(80),
-        "b".repeat(79)
-    );
-    print(&mut c, &spawner, t, &output, "local");
-    let r = wait_row(&mut c, t, "local");
-    assert_eq!(wait_row(&mut c, t, "yend"), r - 1);
-    for (request, row) in [1, 2, 3].into_iter().zip(r - 3..r) {
-        let at = pos(&c, t, row, 1);
-        assert_eq!(target_at(&mut c, t, request, at), None);
+    for uri in ["file:///etc/hosts", "sandbox:/etc/hosts"] {
+        let (server, spawner) = server();
+        let (mut c, t) = attach(&server);
+        let start = format!("\x1b]8;id=x;{uri}\x07");
+        let end = "\x1b]8;;\x07\r\n";
+        let remote = "\x1b]7;file://elsewhere/tmp\x07\x1b]133;C\x07";
+        let local = "\x1b]7;file:///tmp\x07\x1b]133;C\x07";
+        // Print the first cell of each continuation before marking it, so the soft wrap has happened.
+        let output = format!(
+            "{PROMPT}{start}{}x{remote}{}y{local}end{end}{start}local{end}",
+            "a".repeat(80),
+            "b".repeat(79)
+        );
+        print(&mut c, &spawner, t, &output, "local");
+        let r = wait_row(&mut c, t, "local");
+        assert_eq!(wait_row(&mut c, t, "yend"), r - 1);
+        for (request, row) in [1, 2, 3].into_iter().zip(r - 3..r) {
+            let at = pos(&c, t, row, 1);
+            assert_eq!(target_at(&mut c, t, request, at), None);
+        }
+        let at = pos(&c, t, r, 1);
+        let hit = common::queries::link_at(&mut c, t, 4, at).expect("local run");
+        assert_eq!(
+            hit.ranges,
+            [PosRange::new(pos(&c, t, r, 0), pos(&c, t, r, 4))]
+        );
     }
-    let at = pos(&c, t, r, 1);
-    let hit = common::queries::link_at(&mut c, t, 4, at).expect("local run");
-    assert_eq!(
-        hit.ranges,
-        [PosRange::new(pos(&c, t, r, 0), pos(&c, t, r, 4))]
-    );
 }
 
 #[test]
 fn a_remote_middle_mark_disables_wrapped_plain_paths_but_not_web_urls() {
-    for start in ["file:///tmp/", "/tmp/", "src/", "https://e.test/"] {
+    for start in [
+        "file:///tmp/",
+        "sandbox:/tmp/",
+        "/tmp/",
+        "src/",
+        "https://e.test/",
+    ] {
         let (server, spawner) = server();
         let (mut c, t) = attach(&server);
         let remote = "\x1b]7;file://elsewhere/tmp\x07\x1b]133;C\x07";
@@ -305,5 +328,36 @@ fn a_remote_middle_mark_disables_wrapped_plain_paths_but_not_web_urls() {
                 assert!(hit.is_none(), "{start} at row {row}");
             }
         }
+    }
+}
+
+#[test]
+fn sandbox_links_obey_row_flags_and_the_latest_osc_7() {
+    let (server, spawner) = server();
+    let (mut c, t) = attach(&server);
+    let term = script(&spawner, t);
+    let both = |name| {
+        format!("sandbox:/tmp/{name}\r\n\x1b]8;;sandbox:/tmp/{name}\x07{name}\x1b]8;;\x07\r\n")
+    };
+    term.output(format!("{PROMPT}{}", both("local")).as_bytes());
+    term.set_elsewhere(true);
+    term.output(both("remote").as_bytes());
+    term.set_elsewhere(false);
+    print(&mut c, &spawner, t, "$\r\n", "$");
+    for text in ["sandbox:/tmp/remote", "remote"] {
+        assert_eq!(target(&mut c, t, text), None);
+    }
+    for text in ["sandbox:/tmp/local", "local"] {
+        assert_eq!(target(&mut c, t, text), Some(file("/tmp/local")));
+    }
+    print(
+        &mut c,
+        &spawner,
+        t,
+        "\x1b]7;file://elsewhere/tmp\x07away\r\n",
+        "away",
+    );
+    for text in ["sandbox:/tmp/local", "local"] {
+        assert_eq!(target(&mut c, t, text), None);
     }
 }

@@ -44,11 +44,16 @@ The forces:
 - **OSC 8 links live in the engine's interned style.** The link is part of the pen. Interned links are collected as
   rows leave the scrollback, with no count cap and a byte ceiling on held link text; past it a new link prints
   unlinked. Wire runs group by the wire style, so links add nothing to the frame stream.
+- **`sandbox:/absolute/path` names a local file path.** Plain text and OSC 8 use the same spelling.
+  Strip the lowercase prefix before resolving the absolute path, including any line and column. Require a
+  single leading slash and a nonempty path. Reject authorities, relative paths, escapes, query strings and
+  fragments. The alias uses the same host, row, file and opener checks as a local file. The desktop never
+  receives the custom URI.
 - **The engine keeps the folder per prompt mark.** Each mark stores the folder current when it was written (the
   latest OSC 7). A relative path resolves against the nearest mark at or above its line, looked for at most
-  10 000 rows up and only for a plain-text path or a `file:` URL (a web URL needs no folder); if that mark stored no
-  folder, or there is no mark, the server uses the terminal's current folder (OSC 7, else `/proc`). An OSC 7 over
-  4096 bytes makes the folder unknown.
+  10 000 rows up. A file link also needs the mark's host, including a `file:` URL or a `sandbox:` path.
+  If the mark or folder is missing, a relative path uses the terminal's current folder (OSC 7, else `/proc`).
+  An OSC 7 over 4096 bytes makes the folder unknown.
 - **Paths from another machine or a container are not links.** The PTY reader checks the foreground process
   group before each batch of output. The reader and the link query share the program and subcommand list in
   `witty-core/src/elsewhere.rs`. It includes `ssh`, `sftp`, `mosh` and commands such as `docker exec` or
@@ -215,6 +220,13 @@ The forces:
   >   is a link that does not open.
 
   Once a remote job exited, its paths could open unrelated local files. Each row now records where its text came from.
+
+- 2026-12-18 (#706). A local document printed as `sandbox:/…` acquired a working directory in plain text
+  and an unsupported scheme in OSC 8. Both now give a file target. The earlier mark lookup rule read
+
+  > A relative path resolves against the nearest mark at or above its line, looked for at most
+  > 10 000 rows up and only for a plain-text path or a `file:` URL (a web URL needs no folder); if that mark stored no
+  > folder, or there is no mark, the server uses the terminal's current folder (OSC 7, else `/proc`).
 
 - 2026-12-18 (#714) extends the mark check to every row that can reuse a file target. Previously a remote mark
   could disable a direct lookup while a nearby local run still highlighted the remote text. This updates the following rule.

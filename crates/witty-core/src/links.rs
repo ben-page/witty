@@ -31,7 +31,7 @@ pub enum DetectedKind {
     Url(String),
     /// A file path with an optional line and column, suffix removed.
     Path {
-        /// The path as written.
+        /// The path without an optional `sandbox:` prefix.
         path: String,
         /// The 1-based line.
         line: Option<u32>,
@@ -47,6 +47,22 @@ pub enum RawLink {
     Uri(String),
     /// A match in plain text.
     Text(DetectedKind),
+}
+
+impl RawLink {
+    /// Whether this link can name a file. Check the origin of every displayed run before
+    /// resolving it, including an absolute path that needs no working directory.
+    #[must_use]
+    pub fn may_name_file(&self) -> bool {
+        match self {
+            Self::Text(DetectedKind::Path { .. }) => true,
+            Self::Uri(uri) | Self::Text(DetectedKind::Url(uri)) => {
+                uri.get(..5)
+                    .is_some_and(|s| s.eq_ignore_ascii_case("file:"))
+                    || sandbox_path(uri).is_some()
+            }
+        }
+    }
 }
 
 /// Where relative paths resolve.
@@ -87,6 +103,28 @@ pub enum Refusal {
 
 const URL_SCHEMES: [&str; 3] = ["http://", "https://", "file://"];
 
+const SANDBOX: &str = "sandbox:";
+
+/// Reserve all spellings so even a malformed alias cannot become a relative file.
+fn sandbox_prefix(s: &str) -> bool {
+    s.get(..SANDBOX.len())
+        .is_some_and(|p| p.eq_ignore_ascii_case(SANDBOX))
+}
+
+/// A literal absolute local path only. Leave encoded names and URI components to `file:`.
+fn sandbox_path(s: &str) -> Option<&str> {
+    let path = s.strip_prefix(SANDBOX)?;
+    (s.len() <= MAX_URI_BYTES
+        && path.starts_with('/')
+        && !path.starts_with("//")
+        && path.len() > 1
+        && !path.contains("://")
+        && !path
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || matches!(c, '%' | '?' | '#' | '\\')))
+    .then_some(path)
+}
+
 /// Ends a token: whitespace and quote-like characters.
 fn ends_token(c: char) -> bool {
     c.is_whitespace() || matches!(c, '"' | '\'' | '`' | '<' | '>')
@@ -107,8 +145,26 @@ fn detect_metered(line: &str, at: usize, work: &mut usize) -> Option<Detected> {
     let at = line.floor_char_boundary(at);
     let (ts, te) = bounds(line, at, ends_token, work)?;
     let token = &line[ts..te];
-    if let Some(found) = detect_url(token, ts, at, work) {
+    // A bracketed authority must never leave an apparently local tail after the
+    // closing bracket. Keep the whole alias together, even in `see(sandbox:…)`.
+    *work += token.len();
+    let openings = token.match_indices(['(', '[', '{']).map(|(i, _)| i + 1);
+    let alias = std::iter::once(0)
+        .chain(openings)
+        .find(|&i| {
+            *work += 1;
+            sandbox_prefix(&token[i..])
+        })
+        .map(|i| ts + i);
+    if let Some(found) = detect_url(token, ts, at, work)
+        && alias.is_none_or(|start| found.range.start < start)
+    {
         return Some(found);
+    }
+    if let Some(start) = alias
+        && at >= start
+    {
+        return detect_path(line, start, te, at, work);
     }
     // Brackets and an opening parenthesis (not a `(line)` suffix) enclose a path.
     let (ps, pe) = bounds_in(
@@ -291,6 +347,14 @@ fn detect_path(
     }
     let text = &line[start..end];
     let (path, line_no, col) = split_suffix(text, work);
+    let path = if sandbox_prefix(token) {
+        // Check before trimming so a trailing '?' cannot disappear.
+        *work += 2 * token.len();
+        sandbox_path(token)?;
+        path.strip_prefix(SANDBOX)?
+    } else {
+        path
+    };
     if !looks_like_path(path, work) {
         return None;
     }

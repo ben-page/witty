@@ -40,6 +40,11 @@ Paths may carry a line and column: `src/main.rs:42`, `src/main.rs:42:7`, `src/ma
 16 rows or 4 KiB of a line around the pointer, so a plain-text URL or path longer than that is not a link (an OSC 8
 link is, however long its text).
 
+When a tool prints `sandbox:/tmp/notes.md`, Witty checks `/tmp/notes.md` on this machine. This also works
+when the tool hides the target behind link text. Use lowercase `sandbox:` and an absolute path starting with
+one slash. Hosts, relative paths, escapes, query strings and fragments are unsupported. The usual file and
+remote session checks apply.
+
 If the opener fails to start, or reports a failure within 10 seconds, a notice says "Couldn't open …" with the reason.
 
 ## Which folder a relative path means
