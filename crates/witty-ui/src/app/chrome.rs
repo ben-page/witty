@@ -156,6 +156,8 @@ impl ClientApp {
         // window's height: the panes always keep some.
         let max_height = ui.ctx().content_rect().height() / 3.0 - frame.total_margin().sum().y;
         let model = TabBarModel {
+            workspace: &ws.name,
+            git: &self.mirror.git_labels,
             tabs: &ws.tabs,
             decos: self.mirror.tab_decos(),
             active: usize::try_from(ws.active_tab).unwrap_or(usize::MAX),

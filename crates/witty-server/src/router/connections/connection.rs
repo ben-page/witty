@@ -66,8 +66,8 @@ pub(in crate::router) struct Shows {
     subscribed: bool,
     /// Last `ForegroundBusy` sent per terminal.
     pub(in crate::router) busy: HashMap<TerminalId, bool>,
-    /// Tab titles of the last workspace view sent.
-    pub(in crate::router) titles: Vec<WireName>,
+    /// Titles and focused directories of the last workspace view sent.
+    pub(in crate::router) titles: Vec<(WireName, Option<witty_protocol::WirePath>)>,
     /// Statuses of the last workspace view sent.
     pub(in crate::router) sent_status: StatusParts,
 }

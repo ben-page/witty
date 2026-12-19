@@ -42,8 +42,8 @@ fn assert_bytes<T: serde::Serialize>(msg: &T, want: &str) {
 }
 
 #[test]
-fn proto_version_is_42() {
-    assert_eq!(PROTO_VERSION, 42);
+fn proto_version_is_43() {
+    assert_eq!(PROTO_VERSION, 43);
     assert_bytes(
         &ClientMsg::CreateWorkspaceIn {
             directory: WirePath::new("/a").expect("fits"),
@@ -205,7 +205,7 @@ fn client_messages_are_pinned() {
             proto: PROTO_VERSION,
             client_version: "witty".into(),
         },
-        "08 00 00 00 00 2a 05 77 69 74 74 79",
+        "08 00 00 00 00 2b 05 77 69 74 74 79",
     );
     // Appended in PROTO_VERSION 3: Attach is ClientMsg variant 20 (0x14),
     // ClaimDroppedTab variant 23 (0x17).
@@ -490,12 +490,15 @@ fn agent_server_messages_are_pinned() {
     // tab content discriminant before the layout (zero for a terminal tab).
     let mut tab = TabView::default();
     tab.status = StatusView::NeedsYou;
+    // Version 43 adds the focused directory and custom title flag after the status.
+    tab.cwd = WirePath::new("/r");
+    tab.custom_title = true;
     let mut ws = WorkspaceView::default();
     ws.id = WorkspaceId::from(7);
     ws.tabs = [tab].into();
     assert_bytes(
         &ServerMsg::Workspace(ws),
-        "0f 00 00 00 02 07 00 01 00 00 00 00 00 06 00 00 00 00 00",
+        "14 00 00 00 02 07 00 01 00 00 00 00 00 06 01 02 2f 72 01 00 00 00 00 00",
     );
     // Activity is ServerMsg variant 13 (0x0d); Failed is EntryStateView
     // variant 2; 1000 is the varint e8 07.
@@ -1139,7 +1142,7 @@ fn git_tabs_and_requests_have_distinct_encodings() {
         source: Some(TerminalId::from(9)),
         page: GitPageView::Changes,
     };
-    assert_bytes(&tab, "0b 00 00 00 04 00 01 01 02 2f 72 01 09 01 00");
+    assert_bytes(&tab, "0d 00 00 00 04 00 01 01 02 2f 72 01 09 01 00 00 00");
 }
 
 #[test]

@@ -44,10 +44,17 @@ pub(crate) fn workspace_view(
     }
 }
 
+/// Use the folder already in the model. Building or comparing a view never polls the OS.
+pub(crate) fn tab_cwd<'a>(tab: &Tab, model: &'a Model) -> Option<&'a str> {
+    terminal_cwd(tab.focused()?, model).filter(|s| s.len() <= witty_protocol::MAX_ARG)
+}
+
 fn tab_view(tab: &Tab, wk: &Workspace, model: &Model, inputs: &ViewInputs<'_>) -> TabView {
     TabView {
         id: tab.id.into(),
         title: WireName::cut(tab_title(tab, wk, model, inputs)),
+        cwd: tab_cwd(tab, model).and_then(WirePath::new),
+        custom_title: tab.custom_title.is_some(),
         content: (&tab.content).into(),
         status: inputs.status.tab_status(tab).into(),
     }

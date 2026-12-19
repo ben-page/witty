@@ -85,8 +85,8 @@ pub(crate) struct Mirror {
     /// What each tab draws of its focused terminal's git context; recomputed
     /// when a workspace view or the colour scheme arrives.
     tab_decos: Vec<TabDeco>,
-    /// Last known branch and palette slot for Git tabs, including those with no matching terminal.
-    git_labels: HashMap<TabId, (String, usize)>,
+    /// Last accepted summary for each Git tab in this workspace.
+    pub(crate) git_labels: HashMap<TabId, crate::tabs::GitDetails>,
     /// The active tab's layout as a core layout (ratio overrides applied).
     active_layout: Option<witty_core::Layout>,
     focused: Option<TerminalId>,
@@ -296,9 +296,9 @@ impl Mirror {
             crate::context::tab_decos(ws, palette, &mut self.tab_decos);
             if !self.git_labels.is_empty() {
                 for (tab, deco) in ws.tabs.iter().zip(&mut self.tab_decos) {
-                    if let Some((label, slot)) = self.git_labels.get(&tab.id) {
-                        deco.branch = Some(label.clone());
-                        deco.tint = Some(palette[*slot]);
+                    if let Some(info) = self.git_labels.get(&tab.id) {
+                        deco.branch = Some(crate::context::short_branch(&info.branch));
+                        deco.tint = Some(palette[info.slot]);
                     }
                 }
             }
@@ -313,14 +313,13 @@ impl Mirror {
         snapshot: &witty_protocol::GitSnapshot,
         palette: &[Rgb; 16],
     ) {
-        let label = crate::context::short_branch(&snapshot.branch);
-        let slot = crate::context::tint_slot(&snapshot.repo);
-        if self
+        let next = crate::tabs::GitDetails::from(snapshot);
+        let changed = self
             .git_labels
             .get(&id)
-            .is_none_or(|(s, i)| *s != label || *i != slot)
-        {
-            self.git_labels.insert(id, (label, slot));
+            .is_none_or(|old| old.branch != next.branch || old.slot != next.slot);
+        self.git_labels.insert(id, next);
+        if changed {
             self.refresh_tab_decos(palette);
         }
     }

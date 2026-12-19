@@ -152,6 +152,8 @@ fn workspace_view() -> WorkspaceView {
         focused: term(2),
     };
     tab_view.status = StatusView::NeedsYou;
+    tab_view.cwd = witty_protocol::WirePath::new("/r/src");
+    tab_view.custom_title = true;
     let mut scratch = ScratchView::default();
     scratch.term = term(9);
     scratch.shown = true;

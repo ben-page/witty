@@ -535,6 +535,8 @@ fn the_largest_server_views_fit_the_frame() {
 
     // The workspace view at every cap: as many tabs and terminals as it may carry, each tab's layout at the node cap.
     let tab = crate::TabView {
+        cwd: Some(longest_path()),
+        custom_title: true,
         id: crate::TabId(u64::MAX),
         title: widest_name(),
         content: crate::TabContentView::Terminals {

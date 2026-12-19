@@ -20,6 +20,10 @@ pub struct TabView {
     pub content: super::TabContentView,
     /// The tab's status: the loudest of its terminals'.
     pub status: StatusView,
+    /// Last known local directory of the focused terminal, absent for Git tabs and overlong paths.
+    pub cwd: Option<WirePath>,
+    /// A user-supplied title takes precedence over a compact label in the tab bar.
+    pub custom_title: bool,
 }
 
 /// A workspace, as shown to clients. Sent in full on every change.

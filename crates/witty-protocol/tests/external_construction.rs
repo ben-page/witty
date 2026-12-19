@@ -131,6 +131,8 @@ fn server_builds_a_workspace_and_its_list() {
                 focused: TerminalId(9),
             },
             status: StatusView::Working,
+            cwd: None,
+            custom_title: false,
         }]
         .into(),
         active_tab: 0,

@@ -113,7 +113,100 @@ fn away_from_its_markers_a_tabs_tooltip_is_the_tabs_own() {
         let shown = hover_at(&mut bar, &list, tab.center());
         added(&before, shown)
     };
-    assert_eq!(hovered(long, StatusView::Done), [long, done]);
-    assert_eq!(hovered("zsh", StatusView::Done), [done]);
-    assert_eq!(hovered("zsh", StatusView::Idle), Vec::<String>::new());
+    for (title, status, state) in [
+        (long, StatusView::Done, done),
+        ("zsh", StatusView::Idle, "Idle"),
+    ] {
+        let shown = hovered(title, status);
+        for detail in [title, state, "Workspace", "dev", "witty", "/src/witty"] {
+            assert!(shown.iter().any(|t| t == detail), "{detail:?} in {shown:?}");
+        }
+    }
+}
+
+#[test]
+fn a_terminal_tooltip_shows_the_focused_pane_details() {
+    use witty_protocol::{AgentView, ContextView, WireName, WirePath, WireText};
+    let mut list = tabs(&["editor"]);
+    let tab = &mut list[0];
+    let id = tab.focused().unwrap();
+    tab.status = StatusView::Working;
+    tab.cwd = WirePath::new("/src/witty/crates");
+    tab.layout_mut().unwrap().nodes =
+        [LayoutNode::Leaf(TerminalId(42)), LayoutNode::Leaf(id)].into();
+    let mut bar = marked_bar(&list, &[repo_deco()], RepoMarker::Dot);
+    let branch = "topic/long-branch-name-with-an-important-ending";
+    bar.terminals.insert(
+        id,
+        TerminalView {
+            id,
+            status: StatusView::Working,
+            status_msg: Some(WireText::cut("Building")),
+            context: Some(ContextView {
+                worktree: WirePath::new("/src/witty"),
+                branch: BranchView::Named(WireName::cut(branch)),
+                ..Default::default()
+            }),
+            agent: Some(AgentView {
+                name: WireName::cut("Helper"),
+                title: Some(WireName::cut("Session A")),
+                ..Default::default()
+            }),
+            profile: Some(WireName::cut("local")),
+            ..Default::default()
+        },
+    );
+    let at = bar.rects[0].center();
+    let shown = hover_at(&mut bar, &list, at);
+    for field in [
+        "Pane 2 of 2",
+        "Building",
+        "/src/witty/crates",
+        "/src/witty",
+        branch,
+        "Helper",
+        "Session A",
+        "local",
+    ] {
+        assert!(shown.iter().any(|s| s == field), "{field} in {shown:?}");
+    }
+}
+
+#[test]
+fn a_git_tooltip_shows_snapshot_details_without_repeating_the_worktree() {
+    use witty_protocol::{GitPageView, GitSnapshot, TabContentView, WirePath, WireText};
+    let mut list = tabs(&["Git · repo"]);
+    let root = WirePath::new("/src/repo").unwrap();
+    list[0].content = TabContentView::Git {
+        folder: Some(root.clone()),
+        source: None,
+        page: GitPageView::History,
+    };
+    let mut bar = marked_bar(&list, &[], RepoMarker::Dot);
+    let data = GitSnapshot {
+        root,
+        repo: WirePath::new("/src/repo/.git").unwrap(),
+        head: Some(WireText::cut("1234567")),
+        branch: WireText::cut("release"),
+        upstream: Some((WireText::cut("origin/release"), 1, 2)),
+        ..Default::default()
+    };
+    bar.git.insert(list[0].id, GitDetails::from(&data));
+    let at = bar.rects[0].center();
+    let shown = hover_at(&mut bar, &list, at);
+    for field in [
+        "Git · repo",
+        "dev",
+        "/src/repo",
+        "Working tree clean",
+        "release",
+        "origin/release · 1 ahead · 2 behind",
+        "1234567",
+    ] {
+        assert_eq!(
+            shown.iter().filter(|s| s.as_str() == field).count(),
+            1,
+            "{field} in {shown:?}"
+        );
+    }
 }

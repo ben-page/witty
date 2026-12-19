@@ -40,7 +40,8 @@
 //!
 //! The bar's pieces are children: `cache` (what it keeps between frames and
 //! measures, and the row split), `styles` (Scroll and Wrap style's rows),
-//! `tab` (one tab: its face, close button, tooltips and clicks), `drag`
+//! `tab` (the face, close button and clicks of one tab),
+//! `tooltip` (workspace, terminal and Git details on hover), `drag`
 //! (a tab being dragged) and `wheel` (the wheel's notches and the tab they
 //! step to).
 
@@ -209,6 +210,10 @@ impl TabBarCache {
 pub struct TabBarModel<'a> {
     /// The workspace's tabs, in order.
     pub tabs: &'a [TabView],
+    /// The attached workspace, including when its switcher is hidden.
+    pub workspace: &'a str,
+    /// Last known Git details, without retaining inactive tabs' files and history.
+    pub git: &'a HashMap<TabId, GitDetails>,
     /// One [`TabDeco`] per tab; a missing one draws no decoration.
     pub decos: &'a [TabDeco],
     /// The active tab's index.
@@ -325,9 +330,10 @@ pub fn tab_bar(
         for &i in &order[row.clone()] {
             let tab = TabInput {
                 face: face(i),
-                id: tabs[i].id,
-                terminal: tabs[i].focused(),
-                full_title: &tabs[i].title,
+                view: &tabs[i],
+                workspace: model.workspace,
+                terminals,
+                git: model.git,
                 width: widths[i] - GAP,
                 reveal: reveal && i == active,
                 message: tab_message(&tabs[i], terminals),
@@ -477,9 +483,10 @@ struct TabFace<'a> {
 
 struct TabInput<'a> {
     face: TabFace<'a>,
-    id: TabId,
-    terminal: Option<witty_protocol::TerminalId>,
-    full_title: &'a str,
+    view: &'a TabView,
+    workspace: &'a str,
+    terminals: &'a HashMap<TerminalId, TerminalView>,
+    git: &'a HashMap<TabId, GitDetails>,
     width: f32,
     /// Scroll the tab into view: it became active this frame.
     reveal: bool,
@@ -546,4 +553,6 @@ mod styles;
 mod tab;
 #[cfg(test)]
 mod tests;
+mod tooltip;
+pub use tooltip::GitDetails;
 mod wheel;

@@ -5,7 +5,7 @@
 
 use egui::{Color32, FontId, TextStyle, Ui};
 use witty_config::{RepoMarker, TAB_MAX_WIDTH_MIN, TabStyle};
-use witty_protocol::{TabId, TabView};
+use witty_protocol::{TabContentView, TabId, TabView};
 
 use super::{
     CLOSE_GAP, CLOSE_INSET, CLOSE_S, DOT_W, GAP, MARK_GAP, MARK_W, PAD, TabBarCache, TabBarModel,
@@ -127,11 +127,7 @@ impl TabBarCache {
         let budget = max_width - fixed_w(marker);
         let cuts = self.titles.iter_mut().zip(&mut self.branches);
         for (i, ((title, label), t)) in cuts.zip(tabs).enumerate() {
-            let shown = if t.title.is_empty() {
-                EMPTY_TITLE
-            } else {
-                &t.title
-            };
+            let shown = bar_title(t);
             let branch = branch_of(decos, i);
             let title_w = glyphs_width(shown, &glyph, budget);
             let branch_w = branch.map_or(0.0, |b| PAD / 2.0 + glyphs_width(b, &glyph, budget));
@@ -144,7 +140,7 @@ impl TabBarCache {
                     title_room = budget;
                 }
             }
-            short_title_into(&t.title, title_room, &glyph, title);
+            short_title_into(shown, title_room, &glyph, title);
             let label_w = if label.is_empty() {
                 0.0
             } else {
@@ -240,15 +236,28 @@ fn branch_of(decos: &[TabDeco], i: usize) -> Option<&str> {
     decos.get(i).and_then(|d| d.branch.as_deref())
 }
 
+/// Keep the folder in menus and tooltips. On the bar the branch follows "Git".
+fn bar_title(tab: &TabView) -> &str {
+    if !tab.custom_title && matches!(tab.content, TabContentView::Git { .. }) {
+        return "Git";
+    }
+    if tab.title.is_empty() {
+        EMPTY_TITLE
+    } else {
+        &tab.title
+    }
+}
+
 /// What a tab's cached title and width depend on: not its status or
 /// whether it has a repo, since every tab reserves the markers' width (see
 /// [`tab_width`]).
 fn tab_key(tab: &TabView, branch: Option<&str>) -> (TabId, usize, u64) {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    tab.title.hash(&mut h);
+    let title = bar_title(tab);
+    title.hash(&mut h);
     branch.hash(&mut h);
-    (tab.id, tab.title.len(), h.finish())
+    (tab.id, title.len(), h.finish())
 }
 
 /// A hash of what every tab's width depends on besides its text: the

@@ -109,6 +109,7 @@ struct Bar {
     decos: Vec<TabDeco>,
     /// The terminals the tabs' layouts name (none unless set).
     terminals: HashMap<TerminalId, TerminalView>,
+    git: HashMap<TabId, GitDetails>,
     /// The longest tab, in points (the default unless set).
     max_width: f32,
     /// Whether the wheel switches tabs (on unless set).
@@ -160,6 +161,7 @@ impl Bar {
             repo_marker: RepoMarker::Dot,
             decos: decos.to_vec(),
             terminals: HashMap::new(),
+            git: HashMap::new(),
             max_width: TAB_MAX_WIDTH_DEFAULT,
             wheel_switches: true,
             active: 0,
@@ -213,6 +215,8 @@ impl Bar {
         let drawn = self.ui.frame_at(f.time, f.events, |ui| {
             let model = TabBarModel {
                 tabs: f.tabs,
+                workspace: "dev",
+                git: &self.git,
                 decos,
                 active: f.active,
                 style,
@@ -675,7 +679,9 @@ fn near(a: Rect, b: Rect) -> bool {
 fn titles_drawn(bar: &Bar, list: &[TabView]) -> Vec<Rect> {
     list.iter()
         .map(|t| {
-            let drawn = bar.text_rects(&t.title);
+            let mut drawn = bar.text_rects(&t.title);
+            // A tooltip below the strip can repeat the title after a drop.
+            drawn.retain(|rect| rect.center().y < bar.height);
             assert_eq!(drawn.len(), 1, "{} is drawn once: {drawn:?}", t.title);
             drawn[0]
         })
@@ -1729,6 +1735,51 @@ fn cache_remeasures_when_a_branch_label_changes() {
         "decoration gone"
     );
     assert_eq!(cache.widths[0], bare);
+}
+
+#[test]
+fn git_tab_keeps_the_branch_and_drops_only_the_generated_folder_title() {
+    use witty_protocol::{GitPageView, TabContentView, WirePath};
+    let mut list = tabs(&[
+        "Git · repo",
+        "Git · b/work/repo",
+        "Git · review",
+        "Git · repo",
+    ]);
+    for tab in &mut list[..3] {
+        tab.content = TabContentView::Git {
+            folder: WirePath::new("/src/b/work/repo"),
+            source: None,
+            page: GitPageView::History,
+        };
+    }
+    list[2].custom_title = true;
+    let decos = vec![
+        TabDeco {
+            branch: Some("topic".into()),
+            ..Default::default()
+        };
+        list.len()
+    ];
+    let mut cache = TabBarCache::default();
+    let refresh = |tabs: &[TabView], cache: &mut TabBarCache| {
+        cache.refresh(
+            tabs,
+            &decos,
+            1,
+            dot(TAB_MAX_WIDTH_DEFAULT),
+            |s| s.chars().map(|_| 1.).sum(),
+            |_| 1.,
+        )
+    };
+    assert!(refresh(&list, &mut cache));
+    assert_eq!(cache.titles, ["Git", "Git", "Git · review", "Git · repo"]);
+    assert_eq!(cache.branches[0], "topic");
+    assert_eq!(cache.widths[0], cache.widths[1]);
+    assert!(cache.widths[0] < cache.widths[3]);
+    list[0].content = list[3].content.clone();
+    assert!(refresh(&list, &mut cache));
+    assert_eq!(cache.titles[0], "Git · repo");
 }
 
 #[test]

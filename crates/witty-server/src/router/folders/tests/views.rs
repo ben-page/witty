@@ -192,3 +192,25 @@ fn a_new_tabs_first_view_names_its_folder() {
         }
     }
 }
+
+#[test]
+fn a_directory_change_reaches_the_tab_even_with_a_fixed_title() {
+    let (mut h, t, _) = started_in("/a");
+    let ws = h.r.connections.workspace_of(WindowId::from(W)).unwrap();
+    let id = h.r.model.workspace(ws).unwrap().tabs[0].id;
+    rename(&mut h, id.into(), "build");
+    let _ = h.sent(W);
+    h.terminal(t).set_cwd(Some("/new/folder".into()));
+    poll(&mut h);
+    let tab = h
+        .sent(W)
+        .into_iter()
+        .find_map(|m| match m {
+            ServerMsg::Workspace(v) => Some(v.tabs[0].clone()),
+            _ => None,
+        })
+        .expect("updated workspace for the tooltip");
+    assert_eq!(tab.title, "build");
+    assert!(tab.custom_title);
+    assert_eq!(tab.cwd.as_deref(), Some("/new/folder"));
+}

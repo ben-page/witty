@@ -118,13 +118,13 @@ fn pointed(tab: &TabFace<'_>, rect: Rect, visible: Rect, pos: Option<Pos2>) -> P
 /// A tab's accessibility label (its full title, then its status and status
 /// message, then its repo) and its tooltip, which names what the pointer
 /// is on (`pointed`): over the status marker the status and its message,
-/// over the repo marker the repo's name and path, elsewhere the full title
-/// when it is cut and the status. Built only when asked for: the tooltip
+/// over the repo marker the repo's name and path, elsewhere the full title,
+/// workspace and details of the focused pane or Git checkout. Built only when asked for: the tooltip
 /// while it shows, the label when an accessibility tree is being produced.
 fn describe_tab(resp: &egui::Response, tab: &TabInput<'_>, pointed: Pointed) {
     let (marker, deco) = (tab.face.marker, tab.face.deco);
     resp.widget_info(|| {
-        let mut label = tab.full_title.to_owned();
+        let mut label = tab.view.title.to_string();
         if let Some(m) = marker {
             label.push_str(", ");
             label.push_str(m.label);
@@ -139,7 +139,6 @@ fn describe_tab(resp: &egui::Response, tab: &TabInput<'_>, pointed: Pointed) {
         }
         egui::WidgetInfo::labeled(egui::Role::Button, true, label)
     });
-    let cut = tab.face.title != tab.full_title;
     let status_tip = |ui: &mut Ui, m: Marker| match tab.message {
         Some(msg) => ui.label(format!("{}: {msg}", m.label)),
         None => ui.label(m.label),
@@ -168,22 +167,7 @@ fn describe_tab(resp: &egui::Response, tab: &TabInput<'_>, pointed: Pointed) {
                 }
             });
         }
-        _ if cut || marker.is_some() || tab.terminal.is_none() => {
-            own_tooltip(resp, "tab", |ui| {
-                if cut {
-                    ui.label(tab.full_title);
-                }
-                if tab.terminal.is_none()
-                    && let Some(path) = &deco.repo_path
-                {
-                    ui.label(path);
-                }
-                if let Some(m) = marker {
-                    status_tip(ui, m);
-                }
-            });
-        }
-        _ => {}
+        _ => own_tooltip(resp, "tab", |ui| super::tooltip::show(ui, tab)),
     }
 }
 
@@ -384,7 +368,8 @@ pub(super) fn place_tab<'a>(
     if tab.reveal {
         ui.scroll_to_rect(rect, None);
     }
-    let resp = ui.interact(rect, tab_widget_id(tab.id), Sense::CLICK | Sense::DRAG);
+    let terminal = tab.view.focused();
+    let resp = ui.interact(rect, tab_widget_id(tab.view.id), Sense::CLICK | Sense::DRAG);
     let start = next_shape(ui);
     let hot = resp.hovered() && is_on(close_in_view(rect, visible), hover);
     let branch = paint_tab(
@@ -402,20 +387,20 @@ pub(super) fn place_tab<'a>(
     if resp.clicked() {
         let at = resp.interact_pointer_pos();
         picked = Some(
-            if tab.terminal.is_some() && is_on(branch, at) && !is_on(close_rect(rect), at) {
-                Command::OpenGit(tab.terminal)
+            if terminal.is_some() && is_on(branch, at) && !is_on(close_rect(rect), at) {
+                Command::OpenGit(terminal)
             } else {
-                click_command(tab.id, rect, visible, at)
+                click_command(tab.view.id, rect, visible, at)
             },
         );
     }
     if resp.middle_clicked() {
-        picked = Some(Command::CloseTab(tab.id));
+        picked = Some(Command::CloseTab(tab.view.id));
     }
     if resp.drag_started_by(egui::PointerButton::Primary) {
-        egui::DragAndDrop::set_payload(ui.ctx(), TabDrag { tab: tab.id });
+        egui::DragAndDrop::set_payload(ui.ctx(), TabDrag { tab: tab.view.id });
     }
-    let tip = if tab.terminal.is_some() && resp.hovered() && is_on(branch, hover) && !hot {
+    let tip = if terminal.is_some() && resp.hovered() && is_on(branch, hover) && !hot {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         Pointed::Branch
     } else {
@@ -423,7 +408,7 @@ pub(super) fn place_tab<'a>(
     };
     describe_tab(&resp, tab, tip);
     show_context_menu(&resp, colors, |ui, styles| {
-        if let Some(c) = tab_menu(ui, &tab_facts(tab.id), styles) {
+        if let Some(c) = tab_menu(ui, &tab_facts(tab.view.id), styles) {
             picked = Some(c);
         }
     });
