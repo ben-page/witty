@@ -1,7 +1,10 @@
 //! What the banner offers for an older server, and the run: its outcomes, the launch request it carries,
 //! and the relaunch on the link worker.
+//! `launch` checks reconnects that need to resolve the default profile, including the other restart paths.
 
 use super::*;
+
+mod launch;
 
 // What the banner offers: Upgrade… only for a server the keeper lists with a takeover version.
 
@@ -245,6 +248,7 @@ fn request(attach: AttachTo, profile: Option<&str>, overview: bool) -> LaunchReq
             spec.profile = witty_protocol::WireName::cut(name);
             spec
         }),
+        refusal: None,
         overview: overview.then_some(witty_protocol::OverviewRequest::Show),
     }
 }
@@ -283,6 +287,7 @@ fn after_an_upgrade_the_launch_goes_with_the_attach() {
     }])
     .will(TakeOver::Done("done".into()));
     let (mut app, gate) = upgrading_from(&fake);
+    crate::app::tests::refused_default(&mut app);
     app.launch_request = Some(want.clone());
     let sent = Arc::new(Mutex::new(Vec::new()));
     let record = Arc::clone(&sent);
@@ -295,6 +300,10 @@ fn after_an_upgrade_the_launch_goes_with_the_attach() {
     drop(gate);
     app.await_upgrade();
     app.await_connect();
+    assert!(
+        app.notice.is_none(),
+        "the saved launch bypasses the default"
+    );
     assert_eq!(*sent.lock().unwrap(), [want.launch]);
 }
 
@@ -328,10 +337,15 @@ fn restart_now_asks_for_what_the_window_was_launched_for() {
     };
     let mut app = ClientApp::for_test_offline();
     app.server = Server::Live(Connection::pair().0.with_stoppable_server_for_test());
+    crate::app::tests::refused_default(&mut app);
     app.launch_request = Some(request(attach.clone(), Some("X"), false));
     let asked = connects_to(&mut app, Connection::pair_for_test);
     app.restart_server();
     app.await_connect();
+    assert!(
+        app.notice.is_none(),
+        "the saved launch bypasses the default"
+    );
     assert_eq!(*asked.lock().unwrap(), [(attach, IfNoneAnswers)]);
     assert!(app.launch_request.is_none(), "used once");
 }
@@ -372,6 +386,7 @@ fn a_restart_that_could_not_stop_the_server_keeps_the_request_for_the_next_try()
     let mut app = ClientApp::for_test_offline();
     // A connection with no server process to stop: Restart Now's stop fails.
     app.server = Server::Live(Connection::pair().0);
+    crate::app::tests::refused_default(&mut app);
     app.launch_request = Some(request(attach.clone(), Some("X"), false));
     let asked = connects_to(&mut app, Connection::pair_for_test);
     app.restart_server();
@@ -380,6 +395,10 @@ fn a_restart_that_could_not_stop_the_server_keeps_the_request_for_the_next_try()
     assert!(asked.lock().unwrap().is_empty(), "nothing connected");
     app.restart();
     app.await_connect();
+    assert!(
+        app.notice.is_none(),
+        "the saved launch bypasses the default"
+    );
     assert_eq!(
         asked.lock().unwrap()[0].0,
         attach,
@@ -388,6 +407,7 @@ fn a_restart_that_could_not_stop_the_server_keeps_the_request_for_the_next_try()
     app.drain();
     app.restart();
     app.await_connect();
+    assert!(app.notice.is_some(), "the next restart uses the default");
     assert_eq!(asked.lock().unwrap()[1], (AttachTo::Default, IfNoneAnswers));
 }
 

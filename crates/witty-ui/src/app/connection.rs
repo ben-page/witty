@@ -77,6 +77,8 @@ pub(crate) struct LaunchRequest {
     pub(crate) attach: AttachTo,
     /// The launch it sent with the attach.
     pub(crate) launch: Option<LaunchSpec>,
+    /// If the launch was refused and the window warned, remember which refusal went with this request.
+    pub(super) refusal: Option<Arc<super::bindings::LaunchRefusal>>,
     /// The Overview request it opened once connected (`witty --overview`).
     pub(crate) overview: Option<OverviewRequest>,
 }
@@ -122,15 +124,18 @@ impl ClientApp {
         }
     }
 
-    /// The default profile's launch for a reconnect; a launch refused at a wire cap is said so and left out (the
-    /// reconnect goes on: the server starts the shell if it makes a workspace).
-    pub(super) fn reconnect_launch(&mut self) -> Option<LaunchSpec> {
-        self.profiles
-            .default_launch(self.settings.get())
-            .unwrap_or_else(|e| {
-                self.show_notice(super::not_launched(&e));
-                None
-            })
+    /// Resolve today's default even on a retry before `Welcome`. Only that automatic retry can repeat a
+    /// refusal from this same attempt. The original notice may have expired or been replaced meanwhile.
+    fn reconnect_launch(&mut self, attach: &AttachTo, retry: bool) -> Option<LaunchSpec> {
+        let first = self.profiles.resolved_launch(self.settings.get(), None);
+        let request = super::new::launch_request(attach, first, None);
+        if let Some(refusal) = &request.refusal
+            && (!retry || self.pending_refusal.as_ref() != Some(refusal))
+        {
+            self.show_notice(super::not_launched(&refusal.error));
+        }
+        self.pending_refusal = request.refusal;
+        request.launch
     }
 
     /// Starts the server if needed and connects again, forgetting the old
@@ -150,7 +155,7 @@ impl ClientApp {
     /// Connects again, attaching `attach` (a window with no workspace showing the Overview, for
     /// `AttachTo::Overview`), starting the server only as `start` allows, and forgetting the old session's state.
     pub(super) fn reconnect_to(&mut self, attach: &AttachTo, start: ServerStart) {
-        let launch = self.reconnect_launch();
+        let launch = self.reconnect_launch(attach, false);
         self.connect_again(attach, launch, None, start);
     }
 
@@ -163,6 +168,7 @@ impl ClientApp {
                 attach,
                 launch,
                 overview,
+                ..
             }) => self.connect_again(&attach, launch, overview, start),
             None => self.reconnect_to(&AttachTo::Default, start),
         }
@@ -175,6 +181,7 @@ impl ClientApp {
             .retry_request
             .take()
             .or_else(|| self.launch_request.take());
+        self.pending_refusal = request.as_ref().and_then(|r| r.refusal.clone());
         self.request_in_flight.clone_from(&request);
         request
     }
@@ -184,6 +191,7 @@ impl ClientApp {
     pub(super) fn forget_launch_once_welcomed(&mut self) {
         if matches!(&self.server, Server::Live(c) if c.proto().is_some()) {
             self.launch_request = None;
+            self.pending_refusal = None;
         }
     }
 
@@ -248,7 +256,11 @@ impl ClientApp {
         // What the window was launched for, as a reconnect after an upgrade asks it.
         let (attach, launch, overview) = match self.take_request() {
             Some(r) => (r.attach, r.launch, r.overview),
-            None => (AttachTo::Default, self.reconnect_launch(), None),
+            None => (
+                AttachTo::Default,
+                self.reconnect_launch(&AttachTo::Default, false),
+                None,
+            ),
         };
         let rx = spawn_restart(
             conn,
@@ -289,7 +301,8 @@ impl ClientApp {
                 } else {
                     ServerStart::IfSocketGone
                 };
-                self.reconnect_to(&attach, start);
+                let launch = self.reconnect_launch(&attach, true);
+                self.connect_again(&attach, launch, None, start);
                 return;
             }
         }

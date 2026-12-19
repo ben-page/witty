@@ -71,6 +71,13 @@ pub(super) struct ProfileState {
     pub(super) home: Option<String>,
 }
 
+/// Which launch was refused, without retaining its command or expanded path.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct LaunchRefusal {
+    profile: String,
+    pub(super) error: CapError,
+}
+
 impl ProfileState {
     /// The state for `s`, with the user's `home` folder (read by the composition root).
     pub(super) fn load(s: &Settings, home: Option<String>) -> Self {
@@ -106,6 +113,15 @@ impl ProfileState {
         s: &Settings,
         first: Option<&str>,
     ) -> Result<Option<LaunchSpec>, CapError> {
+        self.resolved_launch(s, first).map_err(|r| r.error)
+    }
+
+    /// As [`Self::first_launch`], retaining the resolved profile name to recognise a repeated refusal on retry.
+    pub(super) fn resolved_launch(
+        &self,
+        s: &Settings,
+        first: Option<&str>,
+    ) -> Result<Option<LaunchSpec>, LaunchRefusal> {
         let named = first.and_then(|name| {
             let found = s.profiles.iter().find(|p| p.name == name);
             if found.is_none() {
@@ -115,7 +131,14 @@ impl ProfileState {
         });
         named
             .or_else(|| s.profiles.get(s.default_profile_index()))
-            .map(|p| launch_spec(p, None, self.home.as_deref(), s.shell_integration.enabled))
+            .map(|p| {
+                launch_spec(p, None, self.home.as_deref(), s.shell_integration.enabled).map_err(
+                    |error| LaunchRefusal {
+                        profile: p.name.clone(),
+                        error,
+                    },
+                )
+            })
             .transpose()
     }
 }

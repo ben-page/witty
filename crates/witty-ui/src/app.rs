@@ -450,6 +450,8 @@ pub struct ClientApp {
     /// A connection cut before its `Welcome` was tried again: a second such cut shows the banner. Cleared by the next
     /// end after a `Welcome`, a restart or Restart Now…, not by the `Welcome` itself.
     cut_retried: bool,
+    /// A refusal already announced for the pending attach. Outlives the notice until `Welcome`.
+    pending_refusal: Option<Arc<bindings::LaunchRefusal>>,
     /// What this window was launched to attach, kept for the one reconnect after an upgrade or a restart it ran
     /// (`None` once used, once a connection is welcomed, since the window then attached as launched, and for a window
     /// with nothing to re-run).

@@ -1,5 +1,7 @@
 //! The window's connection lifecycle: what a failure says, a connection cut before `Welcome`, and the exit's wait
-//! for the last messages.
+//! for the last messages. `refusal` checks launch warnings across attempts.
+
+mod refusal;
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};

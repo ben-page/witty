@@ -182,6 +182,7 @@ impl ClientApp {
             overview_list: crate::overview::ListOptions::default(),
             pending_overview: None,
             cut_retried: false,
+            pending_refusal: None,
             launch_request: None,
             request_in_flight: None,
             retry_request: None,

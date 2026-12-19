@@ -120,12 +120,11 @@ impl ClientApp {
         }
 
         let empty = empty_window::EmptyWindow::new(&opts.attach);
-        let launch_used = launch_used(&opts.attach);
         // Also for a connection made before the window (a launch's handoff), which sent the same launch: a refusal
         // is shown once the window is up.
-        let first = profiles.first_launch(s, opts.first_profile.as_deref());
+        let first = profiles.resolved_launch(s, opts.first_profile.as_deref());
         // What this window attached, to run again after an upgrade or a restart it runs.
-        let launch_request = launch_request(&opts.attach, &first, opts.overview);
+        let launch_request = launch_request(&opts.attach, first, opts.overview);
         let (rx, trace) = if let Some(pre) = opts.connection {
             let wake = ctx.clone();
             pre.conn
@@ -137,7 +136,7 @@ impl ClientApp {
             let rx = connection::spawn_connect(
                 &opts.connect,
                 opts.attach,
-                first.clone().unwrap_or_default(),
+                launch_request.launch.clone(),
                 opts.env.clone(),
                 start,
                 &ctx,
@@ -238,6 +237,7 @@ impl ClientApp {
             overview_list: crate::overview::ListOptions::default(),
             pending_overview: opts.overview,
             cut_retried: false,
+            pending_refusal: launch_request.refusal.clone(),
             launch_request: Some(launch_request),
             request_in_flight: None,
             retry_request: None,
@@ -249,8 +249,8 @@ impl ClientApp {
             ctx,
         };
         app.take_startup_errors(opts.settings_errors);
-        if launch_used {
-            app.note_refused_launch(first.err().as_ref());
+        if let Some(refusal) = app.pending_refusal.clone() {
+            app.note_refused_launch(Some(&refusal.error));
         }
         Ok(app)
     }
@@ -271,12 +271,18 @@ fn launch_used(attach: &witty_protocol::AttachTo) -> bool {
 /// attached, as it runs again after an upgrade or a restart.
 pub(super) fn launch_request(
     attach: &witty_protocol::AttachTo,
-    first: &Result<Option<witty_protocol::LaunchSpec>, witty_protocol::CapError>,
+    first: Result<Option<witty_protocol::LaunchSpec>, super::bindings::LaunchRefusal>,
     overview: Option<witty_protocol::OverviewRequest>,
 ) -> super::connection::LaunchRequest {
+    let (launch, refusal) = match first {
+        Ok(launch) => (launch, None),
+        Err(error) if launch_used(attach) => (None, Some(Arc::new(error))),
+        Err(_) => (None, None),
+    };
     super::connection::LaunchRequest {
         attach: attach.clone(),
-        launch: first.as_ref().ok().cloned().flatten(),
+        launch,
+        refusal,
         overview,
     }
 }
@@ -343,17 +349,17 @@ mod tests {
         let s = Settings::default();
         let state = ProfileState::load(&s, None);
         let named = "Claude Code here";
-        let first = state.first_launch(&s, Some(named));
+        let first = state.resolved_launch(&s, Some(named));
         let new_workspace = AttachTo::NewWorkspace {
             cwd_from: None,
             name: None,
         };
-        let request = launch_request(&new_workspace, &first, Some(OverviewRequest::Show));
+        let request = launch_request(&new_workspace, first, Some(OverviewRequest::Show));
         assert_eq!(request.attach, new_workspace);
         assert_eq!(request.launch.expect("a launch").profile, named);
         assert_eq!(request.overview, Some(OverviewRequest::Show));
 
-        let plain = launch_request(&AttachTo::Default, &state.first_launch(&s, None), None);
+        let plain = launch_request(&AttachTo::Default, state.resolved_launch(&s, None), None);
         assert_eq!(plain.attach, AttachTo::Default);
         assert_eq!(plain.overview, None);
         assert_ne!(plain.launch.expect("the default launch").profile, named);
