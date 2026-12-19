@@ -92,7 +92,7 @@ impl Controls<'_> {
         ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 4.;
             let more = icon(ui, nav.tab, Icon::More, nav.c);
-            action = nav.popup(ui, state, &more, self.wide);
+            action = nav.popup(ui, state, &more, self.wide, self.blocked);
             if icon(ui, nav.tab, Icon::Refresh, nav.c).clicked() {
                 action = Some(Action::Review(Intent::Refresh));
             }
@@ -127,7 +127,7 @@ impl Controls<'_> {
                     }
                 }
             }
-            if size.x >= 735. {
+            if size.x >= 680. {
                 ui.separator();
                 action = nav
                     .state
@@ -150,7 +150,7 @@ impl Controls<'_> {
         if separate {
             ui.horizontal_wrapped(|ui| summary(ui, nav.data, nav.c));
         }
-        if size.x < 735. {
+        if size.x < 680. {
             ui.allocate_ui_with_layout(
                 size,
                 Layout::right_to_left(Align::Center).with_main_wrap(true),

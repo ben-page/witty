@@ -37,7 +37,7 @@ pub(super) fn draw(
     c: &ChromeColors,
     state: &mut write::State,
 ) -> Option<Action> {
-    ui.painter().rect_filled(ui.max_rect(), 0.0, c.well);
+    ui.painter().rect_filled(ui.max_rect(), 0.0, c.field);
     let style = ui.style_mut();
     style.visuals.override_text_color = Some(c.text);
     style.visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1., c.divider);
@@ -114,7 +114,7 @@ fn toolbar(
             .default_size(280.0)
             .size_range(184.0..=(width * 0.32))
             .resizable(true)
-            .frame(frame(c, c.card))
+            .frame(frame(c, c.git_panel))
             .show(ui, |ui| {
                 action = nav.draw(ui, &mut view.sidebar);
             });
@@ -122,7 +122,7 @@ fn toolbar(
 
     Panel::top(("git-toolbar", tab))
         .resizable(false)
-        .frame(frame(c, c.card_header))
+        .frame(frame(c, c.git_panel))
         .show(ui, |ui| {
             let busy = matches!(
                 view.pending,
@@ -164,7 +164,7 @@ fn contents(
     let data = &board.data;
     if view.sidebar.terminals {
         return egui::CentralPanel::default()
-            .frame(frame(c, c.well))
+            .frame(frame(c, c.field))
             .show(ui, |ui| navigation::terminals(ui, mirror, data, c))
             .inner;
     }
@@ -209,7 +209,7 @@ fn contents(
         };
         if compact {
             egui::CentralPanel::default()
-                .frame(frame(c, c.well))
+                .frame(frame(c, c.field))
                 .show(ui, list);
         } else if page == GitPageView::History {
             let h = ui.available_height();
@@ -237,7 +237,7 @@ fn contents(
     }
     if !compact || view.compact_patch {
         egui::CentralPanel::default()
-            .frame(frame(c, c.well))
+            .frame(frame(c, c.field))
             .show(ui, |ui| {
                 let result = if page == GitPageView::History {
                     inspector::draw(ui, view, selection.as_ref(), c, tab, state)
@@ -269,7 +269,7 @@ fn footer(
         .resizable(true)
         .default_size(152.)
         .size_range(78.0..=(h - 160.0).max(78.))
-        .frame(frame(c, c.card))
+        .frame(frame(c, c.git_panel))
         .show(ui, |ui| {
             ui.set_min_height(ui.available_height());
             changes::footer(ui, &cx, state)

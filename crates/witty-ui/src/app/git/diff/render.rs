@@ -88,14 +88,14 @@ impl Grid<'_> {
     fn background(&self, ui: &Ui, r: &Response, kind: Kind, selected: bool) -> Color32 {
         let c = self.c;
         let fill = if selected {
-            c.card_header
+            c.well
         } else if r.hovered() {
             c.hover
         } else {
             match kind {
-                Kind::Added | Kind::Removed => c.card,
-                Kind::Hunk | Kind::Header => c.card_header,
-                Kind::Text | Kind::Note | Kind::Combined => c.well,
+                Kind::Added | Kind::Removed => c.git_panel,
+                Kind::Hunk | Kind::Header => c.well,
+                Kind::Text | Kind::Note | Kind::Combined => c.field,
             }
         };
         let painter = ui.painter();

@@ -118,7 +118,7 @@ fn pane(
     let mut picked = None;
     egui::Frame::new()
         .inner_margin(egui::Margin::symmetric(8, 5))
-        .fill(cx.c.card_header)
+        .fill(cx.c.git_panel)
         .stroke(egui::Stroke::new(1., cx.c.divider))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());

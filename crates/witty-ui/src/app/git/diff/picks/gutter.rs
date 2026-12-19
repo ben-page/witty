@@ -40,7 +40,7 @@ impl Picks {
         cell.set_width(WIDTH.min(cell.width()));
         rect.min.x = cell.right();
         let row = &p.rows[i];
-        ui.painter().rect_filled(cell, 0., c.well);
+        ui.painter().rect_filled(cell, 0., c.git_panel);
         if !matches!(row.kind, Kind::Added | Kind::Removed | Kind::Hunk) {
             return;
         }

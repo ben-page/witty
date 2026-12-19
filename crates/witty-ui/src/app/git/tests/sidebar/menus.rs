@@ -232,20 +232,39 @@ fn a_checked_out_branch_has_no_delete_command() {
 }
 
 #[test]
-fn history_toolbar_is_for_transport_and_tools() {
+fn history_toolbar_keeps_transport_visible_and_combines_commands_in_more() {
     let mut app = board();
     let out = app.frame(FrameIn::idle());
-    for label in ["Fetch", "Pull", "Push", "Tools"] {
+    for label in ["Fetch", "Pull", "Push"] {
         text(&out, label);
     }
     for s in shapes(&out) {
         if let egui::Shape::Text(t) = s {
             assert!(!matches!(
                 t.galley.text(),
-                "Stash" | "Stash…" | "Manage" | "Integrate" | "Remote" | "Commit (0)…"
+                "Tools" | "Stash" | "Stash…" | "Manage" | "Integrate" | "Remote" | "Commit (0)…"
             ));
         }
     }
+    click(&mut app, "More");
+    let menu = app.frame(FrameIn::idle());
+    for title in [
+        "Open Folder…",
+        "Git LFS…",
+        "Repository settings…",
+        "Copy Path",
+    ] {
+        text(&menu, title);
+    }
+    click(&mut app, "Export patch…");
+    app.frame(FrameIn::idle());
+    let out = app.frame(FrameIn::idle());
+    text(&out, "Review export");
+    assert!(
+        !shapes(&out)
+            .into_iter()
+            .any(|s| matches!(s, egui::Shape::Text(t) if t.galley.text() == "Open Folder…"))
+    );
 }
 
 #[test]

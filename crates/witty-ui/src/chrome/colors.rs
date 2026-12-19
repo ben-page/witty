@@ -35,6 +35,8 @@ pub struct ChromeColors {
     /// darker on a light one; on a mid tone whose fills are shifted for their
     /// text, it may lie on the other side.
     pub well: Color32,
+    /// Git sidebar, toolbar and file headers, between the file surface and the tab bar.
+    pub git_panel: Color32,
     /// Text fields, drop-downs and the segmented control's trough: the
     /// terminal's background, kept apart from `well` (inset in the settings
     /// pane on a dark scheme) and `popup`.
@@ -266,6 +268,7 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
     let (bg, fg) = (scheme.background, scheme.foreground);
     let r = roles::roles(bg);
     let dark = r.dark;
+    let git_panel = r[Role::GitPanel];
     let [
         menu_bar,
         hover,
@@ -331,6 +334,7 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
             menu_bar,
             well,
             field,
+            git_panel,
             tab,
             tab_active,
             picker,
@@ -359,6 +363,7 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
             menu_bar,
             well,
             field,
+            git_panel,
             tab,
             tab_hover,
             selection,
@@ -387,10 +392,20 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
     };
     let (scope_fill, scope_text) = scope_colors(well, amber, dark);
     let (highlight, highlight_text) = inks::highlight(&[popup, menu, field, menu_bar], dark);
-    let rows = [well, hover, selection, card, card_header, card_hover];
+    let rows = [
+        well,
+        hover,
+        selection,
+        card,
+        card_header,
+        card_hover,
+        git_panel,
+        field,
+    ];
     ChromeColors {
         menu_bar: color32(menu_bar),
         well: color32(well),
+        git_panel: color32(git_panel),
         field: color32(field),
         field_edge: edge(Role::FieldEdge),
         menu: color32(menu),
@@ -444,7 +459,7 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
             scheme.palette[8],
             text,
             (menu_bar, bg),
-            &[menu_bar, well, popup, menu, field],
+            &[menu_bar, well, popup, menu, field, git_panel],
             dark,
         )),
         card_dim: color32(dim_text(
@@ -455,9 +470,12 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
             dark,
         )),
         status_text: inks::status_text(&rows, dark),
-        warn_text: color32(inks::warn_text(&[well, hover, selection, popup], dark)),
-        error_text: color32(inks::error_text(&[well, popup, field], dark)),
-        link_text: color32(inks::link_text(&[well, popup], dark)),
+        warn_text: color32(inks::warn_text(
+            &[well, hover, selection, popup, git_panel, field],
+            dark,
+        )),
+        error_text: color32(inks::error_text(&[well, popup, field, git_panel], dark)),
+        link_text: color32(inks::link_text(&[well, popup, git_panel, field], dark)),
         highlight: color32(highlight),
         highlight_text: color32(highlight_text),
         dark,

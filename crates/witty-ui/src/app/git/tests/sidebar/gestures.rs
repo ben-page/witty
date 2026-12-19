@@ -25,6 +25,35 @@ fn compact_click(app: &mut ClientApp, label: &str, button: PointerButton) {
 }
 
 #[test]
+fn compact_more_menu_keeps_commands_reachable_below_navigation() {
+    let size = window(420., 620.);
+    let mut app = review();
+    app.frame(FrameIn::idle().screen(size));
+    let view = app.git.views.get_mut(&TabId(9)).unwrap();
+    view.pending = None;
+    view.refresh_at = 60.;
+    compact_click(&mut app, "More", PointerButton::Primary);
+    let out = app.frame(FrameIn::idle().screen(size));
+    text(&out, "Working Copy");
+    let pos = text(&out, "Open Folder…").1.center();
+    let scroll = egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0., -240.),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers: Modifiers::NONE,
+    };
+    app.frame(FrameIn::new(vec![egui::Event::PointerMoved(pos), scroll]).screen(size));
+    for _ in 0..6 {
+        app.frame(FrameIn::idle().screen(size).after(0.05));
+    }
+    compact_click(&mut app, "Export patch…", PointerButton::Primary);
+    app.frame(FrameIn::idle().screen(size));
+    let out = app.frame(FrameIn::idle().screen(size));
+    text(&out, "Review export");
+}
+
+#[test]
 fn compact_sidebar_keeps_the_first_click_and_allows_a_nested_context_menu() {
     let size = window(420.0, 620.0);
     for context in [false, true] {

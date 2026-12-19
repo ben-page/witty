@@ -3,6 +3,21 @@
 use super::*;
 
 #[test]
+fn git_panels_sit_between_the_terminal_and_tab_bar_on_bundled_schemes() {
+    for name in SCHEME_NAMES {
+        let scheme = scheme(name).unwrap();
+        let c = chrome_colors(&scheme);
+        let direction = if c.dark { 1.0 } else { -1.0 };
+        let step = direction * (l(c.git_panel) - l(color32(scheme.background)));
+        let bar = direction * (l(c.well) - l(c.git_panel));
+        assert!(
+            step >= MIN_SURFACE_GAP && bar >= MIN_SURFACE_GAP,
+            "{name}: {step} {bar}"
+        );
+    }
+}
+
+#[test]
 fn adjacent_surfaces_keep_their_gap() {
     let misses = |b: &Built| surface_misses(&b.name, &b.c, b.bg);
     assert_none(EVERY.iter().flat_map(misses));

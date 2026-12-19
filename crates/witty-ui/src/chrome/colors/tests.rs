@@ -122,6 +122,10 @@ fn surface_pairs(c: &ChromeColors, bg: Color32) -> Vec<(&'static str, Color32, C
         // A framed button can sit on the bar.
         ("button/well", c.button, c.well),
         ("field/well", c.field, c.well),
+        ("git_panel/field", c.git_panel, c.field),
+        ("git_panel/well", c.git_panel, c.well),
+        ("git_panel/hover", c.git_panel, c.hover),
+        ("git_panel/active", c.git_panel, c.active),
         ("card/well", c.card, c.well),
         ("popup/terminal", c.popup, bg),
         // The settings pane in its dialog; a dialog over the Overview sheet.
@@ -173,6 +177,7 @@ fn terminal_track(c: &ChromeColors, bg: Color32) -> Color32 {
 /// terminal's scroll bar with what is under it.
 fn edge_pairs(c: &ChromeColors, bg: Color32) -> Vec<(&'static str, Color32, Color32)> {
     vec![
+        ("divider/git_panel", c.divider, c.git_panel),
         ("tab_edge/well", c.tab_edge, c.well),
         ("tab_hover_edge/well", c.tab_hover_edge, c.well),
         ("tab_active_edge/well", c.tab_active_edge, c.well),
@@ -246,6 +251,7 @@ fn text_matrix(c: &ChromeColors) -> Vec<(&'static str, Color32, Vec<Color32>)> {
                 c.menu_bar,
                 c.well,
                 c.field,
+                c.git_panel,
                 c.tab,
                 // The selected tab.
                 c.tab_active,
@@ -280,6 +286,7 @@ fn text_matrix(c: &ChromeColors) -> Vec<(&'static str, Color32, Vec<Color32>)> {
                 c.menu_bar,
                 c.well,
                 c.field,
+                c.git_panel,
                 c.tab,
                 // The × glyph at rest on a hovered tab and on a dragged
                 // tab's floating copy.
@@ -310,7 +317,15 @@ fn text_matrix(c: &ChromeColors) -> Vec<(&'static str, Color32, Vec<Color32>)> {
         (
             "dim",
             c.dim,
-            vec![c.menu_bar, c.well, c.popup, c.menu, c.menu_hover, c.field],
+            vec![
+                c.menu_bar,
+                c.well,
+                c.popup,
+                c.menu,
+                c.menu_hover,
+                c.field,
+                c.git_panel,
+            ],
         ),
         // A tab's title, and the activity panel's "N commands" pill.
         (
@@ -335,6 +350,8 @@ fn text_matrix(c: &ChromeColors) -> Vec<(&'static str, Color32, Vec<Color32>)> {
 fn ink_matrix(c: &ChromeColors) -> Vec<(&'static str, Color32, Vec<Color32>)> {
     // A row's or heading's fills, off a card and in one.
     let rows = [
+        c.git_panel,
+        c.field,
         c.well,
         c.hover,
         c.selection,
@@ -353,10 +370,18 @@ fn ink_matrix(c: &ChromeColors) -> Vec<(&'static str, Color32, Vec<Color32>)> {
         (
             "warn_text",
             c.warn_text,
-            vec![c.well, c.hover, c.selection, c.popup],
+            vec![c.well, c.hover, c.selection, c.popup, c.git_panel, c.field],
         ),
-        ("error_text", c.error_text, vec![c.well, c.popup, c.field]),
-        ("link_text", c.link_text, vec![c.well, c.popup]),
+        (
+            "error_text",
+            c.error_text,
+            vec![c.well, c.popup, c.field, c.git_panel],
+        ),
+        (
+            "link_text",
+            c.link_text,
+            vec![c.well, c.popup, c.field, c.git_panel],
+        ),
         ("highlight_text", c.highlight_text, vec![c.highlight]),
     ]
 }

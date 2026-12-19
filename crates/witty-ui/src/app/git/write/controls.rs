@@ -69,45 +69,49 @@ impl State {
         cx: &Context<'_>,
         busy: bool,
     ) -> Option<Action> {
-        let mut action = None;
-        ui.scope(|ui| {
-            if busy || self.running || self.show_details {
-                ui.disable();
-            }
-            for intent in [
-                ui.menu_button("Tools", |ui| {
-                    ui.set_min_width(160.);
-                    [
-                        self.rewrite.button(ui, cx),
-                        self.recovery.button(ui, cx),
-                        self.extensions.button(ui, cx),
-                        self.local.button(ui, cx),
-                    ]
-                    .into_iter()
-                    .flatten()
-                    .next()
+        ui.add_enabled_ui(!busy && !self.running && !self.show_details, |ui| {
+            [Page::Push, Page::Pull, Page::Fetch]
+                .into_iter()
+                .find_map(|page| {
+                    if (page != Page::Pull || !cx.data.bare)
+                        && transport_button(ui, page, cx.c).clicked()
+                    {
+                        return Some(self.remote.show(cx, page, None));
+                    }
+                    None
                 })
-                .inner
-                .flatten(),
-                [Page::Push, Page::Pull, Page::Fetch]
-                    .into_iter()
-                    .find_map(|page| {
-                        if (page != Page::Pull || !cx.data.bare)
-                            && transport_button(ui, page, cx.c).clicked()
-                        {
-                            return Some(self.remote.show(cx, page, None));
-                        }
-                        None
-                    }),
-            ]
-            .into_iter()
-            .flatten()
-            {
-                action = Some(intent.into());
-            }
-        });
-        action
+                .map(Action::from)
+        })
+        .inner
     }
+
+    fn quiet_result(&self) -> bool {
+        self.outcome
+            .as_ref()
+            .is_some_and(|out| out.success && !out.uncertain && out.open.is_none())
+    }
+
+    pub(in crate::app::git) fn tools(
+        &mut self,
+        ui: &mut Ui,
+        cx: &Context<'_>,
+        busy: bool,
+    ) -> Option<Action> {
+        if self.quiet_result() && ui.button("Last Git result…").clicked() {
+            self.show_details = true;
+            ui.close();
+        }
+        ui.add_enabled_ui(!busy && !self.running && !self.show_details, |ui| {
+            self.rewrite
+                .button(ui, cx)
+                .or_else(|| self.recovery.button(ui, cx))
+                .or_else(|| self.extensions.button(ui, cx))
+                .or_else(|| self.local.button(ui, cx))
+                .map(Action::from)
+        })
+        .inner
+    }
+
     pub(in crate::app::git) fn buttons(
         &mut self,
         ui: &mut Ui,
@@ -147,6 +151,9 @@ impl State {
                     result
                 })
                 .inner;
+        }
+        if self.quiet_result() {
+            return None;
         }
         let outcome = self.outcome.as_ref()?;
         let mut close = false;

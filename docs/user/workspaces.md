@@ -284,6 +284,9 @@ History keeps the commits you started with. If another process changes a ref, a 
 the graph. Choose **Refresh** to start again from the latest tips. After a read error, check the
 folder or Git installation and retry.
 
+After a successful command, choose **More (⋯) → Last Git result** to read its message and any
+details. Errors and actions such as opening a newly created worktree appear in the header.
+
 A workspace can have up to 128 Git tabs. Its Git tabs stay open when its last shell exits. Closing a Git
 tab adds nothing to Recently Closed. Closing the last tab still checks a running scratch terminal.
 
@@ -421,7 +424,7 @@ using it.
   **Drop**. **Squash** combines a commit with the preceding one and lets you edit the message.
   **Fixup** keeps the earlier message. **Autosquash** proposes where matching fixup, squash and
   amend commits belong. Review the resulting list.
-- **Edit** pauses Git at that commit. Amend it in the commit editor or choose **Tools → Split HEAD**.
+- **Edit** pauses Git at that commit. Amend it in the commit editor or choose **More → Split HEAD**.
   Check the paths for the first commit, leave the rest for the second and enter both messages.
   Split requires a single parent and 2–512 changed paths. It keeps the final tree and author,
   skips commit hooks and removes the original signature. For a split
@@ -436,15 +439,15 @@ Right-click the destination commit and choose **Reset … to here** to move the 
 and working files alone. Mixed resets the index too. Hard also replaces tracked working files.
 **Save uncommitted work first.** Before reset, split or interactive rebase, Witty shows the old tip
 and creates a local ref under `refs/witty/recovery/` when you confirm. That ref can recover commits.
-It cannot restore uncommitted edits or staging choices. **Tools → Reflog and recovery** creates a
+It cannot restore uncommitted edits or staging choices. **More → Reflog and recovery** creates a
 new branch from a saved tip, reflog entry or lost commit without switching branches. Git may
 already have pruned a lost commit.
 
-**Tools → Bisect** starts with a known good and a known bad revision. Test the checked-out
+**More → Bisect** starts with a known good and a known bad revision. Test the checked-out
 revision, then reopen Bisect and mark it **Good**, **Bad** or **Skip**. Skipping can leave several
 possible first bad commits. Use **Reset** in Bisect to return to the original checkout.
 
-To share a change without rewriting history, use **Tools → Export patch** for tracked unstaged
+To share a change without rewriting history, use **More → Export patch** for tracked unstaged
 changes, staged changes or a single non-merge commit. **Import patch** checks applicability and
 then applies and stages the change after review. Use absolute paths and patches up to 512 KiB.
 Right-click a commit and choose **More actions → Export ZIP** to write its tracked files to a new archive of
@@ -452,7 +455,7 @@ up to 15 MiB. Both exports require a new file name.
 
 ### Repository settings and local tools
 
-Open **Tools → Repository settings**. Witty saves these preferences in its private state for
+Open **More → Repository settings**. Witty saves these preferences in its private state for
 this repository and its linked worktrees. Each tab keeps its own selection and unsaved edits.
 **Forget Repository** revokes approval separately.
 
@@ -470,7 +473,7 @@ this repository and its linked worktrees. Each tab keeps its own selection and u
   tool that waits until you close its window. Edits to copies are discarded. Save the definition
   before choosing **Review and run**. Programs run on the server with your permissions and have
   a five-minute limit. Keep secrets out of saved arguments.
-- Choose **Edit .gitignore** or **Edit .gitattributes** under **Tools** for the current checkout's
+- Choose **Edit .gitignore** or **Edit .gitattributes** under **More** for the current checkout's
   root file. Save leaves the change unstaged. The editors accept regular UTF-8 files up to
   128 KiB. If another program changes the file, copy your edits before discarding and reopening.
 - Select a changed file in Working Copy or a file comparison in History. **Compare images** shows
@@ -484,14 +487,14 @@ this repository and its linked worktrees. Each tab keeps its own selection and u
   Open the child in a separate tab and approve its own repository. Right-click **Submodules**,
   choose **Manage submodules**, then use **Find parent**
   and **Return to parent** to revisit the enclosing worktree.
-- **Tools → Git LFS** requires Git LFS on the server's PATH. Track a pattern, review the
+- **More → Git LFS** requires Git LFS on the server's PATH. Track a pattern, review the
   resulting attributes file, fetch objects, pull them into the checkout, list locks or lock
   and unlock a file. Check the remote and endpoint before confirming. If another user holds a
   lock, contact the owner before retrying.
 - Right-click a tag for **Verify tag signature**, or a commit for **More actions → Verify commit
   signature**. Configure the verifier and
   trusted keys for the signature format in Git on the server.
-- **Tools → Git-flow** requires the AVH edition of git-flow on the server's PATH. Initialize the
+- **More → Git-flow** requires the AVH edition of git-flow on the server's PATH. Initialize the
   workflow or start and finish a feature, release or hotfix. Finish keeps the source branch.
   Publish changes separately through the remote controls.
 

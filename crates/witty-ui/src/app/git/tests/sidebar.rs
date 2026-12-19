@@ -186,6 +186,9 @@ fn tabs_lead_the_sidebar_and_the_repository_summary_stays_on_the_right() {
     let out = app.frame(FrameIn::idle());
     let mut previous = text(&out, "Working Copy").1;
     let summary = text(&out, "origin/main   ·   2 ahead   3 behind").1;
+    let nav = text(&out, "Terminals").1;
+    let filter = text(&out, "Filter repository…").1;
+    assert!(filter.top() - nav.bottom() >= 32., "{nav:?} {filter:?}");
     assert!(previous.right() < summary.left());
     for label in [
         "History",
@@ -412,10 +415,35 @@ fn worktree_rows_are_indented_like_branches_and_each_uses_one_line() {
     let linked = text(&out, "linked").1;
     let branch = text(&out, "topic").1;
     assert!((linked.left() - branch.left()).abs() < 1.0);
+    let indent = linked.left() - text(&out, "Worktrees").1.left();
+    assert!((10.0..=14.0).contains(&indent), "child indent {indent}");
     let step = text(&out, "third").1.top() - linked.top();
     assert!((step - 24.).abs() < 0.5, "row spacing {step}");
     let feature = text(&out, "feature").1;
     assert!((feature.center().y - text(&out, "repo").1.center().y).abs() < 1.5);
+}
+
+#[test]
+fn navigation_and_toolbar_sit_on_the_git_panel_and_content_on_the_terminal_surface() {
+    for name in ["crisp-dark", "crisp-light"] {
+        let mut app = review();
+        app.chrome = crate::chrome::chrome_colors(&witty_config::scheme(name).unwrap());
+        let out = app.frame(FrameIn::idle());
+        let c = &app.chrome;
+        for (label, fill) in [
+            ("Branches", c.git_panel),
+            ("origin/main   ·   2 ahead   3 behind", c.git_panel),
+            ("No commits yet", c.field),
+        ] {
+            let at = text(&out, label).1.center();
+            assert!(
+                shapes(&out).into_iter().any(
+                    |s| matches!(s, egui::Shape::Rect(r) if r.fill == fill && r.rect.contains(at))
+                ),
+                "{name}: {label}"
+            );
+        }
+    }
 }
 
 #[test]

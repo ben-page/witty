@@ -88,6 +88,56 @@ fn staging_applies_the_prepared_operation_without_a_dialog_and_refreshes_on_fail
 }
 
 #[test]
+fn a_successful_edit_refreshes_without_moving_the_file_list() {
+    let mut app = ready();
+    let top = text(&app.frame(FrameIn::idle()), "Stage all").1.top();
+    let request = stage(&mut app);
+    event(
+        &mut app,
+        request,
+        Event::Finished(Box::new(Outcome {
+            message: WireText::cut("Staged 1 file"),
+            success: true,
+            refresh: true,
+            ..Outcome::default()
+        })),
+    );
+    let frame = app.frame(FrameIn::idle());
+    assert_eq!(read_sent(&app).1, GitQuery::Refresh);
+    assert!(!crate::app::test_support::shapes(&frame).into_iter().any(
+        |s| matches!(s, egui::Shape::Text(t) if matches!(t.galley.text(), "Dismiss" | "Staged 1 file"))
+    ));
+    assert!((text(&frame, "Stage all").1.top() - top).abs() < 1.);
+    click(&mut app, "More");
+    click(&mut app, "Last Git result…");
+    text(&app.frame(FrameIn::idle()), "Staged 1 file");
+}
+
+#[test]
+fn listing_locks_shows_the_requested_report_even_when_no_files_are_locked() {
+    use witty_protocol::write::extensions::{Lfs, Request};
+    let mut app = ready();
+    app.git_action(
+        write::Intent::Extensions(Request::Lfs(WireText::cut("origin"), Lfs::Locks)).into(),
+        1.,
+    );
+    let request = action(&app).0;
+    event(
+        &mut app,
+        request,
+        Event::Finished(Box::new(Outcome {
+            message: WireText::cut("Git LFS locks: 0"),
+            success: true,
+            ..Outcome::default()
+        })),
+    );
+    app.frame(FrameIn::idle());
+    let frame = app.frame(FrameIn::idle());
+    text(&frame, "Git completed");
+    text(&frame, "Git LFS locks: 0");
+}
+
+#[test]
 fn drafts_stay_with_their_worktree_and_end_with_their_tab() {
     let mut app = ready();
     let mut ws = app.mirror.workspace().cloned().expect("workspace");

@@ -4,6 +4,7 @@ expression: out
 ---
 crisp-dark menu_bar #2c2c2e
 crisp-dark well #262728
+crisp-dark git_panel #202122
 crisp-dark field #1b1c1f
 crisp-dark field_edge #444546
 crisp-dark hover #343537
@@ -65,6 +66,7 @@ crisp-dark highlight_text #c0deff
 crisp-dark dark true
 crisp-light menu_bar #dfdfdd
 crisp-light well #cdcdcc
+crisp-light git_panel #e3e3e2
 crisp-light field #eeeeeb
 crisp-light field_edge #b1b1b0
 crisp-light hover #d4d4d2
@@ -126,6 +128,7 @@ crisp-light highlight_text #00537d
 crisp-light dark false
 witty-dark menu_bar #282828
 witty-dark well #222222
+witty-dark git_panel #1d1d1d
 witty-dark field #181818
 witty-dark field_edge #404040
 witty-dark hover #313131
@@ -187,6 +190,7 @@ witty-dark highlight_text #c0deff
 witty-dark dark true
 solarized-dark menu_bar #293a40
 solarized-dark well #233439
+solarized-dark git_panel #1d2e33
 solarized-dark field #002b36
 solarized-dark field_edge #465256
 solarized-dark hover #324349
@@ -248,6 +252,7 @@ solarized-dark highlight_text #c0deff
 solarized-dark dark true
 solarized-light menu_bar #eae7de
 solarized-light well #d9d5cc
+solarized-light git_panel #efebe2
 solarized-light field #fdf6e3
 solarized-light field_edge #bbb9b3
 solarized-light hover #dfdbd2
@@ -309,6 +314,7 @@ solarized-light highlight_text #00537d
 solarized-light dark false
 gruvbox-dark menu_bar #393939
 gruvbox-dark well #333333
+gruvbox-dark git_panel #2d2d2d
 gruvbox-dark field #282828
 gruvbox-dark field_edge #525252
 gruvbox-dark hover #424242

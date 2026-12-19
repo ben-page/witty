@@ -4,7 +4,7 @@ use crate::{chrome::ChromeColors, line_text};
 use egui::{Color32, FontId, Response, Ui, vec2};
 
 /// Align the labels of child entries under section headings.
-pub(super) const CHILD: f32 = 60.0;
+pub(super) const CHILD: f32 = 54.0;
 pub(super) const INDENT: f32 = 18.;
 pub(super) const FILE: f32 = 22.;
 pub(super) const ITEM: f32 = 24.;

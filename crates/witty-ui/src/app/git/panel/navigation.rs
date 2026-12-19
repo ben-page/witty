@@ -98,44 +98,60 @@ impl Navigation<'_> {
         state: &mut Sidebar,
         button: &egui::Response,
         wide: bool,
+        blocked: bool,
     ) -> Option<Action> {
         let mut open = state.popup ^ button.clicked();
         let mut action = None;
         let height = (ui.ctx().content_rect().height() - button.rect.bottom() - 22.0).max(120.0);
         Popup::from_response(button)
+            .style(crate::chrome::menu_styles(ui.ctx(), self.c).popup)
+            .layout(egui::Layout::top_down_justified(egui::Align::Min))
             .open_bool(&mut open)
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {
                 ui.set_width(260.0_f32.min(ui.ctx().content_rect().width() - 24.0));
                 ui.set_max_height(height);
-                ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-                    if wide {
-                        if ui
-                            .button(if state.visible {
-                                "Hide Navigation"
-                            } else {
-                                "Show Navigation"
-                            })
-                            .clicked()
+                ScrollArea::vertical()
+                    .id_salt("git-more")
+                    .max_height(height)
+                    .show(ui, |ui| {
+                        if wide {
+                            if ui
+                                .button(if state.visible {
+                                    "Hide Navigation"
+                                } else {
+                                    "Show Navigation"
+                                })
+                                .clicked()
+                            {
+                                state.visible = !state.visible;
+                                ui.close();
+                            }
+                        } else {
+                            let was = state.terminals;
+                            // Leave space for commands even in a repository with many refs.
+                            action = ui
+                                .scope(|ui| {
+                                    ui.set_max_height((height * 0.45).clamp(248., 360.));
+                                    self.draw(ui, state)
+                                })
+                                .inner;
+                            if was != state.terminals {
+                                ui.close();
+                            }
+                            ui.separator();
+                        }
+                        if let Some(t) = self.source()
+                            && ui.button("Go to Terminal").clicked()
                         {
-                            state.visible = !state.visible;
-                            ui.close();
+                            action = Some(Action::Focus(t));
                         }
-                    } else {
-                        let was = state.terminals;
-                        action = self.draw(ui, state);
-                        if was != state.terminals {
-                            ui.close();
-                        }
-                        ui.separator();
-                    }
-                    if let Some(t) = self.source()
-                        && ui.button("Go to Terminal").clicked()
-                    {
-                        action = Some(Action::Focus(t));
-                    }
-                    super::toolbar::more_actions(ui, self.data, &mut action);
-                });
+                        super::toolbar::more_actions(ui, self.data, &mut action);
+                        action = self
+                            .state
+                            .tools(ui, self.commands, blocked)
+                            .or(action.take());
+                    });
                 if action.is_some() {
                     ui.close();
                 }
@@ -184,7 +200,12 @@ impl Navigation<'_> {
         if row::page(ui, "Terminals", Some(count), state.terminals, c).clicked() {
             state.terminals = true;
         }
-        ui.separator();
+        let (_, divider) = ui.allocate_space(egui::vec2(ui.available_width(), 22.));
+        ui.painter().hline(
+            divider.x_range(),
+            divider.center().y,
+            egui::Stroke::new(1., c.divider),
+        );
         ui.add(
             egui::TextEdit::singleline(&mut state.filter)
                 .hint_text("Filter repository…")

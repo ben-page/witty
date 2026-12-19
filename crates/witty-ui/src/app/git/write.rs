@@ -181,6 +181,9 @@ impl State {
                 self.submit = None;
             }
             Event::Finished(out) => {
+                // Listing locks is a report, including when the list is empty.
+                let report = matches!(&self.submit, Some(witty_protocol::write::Request::Extensions(r))
+                    if matches!(r.as_ref(), extensions::Request::Lfs(_, extensions::Lfs::Locks)));
                 self.review_page = 0;
                 self.finished(out.success);
                 if let Some(name) = &out.watch {
@@ -196,7 +199,11 @@ impl State {
                 refresh = out.refresh;
                 let declined = self.declined_review && !out.refresh && !out.uncertain;
                 if !declined && (!self.automatic || !out.success) {
-                    self.show_details = !out.success && self.form_open();
+                    self.show_details = if out.success {
+                        report
+                    } else {
+                        self.form_open()
+                    };
                     self.outcome = Some(out);
                 }
             }

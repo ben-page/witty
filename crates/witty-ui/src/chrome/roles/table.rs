@@ -65,6 +65,7 @@ pub(crate) enum Role {
     CardHover,
     Button,
     ButtonHover,
+    GitPanel,
     HintEdge,
     TabEdge,
     TabHoverEdge,
@@ -343,6 +344,11 @@ pub(super) const TABLE: [Spec; COUNT - 1] = [
         .light(0.048)
         .apart(&[R::Popup, R::MenuBar, R::Well]),
     toward(R::ButtonHover, R::Button, 0.04).apart(&[R::Button]),
+    // The Git lists and diff use the field fill. Keep the panels framing them
+    // close to it, on the way to the tab bar in either polarity.
+    stack(R::GitPanel, R::Field, 0.021)
+        .light(-0.032)
+        .apart(&[R::Well, R::Hover, R::Active]),
     // A faint hint badge's outline, on the bar and in menus.
     edge(R::HintEdge, 0.115, &[R::MenuBar, R::Menu, R::MenuHover]),
     // A tab's edges: quiet against their own fill, the full gap from the
@@ -387,7 +393,11 @@ pub(super) const TABLE: [Spec; COUNT - 1] = [
     edge(R::PreviewEdge, 0.163, &[R::Bg, R::Well]),
     // A line between two areas: split panes, the activity panel's edge on the
     // terminal's side, a separator in a menu or a dialog.
-    edge(R::Divider, 0.13, &[R::Bg, R::MenuBar, R::Menu, R::Popup]),
+    edge(
+        R::Divider,
+        0.13,
+        &[R::Bg, R::MenuBar, R::Menu, R::Popup, R::GitPanel],
+    ),
     // The × button's hover fill, clear of every tab fill it shows on; its
     // glyph is text.
     toward(R::CloseHover, R::Bg, 0.215)
