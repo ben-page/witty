@@ -97,7 +97,12 @@ pub(super) fn file(
     let cell = response.rect.shrink2(vec2(9.0, 0.0));
     let y = cell.center().y;
     let cols = columns(response.rect, 0.);
-    Icon::File.paint(ui, cols.icon, c.dim);
+    let icon = if name.ends_with('/') {
+        Icon::Folder
+    } else {
+        Icon::File
+    };
+    icon.paint(ui, cols.icon, c.dim);
     let status = code.to_string();
     line_text::paint(
         ui.painter(),

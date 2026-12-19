@@ -247,6 +247,14 @@ pub struct GitFile {
     pub conflict: bool,
 }
 
+impl GitFile {
+    /// Git can report a nested repository as one untracked directory, even in all-files mode.
+    #[must_use]
+    pub fn is_untracked_directory(&self) -> bool {
+        self.xy == *b"??" && self.path.ends_with('/')
+    }
+}
+
 /// Worktree sidebar entry.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct GitWorktree {

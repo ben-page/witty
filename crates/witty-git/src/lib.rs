@@ -4,7 +4,7 @@
 use std::ffi::OsString;
 use std::time::{Duration, Instant};
 
-use witty_core::git::{Data, Failure, Identity, Query, Reader};
+use witty_core::git::{Data, Failure, Identity, Preview, Query, Reader, Scope};
 
 pub mod askpass;
 mod compare;
@@ -116,6 +116,21 @@ impl Reader for Git {
         let (id, bare) = run.identify(pinned)?;
         let data = match query {
             Query::Snapshot => Data::Snapshot(Box::new(run.snapshot(&id, bare)?)),
+            // Even with --untracked-files=all, Git reports a nested repository as
+            // a directory. Explain the status row without diffing it or issuing a staging receipt.
+            Query::File {
+                scope: Scope::Untracked,
+                path,
+                original: None,
+                ..
+            } if !bare && path.ends_with(b"/") => {
+                read::literal(&path[..path.len() - 1])?;
+                Data::Preview(Preview {
+                    text: "Untracked directory. Git lists this folder as one entry.\nOpen the nested repository separately to see its changes.".into(),
+                    truncated: false,
+                    evidence: None,
+                })
+            }
             Query::File {
                 scope,
                 path,

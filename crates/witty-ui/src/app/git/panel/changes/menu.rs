@@ -16,6 +16,33 @@ impl List<'_, '_> {
         let cx = self.cx;
         let path = cx.data.files[row as usize].path.as_str();
         let multiple = self.selection.multiple(staged, path);
+        if !cx.data.files[row as usize].is_untracked_directory() {
+            if let Some(action) = self.file_commands(ui, row, staged, multiple) {
+                return Some(action);
+            }
+            ui.separator();
+        }
+        let labels = if multiple {
+            ["Copy relative paths", "Copy full paths"]
+        } else {
+            ["Copy relative path", "Copy full path"]
+        };
+        for (full, label) in [false, true].into_iter().zip(labels) {
+            if crate::app::git::context::copy_button(ui, label, full) {
+                self.copy_paths(ui, path, staged, multiple, full);
+            }
+        }
+        None
+    }
+
+    fn file_commands(
+        &mut self,
+        ui: &mut Ui,
+        row: u32,
+        staged: bool,
+        multiple: bool,
+    ) -> Option<Action> {
+        let cx = self.cx;
         if !multiple && let Some(action) = detail::working(ui, cx.data, cx.generation, row, None) {
             return Some(action);
         }
@@ -42,17 +69,6 @@ impl List<'_, '_> {
             && let Some(action) = self.tools(ui, row, staged, multiple)
         {
             return Some(action);
-        }
-        ui.separator();
-        let labels = if multiple {
-            ["Copy relative paths", "Copy full paths"]
-        } else {
-            ["Copy relative path", "Copy full path"]
-        };
-        for (full, label) in [false, true].into_iter().zip(labels) {
-            if crate::app::git::context::copy_button(ui, label, full) {
-                self.copy_paths(ui, path, staged, multiple, full);
-            }
         }
         None
     }

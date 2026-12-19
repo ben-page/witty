@@ -225,6 +225,30 @@ fn folded_paths_leave_the_batch_and_reopening_does_not_add_them() {
 }
 
 #[test]
+fn untracked_directory_is_one_named_row_and_stage_all_skips_it() {
+    let mut app = ready();
+    let GitAnswer::Snapshot(mut data) = files(&["src/nested/", "src/new"]) else {
+        panic!()
+    };
+    for file in &mut data.files {
+        file.xy = *b"??";
+    }
+    let view = app.git.views.get_mut(&TabId(9)).unwrap();
+    view.pending = None;
+    view.receive(3, &GitQuery::Refresh, GitAnswer::Snapshot(data));
+    view.next_read(0., true);
+    app.git.serial = 3;
+    app.frame(FrameIn::idle());
+    let out = app.frame(FrameIn::idle());
+    text(&out, "nested/");
+    assert!(!shapes(&out).into_iter().any(|s| matches!(s,
+        egui::Shape::Text(t) if matches!(t.galley.text(), "Stage file" | "Delete file…" | "Open in Editor")
+    )));
+    click(&mut app, "Stage all");
+    batch(&app, stage::Action::Stage, 3, &[1]);
+}
+
+#[test]
 fn a_range_skips_conflicts_but_includes_untracked_files() {
     let mut app = ready();
     let GitAnswer::Snapshot(mut data) = files(&["conflict", "first", "new", "last"]) else {

@@ -21,6 +21,8 @@ fn base(file: &GitFile, staged: bool) -> &'static str {
         "HEAD to Index"
     } else if file.conflict {
         "Conflict"
+    } else if file.is_untracked_directory() {
+        "Untracked directory"
     } else if file.xy == *b"??" {
         "New file"
     } else {
@@ -37,6 +39,7 @@ pub(super) fn working(
 ) -> Option<Action> {
     let file = data.files.get(row as usize)?;
     if !data.bare
+        && !file.is_untracked_directory()
         && file.xy[1] != b'D'
         && ui
             .button("Open in Editor")

@@ -88,6 +88,38 @@ mod sidebar;
 mod worktrees;
 
 #[test]
+fn untracked_nested_repository_has_an_informational_preview() {
+    let (tmp, reader) = repo();
+    let dir = tmp.path().join("repo");
+    git(&dir, &["commit", "--allow-empty", "-m", "base"]);
+    git(&dir, &["init", "nested"]);
+    fs::write(dir.join("nested/inner"), "inner contents").unwrap();
+
+    let (id, board) = snapshot(&reader, &dir);
+    assert_eq!(board.branch, "main");
+    assert_eq!(board.files.len(), 1);
+    let row = &board.files[0];
+    assert_eq!(row.xy, *b"??");
+    assert_eq!(row.path, b"nested/");
+    let query = file(Scope::Untracked, &row.path);
+    let (_, Data::Preview(p)) = read(&reader, &dir, Some(&id), query).unwrap() else {
+        panic!()
+    };
+    assert!(p.text.contains("Untracked directory"));
+    assert!(!p.text.contains("inner contents"));
+    assert!(p.evidence.is_none());
+    assert_eq!(
+        read(
+            &reader,
+            &dir,
+            Some(&id),
+            file(Scope::Untracked, b"../nested/")
+        ),
+        Err(Failure::Invalid)
+    );
+}
+
+#[test]
 fn paths_round_trip_as_bytes_and_literal_pathspecs() {
     use std::os::unix::ffi::OsStrExt as _;
     let (tmp, reader) = repo();

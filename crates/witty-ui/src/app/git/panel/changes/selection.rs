@@ -39,7 +39,7 @@ impl Pane {
         self.order
             .extend(self.tree.visible_files().map(|i| rows[i].row).filter(|&r| {
                 let file = &files[r as usize];
-                action.accepts(file.xy, file.conflict)
+                !file.is_untracked_directory() && action.accepts(file.xy, file.conflict)
             }));
         true
     }

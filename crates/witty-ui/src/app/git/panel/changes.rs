@@ -246,7 +246,7 @@ impl List<'_, '_> {
         });
         let response = response.on_hover_ui(|ui| {
             ui.label(name);
-            if !file.conflict {
+            if !file.conflict && !file.is_untracked_directory() {
                 ui.weak("Ctrl/Cmd-click to toggle. Shift-click to select a range.");
                 ui.weak(if staged {
                     "Enter to unstage."
@@ -266,6 +266,7 @@ impl List<'_, '_> {
                 return stage::State::all(cx, staged).map(Action::from);
             }
             if !self.selection.multiple(staged, &file.path)
+                && !file.is_untracked_directory()
                 && file.xy[1] != b'D'
                 && ui.input_mut(|i| i.consume_key(chord, Key::O))
             {
@@ -293,6 +294,7 @@ impl List<'_, '_> {
                 .selection
                 .click(cx, self.order, change.row, staged, mods);
             if response.double_clicked()
+                && !file.is_untracked_directory()
                 && !self.selection.modified
                 && !self.state.active()
                 && !file.conflict

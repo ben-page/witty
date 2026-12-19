@@ -7,7 +7,7 @@ use witty_core::git::stage::Action as Operation;
 use witty_protocol::{GitFile, GitSnapshot, WireVec, review::PathKey, write::stage::Action};
 
 fn accepts(file: &GitFile, action: Action) -> bool {
-    Operation::from(action).accepts(file.xy, file.conflict)
+    !file.is_untracked_directory() && Operation::from(action).accepts(file.xy, file.conflict)
 }
 
 pub(super) fn count(data: &GitSnapshot, action: Action) -> usize {

@@ -68,7 +68,8 @@ impl Tree {
             }
             let mut dir = &mut root;
             // Bound nesting even for a very deep path. The last row shows the remaining suffix.
-            for (end, _) in path.match_indices('/').take(6) {
+            // A trailing slash belongs to the status row, not an empty child.
+            for (end, _) in path.trim_end_matches('/').match_indices('/').take(6) {
                 let prefix = &path[..end];
                 present.insert(prefix);
                 dir = dir.children.entry(prefix).or_default();
