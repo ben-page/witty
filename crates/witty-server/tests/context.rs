@@ -247,3 +247,31 @@ fn an_exited_terminal_is_forgotten() {
         log.calls()
     );
 }
+
+#[test]
+fn the_mapped_fake_meets_the_context_service_contract() {
+    use std::sync::Arc;
+    use witty_core::{ContextAnswer, ContextSink, ContextSpawner};
+
+    struct Answers(crossbeam_channel::Sender<ContextAnswer>);
+    impl ContextSink for Answers {
+        fn context(&self, answer: ContextAnswer) {
+            self.0.send(answer).expect("sink connected");
+        }
+    }
+
+    let (fake, _) = FakeContext::new(HashMap::new());
+    let map = fake.map();
+    let (tx, answers) = crossbeam_channel::unbounded();
+    let service = Box::new(fake).start(Arc::new(Answers(tx)));
+    witty_core::conformance::context_service_conformance(
+        &*service,
+        || answers.try_recv().expect("immediate answer"),
+        |path| {
+            let changed = git("/repo", "topic");
+            map.insert(path, changed.clone());
+            changed
+        },
+    );
+    assert!(answers.is_empty());
+}

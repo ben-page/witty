@@ -12,6 +12,8 @@ use crate::saved::SavedLayout;
 use crate::session::SessionRecord;
 
 #[cfg(any(test, feature = "conformance"))]
+pub mod context_conformance;
+#[cfg(any(test, feature = "conformance"))]
 pub mod store_conformance;
 
 /// The cause of a failed store operation, kept apart from the rest of the error so

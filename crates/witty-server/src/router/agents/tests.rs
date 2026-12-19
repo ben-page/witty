@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use parking_lot::Mutex;
+use witty_agents::conformance::{ExpectedService, agent_service_conformance};
 use witty_agents::{AgentCmd, AgentService};
 use witty_core::{LaunchPlan, LaunchRequest};
 
@@ -533,4 +534,18 @@ fn a_question_arriving_after_its_terminal_ended_is_reported_dropped() {
     h.msg(needed(t, PATH), at(2));
     assert_eq!(host.dropped(), [claude_dropped()]);
     assert_eq!(h.r.agents.take_held(t), [], "never held");
+}
+
+#[test]
+fn no_agents_meets_the_agent_service_contract() {
+    let dir = tempfile::tempdir().unwrap();
+    agent_service_conformance(&crate::NoAgents, dir.path(), &ExpectedService::default());
+}
+
+#[test]
+fn the_command_recorder_meets_the_agent_service_contract() {
+    let dir = tempfile::tempdir().unwrap();
+    let recorder = Recorder::default();
+    let sent = agent_service_conformance(&recorder, dir.path(), &ExpectedService::default());
+    assert_eq!(recorder.take(), sent);
 }

@@ -26,6 +26,7 @@ tracing.workspace = true
 # This crate's own tests use `ServerConfig::for_tests` and the scripted terminals.
 witty-server = { path = ".", features = ["testing"] }
 tracing-subscriber.workspace = true
+witty-agents = { workspace = true, features = ["conformance"] }
 witty-core = { workspace = true, features = ["conformance"] }
 witty-persist.workspace = true
 # Real repository reads inside the private-socket tests only.

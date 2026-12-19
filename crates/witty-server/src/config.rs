@@ -272,3 +272,8 @@ impl ContextService for NoContextService {
 
     fn forget(&self, _terminal: TerminalId) {}
 }
+
+#[test]
+fn no_context_meets_the_silent_context_service_contract() {
+    witty_core::conformance::silent_context_service_conformance(NoContext);
+}

@@ -1,6 +1,7 @@
 //! A fake context service: answers `locate` at once from a map (and
 //! `refresh` from the same map, for the folder last located), and records
-//! every call, so tests can wait for what the router asked.
+//! every call, so tests can wait for what the router asked. An unchanged
+//! terminal answer is sent only when the folder changes.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Condvar, Mutex};
@@ -207,28 +208,35 @@ struct FakeService {
     answer_probes: bool,
     gate_probes: bool,
     sink: Arc<dyn ContextSink>,
-    /// Each terminal's last located folder.
-    located: Mutex<HashMap<TerminalId, ContextFolder>>,
+    /// Each terminal's last answer, including one still held at the gate.
+    located: Mutex<HashMap<TerminalId, ContextAnswer>>,
+}
+
+impl FakeService {
+    fn answer_terminal(&self, terminal: TerminalId, folder: ContextFolder) {
+        let answer = self.map.answer(ContextKey::Terminal(terminal), folder);
+        let previous = self
+            .located
+            .lock()
+            .expect("fake located")
+            .insert(terminal, answer.clone());
+        if previous.as_ref() != Some(&answer) {
+            self.gate.answer(answer);
+        }
+    }
 }
 
 impl ContextService for FakeService {
     fn locate(&self, key: ContextKey, folder: ContextFolder) {
         self.log.push(Call::Locate(key, folder.logical.clone()));
         match key {
-            ContextKey::Probe(_) if !self.answer_probes => return,
-            ContextKey::Terminal(t) => {
-                self.located
-                    .lock()
-                    .expect("fake located")
-                    .insert(t, folder.clone());
+            ContextKey::Terminal(t) => self.answer_terminal(t, folder),
+            ContextKey::Probe(_) if !self.answer_probes => {}
+            ContextKey::Probe(_) if self.gate_probes => {
+                self.gate.answer(self.map.answer(key, folder));
             }
-            ContextKey::Probe(_) if !self.gate_probes => {
-                self.sink.context(self.map.answer(key, folder));
-                return;
-            }
-            ContextKey::Probe(_) => {}
+            ContextKey::Probe(_) => self.sink.context(self.map.answer(key, folder)),
         }
-        self.gate.answer(self.map.answer(key, folder));
     }
 
     fn refresh(&self, terminal: TerminalId) {
@@ -238,10 +246,9 @@ impl ContextService for FakeService {
             .lock()
             .expect("fake located")
             .get(&terminal)
-            .cloned();
+            .map(|answer| answer.folder.clone());
         if let Some(folder) = folder {
-            self.gate
-                .answer(self.map.answer(ContextKey::Terminal(terminal), folder));
+            self.answer_terminal(terminal, folder);
         }
     }
 

@@ -263,3 +263,23 @@ fn a_dead_mount_behind_a_symlink_is_waited_for_once() {
     drop(gates);
     assert!(prober.settle(WAIT), "the stuck call ended");
 }
+
+#[test]
+fn the_host_meets_the_context_service_contract() {
+    let rig = Setup {
+        cfg: Some(fast_poll()),
+        ..Setup::default()
+    }
+    .start();
+    witty_core::conformance::context_service_conformance(
+        &*rig.host,
+        || rig.whole_answer(),
+        |path| {
+            rig.answers
+                .lock()
+                .unwrap()
+                .insert(path.into(), fact("project"));
+            ctx("project")
+        },
+    );
+}

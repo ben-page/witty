@@ -6,6 +6,10 @@ license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+# Shared contract checks for service implementations in other crates' tests.
+conformance = []
+
 [dependencies]
 witty-core.workspace = true
 witty-platform.workspace = true

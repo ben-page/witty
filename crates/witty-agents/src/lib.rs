@@ -47,6 +47,8 @@
 //!   worker-thread follow-up).
 
 mod claude;
+#[cfg(any(test, feature = "conformance"))]
+pub mod conformance;
 mod files;
 mod generic;
 mod guard;

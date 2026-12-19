@@ -96,3 +96,18 @@ pub(crate) fn recording_context(cfg: &mut ServerConfig) -> ContextCalls {
     cfg.context = Box::new(Recording(calls.clone()));
     calls
 }
+
+#[test]
+fn the_recorder_meets_the_silent_context_service_contract() {
+    let calls = ContextCalls::default();
+    witty_core::conformance::silent_context_service_conformance(Recording(calls.clone()));
+    let terminal = TerminalId::from(17);
+    let folders = calls.locates(terminal);
+    assert_eq!(folders.len(), 4);
+    assert_eq!(folders[0], folders[1]);
+    assert_eq!(folders[2], folders[3]);
+    assert_eq!(folders[2].canonical.as_deref(), Some("/src/project"));
+    assert_eq!(calls.probes(), [ContextFolder::as_given("/other".into())]);
+    assert_eq!(calls.refreshes(terminal), 3);
+    assert_eq!(calls.forgets(terminal), 2);
+}

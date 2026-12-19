@@ -603,3 +603,16 @@ fn in_folder_terminal_contract() {
     };
     witty_pty::testing::conformance::spawner(&spawner, Some(&spawner.inner));
 }
+
+#[test]
+fn the_unarmed_fixture_meets_the_silent_context_service_contract() {
+    witty_core::conformance::silent_context_service_conformance(PanickingContext::default());
+}
+
+#[test]
+#[should_panic(expected = "deliberate panic in forget")]
+fn the_context_service_contract_reaches_the_armed_forget() {
+    let fault = PanickingContext::default();
+    fault.forget.store(true, Ordering::SeqCst);
+    witty_core::conformance::silent_context_service_conformance(fault);
+}

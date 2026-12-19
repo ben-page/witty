@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use witty_agents::conformance::{ExpectedService, agent_service_conformance};
 use witty_agents::{AgentCmd, AgentService};
 use witty_core::{
     AdapterId, Branch, ContextAnswer, ContextFolder, ContextKey, GitContext, Launch, LaunchPlan,
@@ -393,4 +394,12 @@ mod views;
 fn starts_in_os_terminal_contract() {
     let spawner = StartsInOs(ScriptedSpawner::new());
     witty_pty::testing::conformance::spawner(&spawner, Some(&spawner.0));
+}
+
+#[test]
+fn the_folder_recorder_meets_the_agent_service_contract() {
+    let dir = tempfile::tempdir().unwrap();
+    let told = Told::default();
+    agent_service_conformance(&told, dir.path(), &ExpectedService::default());
+    assert_eq!(*told.0.lock(), [Some("/work/project".into())]);
 }

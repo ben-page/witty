@@ -360,26 +360,13 @@ fn the_bound_restarts_when_the_state_part_is_sent_and_passing_it_aborts() {
 /// take its terminal over. Once the handoff is over, it is placed in the next turn.
 #[test]
 fn a_placement_due_while_a_handoff_runs_waits_for_its_end() {
-    use witty_core::{ContextService, ContextSink, ContextSpawner, WindowId};
+    use witty_core::WindowId;
     use witty_protocol::{AttachTo, ClientPrefs, LaunchCwd, LaunchPlace, LaunchSpec};
 
     use crate::router::test_support::config;
 
-    /// A context service that answers no lookup.
-    struct Unanswered;
-    impl ContextSpawner for Unanswered {
-        fn start(self: Box<Self>, _sink: Arc<dyn ContextSink>) -> Box<dyn ContextService> {
-            self
-        }
-    }
-    impl ContextService for Unanswered {
-        fn locate(&self, _key: witty_core::ContextKey, _folder: witty_core::ContextFolder) {}
-        fn refresh(&self, _terminal: witty_core::TerminalId) {}
-        fn forget(&self, _terminal: witty_core::TerminalId) {}
-    }
-
     let mut cfg = config();
-    cfg.context = Box::new(Unanswered);
+    cfg.context = Box::new(crate::NoContext);
     let mut h = RouterHarness::new(cfg);
     h.next_poll = RouterHarness::at(3_600_000).at;
     h.attach(1, AttachTo::Default);
@@ -425,27 +412,14 @@ fn a_placement_due_while_a_handoff_runs_waits_for_its_end() {
 /// placed in the abort's turn, nor while a held command waits to be replayed.
 #[test]
 fn a_due_placement_waits_until_the_held_commands_are_replayed() {
-    use witty_core::{ContextService, ContextSink, ContextSpawner, WindowId};
+    use witty_core::WindowId;
     use witty_protocol::{AttachTo, ClientPrefs, LaunchCwd, LaunchPlace, LaunchSpec, ServerMsg};
 
     use crate::router::Wake;
     use crate::router::test_support::config;
 
-    /// A context service that answers no lookup.
-    struct Unanswered;
-    impl ContextSpawner for Unanswered {
-        fn start(self: Box<Self>, _sink: Arc<dyn ContextSink>) -> Box<dyn ContextService> {
-            self
-        }
-    }
-    impl ContextService for Unanswered {
-        fn locate(&self, _key: witty_core::ContextKey, _folder: witty_core::ContextFolder) {}
-        fn refresh(&self, _terminal: witty_core::TerminalId) {}
-        fn forget(&self, _terminal: witty_core::TerminalId) {}
-    }
-
     let mut cfg = config();
-    cfg.context = Box::new(Unanswered);
+    cfg.context = Box::new(crate::NoContext);
     let mut h = RouterHarness::new(cfg);
     h.next_poll = RouterHarness::at(3_600_000).at;
     h.attach(1, AttachTo::Default);

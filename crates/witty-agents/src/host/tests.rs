@@ -648,3 +648,40 @@ fn a_tick_reads_the_process_groups_once() {
     // A child's first look is when its shell comes to the front, and it has three.
     assert_eq!(reads, [1, 1, 0]);
 }
+
+#[test]
+fn the_host_meets_the_agent_service_contract() {
+    use crate::conformance::{ExpectedService, agent_service_conformance, request};
+    use crate::{AgentHost, CLAUDE_CODE_ID, ClaudeCodeAdapter, ClaudeConfig};
+
+    let dir = tempfile::tempdir().unwrap();
+    let adapter = ClaudeCodeAdapter::new(ClaudeConfig {
+        config_dir: dir.path().join("config"),
+        hook_command: vec!["/test/witty-server".into(), "hook".into()],
+    });
+    let plan = adapter.launch_plan(&request()).expect("hook settings");
+    let (tx, events) = unbounded();
+    let service = AgentHost::start(
+        vec![Arc::new(adapter)],
+        Box::new(NoStore),
+        None,
+        Arc::new(ChanSink(tx)),
+        Box::new(Scripted),
+        AgentHostConfig::default(),
+    )
+    .unwrap();
+    let expected = ExpectedService {
+        plan: Some(plan),
+        resume: Some(vec!["claude".into(), "--resume=s-42".into()]),
+        hooks: true,
+    };
+    agent_service_conformance(&*service, dir.path(), &expected);
+    assert_eq!(
+        events.recv_timeout(Duration::from_secs(5)).unwrap(),
+        AgentEvent::Detected {
+            terminal: request().terminal,
+            adapter: AdapterId::new(CLAUDE_CODE_ID).unwrap(),
+            name: "Claude Code".into(),
+        }
+    );
+}

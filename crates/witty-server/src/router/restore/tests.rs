@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
+use witty_agents::conformance::{ExpectedService, agent_service_conformance};
 use witty_agents::{AgentCmd, AgentService};
 use witty_core::{
     AdapterId, AgentSessionId, LaunchPlan, LaunchRequest, LayoutStore, SavedAgent, SavedLayout,
@@ -380,4 +381,11 @@ fn a_restore_that_panics_without_orphans_restores_nothing() {
     assert_eq!(h.r.model.workspaces().count(), 0);
     assert_eq!(calls.all(), Vec::new());
     assert_eq!(h.r.model.recently_closed().len(), 1);
+}
+
+#[test]
+#[should_panic(expected = "deliberate panic in resume_command")]
+fn the_agent_service_contract_reaches_the_panicking_resume() {
+    let dir = tempfile::tempdir().unwrap();
+    agent_service_conformance(&PanickingResume, dir.path(), &ExpectedService::default());
 }

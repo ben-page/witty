@@ -14,6 +14,7 @@ thiserror.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+witty-core = { workspace = true, features = ["conformance"] }
 # The prober's test hooks, which the host's and the git provider's tests use.
 witty-platform = { workspace = true, features = ["testing"] }
 tempfile.workspace = true

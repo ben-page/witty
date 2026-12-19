@@ -164,3 +164,34 @@ pub(super) fn env_value(spec: &SpawnSpec, key: &str) -> Option<String> {
         .find(|(k, _)| k == key)
         .map(|(_, v)| v.clone())
 }
+
+#[test]
+fn the_fake_meets_the_agent_service_contract() {
+    use witty_agents::conformance::{ExpectedService, agent_service_conformance, request};
+    let dir = tempfile::tempdir().unwrap();
+    let (cmds, recorded) = unbounded();
+    let (plans, requests) = unbounded();
+    let plan = Some(LaunchPlan {
+        args: vec!["--settings".into(), "{}".into()],
+        env: vec![("EXAMPLE".into(), "enabled".into())],
+    });
+    let fake = FakeAgents {
+        cmds,
+        plans,
+        plan: plan.clone(),
+    };
+    let sent = agent_service_conformance(
+        &fake,
+        dir.path(),
+        &ExpectedService {
+            plan,
+            ..ExpectedService::default()
+        },
+    );
+    assert_eq!(recorded.try_iter().collect::<Vec<_>>(), sent);
+    let adapter = AdapterId::new(witty_agents::CLAUDE_CODE_ID).unwrap();
+    assert_eq!(
+        requests.try_iter().collect::<Vec<_>>(),
+        [(adapter, request())]
+    );
+}
