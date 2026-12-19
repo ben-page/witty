@@ -5016,6 +5016,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tracing",
+ "tracing-subscriber",
  "witty-core",
  "witty-platform",
  "witty-pty",

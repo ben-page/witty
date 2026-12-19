@@ -605,7 +605,7 @@ fn wait_code(id: TerminalId, mut child: Box<dyn Child + Send + Sync>) -> Option<
         Ok(status) if status.signal().is_none() => i32::try_from(status.exit_code()).ok(),
         Ok(_) => None,
         Err(e) => {
-            tracing::debug!(terminal = id.get(), error = %e, "waiting for child failed");
+            tracing::warn!(terminal = id.get(), error = %e, "waiting for child failed");
             None
         }
     }
@@ -782,6 +782,7 @@ mod tests {
         killed: Arc<AtomicBool>,
         waited: Arc<AtomicBool>,
         reaped: mpsc::SyncSender<()>,
+        wait_error: Option<&'static str>,
     }
 
     impl ChildKiller for FakeChild {
@@ -803,6 +804,9 @@ mod tests {
         fn wait(&mut self) -> io::Result<ExitStatus> {
             self.waited.store(true, Ordering::SeqCst);
             let _ = self.reaped.send(());
+            if let Some(error) = self.wait_error {
+                return Err(io::Error::other(error));
+            }
             Ok(ExitStatus::with_exit_code(0))
         }
 
@@ -812,7 +816,7 @@ mod tests {
     }
 
     type Fake = (
-        Box<dyn Child + Send + Sync>,
+        Box<FakeChild>,
         Arc<AtomicBool>,
         Arc<AtomicBool>,
         mpsc::Receiver<()>,
@@ -826,8 +830,33 @@ mod tests {
             killed: Arc::clone(&killed),
             waited: Arc::clone(&waited),
             reaped: tx,
+            wait_error: None,
         };
         (Box::new(child), killed, waited, rx)
+    }
+
+    #[test]
+    fn a_failed_child_wait_warns_and_reports_no_code() {
+        let (mut child, _, _, _reaped) = fake_child();
+        child.wait_error = Some("test wait failure");
+        child.kill().unwrap();
+        let log = tempfile::NamedTempFile::new().unwrap();
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::WARN)
+            .with_ansi(false)
+            .with_writer(log.reopen().unwrap())
+            .finish();
+        let code = tracing::subscriber::with_default(subscriber, || {
+            wait_code(TerminalId::from(71), child)
+        });
+        assert_eq!(code, None);
+        let line = std::fs::read_to_string(log.path()).unwrap();
+        assert!(
+            line.contains("WARN")
+                && line.contains("terminal=71")
+                && line.contains("test wait failure"),
+            "warning: {line:?}"
+        );
     }
 
     #[test]

@@ -83,6 +83,7 @@ struct Script {
     chunks: VecDeque<Vec<u8>>,
     /// Reads that report `WouldBlock` once the chunks run out, before any EOF.
     would_block: usize,
+    interruptions: usize,
     eof: bool,
     reads: usize,
     state: SharedTerm,
@@ -125,6 +126,10 @@ impl Source for Script {
         );
         drop(s);
         self.reads += 1;
+        if self.interruptions > 0 {
+            self.interruptions -= 1;
+            return Err(io::ErrorKind::Interrupted.into());
+        }
         match self.chunks.pop_front() {
             Some(mut c) => {
                 // A short read when `buf` is smaller; the rest stays queued.
@@ -273,6 +278,7 @@ impl Fixture {
         Script {
             chunks: chunks.iter().map(|c| c.to_vec()).collect(),
             would_block: 0,
+            interruptions: 0,
             eof,
             reads: 0,
             state: self.feeder.state.clone(),
@@ -334,6 +340,19 @@ fn each_read_is_parsed_before_the_next_and_damage_is_signalled_once() {
     assert!(!b.eof);
     assert!(f.screen().starts_with("one two three"), "{}", f.screen());
     assert_eq!(f.sink.damaged.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn an_interrupted_read_retries_in_the_same_batch() {
+    let mut f = fixture();
+    let mut src = f.script(&[b"ready"], false);
+    src.interruptions = 2;
+    let batch = f.batch(&mut src);
+    assert_eq!(src.reads, 3);
+    assert!(!batch.eof);
+    assert_eq!(batch.bytes, 5);
+    assert!(f.screen().starts_with("ready"));
+    assert_eq!(f.damaged(), 1);
 }
 
 #[test]
