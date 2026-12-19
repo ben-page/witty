@@ -7,6 +7,7 @@ pub mod keeper;
 use witty_core::{SessionRecord, SessionStore, StoreError};
 use witty_pty::testing::ScriptedSpawner;
 
+pub use crate::helper::conformance as helper;
 use crate::{LiveSettings, ServerConfig};
 
 /// A [`SessionStore`] that discards: it loads nothing and saves nothing.

@@ -59,6 +59,21 @@ impl Fake {
     }
 }
 
+#[test]
+fn the_helper_fake_meets_the_launcher_contract() {
+    let fake = Fake::default();
+    conformance::fake_launches(&fake, || {
+        (
+            fake.exits.lock().unwrap().pop().expect("exit reporter"),
+            fake.buses().pop().expect("session bus"),
+            fake.token(),
+        )
+    });
+    fake.fail(true);
+    conformance::missing_program(&fake);
+    assert_eq!(fake.launches(), 2);
+}
+
 /// The server's own helper's connection, of the latest launch.
 fn own(h: &Helper) -> TrayKind {
     TrayKind::Own { launch: h.launches }

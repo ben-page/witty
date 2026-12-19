@@ -81,6 +81,9 @@ pub(crate) fn tray_launcher(value: Option<&str>) -> Option<Arc<dyn HelperLaunche
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    mod conformance;
+
     use super::*;
 
     /// A launch token.

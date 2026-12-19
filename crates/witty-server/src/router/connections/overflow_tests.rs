@@ -36,6 +36,17 @@ impl HelperLauncher for Launcher {
     }
 }
 
+#[test]
+fn the_overflow_fake_meets_the_launcher_contract_without_a_session_bus() {
+    // This fixture records only the token and exit reporter.
+    let (launcher, recorded) = Launcher::new();
+    crate::testing::helper::launched(&*launcher, None, &HelperEnd::Exited, |token| {
+        let (exit, observed) = recorded.try_recv().expect("launch");
+        assert_eq!(&observed, token);
+        exit.ended(HelperEnd::Exited);
+    });
+}
+
 /// Window 1 (focused last, the source of a pending tab drop)
 /// and the tray overflow in the middle of a turn. Every later lookup in that
 /// turn skips them at once; the model still shows window 1's workspace until

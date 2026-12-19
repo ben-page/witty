@@ -39,6 +39,12 @@ impl HelperLauncher for Launcher {
     }
 }
 
+#[test]
+fn the_router_fake_meets_the_launcher_contract() {
+    let (tx, launches) = unbounded();
+    crate::testing::helper::fake_launches(&Launcher(tx), || launches.try_recv().expect("launch"));
+}
+
 /// A router that wants the helper, and the launches it makes.
 fn harness() -> (RouterHarness, Receiver<Launch>) {
     harness_with(|_| {})

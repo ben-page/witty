@@ -1413,6 +1413,28 @@ fn previewing_an_own_background_terminal_streams_it_until_closed() {
     );
 }
 
+#[test]
+fn the_overview_fake_meets_the_launcher_contract() {
+    let (launches, exits) = crossbeam_channel::unbounded();
+    let (buses, bus) = crossbeam_channel::unbounded();
+    let (tokens, token) = crossbeam_channel::unbounded();
+    let fake = common::FakeLauncher {
+        launches,
+        buses,
+        tokens,
+        fail: std::sync::Arc::default(),
+    };
+    witty_server::testing::helper::fake_launches(&fake, || {
+        (
+            exits.try_recv().expect("exit reporter"),
+            bus.try_recv().expect("session bus"),
+            token.try_recv().expect("token"),
+        )
+    });
+    fake.fail.store(true, std::sync::atomic::Ordering::SeqCst);
+    witty_server::testing::helper::missing_program(&fake);
+}
+
 struct HelperServer {
     server: TestServer,
     launches: crossbeam_channel::Receiver<HelperExit>,

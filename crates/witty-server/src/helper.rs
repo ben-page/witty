@@ -33,6 +33,9 @@ use witty_protocol::WireToken;
 
 use crate::router::RouterMsg;
 
+#[cfg(feature = "testing")]
+pub mod conformance;
+
 /// Launches the tray helper.
 ///
 /// Contract: returns once the helper is spawned and never waits for it; it is
