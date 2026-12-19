@@ -52,6 +52,14 @@ impl Default for Screen {
 impl Screen {
     fn draw(&mut self, events: Vec<egui::Event>) -> (egui::FullOutput, Option<Intent>) {
         let c = crate::chrome::chrome_colors(&witty_config::ColorScheme::default());
+        self.draw_with(events, c)
+    }
+
+    fn draw_with(
+        &mut self,
+        events: Vec<egui::Event>,
+        c: ChromeColors,
+    ) -> (egui::FullOutput, Option<Intent>) {
         let input = egui::RawInput {
             screen_rect: Some(window(self.width, 540.0)),
             events,
@@ -234,4 +242,104 @@ fn a_merge_context_menu_can_compare_against_the_second_parent_on_an_older_page()
     assert!(
         matches!(screen.click("Compare with parent 2"),Some(Intent::Range(r)) if r.to==commit(130).oid && r.from==Some(commit(132).oid) && !r.merge_base)
     );
+}
+
+/// The chip containing the label, independent of the row hover/selection fill.
+fn chip(out: &egui::FullOutput, label: &str) -> (egui::Rect, egui::Color32) {
+    let rect = crate::app::test_support::button(out, label);
+    let fill = shapes(out)
+        .into_iter()
+        .find_map(|s| match s {
+            egui::Shape::Rect(r) if r.rect == rect => Some(r.fill),
+            _ => None,
+        })
+        .expect("chip background");
+    let ink = crate::test_frame::ink(
+        shapes(out)
+            .into_iter()
+            .find_map(|s| match s {
+                egui::Shape::Text(t) if t.galley.text() == label => Some(t),
+                _ => None,
+            })
+            .unwrap(),
+    );
+    assert!(crate::chrome::contrast32(ink, fill) >= crate::chrome::MIN_CONTRAST);
+    (rect, fill)
+}
+
+#[test]
+fn history_chips_match_each_lane_and_keep_tags_neutral() {
+    for scheme in ["crisp-dark", "crisp-light"] {
+        let c = crate::chrome::chrome_colors(&witty_config::scheme(scheme).unwrap());
+        let mut screen = Screen::default();
+        let mut first = commit(1);
+        first.refs = WireText::cut("HEAD, main, origin/main, tag: v1");
+        let mut second = commit(2);
+        second.refs = WireText::cut("fix,one, tag: v2");
+        screen.data.commits = [first, second].into();
+        screen.data.graph = history::Graph {
+            lanes: [0, 2]
+                .map(|color| history::Lane {
+                    color,
+                    outgoing: [(0, 0, color)].into(),
+                    ..Default::default()
+                })
+                .into(),
+            width: 1,
+            ..Default::default()
+        };
+        let out = screen.draw_with(Vec::new(), c).0;
+        let line = |subject| {
+            let y = text(&out, subject).1.center().y;
+            shapes(&out)
+                .into_iter()
+                .find_map(|s| match s {
+                    egui::Shape::LineSegment { points, stroke }
+                        if (points[0].y - y).abs() < 1. && points[1].y > y =>
+                    {
+                        Some(stroke.color)
+                    }
+                    _ => None,
+                })
+                .expect("graph line")
+        };
+        let mut right = 0.;
+        for label in ["HEAD", "main", "origin/main", "v1"] {
+            let (rect, fill) = chip(&out, label);
+            assert!(rect.left() > right);
+            right = rect.right();
+            assert_eq!(
+                fill,
+                if label == "v1" {
+                    c.git_panel
+                } else {
+                    line("Revision 1")
+                }
+            );
+        }
+        assert!(right < text(&out, "Revision 1").1.left());
+        assert_ne!(line("Revision 1"), line("Revision 2"));
+        assert_eq!(chip(&out, "fix,one").1, line("Revision 2"));
+        assert_eq!(chip(&out, "v2").1, c.git_panel);
+        screen.h.search = "fix,".into();
+        let filtered = screen.draw_with(Vec::new(), c).0;
+        assert_eq!(chip(&filtered, "fix,one").1, line("Revision 2"));
+    }
+}
+
+#[test]
+fn history_chips_leave_room_for_the_subject_and_count_overflow() {
+    let mut screen = Screen {
+        width: 360.,
+        ..Screen::default()
+    };
+    let mut first = commit(1);
+    first.refs = WireText::cut("main, origin/a-very-long-topic-branch-name, tag: v1, tag: v2");
+    screen.data.commits = [first].into();
+    let out = screen.draw(Vec::new()).0;
+    let (main, _) = chip(&out, "main");
+    let (more, _) = chip(&out, "+3");
+    assert!(main.right() < more.left());
+    assert!(more.right() < text(&out, "Revision 1").1.left());
+    assert!(text(&out, "Revision 1").1.right() < text(&out, "00000000").1.left());
 }

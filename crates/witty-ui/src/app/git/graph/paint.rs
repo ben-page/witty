@@ -1,4 +1,5 @@
 //! Only visible commits reach the painter. Keep every column distinct, including on compact layouts.
+use super::super::icons::Icon;
 use super::{ChromeColors, GitCommit, Input, history};
 use crate::line_text;
 use egui::{Color32, FontId, Rect, Response, Stroke, Ui, pos2};
@@ -14,14 +15,15 @@ pub(super) fn width(graph: &history::Graph, available: f32) -> f32 {
     }
 }
 
-fn ink(c: &ChromeColors, index: u8) -> Color32 {
-    [
-        c.accent,
-        c.status_text.done,
-        c.warn_text,
-        c.error_text,
-        c.text,
-    ][usize::from(index % 5)]
+/// Each fill is the graph ink. Reverse its existing contrast pair for the label.
+fn lane_colors(c: &ChromeColors, index: u8) -> (Color32, Color32) {
+    match index % 5 {
+        0 => (c.accent, c.accent_text),
+        1 => (c.status_text.done, c.well),
+        2 => (c.warn_text, c.well),
+        3 => (c.error_text, c.well),
+        _ => (c.text, c.well),
+    }
 }
 
 fn edges(ui: &Ui, rect: Rect, lane: &history::Lane, c: &ChromeColors, head: bool, step: f32) {
@@ -31,13 +33,13 @@ fn edges(ui: &Ui, rect: Rect, lane: &history::Lane, c: &ChromeColors, head: bool
     for (i, &color) in (0_u8..).zip(&lane.incoming) {
         painter.line_segment(
             [pos2(x(i), rect.top()), pos2(x(i), mid)],
-            Stroke::new(1.7, ink(c, color)),
+            Stroke::new(1.7, lane_colors(c, color).0),
         );
     }
     for &(from, to, color) in &lane.outgoing {
         painter.line_segment(
             [pos2(x(from), mid), pos2(x(to), rect.bottom())],
-            Stroke::new(1.7, ink(c, color)),
+            Stroke::new(1.7, lane_colors(c, color).0),
         );
     }
     let dot = pos2(x(lane.column), mid);
@@ -45,7 +47,7 @@ fn edges(ui: &Ui, rect: Rect, lane: &history::Lane, c: &ChromeColors, head: bool
     if head {
         painter.circle_stroke(dot, radius + 2.2, Stroke::new(1.5, c.strong));
     }
-    painter.circle_filled(dot, radius, ink(c, lane.color));
+    painter.circle_filled(dot, radius, lane_colors(c, lane.color).0);
 }
 
 pub(super) fn row(
@@ -63,8 +65,9 @@ pub(super) fn row(
         || input.pair.is_some_and(|(from, _)| from == &commit.oid);
     super::super::row::background(ui, r, selected, c);
     let rect = r.rect;
+    let lane = input.graph().lanes.get(index);
     if width > 0.0
-        && let Some(lane) = input.graph().lanes.get(index)
+        && let Some(lane) = lane
     {
         let step = (width - 7.0) / f32::from(input.graph().width.max(1));
         edges(ui, rect, lane, c, head, step);
@@ -73,43 +76,22 @@ pub(super) fn row(
     content.min.x += width;
     let right = metadata(ui, content, commit, c);
     let mut left = rect.left() + width + 5.0;
-    let line = |s: &str, from: f32, to: f32, font: FontId, color: Color32| {
+    let paint_text = |s: &str, from: f32, to: f32, font: FontId, color: Color32| {
         line_text::paint(ui.painter(), s, from, to, rect.center().y, (&font, color)).right()
     };
     if marked {
-        left = line("Base", left, right, FontId::proportional(12.0), c.warn_text) + 7.0;
+        left = paint_text("Base", left, right, FontId::proportional(12.0), c.warn_text) + 7.0;
     }
     if !commit.refs.is_empty() {
-        let end = left + (right - left) * 0.38;
-        let font = FontId::proportional(12.);
-        if let Some(galley) = line_text::lay_out(
-            ui.painter(),
-            &commit.refs,
-            end - left - 10.,
-            (&font, c.link_text),
-        ) {
-            let badge = Rect::from_min_size(
-                pos2(left, rect.center().y - 9.),
-                egui::vec2(galley.size().x + 10., 18.),
-            );
-            ui.painter().rect_filled(badge, 4., c.active);
-            ui.painter().rect_stroke(
-                badge,
-                4.,
-                Stroke::new(1., c.button_edge),
-                egui::StrokeKind::Inside,
-            );
-            line_text::place(
-                ui.painter(),
-                galley,
-                left + 5.,
-                rect.center().y,
-                c.link_text,
-            );
-            left = badge.right() + 7.;
-        }
+        let room = (right - left).max(0.);
+        // Allow more chips on wide rows while reserving space for the subject.
+        let budget = (room - 200.).clamp(room * 0.38, room * 0.55);
+        let mut area = rect;
+        area.set_left(left);
+        area.set_right(left + budget);
+        left = chips(ui, area, &commit.refs, lane.map_or(0, |l| l.color), c);
     }
-    line(
+    paint_text(
         &commit.subject,
         left,
         right,
@@ -136,6 +118,71 @@ pub(super) fn row(
         ui.label(format!("{}  ·  {}", commit.author, commit.date));
         ui.weak("Ctrl/Cmd-click a second commit to compare. Double-click to browse the tree.");
     });
+}
+
+/// Decorations come from the frozen history page. A comma is legal in a ref,
+/// but a space is not, so split only on the separator written by history.
+fn chips(ui: &Ui, mut area: Rect, refs: &str, color: u8, c: &ChromeColors) -> f32 {
+    let names = refs.split(", ");
+    let count = names.clone().count();
+    let start = area.left();
+    let mut end = start;
+    for (index, name) in names.enumerate() {
+        let tag = name.strip_prefix("tag: ");
+        let label = tag.unwrap_or(name);
+        let colors = if tag.is_some() {
+            (c.git_panel, c.text)
+        } else {
+            lane_colors(c, color)
+        };
+        let mut slot = area;
+        if index + 1 < count {
+            // Leave space for a gap and the overflow count.
+            slot.max.x -= if count - index > 100 { 48. } else { 38. };
+        }
+        if let Some(right) = chip(ui, slot, label, colors, tag.is_some(), index == 0) {
+            end = right;
+            area.min.x = right + 4.;
+        } else {
+            let more = format!("+{}", count - index);
+            if let Some(right) = chip(ui, area, &more, (c.git_panel, c.text), false, false) {
+                end = right;
+            }
+            break;
+        }
+    }
+    if end > start { end + 7. } else { start }
+}
+
+fn chip(
+    ui: &Ui,
+    area: Rect,
+    label: &str,
+    (fill, ink): (Color32, Color32),
+    tag: bool,
+    allow_elision: bool,
+) -> Option<f32> {
+    let icon = if tag { 18. } else { 0. };
+    let galley = line_text::lay_out(
+        ui.painter(),
+        label,
+        area.width() - icon - 10.,
+        (&FontId::proportional(12.), ink),
+    )?;
+    if !allow_elision && galley.elided {
+        return None;
+    }
+    let y = area.center().y;
+    let rect = Rect::from_min_size(
+        pos2(area.left(), y - 9.),
+        egui::vec2(galley.size().x + icon + 10., 18.),
+    );
+    ui.painter().rect_filled(rect, 4., fill);
+    if tag {
+        Icon::Tag.paint(ui, pos2(rect.left() + 11., y), ink);
+    }
+    line_text::place(ui.painter(), galley, rect.left() + 5. + icon, y, ink);
+    Some(rect.right())
 }
 
 fn metadata(ui: &Ui, rect: Rect, commit: &GitCommit, c: &ChromeColors) -> f32 {
