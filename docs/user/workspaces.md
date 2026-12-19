@@ -291,16 +291,23 @@ tab adds nothing to Recently Closed. Closing the last tab still checks a running
 
 1. In **Working Copy**, scroll the two file panes independently or drag the divider between them.
    Click a folder to fold it. Use **List** to see full paths or **Tree** to restore folders.
-   **Filter files** searches both panes. Bulk commands still apply to the whole pane.
-   Right-click a file to copy its relative or full path.
-   Select a file and review its diff. Double-click to stage or unstage it, or right-click for
-   file actions. **Stage all** and **Unstage all** require a complete list. Right-click either
-   pane heading for **Choose files**. In narrow previews use **File actions** for whole-file
-   commands. The number on **Commit** counts staged files.
+   **Filter files** searches both panes. Select a file to review its diff. Double-click to stage
+   or unstage that file, or right-click for file actions such as copying its relative or full path.
+   In narrow previews use **File actions** for whole-file commands.
+
+   To select several files in one pane, Ctrl-click individual files (Command-click on macOS)
+   or Shift-click the end of a range. Ctrl+A (Command+A on macOS) selects all eligible files
+   in the focused list, including those off screen. Filtering or folding removes hidden files
+   from the selection. Click **Stage (3)** or **Unstage (3)** for a selection of three files,
+   or right-click any selected file. Click a single file or press Escape to leave multi-select.
+
+   **Stage all** and **Unstage all** include files hidden by filters and folded folders.
+   They require a complete list. Right-click a pane heading for these commands during
+   multi-select or for **Choose files**. The number on **Commit** counts staged files.
 2. Hover over a hunk or select one of its lines to reveal actions on the hunk header.
    You can also right-click the hunk or check individual added and removed
    lines in the gutter. Space checks lines in a selection. For a replacement, check both the
-   removed and added lines. Review the patch that will actually apply. If the diff is incomplete,
+   removed and added lines. If the diff is incomplete,
    try **Show more**. Witty stops if it cannot apply just your selection.
 3. Enter the summary and description below the diff. Choose **Commit**, then **Review commit**.
    To save unfinished work instead, choose **Stash** beside **Commit**.
@@ -311,7 +318,9 @@ tab adds nothing to Recently Closed. Closing the last tab still checks a running
    returns to the message. **Keep draft and close** also leaves it available when you come back
    to this tab and worktree in the same window.
 
-**Discard edits** restores tracked content from the index. **Delete untracked** permanently
+**Stage** and **Unstage** apply immediately to files, hunks and selected lines.
+**Discard edits** and **Delete untracked** still ask for confirmation.
+Discarding restores tracked content from the index. Deleting permanently
 removes selected untracked files. Check which paths the confirmation lists before continuing.
 
 ### Manage branches, stashes and worktrees

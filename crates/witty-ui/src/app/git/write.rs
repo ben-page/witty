@@ -93,6 +93,8 @@ pub(super) struct State {
     pub automatic: bool,
     pub show_details: bool,
     declined_review: bool,
+    /// One click can apply one prepared index edit. Never carry it into recovery.
+    direct_index: bool,
 }
 
 impl State {
@@ -207,6 +209,7 @@ impl State {
         self.operation = 0;
         self.running = false;
         self.automatic = false;
+        self.direct_index = false;
         self.declined_review = false;
         refresh
     }

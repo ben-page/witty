@@ -52,9 +52,9 @@ impl Tree {
         generation: u64,
         filter: &str,
         flat: bool,
-    ) {
+    ) -> bool {
         if self.generation == Some(generation) {
-            return;
+            return false;
         }
         let mut root = Directory::default();
         let mut present = BTreeSet::new();
@@ -82,6 +82,13 @@ impl Tree {
         self.entries.clear();
         root.flatten(self, 0);
         self.generation = Some(generation);
+        true
+    }
+    pub(super) fn visible_files(&self) -> impl Iterator<Item = usize> + '_ {
+        self.entries
+            .iter()
+            .filter(|entry| entry.folder.is_none())
+            .map(|entry| entry.index)
     }
     pub(super) fn invalidate(&mut self) {
         self.generation = None;

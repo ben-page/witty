@@ -248,7 +248,7 @@ fn contents(
                 }
             });
     }
-    if matches!(picked, Some(Action::Read(_))) {
+    if matches!(picked, Some(Action::Read(_))) && !view.trees.selecting() {
         view.compact_patch = true;
     }
     picked

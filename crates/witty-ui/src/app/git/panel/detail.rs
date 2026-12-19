@@ -314,7 +314,7 @@ pub(super) fn draw(
             {
                 ui.disable();
             }
-            if !compact && let Some(i) = state.file(ui, &cx, *row, *staged) {
+            if !compact && let Some(i) = view.trees.file_actions(ui, state, &cx, *row, *staged) {
                 action = Some(i.into());
             }
             if let Some(p) = &view.preview
@@ -407,7 +407,7 @@ fn file_menu(
         egui::Layout::right_to_left(egui::Align::Center),
         |ui| {
             ui.menu_button("File actions", |ui| {
-                if let Some(i) = state.file(ui, cx, row, staged) {
+                if let Some(i) = view.trees.file_actions(ui, state, cx, row, staged) {
                     picked = Some(i.into());
                     ui.close();
                 }

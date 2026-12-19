@@ -199,6 +199,10 @@ impl State {
                 return question.ask(ui, self.operation, c).map(Action::from);
             }
             if let Some(review) = &self.review {
+                // Keep the server's prepared operation, generation checks and cancellation path.
+                if self.direct_index && !review.destructive && review.watch.is_none() {
+                    return Some(Intent::Control(Command::Confirm(self.operation)).into());
+                }
                 return decision(ui, review, self.operation, &mut self.review_page, c)
                     .map(Action::from);
             }

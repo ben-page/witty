@@ -65,6 +65,7 @@ impl GitUi {
         let command = state.command(intent)?;
         let (request, generation) = match command {
             Command::Reply { .. } | Command::Confirm(_) | Command::Cancel(_) => {
+                state.direct_index = false;
                 state.declined_review =
                     state.review.is_some() && matches!(command, Command::Cancel(_));
                 state.review = None;
@@ -128,6 +129,23 @@ impl GitUi {
     }
 }
 
+fn index_edit(command: &Command) -> bool {
+    use witty_protocol::write::stage::{Action, Request as Edit};
+    let Command::Prepare(Request::Stage(edit)) = command else {
+        return false;
+    };
+    matches!(
+        edit.as_ref(),
+        Edit::Files {
+            action: Action::Stage | Action::Unstage,
+            ..
+        } | Edit::Partial {
+            action: Action::Stage | Action::Unstage,
+            ..
+        }
+    )
+}
+
 impl State {
     fn command(&mut self, intent: Intent) -> Option<Command> {
         Some(match intent {
@@ -155,6 +173,7 @@ impl State {
         self.generation = view.generation;
         self.recovered = true;
         self.automatic = matches!(command, Command::Tick);
+        self.direct_index = index_edit(command);
         if !self.automatic {
             self.outcome = None;
             self.show_details = false;
@@ -186,6 +205,7 @@ impl State {
         self.integration.reset();
     }
     pub(in crate::app::git) fn detach(&mut self) {
+        self.direct_index = false;
         self.recovered = false;
         self.background = None;
         self.request = None;

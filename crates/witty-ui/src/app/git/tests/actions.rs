@@ -1,4 +1,6 @@
 //! The window sends selections once, then only the original operation ID to confirm.
+//! The `selection` tests cover Working Copy gestures and confirmation boundaries.
+mod selection;
 use super::*;
 use witty_protocol::write::{Command, Event, Outcome, Request, Review, stage};
 
@@ -54,7 +56,7 @@ fn event(app: &mut ClientApp, request: u64, event: Event) {
 }
 
 #[test]
-fn one_confirmation_applies_only_the_shown_plan_then_refreshes_on_failure() {
+fn staging_applies_the_prepared_operation_without_a_dialog_and_refreshes_on_failure() {
     let mut app = ready();
     let request = stage(&mut app);
     event(
@@ -70,11 +72,6 @@ fn one_confirmation_applies_only_the_shown_plan_then_refreshes_on_failure() {
         })),
     );
     app.frame(FrameIn::idle().after(31.));
-    assert!(
-        app.take_sent().is_empty(),
-        "automatic refresh must wait for review"
-    );
-    click(&mut app, "Stage now");
     assert_eq!(action(&app), (request, 2, Command::Confirm(55)));
     event(
         &mut app,
@@ -254,16 +251,17 @@ fn a_new_repo_result_is_recoverable_without_refreshing_the_empty_picker() {
 #[test]
 fn declining_a_review_keeps_the_form_without_a_failure_dialog() {
     let mut app = ready();
-    let request = stage(&mut app);
+    click(&mut app, "Discard file changes…");
+    let request = action(&app).0;
     event(
         &mut app,
         request,
         Event::Review(Box::new(Review {
             folder: WirePath::new("/repo").expect("path"),
-            title: WireText::cut("Update index"),
+            title: WireText::cut("Discard edits"),
             description: WireText::cut("src"),
-            confirm: WireText::cut("Stage now"),
-            destructive: false,
+            confirm: WireText::cut("Discard now"),
+            destructive: true,
             watch: None,
         })),
     );

@@ -143,8 +143,13 @@ impl Picker {
         ui.separator();
         self.rows(ui, cx.data);
         ui.separator();
+        let label = match self.action {
+            Action::Stage => "Stage selected",
+            Action::Unstage => "Unstage selected",
+            Action::Discard | Action::Delete => "Review selection",
+        };
         if ui
-            .add_enabled(!self.checked.is_empty(), Button::new("Review selection"))
+            .add_enabled(!self.checked.is_empty(), Button::new(label))
             .clicked()
         {
             return send(self.generation, self.action, self.checked.iter().copied());
@@ -180,6 +185,26 @@ impl State {
 
     pub(in crate::app::git) fn choose(&mut self, cx: &Context<'_>) {
         self.picker = Some(Picker::new(cx.generation));
+    }
+
+    pub(in crate::app::git) fn selected_files(
+        cx: &Context<'_>,
+        staged: bool,
+        names: &BTreeSet<String>,
+    ) -> Option<Intent> {
+        let action = if staged {
+            Action::Unstage
+        } else {
+            Action::Stage
+        };
+        let rows = matching(cx.data, action)
+            .filter(|(_, file)| names.contains(file.path.as_str()))
+            .map(|(i, _)| i)
+            .collect::<Vec<_>>();
+        if rows.len() != names.len() {
+            return None;
+        }
+        send(cx.generation, action, rows.into_iter())
     }
 
     pub(in crate::app::git) fn toggle(cx: &Context<'_>, row: u32, staged: bool) -> Option<Intent> {
