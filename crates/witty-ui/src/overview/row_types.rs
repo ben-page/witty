@@ -212,11 +212,8 @@ pub struct Collapsed {
 
 impl Default for Collapsed {
     fn default() -> Self {
-        Self {
-            workspaces: HashSet::new(),
-            closed: false,
-            quiet: true,
-        }
+        let layout = witty_core::OverviewLayout::default();
+        Self::with_folds(layout.quiet_folded, layout.closed_folded)
     }
 }
 

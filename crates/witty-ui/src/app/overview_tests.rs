@@ -1109,7 +1109,7 @@ fn a_grouping_or_fold_change_is_remembered_but_not_the_filter_or_search() {
     app.frame(FrameIn::new(vec![]).after(0.1));
     let remembered = app.client_state.overview;
     assert_eq!(remembered.group, witty_core::OverviewGrouping::Workspace);
-    assert!(remembered.closed_folded);
+    assert!(!remembered.closed_folded);
     assert!(remembered.quiet_folded, "untouched");
     // Show and the search stay with this window.
     if let Some(ov) = app.overview.as_mut() {

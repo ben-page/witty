@@ -26,7 +26,7 @@ pub struct OverviewLayout {
     pub group: OverviewGrouping,
     /// The status view's Quiet heading is folded (the default).
     pub quiet_folded: bool,
-    /// The workspace view's Recently closed is folded.
+    /// The status view's Recently Closed heading is folded (the default).
     pub closed_folded: bool,
 }
 
@@ -35,7 +35,7 @@ impl Default for OverviewLayout {
         Self {
             group: OverviewGrouping::Status,
             quiet_folded: true,
-            closed_folded: false,
+            closed_folded: true,
         }
     }
 }

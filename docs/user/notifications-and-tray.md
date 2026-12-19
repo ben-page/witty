@@ -26,7 +26,7 @@ without one.
   open, so a filter left on never hides a terminal that needs you the next time. In a narrow window the toolbar takes
   two or three rows, so every control stays in reach; only the window's width moves them.
 - **Search** (Ctrl+F, or click the box) matches a terminal's title, workspace, folder and branch, case ignored, and a
-  Recently closed session's title (Recently closed is in the status view). It also finds sessions in folded
+  Recently Closed session's title or folder in the status view. It also finds sessions in folded
   sections. The box takes a paste (your Paste shortcut) and types nothing for a shortcut such as Alt+letter. A search
   holds at most 4,096 bytes; a notice above the list says when text was cut, until you delete some. Outside the
   preview, Escape clears a search; with none, it closes the Overview. With the keyboard in the preview, Escape goes to
@@ -35,7 +35,9 @@ without one.
   quiet, New output, in that order, each heading with its count. Empty headings are hidden. Idle sessions are under
   **Quiet**, folded until you open it. Within a heading, sessions keep their workspace, tab and pane order, so a row
   moves only when its status changes. A workspace's scratch terminal is listed after its tabs, titled "scratch".
-  **Recently closed** follows Quiet, folded until you open it, and lists sessions you can restore.
+  **Recently Closed** follows Quiet and starts folded. Open it to see the last 50 sessions, newest first.
+  If you quit Claude Code before closing the shell, look for **Claude Code** and the conversation name when known.
+  Select the session to [reopen it and choose whether to resume](shell-integration.md#recently-closed).
 - In a wide list a row is one line: the workspace, the title, and at the right the folder (`~` for your home folder)
   and the branch. In a narrow list a row takes two lines: the title, then workspace · folder · branch. The
   [`[overview] rows`](settings.md#overview) setting can fix either.

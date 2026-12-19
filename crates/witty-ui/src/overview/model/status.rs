@@ -77,13 +77,13 @@ pub(super) fn status_view(
     closed_rows(closed, query, collapsed, out);
 }
 
-/// Recently closed: a header with its sessions whose title holds the
+/// Recently closed: a header with its sessions whose title or folder holds the
 /// lowercased `query`, folded unless searching; nothing when none is left.
 fn closed_rows(closed: &[SessionView], query: &str, collapsed: &Collapsed, out: &mut Vec<Row>) {
     let searching = !query.is_empty();
     let sessions: Vec<&SessionView> = closed
         .iter()
-        .filter(|s| !searching || s.title.to_lowercase().contains(query))
+        .filter(|s| super::matches(query, &s.title, "", s.cwd.as_deref(), None))
         .collect();
     if sessions.is_empty() {
         return;

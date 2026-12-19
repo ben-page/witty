@@ -1094,9 +1094,8 @@ fn recently_closed_folds_from_the_keyboard() {
     s.set_view(overlay_sample());
     s.refresh(&closed, mine());
     s.take_effects();
-    // End lands on the closed session, Up on the header above it.
+    // The folded header is the last row.
     press(&mut s, &press_with(Key::End, Modifiers::NONE));
-    press(&mut s, &press_with(Key::ArrowUp, Modifiers::NONE));
     let header = |s: &OverviewState| {
         s.rows()
             .iter()
@@ -1113,12 +1112,16 @@ fn recently_closed_folds_from_the_keyboard() {
     assert_eq!(s.preview().term(), None);
     // Leaving terminal 1 told the server nothing is previewed.
     assert_eq!(sent(&mut s), vec![ClientMsg::Preview { term: None }]);
-    press(&mut s, &press_with(Key::ArrowLeft, Modifiers::NONE));
-    s.refresh(&closed, mine());
     assert!(header(&s));
     assert!(!s.rows().iter().any(|r| matches!(r, Row::Closed { .. })));
     // Still selected after the rebuild: Right (or Enter) opens it again.
     press(&mut s, &press_with(Key::ArrowRight, Modifiers::NONE));
+    s.refresh(&closed, mine());
+    assert!(!header(&s));
+    press(&mut s, &press_with(Key::ArrowLeft, Modifiers::NONE));
+    s.refresh(&closed, mine());
+    assert!(header(&s));
+    press(&mut s, &press_with(Key::Enter, Modifiers::NONE));
     s.refresh(&closed, mine());
     assert!(!header(&s));
     press(&mut s, &press_with(Key::Enter, Modifiers::NONE));

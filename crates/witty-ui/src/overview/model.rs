@@ -63,7 +63,7 @@ pub(crate) fn terminal_title(t: &OverviewTerminal, tab_title: &str) -> String {
 /// [`STATUS_ORDER`](super::row_types::STATUS_ORDER)), its terminals in workspace, tab, then pane order (a
 /// workspace's scratch terminal after its tabs), and Quiet last for the idle
 /// ones, then Recently closed (folded unless searching, its sessions matched
-/// by title, absent when none is left); the filter is left out. `keep` lists
+/// by title or folder, absent when none is left); the filter is left out. `keep` lists
 /// its terminal under the status it was selected in.
 ///
 /// A non-empty query opens every fold.

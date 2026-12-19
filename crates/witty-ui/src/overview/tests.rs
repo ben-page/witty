@@ -472,7 +472,6 @@ fn snapshot_filter_needs_you() {
 #[test]
 fn snapshot_collapsed_and_closed() {
     let mut c = Collapsed::default();
-    c.toggle_closed();
     let closed = [
         session(9, "htop", Some("/tmp"), None),
         session(8, "npm start", Some("/web"), Some("npm start")),
@@ -1392,9 +1391,7 @@ fn ids(rows: &[Row]) -> Vec<u64> {
 }
 
 fn unfolded() -> Collapsed {
-    let mut c = Collapsed::default();
-    c.toggle_quiet();
-    c
+    Collapsed::with_folds(false, false)
 }
 
 fn by_status(
@@ -1486,11 +1483,18 @@ fn a_folded_quiet_still_shows_recently_closed_after_it() {
             )
         })
         .expect("a folded Quiet");
-    assert!(matches!(r[quiet + 1], Row::ClosedHeader { .. }));
+    assert!(matches!(
+        r[quiet + 1],
+        Row::ClosedHeader {
+            collapsed: true,
+            count: 1
+        }
+    ));
+    assert_eq!(r.len(), quiet + 2);
 }
 
 #[test]
-fn searching_the_status_view_finds_a_closed_session_by_title() {
+fn searching_the_status_view_finds_a_closed_session_by_title_or_folder() {
     let closed = [session(9, "htop", Some("/tmp"), None)];
     let folded = Collapsed::with_folds(true, true);
     let run = |q: &str| by_status(&sample(), &closed, &status_list(q), &folded, None);
@@ -1499,7 +1503,12 @@ fn searching_the_status_view_finds_a_closed_session_by_title() {
             .iter()
             .any(|x| matches!(x, Row::ClosedHeader { .. } | Row::Closed { .. }))
     );
-    assert!(run("htop").iter().any(|x| matches!(x, Row::Closed { .. })));
+    for query in ["htop", "/TMP"] {
+        assert!(
+            run(query).iter().any(|x| matches!(x, Row::Closed { .. })),
+            "{query}"
+        );
+    }
 }
 
 #[test]
@@ -1676,7 +1685,6 @@ fn search_with_no_match_is_empty_not_a_panic() {
 fn search_opens_folded_workspaces_and_recently_closed() {
     let mut c = Collapsed::default();
     c.toggle_workspace(WorkspaceId::from(1));
-    c.toggle_closed();
     let closed = [session(9, "htop", Some("/tmp"), None)];
     let run = |group: GroupBy, q: &str| {
         let opts = ListOptions {
