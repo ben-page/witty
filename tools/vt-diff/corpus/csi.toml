@@ -4,7 +4,7 @@
 
 [[case]]
 name = "cup_overwrite"
-covers = ["`CSI Ps ; Ps H` · `CSI Ps ; Ps f`"]
+covers = ["`CSI Ps ; Ps H`"]
 size = [10, 3]
 steps = [ { bytes = 'abcdef\e[1;3HX' } ]
 principle = 2

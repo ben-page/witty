@@ -103,7 +103,7 @@ output = [ { input = '\e[200~ [201~x\e[201~' } ]
 
 [[case]]
 name = "focus_in_and_out_are_reported"
-covers = ['`CSI I` · `CSI O`']
+covers = ["`CSI I`", "`CSI O`"]
 size = [10, 2]
 steps = [
   { bytes = '\e[?1004h' }, { focus = "in" }, { focus = "out" },
@@ -118,7 +118,7 @@ output = [ { input = '\e[I' }, { input = '\e[O' } ]
 
 [[case]]
 name = "focus_is_silent_when_off"
-covers = ['`CSI I` · `CSI O`']
+covers = ["`CSI I`", "`CSI O`"]
 size = [10, 2]
 steps = [
   { focus = "in" }, { focus = "out" },

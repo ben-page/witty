@@ -1,7 +1,7 @@
 //! `vt-diff conformance | uncovered | bench | mem | fingerprint | fuzz [SEED [N]]`, all on witty-vt
 //!
 //! - `conformance`        runs the conformance corpus on witty-vt
-//! - `uncovered`          v1 inventory rows no case covers, one per line
+//! - `uncovered`          v1 inventory keys no case covers, one per line
 //! - `bench`              parse throughput on the bench payloads
 //! - `mem`                RSS after 200,000 lines into 10,000 lines of scrollback at 103x28
 //! - `fingerprint`        a hash of the engine's snapshot after each payload, one per line

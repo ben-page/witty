@@ -83,7 +83,7 @@ modes = { reset = ["?25"] }
 
 [[case]]
 name = "vt_ff_lf_move_down_and_keep_the_column"
-covers = ["`LF` · `VT` · `FF`"]
+covers = ["`LF`", "`VT`", "`FF`"]
 size = [10, 4]
 steps = [ { bytes = 'ab\x0bc\x0cd\ne' } ]
 principle = 1
@@ -99,7 +99,7 @@ cursor = [3, 5]
 
 [[case]]
 name = "lf_at_the_bottom_scrolls_into_scrollback"
-covers = ["`LF` · `VT` · `FF`"]
+covers = ["`LF`"]
 size = [5, 2]
 steps = [ { bytes = 'a\r\nb\r\nc' } ]
 principle = 1
@@ -115,7 +115,7 @@ cursor = [1, 1]
 
 [[case]]
 name = "lf_clears_pending_wrap"
-covers = ["`LF` · `VT` · `FF`", "Pending wrap"]
+covers = ["`LF`", "Pending wrap"]
 size = [5, 3]
 steps = [ { bytes = 'abcde\nX' } ]
 principle = 1
@@ -147,7 +147,7 @@ pending_wrap = false
 
 [[case]]
 name = "can_cancels_a_csi"
-covers = ["`CAN` · `SUB`"]
+covers = ["`CAN`"]
 size = [5, 1]
 steps = [ { bytes = '\e[3\x18Xab' } ]
 principle = 2
@@ -162,7 +162,7 @@ cursor = [0, 3]
 
 [[case]]
 name = "sub_cancels_a_csi_and_shows_the_error_glyph"
-covers = ["`CAN` · `SUB`"]
+covers = ["`SUB`"]
 size = [5, 1]
 steps = [ { bytes = '\e[3\x1aXab' } ]
 principle = 1
@@ -177,7 +177,7 @@ cursor = [0, 4]
 
 [[case]]
 name = "can_cancels_an_osc_without_dispatch"
-covers = ["`CAN` · `SUB`", "String termination"]
+covers = ["`CAN`", "String termination"]
 size = [10, 1]
 steps = [ { bytes = '\e]2;title\x18ab' } ]
 principle = 2

@@ -1,5 +1,5 @@
 //! The ratchets over the corpus: known failures per engine, rows that are not the engine's, and
-//! the v1 inventory rows no case covers.
+//! the v1 inventory keys no case covers.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -204,7 +204,7 @@ pub fn problems_in(
     Ok(found)
 }
 
-/// The keys of v1 rows that no case's `covers` names and `not_engine` does not exclude, in
+/// The v1 keys that no case's `covers` names and `not_engine` does not exclude, in
 /// inventory order.
 #[must_use]
 pub fn uncovered_v1(rows: &[Row], cases: &[SpecCase], not_engine: &[String]) -> Vec<String> {
@@ -214,8 +214,10 @@ pub fn uncovered_v1(rows: &[Row], cases: &[SpecCase], not_engine: &[String]) -> 
         .chain(not_engine.iter().map(String::as_str))
         .collect();
     rows.iter()
-        .filter(|r| r.tier == Tier::V1 && !covered.contains(r.key.as_str()))
-        .map(|r| r.key.clone())
+        .filter(|r| r.tier == Tier::V1)
+        .flat_map(Row::coverage_keys)
+        .filter(|key| !covered.contains(key))
+        .map(str::to_owned)
         .collect()
 }
 

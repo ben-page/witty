@@ -197,7 +197,7 @@ cursor = [0, 4]
 
 [[case]]
 name = "deccolm_without_mode_40_reports_reset"
-covers = ["`DECSET 3`", "`CSI Ps $ p` · `CSI ? Ps $ p`", "`CSI ? Ps ; Pm $ y` · `CSI Ps ; Pm $ y`"]
+covers = ["`DECSET 3`", "`CSI ? Ps $ p`", "`CSI ? Ps ; Pm $ y`"]
 size = [10, 1]
 steps = [ { bytes = '\e[?3h\e[?3$p' } ]
 principle = 2

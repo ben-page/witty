@@ -4,7 +4,7 @@
 
 [[case]]
 name = "da1_answers_vt220_with_ansi_color"
-covers = ["`CSI c` · `CSI 0 c`", "DA1 reply `CSI ? 6x ; … c`"]
+covers = ["`CSI c`", "`CSI 0 c`", "DA1 reply `CSI ? 6x ; … c`"]
 size = [10, 1]
 steps = [ { bytes = '\e[c\e[0c' } ]
 principle = 1
@@ -19,7 +19,7 @@ output = [ { reply = '\e[?62;22c' }, { reply = '\e[?62;22c' } ]
 
 [[case]]
 name = "da1_with_a_nonzero_parameter_is_ignored"
-covers = ["`CSI c` · `CSI 0 c`"]
+covers = ["Reply policy"]
 size = [10, 1]
 steps = [ { bytes = '\e[1cx' } ]
 principle = 1
@@ -47,7 +47,7 @@ output = [ { reply = '\e[?62;22c' } ]
 
 [[case]]
 name = "da2_reports_kind_version_and_zero"
-covers = ["`CSI > c` · `CSI > 0 c`", "DA2 reply `CSI > Pp ; Pv ; 0 c`"]
+covers = ["`CSI > c`", "`CSI > 0 c`", "DA2 reply `CSI > Pp ; Pv ; 0 c`"]
 size = [10, 1]
 steps = [ { bytes = '\e[>c\e[>0c\e[>1c' } ]
 principle = 1
@@ -120,7 +120,7 @@ output = [ { reply = '\e[2;3R' } ]
 
 [[case]]
 name = "decrqm_reports_dec_modes"
-covers = ["`CSI Ps $ p` · `CSI ? Ps $ p`", "`CSI ? Ps ; Pm $ y` · `CSI Ps ; Pm $ y`", "`DECSET 2004`", "`DECSET 1004`"]
+covers = ["`CSI ? Ps $ p`", "`CSI ? Ps ; Pm $ y`", "`DECSET 2004`", "`DECSET 1004`"]
 size = [10, 1]
 steps = [ { bytes = '\e[?2004h\e[?2004$p\e[?1004$p\e[?7$p' } ]
 principle = 1
@@ -137,7 +137,7 @@ output = [ { reply = '\e[?2004;1$y' }, { reply = '\e[?1004;2$y' }, { reply = '\e
 
 [[case]]
 name = "decrqm_reports_mouse_modes_through_the_tracking_mode"
-covers = ["`CSI ? Ps ; Pm $ y` · `CSI Ps ; Pm $ y`", "`DECSET 1000`", "`DECSET 1002`", "`DECSET 9`", "`DECSET 1005`", "`DECSET 1006`"]
+covers = ["`CSI ? Ps ; Pm $ y`", "`DECSET 1000`", "`DECSET 1002`", "`DECSET 9`", "`DECSET 1005`", "`DECSET 1006`"]
 size = [10, 1]
 steps = [ { bytes = '\e[?1002h\e[?1000$p\e[?1002$p\e[?9$p\e[?1006h\e[?1006$p\e[?1005$p' } ]
 principle = 1
@@ -154,7 +154,7 @@ output = [ { reply = '\e[?1000;2$y' }, { reply = '\e[?1002;1$y' }, { reply = '\e
 
 [[case]]
 name = "decrqm_reports_synchronized_output"
-covers = ["`CSI ? Ps ; Pm $ y` · `CSI Ps ; Pm $ y`", "`DECSET 2026`"]
+covers = ["`CSI ? Ps ; Pm $ y`", "`DECSET 2026`"]
 size = [10, 1]
 steps = [ { bytes = '\e[?2026$p\e[?2026h\e[?2026$p\e[?2026l\e[?2026$p' } ]
 principle = 4
@@ -169,7 +169,7 @@ output = [ { reply = '\e[?2026;2$y' }, { reply = '\e[?2026;1$y' }, { reply = '\e
 
 [[case]]
 name = "decrqm_reports_ansi_modes"
-covers = ["`CSI Ps $ p` · `CSI ? Ps $ p`", "`CSI ? Ps ; Pm $ y` · `CSI Ps ; Pm $ y`"]
+covers = ["`CSI Ps $ p`", "`CSI Ps ; Pm $ y`"]
 size = [10, 1]
 steps = [ { bytes = '\e[4h\e[4$p\e[20$p' } ]
 principle = 1
@@ -185,7 +185,7 @@ output = [ { reply = '\e[4;1$y' }, { reply = '\e[20;2$y' } ]
 
 [[case]]
 name = "decrqm_reports_permanent_and_unknown_modes"
-covers = ["`CSI Ps $ p` · `CSI ? Ps $ p`", "`CSI ? Ps ; Pm $ y` · `CSI Ps ; Pm $ y`"]
+covers = ["`CSI Ps $ p`", "`CSI ? Ps $ p`", "`CSI ? Ps ; Pm $ y`", "`CSI Ps ; Pm $ y`"]
 size = [10, 1]
 steps = [ { bytes = '\e[1$p\e[13$p\e[?8$p\e[?9999$p\e[9999$p' } ]
 principle = 1

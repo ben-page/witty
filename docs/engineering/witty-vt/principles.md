@@ -46,10 +46,16 @@ and each change that adds rulings lists them for the owner's review before it la
 `tools/vt-diff/corpus/*.toml` is the engine's behavioral spec (schema: `tools/vt-diff/src/spec/`). Every expected value
 is a ruling: `sources` quotes the deciding sentence of a primary source read for the purpose, one per entry (xterm by
 snapshot commit), and `principle` is the number above. A value never comes from rio-vt's or alacritty's output; a tmux
-run may inform a value, never set it. `covers` names exact inventory Key cells. `uncovered.txt` (regenerate with
-`cargo run -p vt-diff -- uncovered`) lists v1 rows no case covers. `not-engine.toml` lists v1 rows tested outside the
-engine: adding one is a reviewed change. `known-failures.toml` names each comparison-engine failure with a reason;
-witty-vt has none, so a witty-vt failure is fixed, never recorded. A step or expectation an engine cannot express counts
+run may inform a value, never set it.
+
+`covers` names the inventory keys the case tests. In a grouped v1 Key cell, `·` separates independent keys. Copy each
+one the case exercises, including its backticks. For example, `print_crlf` names `CR` and `LF`, leaving `VT` and `FF`
+to cases that send them. A parameter range stays one key. Other tiers use the whole cell until promoted.
+`uncovered.txt` (regenerate with `cargo run -p vt-diff -- uncovered`) lists v1 keys no case covers.
+`not-engine.toml` lists v1 keys tested outside the engine. Adding one is a reviewed change.
+
+`known-failures.toml` names each comparison-engine failure with a reason. Witty-vt has none, so a witty-vt failure
+is fixed, never recorded. A step or expectation an engine cannot express counts
 as not supported, never a pass. On a rebase conflict, regenerate `uncovered.txt` and keep the union of
 `known-failures.toml` minus entries that no longer fail. A new case cites the engine doc's file and section
 (`docs/engineering/witty-vt/<file>.md § <section>`) for Witty-only behavior; older cases quote the retired design at

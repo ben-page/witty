@@ -27,7 +27,7 @@ pub use steps::{SpecStep, ViewportScroll};
 /// The file, in a case directory, that lists the cases each engine is known to fail.
 pub const KNOWN_FAILURES_FILE: &str = "known-failures.toml";
 
-/// The file, in a case directory, that lists the v1 rows whose home is not the engine.
+/// The file, in a case directory, that lists the v1 keys whose home is not the engine.
 pub const NOT_ENGINE_FILE: &str = "not-engine.toml";
 
 /// Files in a case directory that are not case files.
@@ -76,7 +76,7 @@ pub const EVENT_KINDS: [&str; 14] = [
 pub struct SpecCase {
     /// Unique name across all files.
     pub name: String,
-    /// The inventory rows this case covers.
+    /// The inventory keys this case covers.
     pub covers: Vec<String>,
     /// Grid width.
     pub cols: usize,

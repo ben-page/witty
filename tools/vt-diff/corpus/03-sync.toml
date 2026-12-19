@@ -60,7 +60,7 @@ damage = { rows = [0, 1, 2], full = true, cursor_or_modes = false }
 
 [[case]]
 name = "dcs_synchronized_update_holds_damage"
-covers = ["`DCS = 1 s` · `DCS = 2 s`", "Synchronized updates"]
+covers = ["`DCS = 1 s`", "Synchronized updates"]
 size = [10, 3]
 steps = [ { bytes = 'ab' }, { take_damage = true }, { bytes = '\eP=1s\e\\X' } ]
 principle = 4
@@ -76,7 +76,7 @@ modes = { set = ["?2026"] }
 
 [[case]]
 name = "dcs_synchronized_update_ends"
-covers = ["`DCS = 1 s` · `DCS = 2 s`"]
+covers = ["`DCS = 1 s`", "`DCS = 2 s`"]
 size = [10, 3]
 steps = [ { bytes = 'ab' }, { take_damage = true }, { bytes = '\eP=1s\e\\X' }, { take_damage = true }, { bytes = '\eP=2s\e\\' } ]
 principle = 4

@@ -65,7 +65,7 @@ cursor = [0, 9]
 
 [[case]]
 name = "cht_moves_forward_n_stops"
-covers = ["`CSI Ps I` · `CSI Ps Z`"]
+covers = ["`CSI Ps I`"]
 size = [30, 1]
 steps = [ { bytes = '\e[2IX' } ]
 principle = 2
@@ -81,7 +81,7 @@ cursor = [0, 17]
 
 [[case]]
 name = "cbt_moves_back_n_stops"
-covers = ["`CSI Ps I` · `CSI Ps Z`"]
+covers = ["`CSI Ps Z`"]
 size = [30, 1]
 steps = [ { bytes = '\e[20G\e[2ZX' } ]
 principle = 2
@@ -97,7 +97,7 @@ cursor = [0, 9]
 
 [[case]]
 name = "cbt_stops_at_column_zero"
-covers = ["`CSI Ps I` · `CSI Ps Z`"]
+covers = ["`CSI Ps Z`"]
 size = [30, 1]
 steps = [ { bytes = 'abcd\e[3ZX' } ]
 principle = 2
@@ -111,7 +111,7 @@ cursor = [0, 1]
 
 [[case]]
 name = "tbc_clears_the_stop_at_the_cursor"
-covers = ["`CSI 0 g` · `CSI 3 g`"]
+covers = ["`CSI 0 g`"]
 size = [30, 1]
 steps = [ { bytes = '\e[9G\e[g\r\tX' } ]
 principle = 2
@@ -126,7 +126,7 @@ cursor = [0, 17]
 
 [[case]]
 name = "tbc3_clears_every_stop"
-covers = ["`CSI 0 g` · `CSI 3 g`", "Tab stops"]
+covers = ["`CSI 3 g`", "Tab stops"]
 size = [30, 1]
 steps = [ { bytes = '\e[3g\tX' } ]
 principle = 2
@@ -160,7 +160,7 @@ cursor = [0, 25]
 
 [[case]]
 name = "tbc3_then_grow_adds_no_stops"
-covers = ["Tab stops", "`CSI 0 g` · `CSI 3 g`"]
+covers = ["Tab stops", "`CSI 3 g`"]
 size = [10, 1]
 steps = [ { bytes = '\e[3g' }, { resize = [20, 1] }, { bytes = '\tX' } ]
 principle = 1

@@ -73,7 +73,7 @@ cursor = [0, 1]
 
 [[case]]
 name = "decsc_saves_gl"
-covers = ["DECSC contents", "`SO` · `SI`"]
+covers = ["DECSC contents", "`SO`", "`SI`"]
 size = [10, 1]
 steps = [ { bytes = '\e)0\x0e\e7\x0fq\e8q' } ]
 principle = 2
@@ -190,7 +190,7 @@ cursor = [1, 1]
 
 [[case]]
 name = "hts_sets_a_stop"
-covers = ["`ESC H`", "`CSI 0 g` · `CSI 3 g`", "`HT`"]
+covers = ["`ESC H`", "`CSI 3 g`", "`HT`"]
 size = [20, 1]
 steps = [ { bytes = '\e[3g\e[5G\eH\r\tX' } ]
 principle = 2
@@ -206,7 +206,7 @@ cursor = [0, 5]
 
 [[case]]
 name = "deckpam_sets_application_keypad"
-covers = ["`ESC =` · `ESC >`"]
+covers = ["`ESC =`"]
 size = [5, 1]
 steps = [ { bytes = '\e=' } ]
 principle = 2
@@ -220,7 +220,7 @@ modes = { set = ["keypad"] }
 
 [[case]]
 name = "deckpnm_resets_numeric_keypad"
-covers = ["`ESC =` · `ESC >`"]
+covers = ["`ESC >`"]
 size = [5, 1]
 steps = [ { bytes = '\e=\e>' } ]
 principle = 2
@@ -250,7 +250,7 @@ output = []
 
 [[case]]
 name = "dec_graphics_into_g0"
-covers = ["`ESC ( 0` · `) 0` · `* 0` · `+ 0`", "`ESC ( B` · `) B` · `* B` · `+ B`", "Character sets"]
+covers = ["`ESC ( 0`", "`ESC ( B`", "Character sets"]
 size = [10, 1]
 steps = [ { bytes = '\e(0lqkx\e(Bq' } ]
 principle = 2
@@ -270,9 +270,13 @@ cursor = [0, 5]
 
 [[case]]
 name = "dec_graphics_into_g1_with_so_si"
-covers = ["`ESC ( 0` · `) 0` · `* 0` · `+ 0`", "`SO` · `SI`", "Character sets"]
+covers = ["`ESC ) 0`", "`ESC * 0`", "`ESC + 0`", "`ESC * B`", "`ESC + B`", "`SO`", "`SI`", "Character sets"]
 size = [10, 1]
-steps = [ { bytes = '\e*0\e+0q\e)0q\x0eq\x0fq' } ]
+# G2 and G3 designations leave the selected G0 (ASCII) and G1 (graphics) alone.
+steps = [
+  { bytes = '\e*0\e+0q\e)0q\x0eq\x0fq' },
+  { bytes = '\x0e\e*Bq\e+Bq' },
+]
 principle = 2
 sources = [
   "VT510 RM, SCS (https://vt100.net/docs/vt510-rm/SCS.html): \"I 94-Character G-set ( G0 ) G1 * G2 + G3\"",
@@ -282,12 +286,12 @@ sources = [
   "xterm fontutils.c, dec2ucs() (line 4927): 'dec2ucs(TScreen *screen, unsigned ch) ... MY_UCS(0x250c, 13); /* box drawings light down and right */ ... MY_UCS(0x2500, 18); /* box drawings light horizontal */'",
 ]
 [case.expect]
-screen = ["qq─q"]
-cursor = [0, 4]
+screen = ["qq─q──"]
+cursor = [0, 6]
 
 [[case]]
 name = "ascii_into_g1"
-covers = ["`ESC ( B` · `) B` · `* B` · `+ B`", "`SO` · `SI`"]
+covers = ["`ESC ) B`", "`SO`"]
 size = [10, 1]
 steps = [ { bytes = '\e)0\x0eq\e)Bq' } ]
 principle = 2
@@ -317,7 +321,7 @@ output = []
 
 [[case]]
 name = "introducers_start_their_sequences"
-covers = ["`ESC [` · `ESC ]` · `ESC P` · `ESC _` · `ESC ^` · `ESC X`"]
+covers = ["`ESC [`", "`ESC ]`", "`ESC P`", "`ESC _`", "`ESC ^`", "`ESC X`"]
 size = [10, 1]
 steps = [ { bytes = '\e[1mA\e[m\e]5555;x\x07\eP$z\e\\\e_x\e\\\e^y\e\\\eXz\e\\B' } ]
 principle = 2

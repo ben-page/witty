@@ -4,7 +4,7 @@
 
 [[case]]
 name = "lnm_applies_to_vt_and_ff"
-covers = ["`SM 20`", "`LF` · `VT` · `FF`"]
+covers = ["`SM 20`", "`VT`", "`FF`"]
 size = [10, 3]
 steps = [ { bytes = '\e[20hab\x0bcd\x0cef' } ]
 principle = 2
@@ -32,7 +32,7 @@ cursor = [1, 4]
 
 [[case]]
 name = "sm_rm_set_and_reset_several_modes"
-covers = ["`CSI Pm h` · `CSI Pm l`"]
+covers = ["`CSI Pm h`", "`CSI Pm l`"]
 size = [10, 1]
 steps = [ { bytes = '\e[4;20h\e[4l' } ]
 principle = 2
@@ -47,7 +47,7 @@ modes = { set = ["20"], reset = ["4"] }
 
 [[case]]
 name = "decset_decrst_several_modes"
-covers = ["`CSI ? Pm h` · `CSI ? Pm l`"]
+covers = ["`CSI ? Pm h`", "`CSI ? Pm l`"]
 size = [10, 1]
 steps = [ { bytes = '\e[?6;2004h\e[?6l' } ]
 principle = 2

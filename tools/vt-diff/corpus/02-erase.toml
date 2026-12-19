@@ -80,7 +80,7 @@ pending_wrap = false
 
 [[case]]
 name = "el1_erases_through_the_cursor"
-covers = ["`CSI 1 K` · `CSI 2 K`"]
+covers = ["`CSI 1 K`"]
 size = [10, 1]
 steps = [ { bytes = 'abcdefgh\e[4G\e[1K' } ]
 principle = 2
@@ -94,7 +94,7 @@ cursor = [0, 3]
 
 [[case]]
 name = "el2_erases_the_line"
-covers = ["`CSI 1 K` · `CSI 2 K`"]
+covers = ["`CSI 2 K`"]
 size = [10, 2]
 steps = [ { bytes = 'abc\r\ndef\e[1;2H\e[2K' } ]
 principle = 2
@@ -230,7 +230,7 @@ cells = [
 
 [[case]]
 name = "el1_blanks_take_only_the_background"
-covers = ["`CSI 1 K` · `CSI 2 K`", "Background color erase"]
+covers = ["`CSI 1 K`", "Background color erase"]
 size = [6, 1]
 steps = [ { bytes = 'abcd\e[1;4;43m\e[2G\e[1K' } ]
 principle = 1
@@ -250,7 +250,7 @@ cells = [
 
 [[case]]
 name = "el2_blanks_take_only_the_background"
-covers = ["`CSI 1 K` · `CSI 2 K`", "Background color erase"]
+covers = ["`CSI 2 K`", "Background color erase"]
 size = [6, 1]
 steps = [ { bytes = 'abcd\e[1;4;45m\e[2K' } ]
 principle = 1

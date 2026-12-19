@@ -34,6 +34,16 @@ pub struct Row {
     pub tier: Tier,
 }
 
+impl Row {
+    /// A v1 case names each sequence it exercises in a grouped key. Later tiers can still
+    /// abbreviate shared prefixes, so their keys remain whole until promoted.
+    pub fn coverage_keys(&self) -> impl Iterator<Item = &str> {
+        self.key
+            .split(|c| self.tier == Tier::V1 && c == '·')
+            .map(str::trim)
+    }
+}
+
 /// Splits a table line into trimmed cells on every `|` that a backslash does not escape.
 fn cells(line: &str) -> Vec<&str> {
     let line = line.trim();
@@ -80,7 +90,7 @@ fn tier(cell: &str, line_no: usize) -> Result<Tier, Error> {
 /// # Errors
 ///
 /// [`Error::Inventory`] for a row without a tier cell, a tier other than `v1`, `v2`, `v3` or
-/// `won't`, or a key that appears twice.
+/// `won't`, or an empty or duplicate row or coverage key.
 pub fn parse(markdown: &str) -> Result<Vec<Row>, Error> {
     let mut rows = Vec::new();
     let mut seen = HashSet::new();
@@ -105,18 +115,25 @@ pub fn parse(markdown: &str) -> Result<Vec<Row>, Error> {
                     "line {line_no}: row has no tier cell"
                 )));
             };
-            let tier = tier(tier_cell, line_no)?;
-            let key = cells[0].to_owned();
-            if !seen.insert(key.clone()) {
-                return Err(Error::Inventory(format!(
-                    "line {line_no}: duplicate key {key}"
-                )));
-            }
-            rows.push(Row {
+            let row = Row {
                 family: family.clone(),
-                key,
-                tier,
-            });
+                key: cells[0].to_owned(),
+                tier: tier(tier_cell, line_no)?,
+            };
+            // The whole row must also be unique across tiers, even if only v1 splits it.
+            let whole = row.key.as_str();
+            let members = row.coverage_keys().filter(|&k| k != whole);
+            for key in std::iter::once(whole).chain(members) {
+                if key.is_empty() {
+                    return Err(Error::Inventory(format!("line {line_no}: empty key")));
+                }
+                if !seen.insert(key.to_owned()) {
+                    return Err(Error::Inventory(format!(
+                        "line {line_no}: duplicate key {key}"
+                    )));
+                }
+            }
+            rows.push(row);
         }
     }
     Ok(rows)
@@ -180,6 +197,34 @@ mod tests {
         );
         let err = parse(&dup).unwrap_err().to_string();
         assert!(err.contains("duplicate") && err.contains("`X`"), "{err}");
+    }
+
+    #[test]
+    fn grouped_keys_cannot_share_a_member() {
+        let md = format!(
+            "{HEAD}| `A` · `B` | n | Y | Y | yes | v1 | |\n| `B` · `C` | n | Y | Y | yes | v1 | |"
+        );
+        let err = parse(&md).unwrap_err().to_string();
+        assert!(err.contains("duplicate") && err.contains("`B`"), "{err}");
+    }
+
+    #[test]
+    fn a_group_still_has_a_unique_row_key_across_tiers() {
+        let md = format!(
+            "{HEAD}| `A` · `B` | n | Y | Y | yes | v1 | |\n| `A` · `B` | n | Y | Y | yes | v2 | |"
+        );
+        let err = parse(&md).unwrap_err().to_string();
+        assert!(
+            err.contains("duplicate") && err.contains("`A` · `B`"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn a_group_cannot_have_an_empty_member() {
+        let md = format!("{HEAD}| `A` · · `B` | n | Y | Y | yes | v1 | |");
+        let err = parse(&md).unwrap_err().to_string();
+        assert!(err.contains("empty key"), "{err}");
     }
 
     #[test]

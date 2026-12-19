@@ -17,6 +17,8 @@ one other independent terminal (tmux, kitty or Ghostty), as ADR-0018 requires.
 
 ## Legend
 
+- **Key** groups related sequences in one row. In v1, spell out each key separated by `·` so a
+  [corpus case](witty-vt/principles.md#the-conformance-corpus) can name it independently.
 - **rio / ala:** what rio-vt and alacritty_terminal do.
   - **Y:** implemented.
   - **P:** partial or buggy (Notes say how).
@@ -168,8 +170,8 @@ the API instead and the workaround is deleted.
 | `ESC c` | RIS full reset | P | P | yes | v1 | Neither resets palette changes; xterm does. Contents: engine behavior "RIS". |
 | `ESC =` · `ESC >` | DECKPAM / DECKPNM | Y | Y | yes | v1 | Mode only; the client encodes keys. |
 | `ESC \` | ST | Y | Y | yes | v1 | No-op outside a string. |
-| `ESC ( B` · `) B` · `* B` · `+ B` | Designate ASCII into G0-G3 | Y | Y | yes | v1 | |
-| `ESC ( 0` · `) 0` · `* 0` · `+ 0` | Designate DEC Special Graphics into G0-G3 | Y | Y | yes | v1 | Line drawing. Both use the same mapping table. |
+| `ESC ( B` · `ESC ) B` · `ESC * B` · `ESC + B` | Designate ASCII into G0-G3 | Y | Y | yes | v1 | |
+| `ESC ( 0` · `ESC ) 0` · `ESC * 0` · `ESC + 0` | Designate DEC Special Graphics into G0-G3 | Y | Y | yes | v1 | Line drawing. Both use the same mapping table. |
 | `ESC ( A` (and G1-G3) | UK set | N | N | rare | v3 | Only `#` becomes `£`. |
 | Other 94-character sets: NRCS (Finnish … Swiss), DEC Supplemental, Technical, Hebrew, Greek, Turkish, Cyrillic, JIS | | N | N | obsolete | won't | Consume. |
 | `ESC - F` · `ESC . F` · `ESC / F` | 96-character sets into G1-G3 | N | N | obsolete | won't | Consume. |
@@ -296,18 +298,18 @@ intermediates, and drop a sequence that overflows (engine behaviors table).
 | `SGR` · `SGR 0` | Reset | Y | Y | yes | v1 | Doesn't end a hyperlink (both). |
 | `SGR 1` · `SGR 2` · `SGR 3` | Bold, faint, italic | Y | Y | yes | v1 | Bold and faint can coexist. |
 | `SGR 4` · `SGR 4:0` · `SGR 4:1` | Underline on / off / single | Y | Y | yes | v1 | |
-| `SGR 4:2` · `4:3` · `4:4` · `4:5` | Double, curly, dotted, dashed underline | Y | Y | yes | v1 | Stored in v1; wire and renderer in v2 (decision 3). `4:6+`: single in both. |
+| `SGR 4:2` · `SGR 4:3` · `SGR 4:4` · `SGR 4:5` | Double, curly, dotted, dashed underline | Y | Y | yes | v1 | Stored in v1; wire and renderer in v2 (decision 3). `4:6+`: single in both. |
 | `SGR 5` · `SGR 6` | Slow / rapid blink | Y | I | rare | v1 | Store it; whether the renderer blinks is a separate choice. |
 | `SGR 7` · `SGR 8` · `SGR 9` | Inverse, hidden, strikethrough | Y | Y | yes | v1 | |
 | `SGR 21` | Double underline | P | P | rare | v1 | Both read it as "bold off"; ECMA-48 and xterm: double underline. |
-| `SGR 22` · `23` · `24` · `25` · `27` · `28` · `29` | Attribute off codes | Y | Y | yes | v1 | 25 is ignored by ala (no blink flag). |
-| `SGR 30`-`37` · `90`-`97` · `39` | Foreground: palette 0-15, default | Y | Y | yes | v1 | Kept as palette references, resolved at render time. |
-| `SGR 40`-`47` · `100`-`107` · `49` | Background: palette 0-15, default | Y | Y | yes | v1 | |
-| `SGR 38;5;n` · `38:5:n` · `48;5;n` · `48:5:n` | 256-color index, both forms | Y | Y | yes | v1 | |
-| `SGR 38;2;r;g;b` · `38:2:cs:r:g:b` · `38:2::r:g:b` · `38:2:r:g:b` (and 48) | Truecolor, both forms, with or without the color-space slot | Y | Y | yes | v1 | |
-| `SGR 38:0` · `38:1` · `38:3` · `38:4` (and 48) | Implementation-defined, transparent, CMY, CMYK | N | N | obsolete | v1 | Consume the right number of parameters and ignore. ala applies the leftover parameters as plain SGR codes. |
+| `SGR 22` · `SGR 23` · `SGR 24` · `SGR 25` · `SGR 27` · `SGR 28` · `SGR 29` | Attribute off codes | Y | Y | yes | v1 | 25 is ignored by ala (no blink flag). |
+| `SGR 30`-`37` · `SGR 90`-`97` · `SGR 39` | Foreground: palette 0-15, default | Y | Y | yes | v1 | Kept as palette references, resolved at render time. |
+| `SGR 40`-`47` · `SGR 100`-`107` · `SGR 49` | Background: palette 0-15, default | Y | Y | yes | v1 | |
+| `SGR 38;5;n` · `SGR 38:5:n` · `SGR 48;5;n` · `SGR 48:5:n` | 256-color index, both forms | Y | Y | yes | v1 | |
+| `SGR 38;2;r;g;b` · `SGR 38:2:cs:r:g:b` · `SGR 38:2::r:g:b` · `SGR 38:2:r:g:b` · `SGR 48;2;r;g;b` · `SGR 48:2:cs:r:g:b` · `SGR 48:2::r:g:b` · `SGR 48:2:r:g:b` | Truecolor, both forms, with or without the color-space slot | Y | Y | yes | v1 | |
+| `SGR 38:0` · `SGR 38:1` · `SGR 38:3` · `SGR 38:4` · `SGR 48:0` · `SGR 48:1` · `SGR 48:3` · `SGR 48:4` | Implementation-defined, transparent, CMY, CMYK | N | N | obsolete | v1 | Consume the right number of parameters and ignore. ala applies the leftover parameters as plain SGR codes. |
 | `SGR 38:12` · `38:13` (and 48, 58) | iTerm2 light/dark dual colors | N | N | rare | v3 | |
-| `SGR 58` (`;5`, `:5`, `;2`, `:2` forms) · `SGR 59` | Underline color, default | Y | Y | yes | v1 | Decision 3. |
+| `SGR 58;5` · `SGR 58:5` · `SGR 58;2` · `SGR 58:2` · `SGR 59` | Underline color, default | Y | Y | yes | v1 | Decision 3. |
 | `SGR 53` · `SGR 55` | Overline on / off | N | N | rare | v3 | |
 | `SGR 73` · `74` · `75` | Superscript, subscript, off | N | N | rare | v3 | |
 | `SGR 221` · `SGR 222` | kitty: bold off, faint off | N | N | rare | v3 | |
@@ -374,7 +376,7 @@ intermediates, and drop a sequence that overflows (engine behaviors table).
 | `DECSET 1042` | Urgency on bell | Y | Y | rare | v1 | Flag; the client acts on the bell. |
 | `DECSET 1043` | Raise window on bell | N | N | rare | v3 | |
 | `DECSET 1046` | Allow alternate screen | N | N | rare | v3 | |
-| `DECSET 1047` · `1048` | Alternate screen, save cursor | N | N | rare | v1 | Decision 5. |
+| `DECSET 1047` · `DECSET 1048` | Alternate screen, save cursor | N | N | rare | v1 | Decision 5. |
 | `DECSET 1049` | Alternate screen with saved cursor | P | P | yes | v1 | Both overwrite the cursor saved by `ESC 7`; xterm saves to its own slot. |
 | `DECSET 1050`-`1061` | Function-key modes | N | N | obsolete | won't | |
 | `DECSET 1070` | Private sixel color registers | Y | N | rare | v3 | Images. |
@@ -430,11 +432,11 @@ intermediates, and drop a sequence that overflows (engine behaviors table).
 | `OSC 104` · `110` · `111` · `112` | Reset palette entries, fg, bg, cursor color | Y | Y | yes | v2 | |
 | `OSC 113` · `114` · `117` · `119` | Reset pointer and highlight colors | N | N | rare | v3 | |
 | `OSC 115` · `116` · `118` | Reset Tektronix colors | N | N | obsolete | won't | |
-| `OSC 133 ; A` · `B` · `C` · `D` | Shell marks: prompt, input, output, done | P | N | yes | v1 | rio: row marks and a command timer, options ignored. Witty needs every option (workaround 1). |
-| `OSC 133 ; N` · `P` | New command, prompt without a fresh line | Y | N | rare | v1 | |
+| `OSC 133 ; A` · `OSC 133 ; B` · `OSC 133 ; C` · `OSC 133 ; D` | Shell marks: prompt, input, output, done | P | N | yes | v1 | rio: row marks and a command timer, options ignored. Witty needs every option (workaround 1). |
+| `OSC 133 ; N` · `OSC 133 ; P` | New command, prompt without a fresh line | Y | N | rare | v1 | |
 | `OSC 133 ; L` · `I` | Fresh line, (kitty) | I | N | rare | v3 | |
 | `OSC 133` options: `aid=`, `cl=`, `k=`, `special_key=`, `cmdline=`, `cmdline_url=`, `witty=` | | I | N | yes | v1 | Witty's scanner reads `witty=` and `cmdline_url` today. |
-| `OSC 633 ; A` · `B` · `C` · `D` · `E` · `P` | VS Code shell marks, command line, properties | N | N | yes | v1 | Every mark is emitted as an event. The engine reads `WittyElsewhere=1` as the first field of `P` to flag the cursor's row during handoff. |
+| `OSC 633 ; A` · `OSC 633 ; B` · `OSC 633 ; C` · `OSC 633 ; D` · `OSC 633 ; E` · `OSC 633 ; P` | VS Code shell marks, command line, properties | N | N | yes | v1 | Every mark is emitted as an event. The engine reads `WittyElsewhere=1` as the first field of `P` to flag the cursor's row during handoff. |
 | `OSC 777 ; notify ; title ; body` | Notification | Y | N | yes | v1 | Other verbs: ignore. |
 | `OSC 1337 ; File=` · `MultipartFile=` · `FilePart=` · `FileEnd` | iTerm2 images and files | P | N | yes | v3 | Images. rio: inline images behind its `graphics` feature. |
 | `OSC 1337 ; SetMark` · `CurrentDir=` · `RemoteHost=` · `SetUserVar=` · `ShellIntegrationVersion=` · `ClearScrollback` · `CursorShape=` | iTerm2 shell integration | N | N | rare | v3 | |

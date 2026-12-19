@@ -4,7 +4,7 @@
 
 [[case]]
 name = "osc2_sets_the_title"
-covers = ["`OSC 0` · `OSC 2`", "Title and title stack"]
+covers = ["`OSC 2`", "Title and title stack"]
 size = [20, 1]
 steps = [ { bytes = '\e]2;vim main.rs\x07' } ]
 principle = 1
@@ -17,7 +17,7 @@ output = [ { event = 'title vim main.rs' } ]
 
 [[case]]
 name = "osc0_sets_the_icon_name_and_the_title"
-covers = ["`OSC 0` · `OSC 2`"]
+covers = ["`OSC 0`"]
 size = [10, 1]
 steps = [ { bytes = '\e]0;top\x07' } ]
 principle = 1
@@ -44,7 +44,7 @@ output = [ { event = 'icon-name ic' } ]
 
 [[case]]
 name = "empty_osc_resets_the_title_and_icon_name"
-covers = ["`OSC 0` · `OSC 2`", "`OSC 1`"]
+covers = ["`OSC 2`", "`OSC 1`"]
 size = [10, 1]
 steps = [ { bytes = '\e]2;a\x07\e]2;\x07\e]1;\x07' } ]
 principle = 1
@@ -58,7 +58,7 @@ output = [ { event = 'title a' }, { event = 'title-reset' }, { event = 'icon-nam
 
 [[case]]
 name = "invalid_utf8_in_a_title_is_replaced"
-covers = ["`OSC 0` · `OSC 2`", "Title and title stack"]
+covers = ["`OSC 2`", "Title and title stack"]
 size = [10, 1]
 steps = [ { bytes = '\e]2;a\xffb\x07' } ]
 principle = 3
@@ -72,7 +72,7 @@ output = [ { event = 'title a�b' } ]
 
 [[case]]
 name = "title_stack_saves_and_restores"
-covers = ['`CSI 22 ; 0\|1\|2 t` · `CSI 23 ; 0\|1\|2 t`', "Title and title stack"]
+covers = ["`CSI 22 ; 0\\|1\\|2 t`", "`CSI 23 ; 0\\|1\\|2 t`", "Title and title stack"]
 size = [10, 1]
 steps = [ { bytes = '\e]2;one\x07\e[22;2t\e]2;two\x07\e[23;2t' } ]
 principle = 1
@@ -87,7 +87,7 @@ output = [ { event = 'title one' }, { event = 'title two' }, { event = 'title on
 
 [[case]]
 name = "title_stack_restores_only_the_names_ps_selects"
-covers = ['`CSI 22 ; 0\|1\|2 t` · `CSI 23 ; 0\|1\|2 t`', "Title and title stack"]
+covers = ["`CSI 22 ; 0\\|1\\|2 t`", "`CSI 23 ; 0\\|1\\|2 t`", "Title and title stack"]
 size = [10, 1]
 steps = [ { bytes = '\e]1;i1\x07\e]2;t1\x07\e[22;0t\e]0;x\x07\e[23;2t' } ]
 principle = 1
@@ -102,7 +102,7 @@ output = [ { event = 'icon-name i1' }, { event = 'title t1' }, { event = 'icon-n
 
 [[case]]
 name = "title_stack_pop_when_empty_does_nothing"
-covers = ['`CSI 22 ; 0\|1\|2 t` · `CSI 23 ; 0\|1\|2 t`']
+covers = ["`CSI 23 ; 0\\|1\\|2 t`"]
 size = [10, 1]
 steps = [ { bytes = '\e]2;a\x07\e[23t' } ]
 principle = 1
@@ -115,7 +115,7 @@ output = [ { event = 'title a' } ]
 
 [[case]]
 name = "title_stack_keeps_the_newest_ten"
-covers = ['`CSI 22 ; 0\|1\|2 t` · `CSI 23 ; 0\|1\|2 t`', "Title and title stack"]
+covers = ["`CSI 22 ; 0\\|1\\|2 t`", "`CSI 23 ; 0\\|1\\|2 t`", "Title and title stack"]
 size = [10, 1]
 steps = [ { bytes = '\e]2;t1\x07\e[22;2t' }, { bytes = '\e]2;t2\x07\e[22;2t' }, { bytes = '\e]2;t3\x07\e[22;2t' }, { bytes = '\e]2;t4\x07\e[22;2t' }, { bytes = '\e]2;t5\x07\e[22;2t' }, { bytes = '\e]2;t6\x07\e[22;2t' }, { bytes = '\e]2;t7\x07\e[22;2t' }, { bytes = '\e]2;t8\x07\e[22;2t' }, { bytes = '\e]2;t9\x07\e[22;2t' }, { bytes = '\e]2;t10\x07\e[22;2t' }, { bytes = '\e]2;t11\x07\e[22;2t' }, { bytes = '\e[23;2t', repeat = 11 } ]
 principle = 1
@@ -145,7 +145,7 @@ output = []
 
 [[case]]
 name = "title_past_the_osc_cap_is_truncated"
-covers = ["`OSC 0` · `OSC 2`", "String size caps"]
+covers = ["`OSC 2`", "String size caps"]
 size = [10, 1]
 steps = [ { bytes = '\e]2;' }, { bytes = 'a', repeat = 1048586 }, { bytes = '\x07x' } ]
 principle = 3

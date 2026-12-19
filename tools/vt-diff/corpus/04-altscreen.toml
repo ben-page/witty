@@ -108,7 +108,7 @@ cursor = [0, 5]
 
 [[case]]
 name = "alt_1047_does_not_clear_on_entry"
-covers = ["`DECSET 1047` · `1048`"]
+covers = ["`DECSET 1047`"]
 size = [10, 2]
 steps = [ { bytes = '\e[?47hX\e[?47l\e[?1047h' } ]
 principle = 1
@@ -122,7 +122,7 @@ cursor = [0, 1]
 
 [[case]]
 name = "alt_1047_clears_on_exit"
-covers = ["`DECSET 1047` · `1048`"]
+covers = ["`DECSET 1047`"]
 size = [10, 2]
 steps = [ { bytes = '\e[?1047hX\e[?1047l\e[?47h' } ]
 principle = 1
@@ -136,7 +136,7 @@ cursor = [0, 1]
 
 [[case]]
 name = "mode_1048_saves_and_restores_the_cursor"
-covers = ["`DECSET 1047` · `1048`"]
+covers = ["`DECSET 1048`"]
 size = [10, 3]
 steps = [ { bytes = '\e[2;3H\e[?1048h\e[3;5H\e[?1048lX' } ]
 principle = 1
@@ -311,7 +311,7 @@ cursor = [2, 2]
 
 [[case]]
 name = "alt_1047_exit_carries_the_scroll_region_back"
-covers = ["`DECSET 1047` · `1048`", "Alternate screen"]
+covers = ["`DECSET 1047`", "Alternate screen"]
 size = [5, 4]
 steps = [ { bytes = '\e[?1047h\e[2;3r\e[?1047l\e[2;1Ha\r\nb\nc' } ]
 principle = 1
@@ -381,7 +381,7 @@ screen = ["─"]
 
 [[case]]
 name = "alt_1047_carries_the_charsets_both_ways"
-covers = ["`DECSET 1047` · `1048`", "Character sets"]
+covers = ["`DECSET 1047`", "Character sets"]
 size = [10, 1]
 steps = [ { bytes = '\e[?1047h\e(0\e[?1047lq' } ]
 principle = 1

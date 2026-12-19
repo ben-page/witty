@@ -1,6 +1,6 @@
 //! `vt-diff`: the test bench for Witty's VT engine, `witty-vt`. It is a conformance runner (the spec corpus in
 //! `corpus/`, whose expectations come from primary sources, run on witty-vt, with a coverage ratchet over the v1
-//! inventory rows and a ratchet over witty-vt's known failures), and the speed, memory and fingerprint measurements of
+//! inventory keys and a ratchet over witty-vt's known failures), and the speed, memory and fingerprint measurements of
 //! the engine. Engines reach the runner and the measurements through [`conformance::EngineUnderTest`]; the reference
 //! engines (rio-vt, alacritty) and the differential commands live in `tools/vt-reference`, outside the workspace
 //! (ADR-0059).
@@ -70,7 +70,7 @@ pub const USAGE: &str =
 pub enum Command {
     /// Runs the conformance corpus on witty-vt.
     Conformance,
-    /// Lists the v1 inventory rows no case covers.
+    /// Lists the v1 inventory keys no case covers.
     Uncovered,
     /// witty-vt's parse throughput.
     Bench,

@@ -19,7 +19,7 @@ output = [ { event = 'shell-mark 133;C;cmdline_url=git%20status;witty=n0nce' } ]
 
 [[case]]
 name = "port_osc633_e_keeps_its_escaped_fields"
-covers = ["`OSC 633 ; A` · `B` · `C` · `D` · `E` · `P`", "Typed events"]
+covers = ["`OSC 633 ; E`", "Typed events"]
 size = [40, 1]
 steps = [ { bytes = '\e]633;E;echo a\\x3bb;n\x07' } ]
 principle = 4

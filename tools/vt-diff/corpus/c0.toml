@@ -4,7 +4,7 @@
 
 [[case]]
 name = "print_crlf"
-covers = ["`CR`", "`LF` · `VT` · `FF`"]
+covers = ["`CR`", "`LF`"]
 size = [10, 3]
 steps = [ { bytes = 'ab\r\ncd' } ]
 principle = 1

@@ -1,4 +1,4 @@
-//! The conformance corpus: its cases name inventory rows, and witty-vt fails exactly the cases
+//! The conformance corpus: its cases name inventory keys, and witty-vt fails exactly the cases
 //! `known-failures.toml` lists. The reference engines' known failures are `tools/vt-reference`'s.
 
 use std::collections::BTreeSet;
@@ -8,7 +8,7 @@ use vt_diff::conformance::{
     EngineUnderTest, load_not_engine, problems, problems_in, run, uncovered_v1,
 };
 use vt_diff::engine::WittyVtUnderTest;
-use vt_diff::inventory::{INVENTORY, Tier, parse};
+use vt_diff::inventory::{INVENTORY, Row, Tier, parse};
 use vt_diff::spec::{KNOWN_FAILURES_FILE, NOT_ENGINE_FILE, SpecCase, load_dir};
 
 fn corpus_dir() -> PathBuf {
@@ -29,13 +29,14 @@ fn corpus_loads() -> anyhow::Result<()> {
 
 #[test]
 fn covers_name_inventory_keys() -> anyhow::Result<()> {
-    let keys: BTreeSet<String> = parse(INVENTORY)?.into_iter().map(|r| r.key).collect();
+    let rows = parse(INVENTORY)?;
+    let keys: BTreeSet<_> = rows.iter().flat_map(Row::coverage_keys).collect();
     let unknown: Vec<String> = corpus()?
         .iter()
         .flat_map(|c| {
             c.covers
                 .iter()
-                .filter(|k| !keys.contains(*k))
+                .filter(|k| !keys.contains(k.as_str()))
                 .map(|k| format!("{}: {k}", c.name))
                 .collect::<Vec<_>>()
         })
@@ -129,6 +130,19 @@ fn not_engine() -> anyhow::Result<Vec<String>> {
 }
 
 #[test]
+fn crlf_leaves_vt_and_ff_uncovered() -> anyhow::Result<()> {
+    let rows: Vec<_> = parse(INVENTORY)?
+        .into_iter()
+        .filter(|r| r.key == "`LF` · `VT` · `FF`")
+        .collect();
+    let mut cases = corpus()?;
+    cases.retain(|c| c.name == "print_crlf");
+    assert_eq!(uncovered_v1(&rows, &cases, &[]), ["`VT`", "`FF`"]);
+    assert_eq!(uncovered_v1(&rows, &cases, &["`VT`".into()]), ["`FF`"]);
+    Ok(())
+}
+
+#[test]
 fn uncovered_list_is_current() -> anyhow::Result<()> {
     let rows = parse(INVENTORY)?;
     let actual = uncovered_v1(&rows, &corpus()?, &not_engine()?);
@@ -140,25 +154,26 @@ fn uncovered_list_is_current() -> anyhow::Result<()> {
         actual == listed,
         "uncovered.txt is out of date; run `cargo run -p vt-diff -- uncovered > \
          tools/vt-diff/corpus/uncovered.txt`\n  newly covered (remove): {newly_covered:?}\n  \
-         newly uncovered (a v1 row added to the inventory): {newly_uncovered:?}"
+         newly uncovered (check the inventory and covers): {newly_uncovered:?}"
     );
     Ok(())
 }
 
 #[test]
 fn not_engine_rows_name_v1_inventory_keys() -> anyhow::Result<()> {
-    let v1: BTreeSet<String> = parse(INVENTORY)?
-        .into_iter()
+    let rows = parse(INVENTORY)?;
+    let v1: BTreeSet<_> = rows
+        .iter()
         .filter(|r| r.tier == Tier::V1)
-        .map(|r| r.key)
+        .flat_map(Row::coverage_keys)
         .collect();
     let bad: Vec<String> = not_engine()?
         .into_iter()
-        .filter(|k| !v1.contains(k))
+        .filter(|k| !v1.contains(k.as_str()))
         .collect();
     assert!(
         bad.is_empty(),
-        "not-engine.toml keys that are not v1 rows: {bad:?}"
+        "not-engine.toml keys that are not v1 keys: {bad:?}"
     );
     Ok(())
 }

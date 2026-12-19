@@ -51,7 +51,7 @@ output = []
 
 [[case]]
 name = "apc_pm_sos_are_consumed_to_st"
-covers = ["Other APC · `PM` · `SOS`", "String termination"]
+covers = ["Other APC", "`PM`", "`SOS`", "String termination"]
 size = [10, 1]
 steps = [ { bytes = '\e_Zx\x07y\e\\a\e^p\e\\b\eXs\e\\c' } ]
 principle = 1
@@ -289,7 +289,7 @@ cursor = [0, 6]
 
 [[case]]
 name = "non_ascii_in_a_dcs_header_consumes_the_string_to_st"
-covers = ["Parser state machine", "`DCS = 1 s` · `DCS = 2 s`"]
+covers = ["Parser state machine"]
 size = [10, 1]
 steps = [ { bytes = '\eP=1\xc4\x81s\e\\ab' } ]
 principle = 1
