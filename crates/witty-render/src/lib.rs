@@ -3,7 +3,6 @@
 //! It draws the wire's rows (`witty-protocol`) in the settings' colors and fonts (`witty-config`), and depends on
 //! no other Witty crate directly: not on `witty-core` or the platform directly, and never on the server or the window
 //! (`witty-ui`).
-#![forbid(unsafe_code)]
 #![warn(unreachable_pub)]
 // Pixel and cell arithmetic: every value is bounded (grid <= 1000 cells per axis, atlas <= 4096
 // texels, glyph bitmaps a few hundred px), so these numeric casts cannot truncate in practice,

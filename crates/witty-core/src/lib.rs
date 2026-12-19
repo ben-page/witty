@@ -1,5 +1,4 @@
 //! Witty core: pure domain. Must not depend on I/O, threads, OS, GUI or serde.
-#![forbid(unsafe_code)]
 
 mod activation_token;
 mod activity;

@@ -7,8 +7,6 @@
 //!
 //! The architecture is described in `docs/engineering/witty-vt.md`.
 
-#![forbid(unsafe_code)]
-
 #[macro_use]
 mod flags;
 mod config;

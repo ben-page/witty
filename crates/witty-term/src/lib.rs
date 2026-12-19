@@ -8,7 +8,6 @@
 //!
 //! This crate depends on `witty-vt`, `witty-protocol` and `witty-core` only. It must not depend on `witty-pty`,
 //! the platform, the server or the GUI.
-#![forbid(unsafe_code)]
 // Tests fill wire structs from `Default` and set the fields a case needs.
 #![cfg_attr(test, allow(clippy::field_reassign_with_default))]
 

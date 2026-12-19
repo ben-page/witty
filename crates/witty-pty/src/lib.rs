@@ -26,7 +26,6 @@
 //! - it is safe under `set -u`, leaves `$?` as the user's command set it, and
 //!   adds its hooks to the user's own (`PROMPT_COMMAND`, `precmd_functions`,
 //!   fish events) instead of replacing them.
-#![forbid(unsafe_code)]
 
 mod adopt;
 mod env;

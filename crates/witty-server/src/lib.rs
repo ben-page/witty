@@ -26,7 +26,6 @@
 //! a [`LiveSettings`], given in [`ServerConfig::settings`] at start and sent on
 //! [`ServerConfig::live`] on each reload. Profiles are resolved by the client
 //! and arrive as launch specs.
-#![forbid(unsafe_code)]
 // Tests fill wire structs from `Default` and set the fields a case needs.
 #![cfg_attr(test, allow(clippy::field_reassign_with_default))]
 

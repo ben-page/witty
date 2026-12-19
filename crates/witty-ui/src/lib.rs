@@ -95,7 +95,6 @@
 //! - **A focus report** is what a program is told about its terminal
 //!   (`ClientMsg::FocusReport`, `ReportedFocus`).
 //! - **Widget focus** is egui's: the widget that holds it (`terminal_widget_id`).
-#![forbid(unsafe_code)]
 // Tests fill wire structs from `Default` and set the fields a case needs.
 #![cfg_attr(test, allow(clippy::field_reassign_with_default))]
 

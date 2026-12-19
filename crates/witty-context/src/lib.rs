@@ -10,7 +10,6 @@
 //!
 //! This crate depends on `witty-core` and `witty-platform` only. It must not
 //! depend on the GUI, the wire protocol, the server or any other adapter.
-#![forbid(unsafe_code)]
 
 mod git;
 mod host;

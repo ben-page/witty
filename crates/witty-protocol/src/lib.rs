@@ -3,7 +3,6 @@
 //!
 //! This crate is shared by the server and the client. It must not depend on I/O beyond
 //! `std::io::{Read, Write}` framing, threads, GUI, or terminal emulation.
-#![forbid(unsafe_code)]
 // A match on a wire type names every variant, so a new one is a compile error wherever it is matched (#198).
 #![deny(clippy::wildcard_enum_match_arm)]
 

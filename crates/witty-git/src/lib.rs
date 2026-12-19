@@ -1,8 +1,6 @@
 //! Typed Git operations for an explicitly approved workspace tab.
 //! Repository identification precedes every query. Each worker owns at most one process group.
 
-#![forbid(unsafe_code)]
-
 use std::ffi::OsString;
 use std::time::{Duration, Instant};
 

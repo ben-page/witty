@@ -12,7 +12,6 @@
 //! loads, watches and writes the file, the write through `witty-platform`'s
 //! file writer and lock (the schema half names no `witty_platform` item).
 //! [`ConfigError`] is shared by both. Every item is also at the crate root.
-#![forbid(unsafe_code)]
 
 #[cfg(test)]
 mod layering;
