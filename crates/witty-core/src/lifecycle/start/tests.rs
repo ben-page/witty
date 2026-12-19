@@ -229,11 +229,11 @@ fn a_record_put_back_at_the_cap_evicts_the_oldest() {
 fn once_the_start_is_known_nothing_is_put_back() {
     let (mut m, ws) = with_closed(records());
     let t = reopen(&mut m, ws, 5);
-    m.start_known(t);
+    m.start_known(t, |_| None);
     let fx = m.drop_unstarted(t, NOW);
     assert_eq!(closed_ids(&m), [9, 2]);
     assert_eq!(count(&fx, &Effect::PersistRecentlyClosed), 0);
-    m.start_known(t);
+    m.start_known(t, |_| None);
     assert!(m.terminal(t).is_none(), "an unknown terminal is ignored");
 }
 
@@ -244,7 +244,7 @@ fn a_reopened_terminal_must_start_in_its_folder_until_it_started() {
     assert!(!m.must_start_in_its_folder(new), "a new tab");
     let t = reopen(&mut m, ws, 5);
     assert!(m.must_start_in_its_folder(t));
-    m.start_known(t);
+    m.start_known(t, |_| None);
     assert!(!m.must_start_in_its_folder(t), "once started");
     m.drop_unstarted(t, NOW);
     assert!(!m.must_start_in_its_folder(t), "unknown");
@@ -257,7 +257,7 @@ fn only_a_terminal_that_carries_its_session_goes_back_if_it_fails() {
     assert!(!m.goes_back_if_it_fails(new), "a new tab");
     let t = reopen(&mut m, ws, 5);
     assert!(m.goes_back_if_it_fails(t));
-    m.start_known(t);
+    m.start_known(t, |_| None);
     assert!(!m.goes_back_if_it_fails(t), "once started");
     m.drop_unstarted(t, NOW);
     assert!(!m.goes_back_if_it_fails(t), "unknown");

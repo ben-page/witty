@@ -43,10 +43,7 @@ pub(super) fn held_dialog(
             Some(Dialog::Held {
                 term: t,
                 command: visible_controls(command),
-                label: format!(
-                    "Run this again in “{}”? It was running when Witty last stopped:",
-                    tab.title
-                ),
+                label: format!("Run this again in “{}”?", tab.title),
             })
         })
 }

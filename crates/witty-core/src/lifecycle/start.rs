@@ -6,15 +6,27 @@
 use super::{Effect, Model, push_unique};
 use crate::ids::TerminalId;
 use crate::model::Origin;
+use crate::session::AgentSessionRef;
 use crate::time::UnixSeconds;
 
 impl Model {
     /// Terminal `t` started, or was taken over: the session it was reopened or restored from is forgotten, so nothing
-    /// puts it back any more. Unknown `t`: nothing.
-    pub fn start_known(&mut self, t: TerminalId) {
+    /// puts it back any more. A reopened shell without a re-run choice holds the agent's resume command for
+    /// confirmation. A record with a running command already had its own question. Unknown `t`: nothing.
+    pub fn start_known(
+        &mut self,
+        t: TerminalId,
+        resume: impl FnOnce(&AgentSessionRef) -> Option<Vec<String>>,
+    ) {
         checked!(self, {
-            if let Some(info) = self.terminals.get_mut(&t) {
-                info.origin = None;
+            if let Some(info) = self.terminals.get_mut(&t)
+                && let Some(Origin::Closed(record)) = info.origin.take().as_deref()
+                && info.launched.is_empty()
+                && record.last_command.is_none()
+                && let Some(agent) = &record.agent
+                && let Some(argv) = resume(agent)
+            {
+                info.held = crate::saved::resume_line(&argv);
             }
         });
     }

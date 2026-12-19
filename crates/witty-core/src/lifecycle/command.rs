@@ -3,8 +3,9 @@
 //! for Reopen to run again.
 
 use super::Model;
-use crate::command::{CommandEvent, ShellMark};
+use crate::command::{CommandEvent, CommandState, ShellMark};
 use crate::ids::TerminalId;
+use crate::model::{AgentInfo, MAX_DISPLAY_NAME, RecentAgent};
 
 impl Model {
     /// Arms a terminal's command tracking with the integration nonce;
@@ -22,10 +23,74 @@ impl Model {
     pub fn shell_mark(&mut self, t: TerminalId, mark: ShellMark, out: &mut Vec<CommandEvent>) {
         checked!(self, {
             if let Some(info) = self.terminals.get_mut(&t) {
+                let before = out.len();
                 info.command.apply(mark, out);
+                if let Some(CommandEvent::Started(run)) = out.get(before)
+                    && run.trusted
+                    && !run.text.as_deref().is_some_and(shell_exit)
+                {
+                    info.recent_agent = RecentAgent::Superseded;
+                }
             }
         });
     }
+}
+
+fn shell_exit(line: &str) -> bool {
+    matches!(line.split_whitespace().next(), Some("exit" | "logout"))
+}
+
+/// A plain program name only. Skip assignments, shell expressions and arguments.
+fn program_name(line: &str) -> Option<&str> {
+    let word = line.split_whitespace().next()?;
+    if shell_exit(line)
+        || !word
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_./+-".contains(&b))
+    {
+        return None;
+    }
+    let name = word.rsplit('/').next()?;
+    (!matches!(name, "" | "." | "..") && name.len() <= MAX_DISPLAY_NAME).then_some(name)
+}
+
+/// A finished command can label the session but is never a re-run candidate.
+pub(super) fn closed_title(
+    title: String,
+    command: &CommandState,
+    agent: Option<&AgentInfo>,
+) -> String {
+    let (name, detail) = if let Some(a) = agent {
+        (
+            a.name.as_str(),
+            a.title
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(&title),
+        )
+    } else {
+        if command
+            .running()
+            .is_some_and(|run| !run.text.as_deref().is_some_and(shell_exit))
+        {
+            return title;
+        }
+        let Some(program) = command
+            .last()
+            .filter(|c| c.trusted)
+            .and_then(|c| c.text.as_deref())
+            .and_then(program_name)
+        else {
+            return title;
+        };
+        (program, title.as_str())
+    };
+    if detail.trim().is_empty() || detail == super::DEFAULT_TITLE || detail == name {
+        return name.to_owned();
+    }
+    let mut label = format!("{name} · {detail}");
+    crate::truncate_chars(&mut label, MAX_DISPLAY_NAME);
+    label
 }
 
 #[cfg(test)]
@@ -50,6 +115,88 @@ mod tests {
         m.new_tab(ws, Some("/proj".into()));
         let t = m.workspace(ws).unwrap().tabs[1].terminals()[0];
         (m, ws, t)
+    }
+
+    #[test]
+    fn only_a_shell_exit_keeps_the_previous_agent_across_a_new_command() {
+        for (line, expected, late) in [
+            ("exit 0", "Claude Code", false),
+            ("logout", "Claude Code", false),
+            ("vim notes", "vim", false),
+            ("vim notes", "vim", true),
+        ] {
+            let (mut m, _, t) = two_tabs();
+            run_command(&mut m, t, "claude");
+            m.set_detected_agent(
+                t,
+                Some(crate::AgentInfo {
+                    adapter: crate::AdapterId::new("claude-code").unwrap(),
+                    name: "Claude Code".into(),
+                    title: None,
+                    session: Some(crate::AgentSessionId::new("s-42").unwrap()),
+                }),
+            );
+            m.shell_mark(t, mark(MarkKind::PromptStart), &mut vec![]);
+            if !late {
+                m.set_detected_agent(t, None);
+            }
+            run_command(&mut m, t, line);
+            if late {
+                m.set_detected_agent(t, None);
+            }
+            if line == "vim notes" {
+                m.shell_mark(t, mark(MarkKind::PromptStart), &mut vec![]);
+            }
+            m.terminal_exited(t, UnixSeconds(5));
+            let rec = &m.recently_closed()[0];
+            assert_eq!(rec.title, expected);
+            assert_eq!(rec.agent.is_some(), expected == "Claude Code");
+            assert_eq!(rec.last_command, None);
+        }
+    }
+
+    #[test]
+    fn a_finished_program_labels_both_close_and_shell_exit_without_replaying_arguments() {
+        for exit in [false, true] {
+            let (mut m, _, t) = two_tabs();
+            run_command(&mut m, t, "/usr/bin/claude --prompt private");
+            m.shell_mark(t, mark(MarkKind::PromptStart), &mut vec![]);
+            m.set_title(t, "shell".into());
+            if exit {
+                run_command(&mut m, t, "exit 0");
+                m.terminal_exited(t, UnixSeconds(5));
+            } else {
+                m.close_terminal(t, UnixSeconds(5));
+            }
+            let rec = &m.recently_closed()[0];
+            assert_eq!(rec.title, "claude · shell");
+            assert_eq!(rec.last_command, None);
+        }
+    }
+
+    #[test]
+    fn only_the_latest_trusted_simple_program_name_can_label_a_session() {
+        for (line, trusted, expected) in [
+            ("vim notes", true, "vim"),
+            ("echo secret", false, "terminal"),
+            ("TOKEN=private cmd", true, "terminal"),
+            ("exit", true, "terminal"),
+            ("logout", true, "terminal"),
+            ("$(private)", true, "terminal"),
+        ] {
+            let (mut m, _, t) = two_tabs();
+            if trusted {
+                run_command(&mut m, t, "claude");
+                run_command(&mut m, t, line);
+            } else {
+                for kind in [MarkKind::CommandLine(line.into()), MarkKind::CommandStart] {
+                    m.shell_mark(t, mark(kind), &mut vec![]);
+                }
+            }
+            m.shell_mark(t, mark(MarkKind::PromptStart), &mut vec![]);
+            m.close_terminal(t, UnixSeconds(5));
+            assert_eq!(m.recently_closed()[0].title, expected, "{line}");
+        }
     }
 
     #[test]

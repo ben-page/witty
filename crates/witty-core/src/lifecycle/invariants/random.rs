@@ -254,7 +254,7 @@ pub(super) fn apply(m: &mut Model, op: &str, a: Args) {
         "close_terminal" => drop(m.close_terminal(a.t, a.now)),
         "terminal_exited" => drop(m.terminal_exited(a.t, a.now)),
         "drop_unstarted" => drop(m.drop_unstarted(a.t, a.now)),
-        "start_known" => m.start_known(a.t),
+        "start_known" => m.start_known(a.t, |_| None),
         "failed_at_start" => drop(m.failed_at_start(a.t, a.now)),
         "close_tab" => drop(m.close_tab(a.ws, a.tab, a.now)),
         "quit_all" => drop(m.quit_all(a.now)),

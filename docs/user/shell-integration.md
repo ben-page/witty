@@ -82,12 +82,23 @@ set -q WITTY_SHELL_INTEGRATION_DIR; and source "$WITTY_SHELL_INTEGRATION_DIR/fis
 
 A script that was loaded already does nothing the second time.
 
+## Recently Closed
+
+When you leave an agent and close the terminal at the prompt or type `exit`, Witty remembers the agent and
+its session name and ID when available. If you run another command first, that command takes its place.
+For an ordinary shell, Witty can show the program name from the last finished command reported by its integration.
+For example, `vim notes.txt` adds `vim` to the label. Witty skips arguments, assignments and complex program names.
+
+When you reopen a shell with a known agent session and no running command to re-run, Witty asks whether to resume
+the session. For Claude Code, you see `claude --resume=…` with the session ID. Choose **Run** to continue the
+conversation or **Don't Run** to keep just the shell. A profile that starts a program still launches that program.
+
 ## Re-run
 
 When Witty closes a terminal while a command is running, it records that command with the session. That is closing
 the terminal or its tab, Quit and End Everything, or the scratch terminal ending with its workspace. An idle shell
 records none. A shell that exits on its own records none either: it was last running whatever ended it, such as
-`exit`. Finished commands are never recorded, so Witty never offers to run `git push` or `rm` again.
+`exit`. Witty never offers to re-run a finished command such as `git push` or `rm`.
 
 A line you kept out of history is not reported, so it is never recorded: a leading space with bash's
 `HISTCONTROL=ignorespace` (or `ignoreboth`) or zsh's `setopt hist_ignore_space`, and any line starting with a space in

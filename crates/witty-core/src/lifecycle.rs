@@ -9,8 +9,8 @@ use crate::context::{ContextChange, RepoId, TerminalContext};
 use crate::ids::{IdGen, SessionId, TabId, TerminalId, WindowId, WorkspaceId};
 use crate::layout::{MAX_SPLIT_DEPTH, Removal, SplitDir};
 use crate::model::{
-    AgentInfo, Attention, Cwd, Launch, MAX_WORKSPACE_NAME, Origin, Tab, TabContent, TerminalInfo,
-    Workspace,
+    AgentInfo, Attention, Cwd, Launch, MAX_WORKSPACE_NAME, Origin, RecentAgent, Tab, TabContent,
+    TerminalInfo, Workspace,
 };
 use crate::session::{AgentSessionRef, RECENTLY_CLOSED_CAP, RecentlyClosed, SessionRecord};
 use crate::time::UnixSeconds;
@@ -285,14 +285,20 @@ impl Model {
     /// Adds a Recently closed record for an ended terminal. Its running
     /// command is kept only when Witty `ended` it (close, quit, retiring a
     /// scratch terminal): a shell that exited on its own was last running
-    /// whatever ended it, such as `exit`. The detected agent's session goes
-    /// with it when known.
+    /// whatever ended it, such as `exit`. Keep the last agent even if it
+    /// returned to the prompt before the terminal closed.
     fn record_closed(&mut self, info: TerminalInfo, now_unix: UnixSeconds, ended: bool) {
         let last_command = ended
             .then(|| info.command.rerunnable().map(str::to_owned))
             .flatten();
+        let agent = match info.recent_agent {
+            RecentAgent::Current => info.detected,
+            RecentAgent::Ended(agent) => Some(*agent),
+            RecentAgent::Superseded => None,
+        };
+        let title = command::closed_title(info.title, &info.command, agent.as_ref());
         let profile = info.profile;
-        let agent = info.detected.and_then(|a| {
+        let agent = agent.and_then(|a| {
             a.session.map(|session| AgentSessionRef {
                 adapter: a.adapter,
                 session,
@@ -301,7 +307,7 @@ impl Model {
         self.recently.push(SessionRecord {
             id: self.ids.next(),
             cwd: info.cwd.path().map(str::to_owned),
-            title: info.title,
+            title,
             closed_at_unix: now_unix,
             last_command,
             agent,
@@ -435,6 +441,7 @@ impl Model {
                 held: None,
                 context: None,
                 detected: None,
+                recent_agent: RecentAgent::Current,
                 attention: Attention::default(),
                 origin: None,
             },
@@ -730,6 +737,13 @@ impl Model {
     pub fn set_detected_agent(&mut self, t: TerminalId, agent: Option<AgentInfo>) {
         checked!(self, {
             if let Some(info) = self.terminals.get_mut(&t) {
+                if agent.is_some() {
+                    info.recent_agent = RecentAgent::Current;
+                } else if info.recent_agent == RecentAgent::Current
+                    && let Some(previous) = info.detected.take()
+                {
+                    info.recent_agent = RecentAgent::Ended(Box::new(previous));
+                }
                 info.detected = agent;
             }
         });

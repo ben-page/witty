@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use parking_lot::Mutex;
 use witty_agents::conformance::{ExpectedService, agent_service_conformance};
 use witty_agents::{AgentCmd, AgentService};
-use witty_core::{LaunchPlan, LaunchRequest};
+use witty_core::{AgentSessionId, LaunchPlan, LaunchRequest};
 
 use super::consent_view;
 use crate::client::{Outgoing, QueueBudget};
@@ -371,6 +371,10 @@ impl AgentService for Recorder {
     fn launch_plan(&self, _: &AdapterId, _: &LaunchRequest) -> Option<LaunchPlan> {
         None
     }
+
+    fn resume_command(&self, _: &AdapterId, session: &AgentSessionId) -> Option<Vec<String>> {
+        Some(vec!["claude".into(), format!("--resume={session}")])
+    }
 }
 
 impl Recorder {
@@ -546,6 +550,67 @@ fn no_agents_meets_the_agent_service_contract() {
 fn the_command_recorder_meets_the_agent_service_contract() {
     let dir = tempfile::tempdir().unwrap();
     let recorder = Recorder::default();
-    let sent = agent_service_conformance(&recorder, dir.path(), &ExpectedService::default());
+    let sent = agent_service_conformance(
+        &recorder,
+        dir.path(),
+        &ExpectedService {
+            resume: Some(vec!["claude".into(), "--resume=s-42".into()]),
+            ..ExpectedService::default()
+        },
+    );
     assert_eq!(recorder.take(), sent);
+}
+
+#[test]
+fn recently_closed_remembers_an_agent_after_it_returns_to_the_shell() {
+    let (mut h, _) = recorded();
+    let (terminal, _) = detached_pair(&mut h);
+    let session = AgentSessionId::new("s-42").unwrap();
+    for ev in [
+        AgentEvent::Detected {
+            terminal,
+            adapter: AdapterId::new("claude-code").unwrap(),
+            name: "Claude Code".into(),
+        },
+        AgentEvent::Session {
+            terminal,
+            session: session.clone(),
+        },
+        AgentEvent::Title {
+            terminal,
+            title: "Fix the build".into(),
+        },
+        AgentEvent::Ended { terminal },
+    ] {
+        h.msg(RouterMsg::Agent(ev), at(0));
+    }
+    assert!(h.r.model.terminal(terminal).unwrap().detected.is_none());
+    exits(&mut h, terminal);
+    let rec = &h.r.model.recently_closed()[0];
+    assert_eq!(rec.title, "Claude Code · Fix the build");
+    assert_eq!(rec.agent.as_ref().unwrap().session, session);
+    assert_eq!(rec.last_command, None);
+    let id = rec.id;
+    h.attach(2, AttachTo::Default);
+    let before = h.r.connections.terms_of(w(2)).clone();
+    h.from(
+        2,
+        ClientMsg::ReopenClosed {
+            session: id.into(),
+            rerun: false,
+            launch: None,
+        },
+        at(2),
+    );
+    let reopened =
+        *h.r.connections
+            .terms_of(w(2))
+            .iter()
+            .find(|t| !before.contains(t))
+            .unwrap();
+    assert_eq!(
+        h.r.model.terminal(reopened).unwrap().held.as_deref(),
+        Some("claude --resume=s-42")
+    );
+    assert_eq!(h.terminal(reopened).take_written(), b"");
 }

@@ -56,17 +56,7 @@ impl Router {
                 Effect::SpawnTerminal { id, cwd, launch } => {
                     self.track_status(id);
                     match self.spawn(id, cwd.as_deref(), &launch) {
-                        Ok(()) => {
-                            self.connections.forget_failed_start();
-                            // A launched command's start is known only at its exit (`terminal_ended`).
-                            if launch.command.is_empty() {
-                                self.model.start_known(id);
-                            }
-                            // Saved in this turn: a crash right after finds it in its place, not in "Recovered".
-                            self.layouts.changed_now(self.now.at);
-                            self.follow_folder(id);
-                            self.agent_terminal_started(id, cwd);
-                        }
+                        Ok(()) => self.spawn_succeeded(id, cwd, launch.command.is_empty()),
                         Err(e) => {
                             self.untrack_status(id);
                             tracing::error!(terminal = id.get(), error = %e, "could not start terminal");
@@ -84,7 +74,7 @@ impl Router {
                     self.track_status(id);
                     match self.adopt(id) {
                         Ok(()) => {
-                            self.model.start_known(id);
+                            self.model.start_known(id, |_| None);
                             // As for a terminal started.
                             self.layouts.changed_now(self.now.at);
                             self.follow_folder(id);
@@ -143,6 +133,19 @@ impl Router {
             self.publish_recently_closed();
         }
         self.publish_workspaces();
+    }
+
+    fn spawn_succeeded(&mut self, id: TerminalId, cwd: Option<String>, shell: bool) {
+        self.connections.forget_failed_start();
+        // A launched command's start is known only at its exit (`terminal_ended`).
+        if shell {
+            self.model
+                .start_known(id, |a| self.agents.resume_command(&a.adapter, &a.session));
+        }
+        // Saved in this turn so a crash right after finds it in its place.
+        self.layouts.changed_now(self.now.at);
+        self.follow_folder(id);
+        self.agent_terminal_started(id, cwd);
     }
 
     fn publish_recently_closed(&mut self) {

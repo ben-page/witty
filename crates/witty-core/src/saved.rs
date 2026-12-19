@@ -184,10 +184,10 @@ impl SavedTerminal {
         let resumed = || {
             let a = self.agent.as_ref()?;
             let argv = resume(&a.adapter, a.session.as_ref()?)?;
-            Some(shell_line(&argv))
+            resume_line(&argv)
         };
         self.still_held()
-            .or_else(|| resumed().filter(|c| usable(c)))
+            .or_else(resumed)
             .or_else(|| self.was_running())
             .or_else(|| self.launch_line())
     }
@@ -233,6 +233,12 @@ impl SavedTerminal {
             profile: self.profile,
         }
     }
+}
+
+/// The adapter's proposed resume command, subject to the same limits on either restore path.
+pub(crate) fn resume_line(argv: &[String]) -> Option<String> {
+    let line = shell_line(argv);
+    usable(&line).then_some(line)
 }
 
 fn usable(c: &str) -> bool {

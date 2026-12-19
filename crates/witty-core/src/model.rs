@@ -86,11 +86,24 @@ pub struct TerminalInfo {
     pub context: Option<TerminalContext>,
     /// The agent detected in the terminal, if any.
     pub detected: Option<AgentInfo>,
+    /// Which agent still describes this terminal for Recently Closed.
+    pub(crate) recent_agent: RecentAgent,
     /// How much the terminal's activity should draw attention.
     pub attention: Attention,
     /// The closed or saved session it was started from, or is taken over with, until its start is known
     /// (`Model::start_known`): a failed start or take-over puts it back. `None` for any other terminal.
     pub(crate) origin: Option<Box<Origin>>,
+}
+
+/// The agent host and shell report independently. A new command can arrive before the old agent's end.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum RecentAgent {
+    /// Use the live detection, if any.
+    Current,
+    /// The agent returned to the prompt.
+    Ended(Box<AgentInfo>),
+    /// The shell started another command since the last detection.
+    Superseded,
 }
 
 /// The session a terminal was started from, or is taken over with, which goes back to Recently closed if that fails.

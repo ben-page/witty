@@ -80,7 +80,7 @@ fn a_failed_restore_records_the_saved_terminal_whole() {
         "api",
         vec![whole("build"), titled("ok")],
     )]);
-    m.start_known(ts[1]);
+    m.start_known(ts[1], |_| None);
     let fx = m.drop_unstarted(ts[0], NOW);
     let [rec] = m.recently_closed() else {
         panic!("one record: {:?}", m.recently_closed());
@@ -168,7 +168,7 @@ fn a_scratch_terminal_its_failed_workspace_ends_is_recorded_whole_and_once() {
     let answers: [(&str, Answer); 2] = [
         ("its start fails too", |m, t| m.drop_unstarted(t, NOW)),
         ("it started", |m, t| {
-            m.start_known(t);
+            m.start_known(t, |_| None);
             Vec::new()
         }),
     ];
@@ -291,7 +291,7 @@ fn a_recovered_terminal_that_cannot_be_taken_over_is_recorded_as_one_that_exited
 #[test]
 fn a_terminal_taken_over_is_recorded_as_it_is_when_it_closes() {
     let (mut m, t, _) = taking_over(vec![saved_workspace("api", vec![whole_70("build")])]);
-    m.start_known(t);
+    m.start_known(t, |_| None);
     assert!(!m.goes_back_if_it_fails(t));
     m.set_title(t, "as it is now".into());
     m.close_terminal(t, NOW);
