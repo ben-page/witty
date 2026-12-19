@@ -359,3 +359,15 @@ fn right_click_on_a_single_file_also_offers_stage_all() {
         2
     );
 }
+
+#[test]
+fn folder_arrows_share_the_file_gutter_at_every_level() {
+    let mut app = board();
+    refresh(&mut app, 6, &["plain", "src/one", "src/util/two"]);
+    let out = app.frame(FrameIn::idle());
+    let x = |label| text(&out, label).1.left();
+    assert!((x("src") - x("plain")).abs() < 1.);
+    assert!((x("util") - x("one")).abs() < 1.);
+    assert!((x("one") - x("plain") - 12.).abs() < 1.);
+    assert!((x("two") - x("one") - 12.).abs() < 1.);
+}

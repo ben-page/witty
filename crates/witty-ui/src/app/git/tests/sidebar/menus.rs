@@ -382,3 +382,60 @@ fn inspect_commit_menu_explicitly_leaves_the_tree() {
     app.frame(FrameIn::idle());
     assert_eq!(read_sent(&app).1, GitQuery::Commit(1));
 }
+
+#[test]
+fn empty_groups_keep_their_menus_without_an_arrow_or_placeholder() {
+    let mut app = review();
+    click(&mut app, "Stashes");
+    let out = app.frame(FrameIn::idle());
+    let heading = text(&out, "Worktrees").1;
+    let arrow = |name| {
+        let y = text(&out, name).1.center().y;
+        shapes(&out).into_iter().any(|shape| {
+            matches!(shape, egui::Shape::Path(p) if p.points.len() == 3
+                && p.points.iter().all(|v| (v.y - y).abs() < 6. && v.x < heading.left() - 21.))
+        })
+    };
+    assert!(arrow("Worktrees"));
+    for label in ["Stashes", "Tags", "Remotes", "Submodules"] {
+        assert!(!arrow(label), "{label} is empty");
+        assert!((text(&out, label).1.left() - heading.left()).abs() < 1.);
+    }
+    assert!(
+        !shapes(&out)
+            .into_iter()
+            .any(|s| matches!(s, egui::Shape::Text(t) if t.galley.text().trim() == "None"))
+    );
+    menu(&mut app, "Stashes");
+    text(&app.frame(FrameIn::idle()), "Stash changes…");
+}
+
+#[test]
+fn sidebar_uses_the_same_columns_for_peers_folders_and_plain_rows() {
+    let mut app = board();
+    let view = app.git.views.get_mut(&TabId(9)).unwrap();
+    let mut data = view.board.take().unwrap().data;
+    data.references
+        .try_push(GitReference {
+            kind: GitRefKind::Branch,
+            name: WireText::cut("dev/nested/topic"),
+            oid: Some(WireText::cut("b".repeat(40))),
+        })
+        .unwrap();
+    view.receive(6, &GitQuery::Refresh, GitAnswer::Snapshot(data));
+    app.frame(FrameIn::idle());
+    for group in ["Remotes", "dev", "Tags", "Stashes"] {
+        click(&mut app, group);
+    }
+    let out = app.frame(FrameIn::idle());
+    let x = |label| text(&out, label).1.left();
+    assert!((x("Worktrees") - x("Working Copy")).abs() < 1.);
+    let child = x("linked");
+    for label in ["topic", "dev", "origin", "release", "stash@{0}"] {
+        assert!((x(label) - child).abs() < 1., "{label}");
+    }
+    let step = child - x("Worktrees");
+    for label in ["nested", "incoming"] {
+        assert!((x(label) - child - step).abs() < 1., "{label}");
+    }
+}

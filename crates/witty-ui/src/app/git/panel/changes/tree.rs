@@ -131,22 +131,14 @@ impl Tree {
                         let response =
                             ui.interact(rect, ui.scope_id().with(prefix), egui::Sense::click());
                         row::background(ui, &response, false, c);
-                        row::chevron(
-                            ui,
-                            rect.left_center() + vec2(10., 0.),
-                            !self.folded.contains(prefix),
-                            c,
-                        );
-                        crate::app::git::icons::Icon::Folder.paint(
-                            ui,
-                            rect.left_center() + vec2(29., 0.),
-                            c.dim,
-                        );
+                        let cols = row::columns(rect, 0.);
+                        row::chevron(ui, cols.marker, !self.folded.contains(prefix), c);
+                        crate::app::git::icons::Icon::Folder.paint(ui, cols.icon, c.dim);
                         let name = prefix.rsplit('/').next().unwrap_or(prefix);
                         crate::line_text::paint(
                             ui.painter(),
                             name,
-                            rect.left() + 44.,
+                            cols.label,
                             rect.right() - 5.,
                             rect.center().y,
                             (&egui::FontId::proportional(13.), c.strong),

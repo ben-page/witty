@@ -3,9 +3,24 @@ use super::icons::Icon;
 use crate::{chrome::ChromeColors, line_text};
 use egui::{Color32, FontId, Response, Ui, vec2};
 
-/// Align the labels of child entries under section headings.
-pub(super) const CHILD: f32 = 54.0;
-pub(super) const INDENT: f32 = 18.;
+pub(super) const INDENT: f32 = 12.;
+
+/// The optional marker uses the space before the icon. It never moves the label.
+pub(super) struct Columns {
+    pub marker: egui::Pos2,
+    pub icon: egui::Pos2,
+    pub label: f32,
+}
+
+pub(super) fn columns(rect: egui::Rect, indent: f32) -> Columns {
+    let left = rect.left_center() + vec2(indent, 0.);
+    Columns {
+        marker: left + vec2(6., 0.),
+        icon: left + vec2(21., 0.),
+        label: left.x + 35.,
+    }
+}
+
 pub(super) const FILE: f32 = 22.;
 pub(super) const ITEM: f32 = 24.;
 pub(super) const MENU: f32 = 28.;
@@ -82,7 +97,8 @@ pub(super) fn file(
     background(ui, response, active, c);
     let cell = response.rect.shrink2(vec2(9.0, 0.0));
     let y = cell.center().y;
-    Icon::File.paint(ui, cell.left_center() + vec2(7., 0.), c.dim);
+    let cols = columns(response.rect, 0.);
+    Icon::File.paint(ui, cols.icon, c.dim);
     let status = code.to_string();
     line_text::paint(
         ui.painter(),
@@ -95,7 +111,7 @@ pub(super) fn file(
     line_text::paint(
         ui.painter(),
         name,
-        cell.left() + 22.0,
+        cols.label,
         cell.right() - 18.,
         y,
         (
@@ -131,7 +147,8 @@ pub(super) fn page(
     };
     background(ui, &response, active, c);
     let p = ui.painter();
-    let mid = rect.left_center() + vec2(18.0, 0.0);
+    let cols = columns(rect, 0.);
+    let mid = cols.icon;
     let stroke = egui::Stroke::new(1.4, color);
     if title == "Terminals" {
         Icon::Terminal.paint(ui, mid, color);
@@ -158,7 +175,7 @@ pub(super) fn page(
     line_text::paint(
         p,
         title,
-        rect.left() + 35.0,
+        cols.label,
         rect.right() - 36.0,
         mid.y,
         (&FontId::proportional(14.0), color),
@@ -188,13 +205,15 @@ pub(super) fn section(
 ) -> Response {
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), 28.0), egui::Sense::click());
-    if response.clicked() {
+    if count > 0 && response.clicked() {
         *open = !*open;
     }
     if ui.is_rect_visible(rect) {
         background(ui, &response, false, c);
-        let mid = rect.left_center() + vec2(10.0, 0.0);
-        chevron(ui, mid, *open, c);
+        let cols = columns(rect, 0.);
+        if count > 0 {
+            chevron(ui, cols.marker, *open, c);
+        }
         let icon = match label {
             "Worktrees" => Icon::Worktree,
             "Branches" => Icon::Branch,
@@ -203,13 +222,13 @@ pub(super) fn section(
             "Submodules" => Icon::Module,
             _ => Icon::Remote,
         };
-        icon.paint(ui, mid + vec2(18., 0.), c.dim);
+        icon.paint(ui, cols.icon, c.dim);
         line_text::paint(
             ui.painter(),
             label,
-            rect.left() + 42.0,
+            cols.label,
             rect.right() - 40.0,
-            mid.y,
+            cols.icon.y,
             (&FontId::proportional(14.0), c.strong),
         );
         number(ui, rect, count, c.text);

@@ -130,7 +130,8 @@ impl Navigation<'_> {
         if ui.is_rect_visible(rect) {
             row::background(ui, &response, active, self.c);
             let mid = rect.center().y;
-            let start = rect.left() + row::CHILD;
+            let cols = row::columns(rect, row::INDENT);
+            let start = cols.label;
             let end = rect.right() - 6.0;
             let color = if active {
                 self.c.link_text
@@ -175,7 +176,7 @@ impl Navigation<'_> {
                     self.c.dim,
                 );
             }
-            super::Icon::Worktree.paint(ui, rect.left_center() + vec2(row::CHILD - 14., 0.), color);
+            super::Icon::Worktree.paint(ui, cols.icon, color);
         }
         response.widget_info(|| {
             egui::WidgetInfo::labeled(

@@ -198,9 +198,6 @@ impl Navigation<'_> {
         folders: &mut HashSet<Id>,
     ) -> Option<Action> {
         let mut action = None;
-        if indices.is_empty() {
-            ui.colored_label(self.c.dim, "    None");
-        }
         let mut seen = BTreeSet::new();
         'refs: for &index in indices {
             let r = &self.data.references[index as usize];
@@ -233,7 +230,7 @@ impl Navigation<'_> {
                         if let Some(r) = self.entry(ui, id, label, false, Icon::Folder, indent) {
                             row::chevron(
                                 ui,
-                                r.rect.left_center() + vec2(row::CHILD - 32., 0.),
+                                row::columns(r.rect, row::INDENT).marker,
                                 open,
                                 self.c,
                             );
@@ -306,14 +303,15 @@ impl Navigation<'_> {
         let c = self.c;
         let color = if current { c.link_text } else { c.text };
         row::background(ui, &response, false, c);
-        icon.paint(ui, rect.left_center() + vec2(row::CHILD - 14., 0.), color);
+        let cols = row::columns(rect, row::INDENT);
+        icon.paint(ui, cols.icon, color);
         if current {
-            Icon::Check.paint(ui, rect.left_center() + vec2(row::CHILD - 32., 0.), color);
+            Icon::Check.paint(ui, cols.marker, color);
         }
         line_text::paint(
             ui.painter(),
             name,
-            rect.left() + row::CHILD,
+            cols.label,
             rect.right() - 6.0,
             rect.center().y,
             (&FontId::proportional(13.0), color),
