@@ -1,4 +1,6 @@
 //! Exercise row-specific actions through the real sidebar, graph and write dispatcher.
+//! The `comparison` tests exercise actions on two selected commits.
+mod comparison;
 use super::*;
 use witty_protocol::{
     GitRefKind, GitReference,

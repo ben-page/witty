@@ -172,6 +172,28 @@ pub(super) enum Inspector {
 }
 
 impl Review {
+    /// Both the changed-files list and a path opened from it represent the same pair.
+    pub fn pair(&self) -> Option<(&Oid, &Oid)> {
+        let range = match self.here.detail.as_ref()? {
+            Detail::Explore(q) => {
+                let explore::Request::Files { range, .. } = q.as_ref() else {
+                    return None;
+                };
+                range
+            }
+            Detail::Compare {
+                range,
+                path: Some(_),
+                ..
+            } => range,
+            Detail::Compare { path: None, .. } => return None,
+        };
+        if range.merge_base {
+            return None;
+        }
+        Some((range.from.as_ref()?, &range.to))
+    }
+
     pub fn inspector(&self) -> Inspector {
         use explore::Request;
         match &self.here.detail {

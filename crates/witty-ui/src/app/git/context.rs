@@ -217,6 +217,40 @@ impl Menu<'_, '_> {
     }
 }
 
+/// While comparing, keep commands scoped to the two highlighted endpoints.
+pub(super) fn pair(ui: &mut Ui, from: &Oid, to: &Oid, commits: &[GitCommit]) -> Option<Action> {
+    let mut action = None;
+    if clicked(ui, "Reverse comparison") {
+        action = Some(Action::Review(Review::Files(Comparison {
+            from: Some(to.clone()),
+            to: from.clone(),
+            merge_base: false,
+        })));
+    }
+    if clicked(ui, "View full diff") {
+        action = Some(Action::Review(Review::Range(Comparison {
+            from: Some(from.clone()),
+            to: to.clone(),
+            merge_base: false,
+        })));
+    }
+    ui.separator();
+    if clicked(ui, "Copy both commit IDs") {
+        ui.ctx().copy_text(format!("{from}\n{to}"));
+    }
+    if clicked(ui, "Copy both commit summaries") {
+        let info = |id: &Oid| {
+            commits.iter().find(|m| &m.oid == id).map_or_else(
+                || id.to_string(),
+                |m| format!("{id}\n{} · {}\n{}", m.author, m.date, m.subject),
+            )
+        };
+        ui.ctx()
+            .copy_text(format!("{}\n\n{}", info(from), info(to)));
+    }
+    action
+}
+
 pub(super) fn commit(
     ui: &mut Ui,
     state: &mut State,

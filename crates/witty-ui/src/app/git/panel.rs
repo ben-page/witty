@@ -197,6 +197,7 @@ fn contents(
                     data,
                     page: view.review.page.as_deref(),
                     selected: view.review.here.commit.as_deref(),
+                    pair: view.review.pair(),
                     marked: view.review.marked.as_deref(),
                     reveal: std::mem::take(&mut view.reveal),
                     inspector: view.review.inspector(),

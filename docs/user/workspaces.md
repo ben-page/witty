@@ -299,7 +299,8 @@ tab adds nothing to Recently Closed. Closing the last tab still checks a running
    or Shift-click the end of a range. Ctrl+A (Command+A on macOS) selects all eligible files
    in the focused list, including those off screen. Filtering or folding removes hidden files
    from the selection. Click **Stage (3)** or **Unstage (3)** for a selection of three files,
-   or right-click any selected file. Click a single file or press Escape to leave multi-select.
+   or press Enter in the focused list. Right-click a selected file to copy all selected paths.
+   Click a single file or press Escape to leave multi-select.
 
    **Stage all** and **Unstage all** include files hidden by filters and folded folders.
    They require a complete list. Right-click a pane heading for these commands during
@@ -319,9 +320,11 @@ tab adds nothing to Recently Closed. Closing the last tab still checks a running
    to this tab and worktree in the same window.
 
 **Stage** and **Unstage** apply immediately to files, hunks and selected lines.
-**Discard edits** and **Delete untracked** still ask for confirmation.
-Discarding restores tracked content from the index. Deleting permanently
-removes selected untracked files. Check which paths the confirmation lists before continuing.
+To discard changes, select files in **Unstaged** and right-click the selection.
+**Discard** restores tracked files from the index, keeping any staged changes.
+**Delete** permanently removes untracked files. Each command asks for confirmation and
+lists the affected paths. If you select both kinds, choose which group to review from the
+menu. With just one kind selected, the Delete key opens the corresponding confirmation.
 
 ### Manage branches, stashes and worktrees
 
@@ -504,6 +507,13 @@ visible page by subject, author, ref or ID. Clear it to see the graph again.
 Use **Search history** for a message, author, commit ID or prefix, dates or a repository-relative
 path. Dates use the committer's day in UTC, including both endpoints. The search uses the starting
 ref selected under **Refs**. Choose **Reset** to return to all refs.
+
+Click a commit and Ctrl-click a second commit (Command-click on macOS) to compare them.
+**Changes** highlights both graph rows and lists the files that differ. The lower row in the
+graph is **From**, and the upper row is **To**. Choose **Swap** to reverse the comparison.
+Right-click either highlighted row to view the full diff or copy both commit IDs or summaries.
+
+To choose the starting point yourself or compare branches, use the context menu.
 
 1. Right-click the older commit or a sidebar branch and choose **Compare → Mark for comparison**.
 2. Right-click the other commit or branch. **Compare → Compare with marked** shows the difference between

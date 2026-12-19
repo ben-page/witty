@@ -59,7 +59,9 @@ pub(super) fn row(
 ) {
     let head = input.data.head.as_ref() == Some(&commit.oid);
     let marked = input.marked == Some(commit.oid.as_str());
-    super::super::row::background(ui, r, input.selected == Some(commit.oid.as_str()), c);
+    let selected = input.selected == Some(commit.oid.as_str())
+        || input.pair.is_some_and(|(from, _)| from == &commit.oid);
+    super::super::row::background(ui, r, selected, c);
     let rect = r.rect;
     if width > 0.0
         && let Some(lane) = input.graph().lanes.get(index)
@@ -132,7 +134,7 @@ pub(super) fn row(
         }
         ui.monospace(commit.oid.as_str());
         ui.label(format!("{}  ·  {}", commit.author, commit.date));
-        ui.weak("Double-click to browse the tree. Right-click for comparisons.");
+        ui.weak("Ctrl/Cmd-click a second commit to compare. Double-click to browse the tree.");
     });
 }
 

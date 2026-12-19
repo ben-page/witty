@@ -64,8 +64,8 @@ fn pick(app: &mut ClientApp, label: &str, staged: bool, mods: Modifiers) {
     app.frame(FrameIn::new(vec![egui::Event::ModifiersChanged(Modifiers::NONE)]).after(0.04));
 }
 
-fn batch(app: &ClientApp, kind: stage::Action, generation: u64, rows: &[u32]) {
-    let (_, g, cmd) = action(app);
+fn batch(app: &ClientApp, kind: stage::Action, generation: u64, rows: &[u32]) -> u64 {
+    let (id, g, cmd) = action(app);
     assert_eq!(g, generation);
     let Command::Prepare(Request::Stage(request)) = cmd else {
         panic!("expected staging")
@@ -80,6 +80,7 @@ fn batch(app: &ClientApp, kind: stage::Action, generation: u64, rows: &[u32]) {
             .map(|&r| PathKey::status(g, r, false))
             .collect::<Vec<_>>()
     );
+    id
 }
 
 #[test]
@@ -243,4 +244,116 @@ fn a_range_skips_conflicts_but_includes_untracked_files() {
     ]));
     click(&mut app, "Stage (3)");
     batch(&app, stage::Action::Stage, 3, &[1, 2, 3]);
+}
+
+fn menu(app: &mut ClientApp, label: &str) {
+    let pos = text(&app.frame(FrameIn::idle()), label).1.center();
+    super::super::sidebar::point(app, pos, PointerButton::Secondary);
+    app.frame(FrameIn::idle());
+}
+
+#[test]
+fn selected_discard_requires_confirmation_for_exactly_the_selected_files() {
+    let mut app = board();
+    pick(&mut app, "plain", false, Modifiers::NONE);
+    pick(&mut app, "two", false, Modifiers::COMMAND);
+    menu(&mut app, "two");
+    click(&mut app, "Discard changes in 2 files…");
+    let request = batch(&app, stage::Action::Discard, 3, &[0, 2]);
+    event(&mut app, request, review(true));
+    app.frame(FrameIn::idle());
+    assert_eq!(app.take_sent(), []);
+    click(&mut app, "Cancel");
+    assert_eq!(action(&app), (request, 3, Command::Cancel(55)));
+}
+
+#[test]
+fn mixed_selection_separates_tracked_changes_from_untracked_deletion() {
+    for (label, kind, rows) in [
+        (
+            "Discard changes in 2 files…",
+            stage::Action::Discard,
+            vec![0, 2],
+        ),
+        ("Delete 1 untracked file…", stage::Action::Delete, vec![1]),
+    ] {
+        let mut app = ready();
+        let GitAnswer::Snapshot(mut data) = files(&["alpha", "beta", "gamma"]) else {
+            panic!()
+        };
+        data.files[1].xy = *b"??";
+        let view = app.git.views.get_mut(&TabId(9)).unwrap();
+        view.pending = None;
+        view.receive(3, &GitQuery::Refresh, GitAnswer::Snapshot(data));
+        view.next_read(0., true);
+        app.git.serial = 3;
+        app.frame(FrameIn::idle());
+        pick(&mut app, "alpha", false, Modifiers::NONE);
+        pick(&mut app, "gamma", false, Modifiers::SHIFT);
+        menu(&mut app, "beta");
+        click(&mut app, label);
+        let request = batch(&app, kind, 3, &rows);
+        event(&mut app, request, review(true));
+        app.frame(FrameIn::idle());
+        assert_eq!(app.take_sent(), []);
+        click(&mut app, "Apply now");
+        assert_eq!(action(&app), (request, 3, Command::Confirm(55)));
+    }
+}
+
+#[test]
+fn file_list_keys_act_on_the_focused_selection() {
+    for (key, staged, kind) in [
+        (Key::Enter, false, stage::Action::Stage),
+        (Key::Enter, true, stage::Action::Unstage),
+        (Key::Delete, false, stage::Action::Discard),
+    ] {
+        let mut app = board();
+        pick(&mut app, "one", staged, Modifiers::NONE);
+        pick(&mut app, "two", staged, Modifiers::COMMAND);
+        app.frame(FrameIn::new(vec![test_events::press(key)]));
+        batch(&app, kind, 3, &[1, 2]);
+    }
+}
+
+#[test]
+fn context_commands_follow_the_number_of_selected_files() {
+    let mut app = board();
+    pick(&mut app, "one", false, Modifiers::NONE);
+    pick(&mut app, "two", false, Modifiers::COMMAND);
+    // The diff header can still open its preview. The menu must not add a second editor action.
+    let editors = |out: &egui::FullOutput| {
+        shapes(out)
+            .into_iter()
+            .filter(|s| matches!(s, egui::Shape::Text(t) if t.galley.text() == "Open in Editor"))
+            .count()
+    };
+    let before = editors(&app.frame(FrameIn::idle()));
+    menu(&mut app, "two");
+    let out = app.frame(FrameIn::idle());
+    assert_eq!(editors(&out), before);
+    text(&out, "Copy full paths");
+    let pos = text(&out, "Copy relative paths").1.center();
+    app.frame(FrameIn::new(vec![egui::Event::PointerMoved(pos)]).after(0.04));
+    app.frame(FrameIn::new(vec![test_events::primary(pos, true)]).after(0.04));
+    let out = app.frame(FrameIn::new(vec![test_events::primary(pos, false)]).after(0.04));
+    assert!(
+        out.platform_output
+            .commands
+            .contains(&egui::OutputCommand::CopyText("src/one\nsrc/two".into()))
+    );
+}
+
+#[test]
+fn right_click_on_a_single_file_also_offers_stage_all() {
+    let mut app = board();
+    menu(&mut app, "two");
+    let out = app.frame(FrameIn::idle());
+    assert_eq!(
+        shapes(&out)
+            .into_iter()
+            .filter(|s| matches!(s, egui::Shape::Text(t) if t.galley.text() == "Stage all"))
+            .count(),
+        2
+    );
 }

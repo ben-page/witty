@@ -67,6 +67,7 @@ impl Screen {
                     page: self.page.as_ref(),
                     selected: self.selected.as_deref(),
                     marked: None,
+                    pair: None,
                     reveal: self.selected.is_some(),
                     inspector: super::super::review::Inspector::Commit,
                 },

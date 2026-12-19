@@ -195,6 +195,58 @@ struct List<'a, 'b> {
 }
 
 impl List<'_, '_> {
+    fn menu(&mut self, ui: &mut Ui, row: u32, staged: bool) -> Option<Action> {
+        let cx = self.cx;
+        let path = cx.data.files[row as usize].path.as_str();
+        let multiple = self.selection.multiple(staged, path);
+        if !multiple {
+            if let Some(action) = detail::working(ui, cx.data, cx.generation, row, None) {
+                return Some(action);
+            }
+            ui.separator();
+        }
+        if let Some(intent) = self.selection.file_actions(ui, self.state, cx, row, staged) {
+            return Some(intent.into());
+        }
+        if !multiple && !self.state.active() && !cx.data.files[row as usize].conflict {
+            ui.separator();
+            if let Some(intent) = stage::State::bulk(ui, cx, staged) {
+                return Some(intent.into());
+            }
+        }
+        ui.separator();
+        let labels = if multiple {
+            ["Copy relative paths", "Copy full paths"]
+        } else {
+            ["Copy relative path", "Copy full path"]
+        };
+        for (full, label) in [false, true].into_iter().zip(labels) {
+            if ui.button(label).clicked() {
+                let format_path = |p: &str| {
+                    if full {
+                        format!("{}/{}", cx.data.root.trim_end_matches('/'), p)
+                    } else {
+                        p.to_owned()
+                    }
+                };
+                let text = if multiple {
+                    self.order
+                        .iter()
+                        .map(|&r| cx.data.files[r as usize].path.as_str())
+                        .filter(|p| self.selection.includes(staged, p))
+                        .map(format_path)
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                } else {
+                    format_path(path)
+                };
+                ui.ctx().copy_text(text);
+                ui.close();
+            }
+        }
+        None
+    }
+
     fn file(
         &mut self,
         ui: &mut Ui,
@@ -204,8 +256,7 @@ impl List<'_, '_> {
     ) -> Option<Action> {
         let mut picked = None;
         let cx = self.cx;
-        let state = &mut *self.state;
-        let (generation, selected, c) = (cx.generation, cx.selected.as_ref(), cx.c);
+        let (selected, c) = (cx.selected.as_ref(), cx.c);
         let group = change.group;
 
         let staged = group == Group::Staged;
@@ -239,29 +290,8 @@ impl List<'_, '_> {
         );
         response.context_menu(|ui| {
             super::super::context::popup(ui, |ui| {
-                if let Some(intent) = self
-                    .selection
-                    .file_actions(ui, state, cx, change.row, staged)
-                {
-                    picked = Some(intent.into());
-                    ui.close();
-                }
-                ui.separator();
-                if let Some(action) = detail::working(ui, cx.data, generation, change.row, None) {
-                    picked = Some(action);
-                    ui.close();
-                }
-                ui.separator();
-                if ui.button("Copy relative path").clicked() {
-                    ui.ctx().copy_text(file.path.to_string());
-                    ui.close();
-                }
-                if ui.button("Copy full path").clicked() {
-                    ui.ctx().copy_text(format!(
-                        "{}/{}",
-                        cx.data.root.trim_end_matches('/'),
-                        file.path
-                    ));
+                picked = self.menu(ui, change.row, staged);
+                if picked.is_some() {
                     ui.close();
                 }
             });
@@ -270,12 +300,26 @@ impl List<'_, '_> {
             ui.label(name);
             if !file.conflict {
                 ui.weak("Ctrl/Cmd-click to toggle. Shift-click to select a range.");
+                ui.weak(if staged {
+                    "Enter to unstage."
+                } else {
+                    "Enter to stage. Delete to review discard or deletion."
+                });
             }
         });
-        if response.has_focus()
-            && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::A))
-        {
-            self.selection.all(cx, self.order, staged);
+        if response.has_focus() && !self.state.active() && !egui::Popup::is_any_open(ui.ctx()) {
+            use egui::{Key, Modifiers};
+            if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::A)) {
+                self.selection.all(cx, self.order, staged);
+            }
+            for key in [Key::Enter, Key::Delete] {
+                if ui.input_mut(|i| i.consume_key(Modifiers::NONE, key)) {
+                    return self
+                        .selection
+                        .shortcut(cx, change.row, staged, key == Key::Delete)
+                        .map(Action::from);
+                }
+            }
         }
         if response.clicked() {
             response.request_focus();
@@ -285,7 +329,7 @@ impl List<'_, '_> {
                 .click(cx, self.order, change.row, staged, mods);
             if response.double_clicked()
                 && !self.selection.modified
-                && !state.active()
+                && !self.state.active()
                 && !file.conflict
             {
                 return stage::State::toggle(cx, change.row, staged).map(Action::from);

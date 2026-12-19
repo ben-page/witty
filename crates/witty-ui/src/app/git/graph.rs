@@ -7,7 +7,7 @@ use crate::chrome::ChromeColors;
 use egui::{ScrollArea, Sense, Ui, vec2};
 use witty_protocol::{
     GitCommit, GitSnapshot,
-    review::{Comparison, history},
+    review::{Comparison, Oid, history},
 };
 
 mod controls;
@@ -72,6 +72,7 @@ pub(super) struct Input<'a> {
     pub page: Option<&'a history::Page>,
     pub selected: Option<&'a str>,
     pub marked: Option<&'a str>,
+    pub pair: Option<(&'a Oid, &'a Oid)>,
     pub reveal: bool,
     pub inspector: super::review::Inspector,
 }
@@ -151,8 +152,14 @@ pub(super) fn draw(
                 .or(selected.take());
             response.context_menu(|ui| {
                 context::popup(ui, |ui| {
-                    selected =
-                        context::commit(ui, state, cx, commit, input.marked).or(selected.take());
+                    let action = if let Some((from, to)) = input.pair
+                        && (&commit.oid == from || &commit.oid == to)
+                    {
+                        context::pair(ui, from, to, input.commits())
+                    } else {
+                        context::commit(ui, state, cx, commit, input.marked)
+                    };
+                    selected = action.or(selected.take());
                 });
             });
         }
@@ -166,24 +173,37 @@ fn activate(ui: &Ui, r: &egui::Response, commit: &GitCommit, input: Input<'_>) -
         at: id.clone(),
         folder: None,
     };
-    let compare = |merge_base| Intent::Compare {
-        to: id.clone(),
-        merge_base,
-    };
-    let can_compare = input.marked.is_some_and(|mark| mark != id.as_str());
-    if r.double_clicked() {
+    let mods = ui.input(|i| i.modifiers);
+    if r.double_clicked() && !(mods.shift || mods.command || mods.ctrl) {
         return Some(tree());
     }
-    if r.clicked() {
-        return Some(if ui.input(|i| i.modifiers.command) {
-            Intent::Mark(id.clone())
-        } else if can_compare && ui.input(|i| i.modifiers.shift) {
-            compare(false)
-        } else {
-            input.inspector.open(id.clone())
+    if !r.clicked() {
+        return None;
+    }
+    if mods.shift && input.marked.is_some_and(|mark| mark != id.as_str()) {
+        return Some(Intent::Compare {
+            to: id.clone(),
+            merge_base: false,
         });
     }
-    None
+    if mods.command || mods.ctrl || mods.shift {
+        // History is newest first. Choose the same direction regardless of click order.
+        let mut endpoints = input
+            .commits()
+            .iter()
+            .filter(|m| Some(m.oid.as_str()) == input.selected || m.oid == *id);
+        if let (Some(newer), Some(older)) = (endpoints.next(), endpoints.next()) {
+            return Some(Intent::Files(Comparison {
+                from: Some(older.oid.clone()),
+                to: newer.oid.clone(),
+                merge_base: false,
+            }));
+        }
+        if mods.command || mods.ctrl {
+            return Some(Intent::Mark(id.clone()));
+        }
+    }
+    Some(input.inspector.open(id.clone()))
 }
 
 pub(super) fn parent_comparison(ui: &mut Ui, commit: &GitCommit) -> Option<Comparison> {

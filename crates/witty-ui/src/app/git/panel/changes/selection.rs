@@ -1,10 +1,10 @@
 //! Range selection follows the displayed tree order. Keep paths across refreshes but
-//! resolve them to fresh status handles only when the user requests an index edit.
+//! resolve them to fresh status handles only when the user requests a file action.
 use super::{Change, Tree, stage, write};
 use egui::{Modifiers, Ui};
 use std::collections::BTreeSet;
 use witty_core::git::stage::Action;
-use witty_protocol::{GitQuery, GitSnapshot};
+use witty_protocol::{GitQuery, GitSnapshot, write::stage::Action as Edit};
 
 #[derive(Default)]
 pub(super) struct Pane {
@@ -51,6 +51,8 @@ pub(super) struct Selection {
     anchor: Option<String>,
     names: BTreeSet<String>,
     pub modified: bool,
+    discard: usize,
+    delete: usize,
 }
 
 impl Selection {
@@ -74,6 +76,22 @@ impl Selection {
         {
             self.anchor = None;
         }
+        self.recount(data);
+    }
+
+    // A mixed selection offers separate reviews. Keep the counts off the paint path.
+    fn recount(&mut self, data: &GitSnapshot) {
+        self.discard = 0;
+        self.delete = 0;
+        if self.staged || !self.modified || self.names.is_empty() {
+            return;
+        }
+        for f in &data.files {
+            if self.names.contains(f.path.as_str()) {
+                self.discard += usize::from(Action::Discard.accepts(f.xy, f.conflict));
+                self.delete += usize::from(Action::Delete.accepts(f.xy, f.conflict));
+            }
+        }
     }
 
     pub fn pane(&self) -> usize {
@@ -86,6 +104,10 @@ impl Selection {
 
     pub fn active(&self, staged: bool) -> bool {
         self.staged == staged && self.modified && !self.names.is_empty()
+    }
+
+    pub fn multiple(&self, staged: bool, path: &str) -> bool {
+        self.names.len() > 1 && self.includes(staged, path)
     }
 
     pub fn highlighted(&self, staged: bool, path: &str, preview: bool) -> bool {
@@ -136,6 +158,7 @@ impl Selection {
         } else {
             self.anchor = Some(path(row).to_owned());
             if toggle && self.names.remove(path(row)) {
+                self.recount(cx.data);
                 let remaining = order
                     .iter()
                     .copied()
@@ -148,6 +171,7 @@ impl Selection {
             }
             self.names.insert(path(row).to_owned());
         }
+        self.recount(cx.data);
         GitQuery::File { row, staged }
     }
 
@@ -160,6 +184,7 @@ impl Selection {
                 .map(|&r| cx.data.files[r as usize].path.to_string()),
         );
         self.modified = !self.names.is_empty();
+        self.recount(cx.data);
     }
 
     pub fn file_actions(
@@ -174,7 +199,26 @@ impl Selection {
             if state.active() {
                 return None;
             }
-            return self.button(ui, cx, false);
+            let mut picked = self.button(ui, cx, false);
+            for (action, count) in [(Edit::Discard, self.discard), (Edit::Delete, self.delete)] {
+                if count == 0 {
+                    continue;
+                }
+                let noun = if count == 1 { "file" } else { "files" };
+                let title = if action == Edit::Discard {
+                    format!("Discard changes in {count} {noun}…")
+                } else {
+                    format!("Delete {count} untracked {noun}…")
+                };
+                let mut button = egui::Button::new(title);
+                if count == self.names.len() && egui::containers::menu::is_in_menu(ui) {
+                    button = button.shortcut_text("Delete");
+                }
+                if ui.add(button).clicked() {
+                    picked = stage::State::selected_files(cx, action, &self.names, count);
+                }
+            }
+            return picked;
         }
         state.file(ui, cx, row, staged)
     }
@@ -194,13 +238,52 @@ impl Selection {
         } else {
             format!("{verb} {count} files")
         };
+        let mut button = egui::Button::new(title);
+        if !header && egui::containers::menu::is_in_menu(ui) {
+            button = button.shortcut_text("Enter");
+        }
         if ui
-            .button(title)
+            .add(button)
             .on_hover_text(format!("{verb} selected files"))
             .clicked()
         {
-            return stage::State::selected_files(cx, self.staged, &self.names);
+            return self.submit(cx, false);
         }
         None
+    }
+
+    fn submit(&self, cx: &write::Context<'_>, destructive: bool) -> Option<write::Intent> {
+        let count = self.names.len();
+        let action = match (self.staged, destructive) {
+            (true, false) => Edit::Unstage,
+            (false, false) => Edit::Stage,
+            (false, true) if self.discard == count => Edit::Discard,
+            (false, true) if self.delete == count => Edit::Delete,
+            _ => return None,
+        };
+        stage::State::selected_files(cx, action, &self.names, count)
+    }
+
+    pub fn shortcut(
+        &self,
+        cx: &write::Context<'_>,
+        row: u32,
+        staged: bool,
+        destructive: bool,
+    ) -> Option<write::Intent> {
+        if self.modified {
+            if !self.active(staged) {
+                return None;
+            }
+            return self.submit(cx, destructive);
+        }
+        if !destructive {
+            return stage::State::toggle(cx, row, staged);
+        }
+        if staged {
+            return None;
+        }
+        stage::State::single(cx, row, Edit::Discard)
+            .or_else(|| stage::State::single(cx, row, Edit::Delete))
     }
 }

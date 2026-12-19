@@ -33,7 +33,11 @@ fn tabs(ui: &mut Ui, view: &View, at: &Oid, c: &ChromeColors) -> Option<Action> 
                 ui.painter()
                     .hline(r.rect.x_range(), r.rect.bottom(), Stroke::new(2., c.accent));
             }
-            if r.clicked() {
+            if r.clicked()
+                && !(active
+                    && mode == Inspector::Changes
+                    && matches!(view.review.here.detail, Some(Detail::Explore(_))))
+            {
                 let intent = if mode == Inspector::Changes
                     && let Some(Detail::Compare { range, .. }) = &view.review.here.detail
                 {
@@ -45,28 +49,64 @@ fn tabs(ui: &mut Ui, view: &View, at: &Oid, c: &ChromeColors) -> Option<Action> 
             }
         }
     });
-    if current != Inspector::Commit {
-        let commit = detail::find_commit(view, &view.board.as_ref()?.data, at);
-        let summary = commit.map_or_else(
-            || at.to_string(),
-            |m| {
-                [
-                    detail::short(at),
-                    m.author.as_str(),
-                    m.date.as_str(),
-                    m.subject.as_str(),
-                ]
-                .into_iter()
-                .filter(|s| !s.is_empty())
-                .collect::<Vec<_>>()
-                .join("   ·   ")
-            },
-        );
-        ui.add(Label::new(RichText::new(&summary).color(c.strong)).truncate())
-            .on_hover_text(summary);
+    if let Some((from, to)) = view.review.pair() {
+        ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .button("Swap")
+                    .on_hover_text("Reverse comparison")
+                    .clicked()
+                {
+                    action = Some(Action::Review(Intent::Files(Comparison {
+                        from: Some(to.clone()),
+                        to: from.clone(),
+                        merge_base: false,
+                    })));
+                }
+                ui.vertical(|ui| {
+                    revision(ui, view, from, Some(("From", c.error_text)), c);
+                    revision(ui, view, to, Some(("To", c.status_text.done)), c);
+                });
+            });
+        });
+    } else if current != Inspector::Commit {
+        revision(ui, view, at, None, c);
     }
     ui.separator();
     action
+}
+
+fn revision(
+    ui: &mut Ui,
+    view: &View,
+    at: &Oid,
+    side: Option<(&str, egui::Color32)>,
+    c: &ChromeColors,
+) {
+    let Some(board) = view.board.as_ref() else {
+        return;
+    };
+    ui.horizontal(|ui| {
+        if let Some((label, color)) = side {
+            ui.add_sized([40., 18.], Label::new(RichText::new(label).color(color)));
+        }
+        if ui
+            .link(RichText::new(detail::short(at)).monospace())
+            .on_hover_text(format!("Copy commit ID\n{at}"))
+            .clicked()
+        {
+            ui.ctx().copy_text(at.to_string());
+        }
+        if let Some(m) = detail::find_commit(view, &board.data, at) {
+            let summary = [m.author.as_str(), m.date.as_str(), m.subject.as_str()]
+                .into_iter()
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join("   ·   ");
+            ui.add(Label::new(RichText::new(&summary).color(c.strong)).truncate())
+                .on_hover_text(summary);
+        }
+    });
 }
 
 pub(super) fn draw(

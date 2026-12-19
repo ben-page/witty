@@ -189,19 +189,15 @@ impl State {
 
     pub(in crate::app::git) fn selected_files(
         cx: &Context<'_>,
-        staged: bool,
+        action: Action,
         names: &BTreeSet<String>,
+        expected: usize,
     ) -> Option<Intent> {
-        let action = if staged {
-            Action::Unstage
-        } else {
-            Action::Stage
-        };
         let rows = matching(cx.data, action)
             .filter(|(_, file)| names.contains(file.path.as_str()))
             .map(|(i, _)| i)
             .collect::<Vec<_>>();
-        if rows.len() != names.len() {
+        if rows.len() != expected {
             return None;
         }
         send(cx.generation, action, rows.into_iter())
@@ -213,6 +209,14 @@ impl State {
         } else {
             Action::Stage
         };
+        Self::single(cx, row, action)
+    }
+
+    pub(in crate::app::git) fn single(
+        cx: &Context<'_>,
+        row: u32,
+        action: Action,
+    ) -> Option<Intent> {
         if !accepts(cx.data.files.get(row as usize)?, action) {
             return None;
         }
@@ -236,10 +240,17 @@ impl State {
             (Action::Discard, "Discard file changes…"),
             (Action::Delete, "Delete file…"),
         ] {
-            if (action == Action::Unstage) == staged
-                && accepts(file, action)
-                && ui.button(label).clicked()
-            {
+            if (action == Action::Unstage) != staged || !accepts(file, action) {
+                continue;
+            }
+            let mut button = Button::new(label);
+            if egui::containers::menu::is_in_menu(ui) {
+                button = button.shortcut_text(match action {
+                    Action::Stage | Action::Unstage => "Enter",
+                    Action::Discard | Action::Delete => "Delete",
+                });
+            }
+            if ui.add(button).clicked() {
                 return send(cx.generation, action, std::iter::once(row as usize));
             }
         }
