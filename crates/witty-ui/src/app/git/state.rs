@@ -95,7 +95,7 @@ pub(super) struct View {
     pub compact_patch: bool,
     pub reveal: bool,
     pub history: graph::History,
-    pub trees: [super::panel::Tree; 2],
+    pub trees: super::panel::Paths,
     pub viewer: diff::Viewer,
     pub sidebar: super::panel::Sidebar,
     pub review: super::review::Review,
@@ -133,7 +133,7 @@ impl View {
             compact_patch: false,
             reveal: false,
             history: graph::History::default(),
-            trees: Default::default(),
+            trees: super::panel::Paths::default(),
             viewer: diff::Viewer::default(),
             sidebar: super::panel::Sidebar::default(),
             review: super::review::Review::default(),
@@ -202,6 +202,7 @@ impl View {
     }
 
     pub fn switch(&mut self, page: GitPageView) {
+        self.sidebar.terminals = false;
         if self.page == page {
             return;
         }

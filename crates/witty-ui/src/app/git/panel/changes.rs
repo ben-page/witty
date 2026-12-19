@@ -7,36 +7,84 @@ use super::super::{
     state::{Board, Change, Group},
 };
 use super::{Action, detail, write};
-use egui::{Align, Layout, Panel, ScrollArea, Ui};
+use egui::{Align, Layout, Panel, Ui};
 pub(in crate::app::git) use tree::Tree;
+
+#[derive(Default)]
+pub(in crate::app::git) struct Paths {
+    panes: [Tree; 2],
+    filter: String,
+    flat: bool,
+}
 
 pub(super) fn draw(
     ui: &mut Ui,
     b: &Board,
     cx: &write::Context<'_>,
     state: &mut write::State,
-    trees: &mut [Tree; 2],
+    paths: &mut Paths,
 ) -> Option<Action> {
     let split = b
         .changes
         .partition_point(|change| change.group != Group::Staged);
     let (unstaged, staged) = b.changes.split_at(split);
+    ui.spacing_mut().item_spacing.y = 0.;
+    let mut changed = false;
+    if ui.available_height() > 200. || !paths.filter.is_empty() {
+        egui::Frame::new().inner_margin(6.).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                changed = ui
+                    .add(
+                        egui::TextEdit::singleline(&mut paths.filter)
+                            .hint_text("Filter files…")
+                            .desired_width((ui.available_width() - 64.).max(48.)),
+                    )
+                    .changed();
+                if ui
+                    .button(if paths.flat { "Tree" } else { "List" })
+                    .clicked()
+                {
+                    paths.flat = !paths.flat;
+                    changed = true;
+                }
+            });
+        });
+    }
+    let filter = paths.filter.trim().to_lowercase();
+    for (tree, rows) in paths.panes.iter_mut().zip([unstaged, staged]) {
+        if changed {
+            tree.invalidate();
+        }
+        tree.load(
+            rows.iter()
+                .map(|r| b.data.files[r.row as usize].path.as_str()),
+            cx.generation,
+            &filter,
+            paths.flat,
+        );
+    }
     let height = ui.available_height();
     let mut picked = None;
-    Panel::top(("unstaged", cx.tab))
+    let split = Panel::top(("unstaged", cx.tab))
         .resizable(true)
         .default_size(height * 0.5)
         .size_range(70.0..=(height - 102.0).max(70.0))
-        .frame(egui::Frame::NONE.inner_margin(egui::Margin {
-            bottom: 8,
-            ..Default::default()
-        }))
+        .frame(egui::Frame::NONE)
         .show(ui, |ui| {
             ui.set_min_height(ui.available_height());
-            picked = pane(ui, b, cx, state, unstaged, false, &mut trees[0]);
+            picked = pane(ui, b, cx, state, unstaged, false, &mut paths.panes[0]);
         });
-    ui.add_space(9.);
-    pane(ui, b, cx, state, staged, true, &mut trees[1]).or(picked)
+    let edge = split.response.rect;
+    let hover = ui.rect_contains_pointer(egui::Rect::from_x_y_ranges(
+        edge.x_range(),
+        edge.bottom() - 5. ..=edge.bottom() + 5.,
+    ));
+    ui.painter().hline(
+        edge.x_range(),
+        edge.bottom(),
+        egui::Stroke::new(2., if hover { cx.c.accent } else { cx.c.button_edge }),
+    );
+    pane(ui, b, cx, state, staged, true, &mut paths.panes[1]).or(picked)
 }
 
 fn pane(
@@ -50,29 +98,36 @@ fn pane(
 ) -> Option<Action> {
     let title = if staged { "Staged" } else { "Unstaged" };
     let mut picked = None;
-    ui.horizontal_wrapped(|ui| {
-        let heading = egui::RichText::new(format!("{title}   {}", rows.len()))
-            .color(cx.c.strong)
-            .strong()
-            .size(14.);
-        ui.add(egui::Label::new(heading).sense(egui::Sense::click()))
-            .context_menu(|ui| {
-                if ui
-                    .add_enabled(!state.active(), egui::Button::new("Choose files…"))
-                    .clicked()
-                {
-                    state.stage.choose(cx);
-                    ui.close();
-                }
+    egui::Frame::new()
+        .inner_margin(egui::Margin::symmetric(8, 5))
+        .fill(cx.c.card_header)
+        .stroke(egui::Stroke::new(1., cx.c.divider))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.horizontal_wrapped(|ui| {
+                let heading = egui::RichText::new(format!("{title}   {}", rows.len()))
+                    .color(cx.c.strong)
+                    .strong()
+                    .size(14.);
+                ui.add(egui::Label::new(heading).sense(egui::Sense::click()))
+                    .context_menu(|ui| {
+                        if ui
+                            .add_enabled(!state.active(), egui::Button::new("Choose files…"))
+                            .clicked()
+                        {
+                            state.stage.choose(cx);
+                            ui.close();
+                        }
+                    });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    picked = ui
+                        .add_enabled_ui(!state.active(), |ui| stage::State::bulk(ui, cx, staged))
+                        .inner
+                        .map(Action::from);
+                });
             });
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            picked = ui
-                .add_enabled_ui(!state.active(), |ui| stage::State::bulk(ui, cx, staged))
-                .inner
-                .map(Action::from);
         });
-    });
-    ui.separator();
+    ui.add_space(3.);
     if rows.is_empty() {
         ui.weak(if b.changes.is_empty() && !staged {
             "Working tree clean"
@@ -83,55 +138,16 @@ fn pane(
         });
         return picked;
     }
-    tree.load(&b.data, rows, cx.generation);
-    let mut toggle = None;
-    ScrollArea::vertical()
-        .id_salt(("files", cx.tab, title))
-        .auto_shrink([false, false])
-        .show_rows(ui, 26., tree.entries.len(), |ui, range| {
-            for entry in &tree.entries[range] {
-                let change = &rows[entry.index];
-                let path = b.data.files[change.row as usize].path.as_str();
-                let mut rect = ui.allocate_space(egui::vec2(ui.available_width(), 26.)).1;
-                rect.set_left(rect.left() + f32::from(entry.depth) * 13.);
-                if let Some(end) = entry.folder {
-                    let prefix = &path[..end];
-                    let response = ui.interact(
-                        rect,
-                        ui.scope_id().with((staged, prefix)),
-                        egui::Sense::click(),
-                    );
-                    row::background(ui, &response, false, cx.c);
-                    row::chevron(
-                        ui,
-                        rect.left_center() + egui::vec2(10., 0.),
-                        !tree.collapsed(prefix),
-                        cx.c,
-                    );
-                    let name = prefix.rsplit('/').next().unwrap_or(prefix);
-                    crate::line_text::paint(
-                        ui.painter(),
-                        name,
-                        rect.left() + 23.,
-                        rect.right() - 5.,
-                        rect.center().y,
-                        (&egui::FontId::proportional(13.), cx.c.strong),
-                    );
-                    if response.on_hover_text(prefix).clicked() {
-                        toggle = Some(prefix);
-                    }
-                } else {
-                    let name = path
-                        .splitn(usize::from(entry.depth) + 1, '/')
-                        .last()
-                        .unwrap_or(path);
-                    picked = file(ui, b, cx, state, change, rect, name).or(picked.take());
-                }
-            }
-        });
-    if let Some(path) = toggle {
-        tree.toggle(path);
-    }
+    let path = |index: usize| b.data.files[rows[index].row as usize].path.as_str();
+    tree.show(
+        ui,
+        ("files", cx.tab, title),
+        cx.c,
+        path,
+        |ui, index, rect, leaf| {
+            picked = file(ui, b, cx, state, &rows[index], rect, leaf).or(picked.take());
+        },
+    );
     picked
 }
 
@@ -157,7 +173,7 @@ fn file(
     let q = change.query();
     let name = file.original.as_ref().map_or_else(
         || file.path.to_string(),
-        |from| format!("{from} → {}", file.path),
+        |from| format!("{from} to {}", file.path),
     );
     let color = match code {
         'A' | '?' => c.status_text.done,
@@ -176,14 +192,30 @@ fn file(
         c,
     );
     response.context_menu(|ui| {
-        if let Some(intent) = state.file(ui, cx, change.row, group == Group::Staged) {
-            picked = Some(intent.into());
-            ui.close();
-        }
-        if let Some(action) = detail::working(ui, &b.data, generation, change.row, None) {
-            picked = Some(action);
-            ui.close();
-        }
+        super::super::context::popup(ui, |ui| {
+            if let Some(intent) = state.file(ui, cx, change.row, group == Group::Staged) {
+                picked = Some(intent.into());
+                ui.close();
+            }
+            ui.separator();
+            if let Some(action) = detail::working(ui, &b.data, generation, change.row, None) {
+                picked = Some(action);
+                ui.close();
+            }
+            ui.separator();
+            if ui.button("Copy relative path").clicked() {
+                ui.ctx().copy_text(file.path.to_string());
+                ui.close();
+            }
+            if ui.button("Copy full path").clicked() {
+                ui.ctx().copy_text(format!(
+                    "{}/{}",
+                    b.data.root.trim_end_matches('/'),
+                    file.path
+                ));
+                ui.close();
+            }
+        });
     });
     let response = response.on_hover_text(name);
     if response.double_clicked() && !state.active() && !file.conflict {

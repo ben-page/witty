@@ -79,13 +79,33 @@ pub(super) fn row(
     }
     if !commit.refs.is_empty() {
         let end = left + (right - left) * 0.38;
-        left = line(
+        let font = FontId::proportional(12.);
+        if let Some(galley) = line_text::lay_out(
+            ui.painter(),
             &commit.refs,
-            left,
-            end,
-            FontId::proportional(12.0),
-            c.link_text,
-        ) + 8.0;
+            end - left - 10.,
+            (&font, c.link_text),
+        ) {
+            let badge = Rect::from_min_size(
+                pos2(left, rect.center().y - 9.),
+                egui::vec2(galley.size().x + 10., 18.),
+            );
+            ui.painter().rect_filled(badge, 4., c.active);
+            ui.painter().rect_stroke(
+                badge,
+                4.,
+                Stroke::new(1., c.button_edge),
+                egui::StrokeKind::Inside,
+            );
+            line_text::place(
+                ui.painter(),
+                galley,
+                left + 5.,
+                rect.center().y,
+                c.link_text,
+            );
+            left = badge.right() + 7.;
+        }
     }
     line(
         &commit.subject,

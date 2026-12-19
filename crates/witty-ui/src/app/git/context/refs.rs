@@ -40,6 +40,34 @@ impl Menu<'_, '_> {
         let data = self.cx.data;
         let current =
             data.branch == *name && data.references[row as usize].oid == data.head && !data.bare;
+        if current && let Some((upstream, _, _)) = &data.upstream {
+            if let Some(oid) = data
+                .references
+                .iter()
+                .find(|r| r.kind == GitRefKind::RemoteBranch && r.name == *upstream)
+                .and_then(|r| r.oid.as_ref())
+                && Some(oid) != data.head.as_ref()
+                && data.ongoing.is_none()
+                && !self.state.integration.dirty()
+            {
+                self.integrate(
+                    ui,
+                    &format!("Fast-forward to {upstream}…"),
+                    witty_protocol::write::integration::Mode::FastForward,
+                    oid,
+                    false,
+                );
+            }
+            if clicked(ui, &format!("Pull from {upstream}…")) {
+                self.action = Some(
+                    self.state
+                        .remote
+                        .show(self.cx, super::super::remote::Page::Pull, None)
+                        .into(),
+                );
+            }
+            ui.separator();
+        }
         let other = data
             .worktrees
             .iter()
@@ -81,6 +109,9 @@ impl Menu<'_, '_> {
         if clicked(ui, "Branch protection…") {
             self.state.manage.open(self.cx, Page::Branches, Some(row));
             self.send(Intent::Manage(Request::Protect { row, enabled: None }));
+        }
+        if !occupied {
+            ui.separator();
         }
         if !occupied && clicked(ui, "Delete branch…") {
             self.send(Intent::Manage(Request::Delete(row)));

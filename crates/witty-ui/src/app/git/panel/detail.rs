@@ -12,19 +12,19 @@ use witty_protocol::{
     review::{Comparison, NamedPath, Oid, PathKey},
 };
 
-fn short(at: &Oid) -> &str {
+pub(super) fn short(at: &Oid) -> &str {
     at.get(..8).unwrap_or(at)
 }
 
 fn base(file: &GitFile, staged: bool) -> &'static str {
     if staged {
-        "HEAD → Index"
+        "HEAD to Index"
     } else if file.conflict {
         "Conflict"
     } else if file.xy == *b"??" {
         "New file"
     } else {
-        "Index → Working tree"
+        "Index to Working tree"
     }
 }
 
@@ -76,7 +76,11 @@ pub(super) fn working(
     None
 }
 
-fn find_commit<'a>(view: &'a View, data: &'a GitSnapshot, oid: &Oid) -> Option<&'a GitCommit> {
+pub(super) fn find_commit<'a>(
+    view: &'a View,
+    data: &'a GitSnapshot,
+    oid: &Oid,
+) -> Option<&'a GitCommit> {
     let page = view.review.page.as_ref();
     page.and_then(|p| p.commits.iter().find(|c| c.oid == *oid))
         .or_else(|| data.commits.iter().find(|c| c.oid == *oid))
@@ -89,9 +93,9 @@ fn title(view: &View, data: &GitSnapshot, range: &Comparison) -> String {
         } else {
             ""
         };
-        let arrow = if range.merge_base { " and " } else { " → " };
+        let arrow = if range.merge_base { " and " } else { " to " };
         let dest = if range.merge_base {
-            format!(" → {}", short(&range.to))
+            format!(" to {}", short(&range.to))
         } else {
             String::new()
         };
@@ -119,23 +123,6 @@ fn history_actions(
     range: &Comparison,
 ) -> Option<Action> {
     let to = &range.to;
-    if ui
-        .button("Files")
-        .on_hover_text("Show changed files")
-        .clicked()
-    {
-        return Some(Action::Review(Intent::Files(range.clone())));
-    }
-    if ui
-        .button("Tree")
-        .on_hover_text("Browse this revision")
-        .clicked()
-    {
-        return Some(Action::Review(Intent::Tree {
-            at: to.clone(),
-            folder: None,
-        }));
-    }
     let mut action = None;
     if let Some(commit) = find_commit(view, data, to).filter(|c| c.parents.len() > 1) {
         ui.menu_button("Parents", |ui| {
@@ -251,6 +238,18 @@ fn header_actions(
     action
 }
 
+fn explorer(ui: &mut Ui, view: &mut View, c: &ChromeColors, bare: bool) -> Option<Action> {
+    let review = &mut view.review;
+    if let Some(page) = review.explorer.as_deref() {
+        return explore::draw(ui, page, c, bare, &mut review.paths, review.list_id, None)
+            .map(Action::Review);
+    }
+    if view.error.is_none() {
+        ui.spinner();
+    }
+    None
+}
+
 pub(super) fn draw(
     ui: &mut Ui,
     view: &mut View,
@@ -261,15 +260,7 @@ pub(super) fn draw(
 ) -> Option<Action> {
     let data = &view.board.as_ref()?.data;
     let range = match choice {
-        Some(GitQuery::Explore(_)) => {
-            if let Some(page) = view.review.explorer.as_deref() {
-                return explore::draw(ui, page, c, data.bare).map(Action::Review);
-            }
-            if view.error.is_none() {
-                ui.spinner();
-            }
-            return None;
-        }
+        Some(GitQuery::Explore(_)) => return explorer(ui, view, c, data.bare),
         Some(GitQuery::History(_)) => return None,
         Some(GitQuery::File { .. }) => None,
         Some(GitQuery::Compare(q)) => Some(q.range.clone()),
@@ -335,6 +326,14 @@ pub(super) fn draw(
     }
     ui.separator();
     if let Some(patch) = &view.preview {
+        if let Some(range) = &range
+            && range.from.is_none()
+            && view.review.here.detail.is_none()
+            && let Some(header) = patch.commit_header()
+            && super::inspector::metadata(ui, view, &range.to, header, c, &mut action).is_some()
+        {
+            return action;
+        }
         let key = ("git-patch", &header, range.as_ref().map(|r| &r.to));
         if view.viewer.draw(ui, patch, key, c) {
             return choice.cloned().map(Action::Read);

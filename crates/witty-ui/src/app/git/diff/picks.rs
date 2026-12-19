@@ -227,6 +227,66 @@ impl Picks {
         }
     }
 
+    pub(super) fn overlay(
+        &mut self,
+        ui: &mut Ui,
+        p: &Patch,
+        index: usize,
+        y: impl Fn(usize) -> f32,
+        view: egui::Rect,
+        c: &crate::chrome::ChromeColors,
+    ) {
+        let Some(review) = self.review else { return };
+        let slot = p.hunk(index);
+        let first = p.hunks[slot];
+        if index < first || self.menu_open {
+            return;
+        }
+        let end = p.hunks.get(slot + 1).copied().unwrap_or(p.rows.len());
+        let rect = egui::Rect::from_x_y_ranges(view.x_range(), y(first)..=y(end));
+        if !rect.intersects(view) {
+            return;
+        }
+        ui.painter().rect_stroke(
+            rect,
+            2.,
+            egui::Stroke::new(1., c.accent),
+            egui::StrokeKind::Inside,
+        );
+        if view.width() < 300. || rect.top() < view.top() - 1. {
+            return;
+        }
+        let Ok(hunk) = u32::try_from(first) else {
+            return;
+        };
+        let mut bar = rect.shrink(1.);
+        bar.set_height(18.);
+        let mut controls = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt(("hunk", first))
+                .max_rect(bar)
+                .layout(egui::Layout::right_to_left(egui::Align::Center)),
+        );
+        controls.spacing_mut().button_padding = egui::vec2(6., 1.);
+        controls.spacing_mut().item_spacing.x = 3.;
+        controls.spacing_mut().interact_size.y = 16.;
+        for (label, action) in [
+            ("Discard…", Action::Discard),
+            (review.verb(), review.action),
+        ] {
+            if action == Action::Discard && !review.discard {
+                continue;
+            }
+            if controls
+                .add(egui::Button::new(egui::RichText::new(label).size(12.)).fill(c.button))
+                .clicked()
+            {
+                self.pending = Some((action, Choice::Hunk(hunk)));
+                ui.ctx().request_repaint();
+            }
+        }
+    }
+
     fn toolbar(&mut self, ui: &mut Ui, p: &Patch, cx: &Context<'_>, at: usize) -> Option<Intent> {
         let review = self.review?;
         if let Some((action, choice)) = self.pending.take() {

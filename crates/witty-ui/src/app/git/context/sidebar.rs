@@ -96,6 +96,18 @@ pub(in crate::app::git) fn peer(
                 );
             }
         }
+        let mut watching = cx.background == Some(name.as_str());
+        if ui
+            .checkbox(&mut watching, "Fetch every five minutes")
+            .on_hover_text(
+                "Only while this tab is active. Enabling this switches the watched remote.",
+            )
+            .changed()
+        {
+            ui.close();
+            return Some(Intent::Background(watching.then(|| name.clone())).into());
+        }
+        ui.separator();
         for (title, page) in [
             ("Pull…", Remote::Pull),
             ("Push…", Remote::Push),

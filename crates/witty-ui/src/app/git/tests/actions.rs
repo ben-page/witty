@@ -156,7 +156,7 @@ fn working_buttons_name_the_whole_file_and_leave_the_heading_to_the_left() {
     });
     let out = app.frame(FrameIn::idle().screen(window(1280., 850.)));
     text(&out, "Stage file");
-    let title = text(&out, "Index → Working tree  ·  src").1;
+    let title = text(&out, "Index to Working tree  ·  src").1;
     let copy = text(&out, "Copy").1;
     assert!(copy.left() > title.right());
     assert!(
@@ -444,5 +444,31 @@ fn conflicted_file_explains_rebase_sides_and_resolves_the_selected_row() {
     click(&mut app, "Resolve…");
     assert!(
         matches!(action(&app).2,Command::Prepare(Request::Integration(r)) if matches!(*r,Integration::Open(path) if path.index==1 && path.request==3))
+    );
+}
+
+#[test]
+fn compact_file_rows_and_flat_list_keep_the_original_file_identity() {
+    let mut app = ready();
+    let view = app.git.views.get_mut(&TabId(9)).unwrap();
+    view.receive(
+        3,
+        &GitQuery::Refresh,
+        files(&["lib/first.rs", "lib/next.rs"]),
+    );
+    view.next_read(0., true);
+    view.refresh_at = 60.;
+    app.git.serial = 3;
+    let out = app.frame(FrameIn::idle());
+    let step = text(&out, "next.rs").1.top() - text(&out, "first.rs").1.top();
+    assert!((step - 22.).abs() < 0.5, "row pitch {step}");
+    click(&mut app, "List");
+    click(&mut app, "lib/next.rs");
+    assert_eq!(
+        read_sent(&app).1,
+        GitQuery::File {
+            row: 1,
+            staged: false
+        }
     );
 }

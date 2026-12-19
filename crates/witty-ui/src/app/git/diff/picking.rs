@@ -164,3 +164,20 @@ fn hunk_menu_submits_only_the_reviewed_hunk() {
         })
     ));
 }
+
+#[test]
+fn hovered_hunk_uses_the_same_review_as_the_toolbar() {
+    let mut pane = Pane::new();
+    let pos = pane.at("          1   +new").center();
+    pane.draw(vec![Event::PointerMoved(pos)]);
+    pane.click("Stage");
+    pane.draw(vec![]);
+    assert!(matches!(
+        pane.request,
+        Some(Request::Partial {
+            action: Action::Stage,
+            review: 42,
+            selection: Pick::Hunk(0)
+        })
+    ));
+}

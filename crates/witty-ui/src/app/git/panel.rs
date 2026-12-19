@@ -1,6 +1,6 @@
 //! Git tab layout. The navigation column collapses on small screens. Changes and history
 //! use the same patch pane, with a list-to-preview switch when the window is narrow.
-//! The `changes` module draws Working Copy. Repository controls are in `toolbar`. Actions for each comparison are in `detail`.
+//! The `changes` module draws Working Copy. Repository controls are in `toolbar`. Actions for each comparison are in `detail`. History tabs are in `inspector`.
 //! The `picker` collects approval. The `navigation` module connects worktrees and terminals.
 
 use super::{Action, graph, review::Intent, row, state::View, write};
@@ -10,11 +10,12 @@ use witty_protocol::{GitPageView, GitQuery, TabId};
 
 mod changes;
 mod detail;
+mod inspector;
 mod navigation;
 mod picker;
 mod toolbar;
 
-pub(super) use changes::Tree;
+pub(super) use changes::{Paths, Tree};
 use navigation::Navigation;
 pub(super) use navigation::{Lists, Sidebar};
 
@@ -46,7 +47,11 @@ pub(super) fn draw(
     style.visuals.widgets.hovered.bg_fill = c.button_hover;
     style.visuals.selection.bg_fill = c.selection;
     style.visuals.extreme_bg_color = c.field;
-    style.spacing.item_spacing = egui::vec2(8., 6.);
+    style.spacing.item_spacing = egui::vec2(8., 4.);
+    style.spacing.indent = row::INDENT;
+    style.interaction.resize_grab_radius_side = 6.;
+    style.visuals.window_corner_radius = 4.into();
+    style.visuals.window_stroke = egui::Stroke::new(1., c.divider);
     style.spacing.button_padding = egui::vec2(9.0, 5.0);
     if view.board.is_none() {
         if (view.authorized || !view.checked) && view.error.is_none() {
@@ -56,7 +61,16 @@ pub(super) fn draw(
         return picker::draw(ui, mirror.workspace()?, tab, view, c, state);
     }
     let action = toolbar(ui, mirror, tab, view, c, state);
-    contents(ui, tab, view, c, state, ui.available_width() < COMPACT).or(action)
+    contents(
+        ui,
+        mirror,
+        tab,
+        view,
+        c,
+        state,
+        ui.available_width() < COMPACT,
+    )
+    .or(action)
 }
 
 fn toolbar(
@@ -97,7 +111,7 @@ fn toolbar(
     let wide = width >= SIDEBAR;
     if wide && view.sidebar.visible {
         Panel::left(("git-sidebar", tab))
-            .default_size(220.0)
+            .default_size(280.0)
             .size_range(184.0..=(width * 0.32))
             .resizable(true)
             .frame(frame(c, c.card))
@@ -105,14 +119,19 @@ fn toolbar(
                 action = nav.draw(ui, &mut view.sidebar);
             });
     }
-    let compact = ui.available_width() < COMPACT;
+
     Panel::top(("git-toolbar", tab))
         .resizable(false)
         .frame(frame(c, c.card_header))
         .show(ui, |ui| {
+            let busy = matches!(
+                view.pending,
+                Some((_, GitQuery::Refresh | GitQuery::Forget))
+            );
             let controls = toolbar::Controls {
                 wide,
-                compact,
+                blocked: busy,
+
                 busy: view.pending.is_some() || view.preparing.is_some(),
                 review: &view.review,
                 error: view.error.as_deref(),
@@ -121,10 +140,6 @@ fn toolbar(
             {
                 action = Some(a);
             }
-            let busy = matches!(
-                view.pending,
-                Some((_, GitQuery::Refresh | GitQuery::Forget))
-            );
             action = nav.state.buttons(ui, &commands, busy).or(action.take());
             if view.review.moved && page == GitPageView::History {
                 ui.colored_label(
@@ -138,6 +153,7 @@ fn toolbar(
 
 fn contents(
     ui: &mut Ui,
+    mirror: &crate::mirror::Mirror,
     tab: TabId,
     view: &mut View,
     c: &ChromeColors,
@@ -146,6 +162,12 @@ fn contents(
 ) -> Option<Action> {
     let board = view.board.as_ref()?;
     let data = &board.data;
+    if view.sidebar.terminals {
+        return egui::CentralPanel::default()
+            .frame(frame(c, c.well))
+            .show(ui, |ui| navigation::terminals(ui, mirror, data, c))
+            .inner;
+    }
     let page = view.page();
     let selection = view.selected();
     let mut picked = None;
@@ -177,6 +199,7 @@ fn contents(
                     selected: view.review.here.commit.as_deref(),
                     marked: view.review.marked.as_deref(),
                     reveal: std::mem::take(&mut view.reveal),
+                    inspector: view.review.inspector(),
                 };
                 picked = graph::draw(ui, &mut view.history, input, &cx, state);
             } else {
@@ -204,7 +227,7 @@ fn contents(
                 .resizable(true)
                 .default_size(280.0)
                 .size_range(210.0..=(ui.available_width() * 0.48).max(210.0))
-                .frame(frame(c, c.field))
+                .frame(frame(c, c.field).inner_margin(0.))
                 .show(ui, list);
         }
     }
@@ -215,7 +238,12 @@ fn contents(
         egui::CentralPanel::default()
             .frame(frame(c, c.well))
             .show(ui, |ui| {
-                if let Some(action) = detail::draw(ui, view, selection.as_ref(), c, tab, state) {
+                let result = if page == GitPageView::History {
+                    inspector::draw(ui, view, selection.as_ref(), c, tab, state)
+                } else {
+                    detail::draw(ui, view, selection.as_ref(), c, tab, state)
+                };
+                if let Some(action) = result {
                     picked = Some(action);
                 }
             });

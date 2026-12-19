@@ -1,7 +1,7 @@
 //! Historical trees and comparisons. Source navigation lives in `content`.
 //! Shared list rendering is in `rows`, blame actions in `origin` and headless interactions in `tests`.
 
-use std::borrow::Cow;
+use witty_protocol::review::PathKey;
 
 use egui::{Color32, Label, RichText, Ui};
 use witty_core::git::explore::{DIRECTORY, GITLINK, SYMLINK};
@@ -18,10 +18,18 @@ use rows::{list, listing, pager};
 #[cfg(test)]
 mod tests;
 
-pub(super) fn draw(ui: &mut Ui, page: &Page, c: &ChromeColors, bare: bool) -> Option<Intent> {
+pub(super) fn draw(
+    ui: &mut Ui,
+    page: &Page,
+    c: &ChromeColors,
+    bare: bool,
+    paths: &mut super::panel::Tree,
+    id: u64,
+    selected: Option<PathKey>,
+) -> Option<Intent> {
     match page {
-        Page::Tree(t) => tree(ui, t, c, bare),
-        Page::Files(f) => files(ui, f, c, bare),
+        Page::Tree(t) => tree(ui, t, c, bare, selected),
+        Page::Files(f) => files(ui, f, c, bare, paths, id, selected),
         Page::Content(file) => content::draw(ui, file, c, bare),
     }
 }
@@ -47,7 +55,13 @@ fn title(ui: &mut Ui, at: &Oid, text: &str, c: &ChromeColors) {
         .on_hover_text(text);
 }
 
-fn tree(ui: &mut Ui, t: &Tree, c: &ChromeColors, bare: bool) -> Option<Intent> {
+fn tree(
+    ui: &mut Ui,
+    t: &Tree,
+    c: &ChromeColors,
+    bare: bool,
+    selected: Option<PathKey>,
+) -> Option<Intent> {
     let mut action = None;
     let current = t.folder.as_ref().map_or("/", |p| p.label.as_str());
     ui.horizontal(|ui| {
@@ -102,32 +116,44 @@ fn tree(ui: &mut Ui, t: &Tree, c: &ChromeColors, bare: bool) -> Option<Intent> {
             } else {
                 c.dim
             };
-            let r = listing(ui, (kind(e.mode), ink), name, &detail, c);
+            let r = listing(
+                ui,
+                e.mode == DIRECTORY,
+                name,
+                ink,
+                selected == Some(e.path.key),
+                c,
+            );
             if r.clicked() {
                 action = Some(item.open());
             }
-            r.on_hover_ui(|ui| {
+            r.clone().on_hover_ui(|ui| {
                 ui.label(e.path.label.as_str());
+                ui.label(detail);
                 ui.monospace(format!("{:06o}  {}", e.mode, e.oid));
             });
-            ui.menu_button("More", |ui| {
-                if let Some(a) = item.menu(ui, bare) {
-                    action = Some(a);
-                }
-                if ui.button("Copy object ID").clicked() {
-                    ui.ctx().copy_text(e.oid.to_string());
-                    ui.close();
-                }
+            r.context_menu(|ui| {
+                super::context::popup(ui, |ui| {
+                    if let Some(a) = item.menu(ui, bare) {
+                        action = Some(a);
+                    }
+                    if ui.button("Copy object ID").clicked() {
+                        ui.ctx().copy_text(e.oid.to_string());
+                        ui.close();
+                    }
+                });
             });
         },
     );
     action
 }
 
-fn files(ui: &mut Ui, f: &Files, c: &ChromeColors, bare: bool) -> Option<Intent> {
+fn comparison_header(ui: &mut Ui, f: &Files, c: &ChromeColors) -> Option<Intent> {
     let mut action = None;
     ui.horizontal_wrapped(|ui| {
         ui.strong(format!("Changed files   {}", f.changes.len()));
+    });
+    ui.horizontal_wrapped(|ui| {
         ui.colored_label(
             c.dim,
             if f.range.merge_base {
@@ -145,13 +171,15 @@ fn files(ui: &mut Ui, f: &Files, c: &ChromeColors, bare: bool) -> Option<Intent>
         } else {
             ui.label("Empty tree");
         }
-        ui.label("→");
-        if ui
-            .link(short(&f.range.to))
-            .on_hover_text(f.range.to.as_str())
-            .clicked()
-        {
-            action = Some(Intent::Inspect(f.range.to.clone()));
+        if f.range.from.is_some() {
+            ui.label("to");
+            if ui
+                .link(short(&f.range.to))
+                .on_hover_text(f.range.to.as_str())
+                .clicked()
+            {
+                action = Some(Intent::Inspect(f.range.to.clone()));
+            }
         }
         if f.range.from.is_some()
             && ui
@@ -178,31 +206,68 @@ fn files(ui: &mut Ui, f: &Files, c: &ChromeColors, bare: bool) -> Option<Intent>
     } else if f.changes.is_empty() {
         ui.label("No changed paths");
     }
+    action
+}
+
+fn files(
+    ui: &mut Ui,
+    f: &Files,
+    c: &ChromeColors,
+    bare: bool,
+    paths: &mut super::panel::Tree,
+    id: u64,
+    selected: Option<PathKey>,
+) -> Option<Intent> {
+    let mut action = comparison_header(ui, f, c);
     let key = ("changes", &f.base, &f.range.to, f.page);
-    list(ui, key, f.changes.len(), |ui, i| {
+    let name = |i: usize| f.changes[i].path.label.as_str();
+    paths.load(
+        f.changes.iter().map(|ch| ch.path.label.as_str()),
+        id,
+        "",
+        false,
+    );
+    if f.changes.is_empty() {
+        return action;
+    }
+    paths.show(ui, key, c, name, |ui, i, rect, leaf| {
         let change = &f.changes[i];
-        let name = change.original.as_ref().map_or_else(
-            || Cow::Borrowed(change.path.label.as_str()),
-            |old| Cow::Owned(format!("{} → {}", old.label, change.path.label)),
+        let label = change
+            .original
+            .as_ref()
+            .map(|old| format!("{} to {}", old.label, change.path.label));
+        let r = ui.interact(
+            rect,
+            ui.scope_id().with(("change", i)),
+            egui::Sense::click(),
         );
-        let modes = mode_change(change);
-        let r = listing(ui, status(change.status, c), &name, &modes, c);
-        if r.on_hover_ui(|ui| {
-            ui.label(name.as_ref());
-            ui.monospace(&modes);
-        })
-        .clicked()
-        {
+        let (kind, color) = status(change.status, c);
+        row::file(
+            ui,
+            &r,
+            selected == Some(change.path.key),
+            char::from(change.status),
+            label.as_deref().unwrap_or(leaf),
+            color,
+            c,
+        );
+        let r = r.on_hover_ui(|ui| {
+            ui.label(label.as_deref().unwrap_or(&change.path.label));
+            ui.monospace(format!("{kind}  {}", mode_change(change)));
+        });
+        if r.clicked() {
             action = Some(Intent::Patch {
                 range: f.range.clone(),
                 path: change.path.clone(),
                 original: change.original.clone(),
             });
         }
-        ui.menu_button("More", |ui| {
-            if let Some(a) = changed_menu(ui, f, change, bare) {
-                action = Some(a);
-            }
+        r.context_menu(|ui| {
+            super::context::popup(ui, |ui| {
+                if let Some(a) = changed_menu(ui, f, change, bare) {
+                    action = Some(a);
+                }
+            });
         });
     });
     action
@@ -222,7 +287,7 @@ fn status(code: u8, c: &ChromeColors) -> (&'static str, Color32) {
 fn mode_change(change: &Change) -> String {
     match (change.before, change.after) {
         (0, mode) | (mode, 0) => format!("{}  {mode:06o}", kind(mode)),
-        (a, b) if a != b => format!("{a:06o} → {b:06o}"),
+        (a, b) if a != b => format!("{a:06o} to {b:06o}"),
         (_, mode) => format!("{}  {mode:06o}", kind(mode)),
     }
 }

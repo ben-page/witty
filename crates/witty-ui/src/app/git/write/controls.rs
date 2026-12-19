@@ -3,7 +3,7 @@
 use super::super::{Action, View, remote::Page};
 use super::{Context, Intent, Prompt, State, modal};
 use crate::chrome::ChromeColors;
-use egui::{Align, Button, Label, Layout, RichText, TextEdit, Ui};
+use egui::{Button, Label, RichText, TextEdit, Ui};
 use witty_protocol::{
     GitSnapshot, TabId, WireText,
     review::Oid,
@@ -63,15 +63,14 @@ impl State {
             self.stage.file(ui, cx, row, staged)
         }
     }
-    pub(in crate::app::git) fn buttons(
+    pub(in crate::app::git) fn transport(
         &mut self,
         ui: &mut Ui,
         cx: &Context<'_>,
         busy: bool,
     ) -> Option<Action> {
         let mut action = None;
-        let layout = Layout::right_to_left(Align::Center).with_main_wrap(true);
-        ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 26.), layout, |ui| {
+        ui.scope(|ui| {
             if busy || self.running || self.show_details {
                 ui.disable();
             }
@@ -94,7 +93,7 @@ impl State {
                     .into_iter()
                     .find_map(|page| {
                         if (page != Page::Pull || !cx.data.bare)
-                            && ui.button(page.title()).clicked()
+                            && transport_button(ui, page, cx.c).clicked()
                         {
                             return Some(self.remote.show(cx, page, None));
                         }
@@ -106,10 +105,19 @@ impl State {
             {
                 action = Some(intent.into());
             }
-            if let Some(name) = cx.background {
-                ui.weak(format!("Fetching {name} every 5 min"));
-            }
         });
+        action
+    }
+    pub(in crate::app::git) fn buttons(
+        &mut self,
+        ui: &mut Ui,
+        cx: &Context<'_>,
+        busy: bool,
+    ) -> Option<Action> {
+        let mut action = None;
+        if let Some(name) = cx.background {
+            ui.weak(format!("Fetching {name} every 5 min"));
+        }
         if self.integration.dirty() || cx.data.ongoing.is_some() {
             ui.separator();
             action = ui
@@ -411,4 +419,36 @@ impl Prompt {
             answer,
         }))
     }
+}
+
+fn transport_button(ui: &mut Ui, page: Page, c: &ChromeColors) -> egui::Response {
+    let title = page.title();
+    let font = egui::FontId::proportional(13.);
+    let text = ui.painter().layout_no_wrap(title.into(), font, c.text);
+    let (rect, r) =
+        ui.allocate_exact_size(egui::vec2(text.size().x + 34., 26.), egui::Sense::click());
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), title));
+    let style = ui.style().interact(&r);
+    let p = ui.painter();
+    p.rect(
+        rect,
+        4.,
+        style.bg_fill,
+        style.bg_stroke,
+        egui::StrokeKind::Inside,
+    );
+    let center = rect.left_center() + egui::vec2(14., 0.);
+    let stroke = egui::Stroke::new(1.4, c.text);
+    let d = if page == Page::Push { -1. } else { 1. };
+    let point = |x, y: f32| center + egui::vec2(x, y * d);
+    p.line_segment([point(0., -6.), point(0., 3.)], stroke);
+    p.add(egui::Shape::line(
+        vec![point(-4., -1.), point(0., 3.), point(4., -1.)],
+        stroke,
+    ));
+    if page == Page::Fetch {
+        p.line_segment([point(-6., 6.), point(6., 6.)], stroke);
+    }
+    p.galley(center + egui::vec2(11., -text.size().y * 0.5), text, c.text);
+    r
 }

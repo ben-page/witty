@@ -41,7 +41,15 @@ impl Panel {
                 ..RawInput::default()
             },
             |ui| {
-                result = draw(ui, p, &self.colors, self.bare);
+                result = draw(
+                    ui,
+                    p,
+                    &self.colors,
+                    self.bare,
+                    &mut super::super::panel::Tree::default(),
+                    1,
+                    None,
+                );
             },
         );
         out.textures_delta.clear();
@@ -178,7 +186,7 @@ fn a_rename_opens_a_path_restricted_patch_with_both_handles() {
             if r == range
     ));
     assert!(matches!(
-        panel.click(&page, "old → new"),
+        panel.click(&page, "old to new"),
         Some(Intent::Patch { path: p, original: Some(o), range: r })
             if p == path(1, "new") && o == path(2, "old") && r == range
     ));

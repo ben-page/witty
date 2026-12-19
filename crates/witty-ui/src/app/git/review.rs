@@ -74,6 +74,10 @@ pub(super) struct Review {
     pub here: Location,
     pub page: Option<Box<history::Page>>,
     pub explorer: Option<Box<explore::Page>>,
+    /// Keep just the source list while its selected path is being previewed.
+    pub listing: Option<Box<explore::Page>>,
+    pub paths: super::panel::Tree,
+    pub list_id: u64,
     pub marked: Option<Oid>,
     pub moved: bool,
     /// A ref check ran in place of a status refresh while browsing history.
@@ -131,5 +135,62 @@ impl Review {
 
     pub fn active(&self) -> bool {
         self.here.page.is_some() || self.here.detail.is_some()
+    }
+}
+
+impl Review {
+    pub fn retain_listing(&mut self) {
+        use explore::{Page, Request};
+        let origin = self
+            .explorer
+            .take()
+            .filter(|p| !matches!(**p, Page::Content(_)))
+            .or_else(|| self.listing.take());
+        self.listing = origin.filter(|list| match (list.as_ref(), &self.here.detail) {
+            (
+                Page::Files(files),
+                Some(Detail::Compare {
+                    range,
+                    path: Some(path),
+                    ..
+                }),
+            ) => *range == files.range && files.changes.iter().any(|ch| ch.path.key == path.key),
+            (Page::Tree(tree), Some(Detail::Explore(q))) => {
+                matches!(q.as_ref(), Request::Content { at, path, .. }
+                    if *at == tree.at && tree.entries.iter().any(|e| e.path.key == *path))
+            }
+            _ => false,
+        });
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Inspector {
+    Commit,
+    Changes,
+    Tree,
+}
+
+impl Review {
+    pub fn inspector(&self) -> Inspector {
+        use explore::Request;
+        match &self.here.detail {
+            Some(Detail::Explore(q)) => match q.as_ref() {
+                Request::Files { .. } => Inspector::Changes,
+                _ => Inspector::Tree,
+            },
+            Some(Detail::Compare { path: Some(_), .. }) => Inspector::Changes,
+            _ => Inspector::Commit,
+        }
+    }
+}
+
+impl Inspector {
+    pub fn open(self, at: Oid) -> Intent {
+        match self {
+            Self::Commit => Intent::Inspect(at),
+            Self::Changes => Intent::Files(Comparison::commit(at)),
+            Self::Tree => Intent::Tree { at, folder: None },
+        }
     }
 }

@@ -103,6 +103,7 @@ fn a_terminal_uses_its_live_tab_title_and_keeps_its_own_focus_target() {
     ws.tabs[0].title = WireName::cut("My review");
     ws.terminals.try_push(terminal(1)).expect("room");
     let mut app = showing(ws);
+    click(&mut app, "Terminals");
     let out = app.frame(FrameIn::idle());
     assert_eq!(sidebar_title(&out, "My review").len(), 1);
     let mut renamed = app.mirror.workspace().cloned().expect("workspace");
@@ -130,6 +131,7 @@ fn split_panes_share_the_tab_title_but_keep_separate_destinations_and_scratch_is
     // Match by ID even if the terminal records are in a different order.
     ws.terminals = [terminal(2), terminal(1), terminal(3)].into();
     let mut app = showing(ws);
+    click(&mut app, "Terminals");
     let out = app.frame(FrameIn::idle());
     let positions = sidebar_title(&out, "Work in progress");
     assert_eq!(positions.len(), 2);
@@ -187,13 +189,13 @@ fn tabs_lead_the_sidebar_and_the_repository_summary_stays_on_the_right() {
     assert!(previous.right() < summary.left());
     for label in [
         "History",
+        "Terminals",
         "Worktrees",
         "Branches",
         "Remotes",
         "Tags",
         "Stashes",
         "Submodules",
-        "Terminals",
     ] {
         let row = text(&out, label).1;
         assert!(row.top() > previous.bottom(), "{label} above {previous:?}");
@@ -317,7 +319,7 @@ fn selecting_a_branch_reveals_its_commit_and_an_off_page_tag_still_has_a_patch()
     let older = WireText::cut("b".repeat(40));
     s.references = [
         GitReference {
-            name: WireText::cut("feature/sidebar"),
+            name: WireText::cut("feature-group/sidebar"),
             kind: GitRefKind::Branch,
             oid: Some(tip.clone()),
         },
@@ -349,7 +351,8 @@ fn selecting_a_branch_reveals_its_commit_and_an_off_page_tag_still_has_a_patch()
     app.git.serial = 3;
     app.frame(FrameIn::idle());
     app.take_sent();
-    click(&mut app, "feature/sidebar");
+    click(&mut app, "feature-group");
+    click(&mut app, "sidebar");
     let out = app.frame(FrameIn::idle());
     text(&out, "Earlier");
     let (req, query) = read_sent(&app);
@@ -372,7 +375,7 @@ fn filtering_history_from_a_sidebar_branch_uses_the_tip_in_that_snapshot() {
     let mut s = view.board.take().expect("board").data;
     let tip = WireText::cut("e".repeat(40));
     s.references = [witty_protocol::GitReference {
-        name: WireText::cut("feature/sidebar"),
+        name: WireText::cut("feature-group/sidebar"),
         kind: witty_protocol::GitRefKind::Branch,
         oid: Some(tip.clone()),
     }]
@@ -388,9 +391,8 @@ fn filtering_history_from_a_sidebar_branch_uses_the_tip_in_that_snapshot() {
     app.git.serial = 3;
     app.frame(FrameIn::idle());
     app.take_sent();
-    let pos = text(&app.frame(FrameIn::idle()), "feature/sidebar")
-        .1
-        .center();
+    click(&mut app, "feature-group");
+    let pos = text(&app.frame(FrameIn::idle()), "sidebar").1.center();
     point(&mut app, pos, PointerButton::Secondary);
     app.frame(FrameIn::idle());
     click(&mut app, "History from here");
@@ -411,7 +413,7 @@ fn worktree_rows_are_indented_like_branches_and_each_uses_one_line() {
     let branch = text(&out, "topic").1;
     assert!((linked.left() - branch.left()).abs() < 1.0);
     let step = text(&out, "third").1.top() - linked.top();
-    assert!((20.0..=26.0).contains(&step), "row spacing {step}");
+    assert!((step - 24.).abs() < 0.5, "row spacing {step}");
     let feature = text(&out, "feature").1;
     assert!((feature.center().y - text(&out, "repo").1.center().y).abs() < 1.5);
 }
@@ -421,14 +423,17 @@ fn actions_follow_the_summary_without_extra_toolbar_labels() {
     let mut app = review();
     let out = app.frame(FrameIn::idle());
     let summary = text(&out, "origin/main   ·   2 ahead   3 behind").1;
-    let back = text(&out, "Back").1;
+    let back = toolbar_center(&app, "Back").unwrap();
     assert!(
-        back.left() > summary.right() && (back.center().y - summary.center().y).abs() < 3.0,
+        back.x > summary.right() && (back.y - summary.center().y).abs() < 3.0,
         "{back:?} must follow {summary:?}"
     );
     for shape in shapes(&out) {
         if let egui::Shape::Text(t) = shape {
-            assert!(!matches!(t.galley.text(), "Sidebar" | "Refresh" | "More"));
+            assert!(!matches!(
+                t.galley.text(),
+                "Sidebar" | "Refresh" | "More" | "Back" | "Forward"
+            ));
         }
     }
 }

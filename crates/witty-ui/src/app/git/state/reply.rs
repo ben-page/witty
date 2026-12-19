@@ -37,7 +37,12 @@ impl View {
                 self.history.received();
                 self.load_preview = true;
             }
-            GitAnswer::Explore(page) => self.review.explorer = Some(page),
+            GitAnswer::Explore(page) => {
+                if !matches!(*page, witty_protocol::review::explore::Page::Content(_)) {
+                    self.review.list_id = id;
+                }
+                self.review.explorer = Some(page);
+            }
             GitAnswer::Moved(moved) => {
                 self.review.status_due = true;
                 self.review.moved |= moved;

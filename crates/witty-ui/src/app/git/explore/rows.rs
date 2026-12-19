@@ -27,7 +27,7 @@ pub(super) fn list(
     count: usize,
     mut draw: impl FnMut(&mut Ui, usize),
 ) {
-    let height = ui.spacing().interact_size.y.max(28.0);
+    let height = row::FILE;
     ui.spacing_mut().item_spacing.y = 0.0;
     ui.spacing_mut().button_padding.y = 2.0;
     ScrollArea::vertical()
@@ -46,47 +46,30 @@ pub(super) fn list(
 
 pub(super) fn listing(
     ui: &mut Ui,
-    (kind, ink): (&str, Color32),
+    folder: bool,
     name: &str,
-    detail: &str,
+    ink: Color32,
+    active: bool,
     c: &ChromeColors,
 ) -> egui::Response {
-    let width = (ui.available_width() - 72.0).max(12.0);
-    let (rect, r) = ui.allocate_exact_size(vec2(width, ui.available_height()), Sense::click());
-    row::background(ui, &r, false, c);
-    let y = rect.center().y;
-    let paint = |text: &str, from, to, font, color| {
-        line_text::paint(ui.painter(), text, from, to, y, (&font, color));
-    };
-    let start = rect.left() + (width * 0.38).min(88.0);
-    let end = if width > 430.0 {
-        rect.right() - 142.0
+    use super::super::icons::Icon;
+    let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), row::FILE), Sense::click());
+    row::background(ui, &r, active, c);
+    let icon = if folder {
+        row::chevron(ui, rect.left_center() + vec2(8., 0.), false, c);
+        Icon::Folder
     } else {
-        rect.right()
+        Icon::File
     };
-    paint(
-        kind,
-        rect.left() + 5.0,
-        start - 6.0,
-        FontId::proportional(12.0),
-        ink,
+    icon.paint(ui, rect.left_center() + vec2(27., 0.), ink);
+    line_text::paint(
+        ui.painter(),
+        name,
+        rect.left() + 42.,
+        rect.right() - 4.,
+        rect.center().y,
+        (&FontId::proportional(13.), c.strong),
     );
-    paint(name, start, end, FontId::proportional(13.0), c.strong);
-    if end < rect.right() {
-        paint(
-            detail,
-            end + 8.0,
-            rect.right(),
-            FontId::monospace(12.0),
-            c.dim,
-        );
-    }
-    r.widget_info(|| {
-        egui::WidgetInfo::labeled(
-            egui::Role::Button,
-            ui.is_enabled(),
-            format!("{kind} {name}, {detail}"),
-        )
-    });
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), name));
     r
 }

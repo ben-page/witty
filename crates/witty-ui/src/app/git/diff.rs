@@ -105,6 +105,16 @@ struct Selection {
 }
 
 impl Patch {
+    /// Presentation only. Selection and commands always use the snapshot's object IDs.
+    pub(super) fn commit_header(&self) -> Option<&str> {
+        if self.truncated || self.capped || !self.original.starts_with("commit ") {
+            return None;
+        }
+        let text = &self.original[..self.original.floor_char_boundary(65536)];
+        let end = text.find("\ndiff --git ").unwrap_or(self.original.len());
+        text.get(..end)
+    }
+
     /// Copy the received preview verbatim, including original line endings.
     pub(super) fn copy(&self, ui: &Ui) {
         ui.ctx().copy_text(self.original.clone());

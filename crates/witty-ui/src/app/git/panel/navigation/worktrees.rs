@@ -22,17 +22,29 @@ impl Navigation<'_> {
         )
     }
 
-    pub(super) fn worktrees(&mut self, ui: &mut Ui, pending: &mut Option<Click>) -> Option<Action> {
+    pub(super) fn worktrees(
+        &mut self,
+        ui: &mut Ui,
+        pending: &mut Option<Click>,
+        filter: &str,
+    ) -> Option<Action> {
         let now = ui.input(|i| i.time);
         let mut keep = false;
         let mut action = None;
         for (index, wt) in (0_u32..).zip(&self.data.worktrees) {
+            if !super::matches_filter(&wt.path, filter)
+                && !super::matches_filter(&wt.branch, filter)
+            {
+                continue;
+            }
             let active = wt.path == self.data.root;
             let armed = pending.as_ref().is_some_and(|p| p.path == wt.path);
             let response = self.checkout(ui, wt, active, armed);
             response.context_menu(|ui| {
-                action = super::context::worktree(ui, self.state, self.commands, index)
-                    .or(action.take());
+                super::context::popup(ui, |ui| {
+                    action = super::context::worktree(ui, self.state, self.commands, index)
+                        .or(action.take());
+                });
             });
             if wt.prunable {
                 continue;
@@ -113,7 +125,7 @@ impl Navigation<'_> {
     ) -> Response {
         use crate::line_text;
         use egui::{FontId, vec2};
-        let (_, rect) = ui.allocate_space(vec2(ui.available_width(), 24.0));
+        let (_, rect) = ui.allocate_space(vec2(ui.available_width(), row::ITEM));
         let response = ui.interact(rect, id, egui::Sense::click());
         if ui.is_rect_visible(rect) {
             row::background(ui, &response, active, self.c);
@@ -163,17 +175,7 @@ impl Navigation<'_> {
                     self.c.dim,
                 );
             }
-            let center = rect.left_center() + vec2(17.0, 0.0);
-            ui.painter().rect_stroke(
-                egui::Rect::from_center_size(center, vec2(10.0, 7.0)),
-                1.5,
-                egui::Stroke::new(1.0, color),
-                egui::StrokeKind::Inside,
-            );
-            ui.painter().line_segment(
-                [center + vec2(-4.0, -4.5), center + vec2(-1.0, -4.5)],
-                egui::Stroke::new(1.5, color),
-            );
+            super::Icon::Worktree.paint(ui, rect.left_center() + vec2(row::CHILD - 14., 0.), color);
         }
         response.widget_info(|| {
             egui::WidgetInfo::labeled(

@@ -243,16 +243,24 @@ The layout stores the folder and page. Approval lives separately in the server's
 
 ### Find your way around
 
-The two pages lead the sidebar. The right panel shows the branch, upstream, ahead and behind counts,
-and repository path. Use the circular arrow to refresh or the three dots for **More**. This menu
+The sidebar starts with **Working Copy**, **History** and **Terminals**. Drag its right edge to resize it.
+Use **Filter repository** to find a worktree, branch, remote, tag, stash or submodule. Expand folders
+to see names that share a prefix. A checkmark identifies the current branch.
+
+The right panel shows the branch, upstream and ahead and behind counts. Hover over the branch
+to see the repository path. Use the circular arrow to refresh or the three dots for **More**. This menu
 includes **Hide Navigation** and **Show Navigation**. In a narrow window, the lists open inside **More**.
 
 - **Working Copy** opens first when there are changes. Select a file under **Unstaged** to see the difference
   between the index and the working tree, or under **Staged** to compare HEAD with the index. A file
   can appear in both panes. Conflicted files have a red **U** in **Unstaged**. The branch line can also show a merge
   in progress or a paused rebase, cherry-pick or revert. **Copy** copies the returned preview.
-- **History** opens first on a clean checkout or a bare repository. Select a commit to read its message,
-  summary and patch. A merge starts with the first parent. Use **Parents** to choose another.
+- **History** opens first on a clean checkout or a bare repository. The graph stays above three tabs.
+  **Commit** shows the author, committer, message and file summary. Click the full ID to copy it,
+  select a parent to visit it or use **Full patch** to see the original preview. Large or incomplete
+  previews open directly as patches. **Changes** lists changed files and **File Tree** browses the
+  entire revision. Select a path for a preview. Selecting another graph row keeps the same tab.
+  A merge starts with the first parent. Use **Parents** to choose another.
   [Compare commits](#compare-commits) or [trace a line](#trace-a-line) without checking them out.
 - Under **Worktrees**, click a checkout to switch this tab to it. Double-click or right-click and choose
   **Open in Next Tab** to keep the current view and open a new one beside it. Neither action checks out
@@ -281,12 +289,16 @@ tab adds nothing to Recently Closed. Closing the last tab still checks a running
 
 ### Stage and commit
 
-1. In **Working Copy**, scroll the two file panes independently. Click a folder to fold it.
+1. In **Working Copy**, scroll the two file panes independently or drag the divider between them.
+   Click a folder to fold it. Use **List** to see full paths or **Tree** to restore folders.
+   **Filter files** searches both panes. Bulk commands still apply to the whole pane.
+   Right-click a file to copy its relative or full path.
    Select a file and review its diff. Double-click to stage or unstage it, or right-click for
    file actions. **Stage all** and **Unstage all** require a complete list. Right-click either
    pane heading for **Choose files**. In narrow previews use **File actions** for whole-file
    commands. The number on **Commit** counts staged files.
-2. To include part of a text change, right-click a hunk or check individual added and removed
+2. Hover over a hunk or select one of its lines to reveal actions on the hunk header.
+   You can also right-click the hunk or check individual added and removed
    lines in the gutter. Space checks lines in a selection. For a replacement, check both the
    removed and added lines. Review the patch that will actually apply. If the diff is incomplete,
    try **Show more**. Witty stops if it cannot apply just your selection.
@@ -488,14 +500,14 @@ ref selected under **Refs**. Choose **Reset** to return to all refs.
 2. Right-click the other commit or branch. **Compare → Compare with marked** shows the difference between
    their trees. **Compare from merge base** shows what changed on the second side since their
    common ancestor. Witty asks you to choose another comparison if there is no single merge base.
-3. Choose **Files** for the changed paths, then a path for its patch. A rename shows both names.
-   **Tree** browses all the files at the destination commit. You can also double-click a graph row
+3. Choose **Changes** for the changed paths, then a path for its patch. A rename shows both names.
+   **File Tree** browses all the files at the destination commit. You can also double-click a graph row
    to open its tree.
 
 ### Trace a line
 
 From **Working Copy**, choose a file and then **File History** or **Blame**. These read the version
-at HEAD, using the old name for a staged rename. You can also open a file from a commit's **Tree**
+at HEAD, using the old name for a staged rename. You can also open a file from a commit's **File Tree**
 and choose **Blame** there. **Folder history** shows changes under a directory. For individual
 files, **Follow file renames** in the search form uses Git's rename detection.
 
@@ -504,7 +516,7 @@ Choose a line or enter its number and press **Go**. **Commit** shows the commit 
 deletions above them. If a line was inserted or replaced, Witty labels the nearest position. A
 limited comparison can give only an approximate position.
 
-**Back** and **Forward** return to recent selections, including the original graph row and page
+The **Back** and **Forward** arrows return to recent selections, including the original graph row and page
 filter. Refreshing, switching worktrees or leaving the tab releases the history pages. If an old
 selection expires, reopen it from the current list.
 

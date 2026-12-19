@@ -221,6 +221,7 @@ fn a_checked_out_branch_has_no_delete_command() {
     app.frame(FrameIn::idle());
     let out = app.frame(FrameIn::idle());
     text(&out, "Rename branch…");
+    text(&out, "Pull from origin/main…");
     assert!(
         !shapes(&out)
             .iter()
@@ -243,4 +244,120 @@ fn history_toolbar_is_for_transport_and_tools() {
             ));
         }
     }
+}
+
+#[test]
+fn inspector_keeps_the_graph_and_follows_the_selected_commit() {
+    use witty_protocol::review::explore::Request as Read;
+    let mut app = board();
+    click(&mut app, "Changes");
+    app.frame(FrameIn::idle());
+    assert!(
+        matches!(read_sent(&app).1,GitQuery::Explore(q) if matches!(*q, Read::Files {ref range,..} if range.to.starts_with('a')))
+    );
+    click(&mut app, "File Tree");
+    app.frame(FrameIn::idle());
+    assert!(
+        matches!(read_sent(&app).1,GitQuery::Explore(q) if matches!(*q, Read::Tree {ref at,..} if at.starts_with('a')))
+    );
+    click(&mut app, "Older subject");
+    app.frame(FrameIn::idle());
+    assert!(
+        matches!(read_sent(&app).1,GitQuery::Explore(q) if matches!(*q, Read::Tree {ref at,..} if at.starts_with('b')))
+    );
+    click(&mut app, "Commit");
+    app.frame(FrameIn::idle());
+    assert_eq!(read_sent(&app).1, GitQuery::Commit(1));
+}
+
+#[test]
+fn commit_displays_fuller_header_and_linked_parents() {
+    let mut app = board();
+    let view = app.git.views.get_mut(&TabId(9)).unwrap();
+    let oid = "a".repeat(40);
+    view.board.as_mut().unwrap().data.commits[0].parents = [WireText::cut("b".repeat(40))].into();
+    view.preview = Some(super::super::super::diff::Patch::new(
+        format!(
+            "commit {oid}\nAuthor:     Ada\nAuthorDate: 2026-01-01\nCommit:     Lin\nCommitDate: 2026-01-02\n\n    Latest\n    \n    Message body\n---\n file | 1 +\n 1 file changed, 1 insertion(+)\n\ndiff --git a/file b/file\n"
+        ),
+        false,
+    ));
+    let out = app.frame(FrameIn::idle());
+    text(&out, "Committer");
+    text(&out, "Message body");
+    let below = text(&out, "Committer").1.bottom();
+    let pos = shapes(&out)
+        .into_iter()
+        .find_map(|s| match s {
+            egui::Shape::Text(t) if t.pos.y > below && t.galley.text() == "bbbbbbbb" => {
+                Some(t.galley.rect.translate(t.pos.to_vec2()).center())
+            }
+            _ => None,
+        })
+        .expect("linked parent");
+    point(&mut app, pos, PointerButton::Primary);
+    app.frame(FrameIn::idle());
+    assert_eq!(read_sent(&app).1, GitQuery::Commit(1));
+}
+
+#[test]
+fn selecting_a_changed_file_keeps_its_siblings_beside_the_patch() {
+    use witty_protocol::review::{
+        Comparison, NamedPath, PathKey,
+        explore::{Change, Files, Page},
+    };
+    let mut app = board();
+    click(&mut app, "Changes");
+    app.frame(FrameIn::idle());
+    let (request, _) = read_sent(&app);
+    let change = |index, name: &str| Change {
+        status: b'M',
+        before: 0o100_644,
+        after: 0o100_644,
+        path: NamedPath {
+            label: WireText::cut(name),
+            key: PathKey { request, index },
+        },
+        original: None,
+    };
+    app.handle(ServerMsg::GitResult {
+        workspace: app.git.workspace.unwrap(),
+        tab: TabId(9),
+        request,
+        answer: GitAnswer::Explore(Box::new(Page::Files(Files {
+            range: Comparison::commit(WireText::cut("a".repeat(40))),
+            changes: [change(0, "src/one"), change(1, "src/two")].into(),
+            base: None,
+            page: 0,
+            more: false,
+            incomplete: false,
+        }))),
+    });
+    app.frame(FrameIn::idle());
+    click(&mut app, "two");
+    let out = app.frame(FrameIn::idle());
+    text(&out, "one");
+    assert!(
+        matches!(read_sent(&app).1,GitQuery::Compare(q) if q.path==Some(PathKey{request,index:1}))
+    );
+}
+
+#[test]
+fn automatic_fetch_from_the_remote_row_targets_that_remote() {
+    let mut app = board();
+    click(&mut app, "Remotes");
+    menu(&mut app, "origin");
+    click(&mut app, "Fetch every five minutes");
+    assert!(app.take_sent().iter().any(|msg|matches!(msg,ClientMsg::GitAction{command,..} if matches!(command.as_ref(),Command::Watch(name) if name=="origin"))));
+}
+
+#[test]
+fn inspect_commit_menu_explicitly_leaves_the_tree() {
+    let mut app = board();
+    click(&mut app, "File Tree");
+    app.frame(FrameIn::idle());
+    menu(&mut app, "Older subject");
+    click(&mut app, "Inspect commit");
+    app.frame(FrameIn::idle());
+    assert_eq!(read_sent(&app).1, GitQuery::Commit(1));
 }

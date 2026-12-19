@@ -7,6 +7,7 @@ use egui::{Popup, PopupCloseBehavior, ScrollArea, Ui};
 use witty_protocol::{GitPageView, GitSnapshot, TabContentView, TabId, TerminalId, TerminalView};
 
 use super::super::context::{self, Group};
+use super::super::icons::Icon;
 use super::{Action, ChromeColors, row};
 use crate::mirror::Mirror;
 
@@ -20,7 +21,8 @@ pub(in crate::app::git) struct Sidebar {
     pub(super) popup: bool,
     worktrees: bool,
     sections: references::Sections,
-    terminals: bool,
+    pub(in crate::app::git) terminals: bool,
+    filter: String,
     click: Option<worktrees::Click>,
 }
 
@@ -31,7 +33,8 @@ impl Default for Sidebar {
             popup: false,
             worktrees: true,
             sections: references::Sections::default(),
-            terminals: true,
+            terminals: false,
+            filter: String::new(),
             click: None,
         }
     }
@@ -68,19 +71,14 @@ impl Navigation<'_> {
         let response = row::section(ui, label, count, open, self.c);
         let mut action = None;
         if !self.state.active() {
-            response
-                .context_menu(|ui| action = context::folder(ui, self.state, self.commands, group));
+            response.context_menu(|ui| {
+                context::popup(ui, |ui| {
+                    action = context::folder(ui, self.state, self.commands, group);
+                });
+            });
         }
         action
     }
-    fn matches(&self, id: TerminalId) -> Option<&TerminalView> {
-        self.mirror.statuses().get(&id).filter(|t| {
-            t.context
-                .as_ref()
-                .is_some_and(|ctx| ctx.worktree.as_ref().unwrap_or(&ctx.repo) == &self.data.root)
-        })
-    }
-
     pub fn source(&self) -> Option<TerminalId> {
         let ws = self.mirror.workspace()?;
         let TabContentView::Git {
@@ -89,7 +87,9 @@ impl Navigation<'_> {
         else {
             return None;
         };
-        self.matches(id).map(|t| t.id)
+        entries(self.mirror, self.data)
+            .find(|(t, _, _)| t.id == id)
+            .map(|(t, _, _)| t.id)
     }
 
     pub fn popup(
@@ -122,7 +122,11 @@ impl Navigation<'_> {
                             ui.close();
                         }
                     } else {
+                        let was = state.terminals;
                         action = self.draw(ui, state);
+                        if was != state.terminals {
+                            ui.close();
+                        }
                         ui.separator();
                     }
                     if let Some(t) = self.source()
@@ -147,26 +151,47 @@ impl Navigation<'_> {
         let mut action = None;
         let data = self.data;
         let c = self.c;
-        ui.spacing_mut().item_spacing.y = 2.0;
+        ui.spacing_mut().item_spacing.y = 0.0;
         if ui
             .add_enabled_ui(!data.bare, |ui| {
                 row::page(
                     ui,
                     "Working Copy",
                     Some(data.files.len()),
-                    self.page == GitPageView::Changes,
+                    !state.terminals && self.page == GitPageView::Changes,
                     c,
                 )
             })
             .inner
             .clicked()
         {
+            state.terminals = false;
             action = Some(Action::Page(GitPageView::Changes));
         }
-        if row::page(ui, "History", None, self.page == GitPageView::History, c).clicked() {
+        if row::page(
+            ui,
+            "History",
+            None,
+            !state.terminals && self.page == GitPageView::History,
+            c,
+        )
+        .clicked()
+        {
+            state.terminals = false;
             action = Some(Action::Page(GitPageView::History));
         }
+        let count = entries(self.mirror, data).count();
+        if row::page(ui, "Terminals", Some(count), state.terminals, c).clicked() {
+            state.terminals = true;
+        }
         ui.separator();
+        ui.add(
+            egui::TextEdit::singleline(&mut state.filter)
+                .hint_text("Filter repository…")
+                .desired_width(f32::INFINITY),
+        );
+        ui.add_space(4.);
+        let filter = state.filter.trim().to_lowercase();
         ScrollArea::vertical()
             .id_salt("git-tree")
             .auto_shrink([false, true])
@@ -180,83 +205,108 @@ impl Navigation<'_> {
                         Group::Worktrees,
                     )
                     .or(action.take());
-                if state.worktrees {
-                    action = self.worktrees(ui, &mut state.click).or(action.take());
+                if state.worktrees || !filter.is_empty() {
+                    action = self
+                        .worktrees(ui, &mut state.click, &filter)
+                        .or(action.take());
                 } else {
                     state.click = None;
                 }
-                action = self.references(ui, &mut state.sections).or(action.take());
-                action = self.terminals(ui, &mut state.terminals).or(action.take());
+                action = self
+                    .references(ui, &mut state.sections, &filter)
+                    .or(action.take());
             });
         action
     }
+}
+fn matches_filter(s: &str, filter: &str) -> bool {
+    filter.is_empty() || s.to_lowercase().contains(filter)
+}
 
-    /// Use the very same title as the tab strip. One tab can have several matching
-    /// panes, which remain individually selectable even when the title is shared.
-    fn terminals(&self, ui: &mut Ui, open: &mut bool) -> Option<Action> {
-        let ws = self.mirror.workspace()?;
-        let source = self.source();
-        let entries = || {
-            let panes = ws.tabs.iter().flat_map(|tab| {
-                crate::command::tab_terms(tab)
-                    .enumerate()
-                    .map(move |(index, id)| {
-                        (
-                            id,
-                            tab.title.as_str(),
-                            (tab.nodes().len() > 1).then_some(index + 1),
-                        )
-                    })
-            });
-            let scratch = ws
-                .scratch
-                .as_ref()
-                .map(|s| (s.term, "Scratch Terminal", None));
-            panes
-                .chain(scratch)
-                .filter_map(|(id, title, pane)| Some((self.matches(id)?, title, pane)))
-        };
-        let mut action = None;
-        row::section(ui, "Terminals", entries().count(), open, self.c).context_menu(|ui| {
-            if ui.button("New Terminal Here").clicked() {
-                action = Some(Action::Shell(self.data.root.clone()));
-                ui.close();
-            }
+/// Match the live tab title while keeping split panes individually selectable.
+fn entries<'a>(
+    mirror: &'a Mirror,
+    data: &'a GitSnapshot,
+) -> impl Iterator<Item = (&'a TerminalView, &'a str, Option<usize>)> {
+    mirror.workspace().into_iter().flat_map(move |ws| {
+        let panes = ws.tabs.iter().flat_map(|tab| {
+            crate::command::tab_terms(tab)
+                .enumerate()
+                .map(move |(index, id)| {
+                    (
+                        id,
+                        tab.title.as_str(),
+                        (tab.nodes().len() > 1).then_some(index + 1),
+                    )
+                })
         });
-        if *open {
-            for (t, title, pane) in entries() {
-                let mut detail = crate::status::marker(t.status)
-                    .map_or("Idle", |m| m.label)
-                    .to_owned();
-                if let Some(n) = pane {
-                    let _ = write!(detail, " · pane {n}");
-                }
-                if Some(t.id) == source {
-                    detail.push_str(" · source");
-                }
-                let id = ui.scope_id().with(("terminal", t.id));
-                let response = row::navigation(ui, id, title, &detail, false, self.c);
-                response.context_menu(|ui| {
+        let scratch = ws
+            .scratch
+            .as_ref()
+            .map(|s| (s.term, "Scratch Terminal", None));
+        panes.chain(scratch).filter_map(move |(id, title, pane)| {
+            let t = mirror.statuses().get(&id)?;
+            let ctx = t.context.as_ref()?;
+            (ctx.worktree.as_ref().unwrap_or(&ctx.repo) == &data.root).then_some((t, title, pane))
+        })
+    })
+}
+
+pub(super) fn terminals(
+    ui: &mut Ui,
+    mirror: &Mirror,
+    data: &GitSnapshot,
+    c: &ChromeColors,
+) -> Option<Action> {
+    let mut action = None;
+    let ws = mirror.workspace()?;
+    let source = match ws.tabs.get(ws.active_tab as usize)?.content {
+        TabContentView::Git { source, .. } => source,
+        TabContentView::Terminals { .. } => None,
+    };
+    ui.horizontal_wrapped(|ui| {
+        ui.strong("Worktree terminals");
+        if ui.button("New Terminal Here").clicked() {
+            action = Some(Action::Shell(data.root.clone()));
+        }
+    });
+    ui.label(format!("{}  ·  {}", data.branch, data.root));
+    ui.separator();
+    if entries(mirror, data).next().is_none() {
+        ui.weak("No terminals in this worktree");
+    }
+    ScrollArea::vertical().show(ui, |ui| {
+        for (t, title, pane) in entries(mirror, data) {
+            let mut detail = crate::status::marker(t.status)
+                .map_or("Idle", |m| m.label)
+                .to_owned();
+            if let Some(n) = pane {
+                let _ = write!(detail, " · pane {n}");
+            }
+            if Some(t.id) == source {
+                detail.push_str(" · source");
+            }
+            let id = ui.scope_id().with(("terminal", t.id));
+            let response = row::navigation(ui, id, title, &detail, Some(t.id) == source, c);
+            response.context_menu(|ui| {
+                context::popup(ui, |ui| {
                     if ui.button("Go to Terminal").clicked() {
                         action = Some(Action::Focus(t.id));
                         ui.close();
                     }
                     if ui.button("New Terminal Here").clicked() {
-                        action = Some(Action::Shell(self.data.root.clone()));
+                        action = Some(Action::Shell(data.root.clone()));
                         ui.close();
                     }
                 });
-                if response
-                    .on_hover_text(format!("{title}\n{detail}"))
-                    .clicked()
-                {
-                    action = Some(Action::Focus(t.id));
-                }
-            }
-            if ui.button("New Terminal Here").clicked() {
-                action = Some(Action::Shell(self.data.root.clone()));
+            });
+            if response
+                .on_hover_text(format!("{title}\n{detail}"))
+                .clicked()
+            {
+                action = Some(Action::Focus(t.id));
             }
         }
-        action
-    }
+    });
+    action
 }

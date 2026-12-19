@@ -165,6 +165,7 @@ impl State {
                 !cx.data.incomplete && count(cx.data, action) > 0,
                 Button::new(label),
             )
+            .on_hover_text("Includes all eligible files, even those hidden by the filter.")
             .on_disabled_hover_text("Requires a complete list of eligible files.")
             .clicked()
         {

@@ -68,6 +68,7 @@ impl Screen {
                     selected: self.selected.as_deref(),
                     marked: None,
                     reveal: self.selected.is_some(),
+                    inspector: super::super::review::Inspector::Commit,
                 },
                 &write::Context {
                     tab: witty_protocol::TabId(1),

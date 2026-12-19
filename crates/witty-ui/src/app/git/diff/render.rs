@@ -204,6 +204,7 @@ impl Grid<'_> {
         ui.set_min_size(vec2(width.max(view.width()), points(total, self.height)));
         let first = index(view.top(), self.height);
         let last = index(view.bottom(), self.height) + 1;
+        let mut hovered = None;
         for n in first..last.min(total) {
             let y = origin.y + points(n, self.height);
             let rect = Rect::from_min_size(
@@ -211,6 +212,12 @@ impl Grid<'_> {
                 vec2(view.width(), self.height),
             );
             let pair = p.visible(n, viewer.split);
+            if ui.rect_contains_pointer(rect) {
+                hovered = match pair {
+                    Pair::Wide(i) => Some(i),
+                    Pair::Sides(old, new) => old.or(new),
+                };
+            }
             if n == first {
                 viewer.top = match pair {
                     Pair::Wide(i) => i,
@@ -242,6 +249,24 @@ impl Grid<'_> {
                     );
                 }
             }
+        }
+        if let Some(index) = hovered.or_else(|| viewer.selected.map(|s| s.row)) {
+            let bounds = |i: usize| {
+                let n = if viewer.split {
+                    p.rows.get(i).map_or(total, |line| line.split)
+                } else {
+                    i
+                };
+                origin.y + points(n, self.height)
+            };
+            viewer.picks.overlay(
+                ui,
+                p,
+                index,
+                bounds,
+                view.translate(origin.to_vec2()),
+                self.c,
+            );
         }
     }
 }

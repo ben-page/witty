@@ -24,10 +24,12 @@ pub(super) use sidebar::{Group, folder, peer, submodule, worktree};
 // Leave room for popup margins in short windows. The graph has zero row spacing,
 // but commands need consistent hit targets on both surfaces.
 pub(super) fn popup(ui: &mut Ui, contents: impl FnOnce(&mut Ui)) {
-    ui.spacing_mut().item_spacing.y = 3.;
-    ui.spacing_mut().button_padding.y = 3.;
+    ui.spacing_mut().item_spacing.y = 0.;
+    ui.spacing_mut().interact_size.y = super::row::MENU;
+    ui.spacing_mut().button_padding = egui::vec2(12., 5.);
+    ui.style_mut().spacing.menu_spacing = 6.;
     let bounds = ui.ctx().content_rect();
-    ui.set_max_width((bounds.width() - 40.).clamp(120., 240.));
+    ui.set_max_width((bounds.width() - 40.).clamp(120., 288.));
     ui.set_max_height((bounds.height() - 44.).max(100.));
     egui::ScrollArea::vertical()
         .max_height((bounds.height() - 44.).max(100.))

@@ -2,7 +2,7 @@
 //! On narrow windows the More popup also contains the navigation lists.
 use super::super::review::Review;
 use super::{Action, ChromeColors, Intent, Navigation, Sidebar};
-use egui::{Align, Button, Id, Label, Layout, Response, RichText, Sense, Stroke, Ui, vec2};
+use egui::{Align, Id, Label, Layout, Response, RichText, Sense, Stroke, Ui, vec2};
 use witty_protocol::{GitOpen, GitSnapshot, TabId};
 
 pub(super) fn more_actions(ui: &mut Ui, data: &GitSnapshot, action: &mut Option<Action>) {
@@ -33,6 +33,7 @@ pub(super) fn more_actions(ui: &mut Ui, data: &GitSnapshot, action: &mut Option<
 }
 
 fn summary(ui: &mut Ui, data: &GitSnapshot, c: &ChromeColors) {
+    ui.spacing_mut().item_spacing.x = 10.;
     ui.add(
         Label::new(
             RichText::new(data.branch.as_str())
@@ -41,7 +42,7 @@ fn summary(ui: &mut Ui, data: &GitSnapshot, c: &ChromeColors) {
         )
         .truncate(),
     )
-    .on_hover_text(data.branch.as_str());
+    .on_hover_text(format!("{}\n{}", data.branch, data.root));
     if let Some(ongoing) = &data.ongoing {
         ui.colored_label(c.warn_text, ongoing.label());
     } else if let Some(operation) = data.operation {
@@ -55,11 +56,9 @@ fn summary(ui: &mut Ui, data: &GitSnapshot, c: &ChromeColors) {
         ui.colored_label(c.warn_text, label);
     }
     if let Some((upstream, ahead, behind)) = &data.upstream {
-        ui.label(format!("{upstream}   ·   {ahead} ahead   {behind} behind"));
+        let status = format!("{upstream}   ·   {ahead} ahead   {behind} behind");
+        ui.add(Label::new(&status).truncate()).on_hover_text(status);
     }
-
-    ui.add(Label::new(RichText::new(data.root.as_str()).color(c.dim).size(12.0)).truncate())
-        .on_hover_text(data.root.as_str());
 }
 
 fn notices(ui: &mut Ui, data: &GitSnapshot, error: Option<&str>, c: &ChromeColors) {
@@ -73,8 +72,8 @@ fn notices(ui: &mut Ui, data: &GitSnapshot, error: Option<&str>, c: &ChromeColor
 
 pub(super) struct Controls<'a> {
     pub wide: bool,
-    pub compact: bool,
     pub busy: bool,
+    pub blocked: bool,
     pub review: &'a Review,
     pub error: Option<&'a str>,
 }
@@ -91,12 +90,14 @@ impl Controls<'_> {
         let size = vec2(ui.available_width(), 26.);
         let mut separate = true;
         ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 4.;
             let more = icon(ui, nav.tab, Icon::More, nav.c);
             action = nav.popup(ui, state, &more, self.wide);
             if icon(ui, nav.tab, Icon::Refresh, nav.c).clicked() {
                 action = Some(Action::Review(Intent::Refresh));
             }
-            if self.compact
+            if size.x < super::COMPACT - 26.
+                && !state.terminals
                 && ui
                     .button(if *patch { "Show list" } else { "Show diff" })
                     .clicked()
@@ -110,18 +111,28 @@ impl Controls<'_> {
                 action = Some(Action::Focus(t));
             }
             if size.x > 340.0 || self.review.can_go(true) || self.review.can_go(false) {
-                if ui
-                    .add_enabled(self.review.can_go(false), Button::new("Forward"))
-                    .clicked()
-                {
-                    action = Some(Action::Review(Intent::Forward));
+                for (back, symbol) in [(false, Icon::Forward), (true, Icon::Back)] {
+                    if ui
+                        .add_enabled_ui(self.review.can_go(back), |ui| {
+                            icon(ui, nav.tab, symbol, nav.c)
+                        })
+                        .inner
+                        .clicked()
+                    {
+                        action = Some(Action::Review(if back {
+                            Intent::Back
+                        } else {
+                            Intent::Forward
+                        }));
+                    }
                 }
-                if ui
-                    .add_enabled(self.review.can_go(true), Button::new("Back"))
-                    .clicked()
-                {
-                    action = Some(Action::Review(Intent::Back));
-                }
+            }
+            if size.x >= 735. {
+                ui.separator();
+                action = nav
+                    .state
+                    .transport(ui, nav.commands, self.blocked)
+                    .or(action.take());
             }
             if self.busy {
                 ui.spinner();
@@ -139,6 +150,18 @@ impl Controls<'_> {
         if separate {
             ui.horizontal_wrapped(|ui| summary(ui, nav.data, nav.c));
         }
+        if size.x < 735. {
+            ui.allocate_ui_with_layout(
+                size,
+                Layout::right_to_left(Align::Center).with_main_wrap(true),
+                |ui| {
+                    action = nav
+                        .state
+                        .transport(ui, nav.commands, self.blocked)
+                        .or(action.take());
+                },
+            );
+        }
         notices(ui, nav.data, self.error, nav.c);
         action
     }
@@ -146,12 +169,16 @@ impl Controls<'_> {
 
 #[derive(Clone, Copy)]
 enum Icon {
+    Back,
+    Forward,
     Refresh,
     More,
 }
 
 fn icon(ui: &mut Ui, tab: TabId, symbol: Icon, c: &ChromeColors) -> Response {
     let label = match symbol {
+        Icon::Back => "Back",
+        Icon::Forward => "Forward",
         Icon::More => "More",
         Icon::Refresh => "Refresh",
     };
@@ -177,6 +204,23 @@ fn icon(ui: &mut Ui, tab: TabId, symbol: Icon, c: &ChromeColors) -> Response {
     }
     let mid = rect.center();
     match symbol {
+        Icon::Back | Icon::Forward => {
+            let dir = if matches!(symbol, Icon::Back) {
+                -1.
+            } else {
+                1.
+            };
+            let stroke = Stroke::new(1.5, if ui.is_enabled() { c.strong } else { c.dim });
+            painter.line_segment([mid - vec2(6., 0.), mid + vec2(6., 0.)], stroke);
+            painter.add(egui::Shape::line(
+                vec![
+                    mid + vec2(dir, -5.),
+                    mid + vec2(6. * dir, 0.),
+                    mid + vec2(dir, 5.),
+                ],
+                stroke,
+            ));
+        }
         Icon::More => {
             for x in [-5.0, 0.0, 5.0] {
                 painter.circle_filled(mid + vec2(x, 0.0), 1.55, c.strong);

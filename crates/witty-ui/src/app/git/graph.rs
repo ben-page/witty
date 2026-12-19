@@ -73,6 +73,7 @@ pub(super) struct Input<'a> {
     pub selected: Option<&'a str>,
     pub marked: Option<&'a str>,
     pub reveal: bool,
+    pub inspector: super::review::Inspector,
 }
 
 impl<'a> Input<'a> {
@@ -179,7 +180,7 @@ fn activate(ui: &Ui, r: &egui::Response, commit: &GitCommit, input: Input<'_>) -
         } else if can_compare && ui.input(|i| i.modifiers.shift) {
             compare(false)
         } else {
-            Intent::Inspect(id.clone())
+            input.inspector.open(id.clone())
         });
     }
     None

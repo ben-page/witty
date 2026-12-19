@@ -1,9 +1,14 @@
 //! Shared feedback for selectable Git rows. Each line has its own room for an ellipsis.
+use super::icons::Icon;
 use crate::{chrome::ChromeColors, line_text};
 use egui::{Color32, FontId, Response, Ui, vec2};
 
 /// Align the labels of child entries under section headings.
-pub(super) const CHILD: f32 = 28.0;
+pub(super) const CHILD: f32 = 60.0;
+pub(super) const INDENT: f32 = 18.;
+pub(super) const FILE: f32 = 22.;
+pub(super) const ITEM: f32 = 24.;
+pub(super) const MENU: f32 = 28.;
 
 pub(super) fn background(ui: &Ui, r: &Response, active: bool, c: &ChromeColors) {
     if active || r.hovered() || r.has_focus() {
@@ -77,20 +82,21 @@ pub(super) fn file(
     background(ui, response, active, c);
     let cell = response.rect.shrink2(vec2(9.0, 0.0));
     let y = cell.center().y;
+    Icon::File.paint(ui, cell.left_center() + vec2(7., 0.), c.dim);
     let status = code.to_string();
     line_text::paint(
         ui.painter(),
         &status,
-        cell.left(),
-        cell.left() + 18.0,
+        cell.right() - 13.,
+        cell.right(),
         y,
         (&FontId::monospace(12.0), color),
     );
     line_text::paint(
         ui.painter(),
         name,
-        cell.left() + 21.0,
-        cell.right(),
+        cell.left() + 22.0,
+        cell.right() - 18.,
         y,
         (
             &FontId::proportional(13.0),
@@ -106,7 +112,7 @@ pub(super) fn file(
     });
 }
 
-/// The two pages stay in reach even when a repository has many refs.
+/// The three pages stay in reach even when a repository has many refs.
 pub(super) fn page(
     ui: &mut Ui,
     title: &str,
@@ -115,7 +121,7 @@ pub(super) fn page(
     c: &ChromeColors,
 ) -> Response {
     let (rect, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), 32.0), egui::Sense::click());
+        ui.allocate_exact_size(vec2(ui.available_width(), 36.0), egui::Sense::click());
     let color = if !ui.is_enabled() {
         c.dim
     } else if active {
@@ -127,7 +133,10 @@ pub(super) fn page(
     let p = ui.painter();
     let mid = rect.left_center() + vec2(18.0, 0.0);
     let stroke = egui::Stroke::new(1.4, color);
-    if let Some(count) = count {
+    if title == "Terminals" {
+        Icon::Terminal.paint(ui, mid, color);
+        number(ui, rect, count.unwrap_or_default(), color);
+    } else if let Some(count) = count {
         // Document with two lines.
         p.rect_stroke(
             egui::Rect::from_center_size(mid, vec2(11.0, 14.0)),
@@ -186,10 +195,19 @@ pub(super) fn section(
         background(ui, &response, false, c);
         let mid = rect.left_center() + vec2(10.0, 0.0);
         chevron(ui, mid, *open, c);
+        let icon = match label {
+            "Worktrees" => Icon::Worktree,
+            "Branches" => Icon::Branch,
+            "Tags" => Icon::Tag,
+            "Stashes" => Icon::Stash,
+            "Submodules" => Icon::Module,
+            _ => Icon::Remote,
+        };
+        icon.paint(ui, mid + vec2(18., 0.), c.dim);
         line_text::paint(
             ui.painter(),
             label,
-            rect.left() + 22.0,
+            rect.left() + 42.0,
             rect.right() - 40.0,
             mid.y,
             (&FontId::proportional(14.0), c.strong),

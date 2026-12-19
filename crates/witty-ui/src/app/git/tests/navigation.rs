@@ -67,7 +67,8 @@ fn waiting_for_an_older_page_never_collapses_the_graph_or_breaks_back() {
     );
     text(&out, "On page two");
     app.take_sent();
-    click(&mut app, "Back");
+    let back = toolbar_center(&app, "Back").unwrap();
+    sidebar::point(&mut app, back, egui::PointerButton::Primary);
     text(&app.frame(FrameIn::idle()), "Most recent");
     assert_eq!(read_sent(&app).1, GitQuery::Commit(0));
 }

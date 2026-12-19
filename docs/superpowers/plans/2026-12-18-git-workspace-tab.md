@@ -34,34 +34,34 @@ and integrations. Run step 11 against the whole feature before calling it a Fork
   matching terminals and **New Terminal Here**. List terminals by tab title, then pane and status.
   Keep the scratch terminal available. Pane splits and terminal commands require a terminal target.
 
-### Two main views in the same tab
+### Three destinations in the same tab
 
 ```text
 [agent · api] [Git · harbor-api · feature/api] [agent · docs]   + ▾
 ┌─────────────────┬─────────────────────────────────────────────────────────┐
-│ Working Copy  3 │ harbor-api    Fetch   Pull   Push   Stash   Find…       │
+│ Working Copy  3 │ harbor-api               Fetch   Pull   Push   Tools    │
 │ History         │ feature/api   origin/feature/api    1 ahead   0 behind  │
-│ Worktrees       │ History · All refs                    branch filter ▾   │
-│ Branches        │ ●─╮  Merge parser fixes      main       Lin    10:42    │
-│ Remotes         │ │ ●  Keep empty records      api        Pat    09:15    │
-│ Tags            │ ●─╯  Add parser tests                   Lin    08:52    │
-│ Stashes         │ Details · Files  │ Unified  /  Side by side             │
-│ Submodules      │ M  src/read.rs   │ 41  - if line.is_empty() {           │
-│ Terminals       │ A  tests/read.rs │ 41  + if line.is_blank() {           │
+│ Terminals       │ History · All refs                    branch filter ▾   │
+│ Worktrees       │ ●─╮  Merge parser fixes      main       Lin    10:42    │
+│ Branches        │ │ ●  Keep empty records      api        Pat    09:15    │
+│ Remotes         │ ●─╯  Add parser tests                   Lin    08:52    │
+│ Tags            │ Commit     Changes     File Tree                        │
+│ Stashes         │ M  src/read.rs   │ 41  - if line.is_empty() {           │
+│ Submodules      │ A  tests/read.rs │ 41  + if line.is_blank() {           │
 └─────────────────┴─────────────────────────────────────────────────────────┘
 ```
 
 ```text
 ┌─────────────────┬─────────────────────────────────────────────────────────┐
-│ Working Copy  3 │ harbor-api    Fetch   Pull   Push   Stash   Find…       │
+│ Working Copy  3 │ harbor-api               Fetch   Pull   Push   Tools    │
 │ History         │ feature/api   origin/feature/api    1 ahead   0 behind  │
-│ Worktrees       │ Unstaged        │ src/read.rs · Index → Working tree    │
-│ Branches        │  M src/read.rs  │ @@ read_record @@         Stage hunk  │
-│ Remotes         │  ? tests/read.rs│ 41 - if line.is_empty() {             │
-│ Tags            │ Staged          │ 41 + if line.is_blank() {             │
-│ Stashes         │  M src/read.rs  │        Stage lines    Discard lines   │
-│ Submodules      │ Summary…                          Pat ▾    □ Amend      │
-│ Terminals       │ Description…                          Commit staged (1) │
+│ Terminals       │ Unstaged        │ src/read.rs · Index → Working tree    │
+│ Worktrees       │  M src/read.rs  │ @@ read_record @@         Stage hunk  │
+│ Branches        │  ? tests/read.rs│ 41 - if line.is_empty() {             │
+│ Remotes         │ Staged          │ 41 + if line.is_blank() {             │
+│ Tags            │  M src/read.rs  │        Stage lines    Discard lines   │
+│ Stashes         │ Summary…                          Pat ▾    □ Amend      │
+│ Submodules      │ Description…                        Stash    Commit (1) │
 └─────────────────┴─────────────────────────────────────────────────────────┘
 ```
 
@@ -162,8 +162,8 @@ letters on Linux. Keep per-worktree view preferences separate from shared reposi
 
 ### Sidebar follow-up · 2026-12-18
 
-- The two page tabs lead the full-height sidebar. Repository actions and status belong to the
-  right panel. Worktrees come first among the lists and Terminals last. The compact popup uses
+- The three destinations lead the full-height sidebar. Repository actions and status belong to the
+  right panel. Worktrees come first among the lists. The compact popup uses
   the same navigation. Split terminals keep the tab label and show pane numbers separately.
 - A single click waits through the double-click interval to avoid replacing the original view
   before a second click. The prompt offers a way back. The daily workflows below add shared approval.
@@ -174,6 +174,26 @@ letters on Linux. Keep per-worktree view preferences separate from shared reposi
   selected a branch in History. Both indexes and HEADs stayed unchanged. Before rebase,
   `scripts/check.sh` passed 7,931 Rust tests with 0 failures and 53 ignored, plus 387 script
   tests with 0 failures.
+
+### Git UI guidelines
+
+- Keep Working Copy, History and Terminals above the filter. Start the resizable sidebar at
+  280 points. Keep branch status and transport controls in the right panel. Move navigation
+  into More when the sidebar would crowd out the preview.
+- Use a four-point spacing grid and 8–12 points of outer padding. Allow 36 points for navigation,
+  28 for section headers, 24 for sidebar items, 22 for files and 26 for graph rows, including
+  gaps. Keep icons inside 16-point boxes and indent children by 18 points. Clip long labels
+  to a single line and show the full text on hover.
+- Use 14-point headings, 13-point labels and 12-point secondary text. Use the theme's stronger
+  text for primary information. Reserve monospace for IDs, statuses and source. Pair color
+  with a checkmark for the current branch, an accent edge for selection, a focus outline for
+  keyboard navigation and letters for file status.
+- Use thin pane borders, distinct header backgrounds and a six-point grab radius on splitters.
+  Keep the graph still when changing detail tabs. Keep Stash and Commit beside the editor.
+- Place target-specific commands in the row menu. Use 28-point targets with 12 points of
+  horizontal padding and visible separators between groups. State the direction of merge
+  and rebase and distinguish local from remote deletion. Show shortcuts only when bound.
+  Keep existing review and confirmation steps for destructive actions.
 
 ### Reviewing history and changes
 
