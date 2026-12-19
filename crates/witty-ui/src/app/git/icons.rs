@@ -12,7 +12,6 @@ pub(super) enum Icon {
     Folder,
     File,
     Terminal,
-    Check,
 }
 
 impl Icon {
@@ -34,13 +33,12 @@ impl Icon {
             );
         };
         match self {
-            Self::Check => line(&[(-5., 0.), (-1., 4.), (6., -4.)]),
             Self::Branch => {
-                for (x, y) in [(-4., -5.), (-4., 5.), (4., -4.)] {
+                for (x, y) in [(-5., -5.), (-5., 5.), (5., -4.)] {
                     p.circle_stroke(mid + vec2(x, y), 1.9, s);
                 }
-                line(&[(-4., -3.), (-4., 3.)]);
-                line(&[(4., -2.), (4., 0.), (-4., 3.)]);
+                line(&[(-5., -3.), (-5., 3.)]);
+                line(&[(5., -2.), (5., 0.), (-5., 3.)]);
             }
             Self::Remote => {
                 p.circle_stroke(mid, 6.5, s);

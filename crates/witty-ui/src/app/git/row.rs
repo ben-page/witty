@@ -15,7 +15,7 @@ pub(super) struct Columns {
 pub(super) fn columns(rect: egui::Rect, indent: f32) -> Columns {
     let left = rect.left_center() + vec2(indent, 0.);
     Columns {
-        marker: left + vec2(6., 0.),
+        marker: left + vec2(4., 0.),
         icon: left + vec2(21., 0.),
         label: left.x + 35.,
     }
@@ -23,7 +23,6 @@ pub(super) fn columns(rect: egui::Rect, indent: f32) -> Columns {
 
 pub(super) const FILE: f32 = 22.;
 pub(super) const ITEM: f32 = 24.;
-pub(super) const MENU: f32 = 28.;
 
 pub(super) fn background(ui: &Ui, r: &Response, active: bool, c: &ChromeColors) {
     if active || r.hovered() || r.has_focus() {
@@ -245,20 +244,20 @@ pub(super) fn section(
 
 pub(super) fn chevron(ui: &Ui, mid: egui::Pos2, open: bool, c: &ChromeColors) {
     let points = if open {
-        [
-            mid + vec2(-4.0, -2.0),
-            mid + vec2(0.0, 2.0),
-            mid + vec2(4.0, -2.0),
-        ]
+        [(-3., -1.5), (0., 1.5), (3., -1.5)]
     } else {
-        [
-            mid + vec2(-2.0, -4.0),
-            mid + vec2(2.0, 0.0),
-            mid + vec2(-2.0, 4.0),
-        ]
+        [(-1.5, -3.), (1.5, 0.), (-1.5, 3.)]
     };
+    marker(ui, mid, points, c);
+}
+
+pub(super) fn check(ui: &Ui, mid: egui::Pos2, c: &ChromeColors) {
+    marker(ui, mid, [(-4., 0.), (-1., 3.), (4., -3.)], c);
+}
+
+fn marker(ui: &Ui, mid: egui::Pos2, points: [(f32, f32); 3], c: &ChromeColors) {
     ui.painter().add(egui::Shape::line(
-        points.to_vec(),
-        egui::Stroke::new(1.5, c.dim),
+        points.into_iter().map(|(x, y)| mid + vec2(x, y)).collect(),
+        egui::Stroke::new(1.1, c.dim),
     ));
 }

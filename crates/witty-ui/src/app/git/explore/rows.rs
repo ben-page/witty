@@ -55,17 +55,18 @@ pub(super) fn listing(
     use super::super::icons::Icon;
     let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), row::FILE), Sense::click());
     row::background(ui, &r, active, c);
+    let cols = row::columns(rect, 0.);
     let icon = if folder {
-        row::chevron(ui, rect.left_center() + vec2(8., 0.), false, c);
+        row::chevron(ui, cols.marker, false, c);
         Icon::Folder
     } else {
         Icon::File
     };
-    icon.paint(ui, rect.left_center() + vec2(27., 0.), ink);
+    icon.paint(ui, cols.icon, ink);
     line_text::paint(
         ui.painter(),
         name,
-        rect.left() + 42.,
+        cols.label,
         rect.right() - 4.,
         rect.center().y,
         (&FontId::proportional(13.), c.strong),

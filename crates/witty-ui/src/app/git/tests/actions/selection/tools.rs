@@ -84,3 +84,41 @@ fn file_manager_uses_the_clicked_row_and_rejects_a_reply_outside_the_checkout() 
     );
     assert!(app.git.views[&TabId(9)].review.folder.is_none());
 }
+
+#[test]
+fn file_context_menu_and_ignore_submenu_use_the_window_menu_style() {
+    use crate::chrome;
+    for name in ["crisp-dark", "crisp-light"] {
+        let mut app = board();
+        app.chrome = chrome::chrome_colors(&witty_config::scheme(name).unwrap());
+        chrome::apply_style(&app.ctx, &app.chrome);
+        menu(&mut app, "one");
+        let c = app.chrome;
+        let point_at = |app: &mut ClientApp, label: &str| {
+            let pos = text(&app.frame(FrameIn::idle()), label).1.center();
+            app.frame(FrameIn::new(vec![egui::Event::PointerMoved(pos)]).after(0.05));
+            for _ in 0..8 {
+                app.frame(FrameIn::idle().after(0.05));
+            }
+        };
+        let hover = |app: &mut ClientApp, label: &str| {
+            point_at(app, label);
+            let out = app.frame(FrameIn::idle());
+            let row = text(&out, label).1;
+            let rect = |fill| {
+                shapes(&out).into_iter().find_map(|s| match s {
+                    egui::Shape::Rect(r) if r.fill == fill && r.rect.contains(row.center()) => {
+                        Some(r.rect)
+                    }
+                    _ => None,
+                })
+            };
+            assert!(rect(c.menu).is_some(), "{name}: menu behind {label}");
+            let highlight = rect(c.menu_hover).expect("hover fill");
+            assert!(highlight.height() >= row.height() + 2. * chrome::BUTTON_PADDING.y);
+        };
+        hover(&mut app, "Show in file manager");
+        point_at(&mut app, "Ignore");
+        hover(&mut app, "Exact paths…");
+    }
+}

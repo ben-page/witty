@@ -435,7 +435,78 @@ fn sidebar_uses_the_same_columns_for_peers_folders_and_plain_rows() {
         assert!((x(label) - child).abs() < 1., "{label}");
     }
     let step = child - x("Worktrees");
+    check_sidebar_icons(&out, app.chrome.dim);
     for label in ["nested", "incoming"] {
         assert!((x(label) - child - step).abs() < 1., "{label}");
+    }
+}
+
+fn check_sidebar_icons(out: &egui::FullOutput, dim: egui::Color32) {
+    use egui::{Rect, Shape};
+    let painted = shapes(out);
+    let y = |label| text(out, label).1.center().y;
+    let branch_y = painted
+        .iter()
+        .find_map(|shape| match shape {
+            Shape::Text(t) if t.galley.text() == "main" && t.pos.y > y("Branches") => {
+                Some(t.pos.y + t.galley.size().y / 2.)
+            }
+            _ => None,
+        })
+        .expect("current branch");
+    let folder_x = |label| {
+        painted
+            .iter()
+            .find_map(|shape| match shape {
+                Shape::Path(p) if p.points.len() == 7 && (p.points[0].y - y(label)).abs() < 7. => {
+                    Some(Rect::from_points(&p.points).center().x)
+                }
+                _ => None,
+            })
+            .expect("folder outline")
+    };
+    let icon = folder_x("linked");
+    assert!((folder_x("dev") - icon).abs() < 1.);
+    for cy in [branch_y, y("topic")] {
+        let mut nodes = Rect::NOTHING;
+        for shape in &painted {
+            if let Shape::Circle(c) = shape
+                && (c.center.y - cy).abs() < 7.
+                && c.center.x < icon + 12.
+            {
+                nodes = nodes.union(Rect::from_center_size(
+                    c.center,
+                    egui::Vec2::splat(2. * c.radius),
+                ));
+            }
+        }
+        assert!(
+            (nodes.center().x - icon).abs() < 1. && (nodes.left() - (icon - 7.)).abs() < 0.5,
+            "branch nodes {nodes:?}, worktree {icon}"
+        );
+    }
+    for cy in [branch_y, y("dev"), y("origin")] {
+        let marker = painted
+            .iter()
+            .find_map(|shape| match shape {
+                Shape::Path(p)
+                    if p.points.len() == 3
+                        && p.points
+                            .iter()
+                            .all(|pt| (pt.y - cy).abs() < 6. && pt.x < icon - 7.) =>
+                {
+                    Some(p)
+                }
+                _ => None,
+            })
+            .expect("check or disclosure arrow");
+        let bounds = Rect::from_points(&marker.points);
+        assert!(
+            icon - bounds.right() >= 13.,
+            "crowded marker {bounds:?} beside {icon}"
+        );
+        assert!(bounds.width() <= 8. && bounds.height() <= 6.);
+        assert!(marker.stroke.width <= 1.2);
+        assert_eq!(marker.stroke.color, egui::epaint::ColorMode::Solid(dim));
     }
 }

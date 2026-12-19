@@ -39,21 +39,25 @@ impl Selection {
         ui.ctx().copy_text(output);
     }
 
-    fn context_menu(self, response: &Response, patch: &Patch, picks: &mut super::picks::Picks) {
-        if response.secondary_clicked() || response.context_menu_opened() {
-            response.context_menu(|ui| {
-                picks.menu(ui, patch, self);
-                let label = if self.anchor == self.row {
-                    "Copy line"
-                } else {
-                    "Copy lines"
-                };
-                if ui.button(label).clicked() {
-                    self.copy(patch, ui);
-                    ui.close();
-                }
-            });
-        }
+    fn context_menu(
+        self,
+        response: &Response,
+        patch: &Patch,
+        picks: &mut super::picks::Picks,
+        c: &crate::chrome::ChromeColors,
+    ) {
+        super::super::context::popup(response, c, |ui| {
+            picks.menu(ui, patch, self);
+            let label = if self.anchor == self.row {
+                "Copy line"
+            } else {
+                "Copy lines"
+            };
+            if ui.button(label).clicked() {
+                self.copy(patch, ui);
+                ui.close();
+            }
+        });
     }
 }
 
@@ -125,7 +129,15 @@ impl Viewer {
         }
     }
 
-    pub(super) fn input(&mut self, ui: &Ui, p: &Patch, response: &Response, side: Side, i: usize) {
+    pub(super) fn input(
+        &mut self,
+        ui: &Ui,
+        p: &Patch,
+        response: &Response,
+        side: Side,
+        i: usize,
+        c: &crate::chrome::ChromeColors,
+    ) {
         if !ui.is_enabled() {
             return;
         }
@@ -164,7 +176,7 @@ impl Viewer {
                 }
                 self.arrows(ui, p, response, side, selection.row);
             }
-            selection.context_menu(response, p, &mut self.picks);
+            selection.context_menu(response, p, &mut self.picks, c);
         }
     }
 }

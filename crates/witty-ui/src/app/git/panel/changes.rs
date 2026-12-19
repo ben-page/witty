@@ -127,23 +127,23 @@ fn pane(
                     .color(cx.c.strong)
                     .strong()
                     .size(14.);
-                ui.add(egui::Label::new(heading).sense(egui::Sense::click()))
-                    .context_menu(|ui| {
-                        if selection.active(staged)
-                            && !state.active()
-                            && let Some(intent) = stage::State::bulk(ui, cx, staged)
-                        {
-                            picked = Some(intent.into());
-                            ui.close();
-                        }
-                        if ui
-                            .add_enabled(!state.active(), egui::Button::new("Choose files…"))
-                            .clicked()
-                        {
-                            state.stage.choose(cx);
-                            ui.close();
-                        }
-                    });
+                let heading = ui.add(egui::Label::new(heading).sense(egui::Sense::click()));
+                super::super::context::popup(&heading, cx.c, |ui| {
+                    if selection.active(staged)
+                        && !state.active()
+                        && let Some(intent) = stage::State::bulk(ui, cx, staged)
+                    {
+                        picked = Some(intent.into());
+                        ui.close();
+                    }
+                    if ui
+                        .add_enabled(!state.active(), egui::Button::new("Choose files…"))
+                        .clicked()
+                    {
+                        state.stage.choose(cx);
+                        ui.close();
+                    }
+                });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     picked = ui
                         .add_enabled_ui(!state.active(), |ui| {
@@ -238,13 +238,11 @@ impl List<'_, '_> {
             color,
             c,
         );
-        response.context_menu(|ui| {
-            super::super::context::popup(ui, |ui| {
-                picked = self.menu(ui, change.row, staged);
-                if picked.is_some() {
-                    ui.close();
-                }
-            });
+        super::super::context::popup(&response, cx.c, |ui| {
+            picked = self.menu(ui, change.row, staged);
+            if picked.is_some() {
+                ui.close();
+            }
         });
         let response = response.on_hover_ui(|ui| {
             ui.label(name);

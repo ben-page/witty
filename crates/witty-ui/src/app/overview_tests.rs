@@ -1567,11 +1567,13 @@ fn the_row_menu_s_rows_have_no_border() {
     let rows: Vec<_> = super::test_support::shapes(&out)
         .into_iter()
         .filter_map(|s| match s {
-            egui::Shape::Rect(r) if menu.contains_rect(r.rect) && r.fill.a() > 0 => Some(r),
+            egui::Shape::Rect(r) if menu.shrink(1.).contains_rect(r.rect) && r.fill.a() > 0 => {
+                Some(r)
+            }
             _ => None,
         })
         .collect();
-    let highlight = app.ctx.global_style().visuals.selection.bg_fill;
+    let highlight = app.chrome.menu_hover;
     assert!(
         rows.iter().any(|r| r.fill == highlight),
         "the highlighted row is drawn: {rows:?}"

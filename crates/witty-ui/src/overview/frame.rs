@@ -206,7 +206,7 @@ pub(crate) fn draw(
                 (look.bg, look.chrome.preview_edge),
             );
         });
-    f.menu = row_menu::menu(ctx, s, f.list.selected_rect);
+    f.menu = row_menu::menu(ctx, s, f.list.selected_rect, &look.chrome);
     f
 }
 

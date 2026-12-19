@@ -132,16 +132,14 @@ fn tree(
                 ui.label(detail);
                 ui.monospace(format!("{:06o}  {}", e.mode, e.oid));
             });
-            r.context_menu(|ui| {
-                super::context::popup(ui, |ui| {
-                    if let Some(a) = item.menu(ui, bare) {
-                        action = Some(a);
-                    }
-                    if ui.button("Copy object ID").clicked() {
-                        ui.ctx().copy_text(e.oid.to_string());
-                        ui.close();
-                    }
-                });
+            super::context::popup(&r, c, |ui| {
+                if let Some(a) = item.menu(ui, bare) {
+                    action = Some(a);
+                }
+                if ui.button("Copy object ID").clicked() {
+                    ui.ctx().copy_text(e.oid.to_string());
+                    ui.close();
+                }
             });
         },
     );
@@ -262,12 +260,10 @@ fn files(
                 original: change.original.clone(),
             });
         }
-        r.context_menu(|ui| {
-            super::context::popup(ui, |ui| {
-                if let Some(a) = changed_menu(ui, f, change, bare) {
-                    action = Some(a);
-                }
-            });
+        super::context::popup(&r, c, |ui| {
+            if let Some(a) = changed_menu(ui, f, change, bare) {
+                action = Some(a);
+            }
         });
     });
     action

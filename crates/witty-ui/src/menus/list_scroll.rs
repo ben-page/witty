@@ -89,14 +89,19 @@ fn kept_id() -> Id {
     Id::unique("witty-menu-list-kept")
 }
 
+/// The distance between consecutive single-line commands.
+pub(crate) fn menu_row_height(ui: &Ui) -> f32 {
+    let spacing = ui.spacing();
+    let button = ui.text_style_height(&TextStyle::Button) + 2.0 * spacing.button_padding.y;
+    button.max(spacing.interact_size.y) + spacing.item_spacing.y
+}
+
 /// The tallest a list's rows may be: the room between the window's top and
 /// `opening`'s floor (the window's bottom, or a bottom bar's top) less one menu
 /// row, which leaves room for the drop-down's frame. egui then keeps the
 /// whole drop-down inside the window.
 fn max_list_height(ui: &Ui, opening: Opening) -> f32 {
-    let spacing = ui.spacing();
-    let button = ui.text_style_height(&TextStyle::Button) + 2.0 * spacing.button_padding.y;
-    let row = button.max(spacing.interact_size.y) + spacing.item_spacing.y;
+    let row = menu_row_height(ui);
     let window = ui.ctx().content_rect();
     (opening.floor(window) - window.min.y - row).max(row)
 }

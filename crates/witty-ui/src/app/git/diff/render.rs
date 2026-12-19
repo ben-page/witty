@@ -128,7 +128,7 @@ impl Grid<'_> {
             Sense::click_and_drag()
         };
         let r = ui.interact(rect, ui.scope_id().with((side, i)), sense);
-        viewer.input(ui, self.patch, &r, side, i);
+        viewer.input(ui, self.patch, &r, side, i, self.c);
         let selected = viewer.selected.is_some_and(|s| s.contains(side, i));
         let fill = self.background(ui, &r, row.kind, selected);
         let gutter = if row.target.is_some() || row.kind == Kind::Hunk {

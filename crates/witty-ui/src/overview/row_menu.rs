@@ -1,7 +1,7 @@
 //! The row menu: drawn beside the selected row, returning what the pointer
 //! did.
 
-use egui::{Id, Order, Pos2, Rect, Stroke, vec2};
+use egui::{Id, Order, Pos2, Rect, vec2};
 
 use super::feedback::MenuFeedback;
 use super::overlay::OverviewState;
@@ -21,7 +21,12 @@ fn beside(row: Rect) -> Pos2 {
 /// entries scroll, and the one the keyboard is on is kept in view. Returns
 /// what the pointer did: a click on an entry, or one elsewhere after its
 /// first frame.
-pub(super) fn menu(ctx: &egui::Context, s: &OverviewState, selected: Option<Rect>) -> MenuFeedback {
+pub(super) fn menu(
+    ctx: &egui::Context,
+    s: &OverviewState,
+    selected: Option<Rect>,
+    colors: &crate::chrome::ChromeColors,
+) -> MenuFeedback {
     let Some(m) = s.menu() else {
         return MenuFeedback::default();
     };
@@ -37,21 +42,28 @@ pub(super) fn menu(ctx: &egui::Context, s: &OverviewState, selected: Option<Rect
     let mut picked = None;
     let resp = egui::Area::new(Id::unique("witty-overview-row-menu"))
         .order(Order::Foreground)
+        .layout(egui::Layout::top_down_justified(egui::Align::Min))
         .fixed_pos(at)
         .constrain_to(window)
         .show(ctx, |ui| {
+            crate::chrome::menu_styles(ctx, colors)
+                .popup
+                .apply(ui.style_mut());
             let frame = egui::Frame::menu(ui.style());
             let room = (window.height() - frame.total_margin().sum().y).max(0.0);
+            // Fit whole rows when the menu opens. Tiny windows can still scroll a partial row.
+            let row = crate::menus::menu_row_height(ui).ceil();
+            let gap = ui.spacing().item_spacing.y;
+            let rows = ((room + gap) / row).floor().max(1.);
+            let height = (rows * row - gap).min(room);
             frame.show(ui, |ui| {
                 ui.set_min_width(160.0);
-                // Borders go around controls, not a menu's rows.
-                let w = &mut ui.visuals_mut().widgets;
-                for v in [&mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open] {
-                    v.bg_stroke = Stroke::NONE;
-                }
+                // Keyboard selection should look like a hovered command.
+                ui.visuals_mut().selection.bg_fill = colors.menu_hover;
+                ui.visuals_mut().selection.stroke = ui.visuals().widgets.hovered.fg_stroke;
                 egui::ScrollArea::vertical()
                     .id_salt("witty-overview-row-menu-entries")
-                    .max_height(room)
+                    .max_height(height)
                     .auto_shrink([true, true])
                     .min_scrolled_height(0.0)
                     .show(ui, |ui| {

@@ -207,10 +207,15 @@ impl Drawn {
     /// The rectangle filled with `fill` holding `at` that the frame drew.
     #[must_use]
     pub fn filled_rect_at(&self, fill: Color32, at: Pos2) -> Option<Rect> {
-        self.shapes.iter().find_map(|cs| match &cs.shape {
-            Shape::Rect(r) if r.fill == fill && r.rect.contains(at) => Some(r.rect),
-            _ => None,
-        })
+        // egui groups a popup frame and its shadow into a single shape.
+        fn find(shape: &Shape, fill: Color32, at: Pos2) -> Option<Rect> {
+            match shape {
+                Shape::Rect(r) if r.fill == fill && r.rect.contains(at) => Some(r.rect),
+                Shape::Vec(parts) => parts.iter().find_map(|part| find(part, fill, at)),
+                _ => None,
+            }
+        }
+        self.shapes.iter().find_map(|cs| find(&cs.shape, fill, at))
     }
 
     /// The fill under the text `text`: the last opaque rectangle drawn before

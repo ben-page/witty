@@ -37,9 +37,10 @@ fn menu_of_a_terminal_in(repo_name: &str) -> OverviewState {
 /// The last frame after the mouse has rested on the entry `label` of `s`'s menu, and whether a tooltip shows.
 fn rest_on(s: &OverviewState, label: &str) -> (Drawn, bool) {
     let mut h = HeadlessUi::new(vec2(1200.0, 800.0));
+    let colors = crate::chrome::chrome_colors(&witty_config::scheme("crisp-dark").unwrap());
     let mut step = |events| {
         h.frame(events, |ui| {
-            menu(ui.ctx(), s, None);
+            menu(ui.ctx(), s, None, &colors);
         })
     };
     // The pointer is in the window, off the menu: entering it is no movement.
@@ -70,4 +71,21 @@ fn a_cut_repo_workspace_label_shows_whole_under_the_mouse() {
     let s = menu_of_a_terminal_in("short");
     let (_, tooltip) = rest_on(&s, "Move to short workspace");
     assert!(!tooltip, "nothing was cut");
+}
+
+#[test]
+fn overview_context_menu_uses_the_window_menu_style() {
+    let s = menu_of_a_terminal_in("short");
+    let label = "Move to short workspace";
+    let (drawn, _) = rest_on(&s, label);
+    let c = crate::chrome::chrome_colors(&witty_config::scheme("crisp-dark").unwrap());
+    let menu = s.menu().unwrap();
+    let highlighted = &menu.labels()[menu.highlight()];
+    assert_eq!(drawn.text_color(highlighted), drawn.text_color(label));
+    let row = drawn.text_rect(label);
+    assert!(drawn.filled_rect_at(c.menu, row.center()).is_some());
+    let hover = drawn
+        .filled_rect_at(c.menu_hover, row.center())
+        .expect("menu hover");
+    assert!(hover.height() >= row.height() + 2. * crate::chrome::BUTTON_PADDING.y);
 }

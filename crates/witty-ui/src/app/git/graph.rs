@@ -164,17 +164,15 @@ pub(super) fn draw(
             selected = activate(ui, &response, commit, input)
                 .map(Action::Review)
                 .or(selected.take());
-            response.context_menu(|ui| {
-                context::popup(ui, |ui| {
-                    let action = if let Some((from, to)) = input.pair
-                        && (&commit.oid == from || &commit.oid == to)
-                    {
-                        context::pair(ui, state, cx, from, to, input.commits())
-                    } else {
-                        context::commit(ui, state, cx, commit, input.marked)
-                    };
-                    selected = action.or(selected.take());
-                });
+            context::popup(&response, c, |ui| {
+                let action = if let Some((from, to)) = input.pair
+                    && (&commit.oid == from || &commit.oid == to)
+                {
+                    context::pair(ui, state, cx, from, to, input.commits())
+                } else {
+                    context::commit(ui, state, cx, commit, input.marked)
+                };
+                selected = action.or(selected.take());
             });
         }
     });

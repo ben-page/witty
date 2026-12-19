@@ -18,7 +18,7 @@ use super::{
 use crate::chrome::{self, ChromeColors, EDGE_W};
 use crate::command::{Command, WindowFacts};
 use crate::kept_text;
-use crate::menus::{popup_wanted, tab_menu};
+use crate::menus::{show_context_menu, tab_menu};
 use crate::status::Marker;
 use crate::uncut::own_tooltip;
 
@@ -422,16 +422,11 @@ pub(super) fn place_tab<'a>(
         pointed(&tab.face, rect, visible, hover)
     };
     describe_tab(&resp, tab, tip);
-    if popup_wanted(&resp, egui::Popup::default_response_id(&resp)) {
-        let styles = chrome::menu_styles(ui.ctx(), colors);
-        egui::Popup::context_menu(&resp)
-            .style(styles.popup.clone())
-            .show(|ui| {
-                if let Some(c) = tab_menu(ui, &tab_facts(tab.id), &styles) {
-                    picked = Some(c);
-                }
-            });
-    }
+    show_context_menu(&resp, colors, |ui, styles| {
+        if let Some(c) = tab_menu(ui, &tab_facts(tab.id), styles) {
+            picked = Some(c);
+        }
+    });
     let placed = Placed {
         rect,
         visible,

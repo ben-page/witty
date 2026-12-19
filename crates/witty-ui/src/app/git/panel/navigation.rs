@@ -71,10 +71,8 @@ impl Navigation<'_> {
         let response = row::section(ui, label, count, open, self.c);
         let mut action = None;
         if !self.state.active() {
-            response.context_menu(|ui| {
-                context::popup(ui, |ui| {
-                    action = context::folder(ui, self.state, self.commands, group);
-                });
+            context::popup(&response, self.c, |ui| {
+                action = context::folder(ui, self.state, self.commands, group);
             });
         }
         action
@@ -309,17 +307,15 @@ pub(super) fn terminals(
             }
             let id = ui.scope_id().with(("terminal", t.id));
             let response = row::navigation(ui, id, title, &detail, Some(t.id) == source, c);
-            response.context_menu(|ui| {
-                context::popup(ui, |ui| {
-                    if ui.button("Go to Terminal").clicked() {
-                        action = Some(Action::Focus(t.id));
-                        ui.close();
-                    }
-                    if ui.button("New Terminal Here").clicked() {
-                        action = Some(Action::Shell(data.root.clone()));
-                        ui.close();
-                    }
-                });
+            context::popup(&response, c, |ui| {
+                if ui.button("Go to Terminal").clicked() {
+                    action = Some(Action::Focus(t.id));
+                    ui.close();
+                }
+                if ui.button("New Terminal Here").clicked() {
+                    action = Some(Action::Shell(data.root.clone()));
+                    ui.close();
+                }
             });
             if response
                 .on_hover_text(format!("{title}\n{detail}"))

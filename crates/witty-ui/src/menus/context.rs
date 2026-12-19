@@ -14,6 +14,21 @@ use crate::command::{
 use crate::uncut::{Uncut, whole_tooltip};
 use crate::workspaces::entry_label;
 
+/// Apply the window's menu style before egui builds the popup frame and its submenus.
+pub(crate) fn show_context_menu(
+    response: &egui::Response,
+    colors: &crate::chrome::ChromeColors,
+    contents: impl FnOnce(&mut Ui, &MenuStyles),
+) {
+    if !super::popup_wanted(response, egui::Popup::default_response_id(response)) {
+        return;
+    }
+    let styles = crate::chrome::menu_styles(&response.ctx, colors);
+    egui::Popup::context_menu(response)
+        .style(styles.popup.clone())
+        .show(|ui| contents(ui, &styles));
+}
+
 /// A submenu of a context menu that lists what the window has (profiles,
 /// workspaces), so its rows scroll when taller than the window. Every
 /// context submenu is such a list; a fixed one would need its own helper.

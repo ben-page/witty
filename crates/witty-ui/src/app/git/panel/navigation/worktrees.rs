@@ -40,11 +40,9 @@ impl Navigation<'_> {
             let active = wt.path == self.data.root;
             let armed = pending.as_ref().is_some_and(|p| p.path == wt.path);
             let response = self.checkout(ui, wt, active, armed);
-            response.context_menu(|ui| {
-                super::context::popup(ui, |ui| {
-                    action = super::context::worktree(ui, self.state, self.commands, index)
-                        .or(action.take());
-                });
+            super::context::popup(&response, self.c, |ui| {
+                action = super::context::worktree(ui, self.state, self.commands, index)
+                    .or(action.take());
             });
             if wt.prunable {
                 continue;

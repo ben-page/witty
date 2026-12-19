@@ -26,19 +26,21 @@ mod refs;
 mod sidebar;
 pub(super) use sidebar::{Group, folder, peer, submodule, worktree};
 
-// Leave room for popup margins in short windows. The graph has zero row spacing,
-// but commands need consistent hit targets on both surfaces.
-pub(super) fn popup(ui: &mut Ui, contents: impl FnOnce(&mut Ui)) {
-    ui.spacing_mut().item_spacing.y = 0.;
-    ui.spacing_mut().interact_size.y = super::row::MENU;
-    ui.spacing_mut().button_padding = egui::vec2(12., 5.);
-    ui.style_mut().spacing.menu_spacing = 6.;
-    let bounds = ui.ctx().content_rect();
-    ui.set_max_width((bounds.width() - 40.).clamp(120., 288.));
-    ui.set_max_height((bounds.height() - 44.).max(100.));
-    egui::ScrollArea::vertical()
-        .max_height((bounds.height() - 44.).max(100.))
-        .show(ui, contents);
+/// Long Git command lists need room to scroll in short windows.
+pub(super) fn popup(
+    response: &egui::Response,
+    c: &crate::chrome::ChromeColors,
+    contents: impl FnOnce(&mut Ui),
+) {
+    crate::menus::show_context_menu(response, c, |ui, _| {
+        let bounds = ui.ctx().content_rect();
+        ui.set_max_width((bounds.width() - 40.).clamp(120., 288.));
+        let height = (bounds.height() - 44.).max(100.);
+        ui.set_max_height(height);
+        egui::ScrollArea::vertical()
+            .max_height(height)
+            .show(ui, contents);
+    });
 }
 
 fn clicked(ui: &mut Ui, title: &str) -> bool {

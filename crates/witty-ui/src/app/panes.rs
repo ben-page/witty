@@ -13,7 +13,7 @@ use witty_render::{PaneFocus, RenderResources, TermCallback, ViewKey};
 use super::ClientApp;
 use crate::chrome::EDGE_W;
 use crate::command::Command;
-use crate::menus::{pane_menu, popup_wanted, scratch_menu};
+use crate::menus::{pane_menu, scratch_menu, show_context_menu};
 use crate::mirror::{LayoutInput, PaneRect};
 use crate::overview::frame::OverlayRects;
 use crate::panes::{GRAB, SCROLL_LANE};
@@ -306,15 +306,13 @@ impl ClientApp {
             // A program that reads the mouse gets the click, unless Shift is held; its pane's menu
             // stays once open.
             let offered = !reporting || shift || Popup::is_id_open(ui.ctx(), menu_id);
-            if offered && popup_wanted(&resp, menu_id) {
-                let styles = crate::chrome::menu_styles(ui.ctx(), &self.chrome);
-                let menu = Popup::context_menu(&resp).style(styles.popup.clone());
-                menu.show(|ui| {
+            if offered {
+                show_context_menu(&resp, &self.chrome, |ui, styles| {
                     let facts = self.window_facts_for_pane(term);
                     let c = if scratch == Some(term) {
-                        scratch_menu(ui, &facts, &styles)
+                        scratch_menu(ui, &facts, styles)
                     } else {
-                        pane_menu(ui, &facts, &styles)
+                        pane_menu(ui, &facts, styles)
                     };
                     if c.is_some() {
                         picked = c;

@@ -140,11 +140,9 @@ impl Navigation<'_> {
                 let Some(r) = self.entry(ui, id, name, false, Icon::Module, 0.) else {
                     continue;
                 };
-                r.context_menu(|ui| {
-                    context::popup(ui, |ui| {
-                        action = context::submodule(ui, self.state, self.commands, index)
-                            .or(action.take());
-                    });
+                context::popup(&r, self.c, |ui| {
+                    action =
+                        context::submodule(ui, self.state, self.commands, index).or(action.take());
                 });
                 if r.on_hover_text(format!("Open submodule\n{path}")).clicked() {
                     action = Some(Action::Open(GitOpen::Folder(path.clone()), false));
@@ -168,11 +166,9 @@ impl Navigation<'_> {
             }
             let mut open = !s.folded.contains(name) || !filter.is_empty();
             ui.indent(("remote", name), |ui| {
-                row::section(ui, name, indices.len(), &mut open, self.c).context_menu(|ui| {
-                    context::popup(ui, |ui| {
-                        action =
-                            context::peer(ui, self.state, self.commands, name).or(action.take());
-                    });
+                let r = row::section(ui, name, indices.len(), &mut open, self.c);
+                context::popup(&r, self.c, |ui| {
+                    action = context::peer(ui, self.state, self.commands, name).or(action.take());
                 });
                 if open {
                     if filter.is_empty() {
@@ -265,11 +261,9 @@ impl Navigation<'_> {
             let Some(response) = self.entry(ui, id, name, current, icon, indent) else {
                 continue;
             };
-            response.context_menu(|ui| {
-                context::popup(ui, |ui| {
-                    action = context::reference(ui, self.state, self.commands, index, self.marked)
-                        .or(action.take());
-                });
+            context::popup(&response, self.c, |ui| {
+                action = context::reference(ui, self.state, self.commands, index, self.marked)
+                    .or(action.take());
             });
             if let Some(oid) = r.oid.as_ref() {
                 if response
@@ -306,7 +300,7 @@ impl Navigation<'_> {
         let cols = row::columns(rect, row::INDENT);
         icon.paint(ui, cols.icon, color);
         if current {
-            Icon::Check.paint(ui, cols.marker, color);
+            row::check(ui, cols.marker, c);
         }
         line_text::paint(
             ui.painter(),
