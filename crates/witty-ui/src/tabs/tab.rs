@@ -412,7 +412,9 @@ pub(super) fn place_tab<'a>(
     if resp.middle_clicked() {
         picked = Some(Command::CloseTab(tab.id));
     }
-    resp.dnd_set_drag_payload(TabDrag { tab: tab.id });
+    if resp.drag_started_by(egui::PointerButton::Primary) {
+        egui::DragAndDrop::set_payload(ui.ctx(), TabDrag { tab: tab.id });
+    }
     let tip = if tab.terminal.is_some() && resp.hovered() && is_on(branch, hover) && !hot {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         Pointed::Branch

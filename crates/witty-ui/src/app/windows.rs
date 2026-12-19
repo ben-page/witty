@@ -291,9 +291,7 @@ impl ClientApp {
         let Some(drag) = DragAndDrop::payload::<TabDrag>(&self.ctx) else {
             return;
         };
-        let (released, pos) = self
-            .ctx
-            .input(|i| (i.pointer.primary_released(), i.pointer.latest_pos()));
+        let (released, pos) = self.ctx.input(TabDrag::pointer);
         if !released {
             return;
         }

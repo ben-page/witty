@@ -56,6 +56,32 @@ struct Pending {
     since: f64,
 }
 
+impl TabDrag {
+    /// Whether to drop, and where the drag is this frame. egui ends a drag
+    /// on the first release. Only primary drops. Keep that event's position
+    /// even if another button is released elsewhere in the same frame.
+    /// A pointer gone from the window still counts as outside.
+    pub(crate) fn pointer(input: &egui::InputState) -> (bool, Option<Pos2>) {
+        let latest = input.pointer.latest_pos();
+        for event in &input.events {
+            if let egui::Event::PointerButton {
+                button,
+                pressed: false,
+                pos,
+                ..
+            } = event
+            {
+                return if *button == egui::PointerButton::Primary {
+                    (true, latest.map(|_| *pos))
+                } else {
+                    (false, None)
+                };
+            }
+        }
+        (false, latest)
+    }
+}
+
 /// A tab drag over the tab bar this frame.
 #[derive(Clone, Copy)]
 pub(super) struct Over {
@@ -63,17 +89,19 @@ pub(super) struct Over {
     tab: TabId,
     /// The pointer.
     pos: Pos2,
+    /// The primary release ends the drag here.
+    released: bool,
     /// The gap a drop there hits: by [`insert_index`] among this frame's
     /// tab rects, `None` (the end) on no row of tabs; before the first tab
     /// on the lead.
     gap: Option<usize>,
 }
 
-/// The index of the tab being dragged (a button is down), if it is in
+/// The index of the tab being dragged (primary is down), if it is in
 /// `tabs`.
 pub(super) fn dragged_tab(ctx: &egui::Context, tabs: &[TabView]) -> Option<usize> {
     let drag = egui::DragAndDrop::payload::<TabDrag>(ctx)?;
-    if !ctx.input(|i| i.pointer.any_down()) {
+    if !ctx.input(|i| i.pointer.primary_down()) {
         return None;
     }
     tabs.iter().position(|t| t.id == drag.tab)
@@ -88,8 +116,9 @@ pub(super) fn drag_over(
     lead: Rect,
     area: Rect,
 ) -> Option<Over> {
-    let pos = ctx.pointer_latest_pos().filter(|p| area.contains(*p))?;
     let drag = egui::DragAndDrop::payload::<TabDrag>(ctx)?;
+    let (released, pos) = ctx.input(TabDrag::pointer);
+    let pos = pos.filter(|p| area.contains(*p))?;
     let gap = if lead.contains(pos) {
         Some(0)
     } else {
@@ -98,6 +127,7 @@ pub(super) fn drag_over(
     Some(Over {
         tab: drag.tab,
         pos,
+        released,
         gap,
     })
 }
@@ -105,7 +135,7 @@ pub(super) fn drag_over(
 /// In the frame a tab dragged over the bar (`over` it) is released, takes
 /// the drag payload and says where the tab goes: the gap the slot showed,
 /// the rule a tab dropped from another window follows (see
-/// [`drop_command`]). While a button is held, the slot the drag opens. A
+/// [`drop_command`]). While primary is held, the slot the drag opens. A
 /// release elsewhere leaves the payload to the app (see
 /// [`crate::tab_drag`]).
 pub(super) fn drop_or_slot(
@@ -116,11 +146,11 @@ pub(super) fn drop_or_slot(
     let Some(o) = over else {
         return (None, None);
     };
-    let (released, down) = ctx.input(|i| (i.pointer.any_released(), i.pointer.any_down()));
-    if released {
+    if o.released {
         egui::DragAndDrop::clear_payload(ctx);
         return (drop_command(tabs, o.tab, o.gap), None);
     }
+    let down = ctx.input(|i| i.pointer.primary_down());
     let slot = tabs
         .iter()
         .position(|t| t.id == o.tab)

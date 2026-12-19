@@ -4,7 +4,8 @@
 //! windows, and a middle click closes the tab. The wheel over the bar is in
 //! `wheel`.
 
-use egui::{Event, PointerButton, Pos2, Rect, pos2, vec2};
+use egui::PointerButton::{Primary, Secondary};
+use egui::{Event, Modifiers, PointerButton, Pos2, Rect, pos2, vec2};
 use witty_protocol::{ClientMsg, CloseTarget, TabId};
 
 use super::ClientApp;
@@ -48,14 +49,22 @@ fn step(app: &mut ClientApp, events: Vec<Event>) {
     app.frame(FrameIn::new(events).after(STEP));
 }
 
-/// Presses tab `from` and drags it to `to`, then releases it there.
-fn drag(app: &mut ClientApp, from: usize, to: Pos2) {
+/// Presses the buttons on tab `from` before moving. A press after
+/// movement would cancel the drag as a lost release.
+fn drag_to(app: &mut ClientApp, from: usize, to: Pos2, buttons: &[PointerButton]) {
     let at = tab_rect(app, from).center();
     step(app, vec![Event::PointerMoved(at)]);
-    step(app, vec![primary(at, true)]);
+    for &which in buttons {
+        step(app, vec![button(at, which, true, Modifiers::NONE)]);
+    }
     step(app, vec![Event::PointerMoved(at + vec2(10.0, 0.0))]);
     step(app, vec![Event::PointerMoved(to)]);
     step(app, Vec::new());
+}
+
+/// Presses tab `from` and drags it to `to`, then releases it there.
+fn drag(app: &mut ClientApp, from: usize, to: Pos2) {
+    drag_to(app, from, to, &[Primary]);
     assert!(
         egui::DragAndDrop::has_any_payload(&app.ctx),
         "the drag of tab {from} started"
@@ -94,6 +103,72 @@ fn a_tab_dropped_past_the_other_moves_after_it() {
 }
 
 #[test]
+fn dragging_with_secondary_alone_does_not_preview_or_move_a_tab() {
+    let mut app = two_tabs();
+    let to = tab_rect(&app, 0).left_center() + vec2(5.0, 0.0);
+    drag_to(&mut app, 1, to, &[Secondary]);
+    let preview = egui::DragAndDrop::has_any_payload(&app.ctx);
+    step(
+        &mut app,
+        vec![button(to, Secondary, false, Modifiers::NONE)],
+    );
+    assert_eq!(tab_msgs(app.take_sent()), []);
+    assert!(!preview);
+}
+
+/// Both buttons were pressed before the drag started. The first release
+/// ends the drag, even if the other release arrives in the same frame.
+fn check_drop(first: PointerButton, second: PointerButton, outside: bool, together: bool) {
+    let mut app = two_tabs();
+    let tab = TabId::from(2);
+    let on_bar = tab_rect(&app, 0).left_center() + vec2(5.0, 0.0);
+    let off_window = pos2(-50.0, 300.0);
+    let (to, later, expected) = if outside {
+        (off_window, on_bar, ClientMsg::DropTabOutside { tab })
+    } else {
+        (on_bar, off_window, ClientMsg::MoveTab { tab, to: 0 })
+    };
+    drag_to(&mut app, 1, to, &[Primary, Secondary]);
+    assert!(egui::DragAndDrop::has_any_payload(&app.ctx));
+    // The later release in a batch must not redirect the first one.
+    let mut events = vec![button(to, first, false, Modifiers::NONE)];
+    if together {
+        events.push(button(later, second, false, Modifiers::NONE));
+    }
+    step(&mut app, events);
+    assert_eq!(app.ctx.input(|i| i.pointer.button_down(second)), !together);
+    let sent = tab_msgs(app.take_sent());
+    if first == Primary {
+        assert_eq!(sent, [expected]);
+    } else {
+        assert_eq!(sent, []);
+    }
+    assert!(!egui::DragAndDrop::has_any_payload(&app.ctx));
+    if !together {
+        step(&mut app, vec![button(to, second, false, Modifiers::NONE)]);
+        assert_eq!(tab_msgs(app.take_sent()), []);
+    }
+}
+
+#[test]
+fn releasing_secondary_first_cancels_a_tab_drag() {
+    for outside in [false, true] {
+        for together in [false, true] {
+            check_drop(Secondary, Primary, outside, together);
+        }
+    }
+}
+
+#[test]
+fn releasing_primary_first_drops_once_even_while_secondary_is_down() {
+    for outside in [false, true] {
+        for together in [false, true] {
+            check_drop(Primary, Secondary, outside, together);
+        }
+    }
+}
+
+#[test]
 fn a_tab_released_off_the_bar_inside_the_window_stays() {
     let mut app = two_tabs();
     // In the panes, well below the bar.
@@ -128,7 +203,7 @@ fn a_tab_dropped_on_its_own_slot_moves_nowhere() {
 fn middle_click(app: &mut ClientApp, i: usize) {
     let at = tab_rect(app, i).center();
     step(app, vec![Event::PointerMoved(at)]);
-    let middle = |pressed| button(at, PointerButton::Middle, pressed, egui::Modifiers::NONE);
+    let middle = |pressed| button(at, PointerButton::Middle, pressed, Modifiers::NONE);
     step(app, vec![middle(true)]);
     step(app, vec![middle(false)]);
 }
@@ -271,15 +346,15 @@ fn the_tab_menu_and_the_new_list_follow_the_windows_mode() {
             let (at, which) = opener(&app, &out);
             app.frame(FrameIn::new(vec![Event::PointerMoved(at)]));
             app.frame(FrameIn::new(vec![
-                button(at, which, true, egui::Modifiers::NONE),
-                button(at, which, false, egui::Modifiers::NONE),
+                button(at, which, true, Modifiers::NONE),
+                button(at, which, false, Modifiers::NONE),
             ]));
             settle(&mut app)
         };
-        let tab_menu = open(&|app, _| (tab_rect(app, 1).center(), PointerButton::Secondary));
+        let tab_menu = open(&|app, _| (tab_rect(app, 1).center(), Secondary));
         assert!(drew(&tab_menu, "Close Others"), "{mode:?}: no tab menu");
         assert_eq!(drew(&tab_menu, "Move to New Window"), offered, "{mode:?}");
-        let list = open(&|_, out| (last_arrow(out).center(), PointerButton::Primary));
+        let list = open(&|_, out| (last_arrow(out).center(), Primary));
         assert!(drew(&list, "Split Right"), "{mode:?}: no list");
         assert_eq!(drew(&list, "New Window"), offered, "{mode:?}");
     }
