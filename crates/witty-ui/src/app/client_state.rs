@@ -34,7 +34,7 @@ impl ClientApp {
     /// The scratch terminal's height, as `fraction` of the area, for this
     /// window now; an edge drag saves it when it ends (`edge_drag_ended`).
     pub(super) fn set_scratch_height(&mut self, fraction: f32) {
-        self.client_state = self.client_state.with_scratch_height(fraction);
+        self.client_state.set_scratch_height(fraction);
     }
 
     /// Keeps `layout` as the Overview's and saves it, when it differs from
@@ -78,7 +78,7 @@ impl ClientApp {
             .name("witty-save-state".into())
             .spawn(move || {
                 let state = merged(store.load(), change);
-                save_logged(&*store, &newer, state);
+                save_logged(&*store, &newer, &state);
             });
         if let Err(e) = spawned {
             tracing::warn!(error = %e, "could not save the client state");
@@ -131,7 +131,7 @@ mod tests {
         assert_eq!(saved.overview.group, OverviewGrouping::Workspace);
         // An unreadable file: the change on the defaults.
         let saved = merged(Err(StoreError::Corrupt("x".into())), |s| {
-            *s = s.with_scratch_height(0.5);
+            s.set_scratch_height(0.5);
         });
         assert!((saved.scratch_height() - 0.5).abs() < f32::EPSILON);
         assert_eq!(saved.overview, OverviewLayout::default());

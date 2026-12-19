@@ -248,6 +248,8 @@ The layout stores the folder and page. Approval lives separately in the server's
 ### Find your way around
 
 The sidebar starts with **Working Copy**, **History** and **Terminals**. Drag its right edge to resize it.
+Witty remembers the width for all Git tabs in that workspace, even after a restart. If the window
+is too narrow, the sidebar shrinks until there’s room for your preferred width again.
 Use **Filter repository** to find a worktree, branch, remote, tag, stash or submodule. Expand folders
 to see names that share a prefix. A checkmark identifies the current branch.
 
@@ -522,6 +524,10 @@ repeats a commit or push.
 
 ### Compare commits
 
+In **History**, each branch label matches its line in the graph. Tags have a tag icon and a neutral
+background. A count such as **+3** means three more names share that commit. Hover over the row
+to see the full list.
+
 Choose **Older** and **Newer** to page through history. **Refs** searches branches, tags and stashes.
 Pin up to 16 frequently used refs at the top of that list. The text field above the graph filters the
 visible page by subject, author, ref or ID. Clear it to see the graph again.
@@ -600,7 +606,12 @@ a summary. The diff displays up to 100,000 rows and highlights up to 65,536 matc
 
 ## Branch label and repo marker
 
-Each terminal tab shows the context of its focused terminal. A Git tab follows its chosen folder.
+Each terminal tab shows the context of its focused terminal. A Git tab follows its chosen folder
+and shows **Git** followed by the branch unless you rename it.
+
+Hover over a tab title to see its workspace, status, directory and worktree when available.
+On a split tab, the tooltip identifies the focused pane. On a Git tab, **Last status** comes from
+the most recent refresh.
 
 - **The branch** follows the title, shortened to 24 characters with `…`. A detached `HEAD` shows `@` and
   a short commit ID. Terminal labels use the first 7 digits and the Git view uses 8. A terminal outside a

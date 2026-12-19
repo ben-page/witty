@@ -536,11 +536,11 @@ mod tests {
 
     impl ClientStateStore for IgnoresDefault {
         fn load(&self) -> Result<ClientState, StoreError> {
-            Ok(*self.0.lock().unwrap())
+            Ok(self.0.lock().unwrap().clone())
         }
         fn save(&self, state: &ClientState) -> Result<(), StoreError> {
             if *state != ClientState::default() {
-                *self.0.lock().unwrap() = *state;
+                self.0.lock().unwrap().clone_from(state);
             }
             Ok(())
         }

@@ -18,6 +18,7 @@ pub(in crate::app::git) use references::Lists;
 #[allow(clippy::struct_excessive_bools)] // Independent visibility and disclosure toggles.
 pub(in crate::app::git) struct Sidebar {
     pub visible: bool,
+    pub width: Option<u16>,
     pub(super) popup: bool,
     worktrees: bool,
     sections: references::Sections,
@@ -30,6 +31,7 @@ impl Default for Sidebar {
     fn default() -> Self {
         Self {
             visible: true,
+            width: None,
             popup: false,
             worktrees: true,
             sections: references::Sections::default(),

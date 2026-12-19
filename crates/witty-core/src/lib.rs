@@ -38,7 +38,7 @@ pub use agent::{
 };
 pub use client_state::{
     ClientState, DEFAULT_SCRATCH_HEIGHT, MAX_SCRATCH_HEIGHT, MIN_SCRATCH_HEIGHT, OverviewGrouping,
-    OverviewLayout,
+    OverviewLayout, WorkspacePreferences,
 };
 pub use closing::ClosedBy;
 pub use command::{

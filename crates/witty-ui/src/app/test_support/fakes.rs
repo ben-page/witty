@@ -242,7 +242,7 @@ impl ClientStateStore for SavesTo {
         Ok(ClientState::default())
     }
     fn save(&self, state: &ClientState) -> Result<(), StoreError> {
-        let _ = self.0.lock().expect("not poisoned").send(*state);
+        let _ = self.0.lock().expect("not poisoned").send(state.clone());
         Ok(())
     }
 }

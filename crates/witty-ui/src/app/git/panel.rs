@@ -73,6 +73,41 @@ pub(super) fn draw(
     .or(action)
 }
 
+/// egui remembers a panel per tab, including automatic clamps. Keep the workspace's
+/// preferred width authoritative, and accept the panel's new size when a drag ends.
+fn sidebar(
+    ui: &mut Ui,
+    nav: &mut Navigation<'_>,
+    sidebar: &mut Sidebar,
+    width: f32,
+) -> Option<Action> {
+    use egui::containers::panel::PanelState;
+    let salt = "git-sidebar";
+    let id = ui.scope_id().with(salt);
+    let range = 184.0..=width * 0.32;
+    let preferred = f32::from(sidebar.width.unwrap_or(350)).clamp(*range.start(), *range.end());
+    if PanelState::load(ui.ctx(), id).is_some_and(|p| (p.size().x - preferred).abs() > 1.) {
+        ui.data_mut(|data| data.remove::<PanelState>(id));
+    }
+    let action = Panel::left(salt)
+        .default_size(preferred)
+        .size_range(range)
+        .resizable(true)
+        .frame(frame(nav.c, nav.c.git_panel))
+        .show(ui, |ui| nav.draw(ui, sidebar))
+        .inner;
+    if let Some(size) = PanelState::load(ui.ctx(), id)
+        && (size.size().x - preferred).abs() > 1.
+        && !ui.input(|i| i.pointer.any_down())
+    {
+        // A width is a positive number of logical points, saturated to the stored range.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let points = size.size().x.round() as u16;
+        sidebar.width = Some(points);
+    }
+    action
+}
+
 fn toolbar(
     ui: &mut Ui,
     mirror: &crate::mirror::Mirror,
@@ -110,14 +145,7 @@ fn toolbar(
     // to the remaining content column, even when the summary wraps.
     let wide = width >= SIDEBAR;
     if wide && view.sidebar.visible {
-        Panel::left(("git-sidebar", tab))
-            .default_size(280.0)
-            .size_range(184.0..=(width * 0.32))
-            .resizable(true)
-            .frame(frame(c, c.git_panel))
-            .show(ui, |ui| {
-                action = nav.draw(ui, &mut view.sidebar);
-            });
+        action = sidebar(ui, &mut nav, &mut view.sidebar, width);
     }
 
     Panel::top(("git-toolbar", tab))

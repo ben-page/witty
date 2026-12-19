@@ -40,8 +40,15 @@ impl Default for OverviewLayout {
     }
 }
 
+/// Per-workspace choices shared by all of its Git tabs.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WorkspacePreferences {
+    /// The user's last sidebar width in logical points. Window size limits apply only when drawing.
+    pub git_sidebar_width: Option<u16>,
+}
+
 /// Client preferences remembered across launches (not settings: the user never edits them).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ClientState {
     /// The scratch terminal's height as a fraction of the pane area.
     scratch_height: f32,
@@ -50,6 +57,8 @@ pub struct ClientState {
     /// Witty mode (the menu chords) is on: the value this window last knew, so it starts with it before the
     /// server answers.
     pub witty_mode: bool,
+    /// Remembered by the stable workspace id, independent of renames and repository trust.
+    pub workspaces: std::collections::BTreeMap<crate::WorkspaceId, WorkspacePreferences>,
 }
 
 impl Default for ClientState {
@@ -58,6 +67,7 @@ impl Default for ClientState {
             scratch_height: DEFAULT_SCRATCH_HEIGHT,
             overview: OverviewLayout::default(),
             witty_mode: true,
+            workspaces: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -71,16 +81,18 @@ impl ClientState {
 
     /// Sets the scratch height, clamped to the allowed range; NaN or infinite becomes the default.
     #[must_use]
-    pub fn with_scratch_height(self, fraction: f32) -> Self {
-        let scratch_height = if fraction.is_finite() {
+    pub fn with_scratch_height(mut self, fraction: f32) -> Self {
+        self.set_scratch_height(fraction);
+        self
+    }
+
+    /// Update the height in place without copying workspace preferences during a drag.
+    pub fn set_scratch_height(&mut self, fraction: f32) {
+        self.scratch_height = if fraction.is_finite() {
             fraction.clamp(MIN_SCRATCH_HEIGHT, MAX_SCRATCH_HEIGHT)
         } else {
             DEFAULT_SCRATCH_HEIGHT
         };
-        Self {
-            scratch_height,
-            ..self
-        }
     }
 }
 
@@ -90,13 +102,45 @@ mod tests {
 
     #[test]
     fn scratch_height_is_clamped_and_sanitized() {
-        let s = ClientState::default();
-        assert!((s.with_scratch_height(0.0).scratch_height() - 0.15).abs() < f32::EPSILON);
-        assert!((s.with_scratch_height(2.0).scratch_height() - 0.90).abs() < f32::EPSILON);
-        assert!((s.with_scratch_height(f32::NAN).scratch_height() - 0.40).abs() < f32::EPSILON);
         assert!(
-            (s.with_scratch_height(f32::INFINITY).scratch_height() - 0.40).abs() < f32::EPSILON
+            (ClientState::default()
+                .with_scratch_height(0.0)
+                .scratch_height()
+                - 0.15)
+                .abs()
+                < f32::EPSILON
         );
-        assert!((s.with_scratch_height(0.5).scratch_height() - 0.5).abs() < f32::EPSILON);
+        assert!(
+            (ClientState::default()
+                .with_scratch_height(2.0)
+                .scratch_height()
+                - 0.90)
+                .abs()
+                < f32::EPSILON
+        );
+        assert!(
+            (ClientState::default()
+                .with_scratch_height(f32::NAN)
+                .scratch_height()
+                - 0.40)
+                .abs()
+                < f32::EPSILON
+        );
+        assert!(
+            (ClientState::default()
+                .with_scratch_height(f32::INFINITY)
+                .scratch_height()
+                - 0.40)
+                .abs()
+                < f32::EPSILON
+        );
+        assert!(
+            (ClientState::default()
+                .with_scratch_height(0.5)
+                .scratch_height()
+                - 0.5)
+                .abs()
+                < f32::EPSILON
+        );
     }
 }

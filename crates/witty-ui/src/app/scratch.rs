@@ -36,8 +36,8 @@ pub(super) fn selection_survives_scratch(sel_term: TerminalId, ws: &WorkspaceVie
 }
 
 /// Saves `state`; a refusal is logged, the first one to a newer file at `warn`, later ones at `debug`.
-pub(super) fn save_logged(store: &dyn ClientStateStore, newer: &NewerOnce, state: ClientState) {
-    if let Err(e) = store.save(&state) {
+pub(super) fn save_logged(store: &dyn ClientStateStore, newer: &NewerOnce, state: &ClientState) {
+    if let Err(e) = store.save(state) {
         if newer.is_first(&e) {
             tracing::warn!(error = %e, "could not save the client state");
         } else {
@@ -145,7 +145,7 @@ impl ClientApp {
     pub(super) fn edge_drag_ended(&mut self, start: f32) {
         if (start - self.client_state.scratch_height()).abs() > f32::EPSILON {
             let height = self.client_state.scratch_height();
-            self.save_client_state(move |s| *s = s.with_scratch_height(height));
+            self.save_client_state(move |s| s.set_scratch_height(height));
         }
     }
 
@@ -234,8 +234,8 @@ mod tests {
         tracing::subscriber::with_default(subscriber, || {
             let newer = NewerOnce::new();
             let state = ClientState::default();
-            save_logged(&NewerStore, &newer, state);
-            save_logged(&NewerStore, &newer, state);
+            save_logged(&NewerStore, &newer, &state);
+            save_logged(&NewerStore, &newer, &state);
         });
         let log = String::from_utf8(buf.0.lock().unwrap().clone()).unwrap();
         assert_eq!(log.matches("WARN").count(), 1, "{log}");

@@ -21,7 +21,14 @@ fn the_json_client_state_store_meets_the_store_contract() {
 fn client_state_round_trips() {
     let dir = tempfile::tempdir().unwrap();
     let store = JsonClientStateStore::new(dir.path());
-    let state = ClientState::default().with_scratch_height(0.55);
+    let mut state = ClientState::default().with_scratch_height(0.55);
+    for (ws, width) in [(9, 322), (19, 428)] {
+        state
+            .workspaces
+            .entry(ws.into())
+            .or_default()
+            .git_sidebar_width = Some(width);
+    }
     store.save(&state).unwrap();
     assert_eq!(store.load().unwrap(), state);
 }

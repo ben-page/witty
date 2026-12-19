@@ -465,3 +465,51 @@ fn actions_follow_the_summary_without_extra_toolbar_labels() {
         }
     }
 }
+
+#[test]
+fn git_sidebar_starts_at_350_and_restores_a_workspace_resize() {
+    let mut app = review();
+    let saved = app.saves_to_channel();
+    let wide = window(1440., 850.);
+    let idle = || FrameIn::idle().screen(wide);
+    let sidebar = |app: &mut ClientApp| {
+        let out = app.frame(idle());
+        let at = text(&out, "Branches").1.center();
+        shapes(&out)
+            .into_iter()
+            .find_map(|s| match s {
+                egui::Shape::Rect(r) if r.fill == app.chrome.git_panel && r.rect.contains(at) => {
+                    Some(r.rect)
+                }
+                _ => None,
+            })
+            .expect("sidebar surface")
+    };
+    let initial = sidebar(&mut app);
+    assert!((initial.width() - 350.).abs() <= 2., "{initial:?}");
+    let from = initial.right_center();
+    let to = from - egui::vec2(60., 0.);
+    for event in [
+        egui::Event::PointerMoved(from),
+        crate::test_events::primary(from, true),
+        egui::Event::PointerMoved(to),
+        crate::test_events::primary(to, false),
+    ] {
+        app.frame(FrameIn::new(vec![event]).screen(wide));
+    }
+    let resized = sidebar(&mut app);
+    assert!((resized.width() - 290.).abs() <= 3., "{resized:?}");
+    let mut restored = review();
+    restored.client_state = saved
+        .recv_timeout(std::time::Duration::from_secs(3))
+        .expect("saved width");
+    assert!((sidebar(&mut restored).width() - resized.width()).abs() <= 1.);
+    // A narrow window temporarily caps the sidebar. Growing it restores the preference.
+    restored.frame(FrameIn::idle().screen(window(880., 850.)));
+    assert!((sidebar(&mut restored).width() - resized.width()).abs() <= 1.);
+    let mut ws = tabs(&[(3, 1)], 0);
+    ws.id = WorkspaceId(ws.id.0 + 1);
+    let mut other = showing(ws);
+    other.client_state = restored.client_state.clone();
+    assert!((sidebar(&mut other).width() - initial.width()).abs() <= 1.);
+}

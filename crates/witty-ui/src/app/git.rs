@@ -251,7 +251,32 @@ impl ClientApp {
         {
             self.open_git_file(source, &file, line);
         }
-        if let Some(action) = self.git.draw(ui, area, &self.mirror, &self.chrome, enabled) {
+        let (Some(workspace), Some(tab)) = (self.git.workspace, self.git.active) else {
+            return;
+        };
+        let workspace = witty_core::WorkspaceId::from(workspace);
+        let preferred = self
+            .client_state
+            .workspaces
+            .get(&workspace)
+            .and_then(|p| p.git_sidebar_width);
+        if let Some(view) = self.git.views.get_mut(&tab) {
+            view.sidebar.width = preferred;
+        }
+        let action = self.git.draw(ui, area, &self.mirror, &self.chrome, enabled);
+        if let Some(width) = self.git.views.get(&tab).and_then(|v| v.sidebar.width)
+            && preferred != Some(width)
+        {
+            self.client_state
+                .workspaces
+                .entry(workspace)
+                .or_default()
+                .git_sidebar_width = Some(width);
+            self.save_client_state(move |s| {
+                s.workspaces.entry(workspace).or_default().git_sidebar_width = Some(width);
+            });
+        }
+        if let Some(action) = action {
             self.git_action(action, ui.input(|i| i.time));
         }
     }
