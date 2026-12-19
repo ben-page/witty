@@ -52,7 +52,7 @@ mod session;
 mod shell;
 mod term_op;
 #[cfg(feature = "testing")]
-mod testing;
+pub mod testing;
 mod upgrade;
 mod view;
 

@@ -124,6 +124,19 @@ impl TerminalKeeper for InfoKeeper {
     }
 }
 
+#[test]
+fn info_keeper_contract() {
+    use witty_server::testing::keeper;
+
+    let k = InfoKeeper::default();
+    keeper::empty_start(&k, false);
+    keeper::registration(&k, || None);
+    assert_eq!(k.closed(), [2, 3]);
+    k.can_hand_over(false);
+    assert_eq!(k.said(), [false]);
+    keeper::refused_upgrade(&k);
+}
+
 /// An older server ready to be asked for an upgrade.
 struct Older {
     server: TestServer,

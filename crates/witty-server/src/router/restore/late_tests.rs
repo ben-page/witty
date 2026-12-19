@@ -279,6 +279,17 @@ impl crate::TerminalKeeper for LateAtClose {
     }
 }
 
+#[test]
+fn late_at_close_keeper_contract() {
+    use crate::testing::keeper;
+
+    let k = LateAtClose::default();
+    keeper::empty_start(&k, true);
+    keeper::registration(&k, || None);
+    assert_eq!(*k.closes.lock(), [TerminalId::from(2), TerminalId::from(3)]);
+    keeper::refused_upgrade(&k);
+}
+
 /// A late orphan that comes while the exit's last steps run (here as its terminal is killed, after the inbox was
 /// read for the welcomed windows) is closed in the keeper before the exit returns.
 #[test]

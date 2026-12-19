@@ -8,6 +8,62 @@ use super::{RouterHarness, ends_while_locked, memory_link, router_of};
 use crate::ServerConfig;
 use crate::term_op::TermAct;
 
+fn recorded_registration(k: &impl crate::TerminalKeeper, calls: &super::KeeperCalls) {
+    use super::KeeperCall::{Close, Register};
+    crate::testing::keeper::registration(k, || None);
+    assert_eq!(
+        calls.all(),
+        [
+            Close(TerminalId::from(2)),
+            Register(TerminalId::from(3)),
+            Close(TerminalId::from(3))
+        ]
+    );
+}
+
+#[test]
+fn recording_keeper_contract() {
+    for keeps in [false, true] {
+        let k = super::RecordingKeeper(super::KeeperCalls::default(), keeps);
+        crate::testing::keeper::empty_start(&k, keeps);
+        recorded_registration(&k, &k.0);
+        crate::testing::keeper::refused_upgrade(&k);
+    }
+}
+
+#[test]
+fn orphan_keeper_contract() {
+    use crate::testing::keeper;
+
+    for whole in [false, true] {
+        let k = super::OrphanKeeper::new(&[5], whole);
+        let live = keeper::startup(&k, true, whole, &[(5, 4005)], &[]);
+        k.exits.lock()[0].send(None).expect("exit");
+        keeper::exited(&live[0], None);
+        recorded_registration(&k, &k.calls);
+        keeper::refused_upgrade(&k);
+    }
+}
+
+#[test]
+fn ending_keeper_contract() {
+    use crate::testing::keeper;
+
+    let ended = crate::EndedOrphan {
+        id: TerminalId::from(6),
+        code: Some(3),
+    };
+    let k = super::EndingKeeper {
+        inner: super::OrphanKeeper::new(&[5], true),
+        ended: parking_lot::Mutex::new(vec![ended]),
+    };
+    let live = keeper::startup(&k, true, true, &[(5, 4005)], &[ended]);
+    k.inner.exits.lock()[0].send(Some(8)).expect("exit");
+    keeper::exited(&live[0], Some(8));
+    recorded_registration(&k, &k.inner.calls);
+    keeper::refused_upgrade(&k);
+}
+
 /// Window 1 with two tabs, the second active: returns the harness and the
 /// first tab's terminal, which no window shows. What the window was sent so
 /// far is taken.

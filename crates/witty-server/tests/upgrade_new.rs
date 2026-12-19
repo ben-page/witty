@@ -122,6 +122,46 @@ impl TerminalKeeper for Keeper {
     }
 }
 
+#[test]
+fn upgrade_keeper_contract() {
+    use witty_server::testing::keeper;
+
+    let k = Keeper::default();
+    keeper::empty_start(&k, true);
+    keeper::registration(&k, || None);
+    assert_eq!(
+        k.calls(),
+        [
+            Call::TakeOrphans,
+            Call::Close(2),
+            Call::Register(3),
+            Call::Close(3)
+        ]
+    );
+
+    for incomplete in [false, true] {
+        let (live, exits) = orphans(&[5]);
+        let k = Keeper {
+            terminals: Mutex::new(live),
+            incomplete,
+            ..Keeper::default()
+        };
+        if incomplete {
+            keeper::refused_upgrade(&k);
+        } else {
+            let taken = keeper::upgrade(&k, 4321, &[(5, 4005)]);
+            exits[0].send(Some(0)).expect("exit");
+            keeper::exited(&taken[0], Some(0));
+        }
+        k.takeover_result(!incomplete, "result");
+        assert_eq!(
+            k.calls(),
+            [Call::TakeTerminals(4321), Call::Result(!incomplete)]
+        );
+        assert_eq!(k.result(), (!incomplete, "result".into()));
+    }
+}
+
 /// A stand-in descriptor: a scripted terminal opens no PTY.
 fn null() -> OwnedFd {
     std::fs::File::open("/dev/null").expect("/dev/null").into()

@@ -9,6 +9,8 @@ use crossbeam_channel::unbounded;
 use witty_platform::{SeqListener, recv_with_fds, send_with_fds, seq_listen_at, wait_readable};
 use witty_protocol::keeper::{FromKeeper, KEEPER_MAX_PACKET, KEEPER_PROTO, Role, decode, encode};
 
+use witty_server::testing::keeper as contract;
+
 use super::*;
 
 mod ended;
@@ -228,6 +230,32 @@ fn registers_and_closes_reach_the_keeper_in_order_with_their_descriptors() {
 }
 
 #[test]
+fn keeper_contract_before_and_after_link_loss() {
+    let (link, mut fake, lost, _dir) = linked();
+    assert!(link.keeps());
+    contract::registration(&link, || {
+        assert_eq!(fake.recv_plain(), ToKeeper::Close { terminal: wire(2) });
+        let (msg, fds) = fake.recv().expect("register");
+        assert_eq!(
+            msg,
+            ToKeeper::Register {
+                terminal: wire(3),
+                pid: 42
+            }
+        );
+        let [r, w] = fds.try_into().expect("two copies");
+        Some((r, w))
+    });
+    assert_eq!(fake.recv_plain(), ToKeeper::Close { terminal: wire(3) });
+
+    drop(fake);
+    lost.recv_timeout(LIVENESS).expect("the keeper's loss");
+    contract::startup(&link, false, false, &[], &[]);
+    contract::registration(&link, || None);
+    contract::refused_upgrade(&link);
+}
+
+#[test]
 fn a_keeper_that_goes_is_reported_once_and_the_link_then_does_nothing() {
     let (link, fake, lost, _dir) = linked();
     let link = Arc::new(link);
@@ -252,7 +280,10 @@ fn a_keeper_that_goes_is_reported_once_and_the_link_then_does_nothing() {
     drop(fake);
     assert_eq!(lost.recv_timeout(LIVENESS), Ok(()), "the loss reported");
     // Its exit code can no longer come.
-    assert!(orphans[0].exit.recv_timeout(LIVENESS).is_err());
+    assert_eq!(
+        orphans[0].exit.recv_timeout(LIVENESS),
+        Err(crossbeam_channel::RecvTimeoutError::Disconnected)
+    );
     let (r, w, _) = pipe();
     link.register(t(4), 40, (r, w));
     link.close(t(4));

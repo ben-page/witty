@@ -145,6 +145,26 @@ impl TerminalKeeper for PanickingKeeper {
     }
 }
 
+#[test]
+fn panicking_keeper_contract_still_closes() {
+    let k = PanickingKeeper(Arc::default(), true);
+    crate::testing::keeper::registration(&k, || None);
+    assert_eq!(k.0.load(Ordering::SeqCst), 2);
+    crate::testing::keeper::refused_upgrade(&k);
+}
+
+#[test]
+#[should_panic(expected = "injected: taking the orphans panicked")]
+fn panicking_take_violates_the_keeper_contract() {
+    crate::testing::keeper::empty_start(&PanickingKeeper(Arc::default(), true), true);
+}
+
+#[test]
+#[should_panic(expected = "injected: asking the keeper whether it keeps panicked")]
+fn panicking_keeps_violates_the_keeper_contract() {
+    crate::testing::keeper::empty_start(&PanickingKeeper(Arc::default(), false), true);
+}
+
 /// Asking the keeper whether it keeps the terminals panics after a panic: it counts as keeping, so every terminal is
 /// left to it, unkilled (the process exits next, which closes the keeper's copies if it does not keep them).
 #[test]

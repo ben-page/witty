@@ -43,6 +43,7 @@ tracing-subscriber.workspace = true
 [dev-dependencies]
 witty-pty = { workspace = true, features = ["testing"] }
 witty-server-app = { path = ".", features = ["test-hooks", "takeover-faults"] }
+witty-server = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
 
 [lints]

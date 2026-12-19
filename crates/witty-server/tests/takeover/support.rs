@@ -61,6 +61,37 @@ impl TerminalKeeper for OrphanKeeper {
     }
 }
 
+#[test]
+fn takeover_keeper_contract() {
+    use witty_server::testing::keeper;
+
+    let (live, exits) = orphans(&[5]);
+    let ended = EndedOrphan {
+        id: CoreTerminalId::from(6),
+        code: None,
+    };
+    let k = OrphanKeeper {
+        orphans: Mutex::new(live),
+        ended: Mutex::new(vec![ended]),
+        whole: true,
+        log: Log::default(),
+    };
+    let taken = keeper::startup(&k, true, true, &[(5, 4005)], &[ended]);
+    exits[0].send(Some(7)).expect("exit");
+    keeper::exited(&taken[0], Some(7));
+    keeper::registration(&k, || None);
+    assert_eq!(
+        *k.log.lock().expect("log"),
+        [
+            Call::TakeOrphans,
+            Call::Close(2),
+            Call::Register(3),
+            Call::Close(3)
+        ]
+    );
+    keeper::refused_upgrade(&k);
+}
+
 /// A stand-in descriptor: a scripted terminal opens no PTY.
 pub(super) fn null() -> OwnedFd {
     std::fs::File::open("/dev/null").expect("/dev/null").into()

@@ -2,6 +2,8 @@
 //! [`ServerConfig::for_tests`] starts scripted terminals
 //! ([`witty_pty::testing`]) and stores nothing.
 
+pub mod keeper;
+
 use witty_core::{SessionRecord, SessionStore, StoreError};
 use witty_pty::testing::ScriptedSpawner;
 
@@ -38,6 +40,15 @@ mod tests {
     use witty_core::conformance::{Retention, session_store_conformance};
 
     use super::NullStore;
+
+    #[test]
+    fn no_keeper_contract() {
+        use super::keeper;
+        use crate::NoKeeper;
+        keeper::empty_start(&NoKeeper, false);
+        keeper::registration(&NoKeeper, || None);
+        keeper::refused_upgrade(&NoKeeper);
+    }
 
     #[test]
     fn the_null_store_meets_the_store_contract() {

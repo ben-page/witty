@@ -95,6 +95,35 @@ impl TerminalKeeper for RecordingKeeper {
     }
 }
 
+#[test]
+fn holding_keeper_contract() {
+    use witty_server::testing::keeper;
+
+    let k = RecordingKeeper {
+        log: Log::default(),
+        held: Mutex::default(),
+    };
+    keeper::empty_start(&k, true);
+    keeper::registration(&k, || {
+        let held = k.held.lock().expect("held");
+        let (r, w) = held.get(&3).expect("registered");
+        Some((
+            r.try_clone().expect("read copy"),
+            w.try_clone().expect("write copy"),
+        ))
+    });
+    assert!(k.held.lock().expect("held").is_empty());
+    assert_eq!(
+        k.log.calls(),
+        [
+            Call::Close(2),
+            Call::Register { id: 3, pid: 42 },
+            Call::Close(3)
+        ]
+    );
+    keeper::refused_upgrade(&k);
+}
+
 /// Real shells whose kills are logged beside the keeper's calls.
 struct KillLogging {
     log: Log,

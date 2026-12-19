@@ -17,7 +17,13 @@ fn take_orphans_returns_the_terminals_the_keeper_reports_ended() {
     let link = Arc::new(link);
     let taking = {
         let link = Arc::clone(&link);
-        thread::spawn(move || link.take_orphans())
+        thread::spawn(move || {
+            let ended = EndedOrphan {
+                id: t(6),
+                code: Some(3),
+            };
+            contract::startup(&*link, true, true, &[(9, 90)], &[ended]);
+        })
     };
     assert_eq!(fake.recv_plain(), ToKeeper::TakeOrphans);
     let (master, pidfd, _) = pipe();
@@ -36,19 +42,7 @@ fn take_orphans_returns_the_terminals_the_keeper_reports_ended() {
         &[],
     );
     fake.send(&FromKeeper::OrphansDone, &[]);
-    let taken = taking.join().expect("take_orphans");
-    assert!(taken.whole, "the keeper ended the list");
-    assert_eq!(
-        taken.orphans.iter().map(|o| o.id).collect::<Vec<_>>(),
-        [t(9)]
-    );
-    assert_eq!(
-        taken.ended,
-        [EndedOrphan {
-            id: t(6),
-            code: Some(3)
-        }]
-    );
+    taking.join().expect("take_orphans");
 }
 
 /// An `Ended` once the take has returned (its list was not whole) is only logged: nothing is handed to the router,

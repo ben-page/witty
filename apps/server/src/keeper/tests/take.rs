@@ -15,7 +15,7 @@ fn take_orphans_returns_each_orphan_and_its_exit_code_follows() {
     let link = Arc::new(link);
     let taking = {
         let link = Arc::clone(&link);
-        thread::spawn(move || link.take_orphans())
+        thread::spawn(move || contract::startup(&*link, true, true, &[(5, 77)], &[]))
     };
     assert_eq!(fake.recv_plain(), ToKeeper::TakeOrphans);
     let (master, pidfd, _) = pipe();
@@ -27,13 +27,7 @@ fn take_orphans_returns_each_orphan_and_its_exit_code_follows() {
         &[master.as_fd(), pidfd.as_fd()],
     );
     fake.send(&FromKeeper::OrphansDone, &[]);
-    let taken = taking.join().expect("take_orphans");
-    assert!(taken.whole, "the keeper ended the list");
-    let orphans = taken.orphans;
-    assert_eq!(orphans.len(), 1);
-    let orphan = &orphans[0];
-    assert_eq!((orphan.id, orphan.pid), (t(5), 77));
-
+    let orphans = taking.join().expect("take_orphans");
     fake.send(
         &FromKeeper::Exited {
             terminal: wire(5),
@@ -41,7 +35,7 @@ fn take_orphans_returns_each_orphan_and_its_exit_code_follows() {
         },
         &[],
     );
-    assert_eq!(orphan.exit.recv_timeout(LIVENESS), Ok(Some(3)));
+    contract::exited(&orphans[0], Some(3));
 }
 
 /// Without the keeper's `OrphansDone`, `take_orphans` returns what came by its wait. No timing window: the orphan
@@ -264,7 +258,7 @@ fn take_terminals_returns_the_old_servers_terminals_and_the_result_follows() {
     let link = Arc::new(link);
     let taking = {
         let link = Arc::clone(&link);
-        thread::spawn(move || link.take_terminals(4321))
+        thread::spawn(move || contract::upgrade(&*link, 4321, &[(5, 77)]))
     };
     assert_eq!(fake.recv_plain(), ToKeeper::TakeTerminals { from: 4321 });
     let (master, pidfd, _) = pipe();
@@ -276,12 +270,7 @@ fn take_terminals_returns_the_old_servers_terminals_and_the_result_follows() {
         &[master.as_fd(), pidfd.as_fd()],
     );
     fake.send(&FromKeeper::OrphansDone, &[]);
-    let terminals = taking
-        .join()
-        .expect("take_terminals")
-        .expect("a whole list");
-    assert_eq!(terminals.len(), 1);
-    assert_eq!((terminals[0].id, terminals[0].pid), (t(5), 77));
+    let terminals = taking.join().expect("take_terminals");
     fake.send(
         &FromKeeper::Exited {
             terminal: wire(5),
@@ -289,7 +278,7 @@ fn take_terminals_returns_the_old_servers_terminals_and_the_result_follows() {
         },
         &[],
     );
-    assert_eq!(terminals[0].exit.recv_timeout(LIVENESS), Ok(Some(0)));
+    contract::exited(&terminals[0], Some(0));
 
     link.takeover_result(true, "took over");
     assert_eq!(
