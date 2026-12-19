@@ -53,6 +53,15 @@ pub enum Source {
     Staged,
     /// One root or single-parent commit.
     Commit(Oid),
+    /// Exact status rows from one pane.
+    Files {
+        /// Index relative to HEAD or worktree relative to index.
+        staged: bool,
+        /// Increasing status row numbers.
+        rows: WireVec<u32, { witty_core::git::MAX_FILES }>,
+    },
+    /// Directed comparison of two published revisions.
+    Range(crate::review::Comparison),
 }
 
 /// Operations scoped to a checked checkout and one snapshot.
@@ -165,7 +174,15 @@ impl Request {
             Self::Reset { at, .. } => oid(at),
             Self::Start { good, bad } => oid(good) && oid(bad) && good != bad,
             Self::Export { source, path } => {
-                valid_folder(path) && !matches!(source,Source::Commit(at) if !oid(at))
+                valid_folder(path)
+                    && match source {
+                        Source::Commit(at) => oid(at),
+                        Source::Range(c) => oid(&c.to) && c.from.as_ref().is_some_and(oid),
+                        Source::Files { rows, .. } => {
+                            !rows.is_empty() && rows.windows(2).all(|p| p[0] < p[1])
+                        }
+                        Source::Working | Source::Staged => true,
+                    }
             }
             Self::Import { path } => valid_folder(path),
             Self::Split {
@@ -203,6 +220,11 @@ impl Request {
             },
             Self::Export { source, path } => R::Export {
                 source: match source {
+                    Source::Files { rows, staged } => core::Source::Files {
+                        rows: rows.to_vec(),
+                        staged: *staged,
+                    },
+                    Source::Range(c) => core::Source::Range(c.resolve(s)?),
                     Source::Working => core::Source::Working,
                     Source::Staged => core::Source::Staged,
                     Source::Commit(at) => core::Source::Commit(s.oid(at)?),

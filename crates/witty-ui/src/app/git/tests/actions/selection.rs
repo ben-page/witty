@@ -1,4 +1,6 @@
 //! Click actual rows, including both occurrences of a partially staged file.
+//! The `tools` module covers context actions and keyboard shortcuts.
+mod tools;
 use super::*;
 use crate::{app::test_support::shapes, test_events};
 use egui::{Key, Modifiers, PointerButton};

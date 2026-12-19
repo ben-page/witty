@@ -104,6 +104,13 @@ pub enum Request {
     },
     /// Show a preview before pruning missing entries.
     Prune,
+    /// Stash only these files, isolating any other staged edits.
+    SelectedStash {
+        /// Optional stash name.
+        message: Message,
+        /// Exact rows in the current status.
+        files: WireVec<u32, MAX_FILES>,
+    },
 }
 
 /// Tag format. Signed tags also carry an annotation.
@@ -237,6 +244,18 @@ impl Request {
                 row: reference(*row, &[Branch])?,
                 enabled: *enabled,
             },
+            Self::SelectedStash { message, files } => {
+                if files.is_empty()
+                    || !files.windows(2).all(|p| p[0] < p[1])
+                    || files.iter().any(|i| *i as usize >= basis.board.files.len())
+                {
+                    return Err(Problem::invalid());
+                }
+                R::SelectedStash {
+                    message: message.to_string(),
+                    files: files.to_vec(),
+                }
+            }
             Self::Save {
                 message,
                 untracked,

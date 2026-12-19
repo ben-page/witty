@@ -91,6 +91,11 @@ impl State {
         }
     }
 
+    pub(super) fn stash_files(&mut self, cx: &Context<'_>, rows: &[u32]) {
+        self.open(cx, Page::Save, None);
+        self.save.exact(rows);
+    }
+
     pub(super) fn focus(&mut self, cx: &Context<'_>, page: Page, row: u32, section: &'static str) {
         self.open(cx, page, Some(row));
         self.expand = Some(section);
@@ -209,7 +214,7 @@ impl State {
     pub(super) fn finished(&mut self, request: &Request, success: bool) {
         if success {
             match request {
-                Request::Save { .. } => self.save.message.clear(),
+                Request::Save { .. } | Request::SelectedStash { .. } => self.save.message.clear(),
                 Request::Tag {
                     tag: Tag::Lightweight,
                     ..

@@ -21,6 +21,8 @@ pub(super) struct State {
     recheck: Option<u64>,
     branch: String,
     first: Option<Oid>,
+    drops: Vec<Oid>,
+    drop_issue: Option<&'static str>,
     draft: Option<Draft>,
     suggested: Option<usize>,
     discard: bool,
@@ -42,6 +44,25 @@ impl State {
         cx.data.branch.as_str().clone_into(&mut self.branch);
         self.first = Some(at.clone());
         Intent::Rewrite(Request::Inspect(at.clone()))
+    }
+
+    pub(super) fn drop_commits(
+        &mut self,
+        cx: &Context<'_>,
+        first: &witty_protocol::GitCommit,
+        drops: Vec<Oid>,
+    ) -> Intent {
+        // Include one unchanged predecessor if the selection reaches the tip.
+        // The replay plan always needs at least one retained commit.
+        let reaches_tip = cx.data.head.as_ref().is_some_and(|h| drops.contains(h));
+        let start = if reaches_tip {
+            first.parents.first().unwrap_or(&first.oid)
+        } else {
+            &first.oid
+        };
+        let inspect = self.start(cx, start);
+        self.drops = drops;
+        inspect
     }
 
     pub(super) fn active(&self) -> bool {
@@ -70,7 +91,27 @@ impl State {
             return;
         }
         if self.open && details.commits.first().map(|c| &c.oid) == self.first.as_ref() {
-            self.draft = Some(Draft::new(details));
+            let mut draft = Draft::new(details);
+            let drops = std::mem::take(&mut self.drops);
+            self.drop_issue = None;
+            if !drops.is_empty() {
+                if draft.merges
+                    || !drops
+                        .iter()
+                        .all(|id| draft.rows.iter().any(|r| r.commit.oid == *id))
+                {
+                    self.drop_issue = Some(
+                        "Choose commits on a single linear segment of the current branch. No commits were marked for removal.",
+                    );
+                } else {
+                    for row in &mut draft.rows {
+                        if drops.contains(&row.commit.oid) {
+                            row.action = Action::Drop;
+                        }
+                    }
+                }
+            }
+            self.draft = Some(draft);
             self.suggested = None;
         }
     }
@@ -177,6 +218,10 @@ impl State {
 
     fn editor(&mut self, ui: &mut Ui, cx: &Context<'_>, stale: bool) -> Option<Intent> {
         let draft = self.draft.as_mut()?;
+        if let Some(issue) = self.drop_issue {
+            ui.colored_label(cx.c.warn_text, issue);
+            return None;
+        }
         destination(ui, cx, draft);
         let change = ui.horizontal_wrapped(|ui| {
             ui.strong(format!("{} commits   ·   oldest first", draft.rows.len()));

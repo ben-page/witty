@@ -36,6 +36,15 @@ pub enum Source {
     Working,
     /// Staged changes relative to HEAD.
     Staged,
+    /// Exact status rows from one pane.
+    Files {
+        /// Index relative to HEAD or worktree relative to index.
+        staged: bool,
+        /// Increasing status row numbers.
+        rows: Vec<u32>,
+    },
+    /// Directed comparison of two published revisions.
+    Range(super::Comparison),
     /// One root or single-parent commit.
     Commit(String),
 }

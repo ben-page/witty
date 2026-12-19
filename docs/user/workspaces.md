@@ -300,7 +300,22 @@ tab adds nothing to Recently Closed. Closing the last tab still checks a running
    in the focused list, including those off screen. Filtering or folding removes hidden files
    from the selection. Click **Stage (3)** or **Unstage (3)** for a selection of three files,
    or press Enter in the focused list. Right-click a selected file to copy all selected paths.
-   Click a single file or press Escape to leave multi-select.
+   Click a single file or press Escape to leave multi-select. With a file focused, Ctrl+C
+   copies relative paths and Ctrl+Shift+C copies full paths. Ctrl+Shift+Alt+O opens one file.
+   Ctrl+Shift+Alt+S stages or unstages the entire focused pane. Use Command for Ctrl on macOS.
+
+   Right-click a file and choose **Show in file manager** to open its folder. **Ignore** in
+   **Unstaged** proposes rules for the exact paths, containing folders or file extensions.
+   Review and edit the root `.gitignore` before saving. Tracked files stay tracked.
+
+   **Stash 2 files** saves both staged and unstaged changes to the two selected files.
+   It also removes any selected untracked files from disk after saving them in the stash.
+   Other staged changes stay in place. For staged deletions or renames, select every tracked
+   change and either all or none of the untracked files.
+
+   **Save as patch** exports the selected changes from that pane. The unstaged selection
+   can include untracked files. Enter a new absolute file name and review the patch before
+   saving. Both export and import support binary changes up to 512 KiB.
 
    **Stage all** and **Unstage all** include files hidden by filters and folded folders.
    They require a complete list. Right-click a pane heading for these commands during
@@ -512,6 +527,19 @@ Click a commit and Ctrl-click a second commit (Command-click on macOS) to compar
 **Changes** highlights both graph rows and lists the files that differ. The lower row in the
 graph is **From**, and the upper row is **To**. Choose **Swap** to reverse the comparison.
 Right-click either highlighted row to view the full diff or copy both commit IDs or summaries.
+With a graph row focused, Ctrl+C copies IDs and Ctrl+Shift+C copies summaries. Use Command
+for Ctrl on macOS.
+**Save commit range as patch** exports the difference from **From** to **To**. To export a
+single commit, right-click it and choose **Save commit as patch**. A merge compares against
+its first parent.
+
+- **Cherry-pick** starts an editable list with just the two selected commits in comparison order.
+- **Cherry-pick range** follows first parents from **To** back to **From** and queues the
+  commits after **From** through **To**, oldest first. The history page must contain that chain
+  and the queue can hold up to 64 commits. Check the order before confirming.
+- **Drop** opens an interactive rebase with only the selected commits marked for removal.
+  This also works on a single commit. Review all steps before rewriting a local branch.
+  Choose a linear section of history with at least one commit to keep.
 
 To choose the starting point yourself or compare branches, use the context menu.
 

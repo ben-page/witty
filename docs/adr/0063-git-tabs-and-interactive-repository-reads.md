@@ -186,6 +186,13 @@ Before reset, split or interactive rebase, the adapter records the original tip 
 `refs/witty/recovery/<oid>`. Recovery creates a new branch at a reviewed object ID. Neither
 recovery refs nor the reflog are a backup of working files.
 
+Wire version 42 adds exact file selections for stashing, patch export, ignore rules and
+opening a containing folder. It also adds a pair of published commits as a patch source.
+Git records the complete index in a stash even with path restrictions. If a selection
+omits staged changes, the worker builds a temporary index from HEAD and the selected
+index entries. It checks the live entries again before clearing their staged changes.
+Patch export reuses the reviewed bytes and new-file protection of the recovery tools.
+
 The server keeps identity profiles, issue URL templates and external action definitions
 in a private, versioned `git-settings.json` keyed by the common directory and its filesystem
 identity. A preference grants no access. Each invocation rechecks approval, the saved

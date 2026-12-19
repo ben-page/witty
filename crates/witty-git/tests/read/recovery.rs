@@ -1,6 +1,8 @@
 //! Isolated synthetic checkouts for recovery, splitting, patch transfer and bisect.
 //! Extra `guards` exercise restart, failed recovery and collision cases.
+//! The `selection` tests cover patch export from the context menus.
 mod guards;
+mod selection;
 
 use super::{apply, basis, git, prepare, repo, snapshot};
 use std::{fs, path::PathBuf};

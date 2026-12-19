@@ -67,6 +67,13 @@ pub(super) struct State {
 }
 
 impl State {
+    pub(super) fn export(&mut self, cx: &Context<'_>, source: Source) {
+        self.open(cx, Page::Export);
+        if let Source::Commit(at) = &source {
+            self.at = Some(at.clone());
+        }
+        self.source = source;
+    }
     pub(super) fn open(&mut self, cx: &Context<'_>, page: Page) {
         self.reset();
         self.generation = cx.generation;

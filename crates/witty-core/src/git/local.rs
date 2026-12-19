@@ -48,6 +48,17 @@ pub enum Target {
         original: Option<Vec<u8>>,
     },
 }
+/// Pattern proposed for the root ignore file.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Ignore {
+    /// Anchored paths.
+    Paths,
+    /// Immediate parent directories.
+    Folders,
+    /// Matching file extensions anywhere in the tree.
+    Extensions,
+}
+
 /// A local lookup or reviewed change.
 #[derive(Clone, PartialEq, Eq)]
 pub enum Request {
@@ -73,6 +84,15 @@ pub enum Request {
     },
     /// Read both image sides.
     Images(Target),
+    /// Propose editable rules for selected files.
+    Ignore {
+        /// Status rows.
+        rows: Vec<u32>,
+        /// Pattern scope.
+        kind: Ignore,
+    },
+    /// Resolve a status row's containing directory.
+    Folder(u32),
     /// Create a ZIP snapshot.
     Archive {
         /// Published revision.
@@ -96,6 +116,10 @@ pub struct Image {
 pub enum Details {
     /// Exact contents or absent.
     Document(Document, Option<String>),
+    /// Root ignore contents and proposed text.
+    Ignore(Option<String>, String),
+    /// Checked worktree directory.
+    Folder(String),
     /// Before and after.
     Images([Option<Image>; 2]),
 }

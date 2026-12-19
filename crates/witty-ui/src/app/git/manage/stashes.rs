@@ -14,10 +14,16 @@ use witty_protocol::{
 pub(super) struct Save {
     pub message: String,
     include: bool,
+    exact: bool,
     rows: BTreeSet<u32>,
 }
 
 impl Save {
+    pub fn exact(&mut self, rows: &[u32]) {
+        self.exact = true;
+        self.rows = rows.iter().copied().collect();
+    }
+
     pub fn select(&mut self, data: &GitSnapshot) {
         self.include = false;
         self.rows = (0u32..)
@@ -33,6 +39,26 @@ impl Save {
             return None;
         }
         field(ui, cx, &mut self.message, "Optional stash name");
+        if self.exact {
+            ui.label("Include staged and unstaged changes to these files only.");
+            ui.weak("Selected untracked files are saved in the stash and removed from disk.");
+            ScrollArea::vertical().max_height(240.).show(ui, |ui| {
+                for &row in &self.rows {
+                    ui.label(cx.data.files[row as usize].path.as_str());
+                }
+            });
+            let message = Message::try_new(&self.message).ok();
+            if ui
+                .add_enabled(message.is_some(), Button::new("Review stash"))
+                .clicked()
+            {
+                return Some(Intent::Manage(Request::SelectedStash {
+                    message: message?,
+                    files: WireVec::try_new(self.rows.iter().copied().collect()).ok()?,
+                }));
+            }
+            return None;
+        }
         if ui
             .checkbox(&mut self.include, "Include untracked files")
             .changed()

@@ -66,6 +66,22 @@ impl GitUi {
             return;
         };
         let started_watch = matches!(&event, Event::Finished(out) if out.watch.is_some());
+        if let Event::Details(witty_protocol::write::Details::Local(reply)) = &event
+            && (state.operation == 0 || state.operation == operation)
+            && let witty_protocol::write::local::Details::Folder(Some(path)) = reply.as_ref()
+            && matches!(state.submit.as_ref(),Some(witty_protocol::write::Request::Local(req)) if matches!(req.as_ref(),witty_protocol::write::local::Request::Folder(_)))
+            && self.workspace == Some(ws)
+            && self.active == Some(tab)
+            && let Some(view) = self.views.get_mut(&tab)
+            && view.authorized
+            && view.generation == state.generation
+            && &view.folder == folder
+            && let Some(board) = &view.board
+            && witty_core::git::valid_folder(path)
+            && std::path::Path::new(path.as_str()).starts_with(board.data.root.as_str())
+        {
+            view.review.folder = Some(path.clone());
+        }
         let refresh = state.receive(operation, event);
         if refresh
             && self.workspace == Some(ws)

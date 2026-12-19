@@ -220,3 +220,53 @@ fn stash_can_save_the_final_tracked_deletion_with_an_empty_index() {
     repo.run(stash(&repo, Stash::Apply(true))).unwrap();
     assert!(!repo.dir.join("a").exists());
 }
+
+#[test]
+fn selected_stash_excludes_unrelated_index_entries_and_keeps_both_sides() {
+    let repo = Repo::new();
+    repo.change("selected index\n");
+    fs::write(repo.dir.join("b"), "unrelated index\n").unwrap();
+    git(&repo.dir, &["add", "a", "b"]);
+    repo.change("selected working\n");
+    fs::write(repo.dir.join("b"), "unrelated working\n").unwrap();
+    fs::write(repo.dir.join("c"), "untracked\n").unwrap();
+    repo.run(Action::SelectedStash {
+        message: "specific".into(),
+        files: vec![0, 2],
+    })
+    .unwrap();
+    assert_eq!(git(&repo.dir, &["show", "stash:a"]), "selected working");
+    assert_eq!(git(&repo.dir, &["show", "stash^2:a"]), "selected index");
+    assert_eq!(git(&repo.dir, &["show", "stash^3:c"]), "untracked");
+    assert_eq!(git(&repo.dir, &["ls-tree", "--name-only", "stash"]), "a");
+    assert_eq!(git(&repo.dir, &["ls-tree", "--name-only", "stash^2"]), "a");
+    assert_eq!(git(&repo.dir, &["show", ":b"]), "unrelated index");
+    assert_eq!(
+        fs::read_to_string(repo.dir.join("b")).unwrap(),
+        "unrelated working\n"
+    );
+    assert_eq!(git(&repo.dir, &["status", "--porcelain"]), "AM b");
+}
+
+#[test]
+fn selected_copy_stash_leaves_the_changed_source_alone() {
+    let repo = Repo::new();
+    git(&repo.dir, &["config", "status.renames", "copies"]);
+    fs::copy(repo.dir.join("a"), repo.dir.join("copy")).unwrap();
+    repo.change("source changed independently\n");
+    git(&repo.dir, &["add", "a", "copy"]);
+    let board = repo.board();
+    assert_eq!(board.files[1].xy[0], b'C');
+    repo.run(Action::SelectedStash {
+        message: "copy".into(),
+        files: vec![1],
+    })
+    .unwrap();
+    assert_eq!(git(&repo.dir, &["show", "stash:copy"]), "first");
+    assert_eq!(git(&repo.dir, &["show", "stash:a"]), "first");
+    assert_eq!(git(&repo.dir, &["status", "--porcelain"]), "M  a");
+    assert_eq!(
+        git(&repo.dir, &["show", ":a"]),
+        "source changed independently"
+    );
+}

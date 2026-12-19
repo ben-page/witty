@@ -126,6 +126,12 @@ impl State {
     pub(super) fn details(&mut self, _: u64, d: &Details) {
         self.open = true;
         match d {
+            Details::Folder(_) => self.open = false,
+            Details::Ignore(before, after) => {
+                self.doc = Some(Document::Ignore);
+                self.before.clone_from(before);
+                self.body = after.to_string();
+            }
             Details::Document(doc, body) => {
                 self.doc = Some(*doc);
                 self.before.clone_from(body);
@@ -197,6 +203,7 @@ impl State {
                 if let Some(intent)=self.preferences(ui,cx){return Some(intent)}
             }else{
                 ui.label("Working file at the repository root. Save leaves the changes unstaged.");
+                if doc==Document::Ignore {ui.weak("Ignore rules only affect untracked files. Tracked files stay tracked.");}
                 let edit=TextEdit::multiline(&mut self.body).code_editor().desired_rows(15).desired_width(ui.available_width()).char_limit(MAX_TEXT+1);
                 ui.add(edit);
             }

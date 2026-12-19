@@ -1,8 +1,10 @@
 //! Local repository tools. The `documents` adapter owns user preferences and root
 //! files. The `files` module reads both sides for `images` and `actions`.
+//! The `selection` module resolves selected ignore rules and folders.
 mod actions;
 mod documents;
 mod files;
+mod selection;
 pub(crate) use files::disk;
 mod images;
 
@@ -29,6 +31,8 @@ pub(crate) fn author(task: &Task<'_>) -> Result<Option<Author>, Problem> {
 pub(crate) fn prepare(task: &Task<'_>, request: &Request) -> Result<Prepared, Problem> {
     let details = |d| Ok(Prepared::Details(write::Details::Local(Box::new(d))));
     Ok(Prepared::Confirm(match request {
+        Request::Folder(row) => return details(selection::folder(task, *row)?),
+        Request::Ignore { rows, kind } => return details(selection::ignore(task, rows, *kind)?),
         Request::Read(doc) => {
             return details(Details::Document(*doc, documents::read(task, *doc)?));
         }
@@ -60,7 +64,9 @@ pub(crate) fn apply(
             index,
             target,
         } => actions::run(task, settings, *index, target, plan),
-        Request::Read(_) | Request::Images(_) => Err(Problem::invalid()),
+        Request::Read(_) | Request::Images(_) | Request::Folder(_) | Request::Ignore { .. } => {
+            Err(Problem::invalid())
+        }
     }
 }
 

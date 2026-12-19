@@ -5,7 +5,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use witty_core::git::{
-    local as core,
+    MAX_FILES, local as core,
     write::{Basis, Problem},
 };
 /// One bounded UTF-8 document.
@@ -45,6 +45,17 @@ pub enum Target {
         original: Option<PathKey>,
     },
 }
+/// Pattern proposed for the root ignore file.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Ignore {
+    /// Anchored paths.
+    Paths,
+    /// Immediate parent directories.
+    Folders,
+    /// Matching file extensions anywhere in the tree.
+    Extensions,
+}
+
 /// A local lookup or reviewed change.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Request {
@@ -77,6 +88,15 @@ pub enum Request {
         /// New absolute file.
         path: WirePath,
     },
+    /// Propose editable rules for selected files.
+    Ignore {
+        /// Status rows.
+        rows: WireVec<u32, MAX_FILES>,
+        /// Pattern scope.
+        kind: Ignore,
+    },
+    /// Resolve a status row's containing directory.
+    Folder(u32),
 }
 /// Decoded preview plus original dimensions.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -95,6 +115,10 @@ pub enum Details {
     Document(Document, Option<Text>),
     /// Before and after.
     Images([Option<Image>; 2]),
+    /// Root ignore contents and proposed text.
+    Ignore(Option<Text>, Text),
+    /// Checked worktree directory.
+    Folder(Option<WirePath>),
 }
 impl std::fmt::Debug for Request {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -153,6 +177,9 @@ impl Target {
         })
     }
 }
+fn ordered(rows: &[u32]) -> bool {
+    !rows.is_empty() && rows.windows(2).all(|p| p[0] < p[1])
+}
 impl Request {
     pub(crate) fn valid(&self) -> bool {
         match self {
@@ -162,11 +189,12 @@ impl Request {
             Self::Run {
                 settings, index, ..
             } => *index < 32 && !settings.contains('\0'),
+            Self::Ignore { rows, .. } => ordered(rows),
             Self::Archive { path, .. } => witty_core::git::valid_folder(path),
             Self::Images(target) => {
                 matches!(target, Target::Working { .. } | Target::History { .. })
             }
-            Self::Read(_) => true,
+            Self::Read(_) | Self::Folder(_) => true,
         }
     }
     pub(crate) fn resolve(
@@ -179,6 +207,15 @@ impl Request {
             return Err(Problem::invalid());
         }
         Ok(match self {
+            Self::Ignore { kind, rows } => R::Ignore {
+                rows: rows.to_vec(),
+                kind: match kind {
+                    Ignore::Paths => core::Ignore::Paths,
+                    Ignore::Folders => core::Ignore::Folders,
+                    Ignore::Extensions => core::Ignore::Extensions,
+                },
+            },
+            Self::Folder(row) => R::Folder(*row),
             Self::Read(doc) => R::Read((*doc).into()),
             Self::Save { doc, before, after } => R::Save {
                 doc: (*doc).into(),
@@ -205,6 +242,10 @@ impl Request {
 impl From<&core::Details> for Details {
     fn from(d: &core::Details) -> Self {
         match d {
+            core::Details::Folder(path) => Self::Folder(WirePath::new(path.as_str())),
+            core::Details::Ignore(before, after) => {
+                Self::Ignore(before.as_deref().map(Text::cut), Text::cut(after))
+            }
             core::Details::Document(doc, text) => {
                 Self::Document((*doc).into(), text.as_deref().map(Text::cut))
             }

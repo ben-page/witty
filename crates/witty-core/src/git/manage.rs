@@ -81,6 +81,13 @@ pub enum Request {
         /// None queries the current setting.
         enabled: Option<bool>,
     },
+    /// Stash only these files, isolating any other staged edits.
+    SelectedStash {
+        /// Optional stash name.
+        message: String,
+        /// Exact rows in the current status.
+        files: Vec<u32>,
+    },
     /// Save the selected working files and their index changes.
     Save {
         /// Optional stash name.

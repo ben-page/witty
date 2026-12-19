@@ -70,6 +70,19 @@ fn management_operations_have_stable_wire_bytes() {
 }
 
 #[test]
+fn selected_stash_appends_a_bounded_message_after_prune() {
+    pinned(
+        &Request::SelectedStash {
+            message: Message::cut("m"),
+            files: [1u32, 2].into(),
+        },
+        &[14, 1, b'm', 2, 1, 2],
+    );
+    let rows = postcard::to_stdvec(&(14u8, "", vec![0u32; MAX_FILES + 1])).unwrap();
+    assert!(postcard::from_bytes::<Request>(&rows).is_err());
+}
+
+#[test]
 fn stash_worktree_and_detail_packets_have_stable_wire_bytes() {
     let name = || Name::cut("a");
     let oid = || Oid::cut("b");

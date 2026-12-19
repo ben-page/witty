@@ -95,7 +95,15 @@ impl State {
 
     pub(super) fn patch(&mut self, ui: &mut Ui, cx: &Context<'_>, page: Page) -> Option<Intent> {
         let export = page == Page::Export;
-        if export {
+        if let Source::Files { rows, staged } = &self.source {
+            let side = if *staged { "Staged" } else { "Unstaged" };
+            let count = rows.len();
+            let noun = if count == 1 { "file" } else { "files" };
+            ui.label(format!("{side} changes in {count} {noun}"));
+        } else if let Source::Range(range) = &self.source {
+            ui.monospace(format!("From  {}", range.from.as_ref()?));
+            ui.monospace(format!("To    {}", range.to));
+        } else if export {
             ui.radio_value(
                 &mut self.source,
                 Source::Working,
@@ -109,6 +117,8 @@ impl State {
                     self.source = Source::Commit(self.at.clone()?);
                 }
             }
+        }
+        if export {
             ui.label("New patch file · up to 512 KiB");
         } else {
             ui.label("Choose a patch up to 512 KiB. Review checks that it applies cleanly to the index and working files.");

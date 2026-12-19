@@ -147,6 +147,20 @@ pub(super) fn draw(
                 continue;
             }
             paint::row(ui, &response, commit, input, index, width, c);
+            if response.clicked() {
+                response.request_focus();
+            }
+            if response.has_focus()
+                && !state.active()
+                && !egui::Popup::is_any_open(ui.ctx())
+                && let Some(full) = context::copy_key(ui)
+            {
+                if let Some((from, to)) = input.pair {
+                    context::copy_commits(ui, commits, &[from, to], full);
+                } else {
+                    context::copy_commits(ui, commits, &[&commit.oid], full);
+                }
+            }
             selected = activate(ui, &response, commit, input)
                 .map(Action::Review)
                 .or(selected.take());
@@ -155,7 +169,7 @@ pub(super) fn draw(
                     let action = if let Some((from, to)) = input.pair
                         && (&commit.oid == from || &commit.oid == to)
                     {
-                        context::pair(ui, from, to, input.commits())
+                        context::pair(ui, state, cx, from, to, input.commits())
                     } else {
                         context::commit(ui, state, cx, commit, input.marked)
                     };

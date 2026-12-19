@@ -132,3 +132,22 @@ fn rechecking_the_same_range_keeps_edits_and_rejects_a_changed_range() {
     assert_eq!(editor.generation, 5);
     assert_eq!(editor.draft.as_ref().unwrap().rows[1].action, Action::Drop);
 }
+
+#[test]
+fn drop_marks_only_requested_commits_in_the_reviewable_plan() {
+    let data = fixture(&["base", "drop one", "keep", "drop two"]);
+    let mut editor = State {
+        open: true,
+        first: Some(data.commits[0].oid.clone()),
+        drops: vec![data.commits[1].oid.clone(), data.commits[3].oid.clone()],
+        ..State::default()
+    };
+    editor.details(1, &data);
+    let Request::Start { steps, .. } = editor.draft.as_ref().unwrap().request().unwrap() else {
+        panic!()
+    };
+    assert_eq!(
+        steps.iter().map(|s| s.action).collect::<Vec<_>>(),
+        [Action::Pick, Action::Drop, Action::Pick, Action::Drop]
+    );
+}

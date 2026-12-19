@@ -152,7 +152,7 @@ pub(crate) fn literal(bytes: &[u8]) -> Result<&OsStr, Failure> {
 }
 
 /// No directory recursion, pipes, devices or paths through symlinks. A final symlink is a link diff.
-fn verify_new(root: &str, path: &OsStr) -> Result<(), Failure> {
+pub(crate) fn verify_new(root: &str, path: &OsStr) -> Result<(), Failure> {
     let full = Path::new(root).join(path);
     let parent = full.parent().ok_or(Failure::Invalid)?;
     let real = parent.canonicalize().map_err(|_| Failure::Read)?;

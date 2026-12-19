@@ -174,13 +174,25 @@ impl State {
             .on_disabled_hover_text("Requires a complete list of eligible files.")
             .clicked()
         {
-            return send(
-                cx.generation,
-                action,
-                matching(cx.data, action).map(|(i, _)| i),
-            );
+            return Self::all(cx, staged);
         }
         None
+    }
+
+    pub(in crate::app::git) fn all(cx: &Context<'_>, staged: bool) -> Option<Intent> {
+        if cx.data.incomplete || cx.data.bare {
+            return None;
+        }
+        let action = if staged {
+            Action::Unstage
+        } else {
+            Action::Stage
+        };
+        send(
+            cx.generation,
+            action,
+            matching(cx.data, action).map(|(i, _)| i),
+        )
     }
 
     pub(in crate::app::git) fn choose(&mut self, cx: &Context<'_>) {

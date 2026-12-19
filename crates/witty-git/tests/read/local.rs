@@ -256,3 +256,50 @@ fn diff_receives_copies_and_never_executes_a_changed_definition() {
     run(&g, &dir, save(Document::Settings, Some(&text), "")).unwrap();
     assert!(review(&g, &dir, r).is_err());
 }
+
+#[test]
+fn ignore_proposals_quote_patterns_and_folder_lookup_rejects_replaced_parents() {
+    use witty_core::git::local::Ignore;
+    let (tmp, reader) = repo();
+    let dir = tmp.path().join("repo");
+    fs::create_dir(dir.join("out")).unwrap();
+    fs::write(dir.join(".gitignore"), "existing").unwrap();
+    fs::write(dir.join("out/[abc]*.log"), "x").unwrap();
+    let (id, s) = snapshot(&reader, &dir);
+    let base = basis(&s);
+    let row = u32::try_from(
+        s.files
+            .iter()
+            .position(|f| f.path == b"out/[abc]*.log")
+            .unwrap(),
+    )
+    .unwrap();
+    let query = |r| prepare(&reader, &id, &base, &Request::Local(Box::new(r)));
+    let Prepared::Details(write::Details::Local(d)) = query(Action::Folder(row)).unwrap() else {
+        panic!()
+    };
+    assert!(matches!(*d, Details::Folder(ref name) if Path::new(name)==dir.join("out")));
+    for (kind, rule) in [
+        (Ignore::Paths, r"/out/\[abc\]\*.log"),
+        (Ignore::Folders, "/out/"),
+        (Ignore::Extensions, "*.log"),
+    ] {
+        let Prepared::Details(write::Details::Local(d)) = query(Action::Ignore {
+            kind,
+            rows: vec![row],
+        })
+        .unwrap() else {
+            panic!()
+        };
+        assert!(
+            matches!(*d, Details::Ignore(Some(ref before), ref after) if before=="existing" && after==&format!("existing\n{rule}\n"))
+        );
+    }
+    assert_eq!(
+        fs::read_to_string(dir.join(".gitignore")).unwrap(),
+        "existing"
+    );
+    fs::rename(dir.join("out"), dir.join("other")).unwrap();
+    symlink("other", dir.join("out")).unwrap();
+    assert!(query(Action::Folder(row)).is_err());
+}

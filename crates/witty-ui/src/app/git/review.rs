@@ -84,6 +84,7 @@ pub(super) struct Review {
     pub status_due: bool,
     pub edit_line: Option<u32>,
     pub editor: Option<(String, Option<u32>)>,
+    pub folder: Option<witty_protocol::WirePath>,
     back: VecDeque<Location>,
     forward: Vec<Location>,
 }

@@ -1,6 +1,8 @@
 //! Exact binary-capable Git patches. Keep the bytes behind the preview on the
 //! server, so changing the file after approval cannot substitute another patch.
 
+//! The `selection` module checks exact working files and builds binary diffs.
+mod selection;
 use super::{Preview, Problem, Success, Task, commit, complete, preview};
 use crate::{integration, manage, parse};
 use std::{
@@ -9,48 +11,77 @@ use std::{
 };
 use witty_core::git::{MAX_PATCH, recovery::Source, valid_folder};
 
+const OPTIONS: [&str; 10] = [
+    "--binary",
+    "--full-index",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--no-color",
+    "--submodule=short",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+    "--no-relative",
+    "--no-renames",
+];
+
 pub(super) fn export(task: &Task<'_>, source: &Source, path: &str) -> Result<Preview, Problem> {
     if Path::new(path).starts_with(&task.id.common.path) {
         return Err(Problem::invalid());
     }
     let stamp = manage::destination(path)?;
-    let mut args = match source {
-        Source::Working => vec!["diff"],
-        Source::Staged => vec!["diff", "--cached"],
-        Source::Commit(at) => {
-            commit(task, at)?;
-            let parents = complete(&task.read, &["rev-list", "--parents", "-1", at], 16384)?;
-            if parents.split(|b| *b == b' ').count() > 2 {
-                return Err(Problem::new("Choose a non-merge commit for patch export."));
+    let mut origin = String::new();
+    let data = match source {
+        Source::Files { staged, rows } => {
+            origin.push_str(if *staged {
+                "Selected staged changes"
+            } else {
+                "Selected unstaged changes"
+            });
+            selection::files(task, rows, *staged, &mut origin)?
+        }
+        Source::Range(range) => {
+            let (from, to) = task.read.bases(range)?;
+            let from = from.ok_or_else(Problem::invalid)?;
+            origin = format!("{from} to {to}");
+            let mut args = vec!["diff"];
+            args.extend(OPTIONS);
+            args.extend([&from, &to, "--"]);
+            complete(&task.read, &args, MAX_PATCH)?
+        }
+        Source::Working | Source::Staged | Source::Commit(_) => {
+            let mut args = match source {
+                Source::Commit(at) => {
+                    commit(task, at)?;
+                    let parents =
+                        complete(&task.read, &["rev-list", "--parents", "-1", at], 16384)?;
+                    if parents.split(|b| *b == b' ').count() > 2 {
+                        return Err(Problem::new("Choose a non-merge commit for patch export."));
+                    }
+                    origin.clone_from(at);
+                    vec!["diff-tree", "--root", "-r", "-p", "--no-commit-id"]
+                }
+                Source::Staged => {
+                    origin.push_str("Staged changes");
+                    vec!["diff", "--cached"]
+                }
+                _ => {
+                    origin.push_str("Tracked working files");
+                    vec!["diff"]
+                }
+            };
+            args.extend(OPTIONS);
+            if let Source::Commit(at) = source {
+                args.push(at);
             }
-            vec!["diff-tree", "--root", "-r", "-p", "--no-commit-id"]
+            args.push("--");
+            complete(&task.read, &args, MAX_PATCH)?
         }
     };
-    args.extend([
-        "--binary",
-        "--no-color",
-        "--full-index",
-        "--no-renames",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--src-prefix=a/",
-        "--dst-prefix=b/",
-    ]);
-    if let Source::Commit(at) = source {
-        args.push(at);
-    }
-    args.push("--");
-    let data = complete(&task.read, &args, MAX_PATCH)?;
     if data.is_empty() {
         return Err(Problem::new(
             "There are no changes to export from this selection.",
         ));
     }
-    let origin = match source {
-        Source::Working => "Tracked working files",
-        Source::Staged => "Staged changes",
-        Source::Commit(at) => at,
-    };
     let text = format!(
         "{origin} → {path}\n{} bytes\n\n{}",
         data.len(),

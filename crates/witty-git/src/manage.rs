@@ -21,11 +21,14 @@ use witty_core::git::{
 
 pub(crate) fn prepare(task: &Task<'_>, request: &Request) -> Result<Prepared, Problem> {
     let p = match request {
+        Request::SelectedStash { message, files } => {
+            stashes::save_plan(task, message, true, files, true)?
+        }
         Request::Save {
             message,
             untracked,
             files,
-        } => stashes::save_plan(task, message, *untracked, files)?,
+        } => stashes::save_plan(task, message, *untracked, files, false)?,
         Request::Stash { row, action } => return stashes::prepare(task, *row, action),
         Request::Add { row, path, local } => trees::add(task, *row, path, local.as_deref())?,
         Request::Tree { row, action } => trees::edit(task, *row, action)?,
@@ -37,11 +40,14 @@ pub(crate) fn prepare(task: &Task<'_>, request: &Request) -> Result<Prepared, Pr
 
 pub(crate) fn apply(task: &Task<'_>, request: &Request, _plan: &Plan) -> Result<Success, Problem> {
     match request {
+        Request::SelectedStash { message, files } => {
+            stashes::save(task, message, true, files, true)
+        }
         Request::Save {
             message,
             untracked,
             files,
-        } => stashes::save(task, message, *untracked, files),
+        } => stashes::save(task, message, *untracked, files, false),
         Request::Stash { row, action } => stashes::apply(task, *row, action),
         Request::Add { .. } | Request::Tree { .. } | Request::Prune => trees::apply(task, request),
         _ => refs::apply(task, request),

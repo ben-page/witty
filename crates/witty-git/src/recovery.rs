@@ -17,7 +17,16 @@ pub(crate) use bisect::check_bisect;
 pub(crate) use split::edit_stop;
 
 pub(crate) fn prepare(task: &Task<'_>, r: &Request) -> Result<Prepared, Problem> {
-    if task.bare {
+    if task.bare
+        && !matches!(
+            r,
+            Request::Export {
+                source: witty_core::git::recovery::Source::Commit(_)
+                    | witty_core::git::recovery::Source::Range(_),
+                ..
+            }
+        )
+    {
         return Err(Problem::invalid());
     }
     let plan = match r {

@@ -9,7 +9,7 @@ use witty_core::git::{
 };
 
 mod compose;
-mod files;
+pub(crate) mod files;
 mod partial;
 mod stamp;
 pub(crate) use stamp::{checked_path, integration_proof, proof, receipt, snapshot};

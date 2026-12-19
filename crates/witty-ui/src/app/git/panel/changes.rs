@@ -2,6 +2,8 @@
 //! gets two independent rows with different comparisons and staging commands.
 //! The `tree` module flattens expanded folders for virtual scrolling.
 //! The `selection` module tracks the visible range and selected paths.
+//! The `menu` module scopes file commands to the clicked selection.
+mod menu;
 mod selection;
 mod tree;
 use super::super::{
@@ -195,58 +197,6 @@ struct List<'a, 'b> {
 }
 
 impl List<'_, '_> {
-    fn menu(&mut self, ui: &mut Ui, row: u32, staged: bool) -> Option<Action> {
-        let cx = self.cx;
-        let path = cx.data.files[row as usize].path.as_str();
-        let multiple = self.selection.multiple(staged, path);
-        if !multiple {
-            if let Some(action) = detail::working(ui, cx.data, cx.generation, row, None) {
-                return Some(action);
-            }
-            ui.separator();
-        }
-        if let Some(intent) = self.selection.file_actions(ui, self.state, cx, row, staged) {
-            return Some(intent.into());
-        }
-        if !multiple && !self.state.active() && !cx.data.files[row as usize].conflict {
-            ui.separator();
-            if let Some(intent) = stage::State::bulk(ui, cx, staged) {
-                return Some(intent.into());
-            }
-        }
-        ui.separator();
-        let labels = if multiple {
-            ["Copy relative paths", "Copy full paths"]
-        } else {
-            ["Copy relative path", "Copy full path"]
-        };
-        for (full, label) in [false, true].into_iter().zip(labels) {
-            if ui.button(label).clicked() {
-                let format_path = |p: &str| {
-                    if full {
-                        format!("{}/{}", cx.data.root.trim_end_matches('/'), p)
-                    } else {
-                        p.to_owned()
-                    }
-                };
-                let text = if multiple {
-                    self.order
-                        .iter()
-                        .map(|&r| cx.data.files[r as usize].path.as_str())
-                        .filter(|p| self.selection.includes(staged, p))
-                        .map(format_path)
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                } else {
-                    format_path(path)
-                };
-                ui.ctx().copy_text(text);
-                ui.close();
-            }
-        }
-        None
-    }
-
     fn file(
         &mut self,
         ui: &mut Ui,
@@ -309,6 +259,23 @@ impl List<'_, '_> {
         });
         if response.has_focus() && !self.state.active() && !egui::Popup::is_any_open(ui.ctx()) {
             use egui::{Key, Modifiers};
+            if let Some(full) = super::super::context::copy_key(ui) {
+                let multiple = self.selection.multiple(staged, &file.path);
+                self.copy_paths(ui, &file.path, staged, multiple, full);
+            }
+            let chord = Modifiers::COMMAND | Modifiers::SHIFT | Modifiers::ALT;
+            if ui.input_mut(|i| i.consume_key(chord, Key::S)) {
+                return stage::State::all(cx, staged).map(Action::from);
+            }
+            if !self.selection.multiple(staged, &file.path)
+                && file.xy[1] != b'D'
+                && ui.input_mut(|i| i.consume_key(chord, Key::O))
+            {
+                return Some(Action::Review(super::Intent::Editor {
+                    path: witty_protocol::review::PathKey::status(cx.generation, change.row, false),
+                    line: None,
+                }));
+            }
             if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::A)) {
                 self.selection.all(cx, self.order, staged);
             }

@@ -40,6 +40,13 @@ impl State {
         self.open = true;
     }
 
+    pub(super) fn cherry_pick(&mut self, targets: Vec<Oid>) {
+        let mut picker = Picker::new(witty_protocol::write::integration::Mode::CherryPick, None);
+        picker.targets = targets;
+        self.picker = Some(picker);
+        self.open = true;
+    }
+
     pub(super) fn operation(&mut self, ui: &mut Ui, cx: &Context<'_>) -> Option<Intent> {
         if cx.data.bare {
             return None;

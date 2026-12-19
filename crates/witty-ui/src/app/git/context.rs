@@ -1,3 +1,4 @@
+//! The `replay` module handles a selected pair of revisions.
 //! Commands follow the row under the pointer, independent of the current preview.
 //! The `refs` module handles named references and `sidebar` handles folders and checkouts.
 use super::{
@@ -17,6 +18,10 @@ use witty_protocol::{
     },
 };
 
+mod replay;
+#[cfg(test)]
+pub(super) use replay::sequence;
+pub(super) use replay::{copy_commits, pair};
 mod refs;
 mod sidebar;
 pub(super) use sidebar::{Group, folder, peer, submodule, worktree};
@@ -38,6 +43,38 @@ pub(super) fn popup(ui: &mut Ui, contents: impl FnOnce(&mut Ui)) {
 
 fn clicked(ui: &mut Ui, title: &str) -> bool {
     if ui.button(title).clicked() {
+        ui.close();
+        return true;
+    }
+    false
+}
+
+pub(super) fn copy_key(ui: &Ui) -> Option<bool> {
+    use egui::{Event, Key, Modifiers};
+    ui.input_mut(|i| {
+        if i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::C) {
+            Some(true)
+        } else if i.events.contains(&Event::Copy) || i.consume_key(Modifiers::COMMAND, Key::C) {
+            Some(i.modifiers.shift)
+        } else {
+            None
+        }
+    })
+}
+
+pub(super) fn copy_button(ui: &mut Ui, title: &str, full: bool) -> bool {
+    let mods = if full {
+        egui::Modifiers::COMMAND | egui::Modifiers::SHIFT
+    } else {
+        egui::Modifiers::COMMAND
+    };
+    let shortcut = ui
+        .ctx()
+        .format_shortcut(&egui::KeyboardShortcut::new(mods, egui::Key::C));
+    if ui
+        .add(egui::Button::new(title).shortcut_text(shortcut))
+        .clicked()
+    {
         ui.close();
         return true;
     }
@@ -217,40 +254,6 @@ impl Menu<'_, '_> {
     }
 }
 
-/// While comparing, keep commands scoped to the two highlighted endpoints.
-pub(super) fn pair(ui: &mut Ui, from: &Oid, to: &Oid, commits: &[GitCommit]) -> Option<Action> {
-    let mut action = None;
-    if clicked(ui, "Reverse comparison") {
-        action = Some(Action::Review(Review::Files(Comparison {
-            from: Some(to.clone()),
-            to: from.clone(),
-            merge_base: false,
-        })));
-    }
-    if clicked(ui, "View full diff") {
-        action = Some(Action::Review(Review::Range(Comparison {
-            from: Some(from.clone()),
-            to: to.clone(),
-            merge_base: false,
-        })));
-    }
-    ui.separator();
-    if clicked(ui, "Copy both commit IDs") {
-        ui.ctx().copy_text(format!("{from}\n{to}"));
-    }
-    if clicked(ui, "Copy both commit summaries") {
-        let info = |id: &Oid| {
-            commits.iter().find(|m| &m.oid == id).map_or_else(
-                || id.to_string(),
-                |m| format!("{id}\n{} · {}\n{}", m.author, m.date, m.subject),
-            )
-        };
-        ui.ctx()
-            .copy_text(format!("{}\n\n{}", info(from), info(to)));
-    }
-    action
-}
-
 pub(super) fn commit(
     ui: &mut Ui,
     state: &mut State,
@@ -271,6 +274,33 @@ pub(super) fn commit(
         menu.send(Intent::Review(Review::Files(Comparison::commit(
             id.clone(),
         ))));
+    }
+    if !menu.state.active() && clicked(ui, "Save commit as patch…") {
+        use witty_protocol::write::recovery::Source;
+        let source = if commit.parents.len() > 1 {
+            Source::Range(Comparison {
+                from: commit.parents.first().cloned(),
+                to: id.clone(),
+                merge_base: false,
+            })
+        } else {
+            Source::Commit(id.clone())
+        };
+        menu.state.recovery.export(cx, source);
+    }
+    if !menu.state.active()
+        && !menu.state.rewrite.dirty()
+        && !cx.data.bare
+        && cx.data.ongoing.is_none()
+        && commit.parents.len() < 2
+        && clicked(ui, "Drop…")
+    {
+        menu.action = Some(
+            menu.state
+                .rewrite
+                .drop_commits(cx, commit, vec![id.clone()])
+                .into(),
+        );
     }
     if commit.parents.len() > 1
         && let Some(range) = graph::parent_comparison(ui, commit)
@@ -305,7 +335,7 @@ pub(super) fn commit(
         ui.separator();
     }
     menu.browse(ui, id, marked);
-    if clicked(ui, "Copy commit info") {
+    if copy_button(ui, "Copy commit info", true) {
         ui.ctx().copy_text(format!(
             "{}\n{} · {}\n{}",
             id, commit.author, commit.date, commit.subject

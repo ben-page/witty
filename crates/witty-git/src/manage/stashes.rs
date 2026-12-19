@@ -1,5 +1,7 @@
 //! Apply the pinned object first. Forget an entry only after success and a fresh position check.
 
+//! The `isolated` helper keeps unrelated staged files out of a selected stash.
+mod isolated;
 use super::{checked, clean, complete, details, idle, plan, refs};
 use crate::{
     integration::guard_ignored,
@@ -20,12 +22,15 @@ use witty_core::git::{
 struct Selection<'a> {
     paths: Vec<&'a [u8]>,
     whole: bool,
+    isolated: bool,
+    untracked: bool,
 }
 
 fn selections<'a>(
     task: &'a Task<'_>,
     files: &[u32],
     untracked: bool,
+    exact: bool,
 ) -> Result<Selection<'a>, Problem> {
     let review = &task.basis.board;
     let rows: BTreeSet<_> = files.iter().copied().collect();
@@ -40,26 +45,31 @@ fn selections<'a>(
         if file.conflict || (file.xy == *b"??" && !untracked) {
             return Err(Problem::invalid());
         }
-        for path in [Some(&file.path), file.original.as_ref()]
-            .into_iter()
-            .flatten()
-        {
+        // A copy leaves its source in place. Its edits are a separate status row.
+        let original = file.original.as_ref().filter(|_| file.xy.contains(&b'R'));
+        for path in [Some(&file.path), original].into_iter().flatten() {
             literal(path)?;
             paths.push(path.as_slice());
         }
     }
     // Git writes the complete index as the stash's second parent, even with pathspecs.
-    if (0u32..)
+    let isolated = (0u32..)
         .zip(&review.files)
-        .any(|(row, file)| !matches!(file.xy[0], b'.' | b'?') && !rows.contains(&row))
-    {
+        .any(|(row, file)| !matches!(file.xy[0], b'.' | b'?') && !rows.contains(&row));
+    if isolated && !exact {
         return Err(Problem::new(
             "Git includes every staged change in the stash. Select all staged files or unstage the others first.",
         ));
     }
     // Git cannot match the old path of a staged rename or deletion in the index.
     // Use the literal root only when every affected entry was explicitly selected.
-    let whole = review.files.iter().any(|f| matches!(f.xy[0], b'D' | b'R'));
+    let untracked = untracked
+        && rows
+            .iter()
+            .any(|&row| review.files[row as usize].xy == *b"??");
+    let whole = rows
+        .iter()
+        .any(|&row| matches!(review.files[row as usize].xy[0], b'D' | b'R'));
     if whole
         && (0u32..)
             .zip(&review.files)
@@ -69,7 +79,12 @@ fn selections<'a>(
             "Git needs the full selection to stash staged deletions or renames. Select every tracked change and either all or no untracked files.",
         ));
     }
-    Ok(Selection { paths, whole })
+    Ok(Selection {
+        paths,
+        whole,
+        isolated,
+        untracked,
+    })
 }
 
 pub(super) fn save_plan(
@@ -77,6 +92,7 @@ pub(super) fn save_plan(
     message: &str,
     untracked: bool,
     files: &[u32],
+    exact: bool,
 ) -> Result<Plan, Problem> {
     idle(task)?;
     if message.len() > MESSAGE_BYTES || message.chars().any(label_control) {
@@ -84,7 +100,12 @@ pub(super) fn save_plan(
             "Use a single-line stash name within the message limit.",
         ));
     }
-    let Selection { paths, whole } = selections(task, files, untracked)?;
+    let Selection {
+        paths,
+        whole,
+        isolated,
+        untracked,
+    } = selections(task, files, untracked, exact)?;
     let status = task.read.run(
         &[
             "status",
@@ -112,6 +133,9 @@ pub(super) fn save_plan(
         "Save {} selected file(s) in the shared stash, then remove those edits from this checkout. Staged and unstaged changes are included.",
         files.len()
     );
+    if isolated {
+        description.push_str(" Other staged changes stay in place.");
+    }
     if whole {
         description.push_str(" This covers all changes to tracked files.");
     }
@@ -131,8 +155,14 @@ pub(super) fn save(
     message: &str,
     untracked: bool,
     files: &[u32],
+    exact: bool,
 ) -> Result<Success, Problem> {
-    let Selection { paths, whole } = selections(task, files, untracked)?;
+    let Selection {
+        paths,
+        whole,
+        isolated,
+        untracked,
+    } = selections(task, files, untracked, exact)?;
     // The literal root cannot match an empty index. When the only selected
     // edits are staged deletions, --staged expresses exactly that selection.
     let deletions = whole
@@ -163,7 +193,11 @@ pub(super) fn save(
     if untracked {
         args.push("--include-untracked");
     }
-    task.paths(&args, &[], &input)?;
+    if isolated {
+        isolated::save(task, files, &args, &input)?;
+    } else {
+        task.paths(&args, &[], &input)?;
+    }
     Ok(Success::new("Changes stashed"))
 }
 

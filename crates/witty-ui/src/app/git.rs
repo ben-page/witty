@@ -230,6 +230,22 @@ impl ClientApp {
         {
             self.show_notice(notice);
         }
+        if let Some(folder) = self
+            .git
+            .active
+            .and_then(|tab| self.git.views.get_mut(&tab)?.review.folder.take())
+            && enabled
+        {
+            use super::link_worker::{Job, OPEN_TIMEOUT, Open, Origin};
+            self.link_worker.send(Job::Open {
+                open: Open::Path {
+                    path: folder.into_string(),
+                    kind: witty_preview::FileKind::Folder,
+                    deadline: std::time::Instant::now() + OPEN_TIMEOUT,
+                },
+                origin: Origin::Link,
+            });
+        }
         if let Some((source, file, line)) = self.git.editor()
             && enabled
         {

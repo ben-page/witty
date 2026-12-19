@@ -15,7 +15,11 @@ use witty_core::git::{
 
 use super::{label, proof, stamp::unlink_path};
 
-fn paths<'a>(task: &'a Task<'_>, action: Action, rows: &[usize]) -> Result<Vec<&'a [u8]>, Problem> {
+pub(crate) fn paths<'a>(
+    task: &'a Task<'_>,
+    action: Action,
+    rows: &[usize],
+) -> Result<Vec<&'a [u8]>, Problem> {
     if rows.is_empty() || rows.len() > MAX_FILES || !rows.windows(2).all(|w| w[0] < w[1]) {
         return Err(Problem::invalid());
     }
@@ -40,7 +44,7 @@ fn paths<'a>(task: &'a Task<'_>, action: Action, rows: &[usize]) -> Result<Vec<&
 
 /// Reject files newly ignored or tracked since their publication. A directory pathspec
 /// can expand to descendants, so compare the exact, complete set returned by Git.
-fn untracked(task: &Task<'_>, rows: &[usize]) -> Result<(), Problem> {
+pub(crate) fn untracked(task: &Task<'_>, rows: &[usize]) -> Result<(), Problem> {
     let files = &task.basis.board.files;
     let names = rows
         .iter()

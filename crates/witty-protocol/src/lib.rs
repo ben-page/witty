@@ -130,4 +130,5 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 ///   preview, confirmation, progress, interaction and recovery. Git snapshots carry
 ///   ongoing conflict state and receive coalesced change notifications.
 /// - 41: history rewriting and recovery, repository settings, tools and media.
-pub const PROTO_VERSION: u32 = 41;
+/// - 42: selected stashes, patch export, ignore proposals and checked worktree folders.
+pub const PROTO_VERSION: u32 = 42;
