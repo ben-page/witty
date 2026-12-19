@@ -196,6 +196,19 @@ impl<R: Read> FrameReader<R> {
         self.limit = limit;
     }
 
+    /// Transforms the underlying reader while keeping the limit and any bytes
+    /// read ahead. The new reader must continue the same stream at the same position.
+    #[must_use]
+    pub fn map_inner<S: Read>(self, map: impl FnOnce(R) -> S) -> FrameReader<S> {
+        FrameReader {
+            inner: map(self.inner),
+            buf: self.buf,
+            pos: self.pos,
+            filled: self.filled,
+            limit: self.limit,
+        }
+    }
+
     /// The underlying reader.
     pub fn get_ref(&self) -> &R {
         &self.inner

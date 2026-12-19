@@ -1,7 +1,7 @@
 //! The per-connection handshake: checks the peer, agrees a protocol version (`Hello`, then `Welcome` or
 //! `Incompatible`), takes the window's `Attach` within one deadline, and hands the connection to its client threads.
 
-use std::io;
+use std::io::{self, Read};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -20,6 +20,26 @@ use crate::router::RouterMsg;
 
 /// This server's version string.
 const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The same deadline bounds Hello, Attach and the drain after a refusal.
+/// A per-read timeout alone would let a peer keep the connection open by
+/// sending one byte at a time.
+#[derive(Clone, Copy)]
+struct HandshakeReader<'a> {
+    stream: &'a SharedStream,
+    deadline: Instant,
+}
+
+impl Read for HandshakeReader<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let left = self.deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        set_read_timeout(self.stream.get(), Some(left))?;
+        self.stream.get().read(buf)
+    }
+}
 
 /// Checks the peer, expects `Hello` within its handshake wait
 /// ([`HANDSHAKE_TIMEOUT`](super::HANDSHAKE_TIMEOUT)), answers
@@ -41,12 +61,13 @@ pub(super) fn handshake(
         return;
     }
     let shared = SharedStream::new(stream);
-    // One deadline for the whole handshake: every read, however it is
-    // split, ends by then.
-    shared.set_deadline(Some(Instant::now() + welcoming.handshake));
+    let from_client = HandshakeReader {
+        stream: &shared,
+        deadline: Instant::now() + welcoming.handshake,
+    };
     // Handshake frames are capped apart: a peer cannot claim more than the largest valid `Attach` before it said
     // `Hello`.
-    let mut reader = FrameReader::with_limit(shared.clone(), MAX_HANDSHAKE_FRAME);
+    let mut reader = FrameReader::with_limit(from_client, MAX_HANDSHAKE_FRAME);
     let mut writer = shared.clone();
     let hello = match reader.read_msg::<ClientMsg>() {
         Ok(Some(m)) => m,
@@ -71,7 +92,7 @@ pub(super) fn handshake(
             server_version: WireVersion::cut(SERVER_VERSION),
         };
         match write_msg(&mut writer, &reply) {
-            Ok(()) => drain_then_close(shared),
+            Ok(()) => drain_then_close(from_client),
             Err(e) => tracing::debug!(error = %e, "could not send Incompatible"),
         }
         return;
@@ -111,7 +132,8 @@ pub(super) fn handshake(
             return;
         }
     };
-    shared.set_deadline(None);
+    // Attach may have brought the next command into the frame buffer.
+    let mut reader = reader.map_inner(|r| r.stream.clone());
     reader.set_limit(MAX_CLIENT_FRAME);
     if let Err(e) = set_read_timeout(shared.get(), None) {
         tracing::debug!(error = %e, "could not clear the handshake timeout");
@@ -142,12 +164,11 @@ pub(super) fn handshake(
 /// connection could fail the client's write of `Attach` (a broken pipe), or
 /// reset its read once it has the reply, as the `Attach` lay unread: the
 /// client would report a hang-up instead of the refusal.
-pub(super) fn drain_then_close(shared: SharedStream) {
-    if let Err(e) = shared.shutdown_write() {
+fn drain_then_close(mut from_client: HandshakeReader<'_>) {
+    if let Err(e) = from_client.stream.shutdown_write() {
         tracing::debug!(error = %e, "could not half-close a refused connection");
         return;
     }
-    let mut from_client = shared;
     if let Err(e) = io::copy(&mut from_client, &mut io::sink()) {
         tracing::debug!(error = %e, "a refused connection ended without its end of stream");
     }
@@ -164,6 +185,25 @@ mod tests {
     use witty_platform::accept;
 
     use super::*;
+
+    /// Even data ready to read cannot extend the refusal drain.
+    #[test]
+    fn an_expired_handshake_stops_the_drain_before_the_next_read() {
+        let dir = tempfile::tempdir().expect("dir");
+        let path = dir.path().join("s.sock");
+        let listener = witty_platform::listen_at(&path).expect("listen");
+        let client = witty_platform::connect_at(&path).expect("connect");
+        let mut stream = SharedStream::new(accept(&listener).expect("accept"));
+        std::io::Write::write_all(&mut &client, b"x").expect("write");
+        witty_platform::shutdown_stream_write(&client).expect("end");
+        drain_then_close(HandshakeReader {
+            stream: &stream,
+            deadline: Instant::now(),
+        });
+        let mut byte = [0];
+        stream.read_exact(&mut byte).expect("still unread");
+        assert_eq!(byte, *b"x");
+    }
 
     /// A refused client that holds its end open and sends nothing more is
     /// released at the handshake deadline: the drain is bounded by it.

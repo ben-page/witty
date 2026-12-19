@@ -1,6 +1,6 @@
 # 0052. Time is passed in as `now`; the server reads the clock once per loop iteration
 
-- Status: Accepted; revised 2026-12-16 (#479)
+- Status: Accepted; revised 2026-12-16 (#479); revised 2026-12-18 (#39)
 - Date: 2026-12-12
 - Deciders: owner, Claude session
 
@@ -34,9 +34,9 @@ Time is passed in as `now`; the server reads the clock once per loop iteration.
     its deadline, since a reading made before it would not advance while it waits: the exit's waits
     (`router/exit.rs`), the old server's wait for its writers (`router/takeover/old.rs`) and the pause's bound
     (`Gate::pause`, `witty-pty`).
-  - *A read's deadline on a connection's own thread.* `SharedStream::read` (`client.rs`) compares a deadline with the
-    clock, and only while the handshake runs (`listener/handshake.rs` sets it, then clears it): that thread has no
-    loop iteration, and its deadline is armed from a reading made on it.
+  - *A read's deadline on a connection's own thread.* `HandshakeReader::read` (`listener/handshake.rs`) compares the
+    clock with one deadline through Hello, Attach and any refusal drain. That thread has no loop iteration. The
+    handshake arms its deadline on that thread and removes the wrapper before handing the reader to the client.
 - **An adapter thread that times its own work** (a PTY reader, the context host, the git runner, the config writer)
   reads the clock on that thread. Where a test must choose the time, the seam belongs to the adapter, not to core:
   the PTY reader's `Source::now` (`crates/witty-pty/src/feed.rs`) and `GitConfig::now`
@@ -75,3 +75,9 @@ Time is passed in as `now`; the server reads the clock once per loop iteration.
   in that issue; until a later ADR says so, it is not." Why: the three breaches are fixed (`PendingEvents::take`, the
   session's push and the adopt path take `now`), and the owner ruled that the latency trace's stamps and a blocking
   wait's own bound are exempt.
+- 2026-12-18 (#39). In Decision, "A reading that stays, by what it is for", the following item was replaced.
+  The deadline now belongs to the handshake so later reads need no shared deadline lock.
+
+  >   - *A read's deadline on a connection's own thread.* `SharedStream::read` (`client.rs`) compares a deadline with the
+  >     clock, and only while the handshake runs (`listener/handshake.rs` sets it, then clears it): that thread has no
+  >     loop iteration, and its deadline is armed from a reading made on it.

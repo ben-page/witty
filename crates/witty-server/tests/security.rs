@@ -490,6 +490,38 @@ fn attach_after_welcome_is_accepted() {
     }
 }
 
+/// The handshake can read the first command before it hands the reader
+/// to the client's thread. Send Attach and that command in a single write.
+#[test]
+fn a_sync_pipelined_with_attach_reaches_the_router() {
+    let (server, _spawner) = TestServer::scripted();
+    let s = server.raw_stream();
+    set_read_timeout(&s, Some(LIVENESS)).expect("timeout");
+    send_hello(&s);
+    let mut reader = FrameReader::new(&s);
+    assert!(matches!(
+        reader.read_msg::<ServerMsg>().expect("welcome"),
+        Some(ServerMsg::Welcome { .. })
+    ));
+    let mut frames = Vec::new();
+    let attach = ClientMsg::Attach {
+        to: AttachTo::Default,
+        launch: None,
+        env: Box::default(),
+    };
+    write_msg(&mut frames, &attach).expect("encode Attach");
+    write_msg(&mut frames, &ClientMsg::Sync { id: 17 }).expect("encode Sync");
+    std::io::Write::write_all(&mut &s, &frames).expect("send both");
+    let deadline = Instant::now() + LIVENESS;
+    loop {
+        assert!(Instant::now() < deadline, "no Sync reply");
+        if let ServerMsg::Synced { id } = reader.read_msg().expect("read").expect("open") {
+            assert_eq!(id, 17);
+            break;
+        }
+    }
+}
+
 #[test]
 fn client_that_never_sends_attach_does_not_block_others() {
     let (server, _spawner) = held_handshakes();

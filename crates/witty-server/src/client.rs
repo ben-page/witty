@@ -38,9 +38,8 @@ use std::thread;
 use std::time::Instant;
 
 use crossbeam_channel::{Sender, bounded};
-use parking_lot::Mutex;
 use witty_core::WindowId;
-use witty_platform::{Stream, set_read_timeout, shutdown_stream, shutdown_stream_write};
+use witty_platform::{Stream, shutdown_stream, shutdown_stream_write};
 use witty_protocol::{
     AttachTo, ClientMsg, FrameReader, LaunchSpec, ServerMsg, cap_refusal, validate_client_msg,
 };
@@ -58,27 +57,17 @@ const CONTROL_QUEUE: usize = 256;
 #[derive(Clone)]
 pub(crate) struct SharedStream {
     stream: Arc<Stream>,
-    /// While set, every read waits at most until this instant (the handshake
-    /// deadline, shared by all clones), however slowly the peer sends.
-    deadline: Arc<Mutex<Option<Instant>>>,
 }
 
 impl SharedStream {
     pub(crate) fn new(s: Stream) -> Self {
         Self {
             stream: Arc::new(s),
-            deadline: Arc::new(Mutex::new(None)),
         }
     }
 
     pub(crate) fn get(&self) -> &Stream {
         &self.stream
-    }
-
-    /// Bounds every later read to end by `at`; `None` lifts the bound (the
-    /// caller also clears the socket's read timeout).
-    pub(crate) fn set_deadline(&self, at: Option<Instant>) {
-        *self.deadline.lock() = at;
     }
 
     /// Ends the connection in both directions, waking a blocked reader or
@@ -99,14 +88,6 @@ impl SharedStream {
 
 impl Read for SharedStream {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let deadline = *self.deadline.lock();
-        if let Some(at) = deadline {
-            let left = at.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return Err(io::ErrorKind::TimedOut.into());
-            }
-            set_read_timeout(&self.stream, Some(left))?;
-        }
         (&*self.stream).read(buf)
     }
 }

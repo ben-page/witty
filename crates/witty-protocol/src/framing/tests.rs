@@ -71,6 +71,25 @@ fn two_frames_in_one_read_both_returned() {
 }
 
 #[test]
+fn mapping_the_reader_preserves_the_limit_buffer_and_read_ahead() {
+    let first = framed(&[text(1)]).len();
+    let limit = first - HEADER;
+    // Read ahead into the next header, into its body, or through the whole frame.
+    for extra in [2, HEADER + 1, first] {
+        let mut r = reader(framed(&[text(1), text(2)]), first + extra);
+        r.set_limit(limit);
+        assert_eq!(r.read_msg::<ClientMsg>().unwrap(), Some(text(1)));
+        assert_eq!(r.get_ref().at, first + extra);
+        let buffer = r.buf.as_ptr();
+        let mut r = r.map_inner(|inner| inner.take(u64::MAX));
+        assert_eq!(r.buf.as_ptr(), buffer);
+        assert_eq!(r.limit, limit);
+        assert_eq!(r.read_msg::<ClientMsg>().unwrap(), Some(text(2)));
+        assert_eq!(r.read_msg::<ClientMsg>().unwrap(), None);
+    }
+}
+
+#[test]
 fn eof_mid_frame_is_error() {
     let mut data = framed(&[text(1)]);
     data.truncate(data.len() - 1);
