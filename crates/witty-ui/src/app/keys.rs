@@ -531,24 +531,24 @@ mod tests {
 action                 none                   none+closed            one                            two                            split                          scratch                         single                         closed                         selection
 open_git               -                      -                      OpenGit(Some(t(1)))            OpenGit(Some(t(1)))            OpenGit(Some(t(1)))            OpenGit(Some(t(99)))            OpenGit(Some(t(1)))            OpenGit(Some(t(1)))            OpenGit(Some(t(1)))
 new_tab                NewTab                 NewTab                 NewTab                         NewTab                         NewTab                         NewTab                          NewTab                         NewTab                         NewTab
-# U16: in single window mode `run(NewWindow)` starts a workspace here, as the early return did.
+# In single window mode, NewWindow starts a workspace in this window.
 new_window             NewWindow              NewWindow              NewWindow                      NewWindow                      NewWindow                      NewWindow                       NewWindow                      NewWindow                      NewWindow
 close_pane             -                      -                      CloseTerminal(t(1))            CloseTerminal(t(1))            CloseTerminal(t(1))            CloseTerminal(t(99))            CloseTerminal(t(1))            CloseTerminal(t(1))            CloseTerminal(t(1))
 split_right            -                      -                      Split(t(1),Right)              Split(t(1),Right)              Split(t(1),Right)              Split(t(1),Right)               Split(t(1),Right)              Split(t(1),Right)              Split(t(1),Right)
 split_down             -                      -                      Split(t(1),Down)               Split(t(1),Down)               Split(t(1),Down)               Split(t(1),Down)                Split(t(1),Down)               Split(t(1),Down)               Split(t(1),Down)
-# Other decisions (FocusPane): the early return is a command; with no focused pane, nothing (move_focus did nothing).
+# FocusPane requires a focused pane.
 focus_left             -                      -                      FocusPane(Left)                FocusPane(Left)                FocusPane(Left)                FocusPane(Left)                 FocusPane(Left)                FocusPane(Left)                FocusPane(Left)
 focus_right            -                      -                      FocusPane(Right)               FocusPane(Right)               FocusPane(Right)               FocusPane(Right)                FocusPane(Right)               FocusPane(Right)               FocusPane(Right)
 focus_up               -                      -                      FocusPane(Up)                  FocusPane(Up)                  FocusPane(Up)                  FocusPane(Up)                   FocusPane(Up)                  FocusPane(Up)                  FocusPane(Up)
 focus_down             -                      -                      FocusPane(Down)                FocusPane(Down)                FocusPane(Down)                FocusPane(Down)                 FocusPane(Down)                FocusPane(Down)                FocusPane(Down)
-# Other decisions (CycleTab): with fewer than two tabs, nothing (cycle_tab did nothing).
+# CycleTab requires at least two tabs.
 next_tab               -                      -                      -                              CycleTab{forward:true}         -                              -                               CycleTab{forward:true}         -                              -
 prev_tab               -                      -                      -                              CycleTab{forward:false}        -                              -                               CycleTab{forward:false}        -                              -
 # Last row: with no selection, nothing (copy did nothing).
 copy                   -                      -                      -                              -                              -                              -                               -                              -                              Copy
 paste                  -                      -                      Paste(t(1))                    Paste(t(1))                    Paste(t(1))                    Paste(t(99))                    Paste(t(1))                    Paste(t(1))                    Paste(t(1))
 paste_raw              -                      -                      PasteRaw(t(1))                 PasteRaw(t(1))                 PasteRaw(t(1))                 PasteRaw(t(99))                 PasteRaw(t(1))                 PasteRaw(t(1))                 PasteRaw(t(1))
-# Other decisions (ScrollPage): it names the keyboard's terminal; with none, nothing (scroll_page did nothing).
+# ScrollPage targets the terminal with the keyboard. Without one it does nothing.
 scroll_page_up         -                      -                      ScrollPage{term:t(1),up:true}  ScrollPage{term:t(1),up:true}  ScrollPage{term:t(1),up:true}  ScrollPage{term:t(99),up:true}  ScrollPage{term:t(1),up:true}  ScrollPage{term:t(1),up:true}  ScrollPage{term:t(1),up:true}
 scroll_page_down       -                      -                      ScrollPage{term:t(1),up:false} ScrollPage{term:t(1),up:false} ScrollPage{term:t(1),up:false} ScrollPage{term:t(99),up:false} ScrollPage{term:t(1),up:false} ScrollPage{term:t(1),up:false} ScrollPage{term:t(1),up:false}
 font_bigger            FontBigger             FontBigger             FontBigger                     FontBigger                     FontBigger                     FontBigger                      FontBigger                     FontBigger                     FontBigger
@@ -576,7 +576,7 @@ resize_left            -                      -                      Resize(Left
 resize_right           -                      -                      Resize(Right)                  Resize(Right)                  Resize(Right)                  Resize(Right)                   Resize(Right)                  Resize(Right)                  Resize(Right)
 resize_up              -                      -                      Resize(Up)                     Resize(Up)                     Resize(Up)                     Resize(Up)                      Resize(Up)                     Resize(Up)                     Resize(Up)
 resize_down            -                      -                      Resize(Down)                   Resize(Down)                   Resize(Down)                   Resize(Down)                    Resize(Down)                   Resize(Down)                   Resize(Down)
-# Other decisions (ToggleMenuMode): the early return is a command.
+# ToggleMenuMode works even without a workspace.
 menu_mode              ToggleMenuMode         ToggleMenuMode         ToggleMenuMode                 ToggleMenuMode                 ToggleMenuMode                 ToggleMenuMode                  ToggleMenuMode                 ToggleMenuMode                 ToggleMenuMode
 # #380: a tab command names its tab by id (tab(n)); `split` and `scratch` show tab 0.
 close_tab              -                      -                      CloseTab(tab(1))               CloseTab(tab(1))               CloseTab(tab(0))               CloseTab(tab(0))                CloseTab(tab(1))               CloseTab(tab(1))               CloseTab(tab(1))

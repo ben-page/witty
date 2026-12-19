@@ -801,7 +801,7 @@ fn typing_into_the_preview_marks_it_seen_at_once() {
 }
 
 #[test]
-fn outcomes_task_15_carries_out_reach_named_effects() {
+fn open_reveals_a_terminal_and_launches_or_attaches_a_workspace() {
     // The app implements these effects' handlers.
     let mut s = open();
     s.select(row_of(&s, 3));

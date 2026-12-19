@@ -14,7 +14,7 @@ use witty_platform::probe::Prober;
 use witty_platform::probe::test_support::guard_over;
 
 #[test]
-fn host_config_defaults_to_the_plan_values() {
+fn host_defaults_for_polling_minimum_refresh_interval_and_probe_timeout() {
     let cfg = HostConfig::default();
     assert_eq!(cfg.watch_poll, Duration::from_secs(2));
     assert_eq!(cfg.refresh_min, Duration::from_secs(1));
