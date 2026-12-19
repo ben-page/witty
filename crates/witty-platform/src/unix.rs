@@ -19,6 +19,8 @@ pub(crate) mod files;
 pub(crate) mod find;
 /// The per-user server socket and peer checks.
 pub(crate) mod ipc;
+/// Binding the server and keeper sockets after a crash.
+mod listen;
 /// Bytes carried across `exec` in a memory file (Linux).
 #[cfg(target_os = "linux")]
 pub(crate) mod memfd;

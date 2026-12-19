@@ -153,14 +153,6 @@ fn bind_listen(path: &Path) -> io::Result<OwnedFd> {
     Ok(fd)
 }
 
-/// A connect that failed this way finds no live listener: the file is stale.
-fn is_stale(e: &io::Error) -> bool {
-    matches!(
-        e.kind(),
-        io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound
-    )
-}
-
 /// Binds a listening packet socket at `path`, as [`listen_at`](crate::listen_at) binds the server's: if the
 /// path is in use, a connect is tried; success means another process listens there
 /// ([`PlatformError::AlreadyRunning`]); a refused connect or a missing file means the file is stale, so it is
@@ -170,23 +162,7 @@ fn is_stale(e: &io::Error) -> bool {
 /// # Errors
 /// [`PlatformError::AlreadyRunning`] or an I/O error with the path.
 pub fn seq_listen_at(path: &Path) -> Result<SeqListener, PlatformError> {
-    let fd = match bind_listen(path) {
-        Ok(fd) => fd,
-        Err(e) if e.kind() == io::ErrorKind::AddrInUse => {
-            match raw_connect(path) {
-                Ok(_) => {
-                    return Err(PlatformError::AlreadyRunning {
-                        path: path.to_path_buf(),
-                    });
-                }
-                Err(e) if is_stale(&e) => {}
-                Err(e) => return Err(PlatformError::io("probe", path, e)),
-            }
-            std::fs::remove_file(path).map_err(|e| PlatformError::io("remove stale", path, e))?;
-            bind_listen(path).map_err(|e| PlatformError::io("bind", path, e))?
-        }
-        Err(e) => return Err(PlatformError::io("bind", path, e)),
-    };
+    let fd = super::listen::bind_or_replace_stale(path, bind_listen, raw_connect)?;
     Ok(SeqListener {
         fd,
         path: path.to_path_buf(),

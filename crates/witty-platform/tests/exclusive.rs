@@ -16,8 +16,10 @@ fn stale_socket_is_replaced() -> anyhow::Result<()> {
     let stale = socket(AddressFamily::UNIX, SocketType::STREAM, None)?;
     bind(&stale, &SocketAddrUnix::new(&path)?)?;
     assert!(path.exists());
-    let _again = listen_at(&path)?;
+    let again = listen_at(&path)?;
     assert!(connect_at(&path).is_ok());
+    drop(again);
+    assert!(!path.exists());
     Ok(())
 }
 

@@ -51,23 +51,7 @@ fn bind(path: &Path) -> io::Result<Listener> {
 /// # Errors
 /// [`PlatformError::AlreadyRunning`] or an I/O error.
 pub fn listen_at(path: &Path) -> Result<Listener, PlatformError> {
-    match bind(path) {
-        Ok(l) => Ok(l),
-        Err(e) if e.kind() == io::ErrorKind::AddrInUse => {
-            match raw_connect(path) {
-                Ok(_) => {
-                    return Err(PlatformError::AlreadyRunning {
-                        path: path.to_path_buf(),
-                    });
-                }
-                Err(e) if is_stale(&e) => {}
-                Err(e) => return Err(PlatformError::io("probe", path, e)),
-            }
-            std::fs::remove_file(path).map_err(|e| PlatformError::io("remove stale", path, e))?;
-            bind(path).map_err(|e| PlatformError::io("bind", path, e))
-        }
-        Err(e) => Err(PlatformError::io("bind", path, e)),
-    }
+    super::listen::bind_or_replace_stale(path, bind, raw_connect)
 }
 
 /// Connects to the server socket at `path`.
@@ -107,13 +91,6 @@ pub fn connect_trusted_at(path: &Path) -> Result<Stream, ConnectError> {
 
 fn raw_connect(path: &Path) -> io::Result<Stream> {
     Stream::connect(path.to_fs_name::<GenericFilePath>()?)
-}
-
-fn is_stale(e: &io::Error) -> bool {
-    matches!(
-        e.kind(),
-        io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound
-    )
 }
 
 /// Waits for the next connection on `listener`.
@@ -524,19 +501,18 @@ mod tests {
     }
 
     #[test]
-    fn listen_at_only_replaces_refused_sockets() {
-        // A regular file at the path: bind gives AddrInUse, connect gives
-        // ConnectionRefused (stale, replaced). A path whose parent is a file
-        // fails bind with a non-AddrInUse error, which is returned untouched.
+    fn listen_at_reports_a_bind_error_when_the_parent_is_a_file() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("f");
         std::fs::write(&file, b"x").unwrap();
         let err = listen_at(&file.join("s.sock")).unwrap_err();
-        assert!(matches!(err, PlatformError::Io { .. }));
+        assert!(matches!(
+            err,
+            PlatformError::Io {
+                context: "bind",
+                ..
+            }
+        ));
         assert!(file.exists());
-        assert!(is_stale(&io::Error::from(io::ErrorKind::ConnectionRefused)));
-        assert!(is_stale(&io::Error::from(io::ErrorKind::NotFound)));
-        assert!(!is_stale(&io::Error::from(io::ErrorKind::PermissionDenied)));
-        assert!(!is_stale(&io::Error::from(io::ErrorKind::TimedOut)));
     }
 }
