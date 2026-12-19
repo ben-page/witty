@@ -109,10 +109,12 @@ impl Router {
         place: &LaunchPlace,
     ) -> Vec<Effect> {
         let folder = self.launch_cwd(&spec.cwd).or_else(|| {
-            self.model
-                .workspace(ws)?
-                .directory
-                .clone()
+            let directory = self.model.workspace(ws)?.directory.clone();
+            directory
+                .or_else(|| match (place, &spec.cwd) {
+                    (LaunchPlace::NewTab, LaunchCwd::Default) => self.git_worktree(w, ws),
+                    _ => None,
+                })
                 .map(ContextFolder::as_given)
         });
         let launch = model_launch(spec);

@@ -231,6 +231,21 @@ impl Reads {
 }
 
 impl Router {
+    /// A tab's verified checkout survives switching away even though its rows do not.
+    /// Never launch in a picker candidate or a bare repository.
+    pub(super) fn git_worktree(&self, window: WindowId, ws: WorkspaceId) -> Option<String> {
+        let workspace = self.model.workspace(ws)?;
+        let tab = workspace.tabs.get(workspace.active_tab)?;
+        let folder = tab.git()?.folder.as_deref()?;
+        let w = self
+            .git
+            .windows
+            .get(&window)
+            .filter(|w| w.workspace == Some(ws))?;
+        let pin = w.pins.get(&tab.id)?.get(folder)?;
+        (pin.root != pin.git_dir).then(|| pin.root.path.clone())
+    }
+
     /// Use the exact path that was listed, even if a refresh reordered the rows.
     /// Never redirect a delayed click to a different tab or carry an old read across a switch.
     pub(super) fn select_worktree(

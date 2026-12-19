@@ -22,6 +22,105 @@ fn shows(ws: &WorkspaceView, at: usize, path: &WirePath) -> bool {
 }
 
 #[test]
+fn new_tab_from_git_uses_the_selected_worktree_even_during_a_return_refresh() {
+    use common::{active_terms, cwd_of};
+    use witty_protocol::{LaunchPlace, LaunchSpec};
+
+    let (_tmp, base) = common::canonical_tempdir();
+    let root = std::path::Path::new(&base);
+    let (api_dir, docs_dir, _) = linked_checkouts(root);
+    let api = api_dir.to_str().expect("api");
+    let docs = WirePath::new(docs_dir.to_str().expect("docs")).expect("path");
+    let (server, spawner) = TestServer::scripted_with(|cfg| {
+        cfg.git = Some(Arc::new(witty_git::Git::new(env(root))));
+    });
+    let (mut client, _) = attach(&server);
+    let ws = client.workspace.as_ref().expect("attached").id;
+    let (tab, _) = open(
+        &mut client,
+        ws,
+        api,
+        GitOpen::Folder(WirePath::new(api).expect("path")),
+        1,
+    );
+    select(&client, ws, tab, &docs, false);
+    client.wait_workspace(|w| shows(w, 1, &docs));
+    ask(&client, ws, tab, 2, 0, GitQuery::Refresh);
+    assert!(matches!(answer(&mut client, 2), GitAnswer::Snapshot(s) if s.root == docs));
+
+    client.send(&ClientMsg::Launch {
+        spec: LaunchSpec::default(),
+        place: LaunchPlace::NewTab,
+    });
+    let next = client.wait_workspace(|w| w.tabs.len() == 3);
+    let launched = cwd_of(&spawner, active_terms(&next)[0]);
+    client.send(&ClientMsg::SelectTab { tab });
+    client.wait_workspace(|w| w.active_tab == 1);
+    // No new snapshot yet. A quick New Tab must still use the same checkout.
+    client.send(&ClientMsg::NewTab { cwd_from: None });
+    let next = client.wait_workspace(|w| w.tabs.len() == 4);
+    let quick = cwd_of(&spawner, active_terms(&next)[0]);
+    assert_eq!(
+        (launched.as_deref(), quick.as_deref()),
+        (Some(docs.as_str()), Some(docs.as_str()))
+    );
+}
+
+#[test]
+fn new_tab_from_git_respects_workspace_and_profile_directories() {
+    use common::{active_terms, cwd_of, set_mode};
+    use witty_protocol::{LaunchCwd, LaunchPlace, LaunchSpec, WindowModeView};
+
+    let (_tmp, base) = common::canonical_tempdir();
+    let root = std::path::Path::new(&base);
+    let (api, docs, context) = linked_checkouts(root);
+    let api = api.to_str().expect("api");
+    let docs = docs.to_str().expect("docs");
+    let (server, spawner) = TestServer::scripted_with(|cfg| {
+        cfg.git = Some(Arc::new(witty_git::Git::new(env(root))));
+        cfg.context = Box::new(context);
+    });
+    let (mut client, _) = attach(&server);
+    set_mode(&client, WindowModeView::Switcher);
+    let original = client.workspace.as_ref().expect("attached").id;
+    client.send(&ClientMsg::CreateWorkspaceIn {
+        directory: WirePath::new(api).expect("path"),
+        name: None,
+        launch: None,
+    });
+    let ws = client.wait_workspace(|w| w.id != original).id;
+    let (tab, _) = open(
+        &mut client,
+        ws,
+        docs,
+        GitOpen::Folder(WirePath::new(docs).expect("path")),
+        1,
+    );
+    for (cwd, expected, count) in [
+        (LaunchCwd::Default, api, 3),
+        (
+            LaunchCwd::Path(WirePath::new(&base).expect("path")),
+            base.as_str(),
+            4,
+        ),
+    ] {
+        client.send(&ClientMsg::SelectTab { tab });
+        client.send(&ClientMsg::Launch {
+            spec: LaunchSpec {
+                cwd,
+                ..LaunchSpec::default()
+            },
+            place: LaunchPlace::NewTab,
+        });
+        let next = client.wait_workspace(|w| w.tabs.len() == count);
+        assert_eq!(
+            cwd_of(&spawner, active_terms(&next)[0]).as_deref(),
+            Some(expected)
+        );
+    }
+}
+
+#[test]
 fn a_switch_shares_repository_trust_but_forgets_the_previous_rows() {
     let (_tmp, base) = common::canonical_tempdir();
     let root = std::path::Path::new(&base);

@@ -72,7 +72,10 @@ impl Router {
             };
             return self.launch(window, ws, &spec, &witty_protocol::LaunchPlace::NewTab);
         }
-        let cwd = cwd_from.and_then(|t| self.known_cwd(t.into()));
+        let cwd = match cwd_from {
+            Some(t) => self.known_cwd(t.into()),
+            None => self.git_worktree(window, ws),
+        };
         self.model.new_tab(ws, cwd)
     }
 

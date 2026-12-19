@@ -226,6 +226,10 @@ Overview, right-click a worktree in the current workspace. In a split, the focus
 If there's no local Git context, choose a known worktree or type the full path to a local repository
 root under **Open Folder**.
 
+With a Git tab active, **New Tab** starts a terminal in the [workspace directory](#choosing-a-directory).
+If you left that blank, Witty uses the Git tab’s worktree once it has verified the checkout.
+A profile with a fixed starting folder still uses that folder.
+
 ### Repository trust
 
 Check the path before choosing **Trust and Open**. Git can run configured programs such as filters
