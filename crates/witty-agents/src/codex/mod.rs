@@ -9,8 +9,16 @@ use witty_core::{
     Detection, ForegroundProcess, MonitorContext,
 };
 
+mod process;
+
 #[cfg(test)]
 mod tests;
+
+use process::local_cli;
+
+const ADAPTER_ID: &str = "codex";
+const SESSION_INDEX: &str = "session_index.jsonl";
+const SESSIONS: &str = "sessions";
 
 /// The Codex CLI adapter. Only a local Codex process can start an index watch.
 #[derive(Debug)]
@@ -23,7 +31,7 @@ impl CodexAdapter {
     #[must_use]
     pub fn new(home: Option<PathBuf>) -> Self {
         Self {
-            home: home.filter(|p| p.is_absolute()),
+            home: home.and_then(|p| crate::paths::lexical(p.to_str()?)),
         }
     }
 
@@ -39,22 +47,6 @@ impl CodexAdapter {
     }
 }
 
-fn local_cli(p: &ForegroundProcess) -> bool {
-    (p.name == "codex"
-        || p.exe
-            .as_deref()
-            .and_then(|s| Path::new(s).file_name())
-            .is_some_and(|n| n == "codex"))
-        && !p
-            .argv
-            .iter()
-            .any(|s| matches!(s.as_str(), "--remote" | "--cloud") || s.starts_with("--remote="))
-        && !p
-            .argv
-            .get(1)
-            .is_some_and(|s| matches!(s.as_str(), "exec" | "e" | "app-server" | "mcp-server"))
-}
-
 fn uuid(id: &str) -> bool {
     id.len() == 36
         && id.bytes().enumerate().all(|(n, b)| match n {
@@ -66,7 +58,7 @@ fn uuid(id: &str) -> bool {
 impl AgentAdapter for CodexAdapter {
     #[allow(clippy::expect_used, reason = "the literal is a valid adapter id")]
     fn id(&self) -> AdapterId {
-        AdapterId::new("codex").expect("valid adapter id")
+        AdapterId::new(ADAPTER_ID).expect("valid adapter id")
     }
 
     fn display_name(&self) -> String {
@@ -74,10 +66,14 @@ impl AgentAdapter for CodexAdapter {
     }
 
     fn detect(&self, cx: &DetectContext) -> Detection {
-        if cx.foreground.as_ref().is_some_and(local_cli) {
-            Detection::ByProcess
-        } else if cx.profile_adapter.as_ref() == Some(&self.id()) {
+        if cx.profile_adapter.as_ref().map(AdapterId::as_str) == Some(ADAPTER_ID) {
             Detection::ByProfile
+        } else if cx.foreground.as_ref().is_some_and(local_cli) {
+            Detection::ByProcess
+        } else if cx.hook_seen {
+            Detection::ByHook
+        } else if cx.status_app.as_deref() == Some(ADAPTER_ID) {
+            Detection::ByStatusApp
         } else {
             Detection::No
         }
@@ -90,7 +86,8 @@ impl AgentAdapter for CodexAdapter {
     fn file_roots(&self) -> Vec<String> {
         self.home
             .iter()
-            .filter_map(|p| p.to_str().map(str::to_owned))
+            .flat_map(|home| [home.join(SESSION_INDEX), home.join(SESSIONS)])
+            .filter_map(|p| p.into_os_string().into_string().ok())
             .collect()
     }
 
@@ -151,7 +148,7 @@ impl Monitor {
             && let Some(home) = &self.home
             && p.env_var("CODEX_HOME")
                 .is_none_or(|v| v.is_empty() || Path::new(v) == home)
-            && let Some(path) = home.join("session_index.jsonl").to_str()
+            && let Some(path) = home.join(SESSION_INDEX).to_str()
         {
             self.watch = Some(path.to_owned());
             out.push(AgentOutput::Watch {

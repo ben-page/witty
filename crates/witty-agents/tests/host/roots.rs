@@ -1,9 +1,10 @@
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
-use witty_core::AgentEvent;
-use witty_core::AgentOutput;
+use witty_agents::{AgentCmd, CodexAdapter, GenericAdapter};
+use witty_core::{AgentAdapter, AgentEvent, AgentOutput};
 
 use crate::scripted::*;
 use crate::support::*;
@@ -74,6 +75,105 @@ fn a_read_outside_the_roots_is_missing() {
             format!("read {}", path(&inside)),
         ]
     );
+}
+
+#[test]
+fn codex_file_roots_exclude_auth_and_other_homes() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("codex");
+    let other_home = dir.path().join("other");
+    fs::create_dir_all(home.join("sessions")).unwrap();
+    fs::create_dir(&other_home).unwrap();
+    let index = home.join("session_index.jsonl");
+    let rollout = home.join("sessions/sample.jsonl");
+    let auth = home.join("auth.json");
+    let other_index = other_home.join("session_index.jsonl");
+    for path in [&index, &rollout, &auth, &other_index] {
+        fs::write(path, "{}").unwrap();
+    }
+    let mut scripted = Scripted::new("s1").asking(vec![
+        read_of(&auth),
+        read_of(&other_index),
+        read_of(&rollout),
+        read_of(&index),
+    ]);
+    scripted.roots = CodexAdapter::new(Some(home)).file_roots();
+    let h = scripted_host(vec![scripted]);
+    h.claude_in(1);
+    let last = format!("read {}", index.display());
+    let events = h.collect_until("the index read", |e| titled(e, &last));
+    let titles: Vec<_> = events
+        .into_iter()
+        .filter_map(|event| match event {
+            AgentEvent::Title { title, .. } => Some(title),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        titles,
+        [
+            format!("missing {}", auth.display()),
+            format!("missing {}", other_index.display()),
+            format!("read {}", rollout.display()),
+            last,
+        ]
+    );
+}
+
+#[test]
+fn codex_foreground_with_a_different_home_does_not_follow_either_index() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("codex");
+    let other_home = dir.path().join("other");
+    let index = include_bytes!("../fixtures/parity/codex/session_index.jsonl");
+    for root in [&home, &other_home] {
+        fs::create_dir(root).unwrap();
+        fs::write(root.join("session_index.jsonl"), index).unwrap();
+    }
+
+    let pid = std::process::id();
+    let procs = procs("codex");
+    let mut other = process(pid + 1, "codex");
+    other.env = vec![("CODEX_HOME".into(), other_home.to_str().unwrap().into())];
+    procs.put(other);
+    let mut h = start_adapters(
+        vec![
+            Arc::new(CodexAdapter::new(Some(home))),
+            Arc::new(GenericAdapter::new()),
+        ],
+        &MemStore::default(),
+        None,
+        Box::new(procs),
+        SHORT,
+    );
+    for (terminal, pid) in [(t(1), pid + 1), (t(2), pid)] {
+        h.send(AgentCmd::TerminalStarted {
+            terminal,
+            cwd: Some("/work/project".into()),
+            profile_adapter: None,
+        });
+        h.send(AgentCmd::Foreground {
+            terminal,
+            pid: Some(pid),
+            shell: false,
+        });
+        h.send(AgentCmd::TerminalTitle {
+            terminal,
+            title: "parity sample | project".into(),
+        });
+    }
+    let mut events = h.collect_until("session in the configured home", |event| {
+        matches!(event, AgentEvent::Session { terminal, .. } if *terminal == t(2))
+            && session(event, "bbbb0002-bbbb-4bbb-8bbb-000000000002")
+    });
+    events.extend(h.barrier());
+    assert!(events.iter().any(|event| matches!(
+        event, AgentEvent::Detected { terminal, adapter, .. }
+            if *terminal == t(1) && adapter.as_str() == "codex"
+    )));
+    assert!(!events.iter().any(|event| matches!(
+        event, AgentEvent::Session { terminal, .. } if *terminal == t(1)
+    )));
 }
 
 #[test]

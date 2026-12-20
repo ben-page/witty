@@ -10,7 +10,7 @@ A local JSON-lines scan inspected field names and types, distinguishing subagent
 metadata and command status variants. Under `$CODEX_HOME` it found the following.
 
 - `session_index.jsonl` records id, thread_name and updated_at as strings.
-  Witty matches the thread part of the terminal title as in `src/codex.rs`.
+  Witty matches the thread part of the terminal title as in `src/codex/mod.rs`.
 - `sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl` has a type and payload.
   session_meta has string id, session_id, cwd, timestamp and cli_version.
   A subagent has a parent_thread_id and an object at source.subagent.

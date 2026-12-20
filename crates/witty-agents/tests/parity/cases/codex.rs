@@ -26,13 +26,13 @@ pub fn codex() -> ParityCase {
             | Row::BehindShell
             | Row::Resume
             | Row::BuiltinProfile
-            | Row::UserDocs => Mark::Supported,
-            Row::DetectByProfile
+            | Row::UserDocs
+            | Row::DetectByProfile
             | Row::DetectHoweverLaunched
             | Row::DetectByHook
-            | Row::DetectByStatus => Mark::KnownGap(740),
+            | Row::DetectByStatus
+            | Row::FileRoots => Mark::Supported,
             Row::SessionAndTitle => Mark::KnownGap(741),
-            Row::FileRoots => Mark::KnownGap(742),
             Row::LaunchHooks | Row::GlobalHooks => Mark::KnownGap(743),
             Row::ActivityFromHooks | Row::ActivityFromFiles => Mark::KnownGap(709),
         },
@@ -47,7 +47,7 @@ pub fn codex() -> ParityCase {
             ],
             launched: vec![
                 command(&["node", "/opt/node_modules/@openai/codex/bin/codex.js"]),
-                executable("/opt/bin/codex"),
+                executable("/opt/bin/codex"), // The process argv names the alias, exe its target.
             ],
             not_agents: vec![
                 command(&["codex", "exec"]),

@@ -8,6 +8,7 @@ const INDEX: &str = "/home/test/.codex/session_index.jsonl";
 fn process() -> ForegroundProcess {
     ForegroundProcess {
         name: "codex".into(),
+        argv: vec!["codex".into()],
         ..Default::default()
     }
 }
@@ -86,6 +87,203 @@ fn codex_only_watches_its_own_local_index() {
     assert_eq!(first, [] as [AgentOutput; 0]);
     assert_eq!(m.handle(title("First | project")), [] as [AgentOutput; 0]);
     assert_eq!(m.handle(append(&row(A, "First"))), [] as [AgentOutput; 0]);
+}
+
+#[test]
+fn remote_and_helper_argv_never_grant_reads() {
+    let a = adapter();
+    let launcher = "/opt/node_modules/@openai/codex/bin/codex.js";
+    for (name, exe, argv) in [
+        (
+            "codex",
+            None,
+            vec!["codex", "--model", "local", "--remote", "example"],
+        ),
+        ("codex", None, vec!["codex", "resume", "--remote=example"]),
+        (
+            "codex",
+            None,
+            vec!["codex", "-mexample", "--remote=example"],
+        ),
+        ("codex", None, vec!["codex", "fork", "--cloud"]),
+        ("codex", None, vec!["codex", "--cloud"]),
+        ("codex", None, vec!["codex", "cloud"]),
+        ("codex", None, vec!["codex", "--search", "exec"]),
+        ("codex", None, vec!["codex", "-m", "local", "e"]),
+        ("codex", None, vec!["codex", "--config=x=1", "app-server"]),
+        ("codex", None, vec!["codex", "--image=a.png", "exec"]),
+        ("codex", None, vec!["codex", "-ia.png", "exec"]),
+        (
+            "codex",
+            None,
+            vec!["codex", "--image", "a.png", "b.png", "--search", "exec"],
+        ),
+        ("codex", None, vec!["codex", "--search", "remote-control"]),
+        (
+            "codex",
+            None,
+            vec!["codex", "--no-alt-screen", "mcp-server"],
+        ),
+        ("codex", None, vec!["codex", "-h"]),
+        (
+            "node",
+            Some("/opt/bin/node"),
+            vec!["node", launcher, "--search", "--remote", "example"],
+        ),
+        (
+            "node",
+            Some("/opt/bin/node"),
+            vec!["node", "/opt/other.js", launcher],
+        ),
+        ("node", Some("/opt/bin/node"), vec!["node", "/opt/codex.js"]),
+        ("node", Some("/opt/bin/node"), vec!["node", "-e", launcher]),
+        (
+            "node",
+            Some("/opt/bin/node"),
+            vec!["node", "--eval=0;//node_modules/@openai/codex/bin/codex.js"],
+        ),
+        (
+            "node",
+            Some("/opt/bin/node"),
+            vec!["node", "-r", launcher, "/opt/other.js"],
+        ),
+        ("codex", Some("/opt/bin/bash"), vec!["codex"]),
+        ("other", None, vec!["codex"]),
+        ("codex", None, vec![]),
+    ] {
+        let process = ForegroundProcess {
+            name: name.into(),
+            exe: exe.map(str::to_owned),
+            argv: argv.iter().map(|arg| (*arg).to_owned()).collect(),
+            ..ForegroundProcess::default()
+        };
+        let detect = DetectContext {
+            foreground: Some(process.clone()),
+            ..DetectContext::default()
+        };
+        assert_eq!(a.detect(&detect), Detection::No, "{process:?}");
+        let (_, outputs) = a.monitor(MonitorContext {
+            foreground: Some(process),
+            detection: Detection::ByProfile,
+            ..context()
+        });
+        assert!(outputs.is_empty(), "{argv:?}: {outputs:?}");
+    }
+}
+
+#[test]
+fn codex_uses_executable_and_script_position_and_skips_option_values() {
+    let a = adapter();
+    let launcher = "/opt/node_modules/@openai/codex/bin/codex.js";
+    for (name, exe, argv) in [
+        ("alias", Some("/opt/bin/codex"), vec!["alias"]),
+        ("codex", None, vec!["codex", "--model", "exec"]),
+        ("codex", None, vec!["codex", "-mapp-server"]),
+        ("codex", None, vec!["codex", "--model=--remote", "resume"]),
+        ("codex", None, vec!["codex", "--", "--remote"]),
+        ("codex", None, vec!["codex", "resume", "exec"]),
+        (
+            "node",
+            Some("/opt/bin/node"),
+            vec!["node", launcher, "resume", "--last"],
+        ),
+        (
+            "node",
+            Some("/opt/bin/node"),
+            vec!["node", "--no-warnings", "--", launcher],
+        ),
+    ] {
+        let process = ForegroundProcess {
+            name: name.into(),
+            exe: exe.map(str::to_owned),
+            argv: argv.iter().map(|arg| (*arg).to_owned()).collect(),
+            ..ForegroundProcess::default()
+        };
+        let detect = DetectContext {
+            foreground: Some(process.clone()),
+            ..DetectContext::default()
+        };
+        assert_eq!(a.detect(&detect), Detection::ByProcess, "{process:?}");
+        let (_, outputs) = a.monitor(MonitorContext {
+            foreground: Some(process),
+            ..context()
+        });
+        assert_eq!(
+            outputs,
+            [AgentOutput::Watch { path: INDEX.into() }],
+            "{argv:?}"
+        );
+    }
+}
+
+#[test]
+fn status_only_never_follows_files() {
+    let a = adapter();
+    let mut detect = DetectContext {
+        status_app: Some("codex".into()),
+        ..DetectContext::default()
+    };
+    assert_eq!(a.detect(&detect), Detection::ByStatusApp);
+    detect.status_app = Some("other".into());
+    assert_eq!(a.detect(&detect), Detection::No);
+    let (mut m, mut outputs) = a.monitor(MonitorContext {
+        detection: Detection::ByStatusApp,
+        ..context()
+    });
+    outputs.extend(m.handle(title("First | project")));
+    outputs.extend(m.handle(append(&row(A, "First"))));
+    outputs.extend(m.handle(AgentInput::Foreground(Some(process()))));
+    assert!(
+        outputs.iter().all(|output| !matches!(
+            output,
+            AgentOutput::Read { .. }
+                | AgentOutput::Find { .. }
+                | AgentOutput::FindNested { .. }
+                | AgentOutput::Watch { .. }
+        )),
+        "{outputs:?}"
+    );
+}
+
+#[test]
+fn codex_rejects_argv_samples_that_may_be_truncated() {
+    let program = "codex".to_owned();
+    let mut many = vec!["--search".to_owned(); 256];
+    many[0].clone_from(&program);
+    let long = vec![program.clone(), "x".repeat(64 * 1024 - program.len() - 2)];
+    let a = adapter();
+    for argv in [many, long] {
+        let p = ForegroundProcess { argv, ..process() };
+        assert_eq!(
+            a.detect(&DetectContext {
+                foreground: Some(p.clone()),
+                ..DetectContext::default()
+            }),
+            Detection::No
+        );
+        assert_eq!(
+            a.monitor(MonitorContext {
+                foreground: Some(p),
+                ..context()
+            })
+            .1,
+            [] as [AgentOutput; 0]
+        );
+    }
+}
+
+#[test]
+fn codex_with_no_valid_home_has_no_file_roots() {
+    for home in [
+        None,
+        Some("relative/home"),
+        Some("/../home"),
+        Some("/bad\0home"),
+    ] {
+        let a = CodexAdapter::new(home.map(PathBuf::from));
+        assert!(a.file_roots().is_empty(), "{home:?}");
+        assert!(a.monitor(context()).1.is_empty(), "{home:?}");
+    }
 }
 
 #[test]
