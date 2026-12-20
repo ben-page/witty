@@ -11,6 +11,7 @@ mod command_line;
 mod context;
 mod elsewhere;
 pub mod git;
+pub mod hosting;
 mod ids;
 mod layout;
 mod lifecycle;

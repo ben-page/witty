@@ -9,6 +9,7 @@ mod client_state;
 mod consent;
 mod git_settings;
 mod git_trust;
+mod hosting_prefs;
 mod layouts;
 mod store;
 #[cfg(test)]
@@ -20,5 +21,6 @@ pub use client_state::JsonClientStateStore;
 pub use consent::JsonConsentStore;
 pub use git_settings::JsonGitSettings;
 pub use git_trust::JsonGitTrust;
+pub use hosting_prefs::JsonHostingPrefs;
 pub use layouts::{JsonLayoutCodec, JsonLayoutStore, decode_layout, encode_layout};
 pub use store::{JsonSessionStore, MAX_PROFILE_NAME};
