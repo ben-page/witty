@@ -98,7 +98,12 @@ fn evaluate(case: &ParityCase, row: Row, f: RowFn) -> Result<(), String> {
 fn check(row: Row, f: RowFn) {
     let errors: Vec<_> = cases()
         .iter()
-        .filter_map(|c| evaluate(c, row, f).err())
+        .filter_map(|c| {
+            if matches!((c.mark)(row), Mark::KnownGap(0)) {
+                return Some(format!("{}: {row:?}: missing gap issue", c.name));
+            }
+            evaluate(c, row, f).err()
+        })
         .collect();
     assert!(errors.is_empty(), "{}", errors.join("\n"));
 }

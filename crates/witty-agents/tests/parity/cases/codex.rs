@@ -25,17 +25,15 @@ pub fn codex() -> ParityCase {
             Row::DetectByProcess | Row::BehindShell | Row::Resume | Row::UserDocs => {
                 Mark::Supported
             }
-            Row::DetectByHook
-            | Row::DetectByStatus
-            | Row::DetectByProfile
+            Row::DetectByProfile
             | Row::DetectHoweverLaunched
-            | Row::FileRoots
-            | Row::BuiltinProfile
-            | Row::SessionAndTitle
-            | Row::ActivityFromFiles
-            | Row::ActivityFromHooks
-            | Row::LaunchHooks
-            | Row::GlobalHooks => Mark::KnownGap(0),
+            | Row::DetectByHook
+            | Row::DetectByStatus => Mark::KnownGap(740),
+            Row::SessionAndTitle => Mark::KnownGap(741),
+            Row::FileRoots => Mark::KnownGap(742),
+            Row::LaunchHooks | Row::GlobalHooks => Mark::KnownGap(743),
+            Row::BuiltinProfile => Mark::KnownGap(744),
+            Row::ActivityFromHooks | Row::ActivityFromFiles => Mark::KnownGap(709),
         },
         expect: Expect {
             id: "codex",

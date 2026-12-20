@@ -11,19 +11,16 @@ pub fn agy() -> ParityCase {
         adapter: Arc::new(GenericAdapter::new()),
         mark: |row| match row {
             Row::DetectByStatus | Row::FileRoots => Mark::Supported,
+            Row::BuiltinProfile => Mark::KnownGap(744),
             Row::DetectByProfile
             | Row::DetectByProcess
             | Row::DetectHoweverLaunched
             | Row::DetectByHook
-            | Row::BehindShell
-            | Row::SessionAndTitle
-            | Row::Resume
-            | Row::ActivityFromFiles
-            | Row::ActivityFromHooks
-            | Row::LaunchHooks
-            | Row::GlobalHooks
-            | Row::BuiltinProfile
-            | Row::UserDocs => Mark::KnownGap(0),
+            | Row::BehindShell => Mark::KnownGap(745),
+            Row::SessionAndTitle | Row::Resume => Mark::KnownGap(746),
+            Row::ActivityFromFiles | Row::ActivityFromHooks => Mark::KnownGap(747),
+            Row::LaunchHooks | Row::GlobalHooks => Mark::KnownGap(748),
+            Row::UserDocs => Mark::KnownGap(749),
         },
         expect: Expect {
             id: "agy",
