@@ -692,19 +692,24 @@ In menu mode, Switch to Workspace is `w`, and its workspaces are numbered.
 
 Open **Workspace → Workspace Manager…** from any window. You can also use the workspace switcher or search
 the command palette for **Workspace Manager**. The list includes saved folders and running workspaces.
-Filter by name or path and click a row to open it. A running workspace opens in its existing location.
+Type to filter by name or path. Click a row to open it, or use **↑** and **↓** to select a match and
+press **Enter**. The status column shows which workspaces are running and which one is current.
+A running workspace opens in its existing location.
 For a saved folder without a running workspace, Witty starts the default profile there using the
 [usual directory rules](#choosing-a-directory).
 
-- **Add workspace…** saves a single folder, with or without Git. Type an absolute path or choose **Browse…**.
+- **Add workspace…** saves a single folder, with or without Git. Type an absolute path or pick
+  a subfolder. **Home** returns to your home directory and **↑ Up** goes to the parent folder.
+  **Browse…** lists the folders at the path you typed. Choose **Add** to save the folder.
 - **Add scan root…** searches that folder and its subfolders once. Add as many roots as you need.
   Witty looks for a `.git` directory or file, including linked worktrees and nested repositories.
   It skips Git’s internal folders and directory symlinks inside the tree. The scan runs without invoking Git.
 - Right-click a root or use its **…** menu to **Rescan directory** or **Remove scan root**.
   **Rescan all** refreshes every root. Removing a root drops its results unless another root or a direct
   reference also supplies them.
-- **Remove** hides an entry from the manager across restarts and rescans. Files and running terminals
-  stay in place. Check **Show hidden** and choose **Restore** to bring it back.
+- Right-click a workspace or use its **…** menu and choose **Remove from manager** to hide the entry
+  across restarts and rescans. Files and running terminals stay in place. Check **Show hidden** and
+  choose **Restore** from the same menu to bring it back.
 
 Witty saves the list in `workspace-manager.json` in its state directory. Opening the manager reads this
 list without scanning. Reopen it to see changes saved by another window. The `workspace_manager` action

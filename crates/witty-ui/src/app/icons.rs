@@ -1,4 +1,4 @@
-//! Git list glyphs share a 16 point box so text never depends on font coverage.
+//! List glyphs share a 16 point box so text never depends on font coverage.
 use egui::{Color32, Pos2, Stroke, Ui, vec2};
 
 #[derive(Clone, Copy)]

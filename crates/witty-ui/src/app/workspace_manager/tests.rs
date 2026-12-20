@@ -179,3 +179,129 @@ fn filtering_by_path_keeps_the_filter_in_place() {
     at(&mut app, "No matching workspaces.");
     assert_eq!(at(&mut app, "Add workspace…"), add);
 }
+
+#[test]
+fn manager_and_folder_forms_share_a_roomy_size_that_fits_a_small_window() {
+    use crate::app::test_support::{dialog_rect, window};
+    let (mut app, _rx) = manager();
+    for label in ["Add workspace…", "Add scan root…"] {
+        let open = at(&mut app, label);
+        let size = dialog_rect(&app).size();
+        assert!(size.x >= 1000. && size.y >= 650., "{size:?}");
+        app.click_dialog(open);
+        let back = at(&mut app, "Back");
+        assert_eq!(dialog_rect(&app).size(), size);
+        app.click_dialog(back);
+    }
+    let small = window(480., 400.);
+    let out = app.show_dialog(small, 6, vec![]);
+    assert!(small.contains_rect(dialog_rect(&app)));
+    assert!(small.contains_rect(text(&out, "Close").1));
+    assert!(small.contains_rect(text(&out, "Rescan all").1));
+}
+
+#[test]
+fn type_to_filter_then_enter_opens_the_match() {
+    let (mut app, _rx) = manager();
+    at(&mut app, "notes");
+    app.frame(FrameIn::new(vec![egui::Event::Text("NOTES".into())]));
+    app.frame(FrameIn::new(crate::test_events::tap(egui::Key::Enter)));
+    let start = Instant::now();
+    while app.dialog.is_open() {
+        app.frame(FrameIn::idle());
+        assert!(start.elapsed() < Duration::from_secs(2));
+    }
+    assert!(app.take_sent().iter().any(|msg| matches!(msg, ClientMsg::CreateWorkspaceIn { directory, .. } if directory.as_str() == "/notes")));
+}
+
+#[test]
+fn paths_align_and_the_list_uses_the_window_height() {
+    let (mut app, _rx) = manager();
+    at(&mut app, "notes");
+    app.set_workspaces(
+        (1..=9)
+            .map(|id| WorkspaceSummary {
+                id: id.into(),
+                name: WireName::cut(format!("A{id}")),
+                directory: WirePath::new(format!("/projects/app-{id}")),
+                ..Default::default()
+            })
+            .collect(),
+    );
+    let out = app.show_dialog(AREA, 5, vec![]);
+    let path = text(&out, "/projects/app-1").1;
+    let notes = text(&out, "/notes").1;
+    assert!((path.left() - notes.left()).abs() < 1.);
+    assert!(notes.bottom() < text(&out, "Scan roots").1.top());
+    text(&out, "Running");
+    text(&out, "Saved");
+}
+
+#[test]
+fn down_then_enter_opens_the_next_matching_workspace() {
+    let (mut app, _rx) = manager();
+    app.set_workspaces(vec![WorkspaceSummary {
+        id: 7.into(),
+        name: WireName::cut("Notes team"),
+        ..Default::default()
+    }]);
+    at(&mut app, "notes");
+    app.frame(FrameIn::new(vec![egui::Event::Text("notes".into())]));
+    for key in [egui::Key::ArrowDown, egui::Key::Enter] {
+        app.frame(FrameIn::new(crate::test_events::tap(key)));
+    }
+    assert!(app.take_sent().contains(&ClientMsg::SwitchWorkspace {
+        to: AttachTo::Workspace(7.into()),
+        launch: None
+    }));
+}
+
+#[test]
+fn picker_browses_one_level_at_a_time_and_saves_only_on_confirmation() {
+    let (mut app, rx) = manager();
+    let home = tempfile::tempdir().unwrap();
+    let folder = home.path().join("Examples");
+    std::fs::create_dir_all(folder.join("Nested")).unwrap();
+    app.files = Arc::new(witty_preview::LocalFiles);
+    app.profiles.home = Some(home.path().display().to_string());
+    let add = at(&mut app, "Add workspace…");
+    app.click_dialog(add);
+    let examples = at(&mut app, "Examples");
+    assert!(matches!(app.dialog.as_ref(), Some(Dialog::WorkspaceManager(m)) if m.picker.empty()));
+    app.click_dialog(examples);
+    let nested = at(&mut app, "Nested");
+    app.click_dialog(nested);
+    at(&mut app, "No subfolders here.");
+    let up = at(&mut app, "↑ Up");
+    app.click_dialog(up);
+    let confirm = at(&mut app, "Add");
+    assert!(rx.is_empty());
+    app.click_dialog(confirm);
+    at(&mut app, "Scan roots");
+    assert_eq!(
+        rx.try_recv().unwrap(),
+        CatalogRequest::AddFolder(folder.display().to_string())
+    );
+}
+
+#[test]
+fn menu_buttons_expose_actions_without_right_clicking() {
+    let (mut app, rx) = manager();
+    let notes = at(&mut app, "notes");
+    let more = at(&mut app, "…");
+    app.click_dialog(egui::pos2(more.x, notes.y));
+    let hide = at(&mut app, "Remove from manager");
+    app.click_dialog(hide);
+    assert_eq!(
+        rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+        CatalogRequest::HideFolder("/notes".into())
+    );
+    let root = at(&mut app, "/src");
+    app.click_dialog(root);
+    let scan = at(&mut app, "Rescan directory");
+    app.click_dialog(scan);
+    assert_eq!(
+        rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+        CatalogRequest::Rescan(Some("/src".into()))
+    );
+}

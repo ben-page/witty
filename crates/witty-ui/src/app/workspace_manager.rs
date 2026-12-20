@@ -1,12 +1,15 @@
 //! The global workspace manager. `rows` joins the saved folders to the server's current
 //! workspace list. Only an explicit add or rescan asks the background worker to walk a tree.
+//! `view` draws shared list controls and `picker` lays out the two add forms.
 
+mod picker;
 mod rows;
 #[cfg(test)]
 mod tests;
+mod view;
 
 use crossbeam_channel::{Receiver, TryRecvError, bounded};
-use egui::{Button, Context, ScrollArea, Ui};
+use egui::{Align, Context, Layout, ScrollArea, Ui, vec2};
 use std::sync::Arc;
 use witty_core::{CatalogPort, CatalogRequest, WorkspaceCatalog};
 use witty_preview::FileReader;
@@ -82,7 +85,9 @@ impl Manager {
             Ok(Ok(mut snapshot)) => {
                 self.message = snapshot.warning.take();
                 self.snapshot = snapshot;
-                self.adding = None;
+                if self.adding.take().is_some() {
+                    self.rows.refocus();
+                }
                 self.picker = FolderPicker::default();
                 self.refresh(live);
             }
@@ -99,128 +104,183 @@ impl Manager {
         current: Option<WorkspaceId>,
     ) -> Pick {
         let escape = dialog_frame::escape_pressed(ctx) && !egui::Popup::is_any_open(ctx);
-        if !escape && let Some(path) = self.picker.poll() {
-            return match self.adding {
+        let mut pick = match self.picker.poll() {
+            Some(path) if !escape => match self.adding {
                 Some(Add::Folder) => Pick::Edit(CatalogRequest::AddFolder(path.into_string())),
                 Some(Add::Root) => Pick::Edit(CatalogRequest::AddRoot(path.into_string())),
                 None => Pick::Create(path),
-            };
-        }
-        let mut pick = Pick::Stay;
-        let busy = self.busy();
-        let mut enter = false;
-        let body = |ui: &mut Ui| {
-            ui.set_min_width(ui.available_width());
-            ui.heading("Workspace Manager");
-            ui.add_space(6.);
-            ui.add_enabled_ui(!busy, |ui| {
-                if let Some(kind) = self.adding {
-                    ui.label(match kind {
-                        Add::Folder => "Choose any folder to save as a workspace.",
-                        Add::Root => "Scan this folder and its subfolders for Git workspaces once.",
-                    });
-                    enter = self
-                        .picker
-                        .input(ui, chrome, files, home, "Absolute directory path");
-                } else {
-                    ui.horizontal_wrapped(|ui| {
-                        if dialog_frame::primary_button(ui, "Add workspace…", chrome).clicked() {
-                            pick = Pick::Add(Add::Folder);
-                        }
-                        if ui.button("Add scan root…").clicked() {
-                            pick = Pick::Add(Add::Root);
-                        }
-                    });
-                    ui.add_space(8.);
-                    self.rows.show(ui, chrome, current, &mut pick);
-                    ui.add_space(14.);
-                    roots(ui, &self.snapshot.roots, &mut pick);
-                }
-            });
-            if busy {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label("Updating workspaces…");
-                });
-            }
-            if let Some(problem) = self.picker.problem().or(self.message.as_deref()) {
-                ui.colored_label(chrome.error_text, problem);
-            }
+            },
+            _ => Pick::Stay,
         };
+        let busy = self.busy() || !matches!(pick, Pick::Stay);
         let adding = self.adding;
-        let editing = adding.is_some();
-        let (close, submit) = dialog_frame::dialog(ctx, 760., body, |ui| {
-            let close = ui.button(if editing { "Back" } else { "Close" }).clicked();
-            let submit = adding.is_some_and(|kind| {
-                let label = match kind {
-                    Add::Folder => "Add",
-                    Add::Root => "Add and scan",
-                };
-                ui.add_enabled_ui(!busy, |ui| dialog_frame::primary_button(ui, label, chrome))
-                    .inner
-                    .clicked()
+        let problem = self
+            .picker
+            .problem()
+            .or(self.message.as_deref())
+            .map(str::to_owned);
+        let mut enter = false;
+        let empty = self.picker.empty();
+        let body = |ui: &mut Ui| {
+            ui.add_enabled_ui(!busy, |ui| {
+                let height = ui.available_height();
+                ScrollArea::vertical()
+                    .id_salt("manager-body")
+                    .auto_shrink(false)
+                    .show(ui, |ui| {
+                        ui.set_max_height(height.max(232.));
+                        if let Some(kind) = adding {
+                            enter = kind.show(ui, chrome, &mut self.picker, files, home);
+                        } else {
+                            list(
+                                ui,
+                                chrome,
+                                &mut self.rows,
+                                &self.snapshot.roots,
+                                current,
+                                &mut pick,
+                            );
+                        }
+                    });
             });
-            (close, submit)
-        });
-        if close || escape {
-            if editing {
+        };
+        let (back, submit) = dialog_frame::sized(
+            ctx,
+            vec2(1160., 880.),
+            body,
+            |ui| {
+                footer(ui, chrome, adding, busy, problem.as_deref());
+            },
+            |ui| {
+                let back = ui
+                    .button(if adding.is_some() { "Back" } else { "Close" })
+                    .clicked();
+                let submit = adding.is_some_and(|kind| {
+                    ui.add_enabled_ui(!busy && !empty, |ui| {
+                        dialog_frame::primary_button(ui, kind.submit(), chrome).clicked()
+                    })
+                    .inner
+                });
+                (back, submit)
+            },
+        );
+        if back || escape {
+            if adding.is_some() {
                 self.adding = None;
                 self.picker = FolderPicker::default();
                 self.message = None;
+                self.rows.refocus();
                 return Pick::Stay;
             }
             return Pick::Close;
         }
-        if (submit || enter) && !self.busy() {
+        if (enter || submit) && !busy && !self.picker.busy() {
             self.picker.check(ctx, files, None);
         }
         pick
     }
 }
 
-fn roots(ui: &mut Ui, roots: &[String], pick: &mut Pick) {
-    ui.horizontal_wrapped(|ui| {
-        ui.strong("Scan roots");
-        if !roots.is_empty() && ui.button("Rescan all").clicked() {
-            *pick = Pick::Edit(CatalogRequest::Rescan(None));
+fn footer(ui: &mut Ui, c: &ChromeColors, adding: Option<Add>, busy: bool, problem: Option<&str>) {
+    if busy {
+        ui.spinner();
+        if ui.available_width() > 380. {
+            ui.label("Updating…");
         }
-    });
-    if roots.is_empty() {
-        ui.weak("Add a scan root to find Git workspaces in its subfolders.");
-        return;
+    } else if let Some(problem) = problem {
+        let space = (ui.available_width() - 200.).max(0.);
+        ui.add_sized(
+            [space, ui.spacing().interact_size.y],
+            egui::Label::new(egui::RichText::new(problem).color(c.error_text)).truncate(),
+        )
+        .on_hover_text(problem);
+    } else if ui.available_width() > 540. {
+        ui.weak(if adding.is_some() {
+            "Browse… lists the folders at the entered path."
+        } else {
+            "↑ ↓  Navigate     Enter  Open     Right-click for actions"
+        });
     }
-    ScrollArea::vertical()
-        .id_salt("roots")
-        .max_height(100.)
-        .show(ui, |ui| {
-            for path in roots {
-                ui.push_id(path, |ui| {
-                    ui.horizontal(|ui| {
-                        let mut menu = |ui: &mut Ui| {
-                            if ui.button("Rescan directory").clicked() {
-                                *pick = Pick::Edit(CatalogRequest::Rescan(Some(path.clone())));
-                                ui.close();
-                            }
-                            if ui
-                                .button("Remove scan root")
-                                .on_hover_text(
-                                    "Forget this scan. Direct entries and other roots stay.",
-                                )
-                                .clicked()
-                            {
-                                *pick = Pick::Edit(CatalogRequest::RemoveRoot(path.clone()));
-                                ui.close();
-                            }
-                        };
-                        ui.menu_button("…", &mut menu);
-                        let row = ui
-                            .add(Button::selectable(false, path).truncate())
-                            .on_hover_text(path);
-                        row.context_menu(menu);
-                    });
-                });
+}
+
+fn list(
+    ui: &mut Ui,
+    c: &ChromeColors,
+    rows: &mut rows::Rows,
+    roots: &[String],
+    current: Option<WorkspaceId>,
+    pick: &mut Pick,
+) {
+    ui.horizontal_wrapped(|ui| {
+        view::title(ui, c, "Workspace Manager", false);
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if dialog_frame::primary_button(ui, "Add workspace…", c).clicked() {
+                *pick = Pick::Add(Add::Folder);
             }
         });
+    });
+    ui.add_space(8.);
+    let space = ui.available_height();
+    let reserve = if space >= 410. {
+        172.
+    } else if space >= 300. {
+        136.
+    } else {
+        96.
+    };
+    ui.allocate_ui(
+        vec2(ui.available_width(), (space - reserve).max(96.)),
+        |ui| {
+            rows.show(ui, c, current, pick);
+        },
+    );
+    ui.add_space(10.);
+    ui.horizontal_wrapped(|ui| {
+        view::title(ui, c, "Scan roots", true);
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if ui.button("Add scan root…").clicked() {
+                *pick = Pick::Add(Add::Root);
+            }
+            if !roots.is_empty() && ui.button("Rescan all").clicked() {
+                *pick = Pick::Edit(CatalogRequest::Rescan(None));
+            }
+        });
+    });
+    view::well(ui, c, |ui| {
+        ScrollArea::vertical()
+            .id_salt("roots")
+            .auto_shrink(false)
+            .min_scrolled_height(0.)
+            .show_rows(ui, view::HEIGHT, roots.len().max(1), |ui, range| {
+                if roots.is_empty() {
+                    ui.weak("Add a scan root to find Git workspaces in its subfolders.");
+                    return;
+                }
+                for path in &roots[range] {
+                    ui.push_id(path, |ui| ui.horizontal(|ui| root(ui, c, path, pick)));
+                }
+            });
+    });
+}
+
+fn root(ui: &mut Ui, c: &ChromeColors, path: &str, pick: &mut Pick) {
+    let mut menu = |ui: &mut Ui| {
+        if ui.button("Rescan directory").clicked() {
+            *pick = Pick::Edit(CatalogRequest::Rescan(Some(path.to_owned())));
+            ui.close();
+        }
+        if ui
+            .button("Remove scan root")
+            .on_hover_text("Forget this scan. Direct entries and other roots stay.")
+            .clicked()
+        {
+            *pick = Pick::Edit(CatalogRequest::RemoveRoot(path.to_owned()));
+            ui.close();
+        }
+    };
+    let row = view::folder(ui, c, path, true);
+    row.context_menu(&mut menu);
+    view::actions(ui, "Scan root actions", Some(row), menu);
 }
 
 impl ClientApp {
@@ -252,6 +312,10 @@ impl ClientApp {
             Pick::Add(kind) => {
                 manager.adding = Some(kind);
                 manager.picker = FolderPicker::default();
+                let home = self.profiles.home.as_deref().unwrap_or("/");
+                manager
+                    .picker
+                    .list(&self.ctx, &self.files, std::path::Path::new(home), true);
                 manager.message = None;
             }
             Pick::Edit(request) => manager.request(&self.ctx, &self.catalog, request),

@@ -60,6 +60,7 @@
 //! (opening windows, dragging tabs between them), `workspaces` (the workspace
 //! list, workspace commands, renaming, and the preferences the server needs),
 //! `workspace_manager` (saved folders, scan roots and live workspaces),
+//! `icons` (shared list glyphs),
 //! `toasts` (the move offer and where a tab went, drawn at the panes' corner),
 //! `activity` (the activity panel beside agent terminals), `overview` (the
 //! Overview: a centred sheet over the whole dimmed window, or all of the
@@ -130,6 +131,7 @@ mod held_dialog;
 mod help;
 #[cfg(test)]
 mod hints_tests;
+mod icons;
 mod ime;
 #[cfg(test)]
 mod ime_field_tests;

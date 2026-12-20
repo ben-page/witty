@@ -4,11 +4,12 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use egui::{Button, RichText, ScrollArea, TextEdit, Ui};
+use egui::{Key, ScrollArea, TextEdit, Ui};
 use witty_core::{CatalogRequest, WorkspaceCatalog};
 use witty_protocol::{WorkspaceId, WorkspaceSummary};
 
 use super::Pick;
+use super::view::{self, HEIGHT, Status};
 use crate::chrome::{ChromeColors, text_field};
 
 #[derive(Debug, Hash)]
@@ -60,64 +61,66 @@ impl Row {
         })
     }
 
-    fn show(&self, ui: &mut Ui, current: Option<WorkspaceId>, pick: &mut Pick) {
+    fn open(&self) -> Pick {
+        match &self.target {
+            Target::Live(id, _) => Pick::Switch(*id),
+            Target::Saved(path) => Pick::Open(path.clone()),
+        }
+    }
+
+    fn show(
+        &self,
+        ui: &mut Ui,
+        c: &ChromeColors,
+        current: Option<WorkspaceId>,
+        selected: bool,
+        pick: &mut Pick,
+    ) {
         let status = match self.target {
-            Target::Live(id, _) if Some(id) == current => "Current",
-            Target::Live(..) => "Running",
-            Target::Saved(_) => "",
+            _ if self.hidden => Status::Hidden,
+            Target::Live(id, _) if Some(id) == current => Status::Current,
+            Target::Live(..) => Status::Running,
+            Target::Saved(_) => Status::Saved,
         };
-        // egui truncates the left label first. Reserve room for the name before
-        // adding the path, even on a narrow screen.
-        let width = (ui.available_width() - 155.).max(70.);
-        let font = egui::TextStyle::Button.resolve(ui.style());
-        let path = crate::kept_text::cut(
-            ui.ctx(),
+        let row = view::item(ui, c, &self.name, selected, true);
+        status.draw(
+            ui,
+            c,
+            &row,
+            &self.name,
             self.target.path().unwrap_or_default(),
-            &font,
-            width * 0.60,
-            |c| crate::tabs::char_width(ui, c, &font),
+            selected,
         );
-        let button = Button::selectable(false, RichText::new(&self.name).strong())
-            .right_text(RichText::new(path.galley.text()).weak());
-        let row = ui.add_sized([width, HEIGHT], button.truncate());
-        let action = if self.hidden {
-            "Restore"
-        } else {
-            "Remove from manager"
-        };
-        row.context_menu(|ui| {
-            if ui.button(action).clicked() {
+        if row.clicked() {
+            *pick = self.open();
+        }
+        let mut menu = |ui: &mut Ui| {
+            if ui.button("Open").clicked() {
+                *pick = self.open();
+                ui.close();
+            }
+            let action = if self.hidden {
+                "Restore"
+            } else {
+                "Remove from manager"
+            };
+            if ui
+                .button(action)
+                .on_hover_text(if self.hidden {
+                    "Show in the manager"
+                } else {
+                    "Hide this entry. Files and running terminals stay in place."
+                })
+                .clicked()
+            {
                 *pick = self.toggle();
                 ui.close();
             }
-        });
-        if row.clicked() {
-            *pick = match &self.target {
-                Target::Live(id, _) => Pick::Switch(*id),
-                Target::Saved(path) => Pick::Open(path.clone()),
-            };
-        }
-        if path.cut
-            && let Some(full) = self.target.path()
-        {
-            row.on_hover_text(full);
-        }
-        ui.add_sized([65., HEIGHT], egui::Label::new(status));
-        if ui
-            .small_button(if self.hidden { "Restore" } else { "Remove" })
-            .on_hover_text(if self.hidden {
-                "Show in the manager"
-            } else {
-                "Only hide this entry. Files and running terminals stay in place."
-            })
-            .clicked()
-        {
-            *pick = self.toggle();
-        }
+        };
+        row.context_menu(&mut menu);
+        view::actions(ui, "Workspace actions", None, menu);
     }
 }
-
-const HEIGHT: f32 = 28.;
 
 #[derive(Default)]
 pub(super) struct Rows {
@@ -125,6 +128,9 @@ pub(super) struct Rows {
     visible: Vec<usize>,
     filter: String,
     hidden: bool,
+    focused: bool,
+    cursor: usize,
+    offset: f32,
 }
 
 impl Rows {
@@ -161,6 +167,49 @@ impl Rows {
             .extend(self.all.iter().enumerate().filter_map(|(i, row)| {
                 ((self.hidden || !row.hidden) && row.search.contains(&query)).then_some(i)
             }));
+        self.cursor = self.cursor.min(self.visible.len().saturating_sub(1));
+    }
+
+    pub(super) fn refocus(&mut self) {
+        self.focused = false;
+    }
+
+    fn search(&mut self, ui: &mut Ui, chrome: &ChromeColors, pick: &mut Pick) -> bool {
+        let field = text_field(
+            ui,
+            chrome,
+            TextEdit::singleline(&mut self.filter)
+                .hint_text("Filter by name or path")
+                .desired_width((ui.available_width() - 145.).max(60.)),
+        );
+        if !self.focused && ui.is_enabled() {
+            field.request_focus();
+            self.focused = true;
+        }
+        if ui.checkbox(&mut self.hidden, "Show hidden").changed() || field.changed() {
+            self.filter();
+            self.cursor = 0;
+            self.offset = 0.;
+        }
+        if self.visible.is_empty() || !ui.is_enabled() || egui::Popup::is_any_open(ui.ctx()) {
+            return false;
+        }
+        if field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+            *pick = self.all[self.visible[self.cursor]].open();
+            field.request_focus();
+        }
+        if !field.has_focus() {
+            return false;
+        }
+        let key = |key| ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key));
+        if key(Key::ArrowDown) {
+            self.cursor = (self.cursor + 1).min(self.visible.len() - 1);
+        } else if key(Key::ArrowUp) {
+            self.cursor = self.cursor.saturating_sub(1);
+        } else {
+            return false;
+        }
+        true
     }
 
     pub(super) fn show(
@@ -170,39 +219,47 @@ impl Rows {
         current: Option<WorkspaceId>,
         pick: &mut Pick,
     ) {
-        ui.horizontal_wrapped(|ui| {
-            let width = (ui.available_width() - 145.).max(120.);
-            let changed = text_field(
-                ui,
-                chrome,
-                TextEdit::singleline(&mut self.filter)
-                    .hint_text("Filter by name or path")
-                    .desired_width(width),
-            )
-            .changed();
-            if ui.checkbox(&mut self.hidden, "Show hidden").changed() || changed {
-                self.filter();
+        let moved = ui.horizontal(|ui| self.search(ui, chrome, pick)).inner;
+        ui.add_space(6.);
+        view::well(ui, chrome, |ui| {
+            if ui.available_height() >= 125. {
+                view::header(ui, chrome);
+                ui.add_space(3.);
             }
+            if moved {
+                // A virtual list does not build the target row until it scrolls into view.
+                #[allow(clippy::cast_precision_loss)] // Visible row coordinates use egui points.
+                let top = self.cursor as f32 * HEIGHT;
+                self.offset = self
+                    .offset
+                    .min(top)
+                    .max(top + HEIGHT - ui.available_height());
+            }
+            let out = ScrollArea::vertical()
+                .id_salt("workspaces")
+                .auto_shrink(false)
+                .min_scrolled_height(0.)
+                .vertical_scroll_offset(self.offset)
+                .show_rows(ui, HEIGHT, self.visible.len().max(1), |ui, range| {
+                    if self.visible.is_empty() {
+                        ui.add_space(6.);
+                        ui.weak(if self.all.is_empty() {
+                            "Add a workspace or scan a folder to get started."
+                        } else {
+                            "No matching workspaces."
+                        });
+                        return;
+                    }
+                    for pos in range {
+                        let row = &self.all[self.visible[pos]];
+                        ui.push_id(&row.target, |ui| {
+                            ui.horizontal(|ui| {
+                                row.show(ui, chrome, current, pos == self.cursor, pick);
+                            });
+                        });
+                    }
+                });
+            self.offset = out.state.clamped_offset().y;
         });
-        // Reserve the same space while typing, including when the last match disappears.
-        let rows = u8::try_from(self.all.len()).unwrap_or(7).clamp(3, 7);
-        let height =
-            (HEIGHT + ui.spacing().item_spacing.y) * f32::from(rows) - ui.spacing().item_spacing.y;
-        ScrollArea::vertical()
-            .id_salt("workspaces")
-            .auto_shrink([false, false])
-            .max_height(height)
-            .show_rows(ui, HEIGHT, self.visible.len().max(1), |ui, range| {
-                if self.visible.is_empty() {
-                    ui.weak("No matching workspaces.");
-                    return;
-                }
-                for &index in &self.visible[range] {
-                    let row = &self.all[index];
-                    ui.push_id(&row.target, |ui| {
-                        ui.horizontal(|ui| row.show(ui, current, pick));
-                    });
-                }
-            });
     }
 }
