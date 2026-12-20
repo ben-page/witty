@@ -220,7 +220,8 @@ Upgrade… falls back a step at a time rather than failing:
 
 ## Git tabs
 
-Click the branch on a terminal tab to review that worktree. You can also choose **File → Open Git**,
+Click the branch on a terminal tab to review that worktree. On [agent tabs](#branch-label-and-repo-marker) the
+branch link is hidden by default. You can always choose **File → Open Git**,
 **▾ → Open Git**, or **Open Git** in the command palette or a terminal's right-click menu. In the
 Overview, right-click a worktree in the current workspace. In a split, the focused pane supplies the folder.
 If there's no local Git context, choose a known worktree or type the full path to a local repository

@@ -135,7 +135,8 @@ Choose **Open Git** in the command palette or press the File menu chord followed
 In a [Git tab](workspaces.md#git-tabs), search and filter fields take text directly.
 A hidden terminal does not receive it.
 
-- In History, Ctrl-click a commit to mark it, then Shift-click another to compare the two.
+- In History, click a commit and Ctrl-click a second one (Command-click on macOS) to
+  [compare them](workspaces.md#compare-commits). Double-click a commit to browse its tree.
   In **Search history**, press **Enter** in a field to apply a search.
 - In a diff, click a line and use **Up** and **Down** to move. Hold **Shift** to extend the
   selection. **Ctrl+C** copies selected lines. The **Copy** button copies the whole preview.

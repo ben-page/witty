@@ -197,6 +197,7 @@ A new crate needs a reason that its neighbors can't absorb. Prefer a module insi
 
 ## 4. Documentation
 
+- Follow the [Git tab guidelines](git-tabs.md) for repository views and their tests. [ADR 0063](../adr/0063-git-tabs-and-interactive-repository-reads.md) covers ownership, trust and command execution.
 - Every public item in library crates has rustdoc (`missing_docs` enforced; the gate builds the docs with warnings denied, so a broken or private-item link fails it). Every crate's `lib.rs` opens with a module doc that explains its role and what it must not depend on.
 - **ADRs** live in `docs/adr/NNNN-kebab-title.md`, using the template in `docs/adr/0000-template.md`.
   - Write one for any decision that's expensive to reverse, or that a future session might reasonably second-guess.

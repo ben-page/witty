@@ -106,7 +106,7 @@ Zed + delta was considered as an alternative and rejected. As far as we could te
 |---|---|
 | **Window** | An OS window. It shows exactly one workspace at a time. |
 | **Workspace** | A named, free-form set of tabs (with their split panes) and its layout, plus each window's scratch terminal. This is the equivalent of a Zellij session. You can create one ad hoc at any time, and it can be auto-created per repo (§7.7). |
-| **Tab** | A tab in a workspace. It holds one or more terminals (splits). |
+| **Tab** | One entry in a workspace’s ordered tab list. A terminal tab holds one or more terminals in a split layout. A Git tab holds a repository picker or a chosen checkout and its current page. |
 | **Terminal** | One pane: one PTY and its process tree. This is the unit that has a title, status, folder and context (e.g. repo/worktree/branch), and appears in the Overview. Terminals can be moved freely between tabs, workspaces and windows; a scratch terminal can be promoted to a tab. |
 | **Session** | What a terminal is running, recorded so it can be restored: the working folder plus either an **agent session** (agent, its session ID, its resume command) or a **command session** (the last command run, e.g. `tail -f app.log`). A plain idle shell is a command session with no command. |
 | **Context** | Facts about where a terminal is, reported by context providers: git (repo, worktree, branch) in v1; ssh host, database, etc. via plugins in v3. Context drives tab labels and the Overview's **sub-groups inside a workspace**. It never moves terminals. |
@@ -116,14 +116,15 @@ There is **no separate "group" concept** (owner's decision): the workspace is th
 The list of every workspace and terminal across windows is the **Overview** in code, UI and docs, never "Inbox".
 
 ### 5.2 Lifecycle (my calls, refined with the owner)
-- A tab's tint, branch label and status marker come from its focused terminal. The status marker shows the "loudest" state among its terminals (needs-you > error > done > working).
-- **Closing a terminal or tab ends its processes**, but **its session is remembered** in a "Recently closed" list, like a browser's. The list survives reboots, and reopening an entry restores it as §9 describes. If an agent or a non-shell foreground process is running, ask for confirmation first.
+- A terminal tab gets its tint and branch label from the focused terminal. Its status marker shows the "loudest" state among its terminals (needs-you > error > done > working).
+- **Closing a terminal or terminal tab ends its processes**, but **its session is remembered** in a "Recently closed" list, like a browser's. The list survives reboots, and reopening an entry restores it as §9 describes. If an agent or a non-shell foreground process is running, ask for confirmation first.
+- A Git tab stays on its chosen checkout when the source terminal changes directory or exits. It has no shell or Recently Closed entry. Its folder and page survive restoration. A saved layout grants no repository access. A confirmed operation can finish after its window detaches. See [ADR 0063](../../adr/0063-git-tabs-and-interactive-repository-reads.md).
 - **Closing a window detaches its workspace.** All its terminals keep running in the server, and the workspace stays listed in the Overview and the workspace switcher, ready to reopen. Quitting the GUI detaches every workspace. The app menu also has an explicit **"Quit and end everything"**.
 - **Ending a workspace** (explicit action, with confirmation) ends its terminals; their sessions go to Recently closed.
 - *Note (2026-12-10, owner-approved recommendations):* a plain launch that reattaches the most recently detached workspace while others are still detached shows the notice "Reattached *name* (N more detached)" (`ServerMsg::Notice`), so detached workspaces do not pile up unseen.
 - *Note (2026-12-09, v1 completion plan):* ending a workspace is implemented: Workspace → End Workspace…, the action `end_workspace`, the switcher's dropdown and every workspace row of the Overview, always behind a confirmation that lists what ends (`ClientMsg::EndWorkspace`, protocol 16). A window showing it closes, or in switcher mode switches to the most recently detached workspace. The confirmation marks running terminals from the busy flag, which misses a program run with `exec`, one started within the last poll and a background agent. See `docs/user/workspaces.md`.
 - **A terminal is shown in at most one place at a time.** "Open here" or "Open in new window" *moves* it. Mirroring one terminal in two windows is out of scope.
-- The server keeps running while it has any live terminal or any connected client, and exits when it has neither. **Opening the app always starts the server if it isn't running**, so from the user's point of view it's always there when the terminal opens. Session records live on disk, not only in the server. Opening the app always starts it if it isn't running, so from the user's point of view it is always there when the terminal opens.
+- Live terminals and connected windows keep the server running. An active Git operation also delays idle exit. A detached workspace containing only Git tabs can be saved before the server exits. **Opening the app starts the server if it isn't running.** Session records live on disk.
 - *Note (2026-12-10, ADR-0035, proposed):* a window showing only the Overview counts as a client here, so `witty --overview` on a fresh server (after a reboot) shows Recently closed and restored workspaces without a stray shell; the tray helper never counts, and once Quit and End Everything or a shutdown has begun nothing keeps the server. `witty --overview --confirm-quit-all` with no server exits without starting one.
 
 ### 5.3 Upgrades (my call)
@@ -160,7 +161,8 @@ how to run it: `docs/rules/process/releasing.md`.
 
 ### 7.1 Windows, tabs, panes
 - Tab bar style is a setting: **wrap onto multiple rows** or **scroll**.
-- Each tab shows a status marker (working, waiting, done, error), the agent/session title, and a git branch label. Tabs from the same repo share a color tint.
+- Terminal tabs show a status marker and title. The branch link is hidden by default on agent tabs. Git tabs show **Git** or a custom title followed by the available branch. Tabs from the same repo share a color tint.
+- [Git tabs](../../user/workspaces.md#git-tabs) put Working Copy, History and Terminals beside the repository lists. Open Git uses the selected workspace. The folder picker and recent checkouts are the entry points for repositories. The owner excluded a separate repository manager, including favorites, grouping, cross-repository search, statistics and a dashboard.
 - Drag tabs to reorder them. Drag a tab out to make a new window. Drop a tab on another window to merge it there.
 - A setting controls whether new terminals open in a new tab or a new window by default.
 - A workspace picker at the start of the tab bar's first row (when window mode is "switcher" or "single", §7.7).
