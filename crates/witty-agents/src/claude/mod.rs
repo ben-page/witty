@@ -220,6 +220,10 @@ impl AgentAdapter for ClaudeCodeAdapter {
             .collect()
     }
 
+    fn launch_command(&self) -> Option<Vec<String>> {
+        Some(vec!["claude".into()])
+    }
+
     /// Per-process hooks: `--settings <hooks block>` running the guarded hook command, the same
     /// entries as the global integration's.
     fn launch_plan(&self, _req: &LaunchRequest) -> Option<LaunchPlan> {
@@ -484,6 +488,11 @@ mod tests {
             ..DetectContext::default()
         };
         assert_eq!(a.detect(&other), Detection::No);
+    }
+
+    #[test]
+    fn launch_command_is_claude() {
+        assert_eq!(adapter().launch_command(), Some(vec!["claude".into()]));
     }
 
     #[test]

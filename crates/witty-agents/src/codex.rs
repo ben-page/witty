@@ -103,6 +103,10 @@ impl AgentAdapter for CodexAdapter {
         (Box::new(m), first)
     }
 
+    fn launch_command(&self) -> Option<Vec<String>> {
+        Some(vec!["codex".into()])
+    }
+
     fn resume_command(&self, session: &AgentSessionId) -> Option<Vec<String>> {
         uuid(session.as_str()).then(|| vec!["codex".into(), "resume".into(), session.to_string()])
     }

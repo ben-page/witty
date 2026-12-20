@@ -45,6 +45,11 @@ fn session(id: &str) -> AgentOutput {
 }
 
 #[test]
+fn launch_command_is_codex() {
+    assert_eq!(adapter().launch_command(), Some(vec!["codex".into()]));
+}
+
+#[test]
 fn codex_adapter_conforms_and_recognises_the_local_cli() {
     let a = adapter();
     let cx = DetectContext {

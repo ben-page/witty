@@ -62,6 +62,9 @@ enum Flaw {
     ReducesToNonObject,
     /// `file_roots` names a relative folder.
     RelativeRoot,
+    EmptyLaunchCommand,
+    EmptyLaunchProgram,
+    LaunchByPath,
     /// `global_integration` has an empty summary.
     EmptySummary,
     /// The monitor starts by reading with a cap of zero.
@@ -144,6 +147,14 @@ impl AgentAdapter for Flawed {
     }
     fn integration(&self) -> Option<&dyn AgentIntegration> {
         Some(self)
+    }
+    fn launch_command(&self) -> Option<Vec<String>> {
+        match self.flaw {
+            Flaw::EmptyLaunchCommand => Some(Vec::new()),
+            Flaw::EmptyLaunchProgram => Some(vec![String::new()]),
+            Flaw::LaunchByPath => Some(vec!["bin/agent".into()]),
+            _ => None,
+        }
     }
     fn file_roots(&self) -> Vec<String> {
         let root = if self.flaw == Flaw::RelativeRoot {
@@ -250,6 +261,24 @@ fn an_apply_that_always_fails_fails_conformance() {
 #[should_panic(expected = "one JSON object")]
 fn reducing_a_hook_to_a_non_object_fails_conformance() {
     adapter_conformance(&flawed(Flaw::ReducesToNonObject), &[]);
+}
+
+#[test]
+#[should_panic(expected = "launch_command must name a program on PATH")]
+fn an_empty_launch_command_fails_conformance() {
+    adapter_conformance(&flawed(Flaw::EmptyLaunchCommand), &[]);
+}
+
+#[test]
+#[should_panic(expected = "launch_command must name a program on PATH")]
+fn an_empty_launch_program_fails_conformance() {
+    adapter_conformance(&flawed(Flaw::EmptyLaunchProgram), &[]);
+}
+
+#[test]
+#[should_panic(expected = "launch_command must name a program on PATH")]
+fn a_launch_path_fails_conformance() {
+    adapter_conformance(&flawed(Flaw::LaunchByPath), &[]);
 }
 
 #[test]

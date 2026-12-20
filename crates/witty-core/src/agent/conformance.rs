@@ -284,7 +284,8 @@ fn garbage_inputs(samples: &[DetectContext], big: &[u8]) -> Vec<AgentInput> {
 /// kinds of find answers), then garbage answers to the reads, watches and finds it asked for,
 /// from its start on (at most 64 answers). The monitor must never emit `Activity`. Every
 /// `Read` must name a positive `max_bytes`. Both finds require an absolute `root`, with one
-/// file name for `Find` or a valid depth and suffix for `FindNested`. An adapter with an
+/// file name for `Find` or a valid depth and suffix for `FindNested`. Any launch command must
+/// start with a program name for lookup on `PATH`. An adapter with an
 /// [`integration`](AgentAdapter::integration) is also held to the integration's contract.
 ///
 /// # Panics
@@ -306,6 +307,15 @@ pub fn adapter_conformance(a: &dyn AgentAdapter, samples: &[DetectContext]) {
         }
     }
     let _ = a.process_env();
+
+    if let Some(command) = a.launch_command() {
+        assert!(
+            command
+                .first()
+                .is_some_and(|name| !name.is_empty() && !name.contains('/')),
+            "launch_command must name a program on PATH: {command:?}"
+        );
+    }
 
     for root in a.file_roots() {
         assert!(

@@ -255,7 +255,8 @@ pub enum IntegrationError {
 
 /// Recognises one kind of agent and starts monitors for it.
 ///
-/// Called on the agent host thread only. Implementations must not block, do I/O, or panic on any
+/// Profile discovery may read the id, display name and launch command off the agent host thread.
+/// Other calls run on the agent host thread. Implementations must not block, do I/O, or panic on any
 /// input (standards §1.3). Launching and the global integration are optional capabilities: their
 /// default bodies mean the adapter has none.
 pub trait AgentAdapter: Send + Sync {
@@ -288,6 +289,11 @@ pub trait AgentAdapter: Send + Sync {
     /// The command line that resumes `session` in a fresh shell, if the adapter knows one: a restored terminal
     /// holds it behind the re-run prompt (ADR-0034). Default: none.
     fn resume_command(&self, _session: &AgentSessionId) -> Option<Vec<String>> {
+        None
+    }
+    /// The command for a new session, if this adapter offers a profile. The first word
+    /// must be a non-empty program name without `/`, looked up on `PATH`.
+    fn launch_command(&self) -> Option<Vec<String>> {
         None
     }
     /// Extra arguments and environment for launching the agent, if any.
