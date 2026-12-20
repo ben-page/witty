@@ -165,6 +165,7 @@ const ACTION_NAMES: &[(Action, &str)] = &[
     (Action::TabPositionTop, "Tab Position: Top"),
     (Action::TabPositionBottom, "Tab Position: Bottom"),
     (Action::NewWorkspace, "New Workspace…"),
+    (Action::WorkspaceManager, "Workspace Manager"),
     (Action::RenameWorkspace, "Rename Workspace"),
     (Action::EndWorkspace, "End Workspace"),
     (Action::ToggleActivityPanel, "Toggle Activity Panel"),

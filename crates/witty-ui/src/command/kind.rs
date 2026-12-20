@@ -77,6 +77,7 @@ impl Command {
             }
             Self::OpenGit(_)
             | Self::CloseTerminal(_)
+            | Self::WorkspaceManager
             | Self::OpenOverview
             | Self::CloseWindow
             | Self::QuitAll
@@ -177,6 +178,7 @@ mod tests {
             // A sample of the rest, near misses first.
             (Command::OpenGit(Some(t(1))), Other),
             (Command::CloseTerminal(t(1)), Other),
+            (Command::WorkspaceManager, Other),
             (Command::OpenOverview, Other),
             (Command::CloseWindow, Other),
             (Command::ReopenClosed(SessionId::from(1)), Other),

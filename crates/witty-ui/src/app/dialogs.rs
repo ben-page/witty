@@ -189,6 +189,7 @@ impl ClientApp {
     /// dialog, a held command's question, the paste dialog); `false` for any other.
     fn show_own_frame_dialog(&mut self, armed: bool, focus_safe: bool) -> bool {
         match self.dialog.as_ref() {
+            Some(Dialog::WorkspaceManager(_)) => self.show_workspace_manager(),
             Some(Dialog::Palette(_)) => self.show_palette(),
             Some(Dialog::Settings(_)) => self.show_settings_dialog(),
             Some(Dialog::Held { .. }) => self.show_held_dialog(armed, focus_safe),
@@ -247,6 +248,7 @@ impl ClientApp {
             }
             // Shown above.
             Dialog::Palette(_)
+            | Dialog::WorkspaceManager(_)
             | Dialog::Settings(_)
             | Dialog::Held { .. }
             | Dialog::Paste { .. } => {}

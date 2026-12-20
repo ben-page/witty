@@ -42,8 +42,8 @@ fn assert_bytes<T: serde::Serialize>(msg: &T, want: &str) {
 }
 
 #[test]
-fn proto_version_is_46() {
-    assert_eq!(PROTO_VERSION, 46);
+fn proto_version_is_47() {
+    assert_eq!(PROTO_VERSION, 47);
     assert_bytes(
         &ClientMsg::CreateWorkspaceIn {
             directory: WirePath::new("/a").expect("fits"),
@@ -225,7 +225,7 @@ fn client_messages_are_pinned() {
             proto: PROTO_VERSION,
             client_version: "witty".into(),
         },
-        "08 00 00 00 00 2e 05 77 69 74 74 79",
+        "08 00 00 00 00 2f 05 77 69 74 74 79",
     );
     // Appended in PROTO_VERSION 3: Attach is ClientMsg variant 20 (0x14),
     // ClaimDroppedTab variant 23 (0x17).
@@ -467,9 +467,10 @@ fn server_messages_are_pinned() {
     sum.tabs = 2;
     sum.owner = Some(witty_protocol::WindowId::from(5));
     sum.has_git = true;
+    sum.directory = WirePath::new("/r");
     assert_bytes(
         &ServerMsg::Workspaces([sum].into()),
-        "17 00 00 00 0b 01 07 05 77 69 74 74 79 01 01 07 2f 72 2f 2e 67 69 74 02 01 05 01",
+        "1b 00 00 00 0b 01 07 05 77 69 74 74 79 01 01 07 2f 72 2f 2e 67 69 74 02 01 05 01 01 02 2f 72",
     );
     // The workspace gains `terminals` and `repo` after `scratch`; a terminal is
     // `id`, then `context: Option<ContextView { repo, repo_name, worktree, branch }>`,

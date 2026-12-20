@@ -59,6 +59,7 @@
 //! it is next locked), `scratch` (the drop-down scratch terminal), `windows`
 //! (opening windows, dragging tabs between them), `workspaces` (the workspace
 //! list, workspace commands, renaming, and the preferences the server needs),
+//! `workspace_manager` (saved folders, scan roots and live workspaces),
 //! `toasts` (the move offer and where a tab went, drawn at the panes' corner),
 //! `activity` (the activity panel beside agent terminals), `overview` (the
 //! Overview: a centred sheet over the whole dimmed window, or all of the
@@ -211,6 +212,7 @@ mod toolkit_tokens;
 mod twin_tests;
 mod upgrade;
 mod windows;
+mod workspace_manager;
 mod workspaces;
 
 use std::path::PathBuf;
@@ -411,6 +413,7 @@ pub struct ClientApp {
     /// Witty mode (the menu chords) is on, app-wide: the server's value once it sent one, else the saved one.
     witty_mode: bool,
     client_state_store: Arc<dyn ClientStateStore>,
+    catalog: witty_core::CatalogPort,
     /// Whether a refusal to save over a newer client-state file has been warned about.
     client_state_newer: Arc<witty_core::NewerOnce>,
 

@@ -160,6 +160,7 @@ const WORKSPACE: &[Item] = &[
     Id(C::RenameWorkspace),
     Id(C::EndWorkspace),
     Item::List(List::SwitchToWorkspace),
+    Id(C::WorkspaceManager),
     Id(C::OpenOverview),
     Sep,
     Item::List(List::MoveTabToWorkspace),

@@ -61,6 +61,7 @@ impl ClientApp {
                 }
             }
             Command::CloseTerminal(term) => self.close_terminal(term),
+            Command::WorkspaceManager => self.open_workspace_manager(),
             Command::OpenOverview => self.toggle_overview(),
             Command::CloseWindow => {
                 if !self.guard_window_close() {

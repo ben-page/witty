@@ -56,6 +56,8 @@ pub(super) enum Dialog {
     Shortcuts(Vec<(String, crate::help::ShortcutKeys)>),
     /// The settings dialog (boxed: it is much larger than the rest).
     Settings(Box<settings_dialog::SettingsDialog>),
+    /// Global list of saved and running workspaces.
+    WorkspaceManager(Box<super::workspace_manager::Manager>),
     /// What the tab markers mean.
     TabMarkers,
     /// Version and license.

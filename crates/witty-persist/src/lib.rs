@@ -4,6 +4,7 @@
 //! server or any other adapter.
 
 mod atomic;
+mod catalog;
 mod client_state;
 mod consent;
 mod git_settings;
@@ -14,6 +15,7 @@ mod store;
 mod test_logs;
 mod versioned;
 
+pub use catalog::JsonWorkspaceCatalog;
 pub use client_state::JsonClientStateStore;
 pub use consent::JsonConsentStore;
 pub use git_settings::JsonGitSettings;

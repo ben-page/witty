@@ -107,6 +107,7 @@ actions! {
     TabPositionTop => "tab_position_top", "Put the tab bar at the top of the window (unbound by default).";
     TabPositionBottom => "tab_position_bottom", "Put the tab bar at the bottom of the window (unbound by default).";
     NewWorkspace => "new_workspace", "Start a new workspace (unbound by default).";
+    WorkspaceManager => "workspace_manager", "Manage saved and running workspaces (unbound by default).";
     RenameWorkspace => "rename_workspace", "Rename this window's workspace (unbound by default).";
     EndWorkspace => "end_workspace", "End this window's workspace (unbound by default).";
     ToggleActivityPanel => "toggle_activity_panel", "Show or hide the focused terminal's activity panel.";
@@ -621,7 +622,7 @@ mod tests {
             .collect();
         assert_eq!(default_bindings(), expected);
         assert_eq!(bindings(&KeyOverrides::default()).unwrap(), expected);
-        assert_eq!(Action::ALL.len(), 67);
+        assert_eq!(Action::ALL.len(), 68);
         assert!(
             "open_git"
                 .parse::<Action>()
@@ -817,7 +818,11 @@ mod tests {
             "rename_workspace".parse::<Action>().unwrap(),
             Action::RenameWorkspace
         );
-        for a in [Action::NewWorkspace, Action::RenameWorkspace] {
+        for a in [
+            Action::NewWorkspace,
+            Action::RenameWorkspace,
+            Action::WorkspaceManager,
+        ] {
             assert!(!default_bindings().iter().any(|(_, b)| *b == a), "{a:?}");
         }
         let b = bindings(&ov(&[("rename_workspace", "ctrl+alt+r")])).unwrap();

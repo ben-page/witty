@@ -239,6 +239,7 @@ impl ClientApp {
             witty_mode: opts.client_state.witty_mode,
             client_state: opts.client_state,
             client_state_store: opts.client_state_store,
+            catalog: opts.catalog,
             client_state_newer: Arc::default(),
             dialog: dialog_slot::DialogSlot::empty(),
             about_icon: help::AboutIcon::default(),

@@ -2,6 +2,7 @@
 
 Witty knows which git repository, worktree and branch each terminal is in. Tabs show the branch and a colour per
 repository. Workspaces group tabs: you can create, rename, switch and end them, and move tabs and panes between them.
+The [Workspace Manager](#workspace-manager) keeps a list of folders you can open from any window.
 With auto workspace per repo on, new terminal tabs go to their repository's workspace. [Git tabs](#git-tabs) open beside the current tab.
 
 ## Settings
@@ -675,11 +676,33 @@ The **Workspace** menu holds:
   two-word name such as `brave-otter`. A workspace you rename keeps its name.
 - **Switch to Workspace:** every workspace, the current one checked. One shown in another window is marked
   "(in another window)".
-- **Open Overview**.
+- **[Workspace Manager…](#workspace-manager)** and **Open Overview**.
 - **Move Tab to Workspace:** the other workspaces, then New Workspace.
 - **Scratch Terminal** and **Promote Scratch to Tab**, as before.
 
 In menu mode, Switch to Workspace is `w`, and its workspaces are numbered.
+
+### Workspace Manager
+
+Open **Workspace → Workspace Manager…** from any window. You can also use the workspace switcher or search
+the command palette for **Workspace Manager**. The list includes saved folders and running workspaces.
+Filter by name or path and click a row to open it. A running workspace opens in its existing location.
+For a saved folder without a running workspace, Witty starts the default profile there using the
+[usual directory rules](#choosing-a-directory).
+
+- **Add workspace…** saves a single folder, with or without Git. Type an absolute path or choose **Browse…**.
+- **Add scan root…** searches that folder and its subfolders once. Add as many roots as you need.
+  Witty looks for a `.git` directory or file, including linked worktrees and nested repositories.
+  It skips Git’s internal folders and directory symlinks inside the tree. The scan runs without invoking Git.
+- Right-click a root or use its **…** menu to **Rescan directory** or **Remove scan root**.
+  **Rescan all** refreshes every root. Removing a root drops its results unless another root or a direct
+  reference also supplies them.
+- **Remove** hides an entry from the manager across restarts and rescans. Files and running terminals
+  stay in place. Check **Show hidden** and choose **Restore** to bring it back.
+
+Witty saves the list in `workspace-manager.json` in its state directory. Opening the manager reads this
+list without scanning. Reopen it to see changes saved by another window. The `workspace_manager` action
+has no default shortcut.
 
 ### Choosing a directory
 

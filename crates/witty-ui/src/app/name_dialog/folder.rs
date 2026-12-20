@@ -91,28 +91,12 @@ impl FolderPicker {
         }
     }
 
-    /// A confirmed directory (or a blank field). A pending check keeps the form open.
-    pub(super) fn show(
-        &mut self,
-        ctx: &Context,
-        chrome: &ChromeColors,
-        text: &mut String,
-        close: &mut bool,
-        files: &Arc<dyn FileReader>,
-        home: Option<&str>,
-    ) -> Option<super::Named> {
-        if dialog_frame::escape_pressed(ctx) {
-            *close = true;
-            return None;
-        }
+    pub(in crate::app) fn poll(&mut self) -> Option<WirePath> {
         if let Some(rx) = &self.pending {
             match rx.try_recv() {
                 Ok(Answer::Ready(path)) => {
-                    *close = true;
-                    return Some(super::Named::CreateWorkspace(
-                        crate::workspaces::new_workspace_name(text),
-                        Some(path),
-                    ));
+                    self.pending = None;
+                    return Some(path);
                 }
                 Ok(Answer::Error(message)) => {
                     self.problem = Some(message);
@@ -129,6 +113,89 @@ impl FolderPicker {
                 }
             }
         }
+        None
+    }
+
+    pub(in crate::app) fn busy(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    pub(in crate::app) fn problem(&self) -> Option<&str> {
+        self.problem.as_deref()
+    }
+
+    pub(in crate::app) fn check(
+        &mut self,
+        ctx: &Context,
+        files: &Arc<dyn FileReader>,
+        saved: Option<String>,
+    ) {
+        if let Some(path) = saved {
+            self.path = path;
+        }
+        self.request(ctx, files, false);
+    }
+
+    /// Browse or type a path. Returns whether Enter submitted the field.
+    pub(in crate::app) fn input(
+        &mut self,
+        ui: &mut Ui,
+        chrome: &ChromeColors,
+        files: &Arc<dyn FileReader>,
+        home: Option<&str>,
+        hint: &str,
+    ) -> bool {
+        let enter = ui
+            .horizontal(|ui| {
+                let path = text_field(
+                    ui,
+                    chrome,
+                    TextEdit::singleline(&mut self.path)
+                        .hint_text(hint)
+                        .desired_width((ui.available_width() - 100.).max(60.)),
+                );
+                if !self.focused {
+                    path.request_focus();
+                    self.focused = true;
+                }
+                if path.changed() {
+                    self.problem = None;
+                    self.children = None;
+                }
+                if ui.button("Browse…").clicked() {
+                    if self.path.is_empty() {
+                        home.unwrap_or("/").clone_into(&mut self.path);
+                    }
+                    self.request(ui.ctx(), files, true);
+                }
+                path.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))
+            })
+            .inner;
+        self.browse(ui, files);
+        enter
+    }
+
+    /// A confirmed directory (or a blank field). A pending check keeps the form open.
+    pub(super) fn show(
+        &mut self,
+        ctx: &Context,
+        chrome: &ChromeColors,
+        text: &mut String,
+        close: &mut bool,
+        files: &Arc<dyn FileReader>,
+        home: Option<&str>,
+    ) -> Option<super::Named> {
+        if dialog_frame::escape_pressed(ctx) {
+            *close = true;
+            return None;
+        }
+        if let Some(path) = self.poll() {
+            *close = true;
+            return Some(super::Named::CreateWorkspace(
+                crate::workspaces::new_workspace_name(text),
+                Some(path),
+            ));
+        }
         let mut enter = false;
         let busy = self.pending.is_some();
         let body = |ui: &mut Ui| {
@@ -144,26 +211,9 @@ impl FolderPicker {
                     self.focused = true;
                 }
                 ui.label("Directory (optional)");
-                ui.horizontal(|ui| {
-                    let path = text_field(
-                        ui,
-                        chrome,
-                        TextEdit::singleline(&mut self.path).hint_text("Use the default folder"),
-                    );
-                    if path.changed() {
-                        self.problem = None;
-                        self.children = None;
-                    }
-                    enter = (name.lost_focus() || path.lost_focus())
-                        && ui.input(|i| i.key_pressed(Key::Enter));
-                    if ui.button("Browse…").clicked() {
-                        if self.path.is_empty() {
-                            home.unwrap_or("/").clone_into(&mut self.path);
-                        }
-                        self.request(ctx, files, true);
-                    }
-                });
-                self.browse(ui, files);
+                let path_enter = self.input(ui, chrome, files, home, "Use the default folder");
+                enter =
+                    path_enter || (name.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)));
                 ui.label("Choosing a Git repository includes all its worktrees.");
             });
             if let Some(message) = &self.problem {

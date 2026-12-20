@@ -350,7 +350,7 @@ fn paint_picker(ui: &Ui, rect: Rect, name: &str, hot: bool, colors: &ChromeColor
 }
 
 /// The switcher list's rows: every workspace (this window's selected),
-/// then New Workspace… and, when this window's workspace is listed, End
+/// then New Workspace…, Workspace Manager… and, when this window's workspace is listed, End
 /// Workspace…; the one clicked sets `picked`. A hovered workspace whose name
 /// was cut shows it whole.
 fn switcher_rows(
@@ -385,6 +385,9 @@ fn switcher_rows(
     ui.separator();
     if ui.selectable_label(false, "New Workspace…").clicked() {
         *picked = Some(Command::NewWorkspace);
+    }
+    if ui.selectable_label(false, "Workspace Manager…").clicked() {
+        *picked = Some(Command::WorkspaceManager);
     }
     if moves.new_window
         && let Some(here) = entries.iter().find(|e| e.here)
@@ -1226,6 +1229,7 @@ mod tests {
             ("scratch", Command::OpenWorkspace(id(3))),
             ("notes (in another window)", Command::OpenWorkspace(id(2))),
             ("New Workspace…", Command::NewWorkspace),
+            ("Workspace Manager…", Command::WorkspaceManager),
             ("End Workspace\u{2026}", Command::EndWorkspace(id(1))),
         ] {
             assert_eq!(pick_row(row), (Some(want), false), "{row}");

@@ -123,6 +123,9 @@ impl ClientApp {
 
     /// Takes the server's workspace list.
     pub(super) fn set_workspaces(&mut self, list: Vec<WorkspaceSummary>) {
+        if let Some(Dialog::WorkspaceManager(manager)) = self.dialog.as_mut() {
+            manager.refresh(&list);
+        }
         self.workspaces.list = list;
         self.toasts.workspaces_listed(&self.workspaces.list);
         if let Some(ov) = &mut self.overview {

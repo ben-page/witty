@@ -92,8 +92,8 @@ order:
 - **Tab**: New Tab **n**, New Tab with Profile **w**, Rename Tab **r**, Close Tab **c**, Close Other Tabs **o**, Move
   Tab Left **h**, Move Tab Right **l**, Move Tab to New Window **m**, Go to Tab **g**, Reopen Last Closed **e**,
   Recently Closed **y**, Tab Position **p**.
-- **Workspace**: New Workspace **n**, Rename Workspace **r**, End Workspace **e**, Switch to Workspace **w**, Open
-  Overview **o**, Move Tab to Workspace **m**, Scratch Terminal **s**, Promote Scratch to Tab **p**.
+- **Workspace**: New Workspace **n**, Rename Workspace **r**, End Workspace **e**, Switch to Workspace **w**,
+  Workspace Manager **a**, Open Overview **o**, Move Tab to Workspace **m**, Scratch Terminal **s**, Promote Scratch to Tab **p**.
 - **Help**: Keyboard Shortcuts **k**, User Guides **u**, Tab markers **m**, About Witty **a**.
 
 In a submenu that lists items (profiles, tabs, workspaces, closed tabs), the letters are the digits 1 to 9. In Tab
@@ -231,8 +231,8 @@ The menus are by noun.
   split into a new tab after its own), Move Pane to Workspace, Activity panel, Close Pane.
 - **Tab**: New Tab, New Tab with Profile, Rename Tab, Close Tab, Close Other Tabs, Move Tab Left, Move Tab Right, Move
   Tab to New Window, Go to Tab (marks the active tab), Reopen Last Closed, Recently Closed, Tab Position.
-- **Workspace**: New Workspace, Rename Workspace, End Workspace, Switch to Workspace, Open Overview, Move Tab to
-  Workspace, Scratch Terminal, Promote Scratch to Tab.
+- **Workspace**: New Workspace, Rename Workspace, End Workspace, Switch to Workspace, Workspace Manager,
+  Open Overview, Move Tab to Workspace, Scratch Terminal, Promote Scratch to Tab.
 - **Help**: Keyboard Shortcuts (a dialog listing the shortcuts, with a row "Menu chords" for Ctrl or Alt plus a
   menu's letter, shown unless `chord_modifiers` is `[]`, and a row "In the Overview" for the Overview's keys; single
   window mode leaves out New Window and Move Tab to New Window), User Guides (opens these guides), About
@@ -305,7 +305,7 @@ still send those keys. To give a chord back to programs, give the profile in tha
 
 These actions have no shortcut until you bind one: `paste_raw` (paste with control characters kept),
 `open_git`, `promote_scratch`, `promote_pane`, `move_tab_to_new_window`, `close_window`, `quit_all`, `resize_left`,
-`resize_right`, `resize_up`, `resize_down`, `close_tab`, `rename_tab`, `reopen_closed`, `new_workspace`,
+`resize_right`, `resize_up`, `resize_down`, `close_tab`, `rename_tab`, `reopen_closed`, `new_workspace`, `workspace_manager`,
 `rename_workspace`, `end_workspace` (ends this window's workspace, after asking; see
 [ending a workspace](workspaces.md#ending-a-workspace)), `show_shortcuts`, `open_user_guides`,
 `show_tab_markers` (the Tab markers legend), `show_about`, `save_font_size`, `close_other_tabs`, `tab_style_wrap`,

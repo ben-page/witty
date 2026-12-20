@@ -3,6 +3,7 @@
 mod activation_token;
 mod activity;
 mod agent;
+mod catalog;
 mod client_state;
 mod closing;
 mod command;
@@ -36,6 +37,7 @@ pub use agent::{
     DetectContext, Detection, ForegroundProcess, GlobalIntegration, IntegrationError, LaunchPlan,
     LaunchRequest, MAX_ADAPTER_ID, MAX_FIND_DEPTH, MAX_HOOK_PAYLOAD, MAX_KEY_LEN, MonitorContext,
 };
+pub use catalog::{CatalogPort, CatalogRequest, WorkspaceCatalog};
 pub use client_state::{
     ClientState, DEFAULT_SCRATCH_HEIGHT, MAX_SCRATCH_HEIGHT, MIN_SCRATCH_HEIGHT, OverviewGrouping,
     OverviewLayout, WorkspacePreferences,

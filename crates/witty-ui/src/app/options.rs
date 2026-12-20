@@ -113,6 +113,8 @@ pub struct AppOptions {
     pub client_state: ClientState,
     /// Saves [`ClientState`] when it changes; called off the UI thread.
     pub client_state_store: Arc<dyn ClientStateStore>,
+    /// Global workspace folders and scans. Called only on a worker thread.
+    pub catalog: witty_core::CatalogPort,
     /// Opens a window as a new client process (when the server asks, for
     /// Move Tab to New Window or a tab dropped outside every window).
     pub open_window: OpenWindow,

@@ -143,6 +143,7 @@ fn main() -> anyhow::Result<ExitCode> {
     };
     // The window is created transparent only when opacity is below 1.0 at start.
     let transparent = settings.window.opacity < 1.0;
+    let catalog = witty_persist::JsonWorkspaceCatalog::new(&state_dir);
     let client_state_store = Arc::new(JsonClientStateStore::new(&state_dir));
     let client_state = client_state_store.load().unwrap_or_else(|e| {
         tracing::warn!(error = %e, "could not load the client state; using defaults");
@@ -174,6 +175,7 @@ fn main() -> anyhow::Result<ExitCode> {
         palette_sources: vec![Box::new(ProfileSource), Box::new(WorkspaceSource)],
         client_state,
         client_state_store,
+        catalog: Arc::new(move |request| catalog.apply(request)),
         open_window,
         desktop: Arc::new(xdg_desktop()),
         files: Arc::new(witty_preview::LocalFiles),

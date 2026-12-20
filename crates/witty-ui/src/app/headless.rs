@@ -162,6 +162,7 @@ impl ClientApp {
             witty_mode: ClientState::default().witty_mode,
             client_state: ClientState::default(),
             client_state_store: p.client_state_store,
+            catalog: Arc::new(|_| Ok(witty_core::WorkspaceCatalog::default())),
             client_state_newer: Arc::default(),
             dialog: super::dialog_slot::DialogSlot::empty(),
             about_icon: super::help::AboutIcon::default(),

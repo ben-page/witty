@@ -939,6 +939,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
     summary.name = witty_protocol::WireName::cut("witty");
     summary.shown = true;
     summary.repo = Some(witty_protocol::WirePath::new("/r/.git").expect("fits"));
+    summary.directory = witty_protocol::WirePath::new("/r");
     summary.tabs = 2;
     summary.has_git = true;
     let mut session = SessionView::default();

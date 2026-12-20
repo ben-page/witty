@@ -75,6 +75,7 @@ pub(super) fn workspace_summaries(
             shown: wk.shown_in.is_some(),
             owner: wk.shown_in.or(wk.parked_in).map(Into::into),
             has_git: wk.tabs.iter().any(|tab| tab.git().is_some()),
+            directory: wk.directory.as_deref().and_then(WirePath::new),
             repo: wk.repo.as_ref().and_then(|r| WirePath::new(r.as_str())),
             tabs: u32::try_from(wk.tabs.len()).unwrap_or(u32::MAX),
         })

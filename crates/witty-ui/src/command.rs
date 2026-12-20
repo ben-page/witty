@@ -58,6 +58,8 @@ pub enum Command {
     /// Open or close the Overview in this window (no round trip to the
     /// server).
     OpenOverview,
+    /// Manage workspace folders across windows.
+    WorkspaceManager,
     /// Detach and close this window; the workspace keeps running.
     CloseWindow,
     /// End every terminal and stop the server.

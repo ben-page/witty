@@ -861,8 +861,8 @@ fn every_entry_with_an_action_shows_its_shortcut() {
             );
         }
     }
-    // Every table command the bar places (43) was asked about.
-    assert_eq!(asked, 43);
+    // Every table command the bar places (44) was asked about.
+    assert_eq!(asked, 44);
 }
 
 /// The table commands no bar menu offers: the palette and shortcuts run

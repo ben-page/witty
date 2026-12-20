@@ -145,6 +145,7 @@ fn server_builds_a_workspace_and_its_list() {
         repo: Some(witty_protocol::WirePath::new("/r/.git").unwrap()),
     };
     let summary = WorkspaceSummary {
+        directory: witty_protocol::WirePath::new("/r"),
         id: WorkspaceId(7),
         name: witty_protocol::WireName::cut("witty"),
         shown: true,

@@ -368,6 +368,9 @@ commands! {
     /// Start a new workspace (asks for its name).
     NewWorkspace: "New Workspace…", Action::NewWorkspace, |_| Some(Command::NewWorkspace) =>
         named("New Workspace…"), letter('n');
+    /// Manage workspace folders across windows.
+    WorkspaceManager: "Workspace Manager…", Action::WorkspaceManager,
+        |_| Some(Command::WorkspaceManager) => letter('a');
     /// Rename this window's workspace.
     RenameWorkspace: "Rename Workspace…", Action::RenameWorkspace,
         |f| in_workspace(f, Command::RenameWorkspace) =>

@@ -118,6 +118,8 @@ pub struct WorkspaceSummary {
     /// Whether a move might lose private Git state in another window.
     /// The sender only reports the presence of a Git tab.
     pub has_git: bool,
+    /// Folder explicitly chosen at creation, independent of current terminal directories.
+    pub directory: Option<WirePath>,
 }
 
 /// How a window shows its workspaces (mirrors the client setting).
