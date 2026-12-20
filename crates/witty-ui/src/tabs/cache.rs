@@ -81,8 +81,7 @@ pub(super) struct Fit {
 
 impl TabBarCache {
     /// Brings the titles, branch labels and widths up to date with `tabs`
-    /// and their branch labels in `decos` (one per tab; a missing one has
-    /// no label), each tab fitting `fit`: at most its `max_width` wide (the
+    /// and the paths or branches in `labels`, each tab fitting `fit`: at most its `max_width` wide (the
     /// longest tab in effect) and reserving the room its `marker` takes (see
     /// [`tab_width`]). A tab's text room, `max_width` less [`fixed_w`], is
     /// shared by [`split_room`], and the title and label are cut to their
@@ -94,7 +93,7 @@ impl TabBarCache {
     pub(super) fn refresh(
         &mut self,
         tabs: &[TabView],
-        decos: &[TabDeco],
+        labels: Labels<'_>,
         font_key: u64,
         fit: Fit,
         mut measure: impl FnMut(&str) -> f32,
@@ -109,7 +108,7 @@ impl TabBarCache {
                 .iter()
                 .zip(tabs)
                 .enumerate()
-                .all(|(i, (k, t))| *k == tab_key(t, branch_of(decos, i)));
+                .all(|(i, (k, t))| *k == labels.text(i, t).key(t.id));
         if same {
             return false;
         }
@@ -119,7 +118,7 @@ impl TabBarCache {
         self.key.extend(
             tabs.iter()
                 .enumerate()
-                .map(|(i, t)| tab_key(t, branch_of(decos, i))),
+                .map(|(i, t)| labels.text(i, t).key(t.id)),
         );
         self.titles.resize_with(tabs.len(), String::new);
         self.branches.resize_with(tabs.len(), String::new);
@@ -127,8 +126,14 @@ impl TabBarCache {
         let budget = max_width - fixed_w(marker);
         let cuts = self.titles.iter_mut().zip(&mut self.branches);
         for (i, ((title, label), t)) in cuts.zip(tabs).enumerate() {
-            let shown = bar_title(t);
-            let branch = branch_of(decos, i);
+            let text = labels.text(i, t);
+            let TabText::Title(shown, branch) = text else {
+                label.clear();
+                text.git_title(budget, &glyph, title);
+                self.widths
+                    .push(tab_width(measure(title), marker).min(max_width + GAP));
+                continue;
+            };
             let title_w = glyphs_width(shown, &glyph, budget);
             let branch_w = branch.map_or(0.0, |b| PAD / 2.0 + glyphs_width(b, &glyph, budget));
             let (mut title_room, label_room) = split_room(budget, title_w, branch_w);
@@ -200,7 +205,10 @@ impl TabBarCache {
         };
         self.refresh(
             model.tabs,
-            model.decos,
+            Labels {
+                decos: model.decos,
+                browser_path: model.browser_path,
+            },
             font_key,
             Fit {
                 max_width: model.max_width.min(row),
@@ -232,38 +240,75 @@ impl TabBarCache {
     }
 }
 
-fn branch_of(decos: &[TabDeco], i: usize) -> Option<&str> {
-    decos.get(i).and_then(|d| d.branch.as_deref())
+#[derive(Clone, Copy)]
+pub(super) struct Labels<'a> {
+    pub decos: &'a [TabDeco],
+    pub browser_path: &'a dyn Fn(TabId) -> Option<&'a str>,
 }
 
-/// Keep the folder in menus and tooltips. The bar shows the view name and branch.
-fn bar_title(tab: &TabView) -> &str {
-    if !tab.custom_title
-        && let TabContentView::Git { page, .. } = tab.content
-    {
-        return if page == GitPageView::Browser {
-            "File Browser"
+#[derive(Clone, Copy, Hash)]
+enum TabText<'a> {
+    Title(&'a str, Option<&'a str>),
+    Git(Option<&'a str>),
+    File(Option<&'a str>),
+}
+
+impl Labels<'_> {
+    fn text<'a>(&'a self, i: usize, tab: &'a TabView) -> TabText<'a> {
+        let branch = self.decos.get(i).and_then(|d| d.branch.as_deref());
+        if !tab.custom_title
+            && let TabContentView::Git { folder, page, .. } = &tab.content
+        {
+            return if *page == GitPageView::Browser {
+                TabText::File((self.browser_path)(tab.id).or(folder.as_deref()))
+            } else {
+                TabText::Git(branch)
+            };
+        }
+        let title = if tab.title.is_empty() {
+            EMPTY_TITLE
         } else {
-            "Git"
+            &tab.title
         };
-    }
-    if tab.title.is_empty() {
-        EMPTY_TITLE
-    } else {
-        &tab.title
+        TabText::Title(title, branch)
     }
 }
 
-/// What a tab's cached title and width depend on: not its status or
-/// whether it has a repo, since every tab reserves the markers' width (see
-/// [`tab_width`]).
-fn tab_key(tab: &TabView, branch: Option<&str>) -> (TabId, usize, u64) {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    let title = bar_title(tab);
-    title.hash(&mut h);
-    branch.hash(&mut h);
-    (tab.id, title.len(), h.finish())
+impl TabText<'_> {
+    fn key(self, id: TabId) -> (TabId, usize, u64) {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        self.hash(&mut h);
+        let len = match self {
+            Self::Title(title, _) => title.len(),
+            Self::Git(value) | Self::File(value) => value.map_or(0, str::len),
+        };
+        (id, len, h.finish())
+    }
+
+    fn git_title(self, budget: f32, glyph: impl Fn(char) -> f32, title: &mut String) {
+        let (name, value) = match self {
+            Self::File(path) => ("File", path),
+            Self::Git(branch) => ("Git", branch),
+            Self::Title(..) => return,
+        };
+        short_title_into(name, budget, &glyph, title);
+        let Some(value) = value.filter(|v| !v.is_empty()) else {
+            return;
+        };
+        let room =
+            budget - glyphs_width(name, &glyph, budget) - glyphs_width(" · ", &glyph, budget);
+        let end = title.len();
+        title.push_str(" · ");
+        if matches!(self, Self::File(_)) {
+            title.push_str(&crate::elide::cut_path_left(value, room, glyph).text);
+        } else {
+            crate::elide::elide_into(value, room, glyph, title);
+        }
+        if title.len() == end + " · ".len() {
+            title.truncate(end);
+        }
+    }
 }
 
 /// A hash of what every tab's width depends on besides its text: the

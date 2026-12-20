@@ -217,6 +217,7 @@ impl Bar {
                 tabs: f.tabs,
                 workspace: "dev",
                 git: &self.git,
+                browser_path: &|_| None,
                 decos,
                 active: f.active,
                 style,
@@ -1261,6 +1262,13 @@ fn tab_message_comes_from_the_loudest_terminal() {
     assert_eq!(tab_message(&tab, &terms), None);
 }
 
+fn labels(decos: &[TabDeco]) -> cache::Labels<'_> {
+    cache::Labels {
+        decos,
+        browser_path: &|_| None,
+    }
+}
+
 /// Tabs fitting a longest tab `max_width` wide, their repo marked by a dot.
 fn dot(max_width: f32) -> Fit {
     Fit {
@@ -1681,11 +1689,18 @@ fn cache_refreshes_only_on_change() {
     let mut cache = TabBarCache::default();
     let mut t = tabs(&["zsh", "vim"]);
     let max = TAB_MAX_WIDTH_DEFAULT;
-    assert!(cache.refresh(&t, &[], 1, dot(max), |s| s.chars().count() as f32, |_| 1.0));
+    assert!(cache.refresh(
+        &t,
+        labels(&[]),
+        1,
+        dot(max),
+        |s| s.chars().count() as f32,
+        |_| 1.0
+    ));
     let p = cache.titles[0].as_ptr();
     assert!(!cache.refresh(
         &t,
-        &[],
+        labels(&[]),
         1,
         dot(max),
         |_| panic!("measured when unchanged"),
@@ -1693,14 +1708,35 @@ fn cache_refreshes_only_on_change() {
     ));
     assert_eq!(cache.titles[0].as_ptr(), p);
     t[1].title = witty_protocol::WireName::cut("nvim");
-    assert!(cache.refresh(&t, &[], 1, dot(max), |s| s.chars().count() as f32, |_| 1.0));
+    assert!(cache.refresh(
+        &t,
+        labels(&[]),
+        1,
+        dot(max),
+        |s| s.chars().count() as f32,
+        |_| 1.0
+    ));
     assert_eq!(cache.titles[1], "nvim");
     assert!(
-        cache.refresh(&t, &[], 2, dot(max), |s| s.chars().count() as f32, |_| 1.0),
+        cache.refresh(
+            &t,
+            labels(&[]),
+            2,
+            dot(max),
+            |s| s.chars().count() as f32,
+            |_| 1.0
+        ),
         "font change"
     );
     t.pop();
-    assert!(cache.refresh(&t, &[], 2, dot(max), |s| s.chars().count() as f32, |_| 1.0));
+    assert!(cache.refresh(
+        &t,
+        labels(&[]),
+        2,
+        dot(max),
+        |s| s.chars().count() as f32,
+        |_| 1.0
+    ));
     assert_eq!(cache.titles.len(), 1);
 }
 
@@ -1715,30 +1751,44 @@ fn cache_remeasures_when_a_branch_label_changes() {
         ..TabDeco::default()
     };
     let max = TAB_MAX_WIDTH_DEFAULT;
-    assert!(cache.refresh(&t, &[deco(None)], 1, dot(max), measure, |_| 1.0));
+    assert!(cache.refresh(&t, labels(&[deco(None)]), 1, dot(max), measure, |_| 1.0));
     let bare = cache.widths[0];
-    assert!(cache.refresh(&t, &[deco(Some("main"))], 1, dot(max), measure, |_| 1.0));
+    assert!(cache.refresh(
+        &t,
+        labels(&[deco(Some("main"))]),
+        1,
+        dot(max),
+        measure,
+        |_| 1.0
+    ));
     assert_eq!(cache.widths[0], bare + PAD / 2.0 + 4.0, "label measured");
     assert_eq!(cache.branches[0], "main");
     assert!(!cache.refresh(
         &t,
-        &[deco(Some("main"))],
+        labels(&[deco(Some("main"))]),
         1,
         dot(max),
         |_| panic!("unchanged"),
         |_| panic!("unchanged")
     ));
-    assert!(cache.refresh(&t, &[deco(Some("feature"))], 1, dot(max), measure, |_| 1.0));
+    assert!(cache.refresh(
+        &t,
+        labels(&[deco(Some("feature"))]),
+        1,
+        dot(max),
+        measure,
+        |_| 1.0
+    ));
     assert_eq!(cache.widths[0], bare + PAD / 2.0 + 7.0);
     assert!(
-        cache.refresh(&t, &[], 1, dot(max), measure, |_| 1.0),
+        cache.refresh(&t, labels(&[]), 1, dot(max), measure, |_| 1.0),
         "decoration gone"
     );
     assert_eq!(cache.widths[0], bare);
 }
 
 #[test]
-fn git_tab_keeps_the_branch_and_drops_only_the_generated_folder_title() {
+fn generated_tabs_show_git_branch_or_file_path_and_respect_custom_titles() {
     use witty_protocol::{GitPageView, TabContentView, WirePath};
     let mut list = tabs(&[
         "Git · repo",
@@ -1765,7 +1815,7 @@ fn git_tab_keeps_the_branch_and_drops_only_the_generated_folder_title() {
     let refresh = |tabs: &[TabView], cache: &mut TabBarCache| {
         cache.refresh(
             tabs,
-            &decos,
+            labels(&decos),
             1,
             dot(TAB_MAX_WIDTH_DEFAULT),
             |s| s.chars().map(|_| 1.).sum(),
@@ -1773,8 +1823,11 @@ fn git_tab_keeps_the_branch_and_drops_only_the_generated_folder_title() {
         )
     };
     assert!(refresh(&list, &mut cache));
-    assert_eq!(cache.titles, ["Git", "Git", "Git · review", "Git · repo"]);
-    assert_eq!(cache.branches[0], "topic");
+    assert_eq!(
+        cache.titles,
+        ["Git · topic", "Git · topic", "Git · review", "Git · repo"]
+    );
+    assert_eq!(cache.branches, ["", "", "topic", "topic"]);
     assert_eq!(cache.widths[0], cache.widths[1]);
     assert!(cache.widths[0] < cache.widths[3]);
     for tab in &mut list[..3] {
@@ -1785,9 +1838,25 @@ fn git_tab_keeps_the_branch_and_drops_only_the_generated_folder_title() {
     assert!(refresh(&list, &mut cache));
     assert_eq!(
         cache.titles,
-        ["File Browser", "File Browser", "Git · review", "Git · repo"]
+        [
+            "File · /src/b/work/repo",
+            "File · /src/b/work/repo",
+            "Git · review",
+            "Git · repo"
+        ]
     );
-    assert_eq!(cache.branches[0], "topic");
+    assert_eq!(cache.branches, ["", "", "topic", "topic"]);
+    if let TabContentView::Git { folder, .. } = &mut list[0].content {
+        *folder = WirePath::new(format!("/src/{}/repo", "long/".repeat(160)));
+    }
+    assert!(refresh(&list, &mut cache));
+    assert!(cache.titles[0].starts_with("File · …"));
+    assert!(cache.titles[0].ends_with("/repo"));
+    if let TabContentView::Git { folder, .. } = &mut list[0].content {
+        *folder = None;
+    }
+    assert!(refresh(&list, &mut cache));
+    assert_eq!(cache.titles[0], "File");
     list[0].content = list[3].content.clone();
     assert!(refresh(&list, &mut cache));
     assert_eq!(cache.titles[0], "Git · repo");
@@ -1888,7 +1957,7 @@ fn the_cut_is_the_same_on_two_frames() {
     let (font_key, max) = (bar.cache.font_key, bar.cache.max_width);
     assert!(!bar.cache.refresh(
         &t,
-        &[],
+        labels(&[]),
         font_key,
         dot(max),
         |_| panic!("measured again"),
@@ -1907,7 +1976,7 @@ fn a_new_longest_tab_cuts_again() {
     assert_eq!(max, TAB_MAX_WIDTH_DEFAULT, "the cap in a 1600-wide bar");
     assert!(!bar.cache.refresh(
         &t,
-        &[],
+        labels(&[]),
         font_key,
         dot(max),
         |_| panic!("measured with the same longest tab"),
@@ -1915,7 +1984,7 @@ fn a_new_longest_tab_cuts_again() {
     ));
     assert!(bar.cache.refresh(
         &t,
-        &[],
+        labels(&[]),
         font_key,
         dot(200.0),
         |s| s.chars().count() as f32,
@@ -1983,7 +2052,7 @@ fn a_dropped_label_gives_its_room_to_the_title() {
     // less than its lead and "…" (8): the label goes, the title takes 46.
     assert!(cache.refresh(
         &t,
-        &deco,
+        labels(&deco),
         1,
         dot(fixed_w(RepoMarker::Dot) + 46.0),
         measure,

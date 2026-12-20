@@ -637,9 +637,10 @@ a summary. The diff displays up to 100,000 rows and highlights up to 65,536 matc
 
 ## Branch label and repo marker
 
-Each terminal tab shows the context of its focused terminal. Git and File Browser tabs follow
-their chosen folder. The tab bar shows **Git** or **File Browser** followed by the branch
-unless you rename the tab.
+Each terminal tab shows the context of its focused terminal. Unless you rename the tab, a Git tab
+shows the branch (for example, **Git · main**). A File Browser tab shows the worktree path at
+the root. Open a folder or preview a file to see its repository-relative path, such as
+**File · src/main.rs**. Long paths keep the end so the filename stays visible.
 
 Hover over a tab title or its branch to see the workspace, status, directory, worktree and full branch name when available.
 On a split tab, the tooltip identifies the focused pane. On a Git tab, **Last status** comes from

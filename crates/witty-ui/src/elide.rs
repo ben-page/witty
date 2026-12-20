@@ -164,18 +164,29 @@ pub(crate) fn short_name(name: &str) -> Short<'_> {
 /// only (see the module doc); borrowed when it fits.
 #[must_use]
 pub(crate) fn cut_folder_left(path: &str) -> Short<'_> {
-    let total: f32 = path.chars().map(columns).sum();
-    if total <= FOLDER_COLUMNS {
+    cut_path_left(path, FOLDER_COLUMNS, columns)
+}
+
+/// Keep the end of a path within the caller's width, including the leading ellipsis.
+pub(crate) fn cut_path_left(path: &str, max: f32, width: impl Fn(char) -> f32) -> Short<'_> {
+    let total: f32 = path.chars().map(&width).sum();
+    if total <= max {
         return Short::whole(path);
     }
-    let budget = FOLDER_COLUMNS - columns(ELLIPSIS);
+    let budget = max - width(ELLIPSIS);
+    if budget < 0.0 {
+        return Short {
+            text: Cow::Borrowed(""),
+            cut: true,
+        };
+    }
     // Where each cluster starts, and how wide it is.
     let mut clusters: Vec<(usize, f32)> = Vec::new();
     let mut last = ZWJ;
     for (i, c) in path.char_indices() {
         match clusters.last_mut() {
-            Some(cluster) if zero_width(c) || last == ZWJ => cluster.1 += columns(c),
-            _ => clusters.push((i, columns(c))),
+            Some(cluster) if zero_width(c) || last == ZWJ => cluster.1 += width(c),
+            _ => clusters.push((i, width(c))),
         }
         last = c;
     }

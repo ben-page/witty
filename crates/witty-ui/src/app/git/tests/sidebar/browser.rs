@@ -170,6 +170,7 @@ fn file_browser_opens_head_in_a_full_tab_and_keeps_that_view_on_refresh() {
         let paths = reply(&mut app, None, &[("source", DIR)]);
         let out = app.frame(FrameIn::idle());
         text(&out, "source");
+        text(&out, "File · /repo");
         assert!(!shapes(&out).into_iter().any(|s| matches!(s, egui::Shape::Text(t) if matches!(t.galley.text(), "Graph row" | "Working Copy" | "File Tree"))));
         click(&mut app, "source");
         reply(
@@ -178,6 +179,19 @@ fn file_browser_opens_head_in_a_full_tab_and_keeps_that_view_on_refresh() {
             &[("source/main.rs", FILE)],
         );
         text(&app.frame(FrameIn::idle()), "main.rs");
+        menus::menu(&mut app, "source");
+        click(&mut app, "Open folder");
+        let opened = reply(
+            &mut app,
+            Some(paths[0].clone()),
+            &[("source/main.rs", FILE)],
+        );
+        text(&app.frame(FrameIn::idle()), "File · source");
+        click(&mut app, "main.rs");
+        file_reply(&mut app, &opened[0]);
+        text(&app.frame(FrameIn::idle()), "File · source/main.rs");
+        click(&mut app, "Back");
+        text(&app.frame(FrameIn::idle()), "File · source");
     }
 }
 
@@ -241,8 +255,6 @@ fn file_reply(app: &mut ClientApp, file: &NamedPath) {
     });
     let out = app.frame(FrameIn::idle());
     text(&out, "fn main() {}");
-    text(&out, "README");
-    text(&out, "lib.rs");
 }
 
 #[test]
@@ -256,12 +268,18 @@ fn back_and_forward_restore_expanded_tree_with_file_preview() {
     );
     click(&mut app, "main.rs");
     file_reply(&mut app, &files[0]);
+    let out = app.frame(FrameIn::idle());
+    text(&out, "README");
+    text(&out, "lib.rs");
     click(&mut app, "Back");
     let tree = app.frame(FrameIn::idle());
     text(&tree, "README");
     text(&tree, "lib.rs");
     click(&mut app, "Forward");
     file_reply(&mut app, &files[0]);
+    let out = app.frame(FrameIn::idle());
+    text(&out, "README");
+    text(&out, "lib.rs");
 
     // Leave this tree entirely. Back needs to restore the original folder and preview.
     menus::menu(&mut app, "src");
@@ -270,4 +288,7 @@ fn back_and_forward_restore_expanded_tree_with_file_preview() {
     read_sent(&app);
     click(&mut app, "Back");
     file_reply(&mut app, &files[0]);
+    let out = app.frame(FrameIn::idle());
+    text(&out, "README");
+    text(&out, "lib.rs");
 }

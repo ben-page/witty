@@ -158,6 +158,7 @@ impl ClientApp {
         let model = TabBarModel {
             workspace: &ws.name,
             git: &self.mirror.git_labels,
+            browser_path: &|id| self.git.browser_path(id),
             tabs: &ws.tabs,
             decos: self.mirror.tab_decos(),
             active: usize::try_from(ws.active_tab).unwrap_or(usize::MAX),

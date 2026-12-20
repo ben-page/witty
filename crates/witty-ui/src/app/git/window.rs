@@ -7,6 +7,16 @@ use super::{
 };
 
 impl GitUi {
+    pub(in crate::app) fn browser_path(&self, id: TabId) -> Option<&str> {
+        use witty_protocol::review::explore::Page;
+        let review = &self.views.get(&id)?.review;
+        match review.explorer.as_deref().or(review.listing.as_deref())? {
+            Page::Content(file) => Some(&file.path.label),
+            Page::Tree(tree) => tree.folder.as_ref().map(|folder| folder.label.as_str()),
+            Page::Files(_) => None,
+        }
+    }
+
     /// The server may ignore a read during takeover. Drop the outstanding selection and fetch
     /// a fresh snapshot after an abort. An unanswered approval remains unapproved.
     pub(in crate::app) fn pause(&mut self) {

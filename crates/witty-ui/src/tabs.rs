@@ -214,6 +214,8 @@ pub struct TabBarModel<'a> {
     pub workspace: &'a str,
     /// Last known Git details, without retaining inactive tabs' files and history.
     pub git: &'a HashMap<TabId, GitDetails>,
+    /// The file or folder currently shown inside a browser's worktree.
+    pub browser_path: &'a dyn Fn(TabId) -> Option<&'a str>,
     /// One [`TabDeco`] per tab; a missing one draws no decoration.
     pub decos: &'a [TabDeco],
     /// The active tab's index.
