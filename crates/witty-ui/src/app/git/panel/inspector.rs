@@ -243,16 +243,17 @@ pub(super) fn draw(
             explore::draw(ui, list, c, bare, &mut review.paths, review.list_id, path)
                 .map(Action::Review)
         };
+        let panel = egui::Frame::new().fill(c.git_panel).inner_margin(8.);
         let picked = if width >= 540. {
             Panel::left(("history-files", tab))
                 .default_size(254.)
                 .size_range(180. ..=width * 0.46)
                 .resizable(true)
-                .frame(egui::Frame::new().fill(c.git_panel).inner_margin(9.))
+                .frame(panel)
                 .show(ui, draw)
                 .inner
         } else {
-            ui.scope(draw).inner
+            panel.show(ui, draw).inner
         };
         action = picked.or(action);
         if path.is_none() {
@@ -262,9 +263,13 @@ pub(super) fn draw(
             return action;
         }
         let preview = egui::Frame::new()
-            .inner_margin(egui::Margin {
-                left: 10,
-                ..Default::default()
+            .inner_margin(if view.page() == witty_protocol::GitPageView::Browser {
+                egui::Margin::same(8)
+            } else {
+                egui::Margin {
+                    left: 10,
+                    ..Default::default()
+                }
             })
             .show(ui, |ui| detail::draw(ui, view, choice, c, tab, state));
         return preview.inner.or(action);

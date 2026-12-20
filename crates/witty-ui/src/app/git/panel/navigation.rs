@@ -210,7 +210,9 @@ impl Navigation<'_> {
             divider.center().y,
             egui::Stroke::new(1., c.divider),
         );
-        ui.add(
+        crate::chrome::text_field(
+            ui,
+            self.c,
             egui::TextEdit::singleline(&mut state.filter)
                 .hint_text("Filter repository…")
                 .desired_width(f32::INFINITY),

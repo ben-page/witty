@@ -60,7 +60,7 @@ fn kind(mode: u32) -> &'static str {
 fn title(ui: &mut Ui, at: &Oid, text: &str, c: &ChromeColors) {
     ui.colored_label(c.link_text, RichText::new(short(at)).monospace())
         .on_hover_text(at.as_str());
-    ui.add(Label::new(RichText::new(text).strong()).truncate())
+    ui.add(Label::new(RichText::new(text).strong().color(c.strong)).truncate())
         .on_hover_text(text);
 }
 
@@ -74,8 +74,17 @@ fn tree(
 ) -> Option<Intent> {
     let mut action = None;
     let current = t.folder.as_ref().map_or("/", |p| p.label.as_str());
-    ui.horizontal(|ui| {
-        if let Some(folder) = &t.folder {
+    egui::Frame::new()
+        .fill(c.field)
+        .stroke(egui::Stroke::new(crate::chrome::EDGE_W, c.field_edge))
+        .corner_radius(6.)
+        .inner_margin(egui::Margin::symmetric(8, 4))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.horizontal(|ui| title(ui, &t.at, current, c));
+        });
+    if let Some(folder) = &t.folder {
+        ui.horizontal_wrapped(|ui| {
             if ui.button("Up").clicked() {
                 action = Some(Intent::Tree {
                     at: t.at.clone(),
@@ -89,11 +98,8 @@ fn tree(
                     follow: false,
                 });
             }
-        } else {
-            ui.strong("Tree");
-        }
-        title(ui, &t.at, current, c);
-    });
+        });
+    }
     if let Some(page) = pager(ui, t.page, t.more) {
         action = Some(Intent::Explore(Request::Tree {
             at: t.at.clone(),

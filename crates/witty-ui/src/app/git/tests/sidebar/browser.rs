@@ -169,7 +169,26 @@ fn file_browser_opens_head_in_a_full_tab_and_keeps_that_view_on_refresh() {
         );
         let paths = reply(&mut app, None, &[("source", DIR)]);
         let out = app.frame(FrameIn::idle());
-        text(&out, "source");
+        let source = text(&out, "source").1;
+        let path = text(&out, "/").1;
+        let field = shapes(&out)
+            .into_iter()
+            .find_map(|s| match s {
+                egui::Shape::Rect(r)
+                    if r.fill == app.chrome.field
+                        && r.stroke.color == app.chrome.field_edge
+                        && r.rect.contains_rect(path) =>
+                {
+                    Some(r.rect)
+                }
+                _ => None,
+            })
+            .expect("tree location field");
+        assert!(field.bottom() <= source.top());
+        assert!(
+            (field.left() - app.mirror.area().left() - 8.).abs() < 1.,
+            "{field:?}"
+        );
         text(&out, "Files · /repo");
         assert!(!shapes(&out).into_iter().any(|s| matches!(s, egui::Shape::Text(t) if matches!(t.galley.text(), "Graph row" | "Working Copy" | "File Tree"))));
         click(&mut app, "source");

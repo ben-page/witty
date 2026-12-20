@@ -65,7 +65,7 @@ pub(super) fn draw(
     let action = toolbar(ui, mirror, tab, view, c, state);
     if view.page() == GitPageView::Browser {
         return egui::CentralPanel::default()
-            .frame(frame(c, c.field))
+            .frame(egui::Frame::NONE.fill(c.field))
             .show(ui, |ui| {
                 let Some(selection) = view.selected() else {
                     ui.centered_and_justified(|ui| ui.weak("No commits to browse"));

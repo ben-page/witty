@@ -39,13 +39,14 @@ pub(super) fn draw(
     if ui.available_height() > 200. || !paths.filter.is_empty() {
         egui::Frame::new().inner_margin(6.).show(ui, |ui| {
             ui.horizontal(|ui| {
-                changed = ui
-                    .add(
-                        egui::TextEdit::singleline(&mut paths.filter)
-                            .hint_text("Filter files…")
-                            .desired_width((ui.available_width() - 64.).max(48.)),
-                    )
-                    .changed();
+                changed = crate::chrome::text_field(
+                    ui,
+                    cx.c,
+                    egui::TextEdit::singleline(&mut paths.filter)
+                        .hint_text("Filter files…")
+                        .desired_width((ui.available_width() - 64.).max(48.)),
+                )
+                .changed();
                 if ui
                     .button(if paths.flat { "Tree" } else { "List" })
                     .clicked()
