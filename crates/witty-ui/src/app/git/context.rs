@@ -166,7 +166,12 @@ impl Menu<'_, '_> {
             ("New branch…", Page::Create, Key::B),
             ("New tag…", Page::NewTag, Key::G),
         ] {
-            if shortcut(ui, label, Modifiers::COMMAND | Modifiers::SHIFT, key) {
+            if shortcut(
+                ui,
+                label,
+                Modifiers::COMMAND | Modifiers::SHIFT | Modifiers::ALT,
+                key,
+            ) {
                 self.state.manage.open(&cx, page, None);
             }
         }

@@ -82,6 +82,7 @@ impl Item {
 const FILE: &[Item] = &[
     Id(C::NewWindow),
     Id(C::OpenGit),
+    Id(C::FileBrowser),
     Sep,
     Id(C::CommandPalette),
     Id(C::OpenSettings),

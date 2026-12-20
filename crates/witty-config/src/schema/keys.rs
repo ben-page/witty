@@ -52,6 +52,7 @@ macro_rules! actions {
 actions! {
     NewTab => "new_tab", "Open a new tab.";
     OpenGit => "open_git", "Open Git in the current workspace.";
+    FileBrowser => "file_browser", "Browse committed files in a new tab.";
     NewWindow => "new_window", "Open a new window on a new workspace.";
     ClosePane => "close_pane", "Close the focused pane.";
     SplitRight => "split_right", "Split the focused pane side by side.";
@@ -106,8 +107,8 @@ actions! {
     TabStyleScroll => "tab_style_scroll", "Scroll tabs that do not fit (unbound by default).";
     TabPositionTop => "tab_position_top", "Put the tab bar at the top of the window (unbound by default).";
     TabPositionBottom => "tab_position_bottom", "Put the tab bar at the bottom of the window (unbound by default).";
-    NewWorkspace => "new_workspace", "Start a new workspace (unbound by default).";
-    WorkspaceManager => "workspace_manager", "Manage saved and running workspaces (unbound by default).";
+    NewWorkspace => "new_workspace", "Start a new workspace.";
+    WorkspaceManager => "workspace_manager", "Manage saved and running workspaces.";
     RenameWorkspace => "rename_workspace", "Rename this window's workspace (unbound by default).";
     EndWorkspace => "end_workspace", "End this window's workspace (unbound by default).";
     ToggleActivityPanel => "toggle_activity_panel", "Show or hide the focused terminal's activity panel.";
@@ -246,6 +247,11 @@ pub fn default_bindings() -> Vec<(Chord, Action)> {
     use Action::*;
     vec![
         (chord(true, true, false, "t"), NewTab),
+        (chord(true, true, false, "g"), OpenGit),
+        (chord(true, true, false, "b"), FileBrowser),
+        (chord(true, true, false, "e"), WorkspaceManager),
+        (chord(true, true, false, "d"), NewWorkspace),
+        (chord(true, true, false, "h"), ReopenClosed),
         (chord(true, true, false, "n"), NewWindow),
         (chord(true, true, false, "w"), ClosePane),
         (chord(false, true, true, "right"), SplitRight),
@@ -577,6 +583,11 @@ mod tests {
     fn default_bindings_match_spec() {
         let table = [
             ("ctrl+shift+t", Action::NewTab),
+            ("ctrl+shift+g", Action::OpenGit),
+            ("ctrl+shift+b", Action::FileBrowser),
+            ("ctrl+shift+e", Action::WorkspaceManager),
+            ("ctrl+shift+d", Action::NewWorkspace),
+            ("ctrl+shift+h", Action::ReopenClosed),
             ("ctrl+shift+n", Action::NewWindow),
             ("ctrl+shift+w", Action::ClosePane),
             ("alt+shift+right", Action::SplitRight),
@@ -622,13 +633,13 @@ mod tests {
             .collect();
         assert_eq!(default_bindings(), expected);
         assert_eq!(bindings(&KeyOverrides::default()).unwrap(), expected);
-        assert_eq!(Action::ALL.len(), 68);
+        assert_eq!(Action::ALL.len(), 69);
         assert!(
             "open_git"
                 .parse::<Action>()
                 .is_ok_and(|a| a == Action::OpenGit)
         );
-        assert!(expected.iter().all(|(_, a)| *a != Action::OpenGit));
+
         for a in Action::ALL {
             assert_eq!(a.name().parse::<Action>().unwrap(), *a);
         }
@@ -786,7 +797,7 @@ mod tests {
     #[test]
     fn override_replaces_and_conflicts_rejected() {
         let b = bindings(&ov(&[("new_tab", "ctrl+shift+k")])).unwrap();
-        assert_eq!(b.len(), 39);
+        assert_eq!(b.len(), default_bindings().len());
         assert!(b.contains(&(parse_chord("ctrl+shift+k").unwrap(), Action::NewTab)));
         assert!(
             !b.iter()
@@ -809,7 +820,7 @@ mod tests {
     }
 
     #[test]
-    fn workspace_actions_parse_by_name_and_ship_unbound() {
+    fn workspace_actions_parse_by_name_and_rename_ships_unbound() {
         assert_eq!(
             "new_workspace".parse::<Action>().unwrap(),
             Action::NewWorkspace
@@ -818,13 +829,11 @@ mod tests {
             "rename_workspace".parse::<Action>().unwrap(),
             Action::RenameWorkspace
         );
-        for a in [
-            Action::NewWorkspace,
-            Action::RenameWorkspace,
-            Action::WorkspaceManager,
-        ] {
-            assert!(!default_bindings().iter().any(|(_, b)| *b == a), "{a:?}");
-        }
+        assert!(
+            !default_bindings()
+                .iter()
+                .any(|(_, b)| *b == Action::RenameWorkspace)
+        );
         let b = bindings(&ov(&[("rename_workspace", "ctrl+alt+r")])).unwrap();
         assert!(b.contains(&(parse_chord("ctrl+alt+r").unwrap(), Action::RenameWorkspace)));
     }
@@ -948,7 +957,7 @@ mod tests {
     #[test]
     fn none_unbinds_a_default() {
         let b = bindings(&ov(&[("new_tab", "none")])).unwrap();
-        assert_eq!(b.len(), 38);
+        assert_eq!(b.len(), default_bindings().len() - 1);
         assert!(!b.iter().any(|(_, a)| *a == Action::NewTab));
         // Capitals, and an action that ships unbound.
         assert!(bindings(&ov(&[("copy", "None")])).is_ok());
@@ -1013,7 +1022,7 @@ mod tests {
     #[test]
     fn every_shipped_binding_and_shortcut_is_bindable() {
         let defaults = default_bindings();
-        assert_eq!(defaults.len(), 39);
+        assert_eq!(defaults.len(), 44);
         for (c, a) in &defaults {
             assert!(check_bindable(c, a.name()).is_ok(), "{}: {c:?}", a.name());
         }

@@ -4,7 +4,8 @@ expression: out
 ---
 File (f)
   n New Window [Ctrl+Shift+N]
-  g Open Git
+  g Open Git [Ctrl+Shift+G]
+  b File Browser [Ctrl+Shift+B]
   ---
   p Command Palette… [Ctrl+Shift+P]
   s Settings… [Ctrl+Comma]
@@ -59,7 +60,7 @@ Tab (t)
   g Go to Tab ›
     1 zsh [Ctrl+Alt+1] (selected)
     2 vim [Ctrl+Alt+2]
-  e Reopen Last Closed
+  e Reopen Last Closed [Ctrl+Shift+H]
   y Recently Closed ›
     1 vim — /tmp
     2 htop
@@ -68,13 +69,13 @@ Tab (t)
     t Top (selected)
     b Bottom
 Workspace (w)
-  n New Workspace…
+  n New Workspace… [Ctrl+Shift+D]
   r Rename Workspace…
   e End Workspace…
   w Switch to Workspace ›
     1 witty (selected)
     2 notes (in another window)
-  a Workspace Manager…
+  a Workspace Manager… [Ctrl+Shift+E]
   o Open Overview [Ctrl+Shift+O]
   ---
   m Move Tab to Workspace ›

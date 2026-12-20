@@ -45,9 +45,10 @@ pub const PINNED_W: f32 = TAB_H + PINNED_LIST_W;
 const GLYPH: &str = "+";
 
 /// The table commands of the "▾" list, after the profiles, in order.
-const COMMANDS: [CommandId; 4] = [
+const COMMANDS: [CommandId; 5] = [
     CommandId::NewWindow,
     CommandId::OpenGit,
+    CommandId::FileBrowser,
     CommandId::SplitRight,
     CommandId::SplitDown,
 ];
@@ -57,8 +58,6 @@ const COMMANDS: [CommandId; 4] = [
 pub enum NewItem {
     /// A tab with the profile at this index.
     Profile(usize),
-    /// A full-tab Git file tree.
-    FileBrowser,
     /// A line between the profiles and the rest.
     Separator,
     /// A table command (New Window, the splits): its spec's label.
@@ -74,9 +73,6 @@ pub fn new_menu_items(profiles: usize, facts: &WindowFacts<'_>) -> Vec<NewItem> 
     for id in COMMANDS {
         if id.offer(facts).is_some() {
             v.push(NewItem::Command(id));
-            if id == CommandId::OpenGit {
-                v.push(NewItem::FileBrowser);
-            }
         }
     }
     v
@@ -90,9 +86,6 @@ pub fn new_menu_items(profiles: usize, facts: &WindowFacts<'_>) -> Vec<NewItem> 
 pub fn item_command(item: &NewItem, facts: &WindowFacts<'_>) -> Option<Command> {
     match *item {
         NewItem::Profile(i) => Some(Command::NewTabWith(i)),
-        NewItem::FileBrowser => facts
-            .has_workspace
-            .then_some(Command::FileBrowser(facts.key_target)),
         NewItem::Separator => None,
         NewItem::Command(id) => id.offer(facts).and_then(|o| o.command),
     }
@@ -309,7 +302,6 @@ fn list_menu(
                     ui.separator();
                     continue;
                 }
-                NewItem::FileBrowser => Some(("File Browser", None)),
                 NewItem::Profile(i) => profiles
                     .get(i)
                     .map(|p| (p.text.as_str(), p.shortcut.as_deref())),
@@ -403,7 +395,7 @@ mod tests {
                 NewItem::Profile(0),
                 NewItem::Separator,
                 NewItem::Command(CommandId::OpenGit),
-                NewItem::FileBrowser,
+                NewItem::Command(CommandId::FileBrowser),
                 NewItem::Command(CommandId::SplitRight),
                 NewItem::Command(CommandId::SplitDown)
             ]
@@ -428,7 +420,7 @@ mod tests {
                 NewItem::Separator,
                 NewItem::Command(CommandId::NewWindow),
                 NewItem::Command(CommandId::OpenGit),
-                NewItem::FileBrowser,
+                NewItem::Command(CommandId::FileBrowser),
                 NewItem::Command(CommandId::SplitRight),
                 NewItem::Command(CommandId::SplitDown)
             ]
@@ -449,12 +441,15 @@ mod tests {
     fn file_browser_works_from_terminal_and_git_tabs() {
         for term in [None, Some(TerminalId::from(7))] {
             assert_eq!(
-                item_command(&NewItem::FileBrowser, &showing(term)),
+                item_command(&NewItem::Command(CommandId::FileBrowser), &showing(term)),
                 Some(Command::FileBrowser(term))
             );
         }
         assert_eq!(
-            item_command(&NewItem::FileBrowser, &WindowFacts::empty()),
+            item_command(
+                &NewItem::Command(CommandId::FileBrowser),
+                &WindowFacts::empty()
+            ),
             None
         );
     }
@@ -488,7 +483,7 @@ mod tests {
             |bindings: &[(Chord, Action)], id: CommandId| chord_label(bindings, id.spec().action);
         for id in COMMANDS {
             let got = shortcuts.of(id).map(str::to_owned);
-            assert_eq!(got.is_some(), id != CommandId::OpenGit, "{id:?}");
+            assert!(got.is_some(), "{id:?}");
             assert_eq!(got, label(&bindings, id), "{id:?}");
         }
         // A settings reload rebuilds them from the new bindings.

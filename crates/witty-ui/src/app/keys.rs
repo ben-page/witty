@@ -529,6 +529,7 @@ mod tests {
     /// the table pinned before the command table.
     const OUTCOMES: &str = r"
 action                 none                   none+closed            one                            two                            split                          scratch                         single                         closed                         selection
+file_browser           -                      -                      FileBrowser(Some(t(1)))            FileBrowser(Some(t(1)))            FileBrowser(Some(t(1)))            FileBrowser(Some(t(99)))            FileBrowser(Some(t(1)))            FileBrowser(Some(t(1)))            FileBrowser(Some(t(1)))
 open_git               -                      -                      OpenGit(Some(t(1)))            OpenGit(Some(t(1)))            OpenGit(Some(t(1)))            OpenGit(Some(t(99)))            OpenGit(Some(t(1)))            OpenGit(Some(t(1)))            OpenGit(Some(t(1)))
 new_tab                NewTab                 NewTab                 NewTab                         NewTab                         NewTab                         NewTab                          NewTab                         NewTab                         NewTab
 # In single window mode, NewWindow starts a workspace in this window.

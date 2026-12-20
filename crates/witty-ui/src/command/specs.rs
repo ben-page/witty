@@ -193,6 +193,9 @@ commands! {
     /// Open Git at the keyboard's terminal or pick a folder.
     OpenGit: "Open Git", Action::OpenGit, |f| in_workspace(f, Command::OpenGit(keys(f))) =>
         letter('g');
+    /// Browse committed files in a new tab.
+    FileBrowser: "File Browser", Action::FileBrowser, |f| in_workspace(f, Command::FileBrowser(keys(f))) =>
+        letter('b');
     /// Open a window on a new workspace (single window mode: start one here).
     NewWindow: "New Window", Action::NewWindow, |_| Some(Command::NewWindow) =>
         offered(opens), letter('n');

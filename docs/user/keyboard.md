@@ -83,7 +83,7 @@ greyed, not removed, so its letter stays. The built-in letters are pinned by a t
 Menu letters: File **f**, Edit **e**, Pane **p**, Tab **t**, Workspace **w**, Help **h**. Entries, in the menu's
 order:
 
-- **File**: New Window **n**, Open Git **g**, Command Palette **p**, Settings **s**, Close Window **c**, Quit and End Everything
+- **File**: New Window **n**, Open Git **g**, File Browser **b**, Command Palette **p**, Settings **s**, Close Window **c**, Quit and End Everything
   **q**.
 - **Edit**: Copy **c**, Paste **p**, Paste Raw **r**, Select All **a**, Find **f**, Select Mode **m**, Font Bigger
   **b**, Font Smaller **s**, Font Reset **0**, Save Font Size as Default **d**, Witty Mode **w**.
@@ -131,12 +131,14 @@ menu_mode = "f10"
 
 ## Reviewing Git changes
 
-Choose **Open Git** in the command palette or press the File menu chord followed by **g**.
+Press **Ctrl+Shift+G** for Open Git or **Ctrl+Shift+B** for File Browser.
+Both commands are also in the File menu and command palette.
 In a [Git tab](workspaces.md#git-tabs), search and filter fields take text directly.
 A hidden terminal does not receive it.
 
 - In History, click a commit and Ctrl-click a second one (Command-click on macOS) to
   [compare them](workspaces.md#compare-commits). Double-click a commit to browse its tree.
+  With a commit menu open, **Ctrl+Alt+Shift+B** starts a branch and **Ctrl+Alt+Shift+G** starts a tag.
   In **Search history**, press **Enter** in a field to apply a search.
 - In a diff, click a line and use **Up** and **Down** to move. Hold **Shift** to extend the
   selection. **Ctrl+C** copies selected lines. The **Copy** button copies the whole preview.
@@ -223,7 +225,7 @@ A selection larger than 63 MiB, made with the keyboard or the mouse, is not copi
 
 The menus are by noun.
 
-- **File**: New Window, [Open Git](workspaces.md#git-tabs), Command Palette, Settings (the [Settings dialog](settings.md#the-settings-dialog), shown with
+- **File**: New Window, [Open Git](workspaces.md#git-tabs), File Browser, Command Palette, Settings (the [Settings dialog](settings.md#the-settings-dialog), shown with
   its shortcut Ctrl+Comma), Close Window, Quit and End Everything.
 - **Edit**: Copy, Paste, Paste Raw, Select All, Find, Select Mode, Font Bigger, Font Smaller, Font Reset, Save Font
   Size as Default, Witty Mode (checked while on).
@@ -261,6 +263,11 @@ Every shortcut can be remapped with `[keys]` in `config.toml`; see below.
 | Action | Shortcut |
 |---|---|
 | `new_tab` | Ctrl+Shift+T |
+| `open_git` | Ctrl+Shift+G |
+| `file_browser` | Ctrl+Shift+B |
+| `new_workspace` | Ctrl+Shift+D |
+| `workspace_manager` | Ctrl+Shift+E |
+| `reopen_closed` | Ctrl+Shift+H |
 | `new_window` | Ctrl+Shift+N |
 | `close_pane` | Ctrl+Shift+W |
 | `split_right` | Alt+Shift+Right |
@@ -304,8 +311,8 @@ alternate file) in some terminals. While the second or sixth profile exists, Wit
 still send those keys. To give a chord back to programs, give the profile in that place its own `shortcut`.
 
 These actions have no shortcut until you bind one: `paste_raw` (paste with control characters kept),
-`open_git`, `promote_scratch`, `promote_pane`, `move_tab_to_new_window`, `close_window`, `quit_all`, `resize_left`,
-`resize_right`, `resize_up`, `resize_down`, `close_tab`, `rename_tab`, `reopen_closed`, `new_workspace`, `workspace_manager`,
+`promote_scratch`, `promote_pane`, `move_tab_to_new_window`, `close_window`, `quit_all`, `resize_left`,
+`resize_right`, `resize_up`, `resize_down`, `close_tab`, `rename_tab`,
 `rename_workspace`, `end_workspace` (ends this window's workspace, after asking; see
 [ending a workspace](workspaces.md#ending-a-workspace)), `show_shortcuts`, `open_user_guides`,
 `show_tab_markers` (the Tab markers legend), `show_about`, `save_font_size`, `close_other_tabs`, `tab_style_wrap`,

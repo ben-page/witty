@@ -70,6 +70,7 @@ fn every_action_is_in_one_group() {
         [
             Action::NewWindow,
             Action::OpenGit,
+            Action::FileBrowser,
             Action::CommandPalette,
             Action::OpenSettings,
             Action::CloseWindow,
