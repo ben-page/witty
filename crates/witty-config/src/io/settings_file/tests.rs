@@ -51,7 +51,9 @@ fn next_read(w: &SettingsFile, wakes: &Wakes) -> FileRead {
 fn next_reload(w: &SettingsFile, wakes: &Wakes) -> Loaded {
     match next_read(w, wakes) {
         FileRead::Reload(loaded) => loaded,
-        other @ FileRead::Saved(_) => panic!("a reload, not {other:?}"),
+        other @ (FileRead::Saved(_) | FileRead::Discovered { .. }) => {
+            panic!("a reload, not {other:?}")
+        }
     }
 }
 
@@ -59,7 +61,9 @@ fn next_reload(w: &SettingsFile, wakes: &Wakes) -> Loaded {
 fn next_saved(w: &SettingsFile, wakes: &Wakes) -> SaveOutcome {
     match next_read(w, wakes) {
         FileRead::Saved(outcome) => outcome,
-        other @ FileRead::Reload(_) => panic!("a Save's outcome, not {other:?}"),
+        other @ (FileRead::Reload(_) | FileRead::Discovered { .. }) => {
+            panic!("a Save's outcome, not {other:?}")
+        }
     }
 }
 
@@ -128,7 +132,7 @@ fn a_batch_answers_with_the_file_read_back() {
         TabStyle::Scroll,
         "the rest of the file"
     );
-    assert_eq!(settings, load(&path, &Settings::default()).settings);
+    assert_eq!(settings, crate::load(&path, &Settings::default()).settings);
 }
 
 #[test]
@@ -214,6 +218,9 @@ fn a_reload_while_changes_wait_is_sent_at_once_and_writes_nothing() {
     // As `SettingsFile::save` counts it.
     pending.add(change[0].key);
     Worker {
+        defaults: Settings::default(),
+        scan: None,
+        using_builtins: false,
         path: path.clone(),
         last: Settings::default(),
         delay: NEVER,
@@ -414,4 +421,127 @@ fn a_batch_of_changes_keeps_one_unlocked_reason_and_every_error() {
     // Nothing unlocked, nothing failed.
     let (unlocked, errors) = write_each(&edits, |_| Ok(Saved::Locked));
     assert!(unlocked.is_none() && errors.is_empty());
+}
+
+#[test]
+fn discovered_builtins_follow_the_scan_across_reloads_and_default_profile_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    let (worker, wakes) = start(&path, NEVER);
+    let mut scan = Installed::default();
+    scan.shells
+        .push(crate::InstalledShell::new("zsh", "Zsh", "/usr/bin/zsh"));
+    worker.discover(scan.clone(), dir.path().to_owned());
+    let FileRead::Discovered { file, added } = next_read(&worker, &wakes) else {
+        panic!("expected scan")
+    };
+    assert_eq!(file.settings.profiles, builtin_profiles(&scan));
+    assert_eq!(added, [] as [String; 0]);
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    worker.reloader()();
+    assert_eq!(
+        next_reload(&worker, &wakes).settings.profiles,
+        builtin_profiles(&scan)
+    );
+    let edit = entry("default_profile")
+        .unwrap()
+        .edit(&SettingValue::Str("Zsh".into()));
+    assert!(worker.save_now(vec![edit]));
+    let SaveOutcome::Written(saved) = next_saved(&worker, &wakes) else {
+        panic!("expected save")
+    };
+    assert_eq!(saved.settings.default_profile_index(), 1);
+    assert!(!std::fs::read_to_string(&path).unwrap().contains("profiles"));
+}
+
+#[test]
+fn a_failed_reservation_leaves_the_first_profile_save_unwritten() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    let (worker, wakes) = start(&path, NEVER);
+    let mut scan = Installed::default();
+    scan.shells
+        .push(crate::InstalledShell::new("zsh", "Zsh", "/usr/bin/zsh"));
+    worker.discover(scan.clone(), dir.path().to_owned());
+    let FileRead::Discovered { file, .. } = next_read(&worker, &wakes) else {
+        panic!("expected scan")
+    };
+    let shell = file.settings.profiles[0].clone();
+    let edit = SettingEdit::profiles(vec![crate::ProfileWrite::new(
+        Some(shell.clone()),
+        shell.clone(),
+    )]);
+    std::fs::write(dir.path().join("discovered-profiles.json"), "invalid").unwrap();
+    assert!(worker.save_now(vec![edit]));
+    assert!(matches!(
+        next_saved(&worker, &wakes),
+        SaveOutcome::Failed { .. }
+    ));
+    assert!(!path.exists());
+}
+
+#[test]
+fn deleting_a_builtin_on_the_first_save_keeps_it_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    let (worker, wakes) = start(&path, NEVER);
+    let mut scan = Installed::default();
+    scan.shells
+        .push(crate::InstalledShell::new("zsh", "Zsh", "/usr/bin/zsh"));
+    worker.discover(scan.clone(), dir.path().to_owned());
+    let FileRead::Discovered { file, .. } = next_read(&worker, &wakes) else {
+        panic!("expected scan")
+    };
+    let shell = file.settings.profiles[0].clone();
+    let edit = SettingEdit::profiles(vec![crate::ProfileWrite::new(
+        Some(shell.clone()),
+        shell.clone(),
+    )]);
+    assert!(worker.save_now(vec![edit]));
+    let SaveOutcome::Written(saved) = next_saved(&worker, &wakes) else {
+        panic!("expected save")
+    };
+    assert_eq!(saved.settings.profiles, std::slice::from_ref(&shell));
+    worker.discover(scan, dir.path().to_owned());
+    let FileRead::Discovered { file, added } = next_read(&worker, &wakes) else {
+        panic!("expected scan")
+    };
+    assert_eq!(added, [] as [String; 0]);
+    assert_eq!(file.settings.profiles, [shell]);
+}
+
+#[test]
+fn a_skipped_scan_never_records_an_unseen_profile_on_save() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    std::fs::write(&path, "[[profiles]]\nname=''\n").unwrap();
+    let (worker, wakes) = start(&path, NEVER);
+    let mut scan = Installed::default();
+    scan.shells
+        .push(crate::InstalledShell::new("zsh", "Zsh", "/usr/bin/zsh"));
+    worker.discover(scan.clone(), dir.path().to_owned());
+    assert!(matches!(
+        next_read(&worker, &wakes),
+        FileRead::Discovered { .. }
+    ));
+    std::fs::write(&path, "[[profiles]]\nname='Work'\n").unwrap();
+    worker.reloader()();
+    let work = next_reload(&worker, &wakes).settings.profiles[0].clone();
+    let mut changed = work.clone();
+    changed.name = "Office".into();
+    assert!(
+        worker.save_now(vec![SettingEdit::profiles(vec![crate::ProfileWrite::new(
+            Some(work),
+            changed
+        )])])
+    );
+    assert!(matches!(
+        next_saved(&worker, &wakes),
+        SaveOutcome::Written(_)
+    ));
+    worker.discover(scan, dir.path().to_owned());
+    let FileRead::Discovered { added, .. } = next_read(&worker, &wakes) else {
+        panic!("expected scan")
+    };
+    assert_eq!(added, ["Zsh"]);
 }

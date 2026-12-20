@@ -9,6 +9,8 @@
 //! - **the order of reads:** two `save_now`s are answered by two
 //!   [`FileRead::Saved`], in order, each carrying its own edit's value, and
 //!   no other read comes;
+//! - **discovery:** a scan returns the installed built-ins with no additions
+//!   to announce for an empty file;
 //! - **a pending key:** after `save`, its key is pending and another is not;
 //!   once the work is done it is not, and the next Save's read-back holds
 //!   the value;
@@ -21,7 +23,7 @@
 //! What the trait cannot do comes from a [`PortHarness`]: a new port over
 //! its own file, a barrier, a stop. The harness's port does not watch its
 //! file (a watcher's reads of the suite's own writes would come at times the
-//! suite does not control), so every read is a Save's. A port the test plays
+//! suite does not control), so each read follows a Save or a scan. A port the test plays
 //! the writer for (a test port fed reads by hand) is outside the contract.
 //! The suite does no file I/O: the harness owns the files. Every wait is a
 //! channel receive with a deadline or the harness's `settle`.
@@ -71,6 +73,7 @@ pub trait PortHarness {
 /// On a violation of the contract, naming it.
 pub fn settings_port_conformance<H: PortHarness>(harness: &mut H) {
     reads_come_in_order(harness);
+    discovery_reads_back_installed_profiles(harness);
     a_saved_key_is_pending_until_written(harness);
     a_stopped_writer_saves_nothing(harness);
     the_last_wake_given_is_called(harness);
@@ -128,6 +131,26 @@ fn reads_come_in_order<H: PortHarness>(harness: &mut H) {
         port.try_read().is_none(),
         "two Saves must be answered by two reads, no more"
     );
+}
+
+/// An empty config uses the scan's built-ins and announces no additions.
+fn discovery_reads_back_installed_profiles<H: PortHarness>(harness: &mut H) {
+    let port = harness.start();
+    let mut installed = witty_config::Installed::default();
+    installed.shells.push(witty_config::InstalledShell::new(
+        "zsh",
+        "Zsh",
+        "/usr/bin/zsh",
+    ));
+    let expected = witty_config::builtin_profiles(&installed);
+    port.discover(installed);
+    harness.settle(&port);
+    let Some(FileRead::Discovered { file, added }) = port.try_read() else {
+        panic!("discovery must return the updated settings");
+    };
+    assert_eq!(file.settings.profiles, expected);
+    assert!(added.is_empty(), "built-ins are silent");
+    assert!(port.try_read().is_none(), "one read per scan");
 }
 
 /// A saved key is pending until written; then the file holds it.

@@ -211,6 +211,10 @@ impl ClientApp {
                 own,
                 scratch,
             } => self.close_asks(target, own, scratch),
+            ServerMsg::Installed { agents, shells } => {
+                self.settings
+                    .discover(crate::discovered::installed(agents, shells));
+            }
             ServerMsg::GitExpired {
                 workspace,
                 tab,
@@ -266,7 +270,6 @@ impl ClientApp {
             | ServerMsg::WindowClosed
             | ServerMsg::HandedOff
             | ServerMsg::Exiting
-            | ServerMsg::Installed { .. }
             | ServerMsg::TerminalNotification(_) => {}
         }
     }

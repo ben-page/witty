@@ -24,13 +24,19 @@ pub struct Loaded {
     pub settings: Settings,
     /// Every error, in file order.
     pub errors: Vec<ConfigError>,
+    /// The file was absent or parsed without a `profiles` key.
+    pub uses_builtin_profiles: bool,
 }
 
 impl Loaded {
     /// A load's result.
     #[must_use]
     pub fn new(settings: Settings, errors: Vec<ConfigError>) -> Self {
-        Self { settings, errors }
+        Self {
+            settings,
+            errors,
+            uses_builtin_profiles: false,
+        }
     }
 }
 
@@ -402,6 +408,15 @@ impl<'a> Loader<'a> {
 /// value, one missing from the file takes its default. Text that is not TOML
 /// gives `base` unchanged and one error.
 pub(crate) fn parse(path: &Path, text: &str, base: &Settings) -> Loaded {
+    parse_with_defaults(path, text, base, &Settings::default())
+}
+
+pub(crate) fn parse_with_defaults(
+    path: &Path,
+    text: &str,
+    base: &Settings,
+    defaults: &Settings,
+) -> Loaded {
     let doc = match DeTable::parse(text) {
         Ok(doc) => doc.into_inner(),
         Err(e) => {
@@ -416,12 +431,14 @@ pub(crate) fn parse(path: &Path, text: &str, base: &Settings) -> Loaded {
             return Loaded::new(base.clone(), vec![error]);
         }
     };
-    let defaults = Settings::default();
-    let mut loader = Loader::new(path, text, base, &defaults);
+    let mut loader = Loader::new(path, text, base, defaults);
     for (key, value) in doc {
         let span = key.span();
         loader.key(key.get_ref(), span, value);
     }
+    let uses_builtin_profiles = loader.tied[Tied::Profiles as usize].is_none();
     loader.settle();
-    loader.finish()
+    let mut result = loader.finish();
+    result.uses_builtin_profiles = uses_builtin_profiles;
+    result
 }

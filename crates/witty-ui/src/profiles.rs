@@ -577,10 +577,10 @@ mod tests {
 
     #[test]
     fn profile_source_lists_split_with_profile_when_a_pane_has_focus() {
-        let s = Settings::default();
+        let profiles = default_profiles();
         let b = default_bindings();
         let mut cx = WindowFacts {
-            profiles: &s.profiles,
+            profiles: &profiles,
             bindings: &b,
             ..WindowFacts::empty()
         };

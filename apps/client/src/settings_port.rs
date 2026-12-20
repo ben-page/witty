@@ -2,7 +2,7 @@
 //! file's thread and its watch, started here so `witty-ui` starts neither
 //! (standards §1.1).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -24,19 +24,21 @@ type WakeSlot = Arc<Mutex<Option<SharedWake>>>;
 /// the window says so at its first Save and lets the port go.
 pub struct SettingsFilePort {
     file: Option<SettingsFile>,
+    state_dir: PathBuf,
     wake: WakeSlot,
 }
 
 impl SettingsFilePort {
     /// Starts the file's thread and its watch on `path`. `base` is the
     /// settings the window starts on.
-    pub fn start(path: &Path, base: Settings) -> Self {
-        Self::start_with(path, base, SettingsFile::start)
+    pub fn start(path: &Path, state_dir: PathBuf, base: Settings) -> Self {
+        Self::start_with(path, state_dir, base, SettingsFile::start)
     }
 
     /// [`Self::start`] over `start`, which tests make unwatched.
     fn start_with(
         path: &Path,
+        state_dir: PathBuf,
         base: Settings,
         start: impl FnOnce(&Path, Settings, Duration, Wake) -> Result<SettingsFile, ConfigError>,
     ) -> Self {
@@ -53,11 +55,21 @@ impl SettingsFilePort {
         let file = start(path, base, witty_config::SAVE_DELAY, call)
             .inspect_err(|e| tracing::warn!(error = %e, "settings changes will not be saved"))
             .ok();
-        Self { file, wake }
+        Self {
+            file,
+            state_dir,
+            wake,
+        }
     }
 }
 
 impl SettingsPort for SettingsFilePort {
+    fn discover(&self, installed: witty_config::Installed) {
+        if let Some(file) = &self.file {
+            file.discover(installed, self.state_dir.clone());
+        }
+    }
+
     fn save(&self, edits: Vec<SettingEdit>) {
         if let Some(f) = &self.file {
             f.save(edits);
@@ -118,9 +130,12 @@ mod tests {
     /// queued saves wait for `settle`, a Save or the port's end: a stalled
     /// test thread never sees one written early.
     fn port(path: &Path) -> SettingsFilePort {
-        SettingsFilePort::start_with(path, Settings::default(), |path, base, _, wake| {
-            SettingsFile::start_unwatched(path, base, NEVER, wake)
-        })
+        SettingsFilePort::start_with(
+            path,
+            path.with_file_name("state"),
+            Settings::default(),
+            |path, base, _, wake| SettingsFile::start_unwatched(path, base, NEVER, wake),
+        )
     }
 
     /// Adapters over new, unwatched files, each in its own directory, kept
@@ -210,6 +225,7 @@ mod tests {
         // not running.
         let none = SettingsFilePort {
             file: None,
+            state_dir: PathBuf::default(),
             wake: WakeSlot::default(),
         };
         assert!(!none.is_running());

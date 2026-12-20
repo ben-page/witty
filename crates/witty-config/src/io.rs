@@ -13,11 +13,13 @@ mod watch;
 mod write;
 
 pub use crate::error::WatchError;
-pub use load::load;
 #[cfg(test)]
 pub(crate) use load::load_strict;
+pub use load::{load, load_with_installed};
 pub use settings_file::{SAVE_DELAY, SettingsFile};
 pub use watch::{Watcher, watch, watch_changes};
 #[cfg(test)]
 pub(crate) use write::lock_path;
 pub use write::{Saved, write_settings};
+
+mod discovered;

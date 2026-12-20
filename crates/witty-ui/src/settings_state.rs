@@ -213,6 +213,13 @@ impl SettingsState {
         self.port.as_deref()
     }
 
+    /// Passes the server's scan to the settings writer for the next reload.
+    pub(crate) fn discover(&self, installed: witty_config::Installed) {
+        if let Some(port) = &self.port {
+            port.discover(installed);
+        }
+    }
+
     /// The next read of the file, if the port has one.
     pub(crate) fn try_read(&self) -> Option<FileRead> {
         self.port.as_ref().and_then(|p| p.try_read())

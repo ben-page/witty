@@ -61,6 +61,8 @@ pub(super) fn show_shortcuts(ctx: &Context, rows: &[(String, ShortcutKeys)]) -> 
     let body = |ui: &mut Ui| {
         ui.heading("Keyboard Shortcuts");
         ui.add_space(6.0);
+        // Leave one pixel for the grid's column rounding at the dialog's width cap.
+        ui.set_max_width((ui.available_width() - 1.0 / ui.ctx().pixels_per_point()).max(0.0));
         Grid::new("witty-shortcuts")
             .num_columns(2)
             .striped(true)

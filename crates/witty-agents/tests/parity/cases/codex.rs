@@ -22,9 +22,11 @@ pub fn codex() -> ParityCase {
         name: "Codex",
         adapter: Arc::new(CodexAdapter::new(Some(home.into()))),
         mark: |row| match row {
-            Row::DetectByProcess | Row::BehindShell | Row::Resume | Row::UserDocs => {
-                Mark::Supported
-            }
+            Row::DetectByProcess
+            | Row::BehindShell
+            | Row::Resume
+            | Row::BuiltinProfile
+            | Row::UserDocs => Mark::Supported,
             Row::DetectByProfile
             | Row::DetectHoweverLaunched
             | Row::DetectByHook
@@ -32,7 +34,6 @@ pub fn codex() -> ParityCase {
             Row::SessionAndTitle => Mark::KnownGap(741),
             Row::FileRoots => Mark::KnownGap(742),
             Row::LaunchHooks | Row::GlobalHooks => Mark::KnownGap(743),
-            Row::BuiltinProfile => Mark::KnownGap(744),
             Row::ActivityFromHooks | Row::ActivityFromFiles => Mark::KnownGap(709),
         },
         expect: Expect {

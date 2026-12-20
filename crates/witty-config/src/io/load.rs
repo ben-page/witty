@@ -4,7 +4,7 @@ use std::io;
 use std::path::Path;
 
 use crate::ConfigError;
-use crate::schema::{Loaded, Settings, parse};
+use crate::schema::{Loaded, Settings, parse_with_defaults};
 
 /// Loads settings from `path` over `base`, the settings in use (the defaults
 /// at start).
@@ -20,10 +20,24 @@ use crate::schema::{Loaded, Settings, parse};
 /// Every error is returned, in file order, each with its line and column
 /// and the top-level key it cost ([`ConfigError::key`]).
 pub fn load(path: &Path, base: &Settings) -> Loaded {
+    load_with_defaults(path, base, &Settings::default())
+}
+
+/// Loads settings with the server’s installed programs as the built-in profiles.
+/// Use this before a launch that selects a built-in profile by name.
+pub fn load_with_installed(path: &Path, base: &Settings, installed: &crate::Installed) -> Loaded {
+    let defaults = Settings {
+        profiles: crate::builtin_profiles(installed),
+        ..Settings::default()
+    };
+    load_with_defaults(path, base, &defaults)
+}
+
+pub(super) fn load_with_defaults(path: &Path, base: &Settings, defaults: &Settings) -> Loaded {
     match std::fs::read_to_string(path) {
-        Ok(text) => parse(path, &text, base),
+        Ok(text) => parse_with_defaults(path, &text, base, defaults),
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            Loaded::new(Settings::default(), Vec::new())
+            parse_with_defaults(path, "", base, defaults)
         }
         Err(source) => Loaded::new(
             base.clone(),

@@ -164,7 +164,7 @@ fn a_reorder_rewrites_the_tables_in_place() {
 }
 
 #[test]
-fn add_and_delete_rewrite() {
+fn an_append_preserves_comments_and_a_delete_rewrites() {
     let was = loaded(TWO).profiles;
     let logs = Profile {
         name: "Logs".into(),
@@ -174,7 +174,7 @@ fn add_and_delete_rewrite() {
     let writes = [kept(&was[0]), kept(&was[1]), added(logs)];
     let out = done(TWO, &[save(&writes)]);
     assert!(
-        out.starts_with("# profiles\n[[profiles]]\nname = \"Shell\"\n"),
+        out.starts_with(TWO.split("[font]").next().unwrap()),
         "{out}"
     );
     assert!(at(&out, "\"Logs\"") < at(&out, "[font]"), "{out}");
@@ -195,7 +195,7 @@ fn add_and_delete_rewrite() {
 fn a_file_without_profiles_gets_the_whole_list() {
     let text = "[font]\nsize_px = 15.0\n";
     let built = default_profiles();
-    let writes: Vec<_> = built.iter().map(kept).collect();
+    let writes: Vec<_> = built[..1].iter().map(kept).collect();
     assert_eq!(done(text, &[save(&writes)]), text);
 
     // A reorder writes both.
@@ -323,7 +323,7 @@ fn a_file_without_profiles_gets_them_at_its_end() {
     let text = "[a]\nx = 1\n[b]\ny = 2\n[a.c]\nz = 3\n";
     let mut doc: DocumentMut = text.parse().expect("the fixture parses");
     let built = default_profiles();
-    write_profiles(&mut doc, &[kept(&built[1]), kept(&built[0])]).expect("the write");
+    write_profiles(&mut doc, &[kept(&built[1]), kept(&built[0])], &built).expect("the write");
     let out = doc.to_string();
     assert!(out.starts_with(text), "{out}");
     assert!(at(&out, "[a.c]") < at(&out, "[[profiles]]"), "{out}");

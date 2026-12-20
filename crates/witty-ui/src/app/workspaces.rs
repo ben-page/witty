@@ -343,6 +343,7 @@ mod tests {
     #[test]
     fn new_terminal_target_follows_the_setting_and_the_profile() {
         let mut s = Settings::default();
+        s.profiles = witty_config::default_profiles();
         let name = |i: usize| s.profiles[i].name.clone();
         let focused = Some(t(5));
         let at = |s: &Settings, cmd| new_terminal_target(s, &cmd, focused);

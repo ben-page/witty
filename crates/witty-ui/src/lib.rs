@@ -37,6 +37,7 @@
 //! separators (`panes`), the window icon (`icon`), the scratch terminal's
 //! geometry and keyboard target (`scratch`), dragging tabs between windows
 //! (`tab_drag`),
+//! installed programs for the settings writer (`discovered`),
 //! profiles resolved into launches (`profiles`), the menu bar as data with its
 //! chord letters (`menus::tree`), menu mode's keys (`menus::mode`), the
 //! workspace switcher's rules (`workspaces`), the activity panel's entries, row
@@ -109,6 +110,7 @@ mod conn;
 mod consent;
 mod context;
 mod device_loss;
+mod discovered;
 mod elide;
 mod end_workspace;
 mod field_text;
@@ -171,7 +173,7 @@ mod workspaces;
 
 pub use app::{
     AppError, AppOptions, ClientApp, EditorVars, OpenWindow, SaveScreenshot, Screenshot,
-    WindowLaunch, WindowTarget, first_launch, native_options,
+    WindowLaunch, WindowTarget, first_launch, installed_for_launch, native_options,
 };
 pub use cell::Cell;
 pub use command::{

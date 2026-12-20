@@ -282,13 +282,11 @@ fn profile_names(s: &Settings) -> Vec<&str> {
 }
 
 #[test]
-fn defaults_have_shell_and_claude_code_here() {
+fn defaults_have_only_shell_before_discovery() {
     let s = Settings::default();
-    assert_eq!(profile_names(&s), ["Shell", "Claude Code here"]);
+    assert_eq!(profile_names(&s), ["Shell"]);
     assert_eq!(s.profiles[0].command, None);
     assert_eq!(s.profiles[0].cwd, ProfileCwd::Current);
-    assert_eq!(s.profiles[1].command, Some(vec!["claude".to_owned()]));
-    assert_eq!(s.profiles[1].agent.as_deref(), Some("claude-code"));
     assert_eq!(s.default_profile_index(), 0);
     assert!(s.shell_integration.enabled);
 }
@@ -313,7 +311,10 @@ fn user_profiles_replace_the_defaults() {
 #[test]
 fn default_profile_selects_by_name() {
     let dir = tempfile::tempdir().unwrap();
-    let p = write(&dir, "default_profile = \"Claude Code here\"\n");
+    let p = write(
+        &dir,
+        "default_profile = 'Work'\n[[profiles]]\nname='Home'\n[[profiles]]\nname='Work'\n",
+    );
     assert_eq!(load_strict(&p).unwrap().default_profile_index(), 1);
 }
 
@@ -479,7 +480,7 @@ fn profiles_open_with_ctrl_shift_digit_by_place() {
     let s = Settings::default();
     let actions = crate::bindings(&s.keys).unwrap();
     assert_eq!(
-        crate::profile_bindings(&s.profiles, &actions).unwrap(),
+        crate::profile_bindings(&crate::default_profiles(), &actions).unwrap(),
         vec![(chord("ctrl+shift+1"), 0), (chord("ctrl+shift+2"), 1)]
     );
 

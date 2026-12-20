@@ -196,16 +196,51 @@ fn the_search_finds_the_profiles_page() {
     }
 }
 
+fn claude_installed() -> witty_protocol::ServerMsg {
+    use witty_protocol::{InstalledAgent, ServerMsg, WireName, WireText, WireVec};
+    ServerMsg::Installed {
+        agents: WireVec::cut(vec![InstalledAgent {
+            id: WireText::cut("claude-code"),
+            name: WireName::cut("Claude Code"),
+            command: WireVec::cut(vec![WireText::cut("claude")]),
+        }]),
+        shells: WireVec::default(),
+    }
+}
+
+#[test]
+fn discovered_does_not_announce_additions_over_a_profiles_error() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let broken = "[[profiles]]\nname = ''\n";
+    let (mut app, path) = saving_app(dir.path(), Some(broken));
+    app.handle(claude_installed());
+    settle(&app);
+    app.reload_settings();
+    assert!(has_error_in(app.settings.errors(), "profiles"));
+    assert!(
+        app.notice
+            .as_ref()
+            .unwrap()
+            .0
+            .starts_with("The settings file has")
+    );
+    assert_eq!(std::fs::read_to_string(path).unwrap(), broken);
+    assert!(!dir.path().join("discovered-profiles.json").exists());
+}
+
 #[test]
 fn built_ins_show_and_one_edit_writes_them_all() {
     let dir = tempfile::tempdir().expect("tempdir");
     let font = "[font]\nsize_px = 15.0\n";
     let (mut app, path) = saving_app(dir.path(), Some(font));
-    app.on_settings_loaded(read_back(&path), &[]);
+    app.handle(claude_installed());
+    settle(&app);
     the_dialog(&mut app).category = Category::Profiles;
     let out = frame(&mut app);
     text(&out, "Shell");
     text(&out, "Claude Code here");
+    assert!(app.notice.is_none(), "built-ins are silent");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), font);
     click_on_row(&mut app, "Shell", "↓");
     click_button(&mut app, "Save");
     assert!(closes(&mut app), "closes on the writer's reply");
@@ -217,4 +252,73 @@ fn built_ins_show_and_one_edit_writes_them_all() {
         .map(|p| p.name)
         .collect();
     assert_eq!(back, ["Claude Code here", "Shell"]);
+}
+
+#[test]
+fn discovered_rescans_once_each_time_the_profiles_page_opens() {
+    let scans = |app: &ClientApp| {
+        app.take_sent()
+            .iter()
+            .filter(|m| matches!(m, ClientMsg::RescanInstalled))
+            .count()
+    };
+    let mut app = ClientApp::for_test();
+    open(&mut app);
+    frame(&mut app);
+    assert_eq!(scans(&app), 0);
+    click_text(&mut app, "Profiles");
+    frame(&mut app);
+    assert_eq!(scans(&app), 1);
+    click_text(&mut app, "Terminal");
+    the_dialog(&mut app).query = "launch".into();
+    frame(&mut app);
+    assert_eq!(scans(&app), 0);
+    click_text(&mut app, "Open the Profiles page");
+    frame(&mut app);
+    assert_eq!(scans(&app), 1);
+}
+
+#[test]
+fn discovered_profiles_reach_the_file_and_the_open_dialog_with_one_notice() {
+    use witty_protocol::{
+        InstalledAgent, InstalledShell, ServerMsg, WireName, WirePath, WireText, WireVec,
+    };
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (mut app, path) = saving_app(dir.path(), Some("[[profiles]]\nname = 'Shell'\n"));
+    click_text(&mut app, "Profiles");
+    let installed = ServerMsg::Installed {
+        agents: WireVec::cut(vec![InstalledAgent {
+            id: WireText::cut("codex"),
+            name: WireName::cut("Codex"),
+            command: WireVec::cut(vec![
+                WireText::cut("codex"),
+                WireText::cut("--no-alt-screen"),
+            ]),
+        }]),
+        shells: WireVec::cut(vec![InstalledShell {
+            name: WireName::cut("zsh"),
+            display: WireName::cut("Zsh"),
+            path: WirePath::new("/usr/bin/zsh").expect("short path"),
+        }]),
+    };
+    app.handle(installed.clone());
+    settle(&app);
+    frame(&mut app);
+    assert_eq!(names(&mut app), ["Shell", "Codex here", "Zsh"]);
+    let profiles = read_back(&path).profiles;
+    assert_eq!(profiles, app.settings.get().profiles);
+    assert_eq!(profiles[1].agent.as_deref(), Some("codex"));
+    assert_eq!(
+        profiles[1].command.as_ref().unwrap(),
+        &["codex", "--no-alt-screen"]
+    );
+    assert_eq!(profiles[2].command.as_ref().unwrap(), &["/usr/bin/zsh"]);
+    assert_eq!(
+        app.notice.take().unwrap().0,
+        "Added profiles: Codex here, Zsh"
+    );
+    app.handle(installed);
+    settle(&app);
+    frame(&mut app);
+    assert!(app.notice.is_none(), "a repeat scan adds nothing");
 }

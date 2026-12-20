@@ -27,6 +27,7 @@ pub use catalogue::{Applies, Category, Entry, Kind, entries, entry};
 pub use command::{CommandSplitError, join_command, split_command};
 #[cfg(test)]
 pub(crate) use edit::COMMENTED;
+pub(crate) use edit::edit_with_defaults;
 #[cfg(test)]
 pub(crate) use edit::test_support;
 pub use edit::{SettingEdit, SettingValue, edit_text};
@@ -41,13 +42,12 @@ pub use notifications::{NotificationSettings, NotifyWhen, TraySettings};
 pub use panes::{DEFAULT_UNFOCUSED_DIM, PaneSettings};
 pub use paste::{MAX_CONFIRM_OVER_KIB, PasteSettings};
 pub use profiles::{
-    KNOWN_AGENTS, MAX_PROFILE_AGENT, MAX_PROFILE_ARGS, MAX_PROFILE_ENV, MAX_PROFILE_TEXT, Profile,
-    ProfileCwd, ProfileCwdError, ProfileSplit, ProfileWrite, default_profiles, parse_profile_cwd,
-    profile_bindings,
+    Installed, InstalledAgent, InstalledShell, KNOWN_AGENTS, MAX_PROFILE_AGENT, MAX_PROFILE_ARGS,
+    MAX_PROFILE_ENV, MAX_PROFILE_TEXT, Profile, ProfileCwd, ProfileCwdError, ProfileSplit,
+    ProfileWrite, builtin_profiles, default_profiles, parse_profile_cwd, profile_bindings,
 };
 pub use schemes::{SCHEME_NAMES, scheme};
 pub use selection::{DEFAULT_WORD_CHARS, MAX_WORD_CHARS_BYTES, SelectionSettings};
-pub(crate) use settings::parse;
 pub use settings::{
     ACTIVITY_PANEL_WIDTH_MAX, ACTIVITY_PANEL_WIDTH_MIN, ActivityPanelSettings, ChordModifier,
     ColorScheme, CursorSettings, CursorStyle, FontSettings, GpuSettings, KeyOverrides,
@@ -57,4 +57,5 @@ pub use settings::{
     TAB_MAX_WIDTH_DEFAULT, TAB_MAX_WIDTH_MAX, TAB_MAX_WIDTH_MIN, TabPosition, TabSettings,
     TabStyle, WindowMode, WindowSettings, WorkspaceSettings, profile_problems,
 };
+pub(crate) use settings::{parse, parse_with_defaults};
 pub use shortcuts::{ChordCheck, ShortcutOwner, check_chord, menu_chord_holders};

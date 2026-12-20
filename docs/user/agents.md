@@ -4,6 +4,17 @@ Witty shows what each terminal is doing with a status marker on its tab and in t
 [Overview](notifications-and-tray.md#the-overview). For a coding agent such as Claude Code it also names the tab after
 the agent's session and lists the shell commands the agent runs in an activity panel beside the terminal.
 
+## Launch profiles
+
+Open Settings > Profiles after installing an agent. Witty checks your login shell’s PATH at server startup
+and whenever you open that page. The built-in menu starts with `Shell`, then installed agents such as
+`Claude Code here` and `Codex here`, then other shells. With no configured profiles, this leaves your file untouched.
+
+If you already have `[[profiles]]`, Witty appends new programs once and tells you which it added. Existing shortcut
+positions stay the same. A custom name works too. For example, a profile named `cc` with `agent = "claude-code"`
+already covers Claude Code. Witty remembers these programs so deleting a profile is permanent until you
+[reset discovery](settings.md#profiles).
+
 ## Status markers
 
 | Marker | Status | Means |

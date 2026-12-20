@@ -10,6 +10,13 @@ use crate::schema::Loaded;
 pub enum FileRead {
     /// The watcher saw the file change.
     Reload(Loaded),
+    /// A scan applied to the current file, with names added by this window alone.
+    Discovered {
+        /// The settings including any new profiles.
+        file: Loaded,
+        /// Names to announce, empty for built-ins and previously seen programs.
+        added: Vec<String>,
+    },
     /// A Save ([`SettingsFile::save_now`](crate::SettingsFile::save_now)) was answered.
     Saved(SaveOutcome),
 }

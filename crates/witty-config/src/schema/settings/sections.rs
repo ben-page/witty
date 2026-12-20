@@ -12,7 +12,7 @@ use crate::schema::links::LinksSettings;
 use crate::schema::notifications::{NotificationSettings, TraySettings};
 use crate::schema::panes::PaneSettings;
 use crate::schema::paste::PasteSettings;
-use crate::schema::profiles::{self, Profile, default_profiles};
+use crate::schema::profiles::{self, Installed, Profile, builtin_profiles};
 use crate::schema::selection::SelectionSettings;
 
 /// The rules a table's values keep by themselves. Every table has its own
@@ -760,7 +760,7 @@ pub struct Settings {
     /// each at most [`crate::MAX_PROFILE_TEXT`] bytes with no NUL.
     pub shell: Option<Vec<String>>,
     /// Launchable profiles. A list in the file replaces the built-ins; it must
-    /// not be empty. Default: [`default_profiles`].
+    /// not be empty. Before the server scan, only Shell is known.
     pub profiles: Vec<Profile>,
     /// Name of the profile a plain "new tab" uses; `None` selects the first.
     pub default_profile: Option<String>,
@@ -808,7 +808,7 @@ impl Default for Settings {
             emoji_font: DEFAULT_EMOJI_FONT.to_owned(),
             keys: KeyOverrides::default(),
             shell: None,
-            profiles: default_profiles(),
+            profiles: builtin_profiles(&Installed::default()),
             default_profile: None,
             shell_integration: ShellIntegrationSettings::default(),
             menus: MenuSettings::default(),

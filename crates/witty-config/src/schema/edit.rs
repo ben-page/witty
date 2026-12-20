@@ -6,8 +6,10 @@ use std::path::Path;
 use toml_edit::{DocumentMut, Item, Table, TableLike, Value};
 
 use crate::ConfigError;
+#[cfg(test)]
+use crate::schema::parse;
 use crate::schema::profiles::{PROFILES, ProfileWrite, profiles_value, write_profiles};
-use crate::schema::settings::{Settings, line_col, parse};
+use crate::schema::settings::{Settings, line_col, parse_with_defaults};
 use crate::schema::toml_table::{remove_in, set_toml_in};
 
 /// A value the config file holds: a scalar, a list of strings, or the whole
@@ -94,6 +96,15 @@ impl SettingEdit {
 /// in the new text) of a top-level key that, after the edits, has an error and
 /// was touched by an edit or had no error before.
 pub fn edit_text(path: &Path, text: &str, edits: &[SettingEdit]) -> Result<String, ConfigError> {
+    edit_with_defaults(path, text, edits, &Settings::default())
+}
+
+pub(crate) fn edit_with_defaults(
+    path: &Path,
+    text: &str,
+    edits: &[SettingEdit],
+    defaults: &Settings,
+) -> Result<String, ConfigError> {
     let mut doc: DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| {
         let (line, col) = e.span().map_or((1, 1), |s| line_col(text, s.start));
         ConfigError::Parse {
@@ -105,7 +116,7 @@ pub fn edit_text(path: &Path, text: &str, edits: &[SettingEdit]) -> Result<Strin
         }
     })?;
     for edit in edits {
-        apply(&mut doc, edit).map_err(|message| ConfigError::Edit {
+        apply(&mut doc, edit, defaults).map_err(|message| ConfigError::Edit {
             path: path.to_owned(),
             message,
         })?;
@@ -118,9 +129,9 @@ pub fn edit_text(path: &Path, text: &str, edits: &[SettingEdit]) -> Result<Strin
     // A key paired with another (`[keys]` and `[[profiles]]`, `[[profiles]]`
     // and `default_profile`) can break through an edit that does not touch
     // it: an error at a key that had none before is the edit's too.
-    let before = parse(path, text, &Settings::default()).errors;
+    let before = parse_with_defaults(path, text, defaults, defaults).errors;
     let had_error = |k: &str| before.iter().any(|e| e.key() == Some(k));
-    match parse(path, &out, &Settings::default())
+    match parse_with_defaults(path, &out, defaults, defaults)
         .errors
         .into_iter()
         .find(|e| {
@@ -143,7 +154,7 @@ pub fn edit_text(path: &Path, text: &str, edits: &[SettingEdit]) -> Result<Strin
 /// [`SettingValue::Profiles`] alone ([`SettingEdit::profiles`]), and the
 /// profile writer writes it ([`write_profiles`]); no other key takes that
 /// value.
-fn apply(doc: &mut DocumentMut, edit: &SettingEdit) -> Result<(), String> {
+fn apply(doc: &mut DocumentMut, edit: &SettingEdit, defaults: &Settings) -> Result<(), String> {
     if matches!(edit.value, Some(SettingValue::Profiles(_))) && edit.key != PROFILES {
         return Err(format!("{:?} does not take a list of profiles", edit.key));
     }
@@ -157,7 +168,7 @@ fn apply(doc: &mut DocumentMut, edit: &SettingEdit) -> Result<(), String> {
     };
     if table.is_none() && key == PROFILES {
         return match &edit.value {
-            Some(SettingValue::Profiles(writes)) => write_profiles(doc, writes),
+            Some(SettingValue::Profiles(writes)) => write_profiles(doc, writes, &defaults.profiles),
             _ => Err(format!("{PROFILES} takes the whole list of profiles")),
         };
     }

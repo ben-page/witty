@@ -81,7 +81,7 @@ pub fn write_settings(path: &Path, edits: &[SettingEdit]) -> Result<Saved, Confi
 /// Save, a menu choice, the tray), so more than two queue rarely; 2 s covers
 /// several slow ones, and is short enough that a writer that hangs while
 /// holding the lock costs a Save a short, visible wait, not a stuck thread.
-const LOCK_WAIT: Duration = Duration::from_secs(2);
+pub(super) const LOCK_WAIT: Duration = Duration::from_secs(2);
 
 /// How many times the edits are applied to a fresh text before the write
 /// gives up. Each retry means another program saved inside the few
@@ -97,7 +97,20 @@ fn write_settings_with(
     path: &Path,
     edits: &[SettingEdit],
     lock_wait: Duration,
+    between: impl FnMut(),
+) -> Result<Saved, ConfigError> {
+    update_settings(path, lock_wait, between, |text| {
+        edit_text(path, text, edits)
+    })
+}
+
+/// Recompute the edit on the locked read and each retry. Discovery must
+/// never apply a list built from a stale snapshot of the user's profiles.
+pub(super) fn update_settings(
+    path: &Path,
+    lock_wait: Duration,
     mut between: impl FnMut(),
+    mut edit: impl FnMut(&str) -> Result<String, ConfigError>,
 ) -> Result<Saved, ConfigError> {
     let io_err = |source| ConfigError::Io {
         path: path.to_owned(),
@@ -105,7 +118,7 @@ fn write_settings_with(
     };
     // Edits that change nothing take no lock and create no folder.
     let (text, _) = read(path).map_err(io_err)?;
-    if edit_text(path, &text, edits)? == text {
+    if edit(&text)? == text {
         return Ok(Saved::Unchanged);
     }
     fs::create_dir_all(dir_of(path)).map_err(io_err)?;
@@ -115,7 +128,7 @@ fn write_settings_with(
     for _ in 0..ATTEMPTS {
         // Read again under the lock: another writer may have saved since.
         let (text, stamp) = read(path).map_err(io_err)?;
-        let out = edit_text(path, &text, edits)?;
+        let out = edit(&text)?;
         if out == text {
             return Ok(Saved::Unchanged);
         }

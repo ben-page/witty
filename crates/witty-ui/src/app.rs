@@ -245,6 +245,7 @@ use connection::Server;
 use dialog::{Confirmed, Dialog, PasteFrom};
 #[doc(hidden)]
 pub use headless::HeadlessPorts;
+pub use new::installed_for_launch;
 pub use options::{
     AppError, AppOptions, EditorVars, OpenWindow, SaveScreenshot, Screenshot, WindowLaunch,
     first_launch, native_options,

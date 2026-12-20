@@ -74,6 +74,12 @@ impl ClientApp {
         let gone = self.settings.port_stopped();
         loop {
             match self.settings.try_read() {
+                Some(FileRead::Discovered { file, added }) => {
+                    self.apply_reload(file);
+                    if !added.is_empty() {
+                        self.show_notice(format!("Added profiles: {}", added.join(", ")));
+                    }
+                }
                 Some(FileRead::Reload(loaded)) => self.apply_reload(loaded),
                 Some(FileRead::Saved(outcome)) => closed |= self.on_saved(outcome),
                 None => break,

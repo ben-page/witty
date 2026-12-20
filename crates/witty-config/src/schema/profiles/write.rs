@@ -6,7 +6,7 @@
 //! every other byte stays; an emptied `env` goes, a `[profiles.env]` header
 //! and its comments included. A file with no `profiles` counts the built-ins
 //! as its list: unchanged, they write nothing; changed, they are written
-//! whole. Otherwise (an add, delete or reorder) the list is rewritten where
+//! whole. An append preserves existing tables. Otherwise (a delete or reorder) the list is rewritten where
 //! the first table was, keeping the comment above its header, or past the
 //! file's last table when it had none; an inline `profiles = [...]` stays
 //! inline. Each table holds its keys in the docs' order, and a key at its
@@ -15,7 +15,7 @@
 
 use toml_edit::{ArrayOfTables, Decor, DocumentMut, InlineTable, Item, Table, TableLike, Value};
 
-use super::{PROFILES, Profile, ProfileCwd, ProfileSplit, default_profiles};
+use super::{PROFILES, Profile, ProfileCwd, ProfileSplit};
 use crate::schema::toml_table::{remove_in, set_toml_in};
 
 /// The profiles' tables in file order, each with whether it is an inline
@@ -184,6 +184,7 @@ fn profile_header_table(p: &Profile) -> Table {
 pub(in crate::schema) fn write_profiles(
     doc: &mut DocumentMut,
     writes: &[ProfileWrite],
+    builtins: &[Profile],
 ) -> Result<(), String> {
     if writes.is_empty() {
         return Err("profiles must contain at least one profile".to_owned());
@@ -192,11 +193,21 @@ pub(in crate::schema) fn write_profiles(
         .iter()
         .map(|w| w.was.as_ref().map(|p| p.name.as_str()));
     let same_list = match file_names(doc) {
-        FileList::Absent => default_profiles()
-            .iter()
-            .map(|p| Some(p.name.as_str()))
-            .eq(was),
-        FileList::Tables(names) => names.iter().map(|n| Some(n.as_str())).eq(was),
+        FileList::Absent => builtins.iter().map(|p| Some(p.name.as_str())).eq(was),
+        FileList::Tables(names) => {
+            let n = names.len();
+            if writes.len() > n
+                && writes[..n]
+                    .iter()
+                    .zip(&names)
+                    .all(|(w, name)| w.was.as_ref() == Some(&w.now) && w.now.name == *name)
+                && writes[n..].iter().all(|w| w.was.is_none())
+            {
+                append(doc, &writes[n..]);
+                return Ok(());
+            }
+            names.iter().map(|n| Some(n.as_str())).eq(was)
+        }
         FileList::Other => false,
     };
     if same_list && writes.iter().all(|w| w.was.as_ref() == Some(&w.now)) {
@@ -207,6 +218,25 @@ pub(in crate::schema) fn write_profiles(
         None => rewrite(doc, writes),
     }
     Ok(())
+}
+
+/// A pure append leaves every existing table and its comments in place.
+fn append(doc: &mut DocumentMut, added: &[ProfileWrite]) {
+    match doc.get_mut(PROFILES) {
+        Some(Item::ArrayOfTables(tables)) => {
+            for w in added {
+                tables.push(profile_header_table(&w.now));
+            }
+        }
+        Some(Item::Value(Value::Array(array))) => {
+            if let Value::Array(new) = profiles_value(added) {
+                for value in new {
+                    array.push(value);
+                }
+            }
+        }
+        _ => unreachable!("file_names found tables"),
+    }
 }
 
 /// What the file holds at `profiles`.

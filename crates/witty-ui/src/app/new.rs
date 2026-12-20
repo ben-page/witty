@@ -36,6 +36,32 @@ pub(crate) fn first_start(relaunched: bool) -> crate::ServerStart {
     }
 }
 
+/// Before eframe or a handoff, look up built-ins needed to resolve this launch.
+/// The wait, including connecting, is limited to six seconds. On failure
+/// the usual fallback for a missing profile applies.
+#[must_use]
+pub fn installed_for_launch(
+    loaded: &witty_config::Loaded,
+    attach: &witty_protocol::AttachTo,
+    profile: Option<&str>,
+    relaunched: bool,
+    connect: &crate::Connect,
+) -> Option<witty_config::Installed> {
+    if !loaded.uses_builtin_profiles || !launch_used(attach) {
+        return None;
+    }
+    let unknown =
+        profile.is_some_and(|name| !loaded.settings.profiles.iter().any(|p| p.name == name));
+    let invalid_default = loaded
+        .errors
+        .iter()
+        .any(|e| e.key() == Some("default_profile"));
+    if !unknown && !invalid_default {
+        return None;
+    }
+    crate::discovered::lookup(connect, first_start(relaunched))
+}
+
 impl ClientApp {
     /// Sets up the renderer and the window's state from `opts`. It does not
     /// connect: the composition root's connector does.
@@ -349,7 +375,8 @@ mod tests {
         use crate::app::bindings::ProfileState;
         use witty_config::Settings;
         use witty_protocol::{AttachTo, OverviewRequest};
-        let s = Settings::default();
+        let mut s = Settings::default();
+        s.profiles = witty_config::default_profiles();
         let state = ProfileState::load(&s, None);
         let named = "Claude Code here";
         let first = state.resolved_launch(&s, Some(named));

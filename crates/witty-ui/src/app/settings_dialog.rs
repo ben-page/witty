@@ -179,6 +179,11 @@ impl SettingsDialog {
         self.question.as_ref()
     }
 
+    /// A search hides the selected category until the query clears.
+    fn showing_profiles(&self) -> bool {
+        self.category == Category::Profiles && self.query.trim().is_empty()
+    }
+
     /// Shows the page `c`: the search clears, and a profile's page closes.
     pub(super) fn show_page(&mut self, c: Category) {
         self.category = c;
@@ -258,6 +263,7 @@ impl ClientApp {
         let Some(Dialog::Settings(d)) = self.dialog.as_mut() else {
             return;
         };
+        let was_showing_profiles = d.showing_profiles();
         let outcome = show_settings(
             &self.ctx,
             d,
@@ -265,6 +271,7 @@ impl ClientApp {
             &self.chrome,
             self.settings.errors(),
         );
+        let opened_profiles = !was_showing_profiles && d.showing_profiles();
         match outcome {
             SettingsOutcome::Changed => self.preview_settings(),
             SettingsOutcome::Save => self.save_settings(),
@@ -292,6 +299,9 @@ impl ClientApp {
                 Err(e) => self.show_notice(format!("Not opened: {e}")),
             },
             SettingsOutcome::Open => {}
+        }
+        if opened_profiles {
+            self.send(ClientMsg::RescanInstalled);
         }
     }
 

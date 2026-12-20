@@ -77,6 +77,7 @@ const OUTPUT_BYTES: usize = witty_protocol::MAX_ACTIVITY_OUTPUT;
 struct NoFile;
 
 impl SettingsPort for NoFile {
+    fn discover(&self, _installed: witty_config::Installed) {}
     fn save(&self, _edits: Vec<SettingEdit>) {}
     fn save_now(&self, _edits: Vec<SettingEdit>) -> bool {
         true

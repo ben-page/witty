@@ -149,7 +149,8 @@ mod tests {
 
     #[test]
     fn first_profile_selects_the_launch() {
-        let s = Settings::default();
+        let mut s = Settings::default();
+        s.profiles = witty_config::default_profiles();
         let state = ProfileState::load(&s, None);
         let default = state
             .default_launch(&s)

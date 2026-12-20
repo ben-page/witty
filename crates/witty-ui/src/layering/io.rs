@@ -20,6 +20,7 @@ const BANNED: &[&[&str]] = &[
     &["std", "env", "vars"],
     &["witty_config", "io"],
     &["witty_config", "load"],
+    &["witty_config", "load_with_installed"],
     &["witty_config", "watch"],
     &["witty_config", "watch_changes"],
     &["witty_config", "write_settings"],
@@ -239,6 +240,10 @@ fn the_matcher_finds_io_in_every_form() {
         (
             "let l = witty_config::load(p, &b);",
             &["witty_config::load"],
+        ),
+        (
+            "witty_config::load_with_installed(p, &b, &programs);",
+            &["witty_config::load_with_installed"],
         ),
         (
             "witty_config::write_settings(p, &e)?;",

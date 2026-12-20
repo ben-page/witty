@@ -86,9 +86,9 @@ Ctrl+Shift+N shortcuts, which follow each place among the first nine. Duplicate 
 shortcut of its own, below the profile; × deletes a profile at once, without asking (Cancel undoes it, as it undoes
 every unsaved change), but never the last one; + Add profile adds `New profile` at the end and opens its page. Click a
 profile's name or command to open its page; ‹ Profiles goes back, and so does picking another page or searching. While
-the file has no `[[profiles]]`, the page shows the built-ins (`Shell` and `Claude Code here`), and the first change
-writes the whole list. Profile changes apply at Save, not as you make them. Renaming or deleting the default profile
-updates `default_profile` (deleting it leaves the first profile the default). While `[keys]`, `[[profiles]]` or
+the file has no `[[profiles]]`, the page shows `Shell` and the [installed agents and shells](#profiles).
+Opening the page checks for new programs. Your first edit writes the whole list when you choose Save.
+Renaming or deleting the default profile updates `default_profile` (deleting it leaves the first profile the default). While `[keys]`, `[[profiles]]` or
 `[menus]` has an error in the file, the page and every profile's page are read-only, as is the Terminal page's Default
 profile row, and a line at the top of the page says so beside an Open config.toml button; an error that comes while the
 dialog is open undoes your profile changes, as for shortcuts. If the file changes while the dialog is open, a profile
@@ -117,9 +117,9 @@ profile), The same profile or The default profile; The same profile is not offer
 split starts the same profile. Each field is checked as the file is: a text the file would refuse (a duplicate name, a
 fifth icon character, a relative folder, an empty or repeated variable name) shows the file's own error message under
 the field, and Save waits until you fix it. Save changes only the changed lines of an edited profile (removing its last
-variable removes its `env`, a `[profiles.env]` table and its comments included). Adding, deleting, duplicating or moving
-a profile rewrites the `[[profiles]]` tables where they were, and comments inside them are lost (the comment above the
-first one stays).
+variable removes its `env`, a `[profiles.env]` table and its comments included). Adding profiles at the end of an otherwise
+unchanged list keeps existing comments. Inserting, deleting or moving a profile rewrites the `[[profiles]]` tables
+and loses comments inside them. The comment above the first table stays.
 
 A text field with an error shows what is wrong under it. Save waits until you fix it, and Cancel or Escape asks
 "Discard changes?" first (Escape in the field first leaves it).
@@ -443,8 +443,28 @@ press the new one. Defaults, actions and chord syntax are in [keyboard](keyboard
 
 ## `[[profiles]]`
 
-Settings > Profiles edits it. A list of launchable profiles. If you write any, they replace the built-in ones (`Shell`
-and `Claude Code here`), and the list must not be empty. Each profile:
+The server checks for programs when it starts and when you open Settings > Profiles.
+Without a profile list in `config.toml`, the menu starts with `Shell`, followed by installed agents
+(such as `Claude Code here` and `Codex here`), then other installed shells. Witty writes nothing for this list.
+A launch that needs a named built-in, including one selected by `default_profile`, waits up to six seconds
+for the server to connect and report its scan. If that fails, the usual missing-profile fallback applies.
+
+On Unix, Witty looks in `/etc/shells` for Bash, Zsh, Fish, Nushell, PowerShell, Elvish, Xonsh, tcsh and ksh, in that
+order. It skips the default shell and duplicate paths, including symbolic links. It checks your interactive
+login shell’s PATH for agents, `nu` and `pwsh`. On macOS it also checks `/opt/homebrew/bin` and `/usr/local/bin`
+for shells. If the login shell fails or takes longer than five seconds, Witty logs a warning and uses only
+`/etc/shells`.
+
+With your own list, Witty adds new programs at the end and shows a notice such as “Added profiles: Codex here, Zsh”.
+Your existing Ctrl+Shift+N shortcuts stay in place. A profile with the same `agent` or the same shell executable
+already counts, even under another name. If a different profile has the same name, Witty adds a number such as `(2)`.
+Witty skips the update if the profile list has an error.
+
+Witty remembers programs it added or found in your list in `$XDG_STATE_HOME/witty/discovered-profiles.json`
+(default `~/.local/state/witty/discovered-profiles.json`). Once recorded, a profile you delete stays deleted.
+To offer all programs again, delete that file and reopen Settings > Profiles.
+
+A configured list must contain at least one profile. Each profile accepts these keys.
 
 | Key | Default | Range |
 |---|---|---|

@@ -28,8 +28,11 @@ pub trait SettingsPort: Any {
     #[must_use]
     fn save_now(&self, edits: Vec<SettingEdit>) -> bool;
 
-    /// The next read of the file the window has not taken (a reload or a
-    /// Save's read-back), in the order they were made.
+    /// Queues a scan from the server. Its read-back comes from
+    /// [`Self::try_read`] as one [`FileRead::Discovered`].
+    fn discover(&self, installed: witty_config::Installed);
+
+    /// The next unread reload, Save or discovery, in the order the file was read.
     fn try_read(&self) -> Option<FileRead>;
 
     /// Whether a write that names the catalogue key `key` is queued or

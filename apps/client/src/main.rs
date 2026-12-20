@@ -12,6 +12,9 @@
 //! passes the name the user gave it). One process per window; the two
 //! options exclude each other. A single window mode handoff carries no name.
 //!
+//! When the launch names a missing built-in profile, `startup` asks the server
+//! for the installed programs before a handoff or a new window resolves it.
+//!
 //! In single window mode (`[workspaces] window_mode = "single"`) a launch
 //! first hands its request to a running server (`witty_ui::hand_off`): the
 //! window used most recently, unless it said another mode, carries it out and
@@ -76,6 +79,7 @@ mod relaunch;
 mod screenshot;
 mod server_start;
 mod settings_port;
+mod startup;
 mod upgrade_port;
 mod window_launch;
 
@@ -97,6 +101,7 @@ use crate::handoff::{Start, hand_off, nothing_to_quit, server_running};
 use crate::logging::{init_tracing, latency_trace};
 use crate::screenshot::{screenshot_exit, screenshot_saver, window_exit};
 use crate::server_start::start_server;
+use crate::settings_port::SettingsFilePort;
 use crate::window_launch::open_window;
 
 fn main() -> anyhow::Result<ExitCode> {
@@ -114,7 +119,11 @@ fn main() -> anyhow::Result<ExitCode> {
     let runtime_dir = witty_platform::runtime_dir()
         .inspect_err(|e| tracing::warn!(error = %e, "no runtime folder: upgrades are off"))
         .ok();
-    let loaded = witty_config::load(&settings_path, &witty_config::Settings::default());
+    let foreground = args.foreground_server;
+    // The window's connector: the server's socket, starting the server when none answers.
+    let connect: Connect =
+        Arc::new(move |req| connect_or_start_server(|| start_server(foreground), req));
+    let loaded = startup::launch_settings(&settings_path, &args, &connect);
     for e in &loaded.errors {
         tracing::warn!(key = e.key().unwrap_or("(whole file)"), error = %e, "settings file error");
     }
@@ -139,10 +148,6 @@ fn main() -> anyhow::Result<ExitCode> {
         tracing::warn!(error = %e, "could not load the client state; using defaults");
         ClientState::default()
     });
-    let foreground = args.foreground_server;
-    // The window's connector: the server's socket, starting the server when none answers.
-    let connect: Connect =
-        Arc::new(move |req| connect_or_start_server(|| start_server(foreground), req));
     let open_window: OpenWindow = Arc::new(|launch| open_window(&launch));
     let screenshot_asked = args.screenshot.is_some();
     let screenshot_taken = Arc::new(AtomicBool::new(false));
@@ -152,14 +157,11 @@ fn main() -> anyhow::Result<ExitCode> {
     });
     let failure = WindowFailure::default();
     let gpu_power = gpu_power(&settings);
-    let settings_port = Box::new(settings_port::SettingsFilePort::start(
-        &settings_path,
-        settings.clone(),
-    ));
+    let settings_port = SettingsFilePort::start(&settings_path, state_dir, settings.clone());
     let options = AppOptions {
         settings_path,
         settings,
-        settings_port,
+        settings_port: Box::new(settings_port),
         home,
         login_shell: witty_platform::login_shell(),
         settings_errors,

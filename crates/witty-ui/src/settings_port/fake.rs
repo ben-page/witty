@@ -3,7 +3,7 @@
 //! port over a real [`SettingsFile`] that does not watch.
 
 use std::collections::VecDeque;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -52,6 +52,7 @@ impl WakeSlot {
 /// does not control).
 pub(crate) struct FilePort {
     file: SettingsFile,
+    state_dir: PathBuf,
     wake: WakeSlot,
 }
 
@@ -65,7 +66,11 @@ impl FilePort {
         slot.set(wake);
         let file = SettingsFile::start_unwatched(path, base, delay, slot.caller())
             .expect("the writer starts");
-        Self { file, wake: slot }
+        Self {
+            file,
+            wake: slot,
+            state_dir: path.parent().expect("test config directory").to_owned(),
+        }
     }
 
     /// Blocks until everything queued before now is done (see
@@ -76,6 +81,9 @@ impl FilePort {
 }
 
 impl SettingsPort for FilePort {
+    fn discover(&self, installed: witty_config::Installed) {
+        self.file.discover(installed, self.state_dir.clone());
+    }
     fn save(&self, edits: Vec<SettingEdit>) {
         self.file.save(edits);
     }
@@ -251,6 +259,14 @@ impl TestPort {
 }
 
 impl SettingsPort for TestPort {
+    fn discover(&self, installed: witty_config::Installed) {
+        if self.is_running()
+            && let Some(file) = lock(&self.0.file).as_ref()
+        {
+            file.discover(installed);
+        }
+    }
+
     fn save(&self, edits: Vec<SettingEdit>) {
         lock(&self.0.saved).extend(edits.iter().cloned());
         if self.0.stopped.load(Ordering::SeqCst) {

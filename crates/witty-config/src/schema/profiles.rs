@@ -10,7 +10,11 @@ use crate::schema::keys::{self, Action, Chord};
 use crate::schema::menu_chords;
 use crate::schema::settings::{MenuSettings, Problem};
 
+mod installed;
 mod write;
+pub use installed::{
+    Installed, InstalledAgent, InstalledShell, builtin_profiles, default_profiles,
+};
 
 pub use write::ProfileWrite;
 pub(in crate::schema) use write::{profiles_value, write_profiles};
@@ -100,26 +104,6 @@ pub struct Profile {
     /// What a split of its terminal starts; `None` duplicates a profile that runs a shell (no
     /// `command`, no `agent`) and starts the default profile for any other.
     pub split: Option<ProfileSplit>,
-}
-
-/// The built-in profiles: `Shell` and `Claude Code here`.
-#[must_use]
-pub fn default_profiles() -> Vec<Profile> {
-    vec![
-        Profile {
-            name: "Shell".to_owned(),
-            icon: Some(">_".to_owned()),
-            ..Profile::default()
-        },
-        Profile {
-            name: "Claude Code here".to_owned(),
-            command: Some(vec!["claude".to_owned()]),
-            // Not "✳": egui's default fonts (the window chrome) lack it.
-            icon: Some("*".to_owned()),
-            agent: Some("claude-code".to_owned()),
-            ..Profile::default()
-        },
-    ]
 }
 
 /// How many of the first profiles get a shortcut by place: Ctrl+Shift+1 to Ctrl+Shift+9.

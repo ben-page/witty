@@ -100,6 +100,9 @@ struct Flawed {
 }
 
 impl SettingsPort for Flawed {
+    fn discover(&self, installed: witty_config::Installed) {
+        self.port.discover(installed);
+    }
     fn save(&self, edits: Vec<SettingEdit>) {
         self.port.save(edits);
     }

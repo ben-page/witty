@@ -332,10 +332,20 @@ pub fn builtin_profile(c: &ParityCase) -> Check {
     if !witty_config::KNOWN_AGENTS.iter().any(|(key, _)| *key == id) {
         return Err(format!("{id} missing from KNOWN_AGENTS"));
     }
-    if !witty_config::default_profiles()
-        .iter()
-        .any(|p| p.agent.as_deref() == Some(id))
-    {
+    let command = c
+        .adapter
+        .launch_command()
+        .ok_or_else(|| format!("no launch command for {id}"))?;
+    let mut installed = witty_config::Installed::default();
+    installed.agents.push(witty_config::InstalledAgent::new(
+        id,
+        &c.adapter.display_name(),
+        command.clone(),
+    ));
+    let name = format!("{} here", c.expect.display_name);
+    if !witty_config::builtin_profiles(&installed).iter().any(|p| {
+        p.agent.as_deref() == Some(id) && p.name == name && p.command.as_ref() == Some(&command)
+    }) {
         return Err(format!("no built-in profile for {id}"));
     }
     Ok(())

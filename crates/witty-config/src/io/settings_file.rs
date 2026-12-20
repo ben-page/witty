@@ -19,11 +19,13 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use super::load::load;
+use super::load::load_with_defaults;
 use super::watch::{Watcher, watch_changes};
-use super::write::{Saved, write_settings};
+use super::write::{LOCK_WAIT, Saved, update_settings};
 use crate::ConfigError;
+use crate::schema::edit_with_defaults;
 use crate::schema::{FileRead, Loaded, SaveOutcome, SettingEdit, Settings};
+use crate::{Installed, builtin_profiles};
 
 /// How long after the last change the window's adapter has the file written
 /// (the `save_delay` it gives [`SettingsFile::start`]).
@@ -72,6 +74,8 @@ enum Job {
     Batch(Vec<SettingEdit>),
     /// The watcher saw the file change: read it and send it at once.
     Reload,
+    /// A scan sent by the server, and the client state directory.
+    Discover(Installed, PathBuf),
     /// Answer when every job before this one is done.
     Barrier(mpsc::Sender<()>),
     /// The file is closing: write what is queued and end.
@@ -133,6 +137,9 @@ impl SettingsFile {
         let worker = Worker {
             path: path.to_owned(),
             last: base,
+            defaults: Settings::default(),
+            scan: None,
+            using_builtins: false,
             delay: save_delay,
             reads: reads_tx,
             wake: Arc::from(wake),
@@ -154,6 +161,12 @@ impl SettingsFile {
             thread: Some(thread),
             watcher: None,
         })
+    }
+
+    /// Queues a scan result. The worker updates the built-ins, appends new profiles
+    /// to a configured list and reports the resulting file via [`FileRead::Discovered`].
+    pub fn discover(&self, installed: Installed, state_dir: PathBuf) {
+        let _ = self.tx.send(Job::Discover(installed, state_dir));
     }
 
     /// Queues `edits` to be written after the save delay, with the changes
@@ -255,6 +268,10 @@ struct Worker {
     /// The last load's settings: a key that fails in the next keeps its
     /// value here.
     last: Settings,
+    /// The built-in list follows the most recent scan across reloads.
+    defaults: Settings,
+    scan: Option<(Installed, PathBuf)>,
+    using_builtins: bool,
     delay: Duration,
     reads: mpsc::Sender<FileRead>,
     wake: Wake,
@@ -274,6 +291,10 @@ impl Worker {
             match first {
                 Job::Change(edits) => changes.extend(edits),
                 Job::Batch(edits) => batch = Some(edits),
+                Job::Discover(installed, dir) => {
+                    self.discover(installed, dir);
+                    continue;
+                }
                 Job::Reload => {
                     self.reload();
                     continue;
@@ -297,6 +318,7 @@ impl Worker {
                     }
                     Ok(Job::Batch(edits)) => batch = Some(edits),
                     Ok(Job::Reload) => self.reload(),
+                    Ok(Job::Discover(installed, dir)) => self.discover(installed, dir),
                     Ok(Job::Barrier(answer)) => barriers.push(answer),
                     Err(RecvTimeoutError::Timeout) => break,
                     Ok(Job::Stop) | Err(RecvTimeoutError::Disconnected) => {
@@ -323,7 +345,14 @@ impl Worker {
     fn write_changes(&self, changes: Vec<SettingEdit>) {
         let queued: Vec<&'static str> = changes.iter().map(|e| e.key).collect();
         let (unlocked, errors) = write_each(&coalesce(changes), |edit| {
-            write_settings(&self.path, std::slice::from_ref(edit))
+            update_settings(
+                &self.path,
+                LOCK_WAIT,
+                || {},
+                |text| {
+                    edit_with_defaults(&self.path, text, std::slice::from_ref(edit), &self.defaults)
+                },
+            )
         });
         if let Some(reason) = unlocked {
             tracing::warn!(
@@ -351,7 +380,36 @@ impl Worker {
     /// Writes a Save's edits and answers with the file read after it,
     /// whether or not the write succeeded.
     fn write_batch(&mut self, edits: &[SettingEdit]) {
-        let outcome = match write_settings(&self.path, edits) {
+        // A first Save can remove a built-in. If we can't reserve its record,
+        // don't write a list that another window could immediately undo.
+        let save = || {
+            let offered = self.scan.as_ref().filter(|(installed, _)| {
+                self.using_builtins
+                    && edits.iter().any(|e| e.key == "profiles")
+                    && installed.profiles().next().is_some()
+            });
+            let reservation = offered
+                .map(|(installed, dir)| {
+                    super::discovered::Reservation::acquire(dir)
+                        .map(|held| (held, installed))
+                        .map_err(|source| ConfigError::Io {
+                            path: dir.clone(),
+                            source,
+                        })
+                })
+                .transpose()?;
+            let saved = update_settings(
+                &self.path,
+                LOCK_WAIT,
+                || {},
+                |text| edit_with_defaults(&self.path, text, edits, &self.defaults),
+            )?;
+            if let Some((held, installed)) = reservation {
+                held.remember(installed);
+            }
+            Ok(saved)
+        };
+        let outcome = match save() {
             Ok(saved) => {
                 if let Saved::Unlocked(reason) = saved {
                     tracing::warn!(
@@ -377,6 +435,16 @@ impl Worker {
         self.send(FileRead::Saved(outcome));
     }
 
+    fn discover(&mut self, installed: Installed, dir: PathBuf) {
+        self.defaults.profiles = builtin_profiles(&installed);
+        let added = super::discovered::discover(&self.path, &dir, &installed)
+            .inspect_err(|e| tracing::warn!(error=%e,"could not update discovered profiles"))
+            .unwrap_or_default();
+        let file = self.load();
+        self.scan = Some((installed, dir));
+        self.send(FileRead::Discovered { file, added });
+    }
+
     /// Reads the file for the watcher and sends it.
     fn reload(&mut self) {
         let loaded = self.load();
@@ -385,7 +453,8 @@ impl Worker {
 
     /// Reads the file over the last read, which it then becomes.
     fn load(&mut self) -> Loaded {
-        let loaded = load(&self.path, &self.last);
+        let loaded = load_with_defaults(&self.path, &self.last, &self.defaults);
+        self.using_builtins = loaded.uses_builtin_profiles;
         self.last.clone_from(&loaded.settings);
         loaded
     }
