@@ -8,10 +8,8 @@ use std::collections::HashSet;
 use serde_json::Value;
 use witty_core::{ActivityEvent, ActivityKey, CommandOutcome};
 
-/// Longest line kept; a longer one is skipped up to its newline.
-const MAX_LINE: usize = 16 * 1024 * 1024;
-/// Largest line buffer kept for reuse; a bigger one is freed after its line.
-const KEEP_CAPACITY: usize = 64 * 1024;
+use crate::jsonl::JsonLines;
+
 /// Most Bash calls remembered as running; past it the set restarts (a transcript this odd is
 /// not worth more memory).
 const MAX_RUNNING: usize = 4096;
@@ -19,10 +17,12 @@ const MAX_RUNNING: usize = 4096;
 /// Turns transcript bytes, fed as they arrive, into Bash [`ActivityEvent`]s.
 #[derive(Debug, Default)]
 pub struct TranscriptParser {
-    /// The unfinished last line.
-    partial: Vec<u8>,
-    /// Discarding an oversized line until its newline.
-    skipping: bool,
+    partial: JsonLines,
+    state: TranscriptState,
+}
+
+#[derive(Debug, Default)]
+struct TranscriptState {
     /// Bash `tool_use` ids started and not yet finished.
     running: HashSet<String>,
     custom_title: Option<String>,
@@ -37,48 +37,25 @@ impl TranscriptParser {
     }
 
     /// Consumes the next bytes; returns the events of every line they complete.
-    pub fn feed(&mut self, mut bytes: &[u8]) -> Vec<ActivityEvent> {
+    pub fn feed(&mut self, bytes: &[u8]) -> Vec<ActivityEvent> {
         let mut out = Vec::new();
-        while let Some(nl) = bytes.iter().position(|&b| b == b'\n') {
-            let (line, rest) = (&bytes[..nl], &bytes[nl + 1..]);
-            bytes = rest;
-            if self.skipping {
-                self.skipping = false;
-            } else if self.partial.is_empty() {
-                self.line(line, &mut out);
-            } else if self.partial.len() + line.len() > MAX_LINE {
-                self.partial = Vec::new();
-            } else {
-                let mut whole = std::mem::take(&mut self.partial);
-                whole.extend_from_slice(line);
-                self.line(&whole, &mut out);
-                if whole.capacity() <= KEEP_CAPACITY {
-                    whole.clear();
-                    self.partial = whole;
-                }
-            }
-        }
-        if !self.skipping && !bytes.is_empty() {
-            if self.partial.len() + bytes.len() > MAX_LINE {
-                self.partial = Vec::new();
-                self.skipping = true;
-            } else {
-                self.partial.extend_from_slice(bytes);
-            }
-        }
+        self.partial
+            .feed(bytes, |line| self.state.line(line, &mut out));
         out
     }
 
     /// The session's name: the last `customTitle`, else the last `aiTitle`.
     #[must_use]
     pub fn names(&self) -> Option<&str> {
-        self.custom_title.as_deref().or(self.ai_title.as_deref())
+        self.state
+            .custom_title
+            .as_deref()
+            .or(self.state.ai_title.as_deref())
     }
+}
 
+impl TranscriptState {
     fn line(&mut self, line: &[u8], out: &mut Vec<ActivityEvent>) {
-        if line.len() > MAX_LINE {
-            return;
-        }
         let Ok(v) = serde_json::from_slice::<Value>(line) else {
             return;
         };

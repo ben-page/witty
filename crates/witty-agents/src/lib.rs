@@ -56,6 +56,7 @@ mod guard;
 mod hook_listener;
 mod hook_settings;
 mod host;
+mod jsonl;
 mod paths;
 mod processes;
 mod service;

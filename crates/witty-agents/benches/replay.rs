@@ -44,7 +44,7 @@ const BASH: &str = include_str!("../tests/fixtures/claude/bash.jsonl");
 /// The long transcript's size.
 const LONG_BYTES: usize = 16 * 1024 * 1024;
 /// The longest transcript line the parser keeps: a copy of `MAX_LINE` in
-/// src/claude/transcript.rs (private to the crate), which it must equal.
+/// src/jsonl.rs (private to the crate), which it must equal.
 const MAX_LINE: usize = 16 * 1024 * 1024;
 /// Most new bytes one watch poll delivers: a copy of `WATCH_CHUNK` in src/files.rs (private to
 /// the crate), which it must equal.
