@@ -20,11 +20,27 @@ pub(super) fn marker(kind: Kind, c: &ChromeColors) -> Color32 {
     }
 }
 
+/// Keep the change direction visible under syntax colors, hover and selection.
+pub(super) fn tint(kind: Kind, c: &ChromeColors, strength: f32) -> Color32 {
+    let hue = match kind {
+        Kind::Added => Color32::from_rgb(6, 161, 90),
+        Kind::Removed => Color32::from_rgb(208, 24, 48),
+        _ => return c.field,
+    };
+    // A colored field (especially Solarized's teal) can cancel the opposite tint.
+    let neutral = Color32::BLACK.lerp_to_gamma(Color32::WHITE, c.field.intensity());
+    neutral.lerp_to_gamma(hue, strength)
+}
+
 fn readable(ink: Color32, fill: Color32, c: &ChromeColors) -> Color32 {
     if contrast32(ink, fill) >= MIN_CONTRAST {
         ink
-    } else {
+    } else if contrast32(c.strong, fill) >= MIN_CONTRAST {
         c.strong
+    } else if contrast32(Color32::BLACK, fill) >= MIN_CONTRAST {
+        Color32::BLACK
+    } else {
+        Color32::WHITE
     }
 }
 
@@ -141,8 +157,8 @@ impl Cell<'_> {
         if let Some(span) = changes.get(changes.partition_point(|r| r.end <= at))
             && covers(span, at, end)
         {
-            format.background = c.selection;
-            format.color = readable(marker(self.row.kind, c), c.selection, c);
+            format.background = tint(self.row.kind, c, 0.42);
+            format.color = readable(marker(self.row.kind, c), format.background, c);
             format.underline = Stroke::new(1.0, format.color);
         }
         if self.find.shown {

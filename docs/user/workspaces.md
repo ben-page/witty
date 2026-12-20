@@ -337,10 +337,13 @@ tab adds nothing to Recently Closed. Closing the last tab still checks a running
    They require a complete list. Right-click a pane heading for these commands during
    multi-select or for **Choose files**. The number on **Commit** counts staged files.
 2. Hover over a hunk or select one of its lines to reveal actions on the hunk header.
-   You can also right-click the hunk or check individual added and removed
-   lines in the gutter. Space checks lines in a selection. For a replacement, check both the
-   removed and added lines. If the diff is incomplete,
-   try **Show more**. Witty stops if it cannot apply just your selection.
+   Right-click a green added line or a red removed line and choose **Stage line**.
+   For a range, drag or Shift-click, then right-click inside it and choose **Stage selected lines**.
+   This stages only changes in the selection. In **Split**, it applies to one side.
+   In **Staged**, the same commands unstage lines.
+   To combine separate changes, check lines in the gutter or press Space on a selection,
+   then use the toolbar. For a replacement, include both the removed and added lines.
+   If the diff is incomplete, try **Show more**. Witty stops if it cannot apply just your selection.
 3. Enter the summary and description below the diff. Choose **Commit**, then **Review commit**.
    To save unfinished work instead, choose **Stash** beside **Commit**.
    **Recent messages** and **Load template** can fill in the message. You can change the author

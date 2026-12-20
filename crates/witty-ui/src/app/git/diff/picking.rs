@@ -86,6 +86,27 @@ impl Pane {
         let pos = self.at(target).center();
         self.click_at(pos);
     }
+    fn right_click(&mut self, target: &str) {
+        let pos = self.at(target).center();
+        self.draw(vec![Event::PointerMoved(pos)]);
+        for down in [true, false] {
+            self.draw(vec![test_events::button(
+                pos,
+                PointerButton::Secondary,
+                down,
+                Modifiers::NONE,
+            )]);
+        }
+        self.draw(vec![]);
+    }
+    fn drag(&mut self, from: &str, to: &str) {
+        let start = self.at(from).center();
+        let end = self.at(to).center();
+        self.draw(vec![Event::PointerMoved(start)]);
+        self.draw(vec![test_events::primary(start, true)]);
+        self.draw(vec![Event::PointerMoved(end)]);
+        self.draw(vec![test_events::primary(end, false)]);
+    }
 }
 
 #[test]
@@ -143,17 +164,7 @@ fn a_new_review_or_target_invalidates_all_pending_marks() {
 #[test]
 fn hunk_menu_submits_only_the_reviewed_hunk() {
     let mut pane = Pane::new();
-    let pos = pane.at("          1   +new").center();
-    pane.draw(vec![Event::PointerMoved(pos)]);
-    for down in [true, false] {
-        pane.draw(vec![test_events::button(
-            pos,
-            PointerButton::Secondary,
-            down,
-            Modifiers::NONE,
-        )]);
-    }
-    pane.draw(vec![]);
+    pane.right_click("          1   +new");
     pane.click("Discard this hunk…");
     assert!(matches!(
         pane.request,
@@ -180,4 +191,62 @@ fn hovered_hunk_uses_the_same_review_as_the_toolbar() {
             selection: Pick::Hunk(0)
         })
     ));
+}
+
+#[test]
+fn line_menu_stages_only_the_clicked_change_despite_other_marks() {
+    let mut pane = Pane::new();
+    pane.click("          3   +end");
+    pane.draw(test_events::tap(Key::Space));
+    pane.right_click("    1         -old");
+    pane.click("Stage line");
+    assert!(matches!(pane.request, Some(Request::Partial {
+        action: Action::Stage, review: 42, selection: Pick::Lines(v)
+    }) if *v == [1]));
+}
+
+#[test]
+fn line_menu_preserves_a_backward_selection_and_skips_context() {
+    let mut pane = Pane::new();
+    pane.drag("    3         -last", "    1         -old");
+    pane.right_click("    2     2    keep");
+    pane.click("Stage selected lines");
+    assert!(matches!(pane.request, Some(Request::Partial {
+        action: Action::Stage, review: 42, selection: Pick::Lines(v)
+    }) if *v == [1, 2, 4]));
+}
+
+#[test]
+fn line_menu_unstages_only_the_selected_split_side() {
+    let mut pane = Pane::new();
+    pane.staged = true;
+    pane.click("Split");
+    pane.drag("    1   +new", "    3   +end");
+    pane.right_click("    1   +new");
+    pane.click("Unstage selected lines");
+    assert!(matches!(pane.request, Some(Request::Partial {
+        action: Action::Unstage, review: 42, selection: Pick::Lines(v)
+    }) if *v == [2, 5]));
+}
+
+#[test]
+fn selected_split_headers_do_not_offer_to_stage_unselected_rows_between_them() {
+    let mut pane = Pane::new();
+    pane.patch = Patch::new(
+        "@@ -1 +1 @@\n-old\n+new\n@@ -9 +9 @@\n-last\n+end\n".into(),
+        false,
+    );
+    pane.click("Split");
+    let first = "              @@ -1 +1 @@";
+    let second = "              @@ -9 +9 @@";
+    pane.drag(first, second);
+    pane.right_click(second);
+    let out = pane.draw(vec![]);
+    text(&out, "Copy lines");
+    text(&out, "Stage this hunk");
+    assert!(
+        !crate::app::test_support::shapes(&out).iter().any(
+            |s| matches!(s, egui::Shape::Text(t) if t.galley.text() == "Stage selected lines")
+        )
+    );
 }

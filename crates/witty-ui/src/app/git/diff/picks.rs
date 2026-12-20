@@ -97,10 +97,28 @@ impl Patch {
         &self.changed[from..to]
     }
 
+    fn on_side<'a>(
+        &'a self,
+        rows: &'a [usize],
+        side: Side,
+        split: bool,
+    ) -> impl Iterator<Item = usize> + Clone + 'a {
+        rows.iter()
+            .copied()
+            .filter(move |&i| self.side(i, split) == side)
+    }
+
     fn hunk_changes(&self, row: usize) -> &[usize] {
         let n = self.hunk(row);
         let end = self.hunks.get(n + 1).copied().unwrap_or(self.rows.len());
         self.changes_in(self.hunks[n], end)
+    }
+}
+
+impl Selection {
+    fn changes(self, p: &Patch, split: bool) -> impl Iterator<Item = usize> + Clone + '_ {
+        let rows = p.changes_in(self.anchor.min(self.row), self.anchor.max(self.row) + 1);
+        p.on_side(rows, self.side, split)
     }
 }
 
@@ -128,22 +146,18 @@ impl Picks {
         } else {
             p.changes_in(at.min(anchor), at.max(anchor) + 1)
         };
-        self.toggle_range(p, rows, side);
+        // A full-width hunk checkbox covers both sides even in Split.
+        self.toggle_range(p.on_side(rows, side, side != Side::Wide));
         self.anchor = Some((at, side));
     }
 
-    fn toggle_range(&mut self, p: &Patch, rows: &[usize], side: Side) {
-        let visible = |index: &&usize| side == Side::Wide || p.side(**index, true) == side;
-        let missing = rows
-            .iter()
-            .filter(visible)
-            .filter(|i| !self.marks.contains(i))
-            .count();
+    fn toggle_range(&mut self, rows: impl Iterator<Item = usize> + Clone) {
+        let missing = rows.clone().filter(|i| !self.marks.contains(i)).count();
         self.over_limit = self.marks.len() + missing > MAX_PICKS;
         if self.over_limit {
             return;
         }
-        for &i in rows.iter().filter(visible) {
+        for i in rows {
             if missing == 0 {
                 self.marks.remove(&i);
             } else {
@@ -152,7 +166,7 @@ impl Picks {
         }
     }
 
-    pub(super) fn space(&mut self, ui: &Ui, p: &Patch, selection: Selection) {
+    pub(super) fn space(&mut self, ui: &Ui, p: &Patch, selection: Selection, split: bool) {
         if self.review.is_none()
             || !ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space))
         {
@@ -166,49 +180,55 @@ impl Picks {
                 ui.input(|i| i.modifiers.shift),
             );
         } else {
-            let lo = selection.anchor.min(selection.row);
-            let hi = selection.anchor.max(selection.row) + 1;
-            self.toggle_range(p, p.changes_in(lo, hi), selection.side);
+            self.toggle_range(selection.changes(p, split));
         }
     }
 
-    fn chosen(&self) -> Option<Choice> {
-        let indices = self
-            .marks
-            .iter()
-            .map(|r| u32::try_from(*r).ok())
+    fn lines(rows: impl Iterator<Item = usize>) -> Option<Choice> {
+        let indices = rows
+            .map(|r| u32::try_from(r).ok())
             .collect::<Option<Vec<_>>>()?;
         Some(Choice::Lines(WireVec::try_new(indices).ok()?))
     }
 
-    pub(super) fn menu(&mut self, ui: &mut Ui, p: &Patch, s: Selection) {
+    pub(super) fn menu(&mut self, ui: &mut Ui, p: &Patch, s: Selection, split: bool) {
         let Some(review) = self.review else {
             return;
         };
         self.menu_open = true;
-        let row = &p.rows[s.row];
-        if row.target.is_none() && row.kind != Kind::Hunk {
-            return;
-        }
-        ui.separator();
-        if matches!(row.kind, Kind::Added | Kind::Removed) {
-            let title = if self.marks.contains(&s.row) {
+        let changes = s.changes(p, split);
+        if changes.clone().next().is_some() {
+            let multiple = s.anchor != s.row;
+            let unit = if multiple { "selected lines" } else { "line" };
+            if ui.button(format!("{} {unit}", review.verb())).clicked() {
+                if let Some(choice) = Self::lines(changes.clone()) {
+                    self.pending = Some((review.action, choice));
+                } else {
+                    self.over_limit = true;
+                }
+                ui.close();
+                ui.ctx().request_repaint();
+            }
+            let title = if multiple {
+                "Check changed lines in selection"
+            } else if self.marks.contains(&s.row) {
                 "Uncheck line"
             } else {
                 "Check line"
             };
             if ui.button(title).clicked() {
-                self.toggle(p, s.row, s.side, false);
+                if multiple {
+                    self.toggle_range(changes);
+                } else {
+                    self.toggle(p, s.row, s.side, false);
+                }
                 ui.close();
             }
+            ui.separator();
         }
-        if s.anchor != s.row && ui.button("Check changed lines in selection").clicked() {
-            self.toggle_range(
-                p,
-                p.changes_in(s.anchor.min(s.row), s.anchor.max(s.row) + 1),
-                s.side,
-            );
-            ui.close();
+        let row = &p.rows[s.row];
+        if row.target.is_none() && row.kind != Kind::Hunk {
+            return;
         }
         let Ok(hunk) = u32::try_from(p.hunks[p.hunk(s.row)]) else {
             return;
@@ -330,7 +350,7 @@ impl Picks {
         let choice = if count == 0 {
             Choice::Hunk(u32::try_from(p.hunks[hunk]).ok()?)
         } else {
-            self.chosen()?
+            Self::lines(self.marks.iter().copied())?
         };
         Some(review.send(action, choice))
     }

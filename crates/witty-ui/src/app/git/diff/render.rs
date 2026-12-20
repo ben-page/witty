@@ -4,7 +4,7 @@
 
 use super::{
     Kind, Pair, Patch, Reveal, Side, Viewer,
-    layout::{Cell, Gutter, marker},
+    layout::{Cell, Gutter, marker, tint},
 };
 use crate::chrome::ChromeColors;
 use crate::galley_cache::{AtlasState, LayoutCache, LayoutKey};
@@ -87,16 +87,21 @@ impl Grid<'_> {
 
     fn background(&self, ui: &Ui, r: &Response, kind: Kind, selected: bool) -> Color32 {
         let c = self.c;
-        let fill = if selected {
-            c.well
-        } else if r.hovered() {
-            c.hover
-        } else {
-            match kind {
-                Kind::Added | Kind::Removed => c.git_panel,
-                Kind::Hunk | Kind::Header => c.well,
-                Kind::Text | Kind::Note | Kind::Combined => c.field,
+        let fill = match kind {
+            Kind::Added | Kind::Removed => {
+                let strength = if selected {
+                    0.34
+                } else if r.hovered() {
+                    0.29
+                } else {
+                    0.23
+                };
+                tint(kind, c, strength)
             }
+            _ if selected => c.well,
+            _ if r.hovered() => c.hover,
+            Kind::Hunk | Kind::Header => c.well,
+            Kind::Text | Kind::Note | Kind::Combined => c.field,
         };
         let painter = ui.painter();
         painter.rect_filled(r.rect, 0.0, fill);
@@ -106,12 +111,7 @@ impl Grid<'_> {
             painter.rect_filled(edge, 0.0, marker(kind, c));
         }
         if r.has_focus() || selected {
-            painter.rect_stroke(
-                r.rect,
-                0.0,
-                Stroke::new(1.0, c.highlight),
-                StrokeKind::Inside,
-            );
+            painter.rect_stroke(r.rect, 0.0, Stroke::new(1.0, c.accent), StrokeKind::Inside);
         }
         fill
     }

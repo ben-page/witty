@@ -115,3 +115,52 @@ fn deleted_words_use_the_same_readable_red_as_the_marker() {
             >= crate::chrome::MIN_CONTRAST
     );
 }
+
+#[test]
+fn additions_and_deletions_have_distinct_row_and_word_tints() {
+    let patch = Patch::new(CHANGE.to_owned(), false);
+    for &theme in witty_config::SCHEME_NAMES {
+        let colors = crate::chrome::chrome_colors(&witty_config::scheme(theme).unwrap());
+        let out = ClientApp::for_test().pass_in(window(640.0, 360.0), 1.0, vec![], |_, ui| {
+            Viewer::default().draw(ui, &patch, "tints", &colors);
+        });
+        for (label, added) in [
+            ("    7         -fn old() { 41 }", false),
+            ("          8   +fn new() { 42 }", true),
+        ] {
+            let (line, rect) = text(&out, label);
+            let fill = shapes(&out)
+                .into_iter()
+                .find_map(|shape| match shape {
+                    egui::Shape::Rect(r)
+                        if r.rect.contains(rect.center())
+                            && r.rect.width() > 500.0
+                            && r.rect.height() < 30.0 =>
+                    {
+                        Some(r.fill)
+                    }
+                    _ => None,
+                })
+                .expect("full row background");
+            let tint = |color: egui::Color32| {
+                let green = i16::from(color.g()) - i16::from(color.r());
+                if added { green } else { -green }
+            };
+            assert!(tint(fill) >= 25, "{theme} {label} {fill:?}");
+            for section in &line.job.sections {
+                let format = &section.format;
+                let bg = if format.background == egui::Color32::TRANSPARENT {
+                    fill
+                } else {
+                    assert!(tint(format.background) > tint(fill), "{theme} {label}");
+                    format.background
+                };
+                assert!(
+                    crate::chrome::contrast32(format.color, bg) >= crate::chrome::MIN_CONTRAST,
+                    "{theme} {label} {:?} on {bg:?}",
+                    format.color
+                );
+            }
+        }
+    }
+}

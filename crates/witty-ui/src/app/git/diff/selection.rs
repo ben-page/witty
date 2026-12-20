@@ -43,11 +43,11 @@ impl Selection {
         self,
         response: &Response,
         patch: &Patch,
-        picks: &mut super::picks::Picks,
+        viewer: &mut Viewer,
         c: &crate::chrome::ChromeColors,
     ) {
         super::super::context::popup(response, c, |ui| {
-            picks.menu(ui, patch, self);
+            viewer.picks.menu(ui, patch, self, viewer.split);
             let label = if self.anchor == self.row {
                 "Copy line"
             } else {
@@ -144,7 +144,7 @@ impl Viewer {
         if response.has_focus()
             && let Some(selected) = self.selected.filter(|selected| selected.contains(side, i))
         {
-            self.picks.space(ui, p, selected);
+            self.picks.space(ui, p, selected, self.split);
         }
         if response.clicked() || response.drag_started_by(PointerButton::Primary) {
             self.select(p, i, side, ui.input(|input| input.modifiers.shift));
@@ -176,7 +176,7 @@ impl Viewer {
                 }
                 self.arrows(ui, p, response, side, selection.row);
             }
-            selection.context_menu(response, p, &mut self.picks, c);
+            selection.context_menu(response, p, self, c);
         }
     }
 }
