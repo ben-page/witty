@@ -227,7 +227,8 @@ pub(in crate::app::git) fn refs(
         ui.spacing_mut().item_spacing = egui::vec2(5., 4.);
         for name in names.split(", ").filter(|n| !n.is_empty()) {
             let (icon, label, fill, ink) = if let Some(tag) = name.strip_prefix("tag: ") {
-                (Some(Icon::Tag), tag, c.button, c.text)
+                let (fill, ink) = graph::lane_colors(c, lane);
+                (Some(Icon::Tag), tag, ink, fill)
             } else if name == "HEAD" {
                 let (fill, ink) = graph::lane_colors(c, lane);
                 (None, name, fill, ink)

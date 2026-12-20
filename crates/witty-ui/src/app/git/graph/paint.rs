@@ -127,13 +127,14 @@ fn chips(ui: &Ui, mut area: Rect, refs: &str, color: u8, c: &ChromeColors) -> f3
     let count = names.clone().count();
     let start = area.left();
     let mut end = start;
+    let (fill, ink) = lane_colors(c, color);
     for (index, name) in names.enumerate() {
         let tag = name.strip_prefix("tag: ");
         let label = tag.unwrap_or(name);
         let colors = if tag.is_some() {
-            (c.git_panel, c.text)
+            (ink, fill)
         } else {
-            lane_colors(c, color)
+            (fill, ink)
         };
         let mut slot = area;
         if index + 1 < count {

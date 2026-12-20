@@ -245,7 +245,7 @@ fn a_merge_context_menu_can_compare_against_the_second_parent_on_an_older_page()
 }
 
 /// The chip containing the label, independent of the row hover/selection fill.
-fn chip(out: &egui::FullOutput, label: &str) -> (egui::Rect, egui::Color32) {
+fn chip(out: &egui::FullOutput, label: &str) -> (egui::Rect, egui::Color32, egui::Color32) {
     let rect = crate::app::test_support::button(out, label);
     let fill = shapes(out)
         .into_iter()
@@ -264,11 +264,11 @@ fn chip(out: &egui::FullOutput, label: &str) -> (egui::Rect, egui::Color32) {
             .unwrap(),
     );
     assert!(crate::chrome::contrast32(ink, fill) >= crate::chrome::MIN_CONTRAST);
-    (rect, fill)
+    (rect, fill, ink)
 }
 
 #[test]
-fn history_chips_match_each_lane_and_keep_tags_neutral() {
+fn history_chips_match_each_lane_and_invert_tags() {
     for scheme in ["crisp-dark", "crisp-light"] {
         let c = crate::chrome::chrome_colors(&witty_config::scheme(scheme).unwrap());
         let mut screen = Screen::default();
@@ -276,9 +276,11 @@ fn history_chips_match_each_lane_and_keep_tags_neutral() {
         first.refs = WireText::cut("HEAD, main, origin/main, tag: v1");
         let mut second = commit(2);
         second.refs = WireText::cut("fix,one, tag: v2");
-        screen.data.commits = [first, second].into();
+        let mut third = commit(3);
+        third.refs = WireText::cut("tag: v3");
+        screen.data.commits = [first, second, third].into();
         screen.data.graph = history::Graph {
-            lanes: [0, 2]
+            lanes: [0, 2, 1]
                 .map(|color| history::Lane {
                     color,
                     outgoing: [(0, 0, color)].into(),
@@ -305,13 +307,13 @@ fn history_chips_match_each_lane_and_keep_tags_neutral() {
         };
         let mut right = 0.;
         for label in ["HEAD", "main", "origin/main", "v1"] {
-            let (rect, fill) = chip(&out, label);
+            let (rect, fill, _) = chip(&out, label);
             assert!(rect.left() > right);
             right = rect.right();
             assert_eq!(
                 fill,
                 if label == "v1" {
-                    c.git_panel
+                    c.accent_text
                 } else {
                     line("Revision 1")
                 }
@@ -320,7 +322,13 @@ fn history_chips_match_each_lane_and_keep_tags_neutral() {
         assert!(right < text(&out, "Revision 1").1.left());
         assert_ne!(line("Revision 1"), line("Revision 2"));
         assert_eq!(chip(&out, "fix,one").1, line("Revision 2"));
-        assert_eq!(chip(&out, "v2").1, c.git_panel);
+        for (tag, subject) in [
+            ("v1", "Revision 1"),
+            ("v2", "Revision 2"),
+            ("v3", "Revision 3"),
+        ] {
+            assert_eq!(chip(&out, tag).2, line(subject));
+        }
         screen.h.search = "fix,".into();
         let filtered = screen.draw_with(Vec::new(), c).0;
         assert_eq!(chip(&filtered, "fix,one").1, line("Revision 2"));
@@ -337,8 +345,8 @@ fn history_chips_leave_room_for_the_subject_and_count_overflow() {
     first.refs = WireText::cut("main, origin/a-very-long-topic-branch-name, tag: v1, tag: v2");
     screen.data.commits = [first].into();
     let out = screen.draw(Vec::new()).0;
-    let (main, _) = chip(&out, "main");
-    let (more, _) = chip(&out, "+3");
+    let (main, ..) = chip(&out, "main");
+    let (more, ..) = chip(&out, "+3");
     assert!(main.right() < more.left());
     assert!(more.right() < text(&out, "Revision 1").1.left());
     assert!(text(&out, "Revision 1").1.right() < text(&out, "00000000").1.left());

@@ -19,7 +19,7 @@ Use the [workspace guide](../user/workspaces.md#git-tabs) for the available comm
   labels at 13 and secondary text at 12. Reserve monospace for IDs, status codes and source.
   Use the theme's Git surfaces, thin pane borders and a six-point grab radius for splitters.
   Pair the selection edge with a separate focus outline. Show file status letters.
-  Branch labels follow the graph line color. Use neutral tag labels with a tag icon.
+  Branch labels follow the graph line color. Tags invert the branch colors and keep the tag icon.
   Preserve space for the subject by collapsing excess labels into a count.
 - Keep the graph in place when switching among Commit, Changes and File Tree. Browsing a
   revision never checks it out. A worktree click switches the current tab. Delay that switch
