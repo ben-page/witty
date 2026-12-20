@@ -129,3 +129,76 @@ checks! {
     BuiltinProfile => builtin_profile,
     UserDocs => user_docs,
 }
+
+#[test]
+fn every_known_agent_has_a_case() {
+    // The server's known_agents_are_registered_adapters checks this same list
+    // against registered_adapters in both directions, excluding generic.
+    let cases = cases();
+    for &(id, name) in witty_config::KNOWN_AGENTS {
+        let matching: Vec<_> = cases.iter().filter(|c| c.expect.id == id).collect();
+        assert_eq!(matching.len(), 1, "expected one parity case for {id}");
+        let case = matching[0];
+        assert_eq!(case.adapter.id().as_str(), id, "wrong adapter for {id}");
+        assert_eq!(
+            case.expect.display_name, name,
+            "wrong display name for {id}"
+        );
+    }
+}
+
+#[test]
+fn every_case_has_complete_samples() {
+    for c in cases() {
+        let e = c.expect;
+        assert!(
+            !e.activity.is_empty() && !e.secrets.is_empty(),
+            "missing expectations for {}",
+            c.name
+        );
+        assert!(
+            e.settings_path.is_some() && !e.settings.is_empty(),
+            "missing settings for {}",
+            c.name
+        );
+        let settings: serde_json::Value = serde_json::from_slice(e.settings).unwrap();
+        assert!(
+            settings.as_object().is_some_and(|map| !map.is_empty()),
+            "empty settings for {}",
+            c.name
+        );
+        for payload in &e.hooks {
+            let hook: serde_json::Value = serde_json::from_slice(payload).unwrap();
+            assert!(hook.is_object(), "invalid hook for {}", c.name);
+        }
+        assert!(
+            !e.hooks.is_empty()
+                && e.hooks
+                    .iter()
+                    .any(|p| String::from_utf8_lossy(p).contains(e.session)),
+            "hooks lack session for {}",
+            c.name
+        );
+        if matches!(e.activity_source, case::ActivitySource::Files) {
+            let path = e.transcript.expect("missing transcript path");
+            let (_, transcript) = e
+                .files
+                .iter()
+                .find(|(p, _)| *p == path)
+                .expect("missing transcript sample");
+            let data = std::str::from_utf8(transcript).unwrap();
+            for (cmd, _) in &e.activity {
+                assert!(data.contains(cmd), "{} transcript missing {cmd}", c.name);
+            }
+        }
+        for (cmd, _) in e.activity {
+            assert!(
+                e.hooks
+                    .iter()
+                    .any(|p| String::from_utf8_lossy(p).contains(&cmd)),
+                "{} hooks missing {cmd}",
+                c.name
+            );
+        }
+    }
+}
