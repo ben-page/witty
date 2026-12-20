@@ -327,8 +327,7 @@ fn declining_a_review_keeps_the_form_without_a_failure_dialog() {
     );
 }
 
-#[test]
-fn quick_return_keeps_the_diff_and_refresh_deadline() {
+fn hidden_with_diff() -> (ClientApp, WorkspaceView) {
     let mut app = ready();
     let ws = app.mirror.workspace().cloned().expect("workspace");
     let mut away = ws.clone();
@@ -341,6 +340,12 @@ fn quick_return_keeps_the_diff_and_refresh_deadline() {
     view.patch_id = Some(3);
     app.frame(FrameIn::idle().at(26.));
     app.show(away);
+    (app, ws)
+}
+
+#[test]
+fn quick_return_keeps_the_diff_and_refresh_deadline() {
+    let (mut app, ws) = hidden_with_diff();
     app.frame(FrameIn::idle().at(27.));
     app.show(ws);
     let out = app.frame(FrameIn::idle().at(28.));
@@ -351,8 +356,61 @@ fn quick_return_keeps_the_diff_and_refresh_deadline() {
     );
     visible_patch(&out);
     assert_eq!(app.git.views[&TabId(9)].patch_id, Some(3));
+
     app.frame(FrameIn::idle().at(30.1));
     assert_eq!(read_sent(&app).1, GitQuery::Refresh);
+}
+
+#[test]
+fn returning_after_two_minutes_keeps_the_diff_visible_until_replaced() {
+    let (mut app, ws) = hidden_with_diff();
+    app.frame(FrameIn::idle().at(146.));
+    assert!(
+        !app.take_sent()
+            .iter()
+            .any(|m| matches!(m, ClientMsg::GitRead { .. }))
+    );
+    let workspace = ws.id;
+    let tab = TabId(9);
+    app.show(ws);
+    visible_patch(&app.frame(FrameIn::idle().at(146.1)));
+    let (request, query) = read_sent(&app);
+    assert_eq!(query, GitQuery::Refresh);
+    app.handle(ServerMsg::GitResult {
+        workspace,
+        tab,
+        request,
+        answer: files(&["src"]),
+    });
+    visible_patch(&app.frame(FrameIn::idle().at(146.2)));
+    let (request, query) = read_sent(&app);
+    assert_eq!(
+        query,
+        GitQuery::File {
+            row: 0,
+            staged: false
+        }
+    );
+    app.handle(ServerMsg::GitResult {
+        workspace,
+        tab,
+        request,
+        answer: GitAnswer::Preview {
+            text: WireText::cut("diff --git a/file b/file\n@@ -1 +1 @@\n-before\n+updated\n"),
+            truncated: false,
+        },
+    });
+    visible_patch(&app.frame(FrameIn::idle().at(146.3)));
+    assert_eq!(
+        app.git.views[&tab].patch_id, None,
+        "old diff must not target new lines"
+    );
+    wait_for_patch(&mut app);
+    assert_eq!(app.git.views[&tab].patch_id, Some(request));
+    text(
+        &app.frame(FrameIn::idle().at(147.)),
+        "          1   +updated",
+    );
 }
 
 #[test]

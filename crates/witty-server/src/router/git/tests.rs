@@ -90,7 +90,8 @@ fn shutdown_releases_the_server_even_when_a_worker_is_stuck() {
 }
 
 #[test]
-fn quick_return_restores_rows_until_five_seconds_away() {
+fn hidden_snapshot_expires_after_three_minutes_away() {
+    const GRACE_MS: u64 = 180_000;
     use crate::router::test_support::{RouterHarness, config};
     use witty_protocol::{AttachTo, ClientMsg, GitOpen};
     let at = RouterHarness::at;
@@ -119,23 +120,25 @@ fn quick_return_restores_rows_until_five_seconds_away() {
     let select = |id: TabId| ClientMsg::SelectTab { tab: id.into() };
     h.from(1, select(terminal), at(100));
     assert!(h.r.git.windows[&window].rows.is_none());
-    h.tick(at(2500));
-    h.from(1, select(tab), at(5099));
+    h.tick(at(60_000));
+    h.from(1, select(tab), at(100 + GRACE_MS - 1));
     assert_eq!(
         h.r.git.windows[&window].rows.as_ref().map(|r| r.generation),
         Some(7)
     );
     assert_eq!(h.r.git.deadline(), None);
-    h.from(1, select(terminal), at(5100));
-    assert_eq!(h.r.git.deadline(), Some(at(10100).at));
-    h.tick(at(10100));
+    let hidden_again = 100 + GRACE_MS;
+    let expiry = hidden_again + GRACE_MS;
+    h.from(1, select(terminal), at(hidden_again));
+    assert_eq!(h.r.git.deadline(), Some(at(expiry).at));
+    h.tick(at(expiry));
     assert!(h.sent(1).contains(&witty_protocol::ServerMsg::GitExpired {
         workspace: ws.into(),
         tab: tab.into(),
         generation: 7,
     }));
     assert_eq!(h.r.git.deadline(), None);
-    h.from(1, select(tab), at(10101));
+    h.from(1, select(tab), at(expiry + 1));
     assert!(h.r.git.windows[&window].rows.is_none());
 }
 

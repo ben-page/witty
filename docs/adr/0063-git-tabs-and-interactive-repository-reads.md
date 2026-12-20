@@ -74,7 +74,7 @@ pending reads and makes the snapshot unavailable for commands. A move or disconn
 that window's pins.
 
 Wire version 44 adds a private GitExpired notice identifying the workspace, tab and generation.
-For five seconds after switching tabs in one workspace, the server keeps one hidden snapshot
+For three minutes after switching tabs in one workspace, the server keeps one hidden snapshot
 per window, including its listener and row mappings. The client keeps the corresponding view and
 diff. A return restores the mappings before the next command. The server releases them on expiry,
 eviction by another hidden snapshot or revocation and tells the window which generation to discard.
@@ -246,6 +246,15 @@ drafts. Recording a permanent command journal would require a separate retention
 decision. Git's own state remains the basis for recovery.
 
 ## Revisions
+
+### 2026-12-19 · Retain a hidden snapshot for three minutes
+
+A trip to the terminal can outlast several refresh intervals. Retaining one hidden snapshot
+per window bounds the number of listeners and cached diffs. The five-second check still
+applies only while visible and focused. This replaces the earlier retention period.
+
+> For five seconds after switching tabs in one workspace, the server keeps one hidden snapshot
+> per window, including its listener and row mappings.
 
 ### 2026-12-19 · Brief tab switches
 

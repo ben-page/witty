@@ -175,6 +175,10 @@ fn preview(app: &mut ClientApp, workspace: WorkspaceId, id: u64) {
             truncated: false,
         },
     });
+    wait_for_patch(app);
+}
+
+fn wait_for_patch(app: &mut ClientApp) {
     let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while app.git.views[&TabId(9)].preparing.is_some() {
         app.frame(FrameIn::idle());

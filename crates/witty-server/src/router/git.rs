@@ -72,7 +72,9 @@ struct Window {
     pending: Option<Pending>,
 }
 
-const TAB_GRACE: Duration = Duration::from_secs(5);
+// This limits how long a hidden view holds memory and a watcher. The window
+// schedules freshness checks independently when the view is visible.
+const TAB_GRACE: Duration = Duration::from_mins(3);
 
 impl Window {
     /// Restore before evicting so two Git tabs can trade places.

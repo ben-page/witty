@@ -1,4 +1,4 @@
-//! Apply a checked read to its selection. A new snapshot invalidates the old patch.
+//! Apply a checked read to its selection. A new snapshot invalidates the old patch ID.
 use super::super::prepare;
 use super::{Board, GitAnswer, GitPageView, GitQuery, View};
 impl View {
@@ -72,9 +72,11 @@ impl View {
     }
 
     fn patch(&mut self, id: u64, query: &GitQuery, text: String, truncated: bool) {
-        self.patch_id =
+        // Selection changes already clear the preview. Keep a matching diff on screen,
+        // but never apply its line numbers to the replacement patch.
+        self.patch_id = None;
+        self.preparing_id =
             matches!(query, GitQuery::File { .. } | GitQuery::Working { .. }).then_some(id);
-        self.preview = None;
         self.preparing = Some(prepare::Work::Waiting(text, truncated));
     }
     fn snapshot(&mut self, id: u64, data: Box<super::GitSnapshot>) {
@@ -91,6 +93,7 @@ impl View {
         self.remap_queued(id, &data);
         self.generation = id;
         self.patch_id = None;
+        self.preparing_id = None;
         if self.page == GitPageView::Auto || data.bare {
             self.page = if data.files.is_empty() {
                 GitPageView::History

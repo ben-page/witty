@@ -87,6 +87,7 @@ pub(super) struct View {
     pub preview: Option<diff::Patch>,
     pub patch_id: Option<u64>,
     pub preparing: Option<super::prepare::Work>,
+    pub preparing_id: Option<u64>,
     pub error: Option<String>,
     pub pending: Option<(u64, GitQuery)>,
     pending_until: f64,
@@ -125,6 +126,7 @@ impl View {
             preview: None,
             patch_id: None,
             preparing: None,
+            preparing_id: None,
             error: None,
             pending: None,
             pending_until: 0.0,
@@ -173,6 +175,7 @@ impl View {
         self.preview = None;
         self.patch_id = None;
         self.preparing = None;
+        self.preparing_id = None;
     }
 
     /// Keep a settled snapshot until the server releases its rows. Cancel transient
@@ -198,6 +201,7 @@ impl View {
             }
         }
         if self.preparing.take().is_some() {
+            self.preparing_id = None;
             self.load_preview = true;
         }
         self.sidebar.dismiss();

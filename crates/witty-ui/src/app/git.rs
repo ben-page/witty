@@ -122,7 +122,10 @@ impl GitUi {
         let tab = self.active?;
         let view = self.views.get_mut(&tab)?;
         match self.queue.poll(ui.ctx(), &mut view.preparing) {
-            Ok(Some(patch)) => view.preview = Some(patch),
+            Ok(Some(patch)) => {
+                view.preview = Some(patch);
+                view.patch_id = view.preparing_id.take();
+            }
             Ok(None) => {}
             Err(()) => view.error = Some("Could not prepare the diff. Refresh to retry.".into()),
         }

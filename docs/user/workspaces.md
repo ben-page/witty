@@ -282,9 +282,11 @@ includes **Hide Navigation** and **Show Navigation**. In a narrow window, the li
   to compare two selections independently. Drag pane borders to resize. In a narrow window, use
   **Show list** and **Show diff** to move between a list and its preview.
 
-When you switch tabs in the same workspace, Witty keeps the last Git view and diff for up to five
-seconds. Switching back during that time reuses the view. Closing the tab, switching worktrees or
-leaving the workspace clears it immediately.
+When you switch tabs in the same workspace, Witty keeps the most recently hidden Git view and
+diff for up to three minutes per window. While hidden, the tab listens for file changes without
+polling Git. When you return, Witty shows the saved view immediately and refreshes it in the
+background if a check is due. Closing the tab, switching worktrees or leaving the workspace
+clears the saved view immediately.
 
 **Refresh** reads local data, including upstream counts based on refs you already have. The active tab
 checks about every five seconds while visible and focused. Returning to the tab or window runs a
