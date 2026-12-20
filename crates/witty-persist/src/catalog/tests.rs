@@ -7,19 +7,23 @@ fn path(dir: &Path) -> String {
 }
 
 #[test]
-fn roots_scan_once_and_rescan_independently_including_nested_worktrees() {
+fn roots_scan_once_and_rescan_independently_including_nested_repositories() {
     let tmp = tempfile::tempdir().unwrap();
     let state = tmp.path().join("state");
     let root = tmp.path().canonicalize().unwrap().join("projects");
-    let linked = root.join("group/linked");
+    let module = root.join("group/module");
     let other = root.with_file_name("other");
     fs::create_dir_all(root.join(".git/internals/.git")).unwrap();
-    fs::create_dir_all(&linked).unwrap();
-    fs::write(linked.join(".git"), "gitdir: elsewhere").unwrap();
+    fs::create_dir_all(&module).unwrap();
+    fs::write(
+        module.join(".git"),
+        "gitdir: ../../.git/modules/group/module",
+    )
+    .unwrap();
     fs::create_dir_all(&other).unwrap();
     let run = |req| JsonWorkspaceCatalog::new(&state).apply(req).unwrap();
     let first = run(AddRoot(path(&root)));
-    assert_eq!(first.folders, BTreeSet::from([path(&root), path(&linked)]));
+    assert_eq!(first.folders, BTreeSet::from([path(&root), path(&module)]));
     fs::create_dir_all(root.join("new/.git")).unwrap();
     assert_eq!(run(Load).folders, first.folders);
     assert_eq!(run(AddRoot(path(&root.join(".")))).folders, first.folders);
@@ -30,8 +34,50 @@ fn roots_scan_once_and_rescan_independently_including_nested_worktrees() {
     assert_eq!(second.folders.len(), 3);
     assert!(second.folders.contains(&path(&other)));
     assert_eq!(run(Rescan(None)).folders.len(), 4);
-    fs::remove_file(linked.join(".git")).unwrap();
-    assert!(!run(Rescan(None)).folders.contains(&path(&linked)));
+    fs::remove_file(module.join(".git")).unwrap();
+    assert!(!run(Rescan(None)).folders.contains(&path(&module)));
+}
+
+#[test]
+fn scans_skip_linked_worktrees_but_keep_independent_repos_and_manual_entries() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let main = root.join("main");
+    let linked = root.join("topic");
+    let nested = linked.join("nested");
+    fs::create_dir_all(main.join(".git/worktrees/topic")).unwrap();
+    fs::create_dir_all(nested.join(".git")).unwrap();
+    let marker = linked.join(".git");
+    fs::write(
+        &marker,
+        format!("gitdir: {}/.git/worktrees/topic\n", main.display()),
+    )
+    .unwrap();
+    let catalog = JsonWorkspaceCatalog::new(&root.join("state"));
+    let run = |req| catalog.apply(req).unwrap();
+    let expected = BTreeSet::from([path(&main), path(&nested)]);
+    assert_eq!(run(AddRoot(path(&root))).folders, expected);
+    assert_eq!(run(AddRoot(path(&linked))).folders, expected);
+    run(AddFolder(path(&linked)));
+    assert!(run(Rescan(None)).folders.contains(&path(&linked)));
+}
+
+#[test]
+fn rescan_drops_cached_worktrees_even_with_a_relative_gitdir() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let repo = root.join("checkout");
+    fs::create_dir(&repo).unwrap();
+    let marker = repo.join(".git");
+    fs::write(&marker, "gitdir: ../metadata").unwrap();
+    let catalog = JsonWorkspaceCatalog::new(&root.join("state"));
+    let first = catalog.apply(AddRoot(path(&root))).unwrap();
+    assert_eq!(first.folders, BTreeSet::from([path(&repo)]));
+    fs::write(&marker, "gitdir: ../metadata/worktrees/checkout\n").unwrap();
+    assert_eq!(catalog.apply(Load).unwrap().folders, first.folders);
+    let updated = catalog.apply(Rescan(Some(path(&root)))).unwrap();
+    assert!(updated.folders.is_empty());
+    assert!(updated.warning.is_none());
 }
 
 #[test]

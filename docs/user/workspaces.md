@@ -705,8 +705,9 @@ For a saved folder without a running workspace, Witty starts the default profile
   a subfolder. **Home** returns to your home directory and **↑ Up** goes to the parent folder.
   **Browse…** lists the folders at the path you typed. Choose **Add** to save the folder.
 - **Add scan root…** searches that folder and its subfolders once. Add as many roots as you need.
-  Witty looks for a `.git` directory or file, including linked worktrees and nested repositories.
-  It skips Git’s internal folders and directory symlinks inside the tree. The scan runs without invoking Git.
+  Witty finds Git repositories, including nested repositories, without invoking Git.
+  It skips linked worktrees, Git’s internal folders, and directory symlinks inside the tree.
+  To list a linked worktree separately, use **Add workspace…**.
 - Right-click a root or use its **…** menu to **Rescan directory** or **Remove scan root**.
   **Rescan all** refreshes every root. Removing a root drops its results unless another root or a direct
   reference also supplies them.

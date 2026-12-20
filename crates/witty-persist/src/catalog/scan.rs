@@ -1,9 +1,9 @@
-//! Discover worktrees by directory entries alone. Never invoke Git, read repository
-//! configuration, follow a child symlink, or descend into Git's private directory.
+//! Discover workspace folders without invoking Git, reading repository configuration,
+//! following child symlinks or descending into Git's private directory.
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::io;
+use std::io::{self, Read};
 use std::path::Path;
 use witty_core::StoreError;
 
@@ -31,6 +31,25 @@ pub(super) fn directory(input: &str) -> Result<String, StoreError> {
         .into_os_string()
         .into_string()
         .map_err(|_| invalid())
+}
+
+/// A linked checkout points at `<common Git directory>/worktrees/<id>`. Inspect
+/// only the marker itself. Its target can be relative, missing or outside the scan.
+/// Submodules and repositories with separate Git directories also use files.
+fn workspace_marker(entry: &fs::DirEntry, kind: fs::FileType) -> io::Result<bool> {
+    if !kind.is_file() {
+        return Ok(kind.is_dir());
+    }
+    let file = witty_platform::open_read_no_follow(&entry.path())?;
+    let mut bytes = Vec::new();
+    file.take(8192).read_to_end(&mut bytes)?;
+    let Some(target) = bytes.strip_prefix(b"gitdir: ") else {
+        return Ok(true);
+    };
+    let target = String::from_utf8_lossy(target.trim_ascii_end());
+    Ok(!Path::new(target.as_ref())
+        .parent()
+        .is_some_and(|parent| parent.ends_with("worktrees")))
 }
 
 pub(super) fn discover(
@@ -66,14 +85,18 @@ pub(super) fn discover(
                     warning.get_or_insert_with(|| problem(e).to_string());
                 }
                 Ok((kind, entry)) if entry.file_name() == ".git" => {
-                    if kind.is_file() || kind.is_dir() {
-                        if let Some(path) = dir.to_str() {
-                            folders.insert(path.to_owned());
-                        } else {
-                            warning.get_or_insert_with(|| {
-                                "Skipped a non-UTF-8 workspace path.".into()
-                            });
+                    match workspace_marker(&entry, kind) {
+                        Ok(false) => continue,
+                        Err(e) => {
+                            warning.get_or_insert_with(|| problem(e).to_string());
+                            continue;
                         }
+                        Ok(true) => {}
+                    }
+                    if let Some(path) = dir.to_str() {
+                        folders.insert(path.to_owned());
+                    } else {
+                        warning.get_or_insert_with(|| "Skipped a non-UTF-8 workspace path.".into());
                     }
                 }
                 Ok((kind, entry)) if kind.is_dir() => pending.push(entry.path()),
