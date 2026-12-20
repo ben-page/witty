@@ -18,7 +18,7 @@ Each line names a crate's direct workspace dependencies (`cargo tree -p <crate> 
 
 ```
 composition roots: apps/* (and tools/*)
-  apps/server ─► server, pty, term, agents, context, git, persist, config, protocol, platform, core
+  apps/server ─► server, pty, term, agents, context, git, hosting, persist, config, protocol, platform, core
   apps/client ─► ui, preview, persist, config, protocol, platform, core
   apps/tray   ─► tray, dbus, config, protocol, platform
   apps/keeper ─► protocol, platform
@@ -28,7 +28,7 @@ server side                          client side                           tray 
             protocol, platform, core              protocol, platform, core         protocol, platform
   pty    ─► term, platform, core       render  ─► config, protocol
   term   ─► vt, protocol, core         preview ─► platform
-  agents, context, git ─► platform, core
+  agents, context, git, hosting ─► platform, core
 
 shared
   config, persist ─► platform, core    (persist: the server's stores, and the client's state)
@@ -66,6 +66,7 @@ crates/
   agents/      # AgentAdapter impls: osc7501 generic, claude_code, and the agent host thread
   context/     # ContextProvider impls (git) and the context host thread
   git/         # approved Git operations, CLI supervision, worktree checks and change notifications
+  hosting/     # CLI-backed Git hosting adapters (gh, glab) implementing witty-core::hosting::HostingProvider
   dbus/        # our own D-Bus client (SASL, wire format, connection) with Notifications, StatusNotifierItem, dbusmenu and the settings portal; its connection layer is unix-only (`#[cfg(unix)]`); no unsafe
   persist/     # the store port impls, as versioned JSON files: recently closed, saved workspace layouts, agent consent, repository approvals, client state
   server/      # server orchestration (lib): event loop, client registry, flow control
@@ -157,7 +158,7 @@ A new crate needs a reason that its neighbors can't absorb. Prefer a module insi
   - Make invalid states unrepresentable where cheap.
 - **Visibility:** default to private, `pub(crate)` next, and `pub` only for the crate's API. Each crate's `lib.rs` is a short, curated list of re-exports.
 - **Logging:** `tracing` everywhere, using spans per terminal and per client. No `println!` or `eprintln!` outside `apps/*` argument handling and tool binaries (`tools/*/src/main.rs`, which print their results).
-- **Serde:** only in `protocol`, `config`, `persist` and `witty-agents`, which parses agents' JSON formats, and in `tools/*`, which never ship (for example `vt-diff` loading its TOML corpus). `core` types are converted at the boundary, so wire and file formats can evolve without rippling into the domain. Core and wire values convert in one module, `witty_protocol::convert`, and wire and engine values in `witty-term/src/wire.rs`; `witty-server` only assembles views from the model and calls them.
+- **Serde:** only in `protocol`, `config`, `persist`, `witty-agents` and `witty-hosting`, which parse external tool JSON formats, and in `tools/*`, which never ship (for example `vt-diff` loading its TOML corpus). `core` types are converted at the boundary, so wire and file formats can evolve without rippling into the domain. Core and wire values convert in one module, `witty_protocol::convert`, and wire and engine values in `witty-term/src/wire.rs`; `witty-server` only assembles views from the model and calls them.
 - **Store files** carry a `version`. A change to a store's format bumps it and adds one migrate step from the version before; a store never writes over a file from a newer version: it refuses (`StoreError::Newer`), or saves beside it where the format says so (`JsonFormat::SAVES_BESIDE`). One server holds a state folder at a time (`state.lock`).
 - **License:** `MIT OR Apache-2.0` (ADR-0008). Set `license.workspace = true` in every crate. Copyleft dependencies are forbidden, and `deny.toml` holds the allowlist.
 - **Dependencies:**

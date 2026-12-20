@@ -4915,6 +4915,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "witty-hosting"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+ "witty-core",
+ "witty-platform",
+]
+
+[[package]]
 name = "witty-keeper-app"
 version = "0.1.0"
 dependencies = [
