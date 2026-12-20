@@ -281,7 +281,6 @@ pub fn workspace_switcher(
     }
     let popup = crate::chrome::menu_styles(ui.ctx(), colors).popup;
     let opening = ListOpening::of(rect, bar, ui.ctx().content_rect());
-    let max_height = ui.spacing().combo_height;
     let mut picked = None;
     let shown = Popup::menu(&button)
         .id(list_id)
@@ -297,7 +296,9 @@ pub fn workspace_switcher(
         .show(|ui| {
             ui.set_min_width(ui.available_width());
             let frame = egui::Frame::popup(ui.style()).total_margin().sum().y;
-            let height = opening.max_height(max_height, frame);
+            let height = opening.max_height(frame, crate::menus::menu_row_height(ui));
+            // Let a previously short popup grow as the window or workspace list grows.
+            ui.set_max_height(height);
             ScrollArea::vertical()
                 .max_height(height)
                 // egui would otherwise keep a scrolled list at least 64
@@ -422,10 +423,7 @@ struct ListOpening {
 impl ListOpening {
     /// The opening from the picker at `picker` on the tab bar `bar` in
     /// `window`, its room running to the window's edge on the list's side,
-    /// so a long list scrolls inside the window, though in a window under
-    /// about 280 points tall with many workspaces a list opening toward a
-    /// menu bar at the far edge (tabs at the top and menus at the bottom, or
-    /// the reverse) can cover it.
+    /// so even a long list scrolls inside the window.
     fn of(picker: Rect, bar: Rect, window: Rect) -> Self {
         let upward = opens_upward(bar, window);
         let room = if upward {
@@ -446,11 +444,11 @@ impl ListOpening {
         }
     }
 
-    /// The tallest the list's rows may be before they scroll: `cap`, and no
-    /// more than the room beside the picker less the list's `frame` (its
-    /// margins and edge).
-    fn max_height(self, cap: f32, frame: f32) -> f32 {
-        cap.min(self.room - frame).max(0.0)
+    /// Leave a menu row at the far edge like other long menus. In a small
+    /// window keep the last two visible rows if they fit.
+    fn max_height(self, frame: f32, row: f32) -> f32 {
+        let room = (self.room - frame).max(0.0);
+        (room - row).max(2.0 * row).min(room)
     }
 }
 

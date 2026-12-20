@@ -254,9 +254,26 @@ fn a_long_list_from_a_bottom_tab_bar_stays_on_screen_above_the_picker() {
 }
 
 #[test]
+fn the_workspace_list_uses_the_windows_height_before_scrolling() {
+    for tabs in [TabPosition::Top, TabPosition::Bottom] {
+        let mut setup = Setup::new(tabs, MenuPosition::Bottom, 60);
+        setup.screen = window(1200.0, 900.0);
+        let open = setup.open();
+        if tabs == TabPosition::Top {
+            open.assert_under_the_picker("long list");
+        } else {
+            open.assert_above_the_picker("long list");
+        }
+        assert!(open.list.height() >= 750.0, "{tabs:?}: {:?}", open.list);
+        setup.others.truncate(2);
+        let short = setup.open();
+        assert!(short.list.height() < 300.0, "{tabs:?}: {:?}", short.list);
+    }
+}
+
+#[test]
 fn in_a_short_window_a_long_list_fits_the_room_beside_the_picker() {
-    // 200 points tall: less room beside the picker than the list's height
-    // cap. 120: less than egui's least scrolled height (64) besides.
+    // At 120 points the room can be less than egui's least scrolled height (64).
     for height in [200.0, 120.0] {
         for tabs in [TabPosition::Top, TabPosition::Bottom] {
             let mut setup = Setup::new(tabs, MenuPosition::Bottom, 20);
