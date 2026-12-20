@@ -211,9 +211,50 @@ for other agents"). Nothing for `agy`. #706 (Codex `sandbox:` paths) is closed. 
 3. **Codex adapter.** Every Codex row to `Supported`; closes #709 and the Codex-adapter part of
    #136.
 4. **Antigravity adapter.** Every `agy` row to `Supported`.
-5. **Profiles, `KNOWN_AGENTS`, docs** for both, if not folded into 3 and 4.
+5. **Discovered profiles** (below): installed agents and shells become profiles. Replaces the
+   built-in "Codex here"/"Antigravity here" profiles plans 3 and 4 would otherwise add; plans 3
+   and 4 still add their `KNOWN_AGENTS` entry and docs section.
 
-Plans 3 and 4 are independent once 2 has landed and can run in parallel lanes.
+Plans 3 and 4 are independent once 2 has landed and can run in parallel lanes. Plan 5 needs only
+`main`; it finds `agy` once plan 4 registers its adapter.
+
+## Discovered profiles (owner, 2026-12-20)
+
+Witty finds the agents and shells installed and makes a profile for each.
+
+- **Agents:** `AgentAdapter` gains `fn launch_command(&self) -> Option<Vec<String>>` (`claude`,
+  `codex`, `agy`; generic: none). Each registered adapter with one is looked up. A future adapter
+  is found with no other list. Profile: `"<display name> here"`, `agent = "<id>"`, the command.
+- **Shells (Unix: Linux and macOS):** entries of `/etc/shells` whose file name is an interactive
+  shell (bash, zsh, fish, nu, pwsh, elvish, xonsh, tcsh, ksh; not sh, dash, ash, rbash,
+  git-shell, nologin or other entries), plus `pwsh` and `nu` found on PATH (often missing from
+  `/etc/shells`), plus, on macOS, Homebrew's `/opt/homebrew/bin` and `/usr/local/bin`. Duplicates
+  (`/bin/zsh` and `/usr/bin/zsh`) are dropped by canonical path. The user's default shell is
+  skipped: `Shell` runs it. Profile: the shell's display name (`Bash`, `Zsh`, `Fish`, `Nushell`,
+  `PowerShell`, `Elvish`, `Xonsh`, `tcsh`, `ksh`), command its absolute path, icon `>_`.
+- **Shells (Windows):** `cmd.exe`, Windows PowerShell, `pwsh`, Git Bash, one per WSL distro
+  (`wsl -l -q`). Designed here, built and tested with the Windows port (#21) on the owner's
+  Windows agent; the detection is a `witty-platform` trait, so it is one more impl, no `#[cfg]` in
+  shared logic. macOS shares the Unix impl and is untested (no Mac).
+- **Where and when:** the server asks the user's login shell, the way profiles are launched
+  (`$SHELL -l -c 'command -v …'` for the agents' commands and `pwsh`/`nu`), because the server's
+  own PATH (a systemd user service here) can lack npm, nvm or bun folders. Off the router thread,
+  5-second limit, at server start and when Settings › Profiles opens. A timeout or failure finds
+  only what `/etc/shells` lists, and is logged.
+- **The server reports, the client writes.** The server sends the client what it found (agents:
+  id, name, command; shells: name, path). The client owns `config.toml` writes (as today).
+- **No `[[profiles]]` in `config.toml`:** the built-in list is `Shell`, then each installed agent in
+  a fixed order (Claude Code, Codex, Antigravity, then any other adapter by id), then the shells
+  in the order above. Nothing is written. An agent not installed has no built-in profile.
+- **With `[[profiles]]`:** each program found for the first time is appended once through the
+  existing profile writer, and a notice names what was added. What was added is recorded in
+  `$XDG_STATE_HOME/witty/discovered-profiles.json` (default `~/.local/state/witty/`), keyed
+  `agent:<id>` and `shell:<name>`, so a profile the user deletes stays deleted. A program the user
+  already has a profile for (same `agent`, or same shell command by canonical path) is recorded,
+  not added. Appending never moves the Ctrl+Shift+N places of existing profiles. Several windows
+  open at once add each program once.
+- Deleting `discovered-profiles.json` makes Witty offer everything again on its next scan.
+- `docs/user/settings.md` (`[[profiles]]`) and `docs/user/agents.md` say all this.
 
 ## Constraints
 

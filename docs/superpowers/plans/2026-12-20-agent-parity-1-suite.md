@@ -303,7 +303,6 @@ restarts once (an `ActivityReset`, then the list continues).
 - [ ] **Step 1:** `scripts/land.sh` from the worktree; quote the `land: LANDED <sha> on main` line.
 - [ ] **Step 2:** With the measured formats in hand, write
   `docs/superpowers/plans/YYYY-MM-DD-agent-parity-3-codex.md` and `…-4-agy.md` (superpowers
-  writing-plans), each task flipping named `KnownGap` rows to `Supported`. Fold the built-in
-  profiles and docs (spec plan 5) into them. Note that adding built-in profiles moves the
-  Ctrl+Shift+N place shortcuts (`profile_bindings`): the profiles go after `Claude Code here`.
-  Land the two plans (docs only).
+  writing-plans), each task flipping named `KnownGap` rows to `Supported`. Each adds its
+  `KNOWN_AGENTS` entry and `docs/user/agents.md` section; built-in profiles come from plan 5
+  (discovered profiles), not from 3 or 4. Land the two plans (docs only).
