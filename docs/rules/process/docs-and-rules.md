@@ -1,13 +1,14 @@
 # Docs and rules
 
-Read when: changing a rule file, `CLAUDE.md`, the standards, an ADR, a user guide, or a code comment.
+Read when changing a rule file, an agent entry point, the standards, an ADR, a user guide or a code comment.
 
 ## Where a rule goes
 
 - **Put each text in its one home:** how we work in `docs/rules/process/`; how code is built in
   `docs/engineering/standards.md`; why an expensive decision was made in a new ADR; work for later in an issue.
-- **Keep `CLAUDE.md` a short router: what the repo is, where to look, and `core.md`.** Why: it's loaded into every
-  session.
+- **Point developers and assistants to the same [core rules](../core.md) and [task index](../README.md).**
+  Keep [README.md](../../../README.md) and [AGENTS.md](../../../AGENTS.md) short, and let
+  [CLAUDE.md](../../../CLAUDE.md) import the shared guidance. Put new task links in the index.
 - **A changed decision revises its ADR in place, keeping the replaced text; an obsolete one keeps its body and changes
   only its status.** A revision rewrites the body so it reads as the current decision, adds `; revised <date> (#N)` to
   the status line, and adds an entry to a `## Revisions` section at the end: the date, the issue, the replaced text
@@ -42,7 +43,7 @@ Read when: changing a rule file, `CLAUDE.md`, the standards, an ADR, a user guid
 
 ## Size limits
 
-- **`CLAUDE.md` + `docs/rules/core.md` at most 10 KB together; every other file under `docs/rules/` at most 25 KB**
+- **Keep `AGENTS.md`, `CLAUDE.md` and `docs/rules/core.md` within 10 KB together and every other file under `docs/rules/` within 25 KB**
   (`wc -c`). A file at its limit splits by task; never trim a live rule to fit.
 
 ## Code comments

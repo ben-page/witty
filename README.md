@@ -20,7 +20,12 @@ The tray icon needs a D-Bus session bus.
 
 ## Contribute
 
-`scripts/check.sh` is the gate every change passes. It needs, besides the above, `cargo-deny`, `pkg-config`, `python3`
+Start with the [core rules](docs/rules/core.md) and [task index](docs/rules/README.md). In the shared checkout,
+run `scripts/new-worktree.sh <name>` before editing and work in the directory it prints. Follow the
+[GUI check instructions](docs/rules/process/gui-checks.md) to keep test builds away from live terminals.
+[`AGENTS.md`](AGENTS.md) points coding assistants to the same guidance.
+
+`scripts/check.sh` is the code quality gate. It needs, besides the above, `cargo-deny`, `pkg-config`, `python3`
 (the script tests run it), libclang and the PipeWire and SPA development files (`libpipewire-0.3`, `libspa-0.2`;
 `tools/witty-latency-probe` links them).
 
@@ -28,8 +33,6 @@ The tray icon needs a D-Bus session bus.
 
 - [User guides](docs/user/README.md): workspaces, keyboard, settings, notifications and the tray, agents.
 - [Engineering standards](docs/engineering/standards.md) and [decision records](docs/adr/).
-- [Rules index](docs/rules/README.md): how work, branches and landing are done here.
-  [`CLAUDE.md`](CLAUDE.md) is for agent sessions.
 
 Report bugs as [GitHub issues](https://github.com/ben-page/witty/issues), and vulnerabilities privately
 ([security](SECURITY.md)).

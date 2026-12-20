@@ -20,10 +20,26 @@ Read when: writing, executing, amending or retiring a spec or plan.
 - **Number ADRs at merge time: take the next free number in `docs/adr/` when the branch lands.** Why: plans written
   in parallel all see the same "next" number.
 
+## Handing off plans
+
+- **Land approved planning docs and hand off each plan for a fresh session in its own worktree.** Give the
+  owner a ready-to-use prompt with the plan and spec paths, worktree name, prerequisites, checks, rulings to
+  record and instructions to land and clean up. Point implementers and reviewers to the engineering standards.
+- **When coordinating parallel work, run at most two independent sessions at once unless the owner agrees
+  otherwise.** This includes plan writers. Choose work that rarely touches the same files. Run serially if
+  resource limits or contention make checks unreliable.
+- **Encode every landing condition in unattended workflows.** Check the plan and roadmap as well as the
+  dependency list. Retry transient network failures after a delay. If a prerequisite failed or was skipped,
+  block the dependent landing and report the branch's status.
+
 ## Executing
 
 - **Execute a plan in its own worktree; keep a ledger of rulings (deviations from the plan, with the reason and the
   cost if wrong) and report them when the plan ends.**
+- **Finish small, closely related follow-ups with the plan.** Include findings from its named issues, changed
+  modules and reviews when each takes about half a day or less and fits the agreed scope. [Track](tracker.md)
+  and recommend larger items and anything that needs a decision, new design, manual check, upstream post or
+  files another session is changing. Keep required landing checks in force.
 - **Rebase before a plan's closing task, not inside it, and look for another plan that touched the same files.** Why:
   parallel plans collide in the files every plan edits last (`CLAUDE.md`, the standards, the results).
 
