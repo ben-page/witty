@@ -308,3 +308,30 @@ fn a_hook_starts_a_monitor_for_a_terminal_without_one() {
     h.expect("Detected", |e| matches!(e, AgentEvent::Detected { .. }));
     h.expect("Session s-h", |e| session(e, "s-h"));
 }
+
+#[test]
+fn a_named_hook_selects_its_adapter_even_after_claude_in_the_registry() {
+    use std::sync::Arc;
+    let fx = fixture();
+    let socket = fx.dir.path().join("hooks.sock");
+    let mut h = start_adapters(
+        vec![
+            Arc::new(fx.adapter()),
+            Arc::new(witty_agents::AntigravityAdapter::new(None, vec![])),
+            Arc::new(witty_agents::GenericAdapter::new()),
+        ],
+        &MemStore::default(),
+        Some(socket.clone()),
+        Box::new(procs("bash")),
+        SHORT,
+    );
+    h.send(AgentCmd::TerminalStarted {
+        terminal: t(1),
+        cwd: None,
+        profile_adapter: None,
+    });
+    h.barrier();
+    send_line(&socket, &hook_line_for("antigravity", 1, "ignored"));
+    let detected = h.expect("Detected", |e| matches!(e, AgentEvent::Detected { .. }));
+    assert!(matches!(detected,AgentEvent::Detected{adapter,..} if adapter.as_str()=="antigravity"));
+}

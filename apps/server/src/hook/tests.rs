@@ -59,15 +59,18 @@ fn unregistered_agents_ignores_profiles_without_one() {
 
 /// With no `HOME` there is no Claude Code adapter; the generic one is still registered, last.
 #[test]
-fn codex_precedes_generic_with_or_without_claude() {
+fn specific_adapters_precede_generic_with_or_without_claude() {
     let adapters = registered_adapters(None);
     let ids: Vec<String> = adapters.iter().map(|a| a.id().to_string()).collect();
-    assert_eq!(ids, ["codex", "generic"]);
+    assert_eq!(ids, ["codex", "antigravity", "generic"]);
     let registered = registered()
         .iter()
         .map(|a| a.id().to_string())
         .collect::<Vec<_>>();
-    assert_eq!(registered, ["claude-code", "codex", "generic"]);
+    assert_eq!(
+        registered,
+        ["claude-code", "codex", "antigravity", "generic"]
+    );
 }
 
 /// Runs the hook client for `adapter` (none: a bare `hook`) over `adapters`, as terminal 5.

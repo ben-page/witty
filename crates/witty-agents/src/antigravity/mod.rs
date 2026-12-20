@@ -1,0 +1,150 @@
+//! Local Antigravity CLI detection. OSC 7501 supplies titles directly to the router.
+use std::path::{Path, PathBuf};
+use witty_core::{
+    AdapterId, AgentAdapter, AgentInput, AgentMonitor, AgentOutput, DetectContext, Detection,
+    ForegroundProcess, MonitorContext,
+};
+
+#[cfg(test)]
+mod tests;
+
+/// Antigravity CLI (`agy`).
+#[derive(Debug)]
+pub struct AntigravityAdapter {
+    home: Option<PathBuf>,
+    _hook_command: Vec<String>,
+}
+
+impl AntigravityAdapter {
+    /// The Gemini base folder and Witty hook client command. An empty command disables setup.
+    #[must_use]
+    pub fn new(home: Option<PathBuf>, hook_command: Vec<String>) -> Self {
+        Self {
+            home: home.filter(|p| p.is_absolute()),
+            _hook_command: hook_command,
+        }
+    }
+}
+
+fn uuid(id: &str) -> bool {
+    id.len() == 36
+        && id.bytes().enumerate().all(|(i, b)| match i {
+            8 | 13 | 18 | 23 => b == b'-',
+            _ => b.is_ascii_hexdigit(),
+        })
+}
+
+// The host checks process identity across descriptor sampling and drops deleted files.
+fn locks<'a>(p: &'a ForegroundProcess, dir: &'a Path) -> impl Iterator<Item = &'a str> {
+    p.open_files.iter().filter_map(move |file| {
+        let path = Path::new(file);
+        if path.parent()? != dir {
+            return None;
+        }
+        let id = path.file_name()?.to_str()?.strip_suffix(".lock")?;
+        uuid(id).then_some(id)
+    })
+}
+
+fn interactive(p: &ForegroundProcess) -> bool {
+    !p.argv
+        .iter()
+        .skip(1)
+        .take_while(|arg| *arg != "--")
+        .any(|arg| {
+            matches!(
+                arg.split('=').next(),
+                Some(
+                    "-p" | "--print"
+                        | "--prompt"
+                        | "--hub"
+                        | "--remote-agent"
+                        | "--help"
+                        | "--version"
+                )
+            )
+        })
+        && !p.argv.get(1).is_some_and(|arg| {
+            matches!(
+                arg.as_str(),
+                "server"
+                    | "acp"
+                    | "agent"
+                    | "agents"
+                    | "changelog"
+                    | "conversations"
+                    | "help"
+                    | "install"
+                    | "login"
+                    | "logout"
+                    | "mcp"
+                    | "mic-serve"
+                    | "models"
+                    | "plugin"
+                    | "plugins"
+                    | "remote-control"
+                    | "update"
+                    | "usage"
+            )
+        })
+}
+
+impl AntigravityAdapter {
+    fn presence(&self) -> Option<PathBuf> {
+        Some(self.home.as_ref()?.join("antigravity-cli/presence"))
+    }
+
+    fn local_cli(&self, p: &ForegroundProcess) -> bool {
+        interactive(p)
+            && (p.name == "agy"
+                || p.exe
+                    .as_deref()
+                    .and_then(|s| Path::new(s).file_name())
+                    .is_some_and(|n| n == "agy")
+                || self
+                    .presence()
+                    .is_some_and(|dir| locks(p, &dir).next().is_some()))
+    }
+}
+
+struct Monitor;
+impl AgentMonitor for Monitor {
+    fn handle(&mut self, _: AgentInput) -> Vec<AgentOutput> {
+        vec![]
+    }
+}
+
+impl AgentAdapter for AntigravityAdapter {
+    #[allow(clippy::expect_used, reason = "literal is a valid adapter id")]
+    fn id(&self) -> AdapterId {
+        AdapterId::new("antigravity").expect("valid adapter id")
+    }
+    fn display_name(&self) -> String {
+        "Antigravity".into()
+    }
+    fn detect(&self, cx: &DetectContext) -> Detection {
+        if cx.profile_adapter.as_ref() == Some(&self.id()) {
+            Detection::ByProfile
+        } else if cx.foreground.as_ref().is_some_and(|p| self.local_cli(p)) {
+            Detection::ByProcess
+        } else if cx.hook_seen {
+            Detection::ByHook
+        } else if cx.status_app.as_deref() == Some(self.id().as_str()) {
+            Detection::ByStatusApp
+        } else {
+            Detection::No
+        }
+    }
+    fn file_roots(&self) -> Vec<String> {
+        self.presence()
+            .and_then(|p| p.into_os_string().into_string().ok())
+            .into_iter()
+            .collect()
+    }
+    fn open_file_dirs(&self) -> Vec<String> {
+        self.file_roots()
+    }
+    fn monitor(&self, _: MonitorContext) -> (Box<dyn AgentMonitor>, Vec<AgentOutput>) {
+        (Box::new(Monitor), vec![])
+    }
+}

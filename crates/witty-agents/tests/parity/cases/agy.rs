@@ -2,35 +2,42 @@ use std::sync::Arc;
 
 use super::{command, executable, scenario};
 use crate::case::{ActivitySource, Expect, Mark, ParityCase, Row};
-use witty_agents::GenericAdapter;
+use crate::support::HOOK_COMMAND;
+use witty_agents::AntigravityAdapter;
 
 pub fn agy() -> ParityCase {
     let session = "cccc0004-cccc-4ccc-8ccc-000000000004";
+    let mut wrapper = command(&["wrapper", "agy"]);
+    wrapper.open_files.push(format!(
+        "/work/gemini/antigravity-cli/presence/{session}.lock"
+    ));
     ParityCase {
         name: "Antigravity",
-        adapter: Arc::new(GenericAdapter::new()),
+        adapter: Arc::new(AntigravityAdapter::new(
+            Some("/work/gemini".into()),
+            HOOK_COMMAND.map(String::from).to_vec(),
+        )),
         mark: |row| match row {
-            Row::DetectByStatus | Row::FileRoots => Mark::Supported,
             Row::BuiltinProfile => Mark::KnownGap(744),
-            Row::DetectByProfile
+            Row::DetectByStatus
+            | Row::FileRoots
+            | Row::DetectByProfile
             | Row::DetectByProcess
             | Row::DetectHoweverLaunched
             | Row::DetectByHook
-            | Row::BehindShell => Mark::KnownGap(745),
+            | Row::BehindShell => Mark::Supported,
             Row::SessionAndTitle | Row::Resume => Mark::KnownGap(746),
             Row::ActivityFromFiles | Row::ActivityFromHooks => Mark::KnownGap(747),
             Row::LaunchHooks | Row::GlobalHooks => Mark::KnownGap(748),
             Row::UserDocs => Mark::KnownGap(749),
         },
         expect: Expect {
-            id: "agy",
+            id: "antigravity",
             display_name: "Antigravity",
             processes: vec![command(&["agy"]), executable("/opt/bin/agy")],
-            launched: vec![
-                command(&["wrapper", "agy"]),
-                executable("/usr/local/bin/agy"),
-            ],
+            launched: vec![wrapper, executable("/usr/local/bin/agy")],
             not_agents: vec![
+                command(&["wrapper", "agy"]),
                 command(&["agy", "--print"]),
                 command(&["agy", "server"]),
                 command(&["bash"]),
@@ -38,7 +45,7 @@ pub fn agy() -> ParityCase {
             session,
             status_report: Some(witty_core::StatusReport {
                 state: witty_core::ReportState::Working,
-                app: Some("agy".into()),
+                app: Some("antigravity".into()),
                 id: None,
                 title: Some("parity sample".into()),
                 msg: None,

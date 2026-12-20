@@ -20,8 +20,5 @@ are selected. The presence lock and SQLite store are described in the
 The suite uses hooks only. The OAuth filenames in the root exclusions are
 synthetic paths based on names from `strings` on the installed binary.
 
-The generic adapter accepts any nonempty OSC app. The case uses `agy` as a
-provisional identifier. The exact app string and the wording of interruption
-errors have not been measured in an interactive session. Verify both before
-binding the dedicated adapter to these fields. The status title belongs to
-the terminal report and is absent from these hook events.
+The OSC app is `antigravity` ([upstream status sample](https://github.com/google-antigravity/antigravity-cli/issues/1591)).
+The title belongs to the terminal report and is absent from these hook events.

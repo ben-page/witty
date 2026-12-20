@@ -532,6 +532,7 @@ impl HostThread {
                 if shell {
                     // The agent the hooks came from has left.
                     t.hook_seen = false;
+                    t.hook_adapter = None;
                 }
                 self.resolve_foreground(terminal);
                 self.detect(terminal, true);
@@ -564,14 +565,15 @@ impl HostThread {
         let Some(t) = self.terminals.get(&terminal) else {
             return;
         };
-        let cx = DetectContext {
+        let mut cx = DetectContext {
             profile_adapter: t.profile_adapter.clone(),
             foreground: t.foreground.clone(),
             status_app: t.status_app.clone(),
             identity_files: t.identity_files.clone(),
-            hook_seen: t.hook_seen,
+            hook_seen: false,
         };
         let found = self.adapters.iter().enumerate().find_map(|(i, a)| {
+            cx.hook_seen = t.hook_seen && t.hook_adapter.as_ref().is_none_or(|id| id == &a.id);
             let d = guarded("detect", || a.adapter.detect(&cx)).unwrap_or(Detection::No);
             (d != Detection::No).then_some((i, d))
         });
@@ -728,8 +730,14 @@ impl HostThread {
         let Some(t) = self.terminals.get_mut(&terminal) else {
             return;
         };
-        if !t.hook_seen {
+        if !t.hook_seen || t.hook_adapter.as_ref() != adapter {
+            if let Some(id) = adapter
+                && !self.adapters.iter().any(|a| a.id == *id)
+            {
+                return;
+            }
             t.hook_seen = true;
+            t.hook_adapter = adapter.cloned();
             if !t.matched {
                 self.resolve_foreground(terminal);
             }

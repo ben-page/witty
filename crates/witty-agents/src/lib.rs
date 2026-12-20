@@ -1,4 +1,4 @@
-//! Agent adapters for Witty (ADR-0019), the generic OSC 7501, Claude Code and Codex
+//! Agent adapters for Witty (ADR-0019), the generic OSC 7501, Claude Code, Codex and Antigravity
 //! adapters, and the agent host that runs them.
 //!
 //! Adapters are pure logic. They never touch the filesystem: a monitor asks the agent host for
@@ -53,6 +53,7 @@
 //!   reported at `warn`. Isolating a slow step itself needs a thread per monitored terminal (the
 //!   worker-thread follow-up).
 
+mod antigravity;
 mod claude;
 mod codex;
 #[cfg(any(test, feature = "conformance"))]
@@ -69,6 +70,7 @@ mod processes;
 mod service;
 mod settings_write;
 
+pub use antigravity::AntigravityAdapter;
 pub use claude::{CLAUDE_CODE_ID, ClaudeCodeAdapter, ClaudeConfig};
 pub use codex::CodexAdapter;
 pub use generic::GenericAdapter;
