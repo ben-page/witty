@@ -11,6 +11,10 @@ mod member;
 mod refs;
 mod stashes;
 mod trees;
+pub(crate) use trees::{
+    list as list_worktrees, new_folder as check_new_worktree_folder,
+    opened as verify_opened_worktree,
+};
 
 use crate::{runner::Run, write::Task};
 use std::path::Path;

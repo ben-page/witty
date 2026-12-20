@@ -50,7 +50,14 @@ pub(crate) fn check_bisect(task: &Task<'_>, request: &write::Request) -> Result<
                     ..
                 }
         ),
-        R::Remote(r) => !matches!(**r, remote::Request::Pull { .. }),
+        R::Remote(r) => !matches!(
+            **r,
+            remote::Request::Pull { .. }
+                | remote::Request::CheckoutPullRequest {
+                    worktree_path: None,
+                    ..
+                }
+        ),
         R::Local(r) => !matches!(**r, local::Request::Run { .. }),
         R::Extensions(r) => matches!(
             **r,

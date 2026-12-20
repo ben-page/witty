@@ -88,6 +88,17 @@ pub enum Request {
         /// Set upstream after publishing a local branch.
         track: bool,
     },
+    /// Fetch a pull or merge request ref and check it out as a local branch or new linked worktree.
+    CheckoutPullRequest {
+        /// Existing short remote name.
+        name: String,
+        /// Validated `refs/pull/<n>/head` or `refs/merge-requests/<n>/head`.
+        remote_ref: String,
+        /// Validated local branch name (e.g. `pr/42` or `mr/17`).
+        branch: String,
+        /// Optional new absolute worktree path (`None` checks out in the current worktree).
+        worktree_path: Option<String>,
+    },
 }
 
 impl fmt::Debug for Request {
@@ -127,6 +138,22 @@ pub struct Details {
     pub outgoing: Vec<Change>,
     /// More entries exist than the display can hold.
     pub partial: bool,
+}
+
+/// Accept only GitHub `refs/pull/<n>/head` and GitLab `refs/merge-requests/<n>/head` refs.
+#[must_use]
+pub fn valid_pull_request_ref(remote_ref: &str) -> bool {
+    let number = remote_ref
+        .strip_prefix("refs/pull/")
+        .or_else(|| remote_ref.strip_prefix("refs/merge-requests/"))
+        .and_then(|rest| rest.strip_suffix("/head"));
+    let Some(digits) = number else {
+        return false;
+    };
+    !digits.is_empty()
+        && digits.len() <= 20
+        && digits.bytes().all(|b| b.is_ascii_digit())
+        && digits.bytes().any(|b| b != b'0')
 }
 
 /// Accept ordinary remote transports and absolute local paths, without embedded secrets.

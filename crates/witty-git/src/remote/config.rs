@@ -166,7 +166,7 @@ pub(super) fn change(
     }
     let tracked = refs::local(task, name)?;
     let mut description = format!(
-        "Remove {name} ({}) and its local tracking refs. The remote repository and local branches will remain.\n",
+        "Remove local remote {name} ({}) and its local tracking refs. The hosted repository on the server and local branches will not be deleted.\n",
         old()
     );
     for (branch, oid) in tracked {

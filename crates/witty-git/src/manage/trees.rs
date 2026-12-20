@@ -15,7 +15,7 @@ use witty_core::git::{
     write::{Preview as Plan, Problem, Success},
 };
 
-pub(super) fn list(task: &Task<'_>) -> Result<(Snapshot, Vec<u8>), Problem> {
+pub(crate) fn list(task: &Task<'_>) -> Result<(Snapshot, Vec<u8>), Problem> {
     let output = task.read.run(
         &["worktree", "list", "--porcelain", "-z", "--expire=now"],
         RECORD_BYTES,
@@ -39,7 +39,7 @@ fn target<'a>(task: &'a Task<'_>, row: u32) -> Result<&'a Worktree, Problem> {
         .ok_or_else(Problem::invalid)
 }
 
-fn new_folder(task: &Task<'_>, path: &str) -> Result<Vec<u8>, Problem> {
+pub(crate) fn new_folder(task: &Task<'_>, path: &str) -> Result<Vec<u8>, Problem> {
     let folder = Path::new(path);
     if folder.starts_with(&task.id.common.path) || folder.starts_with(&task.id.git_dir.path) {
         return Err(Problem::invalid());
@@ -268,7 +268,7 @@ pub(super) fn apply(task: &Task<'_>, request: &Request) -> Result<Success, Probl
     }
 }
 
-fn opened(task: &Task<'_>, path: &str, message: &str) -> Result<Success, Problem> {
+pub(crate) fn opened(task: &Task<'_>, path: &str, message: &str) -> Result<Success, Problem> {
     member::identify(task, path).map_err(|_| {
         Problem::uncertain(
             "Git finished but the checkout could not be verified. Inspect the destination before opening it.",

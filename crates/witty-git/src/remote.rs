@@ -7,6 +7,7 @@ use witty_core::git::{
     write::{self, Control, Prepared, Preview, Problem, Success},
 };
 
+mod checkout_pr;
 mod config;
 mod create;
 mod fetch;
@@ -59,7 +60,8 @@ pub(super) fn prepare(task: &Task<'_>, request: &Request) -> Result<Prepared, Pr
         | Request::Remove { name }
         | Request::Fetch { name, .. }
         | Request::Pull { name, .. }
-        | Request::Push { name, .. } => name,
+        | Request::Push { name, .. }
+        | Request::CheckoutPullRequest { name, .. } => name,
     };
     name(remote)?;
     let peers = config::names(task)?;
@@ -87,6 +89,12 @@ pub(super) fn prepare(task: &Task<'_>, request: &Request) -> Result<Prepared, Pr
             branch, strategy, ..
         } => fetch::plan_pull(task, remote, branch, *strategy)?,
         Request::Push { .. } => push::preview(task, request)?,
+        Request::CheckoutPullRequest {
+            remote_ref,
+            branch,
+            worktree_path,
+            ..
+        } => checkout_pr::prepare(task, remote, remote_ref, branch, worktree_path.as_deref())?,
         Request::New { .. } | Request::Inspect => return Err(Problem::invalid()),
     };
     p.proof.extend(config);
@@ -119,5 +127,11 @@ pub(super) fn apply(task: &Task<'_>, request: &Request, p: &Preview) -> Result<S
             strategy,
         } => fetch::pull(task, name, branch, *strategy, p),
         Request::Push { .. } => push::apply(task, request, p),
+        Request::CheckoutPullRequest {
+            name,
+            remote_ref,
+            branch,
+            worktree_path,
+        } => checkout_pr::apply(task, name, remote_ref, branch, worktree_path.as_deref(), p),
     }
 }

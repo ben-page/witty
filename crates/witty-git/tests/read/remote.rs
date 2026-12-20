@@ -32,6 +32,7 @@ fn changing_head_between_confirmation_and_execution_refuses_the_request() {
     assert!(apply(&adapter, &id, &basis(&board), &request, &action).is_err());
     assert!(git(&dir, &["remote"]).is_empty());
 }
+mod checkout_pr;
 mod create;
 mod hardening;
 
