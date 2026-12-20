@@ -1,4 +1,5 @@
 //! Exercise row-specific actions through the real sidebar, graph and write dispatcher.
+//! The `references` tests open the branch and tag submenus on history rows.
 //! The `comparison` tests exercise actions on two selected commits.
 mod comparison;
 mod references;

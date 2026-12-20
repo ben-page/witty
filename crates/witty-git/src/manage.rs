@@ -1,5 +1,6 @@
 //! Ref, stash and linked worktree operations share the server's confirmation and write lock.
 
+//! The `forward` module advances an inactive branch to a checked remote-tracking tip.
 //! The `checked` module resolves targets for `refs` and `stashes`. Linked checkout
 //! actions live in `trees`, with `member` verifying their registration and status.
 

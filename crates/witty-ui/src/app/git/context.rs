@@ -1,3 +1,4 @@
+//! The `commit` module draws named submenus and quick edits for one history row.
 //! The `replay` module handles a selected pair of revisions.
 //! Commands follow the row under the pointer, independent of the current preview.
 //! The `refs` module handles named references and `sidebar` handles folders and checkouts.
