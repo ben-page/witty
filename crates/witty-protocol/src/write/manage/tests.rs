@@ -192,3 +192,22 @@ fn reject_unpublished_selections_and_overlong_packets_before_prepare() {
     };
     assert!(!format!("{private:?}").contains("private draft"));
 }
+
+#[test]
+fn branch_and_tag_menu_actions_have_stable_wire_bytes() {
+    pinned(
+        &Request::FastForward {
+            local: 3,
+            remote: 5,
+        },
+        &[15, 3, 5],
+    );
+    pinned(&Request::InspectTag(2), &[16, 2]);
+    pinned(
+        &Details::Tag {
+            row: 2,
+            text: Message::cut("x"),
+        },
+        &[2, 2, 1, b'x'],
+    );
+}

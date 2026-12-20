@@ -134,4 +134,5 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 /// - 43: workspace tabs carry the focused directory and whether their title was renamed.
 /// - 44: the server notifies the window when a retained Git snapshot expires.
 /// - 45: installed agents and shells (`Installed`, `RescanInstalled`, `AttachTo::Profiles`).
-pub const PROTO_VERSION: u32 = 45;
+/// - 46: Git tag details and reviewed fast-forwards for inactive branches.
+pub const PROTO_VERSION: u32 = 46;

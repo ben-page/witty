@@ -122,6 +122,15 @@ pub enum Request {
     },
     /// Show a preview before pruning missing entries.
     Prune,
+    /// Advance an unused branch to a remote-tracking tip without touching HEAD.
+    FastForward {
+        /// Local branch row.
+        local: u32,
+        /// Remote-tracking branch row.
+        remote: u32,
+    },
+    /// Read the original tag object at this snapshot row.
+    InspectTag(u32),
 }
 
 /// Tag format. Signed tags also carry an annotation.
@@ -181,6 +190,13 @@ pub enum Details {
         text: String,
         /// The diff exceeded its display budget.
         truncated: bool,
+    },
+    /// The original tag object or a lightweight tag description.
+    Tag {
+        /// Selected tag row.
+        row: u32,
+        /// Bounded display text.
+        text: String,
     },
 }
 

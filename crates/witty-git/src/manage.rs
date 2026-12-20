@@ -4,6 +4,7 @@
 //! actions live in `trees`, with `member` verifying their registration and status.
 
 mod checked;
+mod forward;
 pub(crate) use checked::reference;
 mod member;
 mod refs;

@@ -111,6 +111,15 @@ pub enum Request {
         /// Exact rows in the current status.
         files: WireVec<u32, MAX_FILES>,
     },
+    /// Advance an unused branch to a remote-tracking tip without touching HEAD.
+    FastForward {
+        /// Local branch row.
+        local: u32,
+        /// Remote-tracking branch row.
+        remote: u32,
+    },
+    /// Read the original tag object at this snapshot row.
+    InspectTag(u32),
 }
 
 /// Tag format. Signed tags also carry an annotation.
@@ -171,6 +180,13 @@ pub enum Details {
         /// The diff exceeded its display budget.
         truncated: bool,
     },
+    /// The original tag object or a lightweight tag description.
+    Tag {
+        /// Selected tag row.
+        row: u32,
+        /// Bounded display text.
+        text: Message,
+    },
 }
 
 impl fmt::Debug for Request {
@@ -189,6 +205,20 @@ impl fmt::Debug for Details {
     }
 }
 
+fn reference(basis: &Basis, row: u32, kinds: &[RefKind]) -> Result<u32, Problem> {
+    let r = basis
+        .board
+        .references
+        .get(row as usize)
+        .ok_or_else(Problem::stale)?;
+    if !kinds.contains(&r.kind)
+        || !matches!(basis.board.manage.refs.get(row as usize), Some(Some(_)))
+    {
+        return Err(Problem::invalid());
+    }
+    Ok(row)
+}
+
 impl Request {
     /// Bind this operation to the displayed snapshot and resolve published commit identities.
     ///
@@ -201,19 +231,6 @@ impl Request {
     ) -> Result<core::Request, Problem> {
         use RefKind::{Branch, RemoteBranch, Stash as StashRef, Tag as TagRef};
         use core::Request as R;
-        let reference = |row: u32, kinds: &[RefKind]| {
-            let r = basis
-                .board
-                .references
-                .get(row as usize)
-                .ok_or_else(Problem::stale)?;
-            if !kinds.contains(&r.kind)
-                || !matches!(basis.board.manage.refs.get(row as usize), Some(Some(_)))
-            {
-                return Err(Problem::invalid());
-            }
-            Ok(row)
-        };
         Ok(match self {
             Self::Branch { name, at, switch } => R::Branch {
                 name: name.to_string(),
@@ -221,17 +238,22 @@ impl Request {
                 switch: *switch,
             },
             Self::Rename { row, name } => R::Rename {
-                row: reference(*row, &[Branch])?,
+                row: reference(basis, *row, &[Branch])?,
                 name: name.to_string(),
             },
-            Self::Switch(row) => R::Switch(reference(*row, &[Branch])?),
+            Self::Switch(row) => R::Switch(reference(basis, *row, &[Branch])?),
             Self::Detach(oid) => R::Detach(selections.oid(oid)?),
+            Self::InspectTag(row) => R::InspectTag(reference(basis, *row, &[TagRef])?),
+            Self::FastForward { local, remote } => R::FastForward {
+                local: reference(basis, *local, &[Branch])?,
+                remote: reference(basis, *remote, &[RemoteBranch])?,
+            },
             Self::Track { local, remote } => R::Track {
-                local: reference(*local, &[Branch])?,
-                remote: reference(*remote, &[RemoteBranch])?,
+                local: reference(basis, *local, &[Branch])?,
+                remote: reference(basis, *remote, &[RemoteBranch])?,
             },
             Self::Checkout { remote, name } => R::Checkout {
-                remote: reference(*remote, &[RemoteBranch])?,
+                remote: reference(basis, *remote, &[RemoteBranch])?,
                 name: name.to_string(),
             },
             Self::Tag { name, at, tag } => R::Tag {
@@ -239,9 +261,11 @@ impl Request {
                 at: selections.oid(at)?,
                 tag: tag.resolve(),
             },
-            Self::Delete(row) => R::Delete(reference(*row, &[Branch, RemoteBranch, TagRef])?),
+            Self::Delete(row) => {
+                R::Delete(reference(basis, *row, &[Branch, RemoteBranch, TagRef])?)
+            }
             Self::Protect { row, enabled } => R::Protect {
-                row: reference(*row, &[Branch])?,
+                row: reference(basis, *row, &[Branch])?,
                 enabled: *enabled,
             },
             Self::SelectedStash { message, files } => {
@@ -272,11 +296,12 @@ impl Request {
                 }
             }
             Self::Stash { row, action } => R::Stash {
-                row: reference(*row, &[StashRef])?,
+                row: reference(basis, *row, &[StashRef])?,
                 action: action.resolve(),
             },
             Self::Add { row, path, local } => R::Add {
                 row: reference(
+                    basis,
                     *row,
                     &[if local.is_some() {
                         RemoteBranch
@@ -337,6 +362,10 @@ impl Tree {
 impl From<&core::Details> for Details {
     fn from(details: &core::Details) -> Self {
         match details {
+            core::Details::Tag { row, text } => Self::Tag {
+                row: *row,
+                text: Message::cut(text),
+            },
             core::Details::Protection { name, enabled } => Self::Protection {
                 name: Name::cut(name),
                 enabled: *enabled,

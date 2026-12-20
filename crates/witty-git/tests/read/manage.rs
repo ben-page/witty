@@ -279,3 +279,56 @@ fn checkout_and_detach_preserve_ignored_files_colliding_with_the_target() {
         );
     }
 }
+
+#[test]
+fn inactive_fast_forward_checks_both_tips_and_never_switches_the_checkout() {
+    let repo = Repo::new();
+    let base = repo.head();
+    git(&repo.dir, &["branch", "topic"]);
+    git(&repo.dir, &["commit", "--allow-empty", "-m", "next"]);
+    let tip = repo.head();
+    let tracking = "refs/remotes/origin/topic";
+    git(&repo.dir, &["update-ref", tracking, &tip]);
+    let (id, board) = snapshot(&repo.reader, &repo.dir);
+    let remote = row(&board, RefKind::RemoteBranch, "origin/topic");
+    let local = row(&board, RefKind::Branch, "topic");
+    let action = Action::FastForward { local, remote };
+    let basis = basis(&board);
+    let req = request(action.clone());
+    let plan = confirmed(prepare(&repo.reader, &id, &basis, &req).unwrap());
+    git(&repo.dir, &["update-ref", tracking, &base]);
+    assert!(apply(&repo.reader, &id, &basis, &req, &plan).is_err());
+    git(&repo.dir, &["update-ref", tracking, &tip]);
+    repo.change("uncommitted");
+    repo.run(action.clone()).unwrap();
+    assert_eq!(git(&repo.dir, &["rev-parse", "topic"]), tip);
+    assert_eq!(repo.board().branch, "main");
+    assert_eq!(
+        fs::read_to_string(repo.dir.join("a")).unwrap(),
+        "uncommitted"
+    );
+    git(&repo.dir, &["update-ref", tracking, &base]);
+    assert!(repo.preview(action).is_err());
+    git(&repo.dir, &["commit", "--allow-empty", "-m", "another"]);
+    git(&repo.dir, &["update-ref", tracking, "HEAD"]);
+    git(&repo.dir, &["worktree", "add", "../other", "topic"]);
+    assert!(repo.preview(Action::FastForward { local, remote }).is_err());
+}
+
+#[test]
+fn tag_details_distinguish_direct_refs_and_annotated_objects() {
+    let repo = Repo::new();
+    git(&repo.dir, &["tag", "direct"]);
+    git(&repo.dir, &["tag", "-a", "-m", "release notes", "release"]);
+    for (name, expected) in [("direct", "Lightweight"), ("release", "release notes")] {
+        let row = repo.row(RefKind::Tag, name);
+        let Prepared::Details(write::Details::Manage(details)) =
+            repo.preview(Action::InspectTag(row)).unwrap()
+        else {
+            panic!()
+        };
+        assert!(
+            matches!(*details,Details::Tag{row: actual, ref text} if row == actual && text.contains(expected))
+        );
+    }
+}

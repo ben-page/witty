@@ -103,12 +103,36 @@ pub(super) fn prepare(task: &Task<'_>, request: &Request) -> Result<Prepared, Pr
                 false,
             )
         }
+        Request::InspectTag(row) => return inspect_tag(task, *row),
+        Request::FastForward { local, remote } => super::forward::prepare(task, *local, *remote)?,
         Request::Tag { name, at, tag } => tag_plan(task, name, at, tag)?,
         Request::Delete(row) => delete_plan(task, *row)?,
         Request::Protect { row, enabled } => return protection(task, *row, *enabled),
         _ => return Err(Problem::invalid()),
     };
     Ok(Prepared::Confirm(p))
+}
+
+fn inspect_tag(task: &Task<'_>, row: u32) -> Result<Prepared, Problem> {
+    let tag = reference(task, row, &[TagRef])?;
+    let text = if complete(&task.read, &["cat-file", "-t", tag.oid], 32)? == b"tag\n" {
+        let out = task
+            .read
+            .run(&["cat-file", "tag", tag.oid], MESSAGE_BYTES)?;
+        let mut text = out
+            .bytes
+            .split(|b| *b == b'\n')
+            .map(crate::parse::label)
+            .collect::<Vec<_>>()
+            .join("\n");
+        if witty_core::truncate_bytes(&mut text, MESSAGE_BYTES - "…".len()) || out.cut {
+            text.push('…');
+        }
+        text
+    } else {
+        format!("Lightweight tag at {}", tag.oid)
+    };
+    Ok(details(Details::Tag { row, text }))
 }
 
 fn tag_plan(task: &Task<'_>, name: &str, at: &str, tag: &Tag) -> Result<Plan, Problem> {
@@ -269,6 +293,10 @@ pub(super) fn apply(task: &Task<'_>, request: &Request) -> Result<Success, Probl
         Request::Tag { name, at, tag } => {
             create_tag(task, name, at, tag)?;
             "Tag created"
+        }
+        Request::FastForward { local, remote } => {
+            super::forward::apply(task, *local, *remote)?;
+            "Branch fast-forwarded"
         }
         Request::Delete(row) => {
             let target = reference(task, *row, &[Branch, RemoteBranch, TagRef])?;
