@@ -288,7 +288,7 @@ impl TabText<'_> {
 
     fn git_title(self, budget: f32, glyph: impl Fn(char) -> f32, title: &mut String) {
         let (name, value) = match self {
-            Self::File(path) => ("File", path),
+            Self::File(path) => ("Files", path),
             Self::Git(branch) => ("Git", branch),
             Self::Title(..) => return,
         };

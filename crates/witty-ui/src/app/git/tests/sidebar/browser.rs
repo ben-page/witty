@@ -170,7 +170,7 @@ fn file_browser_opens_head_in_a_full_tab_and_keeps_that_view_on_refresh() {
         let paths = reply(&mut app, None, &[("source", DIR)]);
         let out = app.frame(FrameIn::idle());
         text(&out, "source");
-        text(&out, "File · /repo");
+        text(&out, "Files · /repo");
         assert!(!shapes(&out).into_iter().any(|s| matches!(s, egui::Shape::Text(t) if matches!(t.galley.text(), "Graph row" | "Working Copy" | "File Tree"))));
         click(&mut app, "source");
         reply(
@@ -186,12 +186,12 @@ fn file_browser_opens_head_in_a_full_tab_and_keeps_that_view_on_refresh() {
             Some(paths[0].clone()),
             &[("source/main.rs", FILE)],
         );
-        text(&app.frame(FrameIn::idle()), "File · source");
+        text(&app.frame(FrameIn::idle()), "Files · source");
         click(&mut app, "main.rs");
         file_reply(&mut app, &opened[0]);
-        text(&app.frame(FrameIn::idle()), "File · source/main.rs");
+        text(&app.frame(FrameIn::idle()), "Files · source/main.rs");
         click(&mut app, "Back");
-        text(&app.frame(FrameIn::idle()), "File · source");
+        text(&app.frame(FrameIn::idle()), "Files · source");
     }
 }
 

@@ -1839,8 +1839,8 @@ fn generated_tabs_show_git_branch_or_file_path_and_respect_custom_titles() {
     assert_eq!(
         cache.titles,
         [
-            "File · /src/b/work/repo",
-            "File · /src/b/work/repo",
+            "Files · /src/b/work/repo",
+            "Files · /src/b/work/repo",
             "Git · review",
             "Git · repo"
         ]
@@ -1850,13 +1850,13 @@ fn generated_tabs_show_git_branch_or_file_path_and_respect_custom_titles() {
         *folder = WirePath::new(format!("/src/{}/repo", "long/".repeat(160)));
     }
     assert!(refresh(&list, &mut cache));
-    assert!(cache.titles[0].starts_with("File · …"));
+    assert!(cache.titles[0].starts_with("Files · …"));
     assert!(cache.titles[0].ends_with("/repo"));
     if let TabContentView::Git { folder, .. } = &mut list[0].content {
         *folder = None;
     }
     assert!(refresh(&list, &mut cache));
-    assert_eq!(cache.titles[0], "File");
+    assert_eq!(cache.titles[0], "Files");
     list[0].content = list[3].content.clone();
     assert!(refresh(&list, &mut cache));
     assert_eq!(cache.titles[0], "Git · repo");
