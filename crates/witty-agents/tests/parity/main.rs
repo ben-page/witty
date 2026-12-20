@@ -207,3 +207,38 @@ fn every_case_has_complete_samples() {
         }
     }
 }
+
+#[test]
+fn missing_launch_decoder_is_not_a_gap() {
+    let mut sample = cases::claude::claude();
+    sample.expect.launch_settings = None;
+    sample.mark = |_| Mark::KnownGap(1);
+    let err = evaluate(&sample, Row::LaunchHooks, rows::launch_hooks).unwrap_err();
+    assert!(
+        err.starts_with("panicked:") && err.contains("decoder"),
+        "{err}"
+    );
+}
+
+#[test]
+fn launcher_samples_identify_different_programs() {
+    let samples = cases();
+    for (i, c) in samples.iter().enumerate() {
+        for p in &c.expect.launched {
+            for other in &samples[..i] {
+                assert!(
+                    !other.expect.launched.contains(p),
+                    "indistinguishable launchers for {} and {}",
+                    c.name,
+                    other.name
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn hooks_only_title_comes_from_root_status() {
+    let c = cases::agy::agy();
+    assert_eq!(rows::observed_title(&c, &[]).as_deref(), c.expect.title);
+}

@@ -53,7 +53,7 @@ pub fn claude() -> ParityCase {
                 serde_json::from_str(settings).map_err(|e| e.to_string())
             }),
             secrets: vec!["/work/claude/.credentials.json".into()],
-            ..scenario(include_str!("../../fixtures/parity/claude/hooks.jsonl"))
+            ..scenario(include_str!("../../fixtures/parity/claude/hooks.jsonl"), 8)
         },
     }
 }

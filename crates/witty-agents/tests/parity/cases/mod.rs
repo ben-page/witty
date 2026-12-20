@@ -6,7 +6,14 @@ use crate::case::Expect;
 use crate::support::process;
 use witty_core::{CommandOutcome, ForegroundProcess};
 
-fn scenario(hooks: &str) -> Expect {
+fn scenario(hooks: &str, expected_events: usize) -> Expect {
+    // Start, three pairs of tool events (an interruption also finishes a
+    // command), and stop. A case may add a subagent pair.
+    assert_eq!(
+        hooks.lines().count(),
+        expected_events,
+        "incomplete hook sequence"
+    );
     Expect {
         hooks: hooks.lines().map(|line| line.as_bytes().to_vec()).collect(),
         title: Some("parity sample"),

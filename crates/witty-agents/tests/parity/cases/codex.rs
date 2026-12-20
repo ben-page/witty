@@ -46,7 +46,7 @@ pub fn codex() -> ParityCase {
             ],
             launched: vec![
                 command(&["node", "/opt/node_modules/@openai/codex/bin/codex.js"]),
-                executable("/opt/bin/renamed"),
+                executable("/opt/bin/codex"),
             ],
             not_agents: vec![
                 command(&["codex", "exec"]),
@@ -71,7 +71,15 @@ pub fn codex() -> ParityCase {
             settings_path: Some(format!("{home}/hooks.json")),
             settings: include_bytes!("../../fixtures/parity/codex/hooks.json"),
             secrets: vec![format!("{home}/auth.json")],
-            ..scenario(include_str!("../../fixtures/parity/codex/hooks.jsonl"))
+            ..scenario(include_str!("../../fixtures/parity/codex/hooks.jsonl"), 8)
         },
     }
+}
+
+#[test]
+fn named_thread_resolves_from_the_index() {
+    let sample = codex();
+    let session = witty_core::AgentSessionId::new(sample.expect.session).unwrap();
+    let outputs = crate::rows::from_files(&sample, false);
+    assert!(outputs.contains(&witty_core::AgentOutput::Session(session)));
 }

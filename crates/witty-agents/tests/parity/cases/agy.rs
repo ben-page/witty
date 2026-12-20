@@ -26,13 +26,23 @@ pub fn agy() -> ParityCase {
             id: "agy",
             display_name: "Antigravity",
             processes: vec![command(&["agy"]), executable("/opt/bin/agy")],
-            launched: vec![command(&["wrapper", "agy"]), executable("/opt/bin/renamed")],
+            launched: vec![
+                command(&["wrapper", "agy"]),
+                executable("/usr/local/bin/agy"),
+            ],
             not_agents: vec![
                 command(&["agy", "--print"]),
                 command(&["agy", "server"]),
                 command(&["bash"]),
             ],
             session,
+            status_report: Some(witty_core::StatusReport {
+                state: witty_core::ReportState::Working,
+                app: Some("agy".into()),
+                id: None,
+                title: Some("parity sample".into()),
+                msg: None,
+            }),
             resume: vec!["agy".into(), "--conversation".into(), session.into()],
             settings_path: Some("/work/gemini/config/hooks.json".into()),
             settings: include_bytes!("../../fixtures/parity/agy/hooks.json"),
@@ -42,7 +52,7 @@ pub fn agy() -> ParityCase {
                 "/work/gemini/antigravity-cli/oauth_creds.json".into(),
                 "/work/gemini/oauth_creds.json".into(),
             ],
-            ..scenario(include_str!("../../fixtures/parity/agy/hooks.jsonl"))
+            ..scenario(include_str!("../../fixtures/parity/agy/hooks.jsonl"), 10)
         },
     }
 }

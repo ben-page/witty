@@ -27,7 +27,7 @@ pub fn launch_hooks(c: &ParityCase) -> Check {
     let decode = c
         .expect
         .launch_settings
-        .ok_or("no decoder for launch settings")?;
+        .expect("no decoder for launch settings");
     let settings = decode(&launch)?;
     let global = integration(c)?
         .global_integration()

@@ -60,6 +60,7 @@ pub struct Expect {
     pub hooks: Vec<Vec<u8>>,
     pub session: &'static str,
     pub title: Option<&'static str>,
+    pub status_report: Option<witty_core::StatusReport>,
     pub terminal_title: Option<&'static str>,
     pub activity: Vec<(String, CommandOutcome)>,
     pub activity_source: ActivitySource,

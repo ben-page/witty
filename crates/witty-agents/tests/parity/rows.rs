@@ -118,7 +118,7 @@ fn context(c: &ParityCase, detection: Detection) -> MonitorContext {
     }
 }
 
-fn from_files(c: &ParityCase, restart: bool) -> Vec<AgentOutput> {
+pub(crate) fn from_files(c: &ParityCase, restart: bool) -> Vec<AgentOutput> {
     let mut inputs = Vec::new();
     if let Some(title) = c.expect.terminal_title {
         inputs.push(AgentInput::TerminalTitle(title.into()));
@@ -183,7 +183,7 @@ pub fn session_and_title(c: &ParityCase) -> Check {
         return Err(format!("missing session {}", c.expect.session));
     }
     if let Some(title) = c.expect.title
-        && !out.contains(&AgentOutput::Title(title.into()))
+        && observed_title(c, &out).as_deref() != Some(title)
     {
         return Err(format!("missing title {title:?}"));
     }
@@ -365,4 +365,26 @@ pub fn user_docs(c: &ParityCase) -> Check {
         }
     }
     Ok(())
+}
+
+// The server uses a root status title when the monitor has no session title
+// (witty-server/src/view.rs). Hooks need not duplicate an OSC title.
+pub(super) fn observed_title(c: &ParityCase, outputs: &[AgentOutput]) -> Option<String> {
+    outputs
+        .iter()
+        .rev()
+        .find_map(|output| match output {
+            AgentOutput::Title(title) if !title.is_empty() => Some(title.clone()),
+            _ => None,
+        })
+        .or_else(|| {
+            let report = c.expect.status_report.clone()?;
+            assert_eq!(report.app.as_deref(), Some(c.expect.id));
+            let mut engine = witty_core::StatusEngine::new(witty_core::StatusThresholds::default());
+            engine.apply(
+                witty_core::StatusInput::Report(report),
+                std::time::Duration::ZERO,
+            );
+            engine.title().map(str::to_owned)
+        })
 }

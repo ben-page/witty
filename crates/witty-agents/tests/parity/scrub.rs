@@ -55,9 +55,12 @@ fn inspect(dir: &Path, user: Option<&str>, ids: &[String]) {
         let sample = format!("{}\n{contents}", entry.file_name().to_string_lossy());
         assert!(!sample.contains("/home/"), "private home path in fixture");
         if let Some(user) = user {
-            // A CI account called root must not match the field rootConversationId.
+            // A schema discriminator can coincide with an account name, as
+            // can the prefix of a field (e.g. rootConversationId on CI).
+            let discriminator = format!(r#""type":"{user}""#);
             assert!(
                 !sample
+                    .replace(&discriminator, "")
                     .split(|c: char| !c.is_alphanumeric() && !matches!(c, '-' | '_'))
                     .any(|word| word == user),
                 "local username in fixture"
