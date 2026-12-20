@@ -54,6 +54,7 @@ mod files;
 mod generic;
 mod guard;
 mod hook_listener;
+mod hook_settings;
 mod host;
 mod paths;
 mod processes;
