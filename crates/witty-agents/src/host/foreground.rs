@@ -53,6 +53,13 @@ impl HostThread {
         } else {
             self.processes.open_files(pid, &self.open_file_dirs)
         };
+        // The pid could have been reused or the program replaced between reading its
+        // identity and its descriptors. Never pair those files with an earlier program.
+        if !p.open_files.is_empty()
+            && !same_program(Some(&p), self.processes.foreground(pid).as_ref())
+        {
+            return None;
+        }
         Some(p)
     }
 
@@ -181,7 +188,7 @@ impl HostThread {
 }
 
 /// Whether `a` and `b` are the same program in the same process (the identity looked up again,
-/// without the sampled environment).
+/// without the sampled environment or open files).
 fn same_program(a: Option<&ForegroundProcess>, b: Option<&ForegroundProcess>) -> bool {
     match (a, b) {
         (Some(a), Some(b)) => {

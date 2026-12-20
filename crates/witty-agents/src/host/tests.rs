@@ -277,6 +277,53 @@ fn sampled_process_carries_the_open_files_an_adapter_names() {
     assert!(has_monitor(&h, 1));
 }
 
+/// A second instance of the same program owns the pid by the time we see its files.
+struct ReusedPid {
+    start_ticks: std::cell::Cell<u64>,
+    files: Vec<String>,
+}
+
+impl ProcessLookup for ReusedPid {
+    fn foreground(&self, pid: u32) -> Option<ForegroundProcess> {
+        if self.files.is_empty() {
+            assert_eq!(
+                self.start_ticks.get(),
+                1,
+                "unexpected second identity lookup"
+            );
+        }
+        Some(ForegroundProcess {
+            start_ticks: self.start_ticks.get(),
+            ..Scripted.foreground(pid)?
+        })
+    }
+
+    fn open_files(&self, _: u32, _: &[String]) -> Vec<String> {
+        self.start_ticks.set(2);
+        self.files.clone()
+    }
+}
+
+#[test]
+fn open_files_from_a_reused_pid_discard_the_sample() {
+    let mut h = presence_host(&["/agent/presence"]);
+    h.processes = Box::new(ReusedPid {
+        start_ticks: 1.into(),
+        files: vec![LOCK.into()],
+    });
+    assert_eq!(h.sample(4242), None);
+}
+
+#[test]
+fn empty_open_files_need_no_second_identity_lookup() {
+    let mut h = presence_host(&["/agent/presence"]);
+    h.processes = Box::new(ReusedPid {
+        start_ticks: 1.into(),
+        files: Vec::new(),
+    });
+    assert_eq!(h.sample(4242).unwrap().start_ticks, 1);
+}
+
 struct NoStore;
 
 impl ConsentStore for NoStore {
