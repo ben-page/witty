@@ -88,8 +88,12 @@ pub(super) fn witty_pill(
 
 /// The focused agent's command count. The menu titles, Overview and Witty
 /// mode have first claim on the width, even as the count grows.
-fn activity_pill(ui: &mut Ui, colors: &ChromeColors, count: usize) -> bool {
-    const TIP: &str = "Show the agent's activity panel";
+fn activity_pill(ui: &mut Ui, colors: &ChromeColors, count: usize, open: bool) -> bool {
+    let tip = if open {
+        "Hide the agent's activity panel"
+    } else {
+        "Show the agent's activity panel"
+    };
     let font = egui::TextStyle::Button.resolve(ui.style());
     let galley = kept_text::keyed(ui.ctx(), ("commands pill", count), &font, || {
         commands_pill(count)
@@ -99,22 +103,25 @@ fn activity_pill(ui: &mut Ui, colors: &ChromeColors, count: usize) -> bool {
         return false;
     }
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
-    let fill = if response.hovered() {
-        colors.pill_hover
+    let (fill, ink) = if response.hovered() {
+        (colors.pill_hover, colors.tab_text)
+    } else if open {
+        (colors.pill_on, colors.text)
     } else {
-        colors.pill
+        (colors.pill, colors.tab_text)
     };
     ui.painter().rect_filled(rect, 255, fill);
     ui.painter()
-        .galley(rect.center() - galley.size() / 2.0, galley, colors.tab_text);
+        .galley(rect.center() - galley.size() / 2.0, galley, ink);
     ui.ctx().accesskit_node_builder(response.id, |node| {
-        node.set_label(TIP);
-        node.set_description(TIP);
+        node.set_label(tip);
+        node.set_toggled(open.into());
+        node.set_description(tip);
     });
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_ui(|ui| {
-            ui.label(TIP);
+            ui.label(tip);
         })
         .clicked()
 }
@@ -166,7 +173,7 @@ pub(super) fn right_end(
                 && !overview.open
                 && !cx.scratch_has_keyboard
                 && let Some(term) = cx.focused
-                && activity_pill(ui, colors, count)
+                && activity_pill(ui, colors, count, cx.activity_panel.open)
             {
                 picked = Some(MenuPick::Run(Command::ToggleActivityPanel(term)));
             }

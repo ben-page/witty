@@ -165,7 +165,7 @@ fn the_pill_says_what_a_click_does() {
 }
 
 #[test]
-fn the_pill_opens_the_panel_and_saves_the_choice_for_every_window() {
+fn the_pill_toggles_the_panel_and_saves_the_choice_for_every_window() {
     let mut app = agent_beside_a_shell(1);
     let at = button(&app.frame(FrameIn::idle()), "1 command").center();
     app.frame(vec![Event::PointerMoved(at), primary(at, true)]);
@@ -181,8 +181,18 @@ fn the_pill_opens_the_panel_and_saves_the_choice_for_every_window() {
     app.relayout();
     assert!(app.activity_panel_open(term(1)));
     assert_eq!(app.mirror.panels().len(), 1);
-    // The open panel needs no pill.
-    assert!(!shows_count(&app.frame(FrameIn::idle())));
+    let out = app.frame(FrameIn::idle());
+    assert_eq!(button(&out, "1 command").center(), at);
+    app.press_at(at);
+    app.frame(FrameIn::new(vec![primary(at, false)]).after(0.1));
+    assert!(!app.activity_panel_open(term(1)));
+    assert_eq!(
+        app.take_saved(),
+        [ClientApp::catalogue_edit(
+            "activity_panel.open_for_agents",
+            &SettingValue::Bool(false)
+        )]
+    );
 }
 
 #[test]

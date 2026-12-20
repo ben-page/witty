@@ -87,15 +87,14 @@ impl ClientApp {
             .activity_panel_open(term, self.settings.get().activity_panel.open_for_agents)
     }
 
-    /// The panel's menu state and the count the menu bar can show while
-    /// the panel is closed. A shell may retain entries after its agent exits.
+    /// The panel's menu state and the menu bar count for either state.
+    /// A shell may retain entries after its agent exits.
     pub(super) fn activity_panel_item(&self, term: TerminalId) -> PanelItem {
         let open = self.activity_panel_open(term);
         let too_narrow = open
             && self.mirror.tab_panes().iter().any(|p| p.term == term)
             && !self.mirror.panels().iter().any(|(t, _)| *t == term);
-        let agent_commands = if !open
-            && self.mode.search().is_none_or(|bar| bar.term != term)
+        let agent_commands = if self.mode.search().is_none_or(|bar| bar.term != term)
             && has_agent(term, self.mirror.statuses())
         {
             commands(term, self.mirror.activity_panels())

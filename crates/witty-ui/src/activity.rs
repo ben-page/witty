@@ -347,7 +347,7 @@ pub fn commands<P: BuildHasher>(
     panels.get(&term).map_or(0, |p| p.entries().len())
 }
 
-/// The pill that opens a closed agent panel: "1 command", "N commands".
+/// The pill that toggles an agent panel: "1 command", "N commands".
 #[must_use]
 pub fn commands_pill(n: usize) -> String {
     if n == 1 {
