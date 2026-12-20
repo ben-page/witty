@@ -8,12 +8,16 @@ use witty_core::{
     Detection, ForegroundProcess, MonitorContext,
 };
 
+mod follow;
 mod index;
+mod interrupt;
 mod process;
+mod rollout;
 
 #[cfg(test)]
 mod tests;
 
+use follow::Follow;
 use index::Index;
 use process::local_cli;
 
@@ -134,6 +138,7 @@ struct Monitor {
     name: Option<String>,
     session: Option<AgentSessionId>,
     index: Index,
+    rollout: Follow,
 }
 
 impl Monitor {
@@ -170,12 +175,16 @@ impl Monitor {
             return;
         }
         if self.session.take().is_some() {
+            self.rollout.stop(out);
             out.push(AgentOutput::ActivityReset);
         }
         if let Some((id, name)) = next {
             self.session = Some(id.clone());
-            out.push(AgentOutput::Session(id));
+            out.push(AgentOutput::Session(id.clone()));
             out.push(AgentOutput::Title(name.clone()));
+            if let Some(home) = &self.home {
+                self.rollout.find(&home.join(SESSIONS), id, out);
+            }
         } else {
             out.push(AgentOutput::SessionCleared);
             out.push(AgentOutput::Title(String::new()));
@@ -200,7 +209,7 @@ impl AgentMonitor for Monitor {
             AgentInput::FileReset { path } if self.watch.as_ref() == Some(&path) => {
                 self.index = Index::default();
             }
-            _ => return Vec::new(),
+            other => return self.rollout.handle(other),
         }
         let mut out = Vec::new();
         self.resolve(&mut out);

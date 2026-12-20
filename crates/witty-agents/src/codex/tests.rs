@@ -302,10 +302,10 @@ fn codex_resume_tracks_the_named_thread_even_with_other_threads_in_the_same_fold
     assert_eq!(
         m.handle(title("Second | project")),
         [
-            AgentOutput::ActivityReset,
-            session(B),
-            AgentOutput::Title("Second".into())
+            vec![AgentOutput::ActivityReset],
+            resolved(B, "Second").to_vec()
         ]
+        .concat()
     );
     assert_eq!(m.handle(title("project")), cleared());
     let saved = SavedTerminal {
@@ -349,8 +349,16 @@ fn codex_follows_late_names_and_drops_ambiguous_or_replaced_matches() {
     );
 }
 
-fn resolved(id: &str, name: &str) -> [AgentOutput; 2] {
-    [session(id), AgentOutput::Title(name.into())]
+fn resolved(id: &str, name: &str) -> [AgentOutput; 3] {
+    [
+        session(id),
+        AgentOutput::Title(name.into()),
+        AgentOutput::FindNested {
+            root: ROOT.into(),
+            depth: 3,
+            suffix: format!("-{id}.jsonl"),
+        },
+    ]
 }
 
 fn cleared() -> [AgentOutput; 3] {
@@ -361,6 +369,21 @@ fn cleared() -> [AgentOutput; 3] {
     ]
 }
 
+const ROOT: &str = "/home/test/.codex/sessions";
+
+fn rollout_path(id: &str) -> String {
+    format!("{ROOT}/2026/12/19/rollout-2026-12-19T10-00-00-{id}.jsonl")
+}
+
+fn found(id: &str, paths: Vec<String>) -> AgentInput {
+    AgentInput::FoundNested {
+        root: ROOT.into(),
+        depth: 3,
+        suffix: format!("-{id}.jsonl"),
+        paths,
+    }
+}
+
 #[test]
 fn rename_invalidates_pending_rollout() {
     let (mut m, _) = adapter().monitor(context());
@@ -368,19 +391,75 @@ fn rename_invalidates_pending_rollout() {
     assert_eq!(m.handle(title("First | project")), resolved(A, "First"));
     assert_eq!(m.handle(append(&row(A, "Renamed"))), cleared());
     assert_eq!(m.handle(title("Second | project")), resolved(B, "Second"));
-
-    let root = "/home/test/.codex/sessions";
-    let path = format!("{root}/2026/12/19/rollout-2026-12-19T10-00-00-{A}.jsonl");
-    let stale = AgentInput::FoundNested {
-        root: root.into(),
-        depth: 3,
-        suffix: format!("-{A}.jsonl"),
-        paths: vec![path],
-    };
-    assert_eq!(m.handle(stale), [] as [AgentOutput; 0]);
+    assert_eq!(
+        m.handle(found(A, vec![rollout_path(A)])),
+        [] as [AgentOutput; 0]
+    );
     assert_eq!(
         m.handle(title("⠋ Second | project")),
         [] as [AgentOutput; 0]
+    );
+
+    let path = rollout_path(B);
+    let reply = found(B, vec![path.clone()]);
+    assert_eq!(
+        m.handle(reply.clone()),
+        [AgentOutput::Watch { path: path.clone() }]
+    );
+    assert_eq!(m.handle(reply), [] as [AgentOutput; 0]);
+    assert_eq!(
+        m.handle(AgentInput::FileReset { path: path.clone() }),
+        [AgentOutput::ActivityReset]
+    );
+    let mut expected = vec![AgentOutput::Unwatch { path: path.clone() }];
+    expected.extend(cleared());
+    assert_eq!(m.handle(append(&row(A, "Second"))), expected);
+    assert_eq!(
+        m.handle(AgentInput::FileReset { path }),
+        [] as [AgentOutput; 0]
+    );
+}
+
+#[test]
+fn only_a_unique_dated_rollout_can_be_watched() {
+    let path = rollout_path(A);
+    let wrong = path.replace("rollout-", "other-");
+    for paths in [
+        vec![],
+        vec![wrong.clone()],
+        vec![path.replace("/19/", "/../")],
+        vec![path.replace("T10-", "T99-")],
+        vec![path.replace(ROOT, "/other")],
+        vec![path.replace("/19/", "/")],
+        vec![rollout_path(B)],
+        vec![path.clone(), path.replace("T10-", "T11-")],
+    ] {
+        let (mut m, _) = adapter().monitor(context());
+        m.handle(append(&row(A, "First")));
+        m.handle(title("First | project"));
+        assert!(m.handle(found(A, paths.clone())).is_empty(), "{paths:?}");
+        assert_eq!(
+            m.handle(found(A, vec![path.clone()])),
+            [] as [AgentOutput; 0]
+        );
+    }
+    let (mut m, _) = adapter().monitor(context());
+    m.handle(append(&row(A, "First")));
+    m.handle(title("First | project"));
+    for (root, depth) in [(ROOT, 2), ("/other", 3)] {
+        assert_eq!(
+            m.handle(AgentInput::FoundNested {
+                root: root.into(),
+                depth,
+                suffix: format!("-{A}.jsonl"),
+                paths: vec![path.clone()]
+            }),
+            [] as [AgentOutput; 0]
+        );
+    }
+    assert_eq!(
+        m.handle(found(A, vec![path.clone(), wrong])),
+        [AgentOutput::Watch { path }]
     );
 }
 

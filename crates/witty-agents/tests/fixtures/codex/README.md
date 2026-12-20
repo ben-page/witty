@@ -20,9 +20,13 @@ metadata and command status variants. Under `$CODEX_HOME` it found the following
   aggregated_output (string), exit_code (integer) and duration (integer secs and
   nanos). A declined command can omit all three. Subagent commands have the same
   shape in their own rollouts.
-- The scan found completed, failed and declined. It did not establish a distinct
-  interruption status. Failure with exit 130 in the sample models a signal exit.
-  It does not establish that every such exit means a user interrupt.
+- Codex 0.179.0 [persists completed items and turn events](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/rollout/src/policy.rs).
+  [Command status](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/protocol/src/items.rs)
+  has no interrupt variant. A failure with exit 130 stays a failure.
+- The interrupted command uses the [exec_command cancellation response](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/core/src/tools/context.rs)
+  for the same call ID and a [turn_aborted event](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/protocol/src/protocol.rs)
+  with reason interrupted for the same turn. The end time has second precision.
+  Witty estimates the start from the response's elapsed time.
 
 ## Hooks
 

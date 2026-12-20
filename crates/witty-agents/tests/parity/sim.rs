@@ -36,6 +36,32 @@ fn answer(request: &AgentOutput, files: &Samples) -> Option<AgentInput> {
                 paths,
             })
         }
+        AgentOutput::FindNested {
+            root,
+            depth,
+            suffix,
+        } => {
+            let mut paths: Vec<_> = files
+                .iter()
+                .filter(|(path, _)| {
+                    Path::new(path).strip_prefix(root).is_ok_and(|relative| {
+                        relative.components().count() == usize::from(*depth) + 1
+                            && relative
+                                .file_name()
+                                .and_then(|name| name.to_str())
+                                .is_some_and(|name| name.ends_with(suffix))
+                    })
+                })
+                .map(|(p, _)| p.clone())
+                .collect();
+            paths.sort_by(|a, b| Path::new(b).parent().cmp(&Path::new(a).parent()));
+            Some(AgentInput::FoundNested {
+                root: root.clone(),
+                depth: *depth,
+                suffix: suffix.clone(),
+                paths,
+            })
+        }
         _ => None,
     }
 }
@@ -60,4 +86,33 @@ pub fn drive(
         outputs.extend(monitor.handle(input));
     }
     panic!("monitor still requesting inputs after 256 steps");
+}
+
+#[test]
+fn nested_replies_match_depth_and_suffix_newest_first() {
+    let paths = [
+        "/r/2025/04/one-id.jsonl",
+        "/r/2026/wrong-id.jsonl",
+        "/r/2026/02/03/wrong-id.jsonl",
+        "/r/2026/02/no-id.jsonl.bak",
+        "/r/2026/02/almostid.jsonl",
+        "/r/2026/02/two-id.jsonl",
+        "/r/2026/12/three-id.jsonl",
+        "/r2/2026/12/other-id.jsonl",
+    ];
+    let files = paths.map(|p| (p.into(), vec![]));
+    let query = AgentOutput::FindNested {
+        root: "/r".into(),
+        depth: 2,
+        suffix: "-id.jsonl".into(),
+    };
+    assert_eq!(
+        answer(&query, &files),
+        Some(AgentInput::FoundNested {
+            root: "/r".into(),
+            depth: 2,
+            suffix: "-id.jsonl".into(),
+            paths: vec![paths[6].into(), paths[5].into(), paths[0].into()],
+        })
+    );
 }

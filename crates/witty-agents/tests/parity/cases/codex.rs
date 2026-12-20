@@ -32,9 +32,10 @@ pub fn codex() -> ParityCase {
             | Row::DetectHoweverLaunched
             | Row::DetectByHook
             | Row::DetectByStatus
+            | Row::ActivityFromFiles
             | Row::FileRoots => Mark::Supported,
             Row::LaunchHooks | Row::GlobalHooks => Mark::KnownGap(743),
-            Row::ActivityFromHooks | Row::ActivityFromFiles => Mark::KnownGap(709),
+            Row::ActivityFromHooks => Mark::KnownGap(709),
         },
         expect: Expect {
             id: "codex",

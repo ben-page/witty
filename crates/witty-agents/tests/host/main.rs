@@ -7,6 +7,7 @@
 
 mod background;
 mod claude;
+mod codex;
 mod consent;
 mod cuts;
 mod detection;
