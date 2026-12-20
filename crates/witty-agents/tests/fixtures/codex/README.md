@@ -20,7 +20,9 @@ metadata and command status variants. Under `$CODEX_HOME` it found the following
   aggregated_output (string), exit_code (integer) and duration (integer secs and
   nanos). A declined command can omit all three. Subagent commands have the same
   shape in their own rollouts.
-- Codex 0.179.0 [persists completed items and turn events](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/rollout/src/policy.rs).
+- Ordinary replay needs CommandExecution items. Codex 0.179.0
+  [persists these in paginated history](https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/rollout/src/policy.rs#L247-L285).
+  Legacy history can omit them.
   [Command status](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/protocol/src/items.rs)
   has no interrupt variant. A failure with exit 130 stays a failure.
 - The interrupted command uses the [exec_command cancellation response](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/core/src/tools/context.rs)
@@ -40,8 +42,16 @@ successfully. Replacing the array with a string failed validation in hooks.
 codex -c 'hooks.PreToolUse=[{matcher="Bash",hooks=[{type="command",command="true"}]}]' features list
 ```
 
-This verifies per-invocation parsing only. Hook discovery and execution for this
-override still need confirmation. No model session ran.
+This verifies parsing only. No model session ran. In Codex 0.179.0,
+[`-c` overrides](https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/config/src/overrides.rs#L9-L66)
+replace arrays at the same key in a single
+[SessionFlags layer](https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/config/src/loader/mod.rs#L485-L491).
+Hook discovery [visits each layer](https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/hooks/src/engine/discovery.rs#L165-L180)
+and treats [session flags as unmanaged](https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/hooks/src/engine/discovery.rs#L1156-L1165).
+The [upstream test](https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/core/tests/suite/hooks.rs#L5612)
+runs both JSON and TOML hooks. Adding a launch override could replace a user's
+command-line hooks or repeat a global handler after review. Witty leaves
+launch arguments untouched (#743).
 
 Common input includes hook_event_name, session_id, nullable transcript_path,
 cwd and model. Tool and turn events can include permission_mode and turn_id.

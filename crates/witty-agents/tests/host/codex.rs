@@ -144,3 +144,42 @@ fn codex_named_hooks_and_process_beat_an_earlier_status_without_restarting_the_w
     let seen = h.barrier();
     assert!(seen.is_empty(), "{seen:?}");
 }
+
+#[test]
+fn launch_preserves_prompt_and_existing_hooks() {
+    use witty_agents::AgentService;
+    use witty_core::{AgentAdapter, AgentIntegration, LaunchRequest};
+
+    let dir = tempfile::tempdir().unwrap();
+    let (host, adapter) = crate::consent::codex_host(dir.path(), &MemStore::default());
+    let path = dir.path().join("hooks.json");
+    let user = include_bytes!("../fixtures/parity/codex/hooks.json");
+    let installed = adapter.apply_integration(Some(user)).unwrap();
+    fs::write(&path, &installed).unwrap();
+
+    let request = LaunchRequest {
+        terminal: t(1),
+        argv: vec![
+            "codex".into(),
+            "-c".into(),
+            r#"hooks.PreToolUse=[{matcher="Bash",hooks=[{type="command",command="user-check"}]}]"#
+                .into(),
+            r#"Explain "two words" and don't change files"#.into(),
+        ],
+    };
+    // The router only appends arguments and environment from a returned plan.
+    // A second -c could replace user-check or duplicate the global handler.
+    assert_eq!(host.service.launch_plan(&adapter.id(), &request), None);
+    assert_eq!(fs::read(path).unwrap(), installed);
+    let global: serde_json::Value = serde_json::from_slice(&installed).unwrap();
+    for (event, groups) in global["hooks"].as_object().unwrap() {
+        let count = groups
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|group| group["hooks"].as_array().unwrap())
+            .filter(|hook| hook["command"].as_str().unwrap().contains("hook codex"))
+            .count();
+        assert_eq!(count, 1, "{event}");
+    }
+}
