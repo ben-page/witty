@@ -674,6 +674,7 @@ fn the_host_meets_the_agent_service_contract() {
         plan: Some(plan),
         resume: Some(vec!["claude".into(), "--resume=s-42".into()]),
         hooks: true,
+        ..ExpectedService::default()
     };
     agent_service_conformance(&*service, dir.path(), &expected);
     assert_eq!(
@@ -683,5 +684,35 @@ fn the_host_meets_the_agent_service_contract() {
             adapter: AdapterId::new(CLAUDE_CODE_ID).unwrap(),
             name: "Claude Code".into(),
         }
+    );
+}
+
+#[test]
+fn service_conformance_runs_for_codex() {
+    use crate::conformance::{ExpectedService, agent_service_conformance, request_for};
+    use crate::{AgentHost, CodexAdapter};
+
+    let dir = tempfile::tempdir().unwrap();
+    let (tx, _events) = unbounded();
+    let service = AgentHost::start(
+        vec![Arc::new(CodexAdapter::new(Some(dir.path().to_owned())))],
+        Box::new(NoStore),
+        None,
+        Arc::new(ChanSink(tx)),
+        Box::new(Scripted),
+        AgentHostConfig::default(),
+    )
+    .unwrap();
+    let expected = ExpectedService {
+        adapter: AdapterId::new("codex").unwrap(),
+        argv: vec!["codex".into()],
+        hooks: true,
+        ..ExpectedService::default()
+    };
+    assert_eq!(request_for(&expected).argv, ["codex"]);
+    let sent = agent_service_conformance(&*service, dir.path(), &expected);
+    assert!(
+        sent.iter()
+            .any(|cmd| matches!(cmd, AgentCmd::StatusApp { app, .. } if app == "codex"))
     );
 }

@@ -11,10 +11,13 @@ use witty_platform::listen_at;
 
 use crate::{AgentCmd, AgentService, CLAUDE_CODE_ID};
 
-/// What the fixture offers for Claude Code. The default offers no agent services.
-#[derive(Default)]
+/// What the fixture offers for a launch. The default offers no agent services.
 pub struct ExpectedService {
-    /// Extra arguments and environment for [`request`].
+    /// Adapter selected by the profile.
+    pub adapter: AdapterId,
+    /// Command and arguments before the adapter adds its launch plan.
+    pub argv: Vec<String>,
+    /// Extra arguments and environment for [`request_for`].
     pub plan: Option<LaunchPlan>,
     /// The command to resume `s-42`.
     pub resume: Option<Vec<String>>,
@@ -22,12 +25,30 @@ pub struct ExpectedService {
     pub hooks: bool,
 }
 
-/// The launch for the service to plan.
+impl Default for ExpectedService {
+    fn default() -> Self {
+        Self {
+            adapter: AdapterId::new(CLAUDE_CODE_ID).expect("adapter id"),
+            argv: vec!["claude".into(), "--verbose".into()],
+            plan: None,
+            resume: None,
+            hooks: false,
+        }
+    }
+}
+
+/// The default launch for the service to plan.
 #[must_use]
 pub fn request() -> LaunchRequest {
+    request_for(&ExpectedService::default())
+}
+
+/// The launch for this fixture.
+#[must_use]
+pub fn request_for(expected: &ExpectedService) -> LaunchRequest {
     LaunchRequest {
         terminal: TerminalId::from(41),
-        argv: vec!["claude".into(), "--verbose".into()],
+        argv: expected.argv.clone(),
     }
 }
 
@@ -42,8 +63,8 @@ pub fn agent_service_conformance(
     dir: &Path,
     expected: &ExpectedService,
 ) -> Vec<AgentCmd> {
-    let adapter = AdapterId::new(CLAUDE_CODE_ID).expect("adapter id");
-    let req = request();
+    let adapter = &expected.adapter;
+    let req = request_for(expected);
     let terminal = req.terminal;
     let commands = vec![
         AgentCmd::TerminalStarted {
@@ -58,7 +79,7 @@ pub fn agent_service_conformance(
         },
         AgentCmd::StatusApp {
             terminal,
-            app: CLAUDE_CODE_ID.into(),
+            app: adapter.to_string(),
         },
         AgentCmd::Consent {
             adapter: adapter.clone(),
@@ -72,7 +93,7 @@ pub fn agent_service_conformance(
     for cmd in &commands {
         service.send(cmd.clone());
     }
-    assert_eq!(service.launch_plan(&adapter, &req), expected.plan);
+    assert_eq!(service.launch_plan(adapter, &req), expected.plan);
 
     assert!(service.copy_hook_listener().is_none());
     assert!(service.release_hooks().is_none());
@@ -96,6 +117,6 @@ pub fn agent_service_conformance(
     assert!(service.release_hooks().is_none());
 
     let session = AgentSessionId::new("s-42").expect("session id");
-    assert_eq!(service.resume_command(&adapter, &session), expected.resume);
+    assert_eq!(service.resume_command(adapter, &session), expected.resume);
     commands
 }
