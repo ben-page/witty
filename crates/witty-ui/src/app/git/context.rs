@@ -8,7 +8,7 @@ use super::{
     review::Intent as Review,
     write::{Context, Intent, State},
 };
-use egui::Ui;
+use egui::{Key, Modifiers, Ui};
 use witty_protocol::{
     GitCommit, GitRefKind,
     review::{Comparison, Oid, history},
@@ -18,6 +18,8 @@ use witty_protocol::{
     },
 };
 
+mod commit;
+pub(super) use commit::commit;
 mod replay;
 #[cfg(test)]
 pub(super) use replay::sequence;
@@ -33,14 +35,25 @@ pub(super) fn popup(
     contents: impl FnOnce(&mut Ui),
 ) {
     crate::menus::show_context_menu(response, c, |ui, _| {
-        let bounds = ui.ctx().content_rect();
-        ui.set_max_width((bounds.width() - 40.).clamp(120., 288.));
-        let height = (bounds.height() - 44.).max(100.);
-        ui.set_max_height(height);
-        egui::ScrollArea::vertical()
-            .max_height(height)
-            .show(ui, contents);
+        scroll(ui, contents);
     });
+}
+
+fn scroll(ui: &mut Ui, contents: impl FnOnce(&mut Ui)) {
+    let bounds = ui.ctx().content_rect();
+    ui.set_max_width((bounds.width() - 40.).clamp(120., 288.));
+    let height = (bounds.height() - 44.).max(100.);
+    ui.set_max_height(height);
+    egui::ScrollArea::vertical()
+        .max_height(height)
+        .show(ui, contents);
+}
+
+fn submenu(ui: &mut Ui, cx: &Context<'_>, label: &str, contents: impl FnOnce(&mut Ui)) {
+    let styles = crate::chrome::menu_styles(ui.ctx(), cx.c);
+    let mut button = egui::containers::menu::SubMenuButton::new(label).config(styles.config());
+    button.button = button.button.truncate();
+    button.ui(ui, |ui| scroll(ui, contents));
 }
 
 fn clicked(ui: &mut Ui, title: &str) -> bool {
@@ -76,6 +89,20 @@ pub(super) fn copy_button(ui: &mut Ui, title: &str, full: bool) -> bool {
     if ui
         .add(egui::Button::new(title).shortcut_text(shortcut))
         .clicked()
+    {
+        ui.close();
+        return true;
+    }
+    false
+}
+
+fn shortcut(ui: &mut Ui, title: &str, mods: Modifiers, key: Key) -> bool {
+    let shortcut = egui::KeyboardShortcut::new(mods, key);
+    let hint = ui.ctx().format_shortcut(&shortcut);
+    if ui
+        .add(egui::Button::new(title).shortcut_text(hint))
+        .clicked()
+        || ui.input_mut(|i| i.consume_shortcut(&shortcut))
     {
         ui.close();
         return true;
@@ -134,7 +161,20 @@ impl Menu<'_, '_> {
         };
         let idle = !data.bare && data.ongoing.is_none() && !self.state.integration.dirty();
         let current = data.head.as_ref() == Some(at);
+        for (label, page, key) in [
+            ("New branch…", Page::Create, Key::B),
+            ("New tag…", Page::NewTag, Key::G),
+        ] {
+            if shortcut(ui, label, Modifiers::COMMAND | Modifiers::SHIFT, key) {
+                self.state.manage.open(&cx, page, None);
+            }
+        }
+        ui.separator();
         if idle && data.head.is_some() {
+            if !self.state.rewrite.dirty() {
+                self.rebase(ui, &cx, branch, at, commit);
+                ui.separator();
+            }
             if !current {
                 self.integrate(ui, &format!("Merge into {branch}…"), Mode::Merge, at, false);
                 self.integrate(
@@ -144,6 +184,9 @@ impl Menu<'_, '_> {
                     at,
                     false,
                 );
+            }
+            if !current && clicked(ui, &format!("Reset {branch} to here…")) {
+                self.state.recovery.open(&cx, recovery::Page::Reset);
             }
             if clicked(ui, "Check out detached…") {
                 if data.files.is_empty() {
@@ -164,17 +207,9 @@ impl Menu<'_, '_> {
                 }
                 self.integrate(ui, "Revert commit…", Mode::Revert, at, c.parents.len() > 1);
             }
-            if clicked(ui, &format!("Reset {branch} to here…")) {
-                self.state.recovery.open(&cx, recovery::Page::Reset);
-            }
             ui.separator();
         }
-        for (label, page) in [("New branch…", Page::Create), ("New tag…", Page::NewTag)] {
-            if clicked(ui, label) {
-                self.state.manage.open(&cx, page, None);
-            }
-        }
-        ui.menu_button("More actions", |ui| {
+        submenu(ui, self.cx, "More actions", |ui| {
             if idle {
                 if data.head.is_some() {
                     if !current {
@@ -183,10 +218,6 @@ impl Menu<'_, '_> {
                     }
                     self.integrate(ui, "Cherry-pick sequence…", Mode::CherryPick, at, true);
                     self.integrate(ui, "Revert sequence…", Mode::Revert, at, true);
-                    if !self.state.rewrite.dirty() && clicked(ui, "Interactive rebase from here…")
-                    {
-                        self.action = Some(self.state.rewrite.start(&cx, at).into());
-                    }
                     if !current && clicked(ui, "Bisect from known good…") {
                         self.state.recovery.open(&cx, recovery::Page::Bisect);
                         self.action = recovery::Page::Bisect.lookup().map(Action::from);
@@ -218,7 +249,7 @@ impl Menu<'_, '_> {
                 folder: None,
             }));
         }
-        ui.menu_button("Compare", |ui| {
+        submenu(ui, self.cx, "Compare", |ui| {
             if let Some(head) = self.cx.data.head.as_ref().filter(|h| *h != id)
                 && clicked(ui, "Compare with HEAD")
             {
@@ -252,98 +283,7 @@ impl Menu<'_, '_> {
                 }
             }
         });
-        copy(ui, "Copy commit ID", id);
     }
-}
-
-pub(super) fn commit(
-    ui: &mut Ui,
-    state: &mut State,
-    cx: &Context<'_>,
-    commit: &GitCommit,
-    marked: Option<&str>,
-) -> Option<Action> {
-    let id = &commit.oid;
-    let mut menu = Menu {
-        cx,
-        state,
-        action: None,
-    };
-    if clicked(ui, "Inspect commit") {
-        menu.send(Intent::Review(Review::Inspect(id.clone())));
-    }
-    if clicked(ui, "Changed files") {
-        menu.send(Intent::Review(Review::Files(Comparison::commit(
-            id.clone(),
-        ))));
-    }
-    if !menu.state.active() && clicked(ui, "Save commit as patch…") {
-        use witty_protocol::write::recovery::Source;
-        let source = if commit.parents.len() > 1 {
-            Source::Range(Comparison {
-                from: commit.parents.first().cloned(),
-                to: id.clone(),
-                merge_base: false,
-            })
-        } else {
-            Source::Commit(id.clone())
-        };
-        menu.state.recovery.export(cx, source);
-    }
-    if !menu.state.active()
-        && !menu.state.rewrite.dirty()
-        && !cx.data.bare
-        && cx.data.ongoing.is_none()
-        && commit.parents.len() < 2
-        && clicked(ui, "Drop…")
-    {
-        menu.action = Some(
-            menu.state
-                .rewrite
-                .drop_commits(cx, commit, vec![id.clone()])
-                .into(),
-        );
-    }
-    if commit.parents.len() > 1
-        && let Some(range) = graph::parent_comparison(ui, commit)
-    {
-        menu.send(Intent::Review(Review::Range(range)));
-        ui.close();
-    }
-    ui.separator();
-    if !menu.state.active() {
-        menu.revision(ui, id, Some(commit));
-        let matches = || {
-            (0u32..).zip(&cx.data.references).filter(|(_, r)| {
-                r.oid.as_ref() == Some(id)
-                    && matches!(
-                        r.kind,
-                        GitRefKind::Branch | GitRefKind::Tag | GitRefKind::RemoteBranch
-                    )
-            })
-        };
-        if matches().next().is_some() {
-            ui.menu_button("Branches and tags", |ui| {
-                for (row, r) in matches() {
-                    let kind = match r.kind {
-                        GitRefKind::Branch => "Branch",
-                        GitRefKind::Tag => "Tag",
-                        _ => "Remote",
-                    };
-                    ui.menu_button(format!("{kind}  {}", r.name), |ui| menu.named(ui, row));
-                }
-            });
-        }
-        ui.separator();
-    }
-    menu.browse(ui, id, marked);
-    if copy_button(ui, "Copy commit info", true) {
-        ui.ctx().copy_text(format!(
-            "{}\n{} · {}\n{}",
-            id, commit.author, commit.date, commit.subject
-        ));
-    }
-    menu.action
 }
 
 pub(super) fn reference(
@@ -359,8 +299,13 @@ pub(super) fn reference(
         state,
         action: None,
     };
-    if !menu.state.active() {
-        menu.named(ui, row);
+    if copy_key(ui) == Some(false) {
+        ui.ctx().copy_text(item.name.to_string());
+        ui.close();
+    }
+    let active = menu.state.active();
+    if !active {
+        menu.named(ui, row, false);
         ui.separator();
         if let Some(id) = &item.oid
             && item.kind != GitRefKind::Stash
@@ -371,15 +316,10 @@ pub(super) fn reference(
     }
     if let Some(id) = &item.oid {
         menu.browse(ui, id, marked.map(Oid::as_str));
+        copy(ui, "Copy commit ID", id);
     }
-    copy(
-        ui,
-        match item.kind {
-            GitRefKind::Branch | GitRefKind::RemoteBranch => "Copy branch name",
-            GitRefKind::Tag => "Copy tag name",
-            _ => "Copy name",
-        },
-        &item.name,
-    );
+    if active || item.kind == GitRefKind::Stash {
+        refs::copy_name(ui, item);
+    }
     menu.action
 }

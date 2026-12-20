@@ -68,6 +68,7 @@ pub(super) struct State {
     picker: picker::Picker,
     upstream: picker::Picker,
     tag: refs::TagDraft,
+    tag_details: Option<(u32, witty_protocol::write::manage::Message)>,
     save: stashes::Save,
     inspection: stashes::Inspection,
     index: bool,
@@ -197,6 +198,9 @@ impl State {
 
     pub(super) fn details(&mut self, _id: u64, answer: &Details) {
         match answer {
+            Details::Tag { row, text } if self.page == Some(Page::Tags) => {
+                self.tag_details = Some((*row, text.clone()));
+            }
             Details::Protection { name, enabled } if self.page == Some(Page::Branches) => {
                 self.protected = Some((name.clone(), *enabled));
             }

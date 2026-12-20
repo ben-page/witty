@@ -12,9 +12,22 @@ pub(super) enum Icon {
     Folder,
     File,
     Terminal,
+    Pin,
+    Filter,
+    Inspect,
 }
 
 impl Icon {
+    pub(super) fn menu_button(self, ui: &mut Ui, label: &str, selected: bool) -> egui::Response {
+        let r = ui.add_sized(vec2(26., 24.), egui::Button::selectable(selected, ""));
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
+        self.paint(ui, r.rect.center(), ui.style().interact(&r).fg_stroke.color);
+        if r.clicked() {
+            ui.close();
+        }
+        r.on_hover_text(label)
+    }
+
     pub(super) fn paint(self, ui: &Ui, mid: Pos2, ink: Color32) {
         let p = ui.painter();
         let s = Stroke::new(1.3, ink);
@@ -33,6 +46,23 @@ impl Icon {
             );
         };
         match self {
+            Self::Pin => {
+                line(PIN_OUTLINE);
+                line(&[(-3.5, 3.5), (-7., 7.)]);
+            }
+            Self::Filter => line(&[
+                (-6., -6.),
+                (6., -6.),
+                (1.5, 0.),
+                (1.5, 5.),
+                (-1.5, 7.),
+                (-1.5, 0.),
+                (-6., -6.),
+            ]),
+            Self::Inspect => {
+                line(INSPECT_OUTLINE);
+                p.circle_filled(mid, 2.3, ink);
+            }
             Self::Branch => {
                 for (x, y) in [(-5., -5.), (-5., 5.), (5., -4.)] {
                     p.circle_stroke(mid + vec2(x, y), 1.9, s);
@@ -90,3 +120,29 @@ impl Icon {
         }
     }
 }
+
+const PIN_OUTLINE: &[(f32, f32)] = &[
+    (-6., 1.),
+    (-3., -2.),
+    (0., -2.),
+    (3., -5.),
+    (2., -6.),
+    (6., -2.),
+    (5., -3.),
+    (2., 0.),
+    (2., 3.),
+    (-1., 6.),
+    (-6., 1.),
+];
+
+const INSPECT_OUTLINE: &[(f32, f32)] = &[
+    (-7., 0.),
+    (-4., -3.5),
+    (0., -5.),
+    (4., -3.5),
+    (7., 0.),
+    (4., 3.5),
+    (0., 5.),
+    (-4., 3.5),
+    (-7., 0.),
+];

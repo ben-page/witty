@@ -8,7 +8,7 @@ use witty_protocol::{GitRefKind, GitReference};
 const MAX_PINS: usize = 16;
 
 #[derive(Clone, Default)]
-pub(super) struct Picker {
+pub(in crate::app::git) struct Picker {
     pins: Vec<GitReference>,
     query: String,
     rows: Option<Vec<usize>>,
@@ -17,6 +17,27 @@ pub(super) struct Picker {
 impl Picker {
     pub(super) fn invalidate(&mut self) {
         self.rows = None;
+    }
+
+    pub(in crate::app::git) fn pin_button(&mut self, ui: &mut Ui, r: &GitReference) {
+        let pinned = self.pinned(r).is_some();
+        let label = if pinned {
+            "Unpin from Refs"
+        } else {
+            "Pin in Refs"
+        };
+        let allowed = pinned || self.pins.len() < MAX_PINS;
+        let response = ui
+            .add_enabled_ui(allowed, |ui| {
+                super::super::icons::Icon::Pin.menu_button(ui, label, pinned)
+            })
+            .inner;
+        if response
+            .on_disabled_hover_text("Unpin a ref to add another.")
+            .clicked()
+        {
+            self.toggle(r);
+        }
     }
 
     fn pinned(&self, r: &GitReference) -> Option<usize> {

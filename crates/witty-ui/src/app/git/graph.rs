@@ -13,6 +13,7 @@ use witty_protocol::{
 mod controls;
 mod paint;
 mod refs;
+pub(super) use refs::Picker;
 #[cfg(test)]
 mod tests;
 
@@ -82,7 +83,7 @@ impl<'a> Input<'a> {
         self.page.map_or(&self.data.commits, |p| &p.commits)
     }
 
-    fn request(self) -> history::Request {
+    pub(super) fn request(self) -> history::Request {
         self.page.map_or_default(|p| p.request.clone())
     }
 
@@ -170,7 +171,7 @@ pub(super) fn draw(
                 {
                     context::pair(ui, state, cx, from, to, input.commits())
                 } else {
-                    context::commit(ui, state, cx, commit, input.marked)
+                    context::commit(ui, state, cx, commit, input, &mut h.refs)
                 };
                 selected = action.or(selected.take());
             });

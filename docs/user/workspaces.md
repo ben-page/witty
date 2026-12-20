@@ -367,6 +367,16 @@ For example, right-click **Worktrees** and choose **New worktree**. Right-click 
 start a worktree there, or right-click a commit to create a branch or tag at that revision.
 These actions use the row you clicked, even if the diff shows another commit.
 
+In **History**, right-click a commit to see each local branch, remote branch and tag pointing
+to it at the top of the menu. Open a name to pin it in **Refs**, filter history from its tip,
+inspect the commit or copy the name. In a tag menu, **Show tag details** displays the annotation
+or identifies a lightweight tag.
+
+On an inactive branch, **Checkout as worktree** opens the new worktree form.
+**Fast-forward to** uses the displayed remote-tracking branch. Fetch first to update that tip.
+Review both names and commit IDs before confirming. The current checkout stays in place.
+Witty refuses to move a branch in use by another worktree or one with divergent history.
+
 - **Branches** shows where a branch is checked out. You can switch, create, rename, set an
   upstream, track a remote branch or check out a commit with a detached HEAD. If local changes
   block a switch, commit or stash them and try again. Tags can be lightweight, annotated or signed.
@@ -431,8 +441,10 @@ its own window may require separate setup.
 
 ### Rewrite and recover history
 
-Right-click the **oldest commit to include** in History. Choose **More actions →
-Interactive rebase from here**. The range ends at this checkout's HEAD. Check the order from oldest to newest
+Right-click the **oldest commit to include** in History. Open **Interactive rebase** and
+choose the first command to load the range. The quick actions in the same menu preselect
+**Reword**, **Edit**, **Squash into parent**, **Fixup into parent** or **Drop** for the clicked
+commit. Squash and fixup include its parent in the plan. The range ends at this checkout's HEAD. Check the order from oldest to newest
 and the destination before starting. Rewriting a published branch changes commit IDs for everyone
 using it.
 
@@ -561,7 +573,7 @@ its first parent.
   commits after **From** through **To**, oldest first. The history page must contain that chain
   and the queue can hold up to 64 commits. Check the order before confirming.
 - **Drop** opens an interactive rebase with only the selected commits marked for removal.
-  This also works on a single commit. Review all steps before rewriting a local branch.
+  For one commit, choose **Interactive rebase → Drop**. Review all steps before rewriting a local branch.
   Choose a linear section of history with at least one commit to keep.
 
 To choose the starting point yourself or compare branches, use the context menu.

@@ -70,6 +70,34 @@ impl Draft {
         }
     }
 
+    // Validate the complete selection before changing any row. A range can
+    // include the parent without including the clicked commit.
+    pub fn preselect(&mut self, action: Action, ids: &[Oid]) -> bool {
+        let allowed = |oid: &Oid| {
+            let Some(i) = self.rows.iter().position(|r| r.commit.oid == *oid) else {
+                return false;
+            };
+            let parents = &self.rows[i].commit.parents;
+            match action {
+                Action::Squash | Action::Fixup => {
+                    !self.merges && i > 0 && parents.first() == Some(&self.rows[i - 1].commit.oid)
+                }
+                Action::Edit | Action::Reword => parents.len() < 2,
+                Action::Drop => !self.merges,
+                Action::Pick => false,
+            }
+        };
+        if !ids.iter().all(allowed) {
+            return false;
+        }
+        for row in &mut self.rows {
+            if ids.contains(&row.commit.oid) {
+                row.action = action;
+            }
+        }
+        true
+    }
+
     pub fn dirty(&self) -> bool {
         self.onto.is_some()
             || self

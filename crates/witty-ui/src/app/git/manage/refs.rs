@@ -108,6 +108,12 @@ impl State {
         let item = cx.data.references.get(row as usize)?;
         ui.separator();
         ui.strong(item.name.as_str());
+        if let Some((selected, text)) = &self.tag_details
+            && *selected == row
+        {
+            ui.label(text.as_str());
+            ui.separator();
+        }
         if let Some(at) = item.oid.as_ref() {
             ui.monospace(at.as_str());
             if let Some(intent) = self.review(ui, cx, item, at, row) {

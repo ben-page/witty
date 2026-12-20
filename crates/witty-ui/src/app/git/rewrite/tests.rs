@@ -139,7 +139,10 @@ fn drop_marks_only_requested_commits_in_the_reviewable_plan() {
     let mut editor = State {
         open: true,
         first: Some(data.commits[0].oid.clone()),
-        drops: vec![data.commits[1].oid.clone(), data.commits[3].oid.clone()],
+        quick: Some((
+            Action::Drop,
+            vec![data.commits[1].oid.clone(), data.commits[3].oid.clone()],
+        )),
         ..State::default()
     };
     editor.details(1, &data);
@@ -150,4 +153,30 @@ fn drop_marks_only_requested_commits_in_the_reviewable_plan() {
         steps.iter().map(|s| s.action).collect::<Vec<_>>(),
         [Action::Pick, Action::Drop, Action::Pick, Action::Drop]
     );
+}
+
+#[test]
+fn quick_actions_preselect_only_the_clicked_row_and_require_its_parent_for_folding() {
+    for action in [Action::Edit, Action::Reword, Action::Squash, Action::Fixup] {
+        let mut data = fixture(&["parent", "target", "tip"]);
+        data.commits[1].parents = [data.commits[0].oid.clone()].into();
+        let mut editor = State {
+            open: true,
+            first: Some(data.commits[0].oid.clone()),
+            quick: Some((action, vec![data.commits[1].oid.clone()])),
+            ..State::default()
+        };
+        editor.details(1, &data);
+        let Request::Start { steps, .. } = editor.draft.as_ref().unwrap().request().unwrap() else {
+            panic!()
+        };
+        assert_eq!(
+            steps.iter().map(|s| s.action).collect::<Vec<_>>(),
+            [Action::Pick, action, Action::Pick]
+        );
+        editor.quick = Some((Action::Squash, vec![data.commits[2].oid.clone()]));
+        editor.details(2, &data);
+        assert!(!editor.dirty());
+        assert!(editor.quick_issue.is_some());
+    }
 }

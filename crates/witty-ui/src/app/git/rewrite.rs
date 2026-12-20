@@ -21,8 +21,8 @@ pub(super) struct State {
     recheck: Option<u64>,
     branch: String,
     first: Option<Oid>,
-    drops: Vec<Oid>,
-    drop_issue: Option<&'static str>,
+    quick: Option<(Action, Vec<Oid>)>,
+    quick_issue: Option<&'static str>,
     draft: Option<Draft>,
     suggested: Option<usize>,
     discard: bool,
@@ -61,7 +61,26 @@ impl State {
             &first.oid
         };
         let inspect = self.start(cx, start);
-        self.drops = drops;
+        self.quick = Some((Action::Drop, drops));
+        inspect
+    }
+
+    pub(super) fn quick_action(
+        &mut self,
+        cx: &Context<'_>,
+        commit: &witty_protocol::GitCommit,
+        action: Action,
+    ) -> Intent {
+        if action == Action::Drop {
+            return self.drop_commits(cx, commit, vec![commit.oid.clone()]);
+        }
+        let first = if matches!(action, Action::Fixup | Action::Squash) {
+            commit.parents.first().unwrap_or(&commit.oid)
+        } else {
+            &commit.oid
+        };
+        let inspect = self.start(cx, first);
+        self.quick = Some((action, vec![commit.oid.clone()]));
         inspect
     }
 
@@ -92,24 +111,13 @@ impl State {
         }
         if self.open && details.commits.first().map(|c| &c.oid) == self.first.as_ref() {
             let mut draft = Draft::new(details);
-            let drops = std::mem::take(&mut self.drops);
-            self.drop_issue = None;
-            if !drops.is_empty() {
-                if draft.merges
-                    || !drops
-                        .iter()
-                        .all(|id| draft.rows.iter().any(|r| r.commit.oid == *id))
-                {
-                    self.drop_issue = Some(
-                        "Choose commits on a single linear segment of the current branch. No commits were marked for removal.",
-                    );
-                } else {
-                    for row in &mut draft.rows {
-                        if drops.contains(&row.commit.oid) {
-                            row.action = Action::Drop;
-                        }
-                    }
-                }
+            self.quick_issue = None;
+            if let Some((action, ids)) = self.quick.take()
+                && !draft.preselect(action, &ids)
+            {
+                self.quick_issue = Some(
+                    "The selected commits cannot be edited in this range. Choose a linear segment of the current branch.",
+                );
             }
             self.draft = Some(draft);
             self.suggested = None;
@@ -218,7 +226,7 @@ impl State {
 
     fn editor(&mut self, ui: &mut Ui, cx: &Context<'_>, stale: bool) -> Option<Intent> {
         let draft = self.draft.as_mut()?;
-        if let Some(issue) = self.drop_issue {
+        if let Some(issue) = self.quick_issue {
             ui.colored_label(cx.c.warn_text, issue);
             return None;
         }
