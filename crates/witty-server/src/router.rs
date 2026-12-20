@@ -44,6 +44,8 @@ mod held_presses;
 mod helper_tests;
 mod inbox;
 mod input;
+#[cfg(test)]
+mod installed_tests;
 mod launch;
 mod layout;
 mod live_settings;
@@ -201,6 +203,7 @@ pub(crate) struct Router {
     now: Moment,
     /// Every live terminal's status, the clock it counts from and the poll.
     status: StatusTracker,
+    scanner: Option<crate::installed::Scanner>,
     /// The agent host and the activity feed.
     agents: Agents,
     /// The tray helper's launcher and launch bookkeeping.
@@ -263,6 +266,7 @@ impl Router {
         // the status limits are the defaults.
         let helper = Helper::new(cfg.helper, tx.clone(), false, cfg.intervals.helper_window);
         let tx_takeover = tx.clone();
+        let tx_scanner = tx.clone();
         let shells = Shells::new(cfg.integration_dir);
         let mut router = Self {
             listening: None,
@@ -277,6 +281,7 @@ impl Router {
                 what: "git-read",
                 source,
             })?,
+            scanner: None,
             terminals: Terminals::new(cfg.spawner, cfg.keeper, shells, tx),
             connections: Connections::new(cfg.intervals.close_grace),
             overview: Overview::new(cfg.intervals.view_pace),
@@ -311,6 +316,8 @@ impl Router {
             crash_protection_off: None,
         };
         router.apply_settings(cfg.settings);
+        router.scanner = cfg.discovery.and_then(|d| d.start(tx_scanner));
+        router.rescan_installed();
         // No window is open yet: the first to attach is told.
         if let Some(why) = cfg.crash_protection_off {
             router.crash_protection_ends(why);

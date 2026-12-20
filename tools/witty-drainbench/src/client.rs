@@ -172,6 +172,7 @@ fn read_loop(
             | ServerMsg::CloseAsks { .. }
             | ServerMsg::GitResult { .. }
             | ServerMsg::GitChanged { .. }
+            | ServerMsg::Installed { .. }
             | ServerMsg::GitExpired { .. }
             | ServerMsg::GitEvent { .. }
             | ServerMsg::Placed { .. }

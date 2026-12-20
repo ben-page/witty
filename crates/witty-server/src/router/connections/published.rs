@@ -5,15 +5,25 @@
 //! first window, a crash protection notice no window was open for, and what
 //! starting terminals had to say while a window attached or none was open.
 
+use std::collections::BTreeMap;
+
 use witty_core::WindowId;
 use witty_protocol::{
     DesktopServicesView, MAX_WORKSPACES, OverviewView, ServerMsg, WireVec, WorkspaceSummary,
 };
 
 use super::{Connection, Connections, Shows};
+use crate::client::ClientLink;
+
+/// Each waiting lookup keeps a socket and a reader/session pair until the scan completes.
+const MAX_PROFILE_LOOKUPS: usize = 32;
 
 #[derive(Default)]
 pub(super) struct Published {
+    /// Latest complete scan, also available while the next one runs.
+    pub(super) installed: Option<Box<ServerMsg>>,
+    /// One-shot requests only. They never enter the map of attached clients.
+    profile_lookups: BTreeMap<WindowId, ClientLink>,
     /// The workspace list last given to every window.
     workspaces: WireVec<WorkspaceSummary, MAX_WORKSPACES>,
     /// The needs-you count last sent to the windows; `None` before the first.
@@ -44,6 +54,49 @@ pub(super) struct Published {
 }
 
 impl Connections {
+    /// Send only the profile list and close. A client that cannot wait for a scan
+    /// (no worker, too many waiters or shutdown) can still resolve configured profiles.
+    pub(in crate::router) fn lookup_profiles(&mut self, mut link: ClientLink, can_wait: bool) {
+        if let Some(result) = self.published.installed.as_deref() {
+            self.close(link.window, link, result.clone());
+        } else if can_wait && self.published.profile_lookups.len() < MAX_PROFILE_LOOKUPS {
+            // A lookup never launches anything. Don't hold a potentially large launch spec.
+            link.launch = None;
+            self.published.profile_lookups.insert(link.window, link);
+        } else {
+            self.close(
+                link.window,
+                link,
+                ServerMsg::Installed {
+                    agents: WireVec::default(),
+                    shells: WireVec::default(),
+                },
+            );
+        }
+    }
+
+    pub(in crate::router) fn forget_profile_lookup(&mut self, w: WindowId) {
+        if let Some(link) = self.published.profile_lookups.remove(&w) {
+            link.hangup.shutdown();
+        }
+    }
+
+    pub(in crate::router) fn close_profile_lookups(&mut self) {
+        for link in std::mem::take(&mut self.published.profile_lookups).into_values() {
+            self.lookup_profiles(link, false);
+        }
+    }
+
+    pub(in crate::router) fn invalidate_installed(&mut self) {
+        self.published.installed = None;
+    }
+
+    pub(in crate::router) fn publish_installed(&mut self, result: Box<ServerMsg>) {
+        self.send_where(&result, |_| true);
+        self.published.installed = Some(result);
+        self.close_profile_lookups();
+    }
+
     /// Gives every window `list` when it differs from the one last sent.
     pub(in crate::router) fn publish_workspaces(
         &mut self,

@@ -266,6 +266,7 @@ impl ClientApp {
             | ServerMsg::WindowClosed
             | ServerMsg::HandedOff
             | ServerMsg::Exiting
+            | ServerMsg::Installed { .. }
             | ServerMsg::TerminalNotification(_) => {}
         }
     }

@@ -426,6 +426,7 @@ impl Router {
             }
             // Not a workspace to switch to.
             AttachTo::Default
+            | AttachTo::Profiles
             | AttachTo::Overview
             | AttachTo::Tray { .. }
             | AttachTo::Handoff { .. } => {

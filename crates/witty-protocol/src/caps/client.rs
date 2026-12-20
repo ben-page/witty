@@ -332,6 +332,7 @@ pub fn validate_client_msg(msg: &ClientMsg) -> Result<(), CapError> {
         | ClientMsg::ToggleScratch
         | ClientMsg::PromoteScratch
         | ClientMsg::SetPrefs(_)
+        | ClientMsg::RescanInstalled
         | ClientMsg::SetWittyMode { .. }
         | ClientMsg::CreateWorkspaceIn { launch: None, .. }
         | ClientMsg::MoveWorkspace { .. }

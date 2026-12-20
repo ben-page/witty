@@ -11,6 +11,7 @@
 //!   of terminal text, and every socket write for that client).
 //! - one **router** thread that owns the [`witty_core::Model`] and the
 //!   terminal handles. It never takes a terminal's lock.
+//! - one **installed** thread that checks for installed agents and shells on request.
 //! - during an upgrade (ADR-0037), one **takeover** thread that speaks the
 //!   takeover protocol to the other build's server (the newer one, or, in a
 //!   server started by [`take_over`], the older one); the router bounds it.
@@ -35,6 +36,7 @@ mod copy;
 mod damage;
 mod error;
 mod helper;
+mod installed;
 mod intervals;
 mod join;
 mod keeper;
@@ -60,6 +62,7 @@ pub use config::{ExitWaits, LiveSettings, NoContext, NoLayouts, ServerConfig, Se
 pub use copy::MAX_SELECTION_BYTES;
 pub use error::ServerError;
 pub use helper::{HelperEnd, HelperExit, HelperLauncher};
+pub use installed::Discovery;
 pub use intervals::{Intervals, REATTACH_WAIT, RELAUNCH_FLUSH, TAKEOVER_STATE_WAIT};
 pub use keeper::EndedOrphan;
 pub use keeper::{KeeperEvents, NoKeeper, Orphan, TakeIncomplete, TakenOrphans, TerminalKeeper};

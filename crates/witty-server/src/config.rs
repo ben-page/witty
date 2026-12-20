@@ -58,6 +58,8 @@ pub struct ServerConfig {
     pub context: Box<dyn ContextSpawner>,
     /// Explicit reads for Git tabs, independent of the terminal context service.
     pub git: Option<Arc<dyn witty_core::git::Reader>>,
+    /// Profile discovery at startup and on request. A test can omit it.
+    pub discovery: Option<crate::Discovery>,
     /// The agent host ([`NoAgents`] for none).
     pub agents: Arc<dyn AgentService>,
     /// The router's inbox. The composition root makes it before the agent
@@ -142,6 +144,7 @@ impl ServerConfig {
             selection_limit: MAX_SELECTION_BYTES,
             context: Box::new(NoContext),
             git: None,
+            discovery: None,
             agents: Arc::new(NoAgents),
             inbox: RouterInbox::new(),
             hook_socket: None,

@@ -19,9 +19,8 @@ impl Connections {
         self.close(w, link, ServerMsg::WindowClosed);
     }
 
-    /// Sends a client `last` (`WindowClosed`, or `HandedOff` to a launch
-    /// whose request another window carried out) and lets its session end
-    /// the connection.
+    /// Sends a client `last` (`WindowClosed`, `HandedOff` or a profile lookup's
+    /// `Installed`) and lets its session end the connection.
     pub(in crate::router) fn close(&mut self, w: WindowId, link: ClientLink, last: ServerMsg) {
         let ClientLink {
             out,

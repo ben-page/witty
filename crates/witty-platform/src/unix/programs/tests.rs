@@ -208,3 +208,68 @@ fn a_bad_line_does_not_hide_an_alias_and_its_launch_path() {
         }]
     );
 }
+
+#[test]
+fn the_default_bash_does_not_hide_a_distinct_homebrew_bash() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let default = executable(root, "bash", "");
+    let brew = root.join("brew");
+    let other = executable(&brew, "bash", "");
+    let programs =
+        finder(root, "$root/bash", Some(root.into()), Some(default)).with_extra_dirs(vec![brew]);
+    let found = programs.find(&[], deadline());
+    assert_eq!(
+        found.shells,
+        [FoundShell {
+            name: "bash",
+            display: "Bash",
+            path: other
+        }]
+    );
+}
+
+#[test]
+fn a_duplicate_does_not_hide_a_later_entry_on_the_same_search_path() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let zsh = executable(root, "zsh", "");
+    symlink(&zsh, root.join("fish")).unwrap();
+    symlink(&zsh, root.join("nu")).unwrap();
+    let last = root.join("last");
+    let fish = executable(&last, "fish", "");
+    let nu = executable(&last, "nu", "");
+    let path = std::env::join_paths([root, &last]).unwrap();
+    let programs = finder(
+        root,
+        "$root/zsh\n$root/fish\n$root/last/fish",
+        Some(path),
+        None,
+    );
+    let found = programs.find(&[], deadline());
+    assert_eq!(
+        found.shells.into_iter().map(|s| s.path).collect::<Vec<_>>(),
+        [zsh, fish, nu]
+    );
+}
+
+#[test]
+fn omit_the_shell_witty_starts_when_it_differs_from_the_login_shell() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let bash = executable(root, "bash", "");
+    let zsh = executable(root, "zsh", "");
+    let programs = finder(
+        root,
+        "$root/bash\n$root/zsh",
+        Some(root.as_os_str().to_owned()),
+        Some(bash),
+    );
+    for selected in ["zsh", zsh.to_str().unwrap()] {
+        let found = programs.find_for_shell(&[], deadline(), Some(selected));
+        assert_eq!(
+            found.shells.iter().map(|s| s.name).collect::<Vec<_>>(),
+            ["bash"]
+        );
+    }
+}

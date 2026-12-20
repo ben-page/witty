@@ -215,6 +215,7 @@ impl Router {
                 return self.claim_dropped_tab(w, tab.into(), index);
             }
             ClientMsg::SetPrefs(p) => return self.set_prefs(w, p),
+            ClientMsg::RescanInstalled => return self.rescan_installed(),
             ClientMsg::SetWittyMode { on } => {
                 self.connections.publish_witty_mode(on);
                 return;
@@ -420,6 +421,7 @@ impl Router {
             | ClientMsg::PromoteScratch
             | ClientMsg::Launch { .. }
             | ClientMsg::SetPrefs(_)
+            | ClientMsg::RescanInstalled
             | ClientMsg::SetWittyMode { .. }
             | ClientMsg::SwitchWorkspace { .. }
             | ClientMsg::RenameWorkspace { .. }

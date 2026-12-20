@@ -14,6 +14,11 @@ use crate::client::ClientLink;
 
 impl Router {
     pub(super) fn attach(&mut self, link: ClientLink) {
+        // A lookup opens no window, participates in no handoff and never changes the session bus.
+        if link.attach == AttachTo::Profiles {
+            self.attach_as_asked(link);
+            return;
+        }
         // A window that comes while an upgrade runs is answered once it ends (see `takeover`).
         let Some(link) = self.takeover.hold_attach(link) else {
             return;
@@ -64,6 +69,11 @@ impl Router {
         let launch_path = link.launch.as_deref().and_then(path_of);
         let mut notice = None;
         let attached = match &link.attach {
+            AttachTo::Profiles => {
+                return self
+                    .connections
+                    .lookup_profiles(link, self.scanner.is_some());
+            }
             AttachTo::Workspace(id) => {
                 let id = WorkspaceId::from(id.0);
                 self.model.attach_window_to(w, id).map(|fx| (id, fx))
@@ -108,6 +118,7 @@ impl Router {
         let role = Role::Window(Shows::new(ws, false));
         self.connections.insert(w, Connection::new(link, role));
         self.window_attached(w, ws, fx, notice);
+        self.connections.give_installed(w);
     }
 
     /// Window `w` now shows `ws` (it attached, or an empty window chose it):
@@ -143,6 +154,7 @@ impl Router {
         // What it sent during an upgrade goes with it (see `takeover`), and an attach that waited (`reattach`).
         self.takeover.forget_window(w);
         self.forget_reattach_window(w);
+        self.connections.forget_profile_lookup(w);
         self.let_go(w, false);
     }
 

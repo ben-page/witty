@@ -53,6 +53,7 @@ impl Router {
         let show_overview = link.show_overview && !tray;
         let role = kind.map_or(Role::EmptyWindow, Role::Tray);
         self.connections.insert(w, Connection::new(link, role));
+        self.connections.give_installed(w);
         tracing::info!(window = w.get(), ?kind, "observer attached");
         let closed = session_views(self.model.recently_closed());
         self.connections.send(w, ServerMsg::ClosedSessions(closed));
@@ -153,6 +154,7 @@ impl Router {
             | ClientMsg::PromoteScratch
             | ClientMsg::Launch { .. }
             | ClientMsg::SetPrefs(_)
+            | ClientMsg::RescanInstalled
             | ClientMsg::SetWittyMode { .. }
             | ClientMsg::SwitchWorkspace { .. }
             | ClientMsg::RenameWorkspace { .. }
@@ -200,6 +202,7 @@ impl Router {
                 self.attach_empty_window(w, &to, launch.as_ref());
             }
             ClientMsg::EndWorkspace { workspace } => self.end_workspace(w, workspace.into()),
+            ClientMsg::RescanInstalled => self.rescan_installed(),
             ClientMsg::SetWittyMode { on } => self.connections.publish_witty_mode(on),
             ClientMsg::SetPrefs(p) => {
                 if let Some(c) = self.connections.get_mut(w) {
@@ -339,7 +342,10 @@ impl Router {
                     (ws, fx)
                 }),
             // Not a workspace to show.
-            AttachTo::Overview | AttachTo::Tray { .. } | AttachTo::Handoff { .. } => return,
+            AttachTo::Profiles
+            | AttachTo::Overview
+            | AttachTo::Tray { .. }
+            | AttachTo::Handoff { .. } => return,
         };
         // `w` is an empty window (an observer), so the model shows nothing in it and never refuses here.
         let Some((ws, fx)) = attached else {

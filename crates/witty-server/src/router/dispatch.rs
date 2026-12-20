@@ -30,6 +30,11 @@ pub(crate) enum RouterMsg {
     GitChanged(git::Change),
     /// Status, prompt or final result from a supervised Git operation.
     GitAction(Box<git::Notice>),
+    /// Result of a scan for installed programs.
+    Installed {
+        shell: Option<String>,
+        result: Box<witty_protocol::ServerMsg>,
+    },
     /// An event from the agent host.
     Agent(witty_core::AgentEvent),
     /// The tray helper process of a launch ended.
@@ -48,6 +53,17 @@ pub(crate) enum RouterMsg {
 }
 
 impl Router {
+    pub(super) fn shell_changed(&mut self) {
+        self.connections.invalidate_installed();
+        self.rescan_installed();
+    }
+
+    pub(super) fn rescan_installed(&mut self) {
+        if let Some(scanner) = &mut self.scanner {
+            scanner.rescan(self.terminals.shell_program());
+        }
+    }
+
     pub(super) fn handle(&mut self, msg: RouterMsg) {
         // Any message may change the layouts; the saver writes only real changes, at most once per delay.
         self.layouts.changed(self.now.at);
@@ -65,6 +81,7 @@ impl Router {
                 if matches!(m, ClientMsg::Detach) {
                     self.takeover.forget_window(w);
                     self.forget_reattach_window(w);
+                    self.connections.forget_profile_lookup(w);
                 }
                 self.command(w, m);
             }
@@ -78,6 +95,17 @@ impl Router {
             RouterMsg::Git(done) => self.git_done(*done),
             RouterMsg::GitChanged(change) => self.git_changed(change),
             RouterMsg::GitAction(notice) => self.git_notice(*notice),
+            RouterMsg::Installed { shell, result } => {
+                if let Some(scanner) = &mut self.scanner {
+                    scanner.finished();
+                }
+                if shell.as_deref() == self.terminals.shell_program() {
+                    self.connections.publish_installed(result);
+                } else {
+                    // A shell change during this scan joined it. Start the replacement now.
+                    self.rescan_installed();
+                }
+            }
             RouterMsg::Agent(ev) => self.agent_event(ev),
             RouterMsg::HelperEnded(launch, end) => self.helper.ended(launch, end, self.now.at),
             RouterMsg::TermPanicked(t, what) => self.term_panicked(t, what),

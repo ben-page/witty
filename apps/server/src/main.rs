@@ -356,6 +356,7 @@ fn run_server(
     let Services {
         context,
         agents,
+        discovery,
         inbox,
         hook_socket,
         integration_dir,
@@ -392,6 +393,7 @@ fn run_server(
             .with_trust(Box::new(witty_persist::JsonGitTrust::new(&base.state))),
     ));
     cfg.agents = agents;
+    cfg.discovery = Some(discovery);
     cfg.inbox = inbox;
     cfg.hook_socket = hook_socket;
     cfg.helper = tray_launcher(std::env::var("WITTY_TRAY").ok().as_deref());

@@ -11,6 +11,32 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 
+/// Maximum number of agents and, separately, shells in one scan. Even with every
+/// launch argument at its cap, 32 commands take about 32 MiB of the 64 MiB frame.
+pub const MAX_INSTALLED: usize = 32;
+
+/// A registered adapter whose command the server found.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct InstalledAgent {
+    /// Adapter id for the profile.
+    pub id: WireText<{ crate::MAX_AGENT_ID }>,
+    /// Display name, without the profile's " here" suffix.
+    pub name: WireName,
+    /// The adapter's launch command, including its arguments.
+    pub command: WireVec<WireText<MAX_ARG>, MAX_ARGS>,
+}
+
+/// An installed interactive shell other than the default.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct InstalledShell {
+    /// Stable name for remembering this shell.
+    pub name: WireName,
+    /// Display name for the profile.
+    pub display: WireName,
+    /// Absolute executable path.
+    pub path: WirePath,
+}
+
 /// Messages from server to client.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub enum ServerMsg {
@@ -285,6 +311,13 @@ pub enum ServerMsg {
         tab: TabId,
         /// Request that produced the released rows.
         generation: u64,
+    },
+    /// Latest completed scan, on attach and after each rescan.
+    Installed {
+        /// Agents in profile order.
+        agents: WireVec<InstalledAgent, MAX_INSTALLED>,
+        /// Shells in profile order.
+        shells: WireVec<InstalledShell, MAX_INSTALLED>,
     },
 }
 

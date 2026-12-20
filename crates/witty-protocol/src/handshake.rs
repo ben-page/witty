@@ -166,6 +166,7 @@ where
         | ServerMsg::GitEvent { .. }
         | ServerMsg::GitResult { .. }
         | ServerMsg::GitChanged { .. }
+        | ServerMsg::Installed { .. }
         | ServerMsg::GitExpired { .. }
         | ServerMsg::Placed { .. } => Err(HandshakeError::NotWelcome),
     }

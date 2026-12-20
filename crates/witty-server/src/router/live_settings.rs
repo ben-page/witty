@@ -34,8 +34,12 @@ impl Router {
             status,
             helper_wanted,
         } = s;
+        let shell_changed = self.terminals.shell_program() != shell.first().map(String::as_str);
         self.terminals
             .set_shells(shell, fallback_shells, emulator, shell_integration);
+        if shell_changed {
+            self.shell_changed();
+        }
         self.connections.forget_starts();
         self.status.set_thresholds(status);
         self.helper

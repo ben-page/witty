@@ -51,6 +51,9 @@ pub enum AttachTo {
         /// The desktop activation token the launch was started with, for the raise.
         activation_token: Option<WireToken>,
     },
+    /// Read the installed profiles before resolving a launch. The only reply after
+    /// the handshake is [`ServerMsg::Installed`](crate::ServerMsg::Installed), then the connection closes.
+    Profiles,
 }
 
 /// What a launch in single window mode hands to the window used most recently ([`AttachTo::Handoff`]).

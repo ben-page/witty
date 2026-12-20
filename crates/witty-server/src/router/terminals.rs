@@ -137,6 +137,11 @@ impl Terminals {
         }
     }
 
+    /// The shell the built-in Shell profile starts, including any fallback now in use.
+    pub(super) fn shell_program(&self) -> Option<&str> {
+        self.shells.shell().first().map(String::as_str)
+    }
+
     /// The settings changed: new terminals start with these.
     pub(super) fn set_shells(
         &mut self,
@@ -205,7 +210,11 @@ impl Router {
                         bad.join(" "),
                         shell.join(" "),
                     );
+                    let shell_changed = bad.first() != shell.first();
                     self.terminals.shells.fell_back_to(shell);
+                    if shell_changed {
+                        self.shell_changed();
+                    }
                     self.terminals.hold(id, handle, Keeping::Register);
                     return Ok(Some(text));
                 }

@@ -32,4 +32,16 @@ pub trait ProgramFinder: Send + Sync {
     /// Callable from any worker thread. Blocks on the filesystem and may run a shell until
     /// `deadline`. A filesystem call in progress can outlast the deadline.
     fn find(&self, commands: &[String], deadline: Instant) -> Found;
+
+    /// As [`Self::find`], excluding the shell the server currently starts for
+    /// `Shell` when it overrides the account default. Platforms without a
+    /// configurable shell may use the default implementation.
+    fn find_for_shell(
+        &self,
+        commands: &[String],
+        deadline: Instant,
+        _shell: Option<&str>,
+    ) -> Found {
+        self.find(commands, deadline)
+    }
 }

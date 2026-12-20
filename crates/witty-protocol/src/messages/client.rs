@@ -518,6 +518,8 @@ pub enum ClientMsg {
         /// A bounded typed operation or response.
         command: Box<crate::write::Command>,
     },
+    /// Refresh installed agents and shells for all clients. Joins a scan in progress.
+    RescanInstalled,
 }
 
 #[cfg(test)]

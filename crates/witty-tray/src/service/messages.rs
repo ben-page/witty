@@ -72,6 +72,7 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
             // Nothing in the tray moves a tab.
             | ServerMsg::GitResult { .. }
             | ServerMsg::GitChanged { .. }
+            | ServerMsg::Installed { .. }
             | ServerMsg::GitExpired { .. }
             | ServerMsg::GitEvent { .. }
         | ServerMsg::Placed { .. }

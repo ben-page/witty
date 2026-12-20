@@ -334,6 +334,7 @@ fn read_loop(
             | ClientMsg::PromoteScratch
             | ClientMsg::Launch { .. }
             | ClientMsg::SetPrefs(_)
+            | ClientMsg::RescanInstalled
             | ClientMsg::SetWittyMode { .. }
             | ClientMsg::SwitchWorkspace { .. }
             | ClientMsg::RenameWorkspace { .. }

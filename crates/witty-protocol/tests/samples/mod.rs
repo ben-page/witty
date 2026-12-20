@@ -722,6 +722,7 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
                 text: witty_protocol::WireText::cut("a\u{1}b"),
             },
         ),
+        m("RescanInstalled", ClientMsg::RescanInstalled),
         m("SetWittyMode", ClientMsg::SetWittyMode { on: false }),
         m(
             "CloseUnlessRunning",
@@ -849,6 +850,7 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
             ("CreateWorkspaceIn", 65),
             ("MoveWorkspace", 66),
             ("GitAction", 67),
+            ("RescanInstalled", 68),
         ],
         samples,
         labels: labels!(
@@ -922,6 +924,7 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
                 ClientMsg::CreateWorkspaceIn {..} => "CreateWorkspaceIn",
                 ClientMsg::MoveWorkspace {..} => "MoveWorkspace",
                 ClientMsg::GitAction{..}=>"GitAction",
+                ClientMsg::RescanInstalled => "RescanInstalled",
             ]
         ),
     }
@@ -1142,6 +1145,23 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
                 text: witty_protocol::WireText::cut("no"),
             },
         ),
+        m(
+            "Installed",
+            ServerMsg::Installed {
+                agents: [witty_protocol::InstalledAgent {
+                    id: WireText::cut("codex"),
+                    name: witty_protocol::WireName::cut("Codex"),
+                    command: [WireText::cut("codex")].into(),
+                }]
+                .into(),
+                shells: [witty_protocol::InstalledShell {
+                    name: witty_protocol::WireName::cut("zsh"),
+                    display: witty_protocol::WireName::cut("Zsh"),
+                    path: witty_protocol::WirePath::new("/bin/zsh").expect("fits"),
+                }]
+                .into(),
+            },
+        ),
         m("WittyMode", ServerMsg::WittyMode { on: true }),
         m("Exiting", ServerMsg::Exiting),
         m(
@@ -1244,6 +1264,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
             ("GitEvent", 36),
             ("GitChanged", 37),
             ("GitExpired", 38),
+            ("Installed", 39),
         ],
         samples,
         labels: labels!(
@@ -1288,6 +1309,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
                 ServerMsg::GitEvent {..} => "GitEvent",
                 ServerMsg::GitChanged {..} => "GitChanged",
                 ServerMsg::GitExpired {..} => "GitExpired",
+                ServerMsg::Installed {..} => "Installed",
             ]
         ),
     }
@@ -1576,6 +1598,7 @@ pub fn attach_to() -> WireEnum<AttachTo> {
             ("Overview", 3),
             ("Tray", 4),
             ("Handoff", 5),
+            ("Profiles", 6),
         ],
         samples: vec![
             ("Default", AttachTo::Default),
@@ -1595,6 +1618,7 @@ pub fn attach_to() -> WireEnum<AttachTo> {
                 },
             ),
             ("Overview", AttachTo::Overview),
+            ("Profiles", AttachTo::Profiles),
             ("Tray", AttachTo::Tray { launch_token: None }),
             ("Handoff", handoff(HandoffRequest::Raise)),
             (
@@ -1624,6 +1648,7 @@ pub fn attach_to() -> WireEnum<AttachTo> {
                 AttachTo::Overview => "Overview",
                 AttachTo::Tray { .. } => "Tray",
                 AttachTo::Handoff { .. } => "Handoff",
+                AttachTo::Profiles => "Profiles",
             ]
         ),
     }

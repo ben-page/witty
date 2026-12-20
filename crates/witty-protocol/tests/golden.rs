@@ -42,8 +42,8 @@ fn assert_bytes<T: serde::Serialize>(msg: &T, want: &str) {
 }
 
 #[test]
-fn proto_version_is_44() {
-    assert_eq!(PROTO_VERSION, 44);
+fn proto_version_is_45() {
+    assert_eq!(PROTO_VERSION, 45);
     assert_bytes(
         &ClientMsg::CreateWorkspaceIn {
             directory: WirePath::new("/a").expect("fits"),
@@ -58,6 +58,26 @@ fn proto_version_is_44() {
             new_window: true,
         },
         "03 00 00 00 42 07 01",
+    );
+}
+
+#[test]
+fn installed_messages_are_pinned() {
+    assert_bytes(
+        &ClientMsg::Attach {
+            to: AttachTo::Profiles,
+            launch: None,
+            env: Box::default(),
+        },
+        "07 00 00 00 14 06 00 00 00 00 00",
+    );
+    assert_bytes(&ClientMsg::RescanInstalled, "01 00 00 00 44");
+    assert_bytes(
+        &ServerMsg::Installed {
+            agents: [].into(),
+            shells: [].into(),
+        },
+        "03 00 00 00 27 00 00",
     );
 }
 
@@ -205,7 +225,7 @@ fn client_messages_are_pinned() {
             proto: PROTO_VERSION,
             client_version: "witty".into(),
         },
-        "08 00 00 00 00 2c 05 77 69 74 74 79",
+        "08 00 00 00 00 2d 05 77 69 74 74 79",
     );
     // Appended in PROTO_VERSION 3: Attach is ClientMsg variant 20 (0x14),
     // ClaimDroppedTab variant 23 (0x17).

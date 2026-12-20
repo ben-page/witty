@@ -41,13 +41,13 @@ pub use messages::{
     ClientPrefs, CloseTarget, ConsentChoice, ConsentView, ContextView, CrashProtectionOffView,
     CursorShape, CursorView, DesktopServicesView, EntryStateView, GitAnswer, GitCommit, GitFile,
     GitOpen, GitOperationView, GitPageView, GitQuery, GitRefKind, GitReference, GitSnapshot,
-    GitWorktree, HandoffRequest, LAUNCH_TOKEN_VAR, LaunchCwd, LaunchPlace, LaunchSpec, LayoutError,
-    LayoutNode, LayoutView, LinkTargetView, LinkView, MAX_LAYOUT_DEPTH, Modes, MouseEvent,
-    MouseKind, MouseMode, NotificationView, NotifySourceView, OccasionView, OverviewRequest,
-    OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace, PlacedView, ScratchView,
-    ServerMsg, SessionId, SessionView, SplitDir, StatusView, TabContentView, TabId, TabView,
-    TermUpdate, TerminalId, TerminalView, UrgencyView, WindowId, WindowModeView, WorkspaceId,
-    WorkspaceSummary, WorkspaceTarget, WorkspaceView,
+    GitWorktree, HandoffRequest, InstalledAgent, InstalledShell, LAUNCH_TOKEN_VAR, LaunchCwd,
+    LaunchPlace, LaunchSpec, LayoutError, LayoutNode, LayoutView, LinkTargetView, LinkView,
+    MAX_INSTALLED, MAX_LAYOUT_DEPTH, Modes, MouseEvent, MouseKind, MouseMode, NotificationView,
+    NotifySourceView, OccasionView, OverviewRequest, OverviewTab, OverviewTerminal, OverviewView,
+    OverviewWorkspace, PlacedView, ScratchView, ServerMsg, SessionId, SessionView, SplitDir,
+    StatusView, TabContentView, TabId, TabView, TermUpdate, TerminalId, TerminalView, UrgencyView,
+    WindowId, WindowModeView, WorkspaceId, WorkspaceSummary, WorkspaceTarget, WorkspaceView,
 };
 pub use positions::{Pos, PosRange, ScreenView, SpanKind};
 pub use row::{Color, DecodedCell, EncodedRow, RowBuilder, Run, Style, decode_row, flags};
@@ -133,4 +133,5 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 /// - 42: selected stashes, patch export, ignore proposals and checked worktree folders.
 /// - 43: workspace tabs carry the focused directory and whether their title was renamed.
 /// - 44: the server notifies the window when a retained Git snapshot expires.
-pub const PROTO_VERSION: u32 = 44;
+/// - 45: installed agents and shells (`Installed`, `RescanInstalled`, `AttachTo::Profiles`).
+pub const PROTO_VERSION: u32 = 45;

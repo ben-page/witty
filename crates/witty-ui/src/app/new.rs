@@ -262,7 +262,10 @@ fn launch_used(attach: &witty_protocol::AttachTo) -> bool {
     use witty_protocol::AttachTo;
     match attach {
         AttachTo::Default | AttachTo::NewWorkspace { .. } => true,
-        AttachTo::Workspace(_) | AttachTo::Overview | AttachTo::Tray { .. } => false,
+        AttachTo::Workspace(_)
+        | AttachTo::Profiles
+        | AttachTo::Overview
+        | AttachTo::Tray { .. } => false,
         AttachTo::Handoff { request, .. } => launch_used(&request.attach_to()),
     }
 }

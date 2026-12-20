@@ -156,6 +156,7 @@ pub fn validate_server_msg(msg: &ServerMsg) -> Result<(), CapError> {
         | ServerMsg::CloseAsks { .. }
         | ServerMsg::GitResult { .. }
         | ServerMsg::GitChanged { .. }
+        | ServerMsg::Installed { .. }
         | ServerMsg::GitExpired { .. }
         | ServerMsg::Placed { .. } => Ok(()),
     }

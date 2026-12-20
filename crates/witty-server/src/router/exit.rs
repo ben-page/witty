@@ -136,6 +136,7 @@ impl Router {
         // end-of-file) and the inbox unread: nothing reads it after this.
         clean &= contained("closing windows welcomed before the stop", || {
             self.close_welcomed();
+            self.connections.close_profile_lookups();
         })
         .is_some();
         clean &= contained(
@@ -253,6 +254,9 @@ impl Router {
     /// other message.
     fn close_attach(&mut self, msg: RouterMsg) {
         match msg {
+            RouterMsg::Attach(link) if link.attach == witty_protocol::AttachTo::Profiles => {
+                self.connections.lookup_profiles(link, false);
+            }
             RouterMsg::Attach(link) => {
                 let w = link.window;
                 tracing::info!(

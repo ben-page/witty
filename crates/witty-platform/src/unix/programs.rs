@@ -78,6 +78,10 @@ impl UnixPrograms {
 
 impl ProgramFinder for UnixPrograms {
     fn find(&self, commands: &[String], deadline: Instant) -> Found {
+        self.find_for_shell(commands, deadline, None)
+    }
+
+    fn find_for_shell(&self, commands: &[String], deadline: Instant, shell: Option<&str>) -> Found {
         let deadline = deadline.min(Instant::now() + DISCOVERY_TIMEOUT);
         let listed = shell_list(&self.etc_shells);
         let (default_shell, path) = match &self.login {
@@ -102,16 +106,15 @@ impl ProgramFinder for UnixPrograms {
             }
             (Vec::new(), &[][..])
         };
-        let shells = installed_shells(
-            &listed,
-            &dirs,
-            extra_dirs,
-            default_shell.as_deref(),
-            deadline,
-        );
+        let selected = shell.map(Path::new).or(default_shell.as_deref());
+        let shells = installed_shells(&listed, &dirs, extra_dirs, selected, deadline);
         let commands = commands
             .iter()
-            .filter_map(|name| on_path(name, &dirs, deadline).map(|path| (name.clone(), path)))
+            .filter_map(|name| {
+                executables_on_path(name, &dirs, deadline)
+                    .next()
+                    .map(|path| (name.clone(), path))
+            })
             .collect();
         Found { shells, commands }
     }
@@ -147,24 +150,31 @@ fn installed_shells(
     deadline: Instant,
 ) -> Vec<FoundShell> {
     let mut seen = HashSet::new();
-    if let Some(path) = default_shell.and_then(|p| p.canonicalize().ok()) {
+    if let Some(path) = default_shell
+        .filter(|p| p.is_absolute())
+        .and_then(|p| p.canonicalize().ok())
+    {
         seen.insert(path);
     }
     let mut shells = Vec::new();
     for &(name, display) in SHELLS {
+        // A bare configured name, such as "fish", has no path to canonicalize.
+        if default_shell == Some(Path::new(name)) {
+            continue;
+        }
+        let search = match name {
+            "nu" | "pwsh" => dirs,
+            _ => &[],
+        };
+        // Reject the default and aliases before choosing the first installation of each shell.
         let path = listed
             .iter()
-            .find(|p| p.file_name().is_some_and(|n| n == name) && executable_file(p))
+            .filter(|p| p.file_name().is_some_and(|n| n == name) && executable_file(p))
             .cloned()
-            .or_else(|| match name {
-                "nu" | "pwsh" => on_path(name, dirs, deadline),
-                _ => None,
-            })
-            .or_else(|| on_path(name, extra_dirs, deadline));
-        if let Some(path) = path
-            && let Ok(real) = path.canonicalize()
-            && seen.insert(real)
-        {
+            .chain(executables_on_path(name, search, deadline))
+            .chain(executables_on_path(name, extra_dirs, deadline))
+            .find(|p| p.canonicalize().is_ok_and(|real| seen.insert(real)));
+        if let Some(path) = path {
             shells.push(FoundShell {
                 name,
                 display,
@@ -175,15 +185,17 @@ fn installed_shells(
     shells
 }
 
-fn on_path(name: &str, dirs: &[PathBuf], deadline: Instant) -> Option<PathBuf> {
-    if name.contains('/') {
-        return None;
-    }
+fn executables_on_path(
+    name: &str,
+    dirs: &[PathBuf],
+    deadline: Instant,
+) -> impl Iterator<Item = PathBuf> {
+    let dirs = if name.contains('/') { &[] } else { dirs };
     dirs.iter()
-        .take_while(|_| Instant::now() < deadline)
+        .take_while(move |_| Instant::now() < deadline)
         .filter(|p| p.is_absolute())
-        .map(|dir| dir.join(name))
-        .find(|p| executable_file(p))
+        .map(move |dir| dir.join(name))
+        .filter(|p| executable_file(p))
 }
 
 fn executable_file(path: &Path) -> bool {

@@ -31,7 +31,7 @@ use witty_context::{GitProvider, HostConfig, HostSpawner};
 use witty_core::{AgentAdapter, ContextSpawner};
 use witty_persist::JsonConsentStore;
 use witty_pty::{IntegrationDir, install_shell_integration};
-use witty_server::{AgentEvents, NoAgents, RouterInbox};
+use witty_server::{AgentEvents, Discovery, NoAgents, RouterInbox};
 
 /// The hook socket's file name in the runtime folder.
 pub const HOOK_SOCKET: &str = "hooks.sock";
@@ -125,6 +125,8 @@ pub struct Services {
     pub context: Box<dyn ContextSpawner>,
     /// The agent host, or [`NoAgents`] when it did not start.
     pub agents: Arc<dyn AgentService>,
+    /// The registered launch commands and this platform's program finder.
+    pub discovery: Discovery,
     /// The router's inbox, which the agent host sends into.
     pub inbox: RouterInbox,
     /// The hook socket's path for the terminals' environment.
@@ -154,7 +156,15 @@ pub fn compose(c: &Composition) -> anyhow::Result<Services> {
         ShellIntegration::Now => install_integration(&c.runtime),
     };
     let inbox = RouterInbox::new();
-    let (agents, hook_socket) = start_agents(c, &inbox.agent_events())?;
+    let adapters = registered_adapters(c.claude.clone());
+    let programs = witty_platform::UnixPrograms::system();
+    let programs = if cfg!(target_os = "macos") {
+        programs.with_extra_dirs(vec!["/opt/homebrew/bin".into(), "/usr/local/bin".into()])
+    } else {
+        programs
+    };
+    let discovery = Discovery::new(Box::new(programs), &adapters);
+    let (agents, hook_socket) = start_agents(c, &inbox.agent_events(), &adapters)?;
     // One guard for both probers: a dead mount stuck in one is refused by the other, under one cap.
     let guard = witty_context::ProbeGuard::new(witty_platform::mount_table());
     let git = witty_context::GitConfig::from_env().with_probe_guard(guard.clone());
@@ -167,6 +177,7 @@ pub fn compose(c: &Composition) -> anyhow::Result<Services> {
             .with_probe_guard(guard),
         ),
         agents,
+        discovery,
         inbox,
         hook_socket,
         integration_dir,
@@ -207,12 +218,12 @@ pub fn registered_adapters(claude: Option<ClaudeConfig>) -> Vec<Arc<dyn AgentAda
 fn start_agents(
     c: &Composition,
     events: &AgentEvents,
+    adapters: &[Arc<dyn AgentAdapter>],
 ) -> anyhow::Result<(Arc<dyn AgentService>, Option<String>)> {
-    let adapters = registered_adapters(c.claude.clone());
     let path = c.runtime.join(HOOK_SOCKET);
     let start = |socket| {
         AgentHost::start(
-            adapters.clone(),
+            adapters.to_vec(),
             Box::new(JsonConsentStore::new(&c.state)),
             socket,
             Arc::new(events.clone()),

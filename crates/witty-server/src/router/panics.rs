@@ -64,6 +64,7 @@ pub(super) fn blamed(msg: &RouterMsg) -> Option<Blame> {
             key: ContextKey::Probe(_),
             ..
         })
+        | RouterMsg::Installed { .. }
         | RouterMsg::Attach(_)
         | RouterMsg::Git(_)
         | RouterMsg::GitChanged(_)
@@ -166,7 +167,8 @@ fn command_terminal(msg: &ClientMsg) -> Option<TerminalId> {
         | ClientMsg::PromoteScratch
         | ClientMsg::Launch { .. }
         | ClientMsg::SetPrefs(_)
-        | ClientMsg::SetWittyMode { .. }
+        | ClientMsg::RescanInstalled
+            | ClientMsg::SetWittyMode { .. }
         | ClientMsg::SwitchWorkspace { .. }
         | ClientMsg::RenameWorkspace { .. }
         | ClientMsg::MoveTabToWorkspace { .. }
@@ -241,6 +243,7 @@ fn command_window(msg: &ClientMsg, w: WindowId) -> Option<WindowId> {
         | ClientMsg::PromoteScratch
         | ClientMsg::Launch { .. }
         | ClientMsg::SetPrefs(_)
+        | ClientMsg::RescanInstalled
         | ClientMsg::SetWittyMode { .. }
         | ClientMsg::SwitchWorkspace { .. }
         | ClientMsg::RenameWorkspace { .. }

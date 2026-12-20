@@ -78,6 +78,13 @@ impl Connections {
         self.all.insert(w, c);
     }
 
+    /// The first spawn may change the effective shell and invalidate the cache.
+    pub(super) fn give_installed(&mut self, w: WindowId) {
+        if let Some(result) = self.published.installed.as_deref() {
+            self.send(w, result.clone());
+        }
+    }
+
     /// Connection `w`, unless it is marked overflowed.
     pub(super) fn get(&self, w: WindowId) -> Option<&Connection> {
         self.all.get(&w).filter(|c| !c.overflowed)

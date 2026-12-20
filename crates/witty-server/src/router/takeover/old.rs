@@ -414,7 +414,7 @@ fn waiting_args(attach: &AttachTo, launch: Option<&LaunchSpec>) -> Vec<String> {
         }
     };
     let target = match attach {
-        AttachTo::Default => return Vec::new(),
+        AttachTo::Default | AttachTo::Profiles => return Vec::new(),
         AttachTo::Workspace(id) => workspace(id),
         AttachTo::NewWorkspace { cwd_from, name } => {
             new_workspace(cwd_from.as_ref(), name.as_ref())
