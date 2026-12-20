@@ -506,6 +506,7 @@ impl From<witty_core::GitPage> for crate::GitPageView {
             witty_core::GitPage::Auto => Self::Auto,
             witty_core::GitPage::Changes => Self::Changes,
             witty_core::GitPage::History => Self::History,
+            witty_core::GitPage::Browser => Self::Browser,
         }
     }
 }
@@ -516,6 +517,7 @@ impl From<crate::GitPageView> for witty_core::GitPage {
             crate::GitPageView::Auto => Self::Auto,
             crate::GitPageView::Changes => Self::Changes,
             crate::GitPageView::History => Self::History,
+            crate::GitPageView::Browser => Self::Browser,
         }
     }
 }

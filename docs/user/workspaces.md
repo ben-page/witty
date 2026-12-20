@@ -31,7 +31,7 @@ applies to every open window. An unknown value or key is an error, like every ot
 ## The tab bar
 
 - **The New button** sits after the last tab: one bordered control with two halves. **+** (**+ New** in the Scroll tab
-  style) opens a tab with the default profile. **▾** lists the profiles, then New Window, Open Git, Split Right and Split Down.
+  style) opens a tab with the default profile. **▾** lists the profiles, then New Window, Open Git, File Browser, Split Right and Split Down.
   The splits act on the focused terminal; with no focused terminal they are disabled. With the Scroll tab style the
   tabs scroll and the button stays put at their right; with Wrap (the default) it follows the last tab, on the bottom
   row.
@@ -227,6 +227,12 @@ branch link is hidden by default. You can always choose **File → Open Git**,
 Overview, right-click a worktree in the current workspace. In a split, the focused pane supplies the folder.
 If there's no local Git context, choose a known worktree or type the full path to a local repository
 root under **Open Folder**.
+
+Choose **▾ → File Browser** to open the repository’s committed files at HEAD in a separate tab.
+The tree and preview fill the tab. For a different revision, select a commit in **History** and choose **File Tree**.
+
+In either view, click a folder to expand or collapse it in place. Double-click it or right-click and choose
+**Open folder** to make it the root of the tree. Choose **Up** to return to its parent. Click a file to preview it.
 
 With a Git tab active, **New Tab** starts a terminal in the [workspace directory](#choosing-a-directory).
 If you left that blank, Witty uses the Git tab’s worktree once it has verified the checkout.

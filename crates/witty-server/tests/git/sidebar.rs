@@ -308,3 +308,32 @@ fn changing_a_listed_gitfile_in_place_cannot_redirect_inherited_trust() {
         }
     ));
 }
+
+#[test]
+fn file_browser_picker_stays_separate_from_open_git_for_the_same_root() {
+    let (server, _) = TestServer::scripted();
+    let (mut client, _) = attach(&server);
+    let ws = client.workspace.as_ref().expect("attached").id;
+    let path = WirePath::new("/repo").expect("path");
+    let open = |target, another| ClientMsg::OpenGit {
+        workspace: ws,
+        target,
+        another,
+    };
+    client.send(&open(GitOpen::Browser(None), true));
+    let picker = client.wait_workspace(|w| w.tabs.len() == 2).tabs[1].id;
+    client.send(&open(GitOpen::BrowserFolder(path.clone()), false));
+    let browser = client.wait_workspace(|w| shows(w, 1, &path));
+    assert_eq!(browser.tabs[1].id, picker);
+    assert_eq!(browser.tabs[1].title.as_str(), "File Browser · repo");
+    assert!(matches!(
+        browser.tabs[1].content,
+        TabContentView::Git {
+            page: witty_protocol::GitPageView::Browser,
+            ..
+        }
+    ));
+    client.send(&open(GitOpen::Folder(path.clone()), false));
+    let git = client.wait_workspace(|w| shows(w, 2, &path));
+    assert_eq!(git.tabs[2].title.as_str(), "Git · repo");
+}

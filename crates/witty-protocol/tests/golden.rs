@@ -42,8 +42,8 @@ fn assert_bytes<T: serde::Serialize>(msg: &T, want: &str) {
 }
 
 #[test]
-fn proto_version_is_47() {
-    assert_eq!(PROTO_VERSION, 47);
+fn proto_version_is_48() {
+    assert_eq!(PROTO_VERSION, 48);
     assert_bytes(
         &ClientMsg::CreateWorkspaceIn {
             directory: WirePath::new("/a").expect("fits"),
@@ -225,7 +225,7 @@ fn client_messages_are_pinned() {
             proto: PROTO_VERSION,
             client_version: "witty".into(),
         },
-        "08 00 00 00 00 2f 05 77 69 74 74 79",
+        "08 00 00 00 00 30 05 77 69 74 74 79",
     );
     // Appended in PROTO_VERSION 3: Attach is ClientMsg variant 20 (0x14),
     // ClaimDroppedTab variant 23 (0x17).
@@ -1155,6 +1155,29 @@ fn git_tabs_and_requests_have_distinct_encodings() {
             page: GitPageView::History,
         },
         "03 00 00 00 3f 04 02",
+    );
+    assert_bytes(
+        &ClientMsg::OpenGit {
+            workspace: WorkspaceId(1),
+            target: GitOpen::Browser(Some(TerminalId(9))),
+            another: true,
+        },
+        "06 00 00 00 3e 01 04 01 09 01",
+    );
+    assert_bytes(
+        &ClientMsg::OpenGit {
+            workspace: WorkspaceId(1),
+            target: GitOpen::BrowserFolder(WirePath::new("/r").expect("fits")),
+            another: false,
+        },
+        "07 00 00 00 3e 01 05 02 2f 72 00",
+    );
+    assert_bytes(
+        &ClientMsg::GitPage {
+            tab: TabId(4),
+            page: GitPageView::Browser,
+        },
+        "03 00 00 00 3f 04 03",
     );
     let mut tab = TabView::default();
     tab.id = TabId::from(4);

@@ -136,4 +136,5 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 /// - 45: installed agents and shells (`Installed`, `RescanInstalled`, `AttachTo::Profiles`).
 /// - 46: Git tag details and reviewed fast-forwards for inactive branches.
 /// - 47: workspace summaries include the explicitly chosen directory.
-pub const PROTO_VERSION: u32 = 47;
+/// - 48: File Browser targets and the dedicated repository tree page.
+pub const PROTO_VERSION: u32 = 48;

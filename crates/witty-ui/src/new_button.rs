@@ -1,6 +1,6 @@
 //! The tab bar's split new-tab control ([`new_tab_control`]): the main half
 //! opens a tab with the default profile, `▾` lists the profiles, New Window
-//! (not in single window mode) and the splits.
+//! (outside single window mode), Open Git, File Browser and the splits.
 //!
 //! One unit after the last tab, dressed as a resting tab: its fill and
 //! border, with a divider in the border's colour between the halves. Only
@@ -57,6 +57,8 @@ const COMMANDS: [CommandId; 4] = [
 pub enum NewItem {
     /// A tab with the profile at this index.
     Profile(usize),
+    /// A full-tab Git file tree.
+    FileBrowser,
     /// A line between the profiles and the rest.
     Separator,
     /// A table command (New Window, the splits): its spec's label.
@@ -64,19 +66,19 @@ pub enum NewItem {
 }
 
 /// The list's rows for `profiles` profiles in the window `facts`
-/// describes: each profile in order, a separator, then New Window and the
-/// splits, each that the window offers (single window mode leaves out New
-/// Window).
+/// describes. The repository views follow New Window, then come the splits.
 #[must_use]
 pub fn new_menu_items(profiles: usize, facts: &WindowFacts<'_>) -> Vec<NewItem> {
     let mut v: Vec<NewItem> = (0..profiles).map(NewItem::Profile).collect();
     v.push(NewItem::Separator);
-    v.extend(
-        COMMANDS
-            .into_iter()
-            .filter(|id| id.offer(facts).is_some())
-            .map(NewItem::Command),
-    );
+    for id in COMMANDS {
+        if id.offer(facts).is_some() {
+            v.push(NewItem::Command(id));
+            if id == CommandId::OpenGit {
+                v.push(NewItem::FileBrowser);
+            }
+        }
+    }
     v
 }
 
@@ -88,6 +90,9 @@ pub fn new_menu_items(profiles: usize, facts: &WindowFacts<'_>) -> Vec<NewItem> 
 pub fn item_command(item: &NewItem, facts: &WindowFacts<'_>) -> Option<Command> {
     match *item {
         NewItem::Profile(i) => Some(Command::NewTabWith(i)),
+        NewItem::FileBrowser => facts
+            .has_workspace
+            .then_some(Command::FileBrowser(facts.key_target)),
         NewItem::Separator => None,
         NewItem::Command(id) => id.offer(facts).and_then(|o| o.command),
     }
@@ -283,8 +288,8 @@ pub fn new_tab_control(
     list_menu(&list, profiles, shortcuts, facts, colors).or(picked)
 }
 
-/// The "▾" list, opened by a click on `list`: the profiles, New Window and
-/// the splits. Returns the command chosen, if any.
+/// The "▾" list, opened by a click on `list`: the profiles and tab actions.
+/// Returns the command chosen, if any.
 fn list_menu(
     list: &egui::Response,
     profiles: &[ProfileLabel],
@@ -304,6 +309,7 @@ fn list_menu(
                     ui.separator();
                     continue;
                 }
+                NewItem::FileBrowser => Some(("File Browser", None)),
                 NewItem::Profile(i) => profiles
                     .get(i)
                     .map(|p| (p.text.as_str(), p.shortcut.as_deref())),
@@ -397,6 +403,7 @@ mod tests {
                 NewItem::Profile(0),
                 NewItem::Separator,
                 NewItem::Command(CommandId::OpenGit),
+                NewItem::FileBrowser,
                 NewItem::Command(CommandId::SplitRight),
                 NewItem::Command(CommandId::SplitDown)
             ]
@@ -421,6 +428,7 @@ mod tests {
                 NewItem::Separator,
                 NewItem::Command(CommandId::NewWindow),
                 NewItem::Command(CommandId::OpenGit),
+                NewItem::FileBrowser,
                 NewItem::Command(CommandId::SplitRight),
                 NewItem::Command(CommandId::SplitDown)
             ]
@@ -435,6 +443,20 @@ mod tests {
             has_workspace: true,
             ..WindowFacts::empty()
         }
+    }
+
+    #[test]
+    fn file_browser_works_from_terminal_and_git_tabs() {
+        for term in [None, Some(TerminalId::from(7))] {
+            assert_eq!(
+                item_command(&NewItem::FileBrowser, &showing(term)),
+                Some(Command::FileBrowser(term))
+            );
+        }
+        assert_eq!(
+            item_command(&NewItem::FileBrowser, &WindowFacts::empty()),
+            None
+        );
     }
 
     #[test]

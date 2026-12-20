@@ -8,7 +8,7 @@ impl View {
     pub fn selected(&self) -> Option<GitQuery> {
         let b = self.board.as_ref()?;
         let here = &self.review.here;
-        if self.page != GitPageView::History {
+        if matches!(self.page, GitPageView::Changes | GitPageView::Auto) {
             return b
                 .changes
                 .iter()

@@ -153,6 +153,8 @@ pub enum GitPage {
     Changes,
     /// The revision graph.
     History,
+    /// A full-tab file tree at the current commit.
+    Browser,
 }
 
 /// A pinned local folder or an unbound repository picker. A path is never a grant of trust.

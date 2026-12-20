@@ -120,7 +120,11 @@ pub(super) fn draw(
     let Some(at) = view.review.here.commit.as_ref() else {
         return detail::draw(ui, view, choice, c, tab, state);
     };
-    let mut action = tabs(ui, view, at, c);
+    let mut action = if view.page() == witty_protocol::GitPageView::Browser {
+        None
+    } else {
+        tabs(ui, view, at, c)
+    };
     let path = match choice {
         Some(GitQuery::Compare(p)) => p.path,
         Some(GitQuery::Explore(q)) => match q.as_ref() {

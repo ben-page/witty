@@ -101,8 +101,10 @@ pub(super) fn check_git_folder(path: &str) -> Result<(), CapError> {
 fn check_git_target(target: &crate::GitOpen) -> Result<(), CapError> {
     use crate::GitOpen;
     match target {
-        GitOpen::Folder(path) | GitOpen::Worktree { path, .. } => check_git_folder(path),
-        GitOpen::Terminal(_) | GitOpen::Picker => Ok(()),
+        GitOpen::Folder(path) | GitOpen::BrowserFolder(path) | GitOpen::Worktree { path, .. } => {
+            check_git_folder(path)
+        }
+        GitOpen::Terminal(_) | GitOpen::Browser(_) | GitOpen::Picker => Ok(()),
     }
 }
 

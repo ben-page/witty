@@ -219,10 +219,17 @@ pub(crate) fn tab_title(
         witty_core::TabContent::Terminals { focused, .. } => {
             terminal_title(*focused, model, inputs)
         }
-        witty_core::TabContent::Git(git) => git.folder.as_deref().map_or_else(
-            || "Git".into(),
-            |path| format!("Git · {}", git_name(path, wk)),
-        ),
+        witty_core::TabContent::Git(git) => {
+            let label = if git.page == witty_core::GitPage::Browser {
+                "File Browser"
+            } else {
+                "Git"
+            };
+            git.folder.as_deref().map_or_else(
+                || label.into(),
+                |path| format!("{label} · {}", git_name(path, wk)),
+            )
+        }
     }
 }
 

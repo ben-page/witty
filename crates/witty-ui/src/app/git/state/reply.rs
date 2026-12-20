@@ -38,7 +38,16 @@ impl View {
                 self.load_preview = true;
             }
             GitAnswer::Explore(page) => {
-                if !matches!(*page, witty_protocol::review::explore::Page::Content(_)) {
+                use witty_protocol::review::explore::Page;
+                let branches = &mut self.review.paths.branches;
+                if let Some(key) = branches.requested(query)
+                    && let Page::Tree(tree) = *page
+                {
+                    branches.insert(key, tree);
+                    return;
+                }
+                if !matches!(*page, Page::Content(_)) {
+                    branches.clear();
                     self.review.list_id = id;
                 }
                 self.review.explorer = Some(page);
@@ -94,7 +103,7 @@ impl View {
         self.generation = id;
         self.patch_id = None;
         self.preparing_id = None;
-        if self.page == GitPageView::Auto || data.bare {
+        if self.page == GitPageView::Auto || (data.bare && self.page != GitPageView::Browser) {
             self.page = if data.files.is_empty() {
                 GitPageView::History
             } else {
@@ -112,6 +121,17 @@ impl View {
         {
             self.review.here.commit = None;
             self.clear_patch();
+        }
+        if self.page == GitPageView::Browser {
+            self.review.here.commit = data
+                .head
+                .clone()
+                .or_else(|| data.commits.first().map(|c| c.oid.clone()));
+            self.review.here.detail = self.review.here.commit.clone().map(|at| {
+                super::super::review::Detail::Explore(Box::new(
+                    witty_protocol::review::explore::Request::tree(at, None),
+                ))
+            });
         }
         self.board = Some(Board::new(data));
         if let Some(q) = self.selected() {

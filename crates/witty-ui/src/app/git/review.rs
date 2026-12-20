@@ -6,6 +6,9 @@ use witty_protocol::review::{Comparison, NamedPath, Oid, PathKey, explore, histo
 mod tests;
 
 pub(super) enum Intent {
+    /// Open or close a branch without navigating away from the current selection.
+    ToggleFolder(PathKey),
+    FolderPage(PathKey, u16),
     History(history::Request),
     Inspect(Oid),
     Tree {
@@ -52,7 +55,8 @@ use std::collections::VecDeque;
 /// A navigation entry owns the selection, never a patch, tree, or graph page.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Location {
-    pub working: bool,
+    /// The page to restore when returning from history or blame.
+    pub view: Option<witty_protocol::GitPageView>,
     pub page: Option<Box<history::Request>>,
     pub commit: Option<Oid>,
     pub filter: String,
@@ -76,7 +80,7 @@ pub(super) struct Review {
     pub explorer: Option<Box<explore::Page>>,
     /// Keep just the source list while its selected path is being previewed.
     pub listing: Option<Box<explore::Page>>,
-    pub paths: super::panel::Tree,
+    pub paths: super::explore::Lists,
     pub list_id: u64,
     pub marked: Option<Oid>,
     pub moved: bool,
@@ -158,10 +162,13 @@ impl Review {
             ) => *range == files.range && files.changes.iter().any(|ch| ch.path.key == path.key),
             (Page::Tree(tree), Some(Detail::Explore(q))) => {
                 matches!(q.as_ref(), Request::Content { at, path, .. }
-                    if *at == tree.at && tree.entries.iter().any(|e| e.path.key == *path))
+                    if *at == tree.at && self.paths.branches.contains(tree, *path))
             }
             _ => false,
         });
+        if !matches!(self.listing.as_deref(), Some(Page::Tree(_))) {
+            self.paths.branches.clear();
+        }
     }
 }
 

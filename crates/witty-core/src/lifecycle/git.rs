@@ -22,10 +22,12 @@ impl Model {
                 folder: target.folder.map(crate::git::folder_key),
                 ..target
             };
-            let existing = wk
-                .tabs
-                .iter()
-                .position(|tab| tab.git().is_some_and(|git| git.folder == target.folder));
+            let same_view =
+                |g: &GitTab| (g.page == GitPage::Browser) == (target.page == GitPage::Browser);
+            let existing = wk.tabs.iter().position(|tab| {
+                tab.git()
+                    .is_some_and(|git| same_view(git) && git.folder == target.folder)
+            });
             if !another && let Some(i) = existing {
                 wk.active_tab = i;
                 if let TabContent::Git(git) = &mut wk.tabs[i].content
@@ -35,7 +37,9 @@ impl Model {
                 }
             } else if !another
                 && let Some(tab) = wk.tabs.get_mut(wk.active_tab)
-                && tab.git().is_some_and(|g| g.folder.is_none())
+                && tab
+                    .git()
+                    .is_some_and(|g| same_view(g) && g.folder.is_none())
             {
                 tab.content = TabContent::Git(target);
             } else {

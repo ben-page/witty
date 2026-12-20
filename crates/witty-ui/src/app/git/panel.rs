@@ -61,6 +61,19 @@ pub(super) fn draw(
         return picker::draw(ui, mirror.workspace()?, tab, view, c, state);
     }
     let action = toolbar(ui, mirror, tab, view, c, state);
+    if view.page() == GitPageView::Browser {
+        return egui::CentralPanel::default()
+            .frame(frame(c, c.field))
+            .show(ui, |ui| {
+                let Some(selection) = view.selected() else {
+                    ui.centered_and_justified(|ui| ui.weak("No commits to browse"));
+                    return None;
+                };
+                inspector::draw(ui, view, Some(&selection), c, tab, state)
+            })
+            .inner
+            .or(action);
+    }
     contents(
         ui,
         mirror,
@@ -144,7 +157,7 @@ fn toolbar(
     // Allocate the full height first. All repository status and actions belong
     // to the remaining content column, even when the summary wraps.
     let wide = width >= SIDEBAR;
-    if wide && view.sidebar.visible {
+    if wide && view.sidebar.visible && page != GitPageView::Browser {
         action = sidebar(ui, &mut nav, &mut view.sidebar, width);
     }
 
@@ -168,8 +181,10 @@ fn toolbar(
             {
                 action = Some(a);
             }
-            action = nav.state.buttons(ui, &commands, busy).or(action.take());
-            if view.review.moved && page == GitPageView::History {
+            if page != GitPageView::Browser {
+                action = nav.state.buttons(ui, &commands, busy).or(action.take());
+            }
+            if view.review.moved && matches!(page, GitPageView::History | GitPageView::Browser) {
                 ui.colored_label(
                     c.warn_text,
                     "Repository refs changed. Choose Refresh to see the latest history.",

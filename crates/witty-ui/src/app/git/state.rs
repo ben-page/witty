@@ -197,6 +197,8 @@ impl View {
                 }
                 GitQuery::CheckWalk => self.refresh_at = 0.,
                 GitQuery::Editor(_) => {}
+                // The queued folder will be retried without replacing its parent.
+                _ if self.review.paths.branches.requested(&query).is_some() => {}
                 _ => self.load_preview = true,
             }
         }
@@ -233,6 +235,17 @@ impl View {
         (path != self.folder.as_deref()?)
             .then(|| WirePath::new(path))
             .flatten()
+    }
+
+    /// The picker and More menu preserve the kind of tab they came from.
+    pub fn open_target(&self, target: super::GitOpen) -> super::GitOpen {
+        use super::GitOpen;
+        match (self.page, target) {
+            (GitPageView::Browser, GitOpen::Folder(path)) => GitOpen::BrowserFolder(path),
+            (GitPageView::Browser, GitOpen::Terminal(t)) => GitOpen::Browser(Some(t)),
+            (GitPageView::Browser, GitOpen::Picker) => GitOpen::Browser(None),
+            (_, target) => target,
+        }
     }
 
     pub fn page(&self) -> GitPageView {
@@ -335,6 +348,12 @@ impl View {
         {
             return Some(q);
         }
+        if self.page != GitPageView::Changes
+            && let Some(at) = &self.review.here.commit
+            && let Some(query) = self.review.paths.branches.next(at)
+        {
+            return Some(query);
+        }
         if self.board.is_none() {
             return Some(GitQuery::Refresh);
         }
@@ -342,7 +361,7 @@ impl View {
         if now < self.refresh_at {
             return None;
         }
-        if self.page == GitPageView::History
+        if matches!(self.page, GitPageView::History | GitPageView::Browser)
             && (self.review.active()
                 || self
                     .board

@@ -76,6 +76,7 @@ impl Command {
                 Workspace(WorkspaceCommand::MovePane(term, choice))
             }
             Self::OpenGit(_)
+            | Self::FileBrowser(_)
             | Self::CloseTerminal(_)
             | Self::WorkspaceManager
             | Self::OpenOverview
@@ -177,6 +178,7 @@ mod tests {
             ),
             // A sample of the rest, near misses first.
             (Command::OpenGit(Some(t(1))), Other),
+            (Command::FileBrowser(Some(t(1))), Other),
             (Command::CloseTerminal(t(1)), Other),
             (Command::WorkspaceManager, Other),
             (Command::OpenOverview, Other),

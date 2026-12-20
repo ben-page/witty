@@ -9,7 +9,7 @@ use witty_protocol::{
     write::{Command, Request, extensions, integration, manage, recovery, remote},
 };
 
-fn board() -> ClientApp {
+pub(super) fn board() -> ClientApp {
     let mut app = review();
     let view = app.git.views.get_mut(&TabId(9)).expect("tab");
     let mut data = view.board.take().expect("board").data;
@@ -60,7 +60,7 @@ fn board() -> ClientApp {
     app
 }
 
-fn menu(app: &mut ClientApp, row: &str) {
+pub(super) fn menu(app: &mut ClientApp, row: &str) {
     let pos = text(&app.frame(FrameIn::idle()), row).1.center();
     point(app, pos, PointerButton::Secondary);
     app.frame(FrameIn::idle());

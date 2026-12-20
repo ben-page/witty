@@ -18,6 +18,28 @@ use crate::reopen::{Reopen, missing_profile_notice, reopen_request, rerun_choice
 const _: () = assert!(witty_config::MAX_WORD_CHARS_BYTES <= witty_protocol::MAX_WORD_CHARS);
 
 impl ClientApp {
+    fn open_repository(&mut self, term: Option<TerminalId>, browser: bool) {
+        use witty_protocol::{GitOpen, TabContentView};
+        let Some(ws) = self.mirror.workspace() else {
+            return;
+        };
+        let target = if browser {
+            match self.mirror.active_tab().map(|t| &t.content) {
+                Some(TabContentView::Git {
+                    folder: Some(path), ..
+                }) if term.is_none() => GitOpen::BrowserFolder(path.clone()),
+                _ => GitOpen::Browser(term),
+            }
+        } else {
+            term.map_or(GitOpen::Picker, GitOpen::Terminal)
+        };
+        self.send(ClientMsg::OpenGit {
+            workspace: ws.id,
+            target,
+            another: browser,
+        });
+    }
+
     /// Carries out a command from a menu, the tab bar or a shortcut.
     pub(super) fn run(&mut self, cmd: Command) {
         // Under an upgrade's overlay nothing runs (a menu clicked in its first frame, before it takes clicks).
@@ -50,16 +72,8 @@ impl ClientApp {
                     self.start(l);
                 }
             }
-            Command::OpenGit(term) => {
-                if let Some(ws) = self.mirror.workspace() {
-                    use witty_protocol::GitOpen;
-                    self.send(ClientMsg::OpenGit {
-                        workspace: ws.id,
-                        target: term.map_or(GitOpen::Picker, GitOpen::Terminal),
-                        another: false,
-                    });
-                }
-            }
+            Command::OpenGit(term) => self.open_repository(term, false),
+            Command::FileBrowser(term) => self.open_repository(term, true),
             Command::CloseTerminal(term) => self.close_terminal(term),
             Command::WorkspaceManager => self.open_workspace_manager(),
             Command::OpenOverview => self.toggle_overview(),

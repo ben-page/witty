@@ -44,6 +44,8 @@ pub enum Command {
     NewTab,
     /// Open Git for this terminal, or pick a local worktree.
     OpenGit(Option<TerminalId>),
+    /// Open a dedicated File Tree tab for the current repository.
+    FileBrowser(Option<TerminalId>),
     /// Open a tab with the profile at this index of the settings' profiles.
     NewTabWith(usize),
     /// Open a window on a new workspace (its tab in the keyboard's

@@ -46,7 +46,7 @@ impl Panel {
                     p,
                     &self.colors,
                     self.bare,
-                    &mut super::super::panel::Tree::default(),
+                    &mut Lists::default(),
                     1,
                     None,
                 );
@@ -133,8 +133,7 @@ fn a_directory_opens_by_handle_and_folder_history_does_not_follow_renames() {
     });
     assert!(matches!(
         panel.click(&page, "nested"),
-        Some(Intent::Tree { at, folder: Some(f) })
-            if f == child && at == id("a")
+        Some(Intent::ToggleFolder(key)) if key == child.key
     ));
     assert!(matches!(
         panel.click(&page, "Folder history"),

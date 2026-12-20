@@ -115,6 +115,10 @@ impl Navigation<'_> {
                     .id_salt("git-more")
                     .max_height(height)
                     .show(ui, |ui| {
+                        if self.page == GitPageView::Browser {
+                            super::toolbar::more_actions(ui, self.data, &mut action);
+                            return;
+                        }
                         if wide {
                             if ui
                                 .button(if state.visible {

@@ -1,4 +1,5 @@
 //! Historical trees and comparisons. Source navigation lives in `content`.
+//! The `branches` module loads and expands individual directories in place.
 //! Shared list rendering is in `rows`, blame actions in `origin` and headless interactions in `tests`.
 
 use witty_protocol::review::PathKey;
@@ -11,6 +12,7 @@ use witty_protocol::review::{NamedPath, Oid};
 use super::{review::Intent, row};
 use crate::{chrome::ChromeColors, line_text};
 
+mod branches;
 mod content;
 mod origin;
 mod rows;
@@ -18,18 +20,24 @@ use rows::{list, listing, pager};
 #[cfg(test)]
 mod tests;
 
+#[derive(Default)]
+pub(super) struct Lists {
+    pub branches: branches::Branches,
+    changes: super::panel::Tree,
+}
+
 pub(super) fn draw(
     ui: &mut Ui,
     page: &Page,
     c: &ChromeColors,
     bare: bool,
-    paths: &mut super::panel::Tree,
+    paths: &mut Lists,
     id: u64,
     selected: Option<PathKey>,
 ) -> Option<Intent> {
     match page {
-        Page::Tree(t) => tree(ui, t, c, bare, selected),
-        Page::Files(f) => files(ui, f, c, bare, paths, id, selected),
+        Page::Tree(t) => tree(ui, t, c, bare, selected, &mut paths.branches),
+        Page::Files(f) => files(ui, f, c, bare, &mut paths.changes, id, selected),
         Page::Content(file) => content::draw(ui, file, c, bare),
     }
 }
@@ -61,6 +69,7 @@ fn tree(
     c: &ChromeColors,
     bare: bool,
     selected: Option<PathKey>,
+    branches: &mut branches::Branches,
 ) -> Option<Intent> {
     let mut action = None;
     let current = t.folder.as_ref().map_or("/", |p| p.label.as_str());
@@ -96,54 +105,7 @@ fn tree(
     } else if t.entries.is_empty() {
         ui.label("Empty directory");
     }
-    list(
-        ui,
-        ("tree", &t.at, current, t.page),
-        t.entries.len(),
-        |ui, i| {
-            let e = &t.entries[i];
-            let item = Item {
-                at: &t.at,
-                path: &e.path,
-                mode: e.mode,
-            };
-            let name = e.path.label.rsplit('/').next().unwrap_or_default();
-            let detail = e
-                .size
-                .map_or_else(|| short(&e.oid).to_owned(), |n| format!("{n} bytes"));
-            let ink = if e.mode == DIRECTORY {
-                c.link_text
-            } else {
-                c.dim
-            };
-            let r = listing(
-                ui,
-                e.mode == DIRECTORY,
-                name,
-                ink,
-                selected == Some(e.path.key),
-                c,
-            );
-            if r.clicked() {
-                action = Some(item.open());
-            }
-            r.clone().on_hover_ui(|ui| {
-                ui.label(e.path.label.as_str());
-                ui.label(detail);
-                ui.monospace(format!("{:06o}  {}", e.mode, e.oid));
-            });
-            super::context::popup(&r, c, |ui| {
-                if let Some(a) = item.menu(ui, bare) {
-                    action = Some(a);
-                }
-                if ui.button("Copy object ID").clicked() {
-                    ui.ctx().copy_text(e.oid.to_string());
-                    ui.close();
-                }
-            });
-        },
-    );
-    action
+    branches.draw(ui, t, c, bare, selected).or(action)
 }
 
 fn comparison_header(ui: &mut Ui, f: &Files, c: &ChromeColors) -> Option<Intent> {
@@ -312,6 +274,10 @@ impl Item<'_> {
     }
 
     fn menu(&self, ui: &mut Ui, bare: bool) -> Option<Intent> {
+        if self.mode == DIRECTORY && ui.button("Open folder").clicked() {
+            ui.close();
+            return Some(self.open());
+        }
         let file = !matches!(self.mode, DIRECTORY | GITLINK);
         let history = match self.mode {
             DIRECTORY => "Folder history",

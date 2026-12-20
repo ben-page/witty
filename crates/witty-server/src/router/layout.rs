@@ -28,8 +28,9 @@ impl Router {
         another: bool,
     ) -> Vec<Effect> {
         use witty_protocol::GitOpen;
+        let browser = matches!(target, GitOpen::Browser(_) | GitOpen::BrowserFolder(_));
         let (folder, source) = match target {
-            GitOpen::Terminal(t) => {
+            GitOpen::Terminal(t) | GitOpen::Browser(Some(t)) => {
                 let t = TerminalId::from(t);
                 if self.model.workspace_of(t) != Some(ws) {
                     return Vec::new();
@@ -49,13 +50,18 @@ impl Router {
             GitOpen::Worktree { tab, path } => {
                 return self.select_worktree(window, ws, tab.into(), path.into_string(), another);
             }
-            GitOpen::Picker => (None, None),
-            GitOpen::Folder(path) => (Some(path.into_string()), None),
+            GitOpen::Picker | GitOpen::Browser(None) => (None, None),
+            GitOpen::Folder(path) | GitOpen::BrowserFolder(path) => {
+                (Some(path.into_string()), None)
+            }
         };
         // A shell may report an unusable path. Offer the picker in that case.
         let folder = folder.filter(|p| source.is_none() || witty_core::git::valid_folder(p));
-        self.model
-            .open_git(ws, witty_core::GitTab::new(folder, source), another)
+        let mut tab = witty_core::GitTab::new(folder, source);
+        if browser {
+            tab.page = witty_core::GitPage::Browser;
+        }
+        self.model.open_git(ws, tab, another)
     }
 
     /// A new tab in `ws`, in the folder of `cwd_from` when it has one.

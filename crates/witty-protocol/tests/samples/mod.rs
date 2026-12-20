@@ -1431,6 +1431,8 @@ wire_enum!(
         ("Worktree", 3, GitOpen::Worktree { .. } => GitOpen::Worktree {
             tab: tab(4), path: witty_protocol::WirePath::new("/r").expect("fits")
         }),
+        ("Browser", 4, GitOpen::Browser(..) => GitOpen::Browser(Some(term(2)))),
+        ("BrowserFolder", 5, GitOpen::BrowserFolder(..) => GitOpen::BrowserFolder(witty_protocol::WirePath::new("/r").expect("fits"))),
     ]
 );
 
@@ -1489,6 +1491,7 @@ wire_enum!(
         ("Auto", 0, GitPageView::Auto => GitPageView::Auto),
         ("Changes", 1, GitPageView::Changes => GitPageView::Changes),
         ("History", 2, GitPageView::History => GitPageView::History),
+        ("Browser", 3, GitPageView::Browser => GitPageView::Browser),
     ]
 );
 

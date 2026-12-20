@@ -118,6 +118,7 @@ enum GitPageDto {
     Auto,
     Changes,
     History,
+    Browser,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -199,6 +200,7 @@ impl From<&SavedTab> for TabDto {
                             GitPage::Auto => GitPageDto::Auto,
                             GitPage::Changes => GitPageDto::Changes,
                             GitPage::History => GitPageDto::History,
+                            GitPage::Browser => GitPageDto::Browser,
                         },
                     },
                 },
@@ -304,6 +306,7 @@ impl From<TabDto> for SavedTab {
                         GitPageDto::Auto => GitPage::Auto,
                         GitPageDto::Changes => GitPage::Changes,
                         GitPageDto::History => GitPage::History,
+                        GitPageDto::Browser => GitPage::Browser,
                     },
                 }),
             },

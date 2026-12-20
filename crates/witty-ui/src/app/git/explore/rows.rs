@@ -1,6 +1,6 @@
 //! Paging controls and visible rows for directories and comparisons.
 use super::{ChromeColors, line_text, row};
-use egui::{Align, Color32, FontId, Layout, ScrollArea, Sense, Ui, vec2};
+use egui::{Align, FontId, Id, Layout, ScrollArea, Sense, Ui, vec2};
 
 pub(super) fn pager(ui: &mut Ui, page: u16, more: bool) -> Option<u16> {
     if page == 0 && !more {
@@ -46,23 +46,29 @@ pub(super) fn list(
 
 pub(super) fn listing(
     ui: &mut Ui,
-    folder: bool,
+    folder: Option<bool>,
+    indent: f32,
     name: &str,
-    ink: Color32,
+    id: Id,
     active: bool,
     c: &ChromeColors,
 ) -> egui::Response {
     use super::super::icons::Icon;
-    let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), row::FILE), Sense::click());
+    let (_, rect) = ui.allocate_space(vec2(ui.available_width(), row::FILE));
+    let r = ui.interact(rect, id, Sense::click());
     row::background(ui, &r, active, c);
-    let cols = row::columns(rect, 0.);
-    let icon = if folder {
-        row::chevron(ui, cols.marker, false, c);
+    let cols = row::columns(rect, indent.min((rect.width() - 80.).max(0.)));
+    let icon = if let Some(open) = folder {
+        row::chevron(ui, cols.marker, open, c);
         Icon::Folder
     } else {
         Icon::File
     };
-    icon.paint(ui, cols.icon, ink);
+    icon.paint(
+        ui,
+        cols.icon,
+        if folder.is_some() { c.link_text } else { c.dim },
+    );
     line_text::paint(
         ui.painter(),
         name,

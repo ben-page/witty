@@ -22,6 +22,10 @@ pub enum GitOpen {
         /// Exact root from the displayed list, independent of ordering.
         path: WirePath,
     },
+    /// Browse the repository of this terminal, or start a file browser at the picker.
+    Browser(Option<TerminalId>),
+    /// Browse a specific local repository in a file browser.
+    BrowserFolder(WirePath),
 }
 
 /// Which page to display in a Git tab.
@@ -33,6 +37,8 @@ pub enum GitPageView {
     Changes,
     /// Commit graph.
     History,
+    /// A full-tab file tree at the current commit.
+    Browser,
 }
 
 /// A terminal tab always has a focused pane. A Git tab never receives terminal input.

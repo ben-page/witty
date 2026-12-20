@@ -1,5 +1,7 @@
 //! Clicks on the actual worktree and terminal rows, including keyboard focus and renames.
+//! The `browser` tests cover File Tree gestures and the dedicated File Browser tab.
 //! The `menus` tests exercise commands. The `gestures` tests also cover compact layouts and interrupted clicks.
+mod browser;
 mod gestures;
 mod menus;
 use super::*;

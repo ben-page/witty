@@ -24,6 +24,9 @@ Use the [workspace guide](../user/workspaces.md#git-tabs) for the available comm
 - Keep the graph in place when switching among Commit, Changes and File Tree. Browsing a
   revision never checks it out. A worktree click switches the current tab. Delay that switch
   through the double-click interval so opening a neighbor preserves the original view.
+- File Browser shares the File Tree and preview, starting at HEAD without the graph or sidebar.
+  Single-click toggles a folder in place. Double-click and Open folder change the root.
+  Key expanded branches by the parent listing's published path handles and clear them on a new snapshot.
 - Use the app's context menus for actions on groups, refs, files and commits. Identify the
   source and destination for merge and rebase. Distinguish local and remote deletion.
   Stage and Unstage apply immediately after validation. Confirm Discard and Delete separately

@@ -1,0 +1,201 @@
+//! File Tree interactions through the window and its asynchronous read queue.
+use super::*;
+use witty_protocol::review::{
+    NamedPath, PathKey,
+    explore::{Entry, Page, Request, Tree},
+};
+
+fn reply(
+    app: &mut ClientApp,
+    folder: Option<NamedPath>,
+    entries: &[(&str, u32)],
+) -> Vec<NamedPath> {
+    app.frame(FrameIn::idle());
+    let (request, query) = read_sent(app);
+    let GitQuery::Explore(q) = query else {
+        panic!("expected tree, got {query:?}")
+    };
+    let Request::Tree {
+        at,
+        folder: key,
+        page,
+    } = *q
+    else {
+        panic!("expected directory")
+    };
+    assert_eq!(key, folder.as_ref().map(|p| p.key));
+    let paths: Vec<_> = (0..)
+        .zip(entries)
+        .map(|(index, (name, _))| NamedPath {
+            label: WireText::cut(*name),
+            key: PathKey { request, index },
+        })
+        .collect();
+    let entries = paths
+        .iter()
+        .zip(entries)
+        .map(|(path, (_, mode))| Entry {
+            path: path.clone(),
+            mode: *mode,
+            oid: at.clone(),
+            size: None,
+        })
+        .collect();
+    app.handle(ServerMsg::GitResult {
+        workspace: app.git.workspace.unwrap(),
+        tab: TabId(9),
+        request,
+        answer: GitAnswer::Explore(Box::new(Page::Tree(Tree {
+            at,
+            folder,
+            entries: witty_protocol::WireVec::cut(entries),
+            page,
+            ..Tree::default()
+        }))),
+    });
+    app.frame(FrameIn::idle());
+    paths
+}
+
+const DIR: u32 = witty_core::git::explore::DIRECTORY;
+const FILE: u32 = 0o100_644;
+
+fn root() -> (ClientApp, NamedPath) {
+    let mut app = menus::board();
+    click(&mut app, "File Tree");
+    let paths = reply(&mut app, None, &[("src", DIR), ("README", FILE)]);
+    app.take_sent(); // The initial reply also triggers recovery of any interrupted operation.
+    (app, paths[0].clone())
+}
+
+#[test]
+fn single_click_expands_in_place_and_nested_preview_keeps_the_tree() {
+    let (mut app, src) = root();
+    click(&mut app, "src");
+    let nested = reply(&mut app, Some(src), &[("src/lib", DIR)]);
+    let out = app.frame(FrameIn::idle());
+    assert!(text(&out, "lib").1.left() > text(&out, "src").1.left());
+    text(&out, "README");
+    click(&mut app, "lib");
+    let files = reply(
+        &mut app,
+        Some(nested[0].clone()),
+        &[("src/lib/mod.rs", FILE)],
+    );
+    click(&mut app, "mod.rs");
+    let out = app.frame(FrameIn::idle());
+    text(&out, "src");
+    text(&out, "README");
+    assert!(matches!(read_sent(&app).1, GitQuery::Explore(q)
+        if matches!(*q, Request::Content { path, .. } if path == files[0].key)));
+    app.frame(FrameIn::idle().after(0.6));
+    click(&mut app, "src");
+    let out = app.frame(FrameIn::idle());
+    text(&out, "README");
+    assert!(
+        !shapes(&out)
+            .into_iter()
+            .any(|s| matches!(s, egui::Shape::Text(t) if t.galley.text() == "lib"))
+    );
+    assert!(
+        !app.take_sent()
+            .iter()
+            .any(|m| matches!(m, ClientMsg::GitRead { .. }))
+    );
+}
+
+#[test]
+fn double_click_or_open_folder_switches_the_root() {
+    for context in [false, true] {
+        let (mut app, src) = root();
+        if context {
+            menus::menu(&mut app, "src");
+            click(&mut app, "Open folder");
+        } else {
+            click(&mut app, "src");
+            app.frame(FrameIn::idle().after(0.02));
+            app.take_sent();
+            click(&mut app, "src");
+        }
+        reply(&mut app, Some(src), &[("src/lib", DIR)]);
+        let out = app.frame(FrameIn::idle());
+        text(&out, "Up");
+        text(&out, "lib");
+        click(&mut app, "Up");
+        reply(&mut app, None, &[("src", DIR)]);
+    }
+}
+
+#[test]
+fn file_browser_opens_head_in_a_full_tab_and_keeps_that_view_on_refresh() {
+    let mut app = ClientApp::keyboard_on_1();
+    let mut ws = app.mirror.workspace().unwrap().clone();
+    app.run(crate::command::Command::FileBrowser(Some(term(1))));
+    assert!(app.take_sent().contains(&ClientMsg::OpenGit {
+        workspace: ws.id,
+        target: GitOpen::Browser(Some(term(1))),
+        another: true,
+    }));
+    let mut browser = tab(9);
+    if let TabContentView::Git { page, .. } = &mut browser.content {
+        *page = GitPageView::Browser;
+    }
+    ws.tabs.try_push(browser).unwrap();
+    ws.active_tab = 1;
+    app.show(ws);
+    app.take_sent();
+    for ch in ["a", "b"] {
+        let view = app.git.views.get_mut(&TabId(9)).unwrap();
+        let head = WireText::cut(ch.repeat(40));
+        view.pending = None;
+        view.refresh_at = 60.;
+        view.receive(
+            2,
+            &GitQuery::Refresh,
+            GitAnswer::Snapshot(Box::new(GitSnapshot {
+                head: Some(head.clone()),
+                commits: [GitCommit {
+                    oid: head,
+                    subject: WireText::cut("Graph row"),
+                    ..GitCommit::default()
+                }]
+                .into(),
+                ..GitSnapshot::default()
+            })),
+        );
+        assert_eq!(view.page(), GitPageView::Browser);
+        assert!(
+            matches!(view.selected(),Some(GitQuery::Explore(q)) if matches!(*q,Request::Tree { ref at, folder: None, .. } if at.starts_with(ch)))
+        );
+        let paths = reply(&mut app, None, &[("source", DIR)]);
+        let out = app.frame(FrameIn::idle());
+        text(&out, "source");
+        assert!(!shapes(&out).into_iter().any(|s| matches!(s, egui::Shape::Text(t) if matches!(t.galley.text(), "Graph row" | "Working Copy" | "File Tree"))));
+        click(&mut app, "source");
+        reply(
+            &mut app,
+            Some(paths[0].clone()),
+            &[("source/main.rs", FILE)],
+        );
+        text(&app.frame(FrameIn::idle()), "main.rs");
+    }
+}
+
+#[test]
+fn context_menu_stays_on_the_file_when_a_folder_above_it_finishes_loading() {
+    let (mut app, src) = root();
+    click(&mut app, "src");
+    let pos = text(&app.frame(FrameIn::idle()), "README").1.center();
+    point(&mut app, pos, PointerButton::Secondary);
+    app.frame(FrameIn::idle());
+    text(&app.frame(FrameIn::idle()), "View file");
+    reply(&mut app, Some(src.clone()), &[("src/nested", DIR)]);
+    click(&mut app, "View file");
+    app.frame(FrameIn::idle());
+    let readme = PathKey {
+        request: src.key.request,
+        index: 1,
+    };
+    assert!(matches!(read_sent(&app).1, GitQuery::Explore(q)
+        if matches!(*q, Request::Content { path, .. } if path == readme)));
+}

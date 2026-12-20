@@ -453,13 +453,16 @@ fn git_tabs_round_trip_without_terminal_ids_and_previous_layouts_stay_terminal_t
     let mut layout = decode_layout(old).unwrap();
     let wk = &mut layout.workspaces[0];
     assert_eq!(wk.tabs[0].terminals()[0].id, Some(TerminalId::from(9)));
-    for folder in [None, Some("/repo/linked".into())] {
+    for (folder, page) in [
+        (None, witty_core::GitPage::History),
+        (Some("/repo/linked".into()), witty_core::GitPage::Browser),
+    ] {
         let tab = SavedTab {
             id: None,
             content: witty_core::TabContent::Git(witty_core::GitTab {
                 source: None,
                 folder,
-                page: witty_core::GitPage::History,
+                page,
             }),
             custom_title: Some("Changes".into()),
         };

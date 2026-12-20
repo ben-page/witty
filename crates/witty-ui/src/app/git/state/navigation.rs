@@ -34,6 +34,20 @@ impl View {
         self.history.clear_filter();
     }
 
+    fn toggle_folder(&mut self, key: witty_protocol::review::PathKey, page: Option<u16>) {
+        let branches = &mut self.review.paths.branches;
+        let pending = self
+            .pending
+            .as_ref()
+            .and_then(|(_, q)| branches.requested(q));
+        if !branches.toggle(key, page) {
+            self.notice = Some("Collapse another folder before expanding more.".into());
+        }
+        if pending.is_some_and(|k| !branches.waiting(k)) {
+            self.pending = None;
+        }
+    }
+
     /// Only an explicit editor or refresh request needs sending immediately.
     /// Other navigation is resolved against the current board in `next_read`.
     pub fn navigate(&mut self, intent: Intent) -> Option<GitQuery> {
@@ -46,15 +60,22 @@ impl View {
             self.queued = Some(intent);
             return None;
         }
-        self.review.here.working = self.page != GitPageView::History;
+        self.review.here.view = Some(self.page);
         self.review.here.filter.clone_from(&self.history.search);
         let previous = self.review.here.page.clone();
         let mut next = self.review.here.clone();
-        next.working = false;
         next.detail = None;
         let going_back = matches!(intent, Intent::Back | Intent::Forward);
         let show_list = matches!(intent, Intent::History(_) | Intent::Trace { .. });
         match intent {
+            Intent::ToggleFolder(key) => {
+                self.toggle_folder(key, None);
+                return None;
+            }
+            Intent::FolderPage(key, page) => {
+                self.toggle_folder(key, Some(page));
+                return None;
+            }
             Intent::Refresh => return Some(GitQuery::Refresh),
             Intent::Editor { path, line } => {
                 self.review.edit_line = line;
@@ -114,19 +135,34 @@ impl View {
             }
         }
         if !going_back {
+            next.view = Some(
+                if self.page == GitPageView::Browser
+                    && matches!(next.detail, Some(Detail::Explore(_)))
+                {
+                    GitPageView::Browser
+                } else {
+                    GitPageView::History
+                },
+            );
             self.review.visit(next);
         }
-        self.switch(if self.review.here.working {
-            GitPageView::Changes
-        } else {
-            GitPageView::History
-        });
+        self.apply_location(previous.as_deref(), show_list, going_back);
+        None
+    }
+
+    fn apply_location(
+        &mut self,
+        previous: Option<&history::Request>,
+        show_list: bool,
+        going_back: bool,
+    ) {
+        self.switch(self.review.here.view.unwrap_or(GitPageView::History));
         self.cancel_detail();
         self.clear_patch();
         self.viewer.reset_target();
         self.review.retain_listing();
         self.error = None;
-        if self.review.here.page != previous {
+        if self.review.here.page.as_deref() != previous {
             self.review.page = None;
             self.history.clear_filter();
         }
@@ -134,7 +170,6 @@ impl View {
         self.load_preview = true;
         self.reveal = true;
         self.compact_patch = !show_list && (!going_back || self.review.here.detail.is_some());
-        None
     }
 }
 

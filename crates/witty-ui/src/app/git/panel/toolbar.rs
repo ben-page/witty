@@ -88,6 +88,7 @@ impl Controls<'_> {
     ) -> Option<Action> {
         let mut action = None;
         let size = vec2(ui.available_width(), 26.);
+        let browser = nav.page == witty_protocol::GitPageView::Browser;
         let mut separate = true;
         ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 4.;
@@ -96,7 +97,8 @@ impl Controls<'_> {
             if icon(ui, nav.tab, Icon::Refresh, nav.c).clicked() {
                 action = Some(Action::Review(Intent::Refresh));
             }
-            if size.x < super::COMPACT - 26.
+            if !browser
+                && size.x < super::COMPACT - 26.
                 && !state.terminals
                 && ui
                     .button(if *patch { "Show list" } else { "Show diff" })
@@ -127,7 +129,7 @@ impl Controls<'_> {
                     }
                 }
             }
-            if size.x >= 680. {
+            if !browser && size.x >= 680. {
                 ui.separator();
                 action = nav
                     .state
@@ -150,7 +152,7 @@ impl Controls<'_> {
         if separate {
             ui.horizontal_wrapped(|ui| summary(ui, nav.data, nav.c));
         }
-        if size.x < 680. {
+        if !browser && size.x < 680. {
             ui.allocate_ui_with_layout(
                 size,
                 Layout::right_to_left(Align::Center).with_main_wrap(true),

@@ -193,7 +193,8 @@ impl GitUi {
         if focused
             && view.authorized
             && view.error.is_none()
-            && !(view.page() == GitPageView::History && view.review.moved)
+            && !(matches!(view.page(), GitPageView::History | GitPageView::Browser)
+                && view.review.moved)
         {
             ui.ctx().request_repaint_after(Duration::from_secs_f64(
                 (view.refresh_at - now).clamp(0.25, REFRESH_SECS),
@@ -364,7 +365,7 @@ impl ClientApp {
             }
             Action::Open(target, another) => ClientMsg::OpenGit {
                 workspace,
-                target,
+                target: view.open_target(target),
                 another,
             },
             Action::Focus(term) => {

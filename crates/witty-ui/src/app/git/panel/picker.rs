@@ -75,7 +75,11 @@ pub(super) fn draw(
 
 fn approval(ui: &mut Ui, view: &View, c: &ChromeColors) -> Option<Action> {
     let Some(folder) = &view.folder else {
-        ui.heading("Open Git");
+        ui.heading(if view.page() == witty_protocol::GitPageView::Browser {
+            "File Browser"
+        } else {
+            "Open Git"
+        });
         ui.label("Choose a worktree in this workspace or enter a repository root.");
         return None;
     };
