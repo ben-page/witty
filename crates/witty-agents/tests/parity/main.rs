@@ -2,7 +2,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "test assertions")]
 
 mod case;
+mod cases;
 mod rows;
+mod scrub;
 mod sim;
 
 // Share the scripted process table and host barrier with the host integration tests.
@@ -64,7 +66,7 @@ fn panicking_row_is_named() {
 }
 
 fn cases() -> Vec<ParityCase> {
-    Vec::new()
+    vec![cases::claude::claude()]
 }
 
 fn evaluate(case: &ParityCase, row: Row, f: RowFn) -> Result<(), String> {

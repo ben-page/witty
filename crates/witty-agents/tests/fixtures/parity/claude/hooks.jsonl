@@ -1,0 +1,8 @@
+{"hook_event_name":"SessionStart","session_id":"aaaa0001-aaaa-4aaa-8aaa-000000000001","cwd":"/work/project","source":"startup"}
+{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_use_id":"a","tool_input":{"command":"pwd"}}
+{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_use_id":"a","tool_response":{"stdout":"/work/project"}}
+{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_use_id":"b","tool_input":{"command":"ls /witty-example-nonexistent"}}
+{"hook_event_name":"PostToolUseFailure","tool_name":"Bash","tool_use_id":"b","error":"Exit code 2\nExample missing","is_interrupt":false}
+{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_use_id":"c","tool_input":{"command":"sleep 600"}}
+{"hook_event_name":"PostToolUseFailure","tool_name":"Bash","tool_use_id":"c","error":"Interrupted","is_interrupt":true}
+{"hook_event_name":"Stop","session_id":"aaaa0001-aaaa-4aaa-8aaa-000000000001"}

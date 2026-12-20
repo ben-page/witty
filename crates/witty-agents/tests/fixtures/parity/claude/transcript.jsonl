@@ -1,0 +1,9 @@
+{"type":"assistant","timestamp":"2026-12-19T10:00:01Z","message":{"content":[{"type":"tool_use","id":"a","name":"Bash","input":{"command":"pwd"}}]}}
+{"type":"user","timestamp":"2026-12-19T10:00:02Z","message":{"content":[{"type":"tool_result","tool_use_id":"a","content":"/work/project","is_error":false}]},"toolUseResult":{"stdout":"/work/project","stderr":"","interrupted":false}}
+{"type":"assistant","timestamp":"2026-12-19T10:00:03Z","message":{"content":[{"type":"tool_use","id":"b","name":"Bash","input":{"command":"ls /witty-example-nonexistent"}}]}}
+{"type":"user","timestamp":"2026-12-19T10:00:04Z","message":{"content":[{"type":"tool_result","tool_use_id":"b","content":"Exit code 2\nExample missing","is_error":true}]}}
+{"type":"assistant","timestamp":"2026-12-19T10:00:05Z","message":{"content":[{"type":"tool_use","id":"c","name":"Bash","input":{"command":"sleep 600"}}]}}
+{"type":"user","timestamp":"2026-12-19T10:00:06Z","message":{"content":[{"type":"tool_result","tool_use_id":"c","content":"Interrupted","is_error":true}]},"toolUseResult":{"stdout":"","stderr":"","interrupted":true}}
+{"type":"custom-title","customTitle":"parity sample","sessionId":"aaaa0001-aaaa-4aaa-8aaa-000000000001"}
+{"type":"assistant","isSidechain":true,"timestamp":"2026-12-19T10:00:07Z","message":{"content":[{"type":"tool_use","id":"d","name":"Bash","input":{"command":"echo sub"}}]}}
+{"type":"user","isSidechain":true,"timestamp":"2026-12-19T10:00:08Z","message":{"content":[{"type":"tool_result","tool_use_id":"d","content":"sub","is_error":false}]}}
