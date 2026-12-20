@@ -9,17 +9,7 @@ use crate::args::Args;
 
 pub(crate) fn launch_settings(path: &Path, args: &Args, connect: &Connect) -> Loaded {
     let base = Settings::default();
-    let mut loaded = witty_config::load(path, &base);
-    // Existing workspaces and the Overview don't need a terminal launch.
-    // Let the normal scan validate the default against the complete list.
-    if loaded.uses_builtin_profiles
-        && matches!(
-            args.attach,
-            witty_protocol::AttachTo::Workspace(_) | witty_protocol::AttachTo::Overview
-        )
-    {
-        loaded.errors.retain(|e| e.key() != Some("default_profile"));
-    }
+    let loaded = witty_config::load(path, &base);
     match witty_ui::installed_for_launch(
         &loaded,
         &args.attach,
@@ -28,7 +18,8 @@ pub(crate) fn launch_settings(path: &Path, args: &Args, connect: &Connect) -> Lo
         connect,
     ) {
         Some(installed) => witty_config::load_with_installed(path, &base, &installed),
-        None => loaded,
+        // The normal scan will validate built-ins for a window that has no scan yet.
+        None => loaded.defer_builtin_default(),
     }
 }
 

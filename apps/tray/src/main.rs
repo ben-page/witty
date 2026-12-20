@@ -47,7 +47,7 @@ fn main() -> anyhow::Result<ExitCode> {
     init_tracing();
     let config_path = witty_platform::config_path()?;
     let state_dir = witty_platform::state_dir()?;
-    let loaded = witty_config::load(&config_path, &Settings::default());
+    let loaded = witty_config::load(&config_path, &Settings::default()).defer_builtin_default();
     warn_settings_errors(&loaded.errors);
     let settings = loaded.settings;
     let stream = match witty_platform::connect() {
@@ -97,6 +97,7 @@ fn main() -> anyhow::Result<ExitCode> {
     let (errors_tx, errors_rx) = unbounded::<Vec<SettingsError>>();
     // Every reload applies: a key that failed holds its running value.
     let _watcher = witty_config::watch(&config_path, settings.clone(), move |loaded| {
+        let loaded = loaded.defer_builtin_default();
         warn_settings_errors(&loaded.errors);
         // Every reload, clean ones included: a clean one withdraws the notice.
         let _ = errors_tx.send(settings_errors(&loaded.errors));
@@ -120,10 +121,9 @@ fn main() -> anyhow::Result<ExitCode> {
         settings.notifications,
         Hints::load(&hints_path),
         Box::new(FileHints::new(hints_path)),
-    );
-    service = service
-        .with_settings_errors(settings_errors(&loaded.errors))
-        .with_click_token(click_token::from_env());
+    )
+    .with_settings_errors(settings_errors(&loaded.errors))
+    .with_click_token(click_token::from_env());
     if let Some(record) = record {
         service = service.with_shown_record(record);
     }

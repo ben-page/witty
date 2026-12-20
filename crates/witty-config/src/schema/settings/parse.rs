@@ -29,6 +29,18 @@ pub struct Loaded {
 }
 
 impl Loaded {
+    /// Before discovery, leave validation of `default_profile` against the
+    /// built-ins to the client with the scan. An explicit list is complete.
+    #[must_use]
+    pub fn defer_builtin_default(mut self) -> Self {
+        if self.uses_builtin_profiles {
+            self.errors.retain(|e| {
+                !matches!(e, ConfigError::Invalid { key: Some(k), .. } if k == "default_profile")
+            });
+        }
+        self
+    }
+
     /// A load's result.
     #[must_use]
     pub fn new(settings: Settings, errors: Vec<ConfigError>) -> Self {

@@ -309,6 +309,35 @@ fn user_profiles_replace_the_defaults() {
 }
 
 #[test]
+fn only_a_builtin_default_waits_for_discovery() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = Settings::default();
+    let text = "default_profile = 'Zsh'\nshell = []\n";
+    let path = write(&dir, text);
+    let keys = |loaded: Loaded| {
+        loaded
+            .errors
+            .iter()
+            .map(|e| e.key().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(keys(load(&path, &base).defer_builtin_default()), ["shell"]);
+    // Once the client has a scan, a genuinely missing default must still be reported.
+    let scanned = crate::load_with_installed(&path, &base, &crate::Installed::default());
+    assert_eq!(keys(scanned), ["default_profile", "shell"]);
+    let path = write(&dir, "default_profile = 42\n");
+    assert_eq!(
+        keys(load(&path, &base).defer_builtin_default()),
+        ["default_profile"]
+    );
+    let path = write(&dir, &format!("{text}[[profiles]]\nname = 'Work'\n"));
+    assert_eq!(
+        keys(load(&path, &base).defer_builtin_default()),
+        ["default_profile", "shell"]
+    );
+}
+
+#[test]
 fn default_profile_selects_by_name() {
     let dir = tempfile::tempdir().unwrap();
     let p = write(

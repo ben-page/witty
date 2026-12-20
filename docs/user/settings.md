@@ -142,7 +142,7 @@ Settings are in tables. Top-level keys come first in the file, before any `[tabl
 | `scrollback_lines` | `10000` | 0 to 1,000,000; lines of history per terminal; applies to terminals started after a change |
 | `emoji_font` | `"Noto Color Emoji"` | a font family name, at most 128 bytes with no NUL; empty is the default |
 | `shell` | none (your login shell) | a list: the program, then its arguments; the program must not be empty; up to 256 entries, each up to 4096 bytes with no NUL; applies to terminals started after a change |
-| `default_profile` | none (the first profile) | the `name` of a profile in `[[profiles]]` |
+| `default_profile` | none (the first profile) | the `name` of a configured or [built-in profile](#profiles) |
 | `new_terminal` | `"tab"` | `tab` or `window`; where New Tab opens a terminal ([workspaces](workspaces.md#settings)) |
 
 In the dialog, Shell is one line, split the way a shell splits it: spaces separate words, single and double quotes
@@ -454,6 +454,10 @@ order. It skips the default shell and duplicate paths, including symbolic links.
 login shell’s PATH for agents, `nu` and `pwsh`. On macOS it also checks `/opt/homebrew/bin` and `/usr/local/bin`
 for shells. If the login shell fails or takes longer than five seconds, Witty logs a warning and uses only
 `/etc/shells`.
+
+Agent profiles run a command by name. If an agent appears in the menu but fails to start, check that a
+non-interactive login shell can find it. For example, Zsh reads `~/.zshrc` during discovery and skips it
+when launching a command. Put the PATH change in `~/.zprofile` or give the profile an absolute command path.
 
 With your own list, Witty adds new programs at the end and shows a notice such as “Added profiles: Codex here, Zsh”.
 Your existing Ctrl+Shift+N shortcuts stay in place. A profile with the same `agent` or the same shell executable

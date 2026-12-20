@@ -53,6 +53,7 @@ pub(crate) fn forward_reloads(
     tx: crossbeam_channel::Sender<LiveSettings>,
 ) -> impl Fn(witty_config::Loaded) + Send + 'static {
     move |loaded| {
+        let loaded = loaded.defer_builtin_default();
         warn_settings_errors(&loaded.errors);
         let _ = tx.send(live_settings(&loaded.settings));
     }

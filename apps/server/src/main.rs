@@ -211,7 +211,8 @@ fn serve(run: &Foreground<'_>) -> anyhow::Result<()> {
     if let Err(e) = spawn_signal_thread(shutdown_tx) {
         tracing::warn!(error = %e, "SIGTERM will kill the server at once; the last saved layouts still restore");
     }
-    let loaded = witty_config::load(&config, &witty_config::Settings::default());
+    let loaded =
+        witty_config::load(&config, &witty_config::Settings::default()).defer_builtin_default();
     warn_settings_errors(&loaded.errors);
     let dir = runtime_dir().context("runtime directory")?;
     let base = Base {
