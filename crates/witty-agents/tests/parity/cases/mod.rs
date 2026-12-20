@@ -1,4 +1,5 @@
 pub mod claude;
+pub mod codex;
 
 use crate::case::Expect;
 use crate::support::process;

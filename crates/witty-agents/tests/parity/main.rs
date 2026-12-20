@@ -66,7 +66,7 @@ fn panicking_row_is_named() {
 }
 
 fn cases() -> Vec<ParityCase> {
-    vec![cases::claude::claude()]
+    vec![cases::claude::claude(), cases::codex::codex()]
 }
 
 fn evaluate(case: &ParityCase, row: Row, f: RowFn) -> Result<(), String> {

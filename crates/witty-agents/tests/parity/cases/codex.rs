@@ -1,0 +1,79 @@
+use std::sync::Arc;
+
+use super::{command, executable, scenario};
+use crate::case::{Expect, Mark, ParityCase, Row};
+use witty_agents::CodexAdapter;
+
+const MAIN: &[u8] = include_bytes!(
+    "../../fixtures/parity/codex/sessions/2026/12/19/rollout-2026-12-19T10-00-00-bbbb0002-bbbb-4bbb-8bbb-000000000002.jsonl"
+);
+
+const CHILD: &[u8] = include_bytes!(
+    "../../fixtures/parity/codex/sessions/2026/12/19/rollout-2026-12-19T10-00-07-bbbb0003-bbbb-4bbb-8bbb-000000000003.jsonl"
+);
+
+pub fn codex() -> ParityCase {
+    let home = "/work/codex-home";
+    let session = "bbbb0002-bbbb-4bbb-8bbb-000000000002";
+    let folder = format!("{home}/sessions/2026/12/19");
+    let transcript = format!("{folder}/rollout-2026-12-19T10-00-00-{session}.jsonl");
+    let child = "bbbb0003-bbbb-4bbb-8bbb-000000000003";
+    ParityCase {
+        name: "Codex",
+        adapter: Arc::new(CodexAdapter::new(Some(home.into()))),
+        mark: |row| match row {
+            Row::DetectByProcess | Row::BehindShell | Row::Resume | Row::UserDocs => {
+                Mark::Supported
+            }
+            Row::DetectByHook
+            | Row::DetectByStatus
+            | Row::DetectByProfile
+            | Row::DetectHoweverLaunched
+            | Row::FileRoots
+            | Row::BuiltinProfile
+            | Row::SessionAndTitle
+            | Row::ActivityFromFiles
+            | Row::ActivityFromHooks
+            | Row::LaunchHooks
+            | Row::GlobalHooks => Mark::KnownGap(0),
+        },
+        expect: Expect {
+            id: "codex",
+            display_name: "Codex",
+            processes: vec![
+                command(&["codex"]),
+                executable(
+                    "/opt/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex",
+                ),
+            ],
+            launched: vec![
+                command(&["node", "/opt/node_modules/@openai/codex/bin/codex.js"]),
+                executable("/opt/bin/renamed"),
+            ],
+            not_agents: vec![
+                command(&["codex", "exec"]),
+                command(&["codex", "app-server"]),
+                command(&["codex", "--remote", "example"]),
+            ],
+            files: vec![
+                (
+                    format!("{home}/session_index.jsonl"),
+                    include_bytes!("../../fixtures/parity/codex/session_index.jsonl").to_vec(),
+                ),
+                (transcript.clone(), MAIN.to_vec()),
+                (
+                    format!("{folder}/rollout-2026-12-19T10-00-07-{child}.jsonl"),
+                    CHILD.to_vec(),
+                ),
+            ],
+            session,
+            terminal_title: Some("parity sample | project"),
+            transcript: Some(transcript),
+            resume: vec!["codex".into(), "resume".into(), session.into()],
+            settings_path: Some(format!("{home}/hooks.json")),
+            settings: include_bytes!("../../fixtures/parity/codex/hooks.json"),
+            secrets: vec![format!("{home}/auth.json")],
+            ..scenario(include_str!("../../fixtures/parity/codex/hooks.jsonl"))
+        },
+    }
+}

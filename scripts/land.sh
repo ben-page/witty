@@ -56,6 +56,7 @@ bad="$(git log --format='%h %ae %ce' "$base"..HEAD | awk -v ok="$ALLOWED_EMAIL" 
 # Docs a Rust source compiles in (include_str! and friends): a change to one can fail a test, so it is code here.
 # scripts/tests/repo.test.sh fails until a newly compiled docs file is listed.
 COMPILED_DOCS=(
+  docs/user/agents.md
   docs/user/settings.md
   docs/engineering/vt-inventory.md
   docs/engineering/witty-vt/principles.md
