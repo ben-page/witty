@@ -200,6 +200,7 @@ impl FolderPicker {
         let busy = self.pending.is_some();
         let body = |ui: &mut Ui| {
             ui.add_enabled_ui(!busy, |ui| {
+                ui.heading("New workspace");
                 ui.label("Workspace name (optional)");
                 let name = text_field(
                     ui,
@@ -214,7 +215,7 @@ impl FolderPicker {
                 let path_enter = self.input(ui, chrome, files, home, "Use the default folder");
                 enter =
                     path_enter || (name.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)));
-                ui.label("Choosing a Git repository includes all its worktrees.");
+                ui.weak("Choosing a Git repository includes all its worktrees.");
             });
             if let Some(message) = &self.problem {
                 ui.colored_label(chrome.error_text, message);

@@ -61,7 +61,7 @@ impl Picker {
                 (Action::Discard, "Discard edits"),
                 (Action::Delete, "Delete untracked"),
             ] {
-                ui.selectable_value(&mut self.action, action, title);
+                super::super::write::mode(ui, &mut self.action, action, title);
             }
         });
         if self.action != before {
@@ -122,14 +122,19 @@ impl Picker {
         );
     }
 
-    pub(super) fn draw(&mut self, ui: &mut Ui, cx: &Context<'_>) -> Option<Intent> {
+    pub(super) fn draw(
+        &mut self,
+        ui: &mut Ui,
+        cx: &Context<'_>,
+        footer: &mut super::Footer<'_, ()>,
+    ) {
         ui.heading("Choose files");
         if self.generation != cx.generation {
             ui.colored_label(
                 cx.c.warn_text,
                 "The working copy changed. Reopen the file picker.",
             );
-            return None;
+            return;
         }
         self.tabs(ui);
         if matches!(self.action, Action::Delete | Action::Discard) {
@@ -140,21 +145,19 @@ impl Picker {
             };
             ui.colored_label(cx.c.warn_text, text);
         }
-        ui.separator();
+        ui.add_space(6.);
         self.rows(ui, cx.data);
-        ui.separator();
+        ui.add_space(6.);
         let label = match self.action {
             Action::Stage => "Stage selected",
             Action::Unstage => "Unstage selected",
             Action::Discard | Action::Delete => "Review selection",
         };
-        if ui
-            .add_enabled(!self.checked.is_empty(), Button::new(label))
-            .clicked()
-        {
-            return send(self.generation, self.action, self.checked.iter().copied());
-        }
-        None
+        footer.review(label, (!self.checked.is_empty()).then_some(()));
+    }
+
+    pub(super) fn submit(&self) -> Option<Intent> {
+        send(self.generation, self.action, self.checked.iter().copied())
     }
 }
 

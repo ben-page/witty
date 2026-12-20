@@ -108,6 +108,7 @@ impl Manager {
         }
         let mut pick = Pick::Stay;
         let busy = self.busy();
+        let mut enter = false;
         let body = |ui: &mut Ui| {
             ui.set_min_width(ui.available_width());
             ui.heading("Workspace Manager");
@@ -118,18 +119,9 @@ impl Manager {
                         Add::Folder => "Choose any folder to save as a workspace.",
                         Add::Root => "Scan this folder and its subfolders for Git workspaces once.",
                     });
-                    let enter =
-                        self.picker
-                            .input(ui, chrome, files, home, "Absolute directory path");
-                    let label = match kind {
-                        Add::Folder => "Add",
-                        Add::Root => "Add and scan",
-                    };
-                    if (dialog_frame::primary_button(ui, label, chrome).clicked() || enter)
-                        && !self.picker.busy()
-                    {
-                        self.picker.check(ctx, files, None);
-                    }
+                    enter = self
+                        .picker
+                        .input(ui, chrome, files, home, "Absolute directory path");
                 } else {
                     ui.horizontal_wrapped(|ui| {
                         if dialog_frame::primary_button(ui, "Add workspace…", chrome).clicked() {
@@ -155,9 +147,20 @@ impl Manager {
                 ui.colored_label(chrome.error_text, problem);
             }
         };
-        let editing = self.adding.is_some();
-        let close = dialog_frame::dialog(ctx, 760., body, |ui| {
-            ui.button(if editing { "Back" } else { "Close" }).clicked()
+        let adding = self.adding;
+        let editing = adding.is_some();
+        let (close, submit) = dialog_frame::dialog(ctx, 760., body, |ui| {
+            let close = ui.button(if editing { "Back" } else { "Close" }).clicked();
+            let submit = adding.is_some_and(|kind| {
+                let label = match kind {
+                    Add::Folder => "Add",
+                    Add::Root => "Add and scan",
+                };
+                ui.add_enabled_ui(!busy, |ui| dialog_frame::primary_button(ui, label, chrome))
+                    .inner
+                    .clicked()
+            });
+            (close, submit)
         });
         if close || escape {
             if editing {
@@ -167,6 +170,9 @@ impl Manager {
                 return Pick::Stay;
             }
             return Pick::Close;
+        }
+        if (submit || enter) && !self.busy() {
+            self.picker.check(ctx, files, None);
         }
         pick
     }

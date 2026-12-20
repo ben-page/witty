@@ -179,3 +179,19 @@ fn old_stash_details_cannot_start_a_write_in_a_new_generation() {
     w.state.reset();
     assert!(!w.state.active());
 }
+
+#[test]
+fn polished_branch_form_labels_the_base_and_keeps_actions_together() {
+    let mut w = Window::new();
+    w.show(Page::Create, 0);
+    w.state.name = "topic2".into();
+    let out = w.draw(None, Vec::new()).0;
+    let y = |s| text(&out, s).1.center().y;
+    assert!(y("Starting point") < y("Branch name"));
+    assert!(y("Branch name") < y("Switch to this branch"));
+    assert!((y("Cancel") - y("Review branch")).abs() < 2.);
+    assert!(matches!(
+        w.click("Review branch"),
+        Some(Intent::Manage(Request::Branch { switch: false, .. }))
+    ));
+}

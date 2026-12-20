@@ -117,40 +117,51 @@ impl State {
 
     pub(super) fn draw(&mut self, ui: &mut Ui, cx: &Context<'_>) -> Option<Intent> {
         let page = self.page?;
-        let mut close = false;
         let (intent, dismiss) = ui
             .push_id(("manage", cx.tab), |ui| {
-                write::modal(ui, "manage", |ui| {
-                    ui.horizontal_wrapped(|ui| {
+                write::modal(
+                    ui,
+                    "manage",
+                    cx.c,
+                    match page {
+                        Page::Create | Page::NewTag => 480.,
+                        Page::Save | Page::Add | Page::Detach => 580.,
+                        _ => 800.,
+                    },
+                    |ui, footer| {
                         ui.heading(page.title());
-                        close = ui.button("Close").clicked();
-                    });
-                    ui.label(cx.data.root.as_str());
-                    ui.separator();
-                    if self.generation != cx.generation {
-                        ui.colored_label(
+                        ui.weak(cx.data.root.as_str());
+                        ui.add_space(8.);
+                        if matches!(page, Page::Create | Page::NewTag | Page::Save | Page::Add) {
+                            footer.close = "Cancel";
+                        }
+                        if self.generation != cx.generation {
+                            ui.colored_label(
                             cx.c.warn_text,
                             "The snapshot changed. Reopen this action to review the current rows.",
                         );
-                        return None;
-                    }
-                    if cx.data.incomplete {
-                        ui.colored_label(cx.c.warn_text, "Some repository entries were omitted.");
-                    }
-                    match page {
-                        Page::Branches | Page::Remotes | Page::Tags => self.refs(ui, cx, page),
-                        Page::Stashes => self.stashes(ui, cx),
-                        Page::Worktrees => self.trees(ui, cx),
-                        Page::Save => self.save.draw(ui, cx),
-                        Page::Create | Page::NewTag => self.create(ui, cx, page),
-                        Page::Add => self.add(ui, cx),
-                        Page::Detach => self.blocker(ui, cx),
-                    }
-                })
+                            return None;
+                        }
+                        if cx.data.incomplete {
+                            ui.colored_label(
+                                cx.c.warn_text,
+                                "Some repository entries were omitted.",
+                            );
+                        }
+                        match page {
+                            Page::Branches | Page::Remotes | Page::Tags => self.refs(ui, cx, page),
+                            Page::Stashes => self.stashes(ui, cx),
+                            Page::Worktrees => self.trees(ui, cx),
+                            Page::Save => self.save.draw(ui, cx, footer),
+                            Page::Create | Page::NewTag => self.create(ui, cx, page, footer),
+                            Page::Add => self.add(ui, cx, footer),
+                            Page::Detach => self.blocker(ui, cx),
+                        }
+                    },
+                )
             })
             .inner;
-        if close
-            || dismiss
+        if dismiss
             || intent
                 .as_ref()
                 .is_some_and(|i| !matches!(i, Intent::Manage(_)))
@@ -239,8 +250,9 @@ impl State {
 }
 
 fn field(ui: &mut Ui, cx: &Context<'_>, value: &mut String, hint: &str) {
+    ui.label(hint);
     let edit = TextEdit::singleline(value)
-        .hint_text(hint)
+        .margin(egui::Margin::symmetric(9, 7))
         .char_limit(witty_core::git::MAX_PATH + 1)
         .desired_width(ui.available_width());
     chrome::text_field(ui, cx.c, edit);

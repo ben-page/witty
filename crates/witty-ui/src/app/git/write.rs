@@ -1,7 +1,10 @@
 //! Shared Git action controls and selection context. The `controls` module draws the
 //! review and authentication prompts. The `dispatch` module binds a decision to its tab.
+//! The `dialog` module keeps actions below the scrolling form.
 //! The `session` module keeps the results and close warnings with that tab.
 mod controls;
+mod dialog;
+pub(super) use dialog::{Footer, modal, mode};
 mod dispatch;
 mod session;
 use witty_protocol::{
@@ -38,28 +41,6 @@ pub(super) enum Intent {
     Issue(String),
     Compose,
     Control(witty_protocol::write::Command),
-}
-
-pub(super) fn modal(
-    ui: &egui::Ui,
-    name: &'static str,
-    contents: impl FnOnce(&mut egui::Ui) -> Option<Intent>,
-) -> (Option<Intent>, bool) {
-    let area = ui.ctx().content_rect();
-    let response = egui::Modal::new(ui.scope_id().with(name)).show(ui.ctx(), |ui| {
-        ui.set_max_height((area.height() - 56.).max(70.));
-        ui.set_width((area.width() - 48.0).clamp(100.0, 680.0));
-        egui::ScrollArea::vertical()
-            .max_height((area.height() - 60.0).max(70.0))
-            .auto_shrink([false, true])
-            .show(ui, contents)
-            .inner
-    });
-    let close = response.should_close();
-    if close {
-        ui.ctx().request_repaint();
-    }
-    (response.inner, close)
 }
 
 pub(super) type Target = (witty_protocol::WorkspaceId, TabId, Option<WirePath>);

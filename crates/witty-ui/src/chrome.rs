@@ -100,6 +100,20 @@ pub fn install_fonts(ctx: &Context) {
     ctx.set_fonts(fonts());
 }
 
+/// Padding and corners shared by dialogs, including the command palette.
+pub(crate) const DIALOG_PAD: f32 = 20.;
+
+pub(crate) fn dialog_frame(ctx: &Context) -> egui::Frame {
+    let style = ctx.global_style();
+    egui::Frame::popup(&style)
+        .stroke(Stroke::new(
+            EDGE_W,
+            style.visuals.widgets.inactive.bg_stroke.color,
+        ))
+        .inner_margin(DIALOG_PAD)
+        .corner_radius(8.)
+}
+
 /// Body and Button text size; Small and Heading keep egui's ratio to it.
 const BODY_PT: f32 = 13.5;
 

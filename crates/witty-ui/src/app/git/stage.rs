@@ -1,7 +1,7 @@
 //! Working-copy actions and the commit editor. `files` owns path selection and `draft`
 //! keeps unsent text in this tab and worktree. The `tests` exercise the actual egui controls.
 
-use super::write::{Context, Intent, modal};
+use super::write::{Context, Footer, Intent, modal};
 use crate::chrome;
 use egui::{Button, Ui};
 use witty_protocol::write::stage::{Action, Details, Request};
@@ -145,24 +145,14 @@ impl State {
         request
     }
 
-    fn editor(&mut self, ui: &mut Ui, cx: &Context<'_>) -> Option<Intent> {
+    fn editor(
+        &mut self,
+        ui: &mut Ui,
+        cx: &Context<'_>,
+        footer: &mut Footer<'_, ()>,
+    ) -> Option<Intent> {
         let staged = files::count(cx.data, Action::Unstage);
-        let enabled = !self.loading
-            && self
-                .data
-                .as_ref()
-                .is_some_and(|info| self.draft.allowed(cx, info, staged));
-        let title = if self.draft.amending() {
-            "Review amend"
-        } else {
-            "Review commit"
-        };
-        let send = ui
-            .horizontal_wrapped(|ui| {
-                ui.heading("Commit changes");
-                ui.add_enabled(enabled, Button::new(title)).clicked()
-            })
-            .inner;
+        ui.heading("Commit changes");
         ui.label(format!("{}  ·  {staged} staged", cx.data.branch));
         if self.loading {
             ui.colored_label(cx.c.dim, "Reading commit details…");
@@ -177,22 +167,26 @@ impl State {
             return Some(intent);
         }
         self.draft.editor(ui, cx);
-        let Some(info) = &self.data else {
-            return None;
-        };
-        self.draft.options(ui, cx, info);
-        ui.separator();
-        self.draft.identity(ui, cx, info);
-        ui.separator();
+        if let Some(info) = &self.data {
+            self.draft.options(ui, cx, info);
+            ui.add_space(8.);
+            self.draft.identity(ui, cx, info);
+            ui.add_space(8.);
+        }
         if staged == 0 && !self.draft.amending() {
             ui.colored_label(cx.c.dim, "Stage changes or amend the current commit.");
         }
-        if send {
-            match self.draft.wire() {
-                Ok(commit) => return Some(Intent::Stage(Request::Commit(Box::new(commit)))),
-                Err(err) => self.error = Some(err),
-            }
-        }
+        let enabled = !self.loading
+            && self
+                .data
+                .as_ref()
+                .is_some_and(|info| self.draft.allowed(cx, info, staged));
+        let title = if self.draft.amending() {
+            "Review amend"
+        } else {
+            "Review commit"
+        };
+        footer.review(title, enabled.then_some(()));
         None
     }
 
@@ -200,29 +194,39 @@ impl State {
         if !self.active() {
             return None;
         }
-        let mut close = false;
-        let (intent, dismissed) = ui
+        let mut intent = None;
+        let (submitted, dismissed) = ui
             .push_id(("commit", cx.tab), |ui| {
-                modal(ui, "stage", |ui| {
+                modal(ui, "stage", cx.c, 700., |ui, footer| {
                     chrome::check_box_style_to(ui.style_mut(), cx.c);
-                    let result = if let Some(picker) = &mut self.picker {
-                        picker.draw(ui, cx)
+                    if let Some(picker) = &mut self.picker {
+                        picker.draw(ui, cx, footer);
                     } else {
-                        self.editor(ui, cx)
-                    };
-                    let label = if self.open && self.dirty() {
+                        intent = self.editor(ui, cx, footer);
+                    }
+                    footer.close = if self.open && self.dirty() {
                         "Keep draft and close"
                     } else {
                         "Close"
                     };
-                    if ui.button(label).clicked() {
-                        close = true;
-                    }
-                    result
+                    None
                 })
             })
             .inner;
-        if dismissed || close || matches!(intent, Some(Intent::Stage(Request::Files { .. }))) {
+        if submitted.is_some() {
+            intent = if let Some(picker) = &self.picker {
+                picker.submit()
+            } else {
+                match self.draft.wire() {
+                    Ok(commit) => Some(Intent::Stage(Request::Commit(Box::new(commit)))),
+                    Err(err) => {
+                        self.error = Some(err);
+                        None
+                    }
+                }
+            };
+        }
+        if dismissed || matches!(intent, Some(Intent::Stage(Request::Files { .. }))) {
             self.reset();
         }
         intent

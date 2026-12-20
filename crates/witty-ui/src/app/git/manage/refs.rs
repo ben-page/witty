@@ -1,6 +1,7 @@
 //! Enter new names explicitly. Published IDs and sidebar rows select existing Git objects.
 
 use super::super::review::Intent as Review;
+use super::super::write::Footer;
 use super::{
     Context, GitRefKind, Intent, Oid, Page, Request, State, field, short_name, stashes::can_restore,
 };
@@ -28,7 +29,13 @@ pub(super) struct TagDraft {
 }
 
 impl TagDraft {
-    fn draw(&mut self, ui: &mut Ui, cx: &Context<'_>, at: &Oid) -> Option<Intent> {
+    fn draw(
+        &mut self,
+        ui: &mut Ui,
+        cx: &Context<'_>,
+        at: &Oid,
+        footer: &mut Footer<'_>,
+    ) -> Option<Intent> {
         field(ui, cx, &mut self.name, "Tag name");
         ui.horizontal_wrapped(|ui| {
             ui.radio_value(&mut self.format, Format::Lightweight, "Lightweight");
@@ -36,9 +43,9 @@ impl TagDraft {
             ui.radio_value(&mut self.format, Format::Signed, "Signed");
         });
         if self.format != Format::Lightweight {
+            ui.label("Tag message");
             let edit = TextEdit::multiline(&mut self.message)
                 .desired_width(ui.available_width())
-                .hint_text("Tag message")
                 .desired_rows(4)
                 .char_limit(witty_core::git::manage::MESSAGE_BYTES + 1);
             chrome::text_field(ui, cx.c, edit);
@@ -48,24 +55,34 @@ impl TagDraft {
             .ok()
             .filter(|s| !s.trim().is_empty());
         let ready = name.is_some() && (self.format == Format::Lightweight || message.is_some());
-        if ui.add_enabled(ready, Button::new("Review tag")).clicked() {
-            let tag = match self.format {
-                Format::Lightweight => Tag::Lightweight,
-                Format::Annotated => Tag::Annotated(message?),
-                Format::Signed => Tag::Signed(message?),
-            };
-            return Some(Intent::Manage(Request::Tag {
-                name: name?,
-                at: at.clone(),
-                tag,
-            }));
-        }
+        let action = ready
+            .then(|| {
+                let tag = match self.format {
+                    Format::Lightweight => Tag::Lightweight,
+                    Format::Annotated => Tag::Annotated(message?),
+                    Format::Signed => Tag::Signed(message?),
+                };
+                Some(Intent::Manage(Request::Tag {
+                    name: name?,
+                    at: at.clone(),
+                    tag,
+                }))
+            })
+            .flatten();
+        footer.review("Review tag", action);
         None
     }
 }
 
 impl State {
-    pub(super) fn create(&mut self, ui: &mut Ui, cx: &Context<'_>, page: Page) -> Option<Intent> {
+    pub(super) fn create(
+        &mut self,
+        ui: &mut Ui,
+        cx: &Context<'_>,
+        page: Page,
+        footer: &mut Footer<'_>,
+    ) -> Option<Intent> {
+        ui.label("Starting point");
         if let (Some(commit), Some(head)) = (self.source.as_ref(), cx.data.head.as_ref())
             && commit != head
         {
@@ -78,9 +95,29 @@ impl State {
             ui.weak("Select a commit in History first.");
             return None;
         };
-        ui.monospace(at.as_str());
+        crate::app::dialog_frame::inset(ui).show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            let commit = cx.data.commits.iter().find(|m| m.oid == at);
+            if let Some(m) = commit.filter(|m| !m.refs.is_empty()) {
+                super::super::panel::refs(ui, cx.data, &m.refs, 0, cx.c);
+            } else if Some(&at) == cx.data.head.as_ref() {
+                super::super::panel::refs(ui, cx.data, "HEAD", 0, cx.c);
+            }
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .link(at.get(..8).unwrap_or(&at))
+                    .on_hover_text(format!("Copy commit ID\n{at}"))
+                    .clicked()
+                {
+                    ui.ctx().copy_text(at.to_string());
+                }
+                if let Some(m) = commit {
+                    ui.add(egui::Label::new(m.subject.as_str()).wrap());
+                }
+            });
+        });
         if page == Page::NewTag {
-            return self.tag.draw(ui, cx, &at);
+            return self.tag.draw(ui, cx, &at, footer);
         }
         field(ui, cx, &mut self.name, "Branch name");
         if !cx.data.bare {
@@ -90,29 +127,29 @@ impl State {
             }
         }
         let name = short_name(ui, &self.name);
-        if ui
-            .add_enabled(name.is_some(), Button::new("Review branch"))
-            .clicked()
-        {
-            return Some(Intent::Manage(Request::Branch {
-                name: name?,
-                at,
-                switch: self.switch && !cx.data.bare,
-            }));
-        }
+        footer.review(
+            "Review branch",
+            name.map(|name| {
+                Intent::Manage(Request::Branch {
+                    name,
+                    at,
+                    switch: self.switch && !cx.data.bare,
+                })
+            }),
+        );
         None
     }
 
     pub(super) fn refs(&mut self, ui: &mut Ui, cx: &Context<'_>, page: Page) -> Option<Intent> {
         let row = self.picker.draw(ui, cx, page)?;
         let item = cx.data.references.get(row as usize)?;
-        ui.separator();
+        ui.add_space(8.);
         ui.strong(item.name.as_str());
         if let Some((selected, text)) = &self.tag_details
             && *selected == row
         {
             ui.label(text.as_str());
-            ui.separator();
+            ui.add_space(8.);
         }
         if let Some(at) = item.oid.as_ref() {
             ui.monospace(at.as_str());

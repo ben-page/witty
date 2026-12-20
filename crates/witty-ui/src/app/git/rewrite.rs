@@ -137,14 +137,10 @@ impl State {
             self.reset();
             return None;
         }
-        let mut close = false;
         let (intent, dismiss) = ui
             .push_id(("rewrite", cx.tab), |ui| {
-                write::modal(ui, "rewrite", |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.heading("Interactive rebase");
-                        close = ui.button("Close").clicked();
-                    });
+                write::modal(ui, "rewrite", cx.c, 820., |ui, footer| {
+                    ui.heading("Interactive rebase");
                     if self.discard {
                         ui.label("Discard the edited order and commit messages?");
                         ui.horizontal_wrapped(|ui| {
@@ -157,8 +153,8 @@ impl State {
                         });
                         return None;
                     }
-                    ui.label(format!("{}   ·   {}", cx.data.branch, cx.data.root));
-                    ui.separator();
+                    ui.weak(format!("{}   ·   {}", cx.data.branch, cx.data.root));
+                    ui.add_space(8.);
                     let stale = self.generation != cx.generation;
                     if stale && let Some(inspect) = self.stale(ui, cx) {
                         return Some(inspect);
@@ -173,11 +169,11 @@ impl State {
                         }
                         return self.range(ui, cx);
                     }
-                    self.editor(ui, cx, stale)
+                    self.editor(ui, cx, stale, footer)
                 })
             })
             .inner;
-        if close || dismiss {
+        if dismiss {
             if self.dirty() {
                 self.discard = !self.discard;
             } else {
@@ -224,7 +220,13 @@ impl State {
             .then(|| Intent::Rewrite(Request::Inspect(first.clone())))
     }
 
-    fn editor(&mut self, ui: &mut Ui, cx: &Context<'_>, stale: bool) -> Option<Intent> {
+    fn editor(
+        &mut self,
+        ui: &mut Ui,
+        cx: &Context<'_>,
+        stale: bool,
+        footer: &mut write::Footer<'_>,
+    ) -> Option<Intent> {
         let draft = self.draft.as_mut()?;
         if let Some(issue) = self.quick_issue {
             ui.colored_label(cx.c.warn_text, issue);
@@ -252,16 +254,16 @@ impl State {
             ));
         }
         rows(ui, cx, draft);
-        ui.separator();
+        ui.add_space(8.);
         ui.weak("Edit pauses for manual changes. Squash replaces the combined message. Fixup keeps the preceding message.");
         if stale {
             return None;
         }
         match draft.request() {
-            Ok(request) => ui
-                .button("Review rebase")
-                .clicked()
-                .then_some(Intent::Rewrite(request)),
+            Ok(request) => {
+                footer.review("Review rebase", Some(Intent::Rewrite(request)));
+                None
+            }
             Err(error) => {
                 ui.colored_label(cx.c.warn_text, error);
                 None
@@ -304,7 +306,7 @@ fn rows(ui: &mut Ui, cx: &Context<'_>, draft: &mut Draft) {
     let mut shift = None;
     let mut previous = String::new();
     for (i, row) in draft.rows.iter_mut().enumerate() {
-        ui.separator();
+        ui.add_space(8.);
         ui.push_id(row.commit.oid.as_str().to_owned(), |ui| {
             ui.horizontal_wrapped(|ui| {
                 if !draft.merges {

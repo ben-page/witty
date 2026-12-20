@@ -103,34 +103,39 @@ impl State {
 
     pub(super) fn draw(&mut self, ui: &mut Ui, cx: &Context<'_>) -> Option<Intent> {
         let page = self.page?;
-        let mut close = false;
         let (intent, dismiss) = ui
             .push_id(("extensions", cx.tab), |ui| {
-                write::modal(ui, "extensions", |ui| {
-                    ui.horizontal_wrapped(|ui| {
+                write::modal(
+                    ui,
+                    "extensions",
+                    cx.c,
+                    if page == Page::Signature { 500. } else { 720. },
+                    |ui, _footer| {
                         ui.heading(page.title());
-                        close = ui.button("Close").clicked();
-                    });
-                    ui.label(cx.data.root.as_str());
-                    ui.separator();
-                    if self.generation != cx.generation {
-                        ui.colored_label(cx.c.warn_text, "Snapshot changed");
-                        ui.label("Reopen this tool to review the current entries.");
-                        return None;
-                    }
-                    if cx.data.incomplete {
-                        ui.colored_label(cx.c.warn_text, "Some repository entries were omitted.");
-                    }
-                    match page {
-                        Page::Modules => self.modules(ui, cx),
-                        Page::Signature => self.signature(ui, cx),
-                        Page::Lfs => self.lfs(ui, cx),
-                        Page::Flow => self.flow(ui, cx),
-                    }
-                })
+                        ui.weak(cx.data.root.as_str());
+                        ui.add_space(8.);
+                        if self.generation != cx.generation {
+                            ui.colored_label(cx.c.warn_text, "Snapshot changed");
+                            ui.label("Reopen this tool to review the current entries.");
+                            return None;
+                        }
+                        if cx.data.incomplete {
+                            ui.colored_label(
+                                cx.c.warn_text,
+                                "Some repository entries were omitted.",
+                            );
+                        }
+                        match page {
+                            Page::Modules => self.modules(ui, cx),
+                            Page::Signature => self.signature(ui, cx),
+                            Page::Lfs => self.lfs(ui, cx),
+                            Page::Flow => self.flow(ui, cx),
+                        }
+                    },
+                )
             })
             .inner;
-        if dismiss || close || matches!(intent, Some(Intent::Open(_) | Intent::Parent(_))) {
+        if dismiss || matches!(intent, Some(Intent::Open(_) | Intent::Parent(_))) {
             self.reset();
         }
         intent
@@ -150,7 +155,7 @@ impl State {
                 ui.weak("This checkout has no enclosing superproject.");
             }
         }
-        ui.separator();
+        ui.add_space(8.);
         let entries = &cx.data.submodules;
         if entries.is_empty() {
             ui.weak("No submodules in the index.");
@@ -215,7 +220,7 @@ impl State {
                 return Some(Intent::Extensions(Request::Commit(commit.clone())));
             }
         }
-        ui.separator();
+        ui.add_space(8.);
         if let Some(row) = self.reference(ui, cx) {
             if ui.button("Verify tag").clicked() {
                 return Some(Intent::Extensions(Request::Tag(row)));
@@ -224,7 +229,7 @@ impl State {
             ui.weak("No tags in the snapshot.");
         }
         if let Some(Details::Signature { at, status }) = &self.details {
-            ui.separator();
+            ui.add_space(8.);
             ui.monospace(at.as_str());
             ui.label(status.as_str());
         }
@@ -242,7 +247,7 @@ impl State {
                 Path::try_new(self.pattern.as_str()).ok()?,
             )));
         }
-        ui.separator();
+        ui.add_space(8.);
         ui.label("Remote");
         let Some(row) = self.reference(ui, cx) else {
             ui.weak("Add a remote to fetch, pull or manage locks.");
@@ -264,7 +269,7 @@ impl State {
                 None
             })
             .inner;
-        ui.separator();
+        ui.add_space(8.);
         field(
             ui,
             cx,
@@ -294,7 +299,7 @@ impl State {
         if ui.button("Initialize Git-flow").clicked() {
             return Some(Intent::Extensions(Request::InitFlow));
         }
-        ui.separator();
+        ui.add_space(8.);
         let kind = self.flow.get_or_insert(Flow::Feature);
         ui.horizontal_wrapped(|ui| {
             for (title, choice) in [
@@ -302,7 +307,7 @@ impl State {
                 ("Release", Flow::Release),
                 ("Hotfix", Flow::Hotfix),
             ] {
-                ui.selectable_value(kind, choice, title);
+                write::mode(ui, kind, choice, title);
             }
         });
         field(
@@ -357,8 +362,9 @@ impl State {
 }
 
 fn field(ui: &mut Ui, cx: &Context<'_>, value: &mut String, hint: &str) {
+    ui.label(hint);
     let edit = TextEdit::singleline(value)
-        .hint_text(hint)
+        .margin(egui::Margin::symmetric(9, 7))
         .char_limit(MAX_PATH + 1)
         .desired_width(ui.available_width());
     chrome::text_field(ui, cx.c, edit);

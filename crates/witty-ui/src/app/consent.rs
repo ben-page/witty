@@ -69,7 +69,7 @@ pub(super) fn show_consent(
         ui.add_space(6.0);
         ui.add(egui::Label::new(c.intro.as_str()).wrap());
         ui.add_space(6.0);
-        egui::Frame::group(ui.style()).show(ui, |ui| {
+        dialog_frame::inset(ui).show(ui, |ui| {
             egui::ScrollArea::vertical()
                 .max_height(TEXT_HEIGHT)
                 .auto_shrink([false, true])

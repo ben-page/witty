@@ -1,8 +1,9 @@
 //! Guided bisect and recovery tools. The action-specific controls live in
 //! the `forms` module. The `tests` exercise narrow windows and stale state.
+//! The `log` module draws the searchable recovery candidates.
 
 use super::write::{self, Context, Intent};
-use egui::{Button, Ui};
+use egui::Ui;
 use std::collections::BTreeSet;
 use witty_protocol::{
     WirePath,
@@ -14,6 +15,7 @@ use witty_protocol::{
 };
 
 mod forms;
+mod log;
 #[cfg(test)]
 mod tests;
 
@@ -62,6 +64,8 @@ pub(super) struct State {
     mode: Mode,
     source: Source,
     filter: String,
+    log_row: Option<usize>,
+    lost: bool,
     name: String,
     path: String,
 }
@@ -115,39 +119,45 @@ impl State {
 
     pub(super) fn draw(&mut self, ui: &mut Ui, cx: &Context<'_>) -> Option<Intent> {
         let page = self.page?;
-        let mut close = false;
         let (intent, dismiss) = ui
             .push_id(("recovery", cx.tab), |ui| {
-                write::modal(ui, "recovery", |ui| {
-                    ui.horizontal_wrapped(|ui| {
+                write::modal(
+                    ui,
+                    "recovery",
+                    cx.c,
+                    if page == Page::Log { 820. } else { 560. },
+                    |ui, footer| {
                         ui.heading(page.title());
-                        close = ui.button("Close").clicked();
-                    });
-                    ui.label(cx.data.root.as_str());
-                    ui.separator();
-                    if cx.generation != self.generation {
-                        ui.colored_label(cx.c.warn_text, "The snapshot changed");
-                        ui.label("Reopen this tool to review the current checkout.");
-                        return None;
-                    }
-                    if self.answer.is_none() && page.lookup().is_some() {
-                        return if ui.button("Reload").clicked() {
-                            page.lookup()
-                        } else {
-                            None
-                        };
-                    }
-                    match page {
-                        Page::Reset => self.reset_form(ui, cx),
-                        Page::Split => self.split(ui),
-                        Page::Log => self.log(ui),
-                        Page::Bisect => self.bisect(ui, cx),
-                        Page::Export | Page::Import => self.patch(ui, cx, page),
-                    }
-                })
+                        ui.weak(cx.data.root.as_str());
+                        ui.add_space(8.);
+                        if cx.generation != self.generation {
+                            ui.colored_label(cx.c.warn_text, "The snapshot changed");
+                            ui.label("Reopen this tool to review the current checkout.");
+                            return None;
+                        }
+                        if self.answer.is_none() && page.lookup().is_some() {
+                            return if ui.button("Reload").clicked() {
+                                if self.lost {
+                                    Some(Intent::Recovery(Request::Lost))
+                                } else {
+                                    page.lookup()
+                                }
+                            } else {
+                                None
+                            };
+                        }
+                        match page {
+                            Page::Reset => self.reset_form(ui, cx, footer),
+                            Page::Split => self.split(ui, cx, footer),
+                            Page::Log => self.log(ui, cx, footer),
+                            Page::Bisect => self.bisect(ui, cx, footer),
+                            Page::Export | Page::Import => self.patch(ui, cx, page, footer),
+                        }
+                    },
+                )
             })
             .inner;
-        if close || dismiss {
+        if dismiss {
             self.reset();
         }
         intent
@@ -182,7 +192,10 @@ impl State {
                 }
                 self.original = subject.to_string();
             }
-            (Some(Page::Log), Details::Log(_)) => self.at = None,
+            (Some(Page::Log), Details::Log(_)) => {
+                self.at = None;
+                self.log_row = None;
+            }
             (Some(Page::Bisect), Details::Bisect { .. }) => {}
             _ => return,
         }
@@ -199,7 +212,12 @@ impl State {
         }
     }
 
-    fn bisect(&mut self, ui: &mut Ui, cx: &Context<'_>) -> Option<Intent> {
+    fn bisect(
+        &mut self,
+        ui: &mut Ui,
+        cx: &Context<'_>,
+        footer: &mut write::Footer<'_>,
+    ) -> Option<Intent> {
         let Details::Bisect { active, done, text } = self.answer.as_ref()? else {
             return None;
         };
@@ -207,16 +225,15 @@ impl State {
             ui.label("Find the first commit that introduced a bug. Start with two revisions you have tested.");
             revision(ui, cx, "Known good", &mut self.at);
             revision(ui, cx, "Known bad", &mut self.bad);
-            let valid = self.at.is_some() && self.bad.is_some() && self.at != self.bad;
-            if ui
-                .add_enabled(valid, Button::new("Review search"))
-                .clicked()
-            {
-                return Some(Intent::Recovery(Request::Start {
-                    good: self.at.clone()?,
-                    bad: self.bad.clone()?,
-                }));
-            }
+            let pair = self
+                .at
+                .clone()
+                .zip(self.bad.clone())
+                .filter(|(good, bad)| good != bad);
+            footer.review(
+                "Review search",
+                pair.map(|(good, bad)| Intent::Recovery(Request::Start { good, bad })),
+            );
             return None;
         }
         if *done {

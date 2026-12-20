@@ -1,7 +1,5 @@
-//! The one frame every modal dialog but the command palette shows its
-//! contents in: padded, as wide as its content up to a cap, a body that
-//! scrolls when it is taller than most of the window, and the buttons
-//! right-aligned below it.
+//! Shared dialog layout. The body scrolls above a right-aligned button row.
+//! Git forms reuse the row with their own tab IDs and scroll limits.
 //!
 //! egui sizes the modal's `Area` to what was drawn in it, so the frame is as
 //! wide as its widest line up to [`max_width`]. The buttons get a row exactly
@@ -17,9 +15,11 @@ use egui::{Align, Frame, Id, Layout, Modal, ScrollArea, Stroke, TextWrapMode, Ui
 use crate::chrome::{ChromeColors, EDGE_W};
 
 /// The frame's inner margin, in points.
-pub(super) const PAD: f32 = 20.0;
+#[cfg(test)]
+pub(super) const PAD: f32 = crate::chrome::DIALOG_PAD;
 /// The space between the body and the buttons, in points.
 pub(super) const BUTTON_GAP: f32 = 12.0;
+pub(super) const ACTION_HEIGHT: f32 = 31.;
 /// The width cap of most dialogs, in points.
 pub(super) const NARROW: f32 = 440.0;
 /// The width cap of dialogs that need more room, in points.
@@ -98,6 +98,51 @@ pub(super) fn body_max_height(window_height: f32) -> f32 {
     window_height * 0.6
 }
 
+/// All modal actions use the same touch area and preserve left-to-right focus order.
+fn action_style(ui: &mut Ui) {
+    let spacing = ui.spacing_mut();
+    spacing.interact_size.y = ACTION_HEIGHT;
+    spacing.button_padding.y = 5.;
+}
+
+pub(super) fn actions<R>(
+    ui: &mut Ui,
+    width: f32,
+    remembered: f32,
+    max: f32,
+    buttons: impl FnOnce(&mut Ui) -> R,
+) -> (R, Option<f32>) {
+    action_style(ui);
+    ui.add_space(BUTTON_GAP);
+    let width = width.max(remembered.min(max));
+    let row = vec2(width, ui.spacing().interact_size.y);
+    // Buttons known to be too wide for the cap wrap onto more lines.
+    let wrap = remembered > max;
+    let layout = Layout::left_to_right(Align::Center).with_main_wrap(wrap);
+    ui.allocate_ui_with_layout(row, layout, |ui| {
+        // A button keeps its label on one line; the row wraps instead.
+        ui.style_mut().wrap_mode = Some(TextWrapMode::Extend);
+        if !wrap && remembered > 0. {
+            ui.add_space((width - remembered).max(0.0));
+        }
+        let start = ui.cursor().min;
+        let inner = buttons(ui);
+        // The buttons' width on one line; unknown once they wrapped.
+        let measured = (ui.cursor().min.y - start.y).abs() < 0.5;
+        let measured = measured.then(|| ui.min_rect().right() - start.x);
+        (inner, measured)
+    })
+    .inner
+}
+
+/// Review text is inset on the field surface so it remains distinct from the question.
+pub(super) fn inset(ui: &Ui) -> Frame {
+    Frame::new()
+        .fill(ui.visuals().extreme_bg_color)
+        .corner_radius(5.)
+        .inner_margin(10.)
+}
+
 /// Shows the open dialog for one frame: `body` (scrolling when taller than
 /// [`body_max_height`]), then `buttons`, added left to right in reading
 /// order and right-aligned (wrapping when wider than the cap). The dialog is
@@ -110,7 +155,7 @@ pub(super) fn dialog<R>(
     buttons: impl FnOnce(&mut Ui) -> R,
 ) -> R {
     let window = ctx.content_rect();
-    let frame = Frame::popup(&ctx.global_style()).inner_margin(PAD);
+    let frame = crate::chrome::dialog_frame(ctx);
     // The padding and the frame's stroke: the cap is the outer width.
     let edges = frame.total_margin().sum().x;
     let id = modal_id();
@@ -121,6 +166,7 @@ pub(super) fn dialog<R>(
     let shown = Modal::new(id).frame(frame).show(ctx, |ui| {
         let max = max_width(cap, window.width()) - edges;
         ui.set_max_width(max);
+        ui.spacing_mut().item_spacing.y = 7.;
         // At least as wide as the buttons, so the row below fits them.
         ui.set_min_width(remembered.min(max));
         // A fresh scroll area per opening: a dialog opens at its top.
@@ -128,26 +174,8 @@ pub(super) fn dialog<R>(
             .id_salt(opening)
             .max_height(body_max_height(window.height()))
             .show(ui, body);
-        ui.add_space(BUTTON_GAP);
         let width = ui.min_rect().width();
-        let row = vec2(width, ui.spacing().interact_size.y);
-        // Buttons known to be too wide for the cap wrap onto more lines.
-        let wrap = remembered > max;
-        let layout = Layout::left_to_right(Align::Center).with_main_wrap(wrap);
-        ui.allocate_ui_with_layout(row, layout, |ui| {
-            // A button keeps its label on one line; the row wraps instead.
-            ui.style_mut().wrap_mode = Some(TextWrapMode::Extend);
-            if !wrap {
-                ui.add_space((width - remembered).max(0.0));
-            }
-            let start = ui.cursor().min;
-            let inner = buttons(ui);
-            // The buttons' width on one line; unknown once they wrapped.
-            let measured = (ui.cursor().min.y - start.y).abs() < 0.5;
-            let measured = measured.then(|| ui.min_rect().right() - start.x);
-            (inner, measured)
-        })
-        .inner
+        actions(ui, width, remembered, max, buttons)
     });
     let (inner, buttons_width) = shown.inner;
     if let Some(buttons_width) = buttons_width
@@ -179,7 +207,7 @@ pub(super) fn sized<R>(
     buttons: impl FnOnce(&mut Ui) -> R,
 ) -> R {
     let window = ctx.content_rect();
-    let frame = Frame::popup(&ctx.global_style()).inner_margin(PAD);
+    let frame = crate::chrome::dialog_frame(ctx);
     // The padding and the frame's stroke: the cap is the outer size.
     let edges = frame.total_margin().sum();
     let outer = vec2(
@@ -194,15 +222,16 @@ pub(super) fn sized<R>(
     let shown = Modal::new(id).frame(frame).show(ctx, |ui| {
         ui.set_min_size(inner);
         ui.set_max_size(inner);
-        let row = vec2(inner.x, ui.spacing().interact_size.y);
+        let row = vec2(inner.x, ACTION_HEIGHT);
         // The body, the item spacing after it, the gap and the row fill it.
-        let rest = row.y + ui.spacing().item_spacing.y + BUTTON_GAP;
+        let rest = row.y + ui.spacing().item_spacing.y + 6.;
         let body_size = vec2(inner.x, (inner.y - rest).max(0.0));
         ui.allocate_ui_with_layout(body_size, Layout::top_down(Align::Min), |ui| {
             ui.set_min_size(body_size);
             body(ui);
         });
-        ui.add_space(BUTTON_GAP);
+        action_style(ui);
+        ui.add_space(6.);
         ui.allocate_ui_with_layout(row, Layout::left_to_right(Align::Center), |ui| {
             ui.style_mut().wrap_mode = Some(TextWrapMode::Extend);
             left(ui);
@@ -246,6 +275,18 @@ mod tests {
             ok: "Close Tab",
             then: Confirmed::Send(Vec::new()),
         }
+    }
+
+    #[test]
+    fn polished_dialog_actions_have_room_and_stay_on_one_line() {
+        let (_, out) = shown(confirm("Close this tab?"), AREA);
+        let ok = button(&out, "Close Tab");
+        let cancel = button(&out, "Cancel");
+        assert!(
+            ok.height() >= 30. && cancel.height() >= 30.,
+            "{ok:?} {cancel:?}"
+        );
+        assert!((ok.center().y - cancel.center().y).abs() < 1.);
     }
 
     #[test]

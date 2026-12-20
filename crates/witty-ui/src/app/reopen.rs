@@ -96,7 +96,7 @@ pub(super) fn show_reopen(
 pub(super) fn question_and_text(ui: &mut Ui, label: &str, text: &str) {
     ui.label(label);
     ui.add_space(6.0);
-    egui::Frame::group(ui.style()).show(ui, |ui| {
+    dialog_frame::inset(ui).show(ui, |ui| {
         egui::ScrollArea::vertical()
             .max_height(TEXT_HEIGHT)
             .auto_shrink([false, true])

@@ -174,63 +174,107 @@ impl State {
         })
     }
     pub(super) fn draw(&mut self, ui: &mut Ui, cx: &Context<'_>) -> Option<Intent> {
-        let mut close = false;
         let mut discard = false;
-        let (intent,dismiss)=ui.push_id(("local",cx.tab),|ui|write::modal(ui,"local",|ui|{
-            ui.horizontal_wrapped(|ui|{
-                ui.heading(self.doc.map_or_else(||if self.images.is_some(){"Compare images"}else{"Export ZIP"},title));
-                close=ui.button("Close").clicked();
-                if self.dirty(){discard=ui.button("Discard edits").clicked();}
-            });
-            ui.weak(cx.data.root.as_str());
-            ui.separator();
-            if let Some(images)=&mut self.images{
-                compare(ui,images);
-                return None
-            }
-            if let Some(commit)=&self.archive{
-                ui.monospace(commit.as_str());
-                ui.label("Export the tracked contents of this commit to a new ZIP file, up to 15 MiB.");
-                field(ui,cx,&mut self.destination,"/absolute/path/archive.zip");
-                let path=WirePath::new(self.destination.as_str()).filter(|p|witty_core::git::valid_folder(p));
-                if ui.add_enabled(path.is_some(),Button::new("Review export")).clicked(){
-                    return Some(Intent::Local(Request::Archive{commit:commit.clone(),path:path?}))
-                }
-                return None
-            }
-            let doc=self.doc?;
-            if doc==Document::Settings{
-                if let Some(intent)=self.preferences(ui,cx){return Some(intent)}
-            }else{
-                ui.label("Working file at the repository root. Save leaves the changes unstaged.");
-                if doc==Document::Ignore {ui.weak("Ignore rules only affect untracked files. Tracked files stay tracked.");}
-                let edit=TextEdit::multiline(&mut self.body).code_editor().desired_rows(15).desired_width(ui.available_width()).char_limit(MAX_TEXT+1);
-                ui.add(edit);
-            }
-            if self.dirty(){
-                ui.separator();
-                match self.save(doc){
-                    Ok(r)=>if ui.button("Review changes").clicked(){return Some(Intent::Local(r))},
-                    Err(e)=>{ui.colored_label(cx.c.warn_text,e);}
-                }
-            }
-            None
-        })).inner;
+        let cap = if self.archive.is_some() { 520. } else { 800. };
+        let (intent, dismiss) = ui
+            .push_id(("local", cx.tab), |ui| {
+                write::modal(ui, "local", cx.c, cap, |ui, footer| {
+                    let fallback = if self.images.is_some() {
+                        "Compare images"
+                    } else {
+                        "Export ZIP"
+                    };
+                    ui.horizontal_wrapped(|ui| {
+                        ui.heading(self.doc.map_or(fallback, title));
+                        if self.dirty() {
+                            discard = ui.button("Discard edits").clicked();
+                        }
+                    });
+                    ui.weak(cx.data.root.as_str());
+                    ui.add_space(8.);
+                    self.form(ui, cx, footer)
+                })
+            })
+            .inner;
         if discard {
             *self = Self::default();
-        } else if close || dismiss {
+        } else if dismiss {
             self.reset();
         }
         intent
     }
+
+    fn form(
+        &mut self,
+        ui: &mut Ui,
+        cx: &Context<'_>,
+        footer: &mut write::Footer<'_>,
+    ) -> Option<Intent> {
+        if let Some(images) = &mut self.images {
+            compare(ui, images);
+            return None;
+        }
+        if let Some(commit) = &self.archive {
+            ui.monospace(commit.as_str());
+            ui.label("Export the tracked contents of this commit to a new ZIP file, up to 15 MiB.");
+            ui.label("Destination ZIP file");
+            crate::chrome::text_field(
+                ui,
+                cx.c,
+                TextEdit::singleline(&mut self.destination)
+                    .hint_text("/absolute/path/archive.zip")
+                    .desired_width(f32::INFINITY)
+                    .char_limit(4097),
+            );
+            let path = WirePath::new(self.destination.as_str())
+                .filter(|p| witty_core::git::valid_folder(p));
+            footer.review(
+                "Review export",
+                path.map(|path| {
+                    Intent::Local(Request::Archive {
+                        commit: commit.clone(),
+                        path,
+                    })
+                }),
+            );
+            return None;
+        }
+        let doc = self.doc?;
+        if doc == Document::Settings {
+            if let Some(intent) = self.preferences(ui, cx) {
+                return Some(intent);
+            }
+        } else {
+            ui.label("Working file at the repository root. Save leaves the changes unstaged.");
+            if doc == Document::Ignore {
+                ui.weak("Ignore rules only affect untracked files. Tracked files stay tracked.");
+            }
+            let edit = TextEdit::multiline(&mut self.body)
+                .code_editor()
+                .desired_rows(15)
+                .desired_width(ui.available_width())
+                .char_limit(MAX_TEXT + 1);
+            crate::chrome::text_field(ui, cx.c, edit);
+        }
+        if self.dirty() {
+            ui.add_space(8.);
+            match self.save(doc) {
+                Ok(r) => footer.review("Review changes", Some(Intent::Local(r))),
+                Err(e) => {
+                    ui.colored_label(cx.c.warn_text, e);
+                }
+            }
+        }
+        None
+    }
 }
 
 fn field(ui: &mut Ui, cx: &Context<'_>, s: &mut String, hint: &str) {
+    ui.label(hint);
     crate::chrome::text_field(
         ui,
         cx.c,
         TextEdit::singleline(s)
-            .hint_text(hint)
             .desired_width(ui.available_width())
             .char_limit(4097),
     );

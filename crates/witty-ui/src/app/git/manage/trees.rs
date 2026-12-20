@@ -1,7 +1,8 @@
 //! Worktree identity is the full path. Never disambiguate using just the final component.
 
+use super::super::write::Footer;
 use super::{Context, GitRefKind, Intent, Page, Request, State, field, short_name};
-use egui::{Button, Ui};
+use egui::Ui;
 use witty_protocol::{
     WirePath,
     write::manage::{Name, Tree},
@@ -23,7 +24,12 @@ fn destination(ui: &mut Ui, cx: &Context<'_>, text: &mut String) -> Option<WireP
 }
 
 impl State {
-    pub(super) fn add(&mut self, ui: &mut Ui, cx: &Context<'_>) -> Option<Intent> {
+    pub(super) fn add(
+        &mut self,
+        ui: &mut Ui,
+        cx: &Context<'_>,
+        footer: &mut Footer<'_>,
+    ) -> Option<Intent> {
         ui.label("Select a local or remote-tracking branch.");
         let row = self.picker.draw(ui, cx, Page::Add)?;
         let r = cx.data.references.get(row as usize)?;
@@ -50,16 +56,11 @@ impl State {
         };
         let path = destination(ui, cx, &mut self.path);
         let enabled = path.is_some() && (local.is_some() || r.kind == GitRefKind::Branch);
-        if ui
-            .add_enabled(enabled, Button::new("Review worktree"))
-            .clicked()
-        {
-            return Some(Intent::Manage(Request::Add {
-                row,
-                path: path?,
-                local,
-            }));
-        }
+        footer.review(
+            "Review worktree",
+            path.filter(|_| enabled)
+                .map(|path| Intent::Manage(Request::Add { row, path, local })),
+        );
         None
     }
 
@@ -77,7 +78,7 @@ impl State {
             return intent;
         };
         let w = cx.data.worktrees.get(row as usize)?;
-        ui.separator();
+        ui.add_space(8.);
         ui.strong(w.path.as_str());
         ui.label(w.branch.as_str());
         if w.prunable {

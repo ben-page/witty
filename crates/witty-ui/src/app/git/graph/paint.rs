@@ -16,7 +16,7 @@ pub(super) fn width(graph: &history::Graph, available: f32) -> f32 {
 }
 
 /// Each fill is the graph ink. Reverse its existing contrast pair for the label.
-fn lane_colors(c: &ChromeColors, index: u8) -> (Color32, Color32) {
+pub(in crate::app::git) fn lane_colors(c: &ChromeColors, index: u8) -> (Color32, Color32) {
     match index % 5 {
         0 => (c.accent, c.accent_text),
         1 => (c.status_text.done, c.well),

@@ -1,9 +1,10 @@
 //! Stash selection and viewing, including a third parent for untracked files.
 //! The normal Git diff worker prepares rows away from the rendering thread.
 
+use super::super::write::Footer;
 use super::super::{diff, prepare};
 use super::{Context, GitSnapshot, Intent, Oid, Page, Request, State, field, short_name};
-use egui::{Button, ScrollArea, Ui, vec2};
+use egui::{ScrollArea, Ui, vec2};
 use std::collections::BTreeSet;
 use witty_protocol::{
     WireVec,
@@ -33,7 +34,12 @@ impl Save {
             .collect();
     }
 
-    pub fn draw(&mut self, ui: &mut Ui, cx: &Context<'_>) -> Option<Intent> {
+    pub fn draw(
+        &mut self,
+        ui: &mut Ui,
+        cx: &Context<'_>,
+        footer: &mut Footer<'_>,
+    ) -> Option<Intent> {
         if cx.data.files.is_empty() {
             ui.weak("No changes to stash.");
             return None;
@@ -48,15 +54,15 @@ impl Save {
                 }
             });
             let message = Message::try_new(&self.message).ok();
-            if ui
-                .add_enabled(message.is_some(), Button::new("Review stash"))
-                .clicked()
-            {
-                return Some(Intent::Manage(Request::SelectedStash {
-                    message: message?,
-                    files: WireVec::try_new(self.rows.iter().copied().collect()).ok()?,
-                }));
-            }
+            footer.review(
+                "Review stash",
+                message.and_then(|message| {
+                    Some(Intent::Manage(Request::SelectedStash {
+                        message,
+                        files: WireVec::try_new(self.rows.iter().copied().collect()).ok()?,
+                    }))
+                }),
+            );
             return None;
         }
         if ui
@@ -110,19 +116,16 @@ impl Save {
             ui.weak("Finish the current Git operation first.");
             return None;
         }
-        if ui
-            .add_enabled(
-                !self.rows.is_empty() && name.is_some(),
-                Button::new("Review stash"),
-            )
-            .clicked()
-        {
-            return Some(Intent::Manage(Request::Save {
-                message: name?,
-                untracked: self.include,
-                files: WireVec::try_new(self.rows.iter().copied().collect()).ok()?,
-            }));
-        }
+        footer.review(
+            "Review stash",
+            name.filter(|_| !self.rows.is_empty()).and_then(|message| {
+                Some(Intent::Manage(Request::Save {
+                    message,
+                    untracked: self.include,
+                    files: WireVec::try_new(self.rows.iter().copied().collect()).ok()?,
+                }))
+            }),
+        );
         None
     }
 }

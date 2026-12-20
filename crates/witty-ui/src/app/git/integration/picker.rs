@@ -59,7 +59,12 @@ impl Picker {
         })
     }
 
-    pub fn show(&mut self, ui: &mut Ui, cx: &Context<'_>) -> Option<Request> {
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        cx: &Context<'_>,
+        footer: &mut super::super::write::Footer<'_, Request>,
+    ) -> Option<Request> {
         let name = MODES
             .iter()
             .find(|(m, _)| *m == self.mode)
@@ -71,8 +76,8 @@ impl Picker {
             ui.label("Select changes in the order Git should apply them.");
         }
         ui.horizontal_wrapped(|ui| {
-            ui.selectable_value(&mut self.commits, false, "Branches and tags");
-            ui.selectable_value(&mut self.commits, true, "Recent commits");
+            super::super::write::mode(ui, &mut self.commits, false, "Branches and tags");
+            super::super::write::mode(ui, &mut self.commits, true, "Recent commits");
             if let Some(id) = cx.commit
                 && !self.targets.contains(id)
                 && ui.button(format!("Use selected {}", short(id))).clicked()
@@ -80,14 +85,16 @@ impl Picker {
                 self.choose(id);
             }
         });
-        ui.add(
+        crate::chrome::text_field(
+            ui,
+            cx.c,
             TextEdit::singleline(&mut self.filter)
                 .hint_text("Filter by name, subject or ID")
                 .char_limit(256)
                 .desired_width(f32::INFINITY),
         );
         self.list(ui, cx);
-        ui.separator();
+        ui.add_space(8.);
         if self.targets.is_empty() {
             ui.label("Choose a revision.");
         } else {
@@ -107,13 +114,8 @@ impl Picker {
                 }
             });
         }
-        ui.add_enabled(
-            !self.targets.is_empty(),
-            Button::new(format!("Review {name}…")),
-        )
-        .clicked()
-        .then(|| self.request())
-        .flatten()
+        footer.review(format!("Review {name}…"), self.request());
+        None
     }
 
     fn list(&mut self, ui: &mut Ui, cx: &Context<'_>) {

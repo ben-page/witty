@@ -1,5 +1,6 @@
 //! New repositories and remote editing. Reject pasted credentials before storing an address.
 
+use super::super::write::Footer;
 use super::{ChromeColors, Intent, Name, Request, field};
 use crate::chrome;
 use egui::{Button, TextBuffer, TextEdit, Ui, text::CharIndex};
@@ -114,7 +115,13 @@ impl New {
         })
     }
 
-    pub fn draw(&mut self, ui: &mut Ui, c: &ChromeColors, clone: bool) -> Option<Intent> {
+    pub fn draw(
+        &mut self,
+        ui: &mut Ui,
+        c: &ChromeColors,
+        clone: bool,
+        footer: &mut Footer<'_>,
+    ) -> Option<Intent> {
         if clone {
             ui.label("Clone only from a trusted source. Use Git's credential helper or SSH agent.");
             address(
@@ -146,12 +153,7 @@ impl New {
         } else {
             "Review initialization"
         };
-        if ui
-            .add_enabled(request.is_some(), Button::new(label))
-            .clicked()
-        {
-            return request.map(Intent::Remote);
-        }
+        footer.review(label, request.map(Intent::Remote));
         None
     }
 }
@@ -210,7 +212,7 @@ impl Settings {
             if ui.button("Remove remote…").clicked() {
                 return Some(Intent::Remote(Request::Remove { name: name.clone() }));
             }
-            ui.separator();
+            ui.add_space(8.);
         }
         ui.strong("Add remote");
         field(ui, c, &mut self.name, "Remote name", 1024);

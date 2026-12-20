@@ -1,5 +1,6 @@
 //! Git tab layout. The navigation column collapses on small screens. Changes and history
 //! use the same patch pane, with a list-to-preview switch when the window is narrow.
+//! The `commit` module renders revision metadata and refs.
 //! The `changes` module draws Working Copy. Repository controls are in `toolbar`. Actions for each comparison are in `detail`. History tabs are in `inspector`.
 //! The `picker` collects approval. The `navigation` module connects worktrees and terminals.
 
@@ -9,6 +10,8 @@ use egui::{Frame, Margin, Panel, Ui};
 use witty_protocol::{GitPageView, GitQuery, TabId};
 
 mod changes;
+mod commit;
+pub(super) use commit::refs;
 mod detail;
 mod inspector;
 mod navigation;
@@ -22,10 +25,9 @@ pub(super) use navigation::{Lists, Sidebar};
 const COMPACT: f32 = 595.0;
 const SIDEBAR: f32 = 875.0;
 
-fn frame(c: &ChromeColors, fill: egui::Color32) -> Frame {
+fn frame(_c: &ChromeColors, fill: egui::Color32) -> Frame {
     Frame::new()
         .fill(fill)
-        .stroke(egui::Stroke::new(1., c.divider))
         .inner_margin(Margin::symmetric(12, 10))
 }
 
@@ -163,6 +165,7 @@ fn toolbar(
 
     Panel::top(("git-toolbar", tab))
         .resizable(false)
+        .show_separator_line(false)
         .frame(frame(c, c.git_panel))
         .show(ui, |ui| {
             let busy = matches!(
@@ -256,7 +259,7 @@ fn contents(
                 .show(ui, list);
         } else if page == GitPageView::History {
             let h = ui.available_height();
-            Panel::top(("git-history", tab))
+            let graph = Panel::top(("git-history", tab))
                 .resizable(true)
                 .default_size(h * 0.44)
                 .size_range(76.0..=(h - 184.0).max(76.0))
@@ -266,6 +269,7 @@ fn contents(
                     ui.set_min_height(ui.available_height());
                     list(ui);
                 });
+            handle(ui, graph.response.rect, c);
         } else {
             Panel::left(("git-paths", tab))
                 .resizable(true)
@@ -279,18 +283,21 @@ fn contents(
         picked = footer(ui, tab, view, c, state).or(picked);
     }
     if !compact || view.compact_patch {
-        egui::CentralPanel::default()
-            .frame(frame(c, c.field))
-            .show(ui, |ui| {
-                let result = if page == GitPageView::History {
-                    inspector::draw(ui, view, selection.as_ref(), c, tab, state)
-                } else {
-                    detail::draw(ui, view, selection.as_ref(), c, tab, state)
-                };
-                if let Some(action) = result {
-                    picked = Some(action);
-                }
-            });
+        let body = if page == GitPageView::History && view.review.here.commit.is_some() {
+            Frame::new().fill(c.field)
+        } else {
+            frame(c, c.field)
+        };
+        egui::CentralPanel::default().frame(body).show(ui, |ui| {
+            let result = if page == GitPageView::History {
+                inspector::draw(ui, view, selection.as_ref(), c, tab, state)
+            } else {
+                detail::draw(ui, view, selection.as_ref(), c, tab, state)
+            };
+            if let Some(action) = result {
+                picked = Some(action);
+            }
+        });
     }
     if matches!(picked, Some(Action::Read(_))) && !view.trees.selecting() {
         view.compact_patch = true;
@@ -318,4 +325,13 @@ fn footer(
             changes::footer(ui, &cx, state)
         })
         .inner
+}
+
+fn handle(ui: &Ui, rect: egui::Rect, c: &ChromeColors) {
+    let center = rect.center_bottom();
+    ui.painter().rect_filled(
+        egui::Rect::from_center_size(center - egui::vec2(0., 1.5), egui::vec2(38., 3.)),
+        2.,
+        c.button_edge,
+    );
 }

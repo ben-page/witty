@@ -1,9 +1,10 @@
 //! The graph owns the selection. These tabs change only what is read for that revision.
 use super::super::{
     explore,
+    icons::Icon,
     review::{Detail, Inspector},
 };
-use super::{Action, ChromeColors, Intent, View, detail, write};
+use super::{Action, ChromeColors, Intent, View, commit, detail, write};
 use egui::{Label, Panel, RichText, Stroke, Ui};
 use witty_protocol::{
     GitQuery, TabId,
@@ -16,39 +17,63 @@ use witty_protocol::{
 fn tabs(ui: &mut Ui, view: &View, at: &Oid, c: &ChromeColors) -> Option<Action> {
     let current = view.review.inspector();
     let mut action = None;
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 18.;
-        for (mode, title) in [
-            (Inspector::Commit, "Commit"),
-            (Inspector::Changes, "Changes"),
-            (Inspector::Tree, "File Tree"),
-        ] {
-            let active = mode == current;
-            let label =
-                RichText::new(title)
-                    .size(14.)
-                    .color(if active { c.link_text } else { c.text });
-            let r = ui.add(egui::Button::new(label).frame(false));
-            if active {
-                ui.painter()
-                    .hline(r.rect.x_range(), r.rect.bottom(), Stroke::new(2., c.accent));
-            }
-            if r.clicked()
-                && !(active
-                    && mode == Inspector::Changes
-                    && matches!(view.review.here.detail, Some(Detail::Explore(_))))
-            {
-                let intent = if mode == Inspector::Changes
-                    && let Some(Detail::Compare { range, .. }) = &view.review.here.detail
-                {
-                    Intent::Files(range.clone())
-                } else {
-                    mode.open(at.clone())
-                };
-                action = Some(Action::Review(intent));
-            }
-        }
-    });
+    let count = change_count(view);
+    egui::Frame::new()
+        .fill(c.well)
+        .inner_margin(egui::Margin::symmetric(12, 8))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            let icons = ui.available_width() >= 362.;
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 5.;
+                for (mode, title, icon, width) in [
+                    (Inspector::Commit, "Commit", Icon::Commit, 80.),
+                    (Inspector::Changes, "Changes", Icon::Changes, 104.),
+                    (Inspector::Tree, "File Tree", Icon::Tree, 78.),
+                ] {
+                    let active = mode == current;
+                    let badge = if mode == Inspector::Changes {
+                        count
+                    } else {
+                        None
+                    };
+                    let r = tab(ui, c, title, icons.then_some(icon), width, badge, active);
+                    if r.clicked()
+                        && !(active
+                            && mode == Inspector::Changes
+                            && matches!(view.review.here.detail, Some(Detail::Explore(_))))
+                    {
+                        let intent = if mode == Inspector::Changes
+                            && let Some(Detail::Compare { range, .. }) = &view.review.here.detail
+                        {
+                            Intent::Files(range.clone())
+                        } else {
+                            mode.open(at.clone())
+                        };
+                        action = Some(Action::Review(intent));
+                    }
+                }
+                if view.review.pair().is_none() {
+                    ui.add_space((ui.available_size_before_wrap().x - 108.).max(0.));
+                    ui.menu_button(
+                        RichText::new(format!("{}  ▾", detail::short(at))).monospace(),
+                        |ui| {
+                            ui.add(
+                                Label::new(RichText::new(at.as_str()).monospace())
+                                    .wrap()
+                                    .selectable(true),
+                            );
+                            if ui.button("Copy SHA").clicked() {
+                                ui.ctx().copy_text(at.to_string());
+                                ui.close();
+                            }
+                        },
+                    )
+                    .response
+                    .on_hover_text(at.as_str());
+                }
+            });
+        });
     if let Some((from, to)) = view.review.pair() {
         ui.horizontal(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -72,8 +97,77 @@ fn tabs(ui: &mut Ui, view: &View, at: &Oid, c: &ChromeColors) -> Option<Action> 
     } else if current != Inspector::Commit {
         revision(ui, view, at, None, c);
     }
-    ui.separator();
+    ui.add_space(3.);
     action
+}
+
+fn tab(
+    ui: &mut Ui,
+    c: &ChromeColors,
+    title: &str,
+    icon: Option<Icon>,
+    width: f32,
+    badge: Option<usize>,
+    active: bool,
+) -> egui::Response {
+    let size = egui::vec2(width + if icon.is_some() { 21. } else { 0. }, 31.);
+    let (rect, r) = ui.allocate_exact_size(size, egui::Sense::click());
+    r.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), active, title)
+    });
+    let (fill, edge, ink) = if active {
+        (c.tab_active, c.tab_active_edge, c.tab_active_text)
+    } else if r.hovered() || r.has_focus() {
+        (c.tab_hover, c.tab_hover_edge, c.text)
+    } else {
+        (c.tab, c.tab_edge, c.text)
+    };
+    let painter = ui.painter();
+    painter.rect(
+        rect,
+        7.,
+        fill,
+        Stroke::new(
+            1.,
+            if r.has_focus() || active && r.hovered() {
+                c.link_text
+            } else {
+                edge
+            },
+        ),
+        egui::StrokeKind::Inside,
+    );
+    let mut pos = rect.left_center() + egui::vec2(10., 0.);
+    if let Some(icon) = icon {
+        icon.paint(ui, pos + egui::vec2(7., 0.), ink);
+        pos.x += 21.;
+    }
+    let font = if active {
+        crate::chrome::medium(13.5)
+    } else {
+        egui::FontId::proportional(13.5)
+    };
+    painter.text(pos, egui::Align2::LEFT_CENTER, title, font, ink);
+    if let Some(n) = badge {
+        let mid = rect.right_center() - egui::vec2(17., 0.);
+        painter.rect_filled(
+            egui::Rect::from_center_size(mid, egui::vec2(28., 18.)),
+            8.,
+            c.well,
+        );
+        painter.text(
+            mid,
+            egui::Align2::CENTER_CENTER,
+            if n > 999 {
+                "999+".into()
+            } else {
+                n.to_string()
+            },
+            egui::FontId::proportional(11.),
+            c.text,
+        );
+    }
+    r
 }
 
 fn revision(
@@ -90,10 +184,11 @@ fn revision(
         if let Some((label, color)) = side {
             ui.add_sized([40., 18.], Label::new(RichText::new(label).color(color)));
         }
-        if ui
-            .link(RichText::new(detail::short(at)).monospace())
-            .on_hover_text(format!("Copy commit ID\n{at}"))
-            .clicked()
+        if side.is_some()
+            && ui
+                .link(RichText::new(detail::short(at)).monospace())
+                .on_hover_text(format!("Copy commit ID\n{at}"))
+                .clicked()
         {
             ui.ctx().copy_text(at.to_string());
         }
@@ -153,7 +248,7 @@ pub(super) fn draw(
                 .default_size(254.)
                 .size_range(180. ..=width * 0.46)
                 .resizable(true)
-                .frame(super::frame(c, c.field).inner_margin(5.))
+                .frame(egui::Frame::new().fill(c.git_panel).inner_margin(9.))
                 .show(ui, draw)
                 .inner
         } else {
@@ -174,120 +269,25 @@ pub(super) fn draw(
             .show(ui, |ui| detail::draw(ui, view, choice, c, tab, state));
         return preview.inner.or(action);
     }
-    detail::draw(ui, view, choice, c, tab, state).or(action)
+    egui::Frame::new()
+        .inner_margin(egui::Margin::symmetric(14, 8))
+        .show(ui, |ui| detail::draw(ui, view, choice, c, tab, state))
+        .inner
+        .or(action)
 }
 
-fn caption(ui: &mut Ui, text: &str, c: &ChromeColors) {
-    ui.allocate_ui_with_layout(
-        egui::vec2(82., 18.),
-        egui::Layout::left_to_right(egui::Align::Center),
-        |ui| {
-            ui.colored_label(c.dim, text);
-        },
-    );
-}
-
-/// A complete "git show --format=fuller --stat" has a separate envelope, indented
-/// message and optional diffstat. Unrecognized or incomplete output uses the raw viewer.
-pub(super) fn metadata(
-    ui: &mut Ui,
-    view: &View,
-    at: &Oid,
-    header: &str,
-    c: &ChromeColors,
-    action: &mut Option<Action>,
-) -> Option<()> {
-    let (envelope, body) = header.split_once("\n\n")?;
-    let value = |key: &str| {
-        envelope
-            .lines()
-            .find_map(|line| line.strip_prefix(key).map(str::trim))
-    };
-    let people = [
-        ("Author", value("Author:")?, value("AuthorDate:")?),
-        ("Committer", value("Commit:")?, value("CommitDate:")?),
-    ];
-    let (message, stat) = body
-        .split_once("\n---\n")
-        .or_else(|| body.trim_end().rsplit_once("\n\n"))
-        .unwrap_or((body, ""));
-    let data = &view.board.as_ref()?.data;
-    let commit = detail::find_commit(view, data, at);
-
-    let mut raw = ui.data_mut(|d| {
-        d.get_temp(egui::Id::unique(("commit-patch", at.as_str())))
-            .unwrap_or(false)
-    });
-    ui.horizontal_wrapped(|ui| {
-        if ui
-            .link(RichText::new(at.as_str()).monospace())
-            .on_hover_text("Copy commit ID")
-            .clicked()
-        {
-            ui.ctx().copy_text(at.to_string());
-        }
-        if ui.toggle_value(&mut raw, "Full patch").changed() {
-            ui.data_mut(|d| d.insert_temp(egui::Id::unique(("commit-patch", at.as_str())), raw));
-        }
-    });
-    if raw {
-        return None;
+fn change_count(view: &View) -> Option<usize> {
+    if view.review.here.detail.is_none() {
+        let header = view.preview.as_ref()?.commit_header()?;
+        return commit::Summary::parse(header)?.count();
     }
-    egui::ScrollArea::vertical()
-        .id_salt(("commit", at))
-        .show(ui, |ui| {
-            for (heading, name, date) in people {
-                ui.horizontal_wrapped(|ui| {
-                    caption(ui, heading, c);
-                    ui.colored_label(c.strong, name);
-                    ui.label(RichText::new(date).size(12.).color(c.dim));
-                });
-            }
-            if let Some(m) = commit {
-                if !m.parents.is_empty() {
-                    ui.horizontal_wrapped(|ui| {
-                        caption(ui, "Parents", c);
-                        for parent in &m.parents {
-                            if ui
-                                .link(detail::short(parent))
-                                .on_hover_text(parent.as_str())
-                                .clicked()
-                            {
-                                *action = Some(Action::Review(Intent::Inspect(parent.clone())));
-                            }
-                        }
-                    });
-                }
-                if !m.refs.is_empty() {
-                    ui.label(
-                        RichText::new(m.refs.as_str())
-                            .background_color(c.active)
-                            .color(c.link_text),
-                    );
-                }
-            }
-            let body = message
-                .lines()
-                .skip(1)
-                .map(|s| s.strip_prefix("    ").unwrap_or(s))
-                .collect::<Vec<_>>()
-                .join("\n");
-            if !body.trim().is_empty() {
-                ui.separator();
-                ui.label(body.trim());
-            }
-            if !stat.trim().is_empty() {
-                ui.separator();
-                let summary = stat.trim().lines().next_back().unwrap_or("Changed files");
-                ui.collapsing(summary, |ui| {
-                    ui.monospace(stat.trim_end());
-                    if ui.button("Inspect changes").clicked() {
-                        *action = Some(Action::Review(Intent::Files(Comparison::commit(
-                            at.clone(),
-                        ))));
-                    }
-                });
-            }
-        });
-    Some(())
+    match view
+        .review
+        .listing
+        .as_deref()
+        .or(view.review.explorer.as_deref())
+    {
+        Some(Page::Files(f)) if !f.more && !f.incomplete && f.page == 0 => Some(f.changes.len()),
+        _ => None,
+    }
 }

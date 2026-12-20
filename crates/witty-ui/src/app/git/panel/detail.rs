@@ -119,7 +119,7 @@ fn title(view: &View, data: &GitSnapshot, range: &Comparison) -> String {
     format!("Commit {}", short(to))
 }
 
-fn history_actions(
+pub(super) fn history_actions(
     ui: &mut Ui,
     view: &View,
     data: &GitSnapshot,
@@ -294,6 +294,24 @@ pub(super) fn draw(
     } else {
         String::new()
     };
+    if let Some(range) = &range
+        && range.from.is_none()
+        && view.review.here.detail.is_none()
+        && let Some(patch) = view.preview.as_ref()
+        && let Some(summary) = patch
+            .commit_header()
+            .and_then(super::commit::Summary::parse)
+    {
+        let (action, raw) = summary.show(ui, view, data, range, c, patch);
+        if raw
+            && view
+                .viewer
+                .draw(ui, patch, ("git-patch", &header, &range.to), c)
+        {
+            return choice.cloned().map(Action::Read);
+        }
+        return action;
+    }
     let compact = ui.available_width() < 540. && matches!(choice, Some(GitQuery::File { .. }));
     let mut action = if compact {
         None
@@ -327,16 +345,12 @@ pub(super) fn draw(
             }
         });
     }
-    ui.separator();
+    if range.is_some() {
+        ui.add_space(6.);
+    } else {
+        ui.separator();
+    }
     if let Some(patch) = &view.preview {
-        if let Some(range) = &range
-            && range.from.is_none()
-            && view.review.here.detail.is_none()
-            && let Some(header) = patch.commit_header()
-            && super::inspector::metadata(ui, view, &range.to, header, c, &mut action).is_some()
-        {
-            return action;
-        }
         let key = ("git-patch", &header, range.as_ref().map(|r| &r.to));
         if view.viewer.draw(ui, patch, key, c) {
             return choice.cloned().map(Action::Read);

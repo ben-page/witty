@@ -33,8 +33,14 @@ pub(super) fn name_dialog(
 ) -> Option<Named> {
     match dialog {
         Dialog::Rename { tab, text } => {
-            let prompt = "Rename tab (leave empty to use the program's title)";
-            let title = rename_dialog(ctx, chrome, prompt, "Rename", text, close)?;
+            let title = rename_dialog(
+                ctx,
+                chrome,
+                "Rename tab",
+                Some("Leave empty to use the program’s title."),
+                text,
+                close,
+            )?;
             Some(Named::Send(Some(ClientMsg::RenameTab {
                 tab: *tab,
                 title: (!title.is_empty()).then_some(title),
@@ -45,7 +51,7 @@ pub(super) fn name_dialog(
             current,
             text,
         } => {
-            let name = rename_dialog(ctx, chrome, "Rename workspace", "Rename", text, close)?;
+            let name = rename_dialog(ctx, chrome, "Rename workspace", None, text, close)?;
             Some(Named::Send(rename_message(*workspace, current, &name)))
         }
         Dialog::NewWorkspace { text, folder } => folder.show(ctx, chrome, text, close, files, home),
@@ -54,20 +60,23 @@ pub(super) fn name_dialog(
 }
 
 /// A name dialog for one frame: `prompt`, the text field (focused), then
-/// the `ok` button, the dialog's primary one (Rename, Create; or Enter in
+/// the primary Rename button (or Enter in
 /// the field), and Cancel (or Escape). Sets `close` when the user is done; returns the confirmed name,
 /// cut by [`cut_name`] (empty when the field was left empty).
 fn rename_dialog(
     ctx: &Context,
     chrome: &ChromeColors,
     prompt: &str,
-    ok: &str,
+    hint: Option<&str>,
     text: &mut String,
     close: &mut bool,
 ) -> Option<WireName> {
     let mut enter = false;
     let body = |ui: &mut Ui| {
-        ui.label(prompt);
+        ui.heading(prompt);
+        if let Some(hint) = hint {
+            ui.weak(hint);
+        }
         let edit = text_field(ui, chrome, TextEdit::singleline(text));
         // Once, when the dialog opens: Tab must be able to leave the field.
         let opening = super::dialog_slot::opening(ui.ctx());
@@ -79,7 +88,7 @@ fn rename_dialog(
         enter = edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
     };
     let (rename, cancel) = dialog_frame::dialog(ctx, NARROW, body, |ui| {
-        let rename = dialog_frame::primary_button(ui, ok, chrome).clicked();
+        let rename = dialog_frame::primary_button(ui, "Rename", chrome).clicked();
         (rename, ui.button("Cancel").clicked())
     });
     if rename || enter {

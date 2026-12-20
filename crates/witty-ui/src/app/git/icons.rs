@@ -15,6 +15,9 @@ pub(super) enum Icon {
     Pin,
     Filter,
     Inspect,
+    Commit,
+    Changes,
+    Tree,
 }
 
 impl Icon {
@@ -59,6 +62,14 @@ impl Icon {
                 (-1.5, 0.),
                 (-6., -6.),
             ]),
+            Self::Commit => commit(ui, mid, s),
+            Self::Changes => {
+                frame(11., 14.);
+                line(&[(-2., -2.), (2., -2.)]);
+                line(&[(0., -4.), (0., 0.)]);
+                line(&[(-2., 3.), (2., 3.)]);
+            }
+            Self::Tree => tree(ui, mid, s),
             Self::Inspect => {
                 line(INSPECT_OUTLINE);
                 p.circle_filled(mid, 2.3, ink);
@@ -146,3 +157,25 @@ const INSPECT_OUTLINE: &[(f32, f32)] = &[
     (-4., 3.5),
     (-7., 0.),
 ];
+
+fn tree(ui: &Ui, mid: Pos2, s: Stroke) {
+    let p = ui.painter();
+    p.line_segment([mid + vec2(-6., -6.), mid + vec2(-6., 5.)], s);
+    for y in [-4., 5.] {
+        p.line_segment([mid + vec2(-6., y), mid + vec2(-2., y)], s);
+        p.rect_stroke(
+            egui::Rect::from_center_size(mid + vec2(2.5, y), vec2(8., 5.)),
+            1.,
+            s,
+            egui::StrokeKind::Middle,
+        );
+    }
+}
+
+fn commit(ui: &Ui, mid: Pos2, s: Stroke) {
+    let p = ui.painter();
+    for x in [-1., 1.] {
+        p.line_segment([mid + vec2(7. * x, 0.), mid + vec2(3. * x, 0.)], s);
+    }
+    p.circle_stroke(mid, 3., s);
+}

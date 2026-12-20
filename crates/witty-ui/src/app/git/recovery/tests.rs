@@ -110,3 +110,26 @@ fn completed_bisect_offers_reset_and_expired_rows_require_a_refresh() {
     w.generation += 1;
     text(&w.render(None, Vec::new()).0, "The snapshot changed");
 }
+
+#[test]
+fn polished_recovery_chooses_one_source_and_rejects_a_filtered_out_target() {
+    let mut w = Window::new(Page::Log);
+    let entry = |s| witty_protocol::write::recovery::Entry {
+        oid: Oid::cut("a".repeat(40)),
+        label: WireText::cut(s),
+    };
+    w.state.details(
+        1,
+        &Details::Log([entry("HEAD@{1}   Subject"), entry("main@{1}   Subject")].into()),
+    );
+    w.click("main@{1}");
+    assert_eq!(w.state.log_row, Some(1));
+    w.state.name = "saved".into();
+    assert!(matches!(
+        w.click("Review recovery"),
+        Some(Intent::Recovery(Request::Recover { .. }))
+    ));
+    w.state.filter = "HEAD".into();
+    assert!(w.click("Review recovery").is_none());
+    text(&w.render(None, Vec::new()).0, "1 of 2 entries");
+}

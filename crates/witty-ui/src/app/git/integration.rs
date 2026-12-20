@@ -3,7 +3,7 @@
 //! `page` bounds text layout. `tests` exercises recovery and both layouts.
 
 use super::write::{Context, Intent};
-use egui::{Modal, ScrollArea, Ui};
+use egui::Ui;
 use witty_protocol::review::{Oid, PathKey};
 use witty_protocol::write::integration::{Action, Details, Kind, Request, Resolution};
 
@@ -116,57 +116,56 @@ impl State {
         if !self.open {
             return None;
         }
-        let area = ui.ctx().content_rect();
-        let max = if self.editor.is_some() { 1100.0 } else { 680.0 };
+        let cap = if self.editor.is_some() { 1100. } else { 720. };
         let mut close = false;
-        let response =
-            Modal::new(ui.scope_id().with(("git-integrate", cx.tab))).show(ui.ctx(), |ui| {
-                ui.set_max_height((area.height() - 56.0).max(70.0));
-                ui.set_width((area.width() - 48.0).clamp(100.0, max));
-                ui.horizontal_wrapped(|ui| {
-                    let label = if self.dirty() {
+        let (result, dismiss) = ui
+            .push_id(("git-integrate", cx.tab), |ui| {
+                super::write::modal(ui, "integration", cx.c, cap, |ui, footer| {
+                    footer.close = if self.dirty() {
                         "Close and keep edits"
                     } else {
                         "Close"
                     };
-                    if ui.button(label).clicked() {
-                        close = true;
-                    }
-                    if self.dirty() && ui.button("Discard edits…").clicked() {
+                    if self.dirty() && !self.discard && ui.button("Discard edits…").clicked() {
                         self.discard = true;
                     }
-                });
-                if self.discard {
-                    ui.colored_label(cx.c.warn_text, "Permanently discard this unsaved result?");
-                    ui.horizontal(|ui| {
-                        if ui.button("Discard unsaved result").clicked() {
-                            self.draft = None;
-                            self.editor = None;
-                            close = true;
-                        }
-                        if ui.button("Keep editing").clicked() {
-                            self.discard = false;
-                        }
-                    });
-                    return None;
-                }
-                ScrollArea::vertical()
-                    .max_height((area.height() - 110.0).max(60.0))
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| self.content(ui, cx))
-                    .inner
-            });
-        if close || response.should_close() {
+                    if self.discard {
+                        ui.colored_label(
+                            cx.c.warn_text,
+                            "Permanently discard this unsaved result?",
+                        );
+                        ui.horizontal(|ui| {
+                            if ui.button("Discard unsaved result").clicked() {
+                                self.draft = None;
+                                self.editor = None;
+                                close = true;
+                            }
+                            if ui.button("Keep editing").clicked() {
+                                self.discard = false;
+                            }
+                        });
+                        return None;
+                    }
+                    self.content(ui, cx, footer)
+                })
+            })
+            .inner;
+        if close || dismiss {
             self.reset();
             ui.ctx().request_repaint();
             return None;
         }
-        response.inner.map(Intent::Integration)
+        result.map(Intent::Integration)
     }
 
-    fn content(&mut self, ui: &mut Ui, cx: &Context<'_>) -> Option<Request> {
+    fn content(
+        &mut self,
+        ui: &mut Ui,
+        cx: &Context<'_>,
+        footer: &mut super::write::Footer<'_, Request>,
+    ) -> Option<Request> {
         if let Some(picker) = &mut self.picker {
-            return picker.show(ui, cx);
+            return picker.show(ui, cx, footer);
         }
         ui.heading("Resolve conflict");
         if let Some(saved) = &self.draft {

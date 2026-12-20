@@ -262,8 +262,7 @@ impl State {
             self.show_details = false;
             return;
         };
-        let mut close = false;
-        let (_, dismiss) = modal(ui, "git-outcome", |ui| {
+        let (_, dismiss) = modal::<()>(ui, "git-outcome", c, 720., |ui, _| {
             ui.heading(if outcome.success {
                 "Git completed"
             } else {
@@ -277,10 +276,9 @@ impl State {
                 ui.monospace(id.as_str());
             }
             paged(ui, &outcome.detail, &mut self.review_page);
-            close = ui.button("Close").clicked();
             None
         });
-        if close || dismiss {
+        if dismiss {
             self.show_details = false;
         }
     }
@@ -293,30 +291,20 @@ fn decision(
     page: &mut usize,
     c: &ChromeColors,
 ) -> Option<Intent> {
-    let (choice, dismiss) = modal(ui, "git-review", |ui| {
+    let (choice, dismiss) = modal(ui, "git-review", c, 740., |ui, footer| {
         ui.heading(review.title.as_str());
-        ui.monospace(review.folder.as_str());
+        ui.weak(review.folder.as_str());
         if let Some(peer) = &review.watch {
             ui.colored_label(c.warn_text,format!("Also fetch {peer} every five minutes while this tab is active. Background fetches cannot ask for credentials."));
         }
-        ui.separator();
-        paged(ui, &review.description, page);
-        ui.separator();
-        ui.horizontal_wrapped(|ui| {
-            if ui.button("Cancel").clicked() {
-                return Some(Intent::Control(Command::Cancel(id)));
-            }
-            let color = if review.destructive {
-                c.error_text
-            } else {
-                c.strong
-            };
-            let yes = Button::new(RichText::new(review.confirm.as_str()).strong().color(color));
-            ui.add(yes)
-                .clicked()
-                .then_some(Intent::Control(Command::Confirm(id)))
-        })
-        .inner
+        crate::app::dialog_frame::inset(ui).show(ui, |ui| paged(ui, &review.description, page));
+        footer.close = "Cancel";
+        footer.destructive = review.destructive;
+        footer.review(
+            review.confirm.as_str(),
+            Some(Intent::Control(Command::Confirm(id))),
+        );
+        None
     });
     if dismiss {
         Some(Intent::Control(Command::Cancel(id)))
@@ -357,10 +345,9 @@ fn paged(ui: &mut Ui, body: &str, page: &mut usize) {
 
 impl Prompt {
     fn ask(&mut self, ui: &Ui, operation: u64, c: &ChromeColors) -> Option<Intent> {
-        let mut deny = false;
         let mut submit = false;
         let host = self.kind == Kind::Host;
-        let (_, dismiss) = modal(ui, "git-prompt", |ui| {
+        let (send, dismiss) = modal(ui, "git-prompt", c, 510., |ui, footer| {
             ui.heading(if host {
                 "Verify SSH host"
             } else {
@@ -373,7 +360,9 @@ impl Prompt {
                     "Check this fingerprint with the server administrator before you accept it.",
                 );
             } else {
-                let response = ui.add(
+                let response = crate::chrome::text_field(
+                    ui,
+                    c,
                     TextEdit::singleline(&mut self.answer)
                         .id_salt(("git-auth", operation, self.id))
                         .char_limit(4097)
@@ -403,21 +392,18 @@ impl Prompt {
                     && self.answer.len() <= 4096
                     && !self.answer.chars().any(char::is_control));
             submit &= enabled;
-            ui.horizontal_wrapped(|ui| {
-                deny = ui.button(if host { "Reject" } else { "Cancel" }).clicked();
-                submit |= ui
-                    .add_enabled(
-                        enabled,
-                        Button::new(if host { "Accept fingerprint" } else { "Send" }),
-                    )
-                    .clicked();
-            });
+            footer.close = if host { "Reject" } else { "Cancel" };
+            footer.review(
+                if host { "Accept fingerprint" } else { "Send" },
+                enabled.then_some(()),
+            );
             None
         });
-        if !submit && !deny && !dismiss {
+        submit |= send.is_some();
+        if !submit && !dismiss {
             return None;
         }
-        let answer = (submit && !dismiss && !deny).then(|| {
+        let answer = (submit && !dismiss).then(|| {
             WireText::cut(if host {
                 "yes".into()
             } else {

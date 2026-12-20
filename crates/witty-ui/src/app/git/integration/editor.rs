@@ -122,6 +122,7 @@ impl Editor {
     }
 
     pub fn show(&mut self, ui: &mut Ui, c: &ChromeColors) -> Option<Request> {
+        ui.spacing_mut().item_spacing.y = 4.;
         ui.strong(self.data.label.as_str());
         ui.colored_label(c.dim, self.data.ongoing.label());
         if self.saved {
@@ -139,7 +140,6 @@ impl Editor {
                 for (i, col) in columns.iter_mut().enumerate() {
                     let pane = egui::Frame::new()
                         .fill(c.field)
-                        .stroke(egui::Stroke::new(1., c.divider))
                         .inner_margin(8.)
                         .corner_radius(4.);
                     if let Some(action) = pane
@@ -155,13 +155,13 @@ impl Editor {
             });
         } else {
             for i in 0..3 {
-                ui.separator();
+                ui.add_space(8.);
                 if let Some(action) = self.pane(ui, i) {
                     result = Some(self.request(action));
                 }
             }
         }
-        ui.separator();
+        ui.add_space(8.);
         if let Some(request) = self.working(ui, c) {
             result = Some(request);
         }

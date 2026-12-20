@@ -73,7 +73,6 @@ impl State {
             }
         });
         let page = self.page.filter(|p| p.new_repository())?;
-        let mut close = false;
         let draft = if page == Page::Clone {
             &mut self.clone_draft
         } else {
@@ -81,19 +80,19 @@ impl State {
         };
         let (result, dismiss) = ui
             .push_id(("new-repository", tab, page), |ui| {
-                write::modal(ui, "new-repository", |ui| {
+                write::modal(ui, "new-repository", c, 510., |ui, footer| {
+                    footer.close = "Cancel";
                     ui.horizontal_wrapped(|ui| {
                         ui.heading(page.title());
-                        close = ui.button("Close").clicked();
                         if draft.dirty() && ui.button("Discard draft").clicked() {
                             *draft = setup::New::default();
                         }
                     });
-                    draft.draw(ui, c, page == Page::Clone)
+                    draft.draw(ui, c, page == Page::Clone, footer)
                 })
             })
             .inner;
-        if close || dismiss {
+        if dismiss {
             self.reset();
         }
         result
@@ -189,32 +188,44 @@ impl State {
 
     pub(super) fn draw(&mut self, ui: &mut Ui, cx: &Context<'_>) -> Option<Intent> {
         let page = self.page.filter(|p| !p.new_repository())?;
-        let mut close = false;
         let (result, dismiss) = ui
             .push_id(("remote", cx.tab, page), |ui| {
-                write::modal(ui, "remote", |ui| {
-                    ui.horizontal_wrapped(|ui| {
+                write::modal(
+                    ui,
+                    "remote",
+                    cx.c,
+                    match page {
+                        Page::Changes | Page::Peers => 800.,
+                        Page::Push => 590.,
+                        _ => 520.,
+                    },
+                    |ui, footer| {
                         ui.heading(page.title());
-                        close = ui.button("Close").clicked();
                         if page == Page::Peers
                             && self.settings.dirty()
                             && ui.button("Discard all remote drafts").clicked()
                         {
                             self.settings = setup::Settings::default();
                         }
-                    });
-                    self.body(ui, cx, page)
-                })
+                        self.body(ui, cx, page, footer)
+                    },
+                )
             })
             .inner;
-        if close || dismiss || matches!(result, Some(Intent::Review(_))) {
+        if dismiss || matches!(result, Some(Intent::Review(_))) {
             self.reset();
         }
         result
     }
 
-    fn body(&mut self, ui: &mut Ui, cx: &Context<'_>, page: Page) -> Option<Intent> {
-        ui.label(cx.data.root.as_str());
+    fn body(
+        &mut self,
+        ui: &mut Ui,
+        cx: &Context<'_>,
+        page: Page,
+        footer: &mut write::Footer<'_>,
+    ) -> Option<Intent> {
+        ui.weak(cx.data.root.as_str());
         if cx.generation != self.generation {
             ui.colored_label(
                 cx.c.warn_text,
@@ -232,7 +243,7 @@ impl State {
                 cx.data.branch
             ));
         }
-        ui.separator();
+        ui.add_space(8.);
         if self.details.as_ref().is_some_and(|d| d.partial) || cx.data.incomplete {
             ui.colored_label(cx.c.warn_text, "Some names or changes were omitted.");
         }
@@ -242,7 +253,7 @@ impl State {
                 return Some(Intent::Remote(Request::Inspect));
             }
         }
-        self.contents(ui, cx, page)
+        self.contents(ui, cx, page, footer)
     }
 
     fn refresh(&mut self, cx: &Context<'_>) {
@@ -260,7 +271,13 @@ impl State {
         self.transport.refresh();
     }
 
-    fn contents(&mut self, ui: &mut Ui, cx: &Context<'_>, page: Page) -> Option<Intent> {
+    fn contents(
+        &mut self,
+        ui: &mut Ui,
+        cx: &Context<'_>,
+        page: Page,
+        footer: &mut write::Footer<'_>,
+    ) -> Option<Intent> {
         if page == Page::Changes {
             return self.changes(ui, cx);
         }
@@ -291,9 +308,9 @@ impl State {
             return None;
         };
         match page {
-            Page::Fetch => self.transport.fetch(ui, cx, peer),
-            Page::Pull => self.transport.pull(ui, cx, &self.refs, peer),
-            Page::Push => self.transport.push(ui, cx, &self.refs, peer),
+            Page::Fetch => self.transport.fetch(ui, cx, peer, footer),
+            Page::Pull => self.transport.pull(ui, cx, &self.refs, peer, footer),
+            Page::Push => self.transport.push(ui, cx, &self.refs, peer, footer),
             _ => None,
         }
     }
@@ -338,8 +355,8 @@ impl State {
         }
         ui.weak("Based on locally fetched commits. Fetch to update these lists.");
         ui.horizontal_wrapped(|ui| {
-            ui.selectable_value(&mut self.incoming, true, "Incoming");
-            ui.selectable_value(&mut self.incoming, false, "Outgoing");
+            write::mode(ui, &mut self.incoming, true, "Incoming");
+            write::mode(ui, &mut self.incoming, false, "Outgoing");
         });
         let rows = if self.incoming {
             &items.incoming
@@ -378,8 +395,9 @@ fn changes(ui: &mut Ui, rows: &[Change]) -> Option<Intent> {
 
 fn field(ui: &mut Ui, c: &ChromeColors, value: &mut String, hint: &str, max: usize) -> bool {
     // An oversized paste must remain invalid rather than selecting its leading prefix.
+    ui.label(hint);
     let edit = TextEdit::singleline(value)
-        .hint_text(hint)
+        .margin(egui::Margin::symmetric(9, 7))
         .char_limit(max + 1)
         .desired_width(ui.available_width());
     chrome::text_field(ui, c, edit).changed()

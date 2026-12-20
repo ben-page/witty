@@ -512,3 +512,41 @@ fn check_sidebar_icons(out: &egui::FullOutput, dim: egui::Color32) {
         assert_eq!(marker.stroke.color, egui::epaint::ColorMode::Solid(dim));
     }
 }
+
+#[test]
+fn polished_inspector_separates_refs_and_opens_the_change_summary() {
+    use crate::app::test_support::button;
+    let mut app = board();
+    let view = app.git.views.get_mut(&TabId(9)).unwrap();
+    view.board.as_mut().unwrap().data.commits[0].refs =
+        WireText::cut("HEAD, topic,with-comma, tag: v1");
+    view.preview = Some(super::super::super::diff::Patch::new(
+        format!(
+            "commit {}\nAuthor: Ada\nAuthorDate: 2026-01-01\nCommit: Ada\nCommitDate: 2026-01-01\n\n    Latest\n    \n    Message body\n---\n file | 1 +\n 1 file changed, 1 insertion(+)\n\ndiff --git a/file b/file\n",
+            "a".repeat(40)
+        ),
+        false,
+    ));
+    let out = app.frame(FrameIn::idle());
+    let tab = button(&out, "Commit");
+    assert!(tab.height() >= 28. && tab.right() < button(&out, "Changes").left());
+    let chip = |name: &str| {
+        shapes(&out)
+            .into_iter()
+            .find_map(|s| match s {
+                egui::Shape::Text(t) if t.pos.y > tab.bottom() && t.galley.text() == name => {
+                    Some(t.galley.rect.translate(t.pos.to_vec2()))
+                }
+                _ => None,
+            })
+            .unwrap()
+    };
+    assert!(chip("HEAD").right() < chip("topic,with-comma").left());
+    assert!(chip("topic,with-comma").right() < chip("v1").left());
+    assert!(chip("Message body").top() > chip("Latest").bottom());
+    assert!(chip("Ada").top() < chip("Message body").top());
+    text(&out, "Copy patch");
+    click(&mut app, "1 file changed");
+    app.frame(FrameIn::idle());
+    assert!(matches!(read_sent(&app).1, GitQuery::Explore(_)));
+}

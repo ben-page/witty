@@ -14,11 +14,16 @@ pub(super) enum Section {
 impl State {
     pub(super) fn preferences(&mut self, ui: &mut Ui, cx: &Context<'_>) -> Option<Intent> {
         ui.horizontal_wrapped(|ui| {
-            ui.selectable_value(&mut self.section, Section::Profiles, "Identity profiles");
-            ui.selectable_value(&mut self.section, Section::Actions, "Actions and diff");
-            ui.selectable_value(&mut self.section, Section::Issues, "Issue links");
+            super::super::write::mode(
+                ui,
+                &mut self.section,
+                Section::Profiles,
+                "Identity profiles",
+            );
+            super::super::write::mode(ui, &mut self.section, Section::Actions, "Actions and diff");
+            super::super::write::mode(ui, &mut self.section, Section::Issues, "Issue links");
         });
-        ui.separator();
+        ui.add_space(8.);
         ui.weak("Saved in Witty for this repository and all its worktrees.");
         match self.section {
             Section::Profiles => {
@@ -101,7 +106,7 @@ impl State {
         let mut intent = None;
         for (index, t) in (0u32..).zip(&mut self.settings.tools) {
             ui.push_id(index, |ui| {
-                ui.separator();
+                ui.add_space(8.);
                 ui.horizontal_wrapped(|ui| {
                     ui.strong(if t.name.is_empty() {
                         "New action"

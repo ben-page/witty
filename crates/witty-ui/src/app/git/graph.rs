@@ -12,6 +12,7 @@ use witty_protocol::{
 
 mod controls;
 mod paint;
+pub(super) use paint::lane_colors;
 mod refs;
 pub(super) use refs::Picker;
 #[cfg(test)]

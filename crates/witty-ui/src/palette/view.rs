@@ -163,11 +163,13 @@ pub fn show(
         });
     }
 
-    let width = WIDTH.min(ctx.content_rect().width() * 0.9);
+    let frame = crate::chrome::dialog_frame(ctx);
+    let width =
+        (WIDTH.min(ctx.content_rect().width() * 0.9) - frame.total_margin().sum().x).max(1.);
     let mut query = std::mem::take(&mut p.query);
     let mut changed = false;
     let mut mouse = RowMouse::default();
-    let res = Modal::new(modal_id()).show(ctx, |ui| {
+    let res = Modal::new(modal_id()).frame(frame).show(ctx, |ui| {
         ui.set_width(width);
         let edit = text_field(
             ui,
@@ -180,7 +182,7 @@ pub fn show(
             edit.request_focus();
         }
         changed = edit.changed();
-        ui.add_space(4.0);
+        ui.add_space(8.0);
         mouse = draw_rows(ui, p, facts, width, colors, enabled);
     });
     if changed {

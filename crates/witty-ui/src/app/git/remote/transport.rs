@@ -1,10 +1,11 @@
 //! One remote, one reviewed branch or tag. Never carry a publication target into a deletion.
 
+use super::super::write::Footer;
 use super::{
     Context, Intent, Name, Request, field,
     names::{Index, Picker},
 };
-use egui::{Button, Ui};
+use egui::Ui;
 use witty_core::git::manage::valid_name;
 use witty_protocol::write::remote::{Mode, Strategy};
 
@@ -85,16 +86,24 @@ impl Transport {
         self.target = Picker::default();
     }
 
-    pub fn fetch(&mut self, ui: &mut Ui, cx: &Context<'_>, name: &Name) -> Option<Intent> {
+    pub fn fetch(
+        &mut self,
+        ui: &mut Ui,
+        cx: &Context<'_>,
+        name: &Name,
+        footer: &mut Footer<'_>,
+    ) -> Option<Intent> {
         ui.label("Update local tracking refs without changing working files.");
         ui.checkbox(&mut self.prune, "Prune stale tracking refs");
-        if ui.button("Review fetch").clicked() {
-            return Some(Intent::Remote(Request::Fetch {
+        footer.review(
+            "Review fetch",
+            Some(Intent::Remote(Request::Fetch {
                 name: name.clone(),
                 prune: self.prune,
-            }));
-        }
-        ui.separator();
+            })),
+        );
+        ui.add_space(8.);
+        ui.strong("Automatic fetch");
         let mut enabled = cx.background == Some(name.as_str());
         if ui
             .checkbox(&mut enabled, "Fetch every five minutes")
@@ -115,6 +124,7 @@ impl Transport {
         cx: &Context<'_>,
         refs: &Index,
         name: &Name,
+        footer: &mut Footer<'_>,
     ) -> Option<Intent> {
         let Some(local) = &refs.current else {
             ui.weak("Check out a local branch before pulling.");
@@ -151,24 +161,27 @@ impl Transport {
             );
             return None;
         }
-        if ui
-            .add_enabled(valid_name(&self.branch), Button::new("Review pull"))
-            .clicked()
-        {
-            return Some(Intent::Remote(Request::Pull {
-                name: name.clone(),
-                branch: Name::try_new(&self.branch).ok()?,
-                strategy: self.strategy,
-            }));
-        }
+        footer.review(
+            "Review pull",
+            Name::try_new(&self.branch)
+                .ok()
+                .filter(|_| valid_name(&self.branch))
+                .map(|branch| {
+                    Intent::Remote(Request::Pull {
+                        name: name.clone(),
+                        branch,
+                        strategy: self.strategy,
+                    })
+                }),
+        );
         None
     }
 
     fn controls(&mut self, ui: &mut Ui, refs: &Index, name: &Name) {
         let previous = (self.tag, self.mode);
         ui.horizontal_wrapped(|ui| {
-            ui.selectable_value(&mut self.tag, false, "Branch");
-            ui.selectable_value(&mut self.tag, true, "Tag");
+            super::super::write::mode(ui, &mut self.tag, false, "Branch");
+            super::super::write::mode(ui, &mut self.tag, true, "Tag");
         });
         ui.horizontal_wrapped(|ui| {
             ui.radio_value(&mut self.mode, Mode::Publish, "Publish or advance");
@@ -193,6 +206,7 @@ impl Transport {
         cx: &Context<'_>,
         refs: &Index,
         name: &Name,
+        footer: &mut Footer<'_>,
     ) -> Option<Intent> {
         self.controls(ui, refs, name);
         let local = if self.tag { &refs.tags } else { &refs.branches };
@@ -214,12 +228,11 @@ impl Transport {
                 self.reset_destination(refs, name);
             }
         }
-        ui.label(format!("Remote {label} on {name}"));
         let mut changed = field(
             ui,
             cx.c,
             &mut self.destination,
-            "Short destination name",
+            &format!("Remote {label} on {name}"),
             1024,
         );
         let (hint, targets) = if self.tag {
@@ -264,21 +277,24 @@ impl Transport {
                     .source
                     .as_ref()
                     .is_some_and(|source| local.contains(source)));
-        if ui.add_enabled(active, Button::new(submit)).clicked() {
-            let source = if self.mode == Mode::Delete {
-                Name::default()
-            } else {
-                self.source.clone()?
-            };
-            return Some(Intent::Remote(Request::Push {
-                name: name.clone(),
-                source,
-                destination: Name::try_new(&self.destination).ok()?,
-                tag: self.tag,
-                mode: self.mode,
-                track: self.track && !self.tag && self.mode != Mode::Delete,
-            }));
-        }
+        let action = active
+            .then(|| {
+                let source = if self.mode == Mode::Delete {
+                    Name::default()
+                } else {
+                    self.source.clone()?
+                };
+                Some(Intent::Remote(Request::Push {
+                    name: name.clone(),
+                    source,
+                    destination: Name::try_new(&self.destination).ok()?,
+                    tag: self.tag,
+                    mode: self.mode,
+                    track: self.track && !self.tag && self.mode != Mode::Delete,
+                }))
+            })
+            .flatten();
+        footer.review(submit, action);
         None
     }
 }
