@@ -37,6 +37,8 @@ pub(crate) mod process;
 /// `/proc` readers.
 #[cfg(target_os = "linux")]
 pub(crate) mod procfs;
+/// Installed shells and commands.
+pub(crate) mod programs;
 /// The PTY master's descriptor and the PTY writer's wake-up (feature `pty`).
 #[cfg(feature = "pty")]
 pub(crate) mod pty;

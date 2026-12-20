@@ -16,6 +16,7 @@ mod reaper;
 mod xdg;
 
 pub use xdg::XdgDesktop;
+pub(crate) use xdg::login_shell_stdout;
 
 /// Told why an opener that started then failed: a program the desktop ran for [`Desktop::open_url`],
 /// [`Desktop::open_path`] or [`Desktop::spawn_detached`].

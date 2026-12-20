@@ -98,6 +98,7 @@ mod mounts;
 #[cfg(unix)]
 mod open;
 pub mod probe;
+mod programs;
 mod token;
 #[cfg(unix)]
 mod unix;
@@ -120,6 +121,7 @@ pub use keys::{
 pub use mounts::{MountTable, NoMountTable};
 #[cfg(unix)]
 pub use open::{Desktop, DesktopApp, DesktopQueries, OnOpenerFailure, ShellEditor, XdgDesktop};
+pub use programs::{Found, FoundShell, ProgramFinder};
 /// The window handle traits the `WindowSession`, `TokenSource` and `Activator` methods take, at the version this
 /// crate uses.
 #[cfg(feature = "window-session")]
@@ -179,6 +181,8 @@ pub use unix::process::{
 pub use unix::procfs::{
     MAX_GROUP_MEMBERS, ProcFs, ProcIdentity, proc_cwd, proc_identity, process_name, shares_mounts,
 };
+#[cfg(unix)]
+pub use unix::programs::{UnixPrograms, login_shell_path_until};
 #[cfg(all(unix, target_os = "linux", feature = "pty"))]
 pub use unix::pty::{Waker, Writable, attach_pty, poll_writable_or_woken, pty_shell};
 #[cfg(all(unix, feature = "pty"))]

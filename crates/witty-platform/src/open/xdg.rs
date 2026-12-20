@@ -141,11 +141,7 @@ impl XdgDesktop {
 
     fn editor(deadline: Option<Instant>) -> Option<ShellEditor> {
         let shell = crate::login_shell()?;
-        let out = bounded_stdout(
-            Command::new(shell).args(["-l", "-i", "-c", "exec env"]),
-            LOGIN_SHELL_TIMEOUT,
-            deadline,
-        )?;
+        let out = login_shell_stdout(Path::new(&shell), "exec env", LOGIN_SHELL_TIMEOUT, deadline)?;
         Some(editor_vars(&out))
     }
 
@@ -193,6 +189,20 @@ pub(super) fn xdg_open_failure(status: ExitStatus) -> Option<String> {
         (None, Some(signal)) => format!("xdg-open was stopped by signal {signal}"),
     };
     Some(text)
+}
+
+/// Runs a fixed query with the user's interactive login environment and a caller-specific budget.
+pub(crate) fn login_shell_stdout(
+    shell: &Path,
+    script: &str,
+    limit: Duration,
+    deadline: Option<Instant>,
+) -> Option<Vec<u8>> {
+    bounded_stdout(
+        Command::new(shell).args(["-l", "-i", "-c", script]),
+        limit,
+        deadline,
+    )
 }
 
 /// How long the login shell may take to start and print its environment: an interactive shell's startup files
