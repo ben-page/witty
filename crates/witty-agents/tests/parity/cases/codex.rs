@@ -24,6 +24,7 @@ pub fn codex() -> ParityCase {
         mark: |row| match row {
             Row::DetectByProcess
             | Row::BehindShell
+            | Row::SessionAndTitle
             | Row::Resume
             | Row::BuiltinProfile
             | Row::UserDocs
@@ -32,7 +33,6 @@ pub fn codex() -> ParityCase {
             | Row::DetectByHook
             | Row::DetectByStatus
             | Row::FileRoots => Mark::Supported,
-            Row::SessionAndTitle => Mark::KnownGap(741),
             Row::LaunchHooks | Row::GlobalHooks => Mark::KnownGap(743),
             Row::ActivityFromHooks | Row::ActivityFromFiles => Mark::KnownGap(709),
         },
@@ -83,4 +83,5 @@ fn named_thread_resolves_from_the_index() {
     let session = witty_core::AgentSessionId::new(sample.expect.session).unwrap();
     let outputs = crate::rows::from_files(&sample, false);
     assert!(outputs.contains(&witty_core::AgentOutput::Session(session)));
+    assert!(outputs.contains(&witty_core::AgentOutput::Title("parity sample".into())));
 }

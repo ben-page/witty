@@ -1,7 +1,6 @@
 //! Codex CLI session recovery. The shared app server can own many threads from the same
 //! working folder. Match the foreground CLI's title against its local thread index instead.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use witty_core::{
@@ -9,11 +8,13 @@ use witty_core::{
     Detection, ForegroundProcess, MonitorContext,
 };
 
+mod index;
 mod process;
 
 #[cfg(test)]
 mod tests;
 
+use index::Index;
 use process::local_cli;
 
 const ADAPTER_ID: &str = "codex";
@@ -159,10 +160,25 @@ impl Monitor {
     }
 
     fn resolve(&mut self, out: &mut Vec<AgentOutput>) {
-        let next = self.name.as_deref().and_then(|n| self.index.unique(n));
-        if next != self.session {
-            self.session.clone_from(&next);
-            out.push(next.map_or(AgentOutput::SessionCleared, AgentOutput::Session));
+        let next = self
+            .name
+            .as_ref()
+            .and_then(|name| self.index.unique(name).map(|id| (id, name)));
+        // Each id has just one indexed name. On rename either the title or the
+        // index changes first, losing the match until the other catches up.
+        if next.as_ref().map(|(id, _)| id) == self.session.as_ref() {
+            return;
+        }
+        if self.session.take().is_some() {
+            out.push(AgentOutput::ActivityReset);
+        }
+        if let Some((id, name)) = next {
+            self.session = Some(id.clone());
+            out.push(AgentOutput::Session(id));
+            out.push(AgentOutput::Title(name.clone()));
+        } else {
+            out.push(AgentOutput::SessionCleared);
+            out.push(AgentOutput::Title(String::new()));
         }
     }
 }
@@ -189,46 +205,5 @@ impl AgentMonitor for Monitor {
         let mut out = Vec::new();
         self.resolve(&mut out);
         out
-    }
-}
-
-/// The last complete record for each thread wins on rename. Bound each monitor's index
-/// below a single host watch chunk. A partial index cannot establish uniqueness.
-#[derive(Default)]
-struct Index {
-    bytes: usize,
-    partial: Vec<u8>,
-    names: HashMap<String, String>,
-}
-
-impl Index {
-    fn append(&mut self, bytes: &[u8]) {
-        self.bytes = self.bytes.saturating_add(bytes.len());
-        if self.bytes > 4 * 1024 * 1024 {
-            self.names.clear();
-            self.partial.clear();
-            return;
-        }
-        for piece in bytes.split_inclusive(|b| *b == b'\n') {
-            self.partial.extend_from_slice(piece);
-            if piece.ends_with(b"\n") {
-                if let Ok(row) = serde_json::from_slice::<serde_json::Value>(&self.partial)
-                    && let Some(id) = row["id"].as_str().filter(|id| uuid(id))
-                    && let Some(name) = row["thread_name"].as_str()
-                {
-                    self.names.insert(id.to_owned(), name.to_owned());
-                }
-                self.partial.clear();
-            }
-        }
-    }
-
-    fn unique(&self, name: &str) -> Option<AgentSessionId> {
-        let mut ids = self.names.iter().filter(|(_, n)| n.as_str() == name);
-        let (id, _) = ids.next()?;
-        if ids.next().is_some() {
-            return None;
-        }
-        AgentSessionId::new(id).ok()
     }
 }

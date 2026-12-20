@@ -294,13 +294,20 @@ fn codex_resume_tracks_the_named_thread_even_with_other_threads_in_the_same_fold
         m.handle(append(&(row(A, "First") + &row(B, "Second")))),
         [] as [AgentOutput; 0]
     );
-    assert_eq!(m.handle(title("⠙ First | project")), [session(A)]);
+    assert_eq!(m.handle(title("⠙ First | project")), resolved(A, "First"));
     assert_eq!(
         m.handle(title("[ . ] Action Required | First | project")),
         [] as [AgentOutput; 0]
     );
-    assert_eq!(m.handle(title("Second | project")), [session(B)]);
-    assert_eq!(m.handle(title("project")), [AgentOutput::SessionCleared]);
+    assert_eq!(
+        m.handle(title("Second | project")),
+        [
+            AgentOutput::ActivityReset,
+            session(B),
+            AgentOutput::Title("Second".into())
+        ]
+    );
+    assert_eq!(m.handle(title("project")), cleared());
     let saved = SavedTerminal {
         agent: Some(SavedAgent {
             adapter: a.id(),
@@ -329,18 +336,88 @@ fn codex_follows_late_names_and_drops_ambiguous_or_replaced_matches() {
     assert_eq!(m.handle(title("Fix | project")), [] as [AgentOutput; 0]);
     let r = row(A, "Fix");
     assert_eq!(m.handle(append(&r[..21])), [] as [AgentOutput; 0]);
-    assert_eq!(m.handle(append(&r[21..])), [session(A)]);
-    assert_eq!(
-        m.handle(append(&row(B, "Fix"))),
-        [AgentOutput::SessionCleared]
-    );
-    assert_eq!(m.handle(append(&row(A, "Renamed"))), [session(B)]);
+    assert_eq!(m.handle(append(&r[21..])), resolved(A, "Fix"));
+    assert_eq!(m.handle(append(&row(B, "Fix"))), cleared());
+    assert_eq!(m.handle(append(&row(A, "Renamed"))), resolved(B, "Fix"));
     assert_eq!(
         m.handle(AgentInput::FileReset { path: INDEX.into() }),
-        [AgentOutput::SessionCleared]
+        cleared()
     );
     assert_eq!(
         m.handle(append(&row("--last", "Fix"))),
         [] as [AgentOutput; 0]
     );
+}
+
+fn resolved(id: &str, name: &str) -> [AgentOutput; 2] {
+    [session(id), AgentOutput::Title(name.into())]
+}
+
+fn cleared() -> [AgentOutput; 3] {
+    [
+        AgentOutput::ActivityReset,
+        AgentOutput::SessionCleared,
+        AgentOutput::Title(String::new()),
+    ]
+}
+
+#[test]
+fn rename_invalidates_pending_rollout() {
+    let (mut m, _) = adapter().monitor(context());
+    m.handle(append(&(row(A, "First") + &row(B, "Second"))));
+    assert_eq!(m.handle(title("First | project")), resolved(A, "First"));
+    assert_eq!(m.handle(append(&row(A, "Renamed"))), cleared());
+    assert_eq!(m.handle(title("Second | project")), resolved(B, "Second"));
+
+    let root = "/home/test/.codex/sessions";
+    let path = format!("{root}/2026/12/19/rollout-2026-12-19T10-00-00-{A}.jsonl");
+    let stale = AgentInput::FoundNested {
+        root: root.into(),
+        depth: 3,
+        suffix: format!("-{A}.jsonl"),
+        paths: vec![path],
+    };
+    assert_eq!(m.handle(stale), [] as [AgentOutput; 0]);
+    assert_eq!(
+        m.handle(title("⠋ Second | project")),
+        [] as [AgentOutput; 0]
+    );
+}
+
+#[test]
+fn ambiguous_name_clears_session() {
+    let (mut m, _) = adapter().monitor(context());
+    m.handle(title("Same | project"));
+    assert_eq!(m.handle(append(&row(A, "Same"))), resolved(A, "Same"));
+    assert_eq!(m.handle(append(&row(B, "Same"))), cleared());
+    assert_eq!(m.handle(append(&row(B, "Same"))), [] as [AgentOutput; 0]);
+    assert_eq!(m.handle(append(&row(B, "Other"))), resolved(A, "Same"));
+}
+
+#[test]
+fn renamed_thread_republishes_its_title_and_rejects_shortened_names() {
+    let (mut m, _) = adapter().monitor(context());
+    m.handle(append(&row(A, "First")));
+    assert_eq!(m.handle(title("First | project")), resolved(A, "First"));
+    assert_eq!(m.handle(title("Renamed | project")), cleared());
+    assert_eq!(m.handle(append(&row(A, "Renamed"))), resolved(A, "Renamed"));
+    m.handle(append(&row(B, "Renam...")));
+    assert_eq!(m.handle(title("Renam... | project")), cleared());
+}
+
+#[test]
+fn oversized_index_stays_unresolved_until_reset() {
+    let (mut m, _) = adapter().monitor(context());
+    m.handle(title("First | project"));
+    assert_eq!(m.handle(append(&row(A, "First"))), resolved(A, "First"));
+    assert_eq!(
+        m.handle(AgentInput::FileAppended {
+            path: INDEX.into(),
+            bytes: vec![b' '; 4 * 1024 * 1024],
+        }),
+        cleared()
+    );
+    assert_eq!(m.handle(append(&row(A, "First"))), [] as [AgentOutput; 0]);
+    m.handle(AgentInput::FileReset { path: INDEX.into() });
+    assert_eq!(m.handle(append(&row(A, "First"))), resolved(A, "First"));
 }
