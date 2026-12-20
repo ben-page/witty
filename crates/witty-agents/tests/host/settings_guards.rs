@@ -424,3 +424,87 @@ fn only_add_creates_the_hook_directory() {
     let seen = h.barrier();
     assert!(home.path().join("config/hooks.json").is_file(), "{seen:?}");
 }
+
+#[test]
+fn codex_add_preserves_a_symlink_and_the_users_latest_hooks() {
+    use witty_core::{AgentAdapter, ConsentState};
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("dotfile.json");
+    let path = dir.path().join("hooks.json");
+    std::os::unix::fs::symlink(&target, &path).unwrap();
+    fs::write(&target, "{}").unwrap();
+    let store = MemStore::default();
+    let (mut h, a) = crate::consent::codex_host(dir.path(), &store);
+    h.claude_in(1);
+    assert!(h.barrier().iter().any(is_consent_needed));
+    // An edit invalidates the offer. Only a fresh Add can write and back it up.
+    let latest = include_bytes!("../fixtures/parity/codex/hooks.json");
+    fs::write(&target, latest).unwrap();
+    h.send(add(a.id()));
+    assert!(h.barrier().iter().any(is_notice));
+    assert_eq!(fs::read(&target).unwrap(), latest);
+    assert!(path.is_symlink());
+    assert!(backups(dir.path(), "dotfile.json").is_empty());
+    assert!(store.items().is_empty());
+    h.ask_consent(2);
+    h.send(add(a.id()));
+    let seen = h.barrier();
+    assert!(!seen.iter().any(is_notice), "{seen:?}");
+    assert!(path.is_symlink());
+    assert_eq!(store.items(), [(a.id(), ConsentState::Added)]);
+    let backups = backups(dir.path(), "dotfile.json");
+    assert_eq!(backups.len(), 1);
+    assert_eq!(fs::read(&backups[0]).unwrap(), latest);
+    let after = fs::read(&target).unwrap();
+    assert!(a.integration().unwrap().integration_present(Some(&after)));
+    let json: serde_json::Value = serde_json::from_slice(&after).unwrap();
+    assert_eq!(
+        json["hooks"]["PreToolUse"][0]["hooks"][0]["command"],
+        "example-logger"
+    );
+    for event in [
+        "SessionStart",
+        "PreToolUse",
+        "PostToolUse",
+        "Interrupt",
+        "Stop",
+    ] {
+        let groups = json["hooks"][event].as_array().unwrap();
+        assert_eq!(
+            groups
+                .iter()
+                .filter(|g| g["hooks"][0]["command"]
+                    .as_str()
+                    .unwrap()
+                    .contains("hook codex"))
+                .count(),
+            1
+        );
+    }
+    assert_eq!(
+        a.integration()
+            .unwrap()
+            .apply_integration(Some(&after))
+            .unwrap(),
+        after
+    );
+}
+
+#[test]
+fn codex_add_refuses_an_invalid_change_before_add() {
+    use witty_core::AgentAdapter;
+    let dir = tempfile::tempdir().unwrap();
+    let (mut h, a) = crate::consent::codex_host(dir.path(), &MemStore::default());
+    h.claude_in(1);
+    assert!(h.barrier().iter().any(is_consent_needed));
+    let path = dir.path().join("hooks.json");
+    let invalid = br#"{"hooks":"edited"}"#;
+    fs::write(&path, invalid).unwrap();
+    h.send(add(a.id()));
+    assert!(h.barrier().iter().any(is_notice));
+    assert_eq!(fs::read(&path).unwrap(), invalid);
+    assert_eq!(
+        backups(dir.path(), "hooks.json"),
+        [] as [std::path::PathBuf; 0]
+    );
+}

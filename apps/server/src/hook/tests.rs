@@ -11,10 +11,13 @@ const PAYLOAD: &str =
 
 /// The adapters the server registers, with a Claude config folder that need not exist.
 fn registered() -> Vec<Arc<dyn AgentAdapter>> {
-    registered_adapters(Some(ClaudeConfig {
-        config_dir: PathBuf::from("/no/such/.claude"),
-        hook_command: vec!["/opt/witty/witty-server".into(), "hook".into()],
-    }))
+    registered_adapters(
+        Some(ClaudeConfig {
+            config_dir: PathBuf::from("/no/such/.claude"),
+            hook_command: vec!["/opt/witty/witty-server".into(), "hook".into()],
+        }),
+        CodexAdapter::new(None),
+    )
 }
 
 /// The agent ids `profiles` name that none of `adapters` has.
@@ -60,7 +63,7 @@ fn unregistered_agents_ignores_profiles_without_one() {
 /// With no `HOME` there is no Claude Code adapter; the generic one is still registered, last.
 #[test]
 fn specific_adapters_precede_generic_with_or_without_claude() {
-    let adapters = registered_adapters(None);
+    let adapters = registered_adapters(None, CodexAdapter::new(None));
     let ids: Vec<String> = adapters.iter().map(|a| a.id().to_string()).collect();
     assert_eq!(ids, ["codex", "antigravity", "generic"]);
     let registered = registered()
@@ -398,4 +401,34 @@ fn known_agents_are_registered_adapters() {
             "registered adapter {id} is not in KNOWN_AGENTS"
         );
     }
+}
+
+#[test]
+fn codex_hook_client_with_no_claude_sends_a_reduced_named_event() {
+    let tmp = tempfile::tempdir().unwrap();
+    let socket = tmp.path().join("hooks.sock");
+    let listener = listen_at(&socket).unwrap();
+    let payload = r#"{"hook_event_name":"SessionStart","session_id":"bbbb0002-bbbb-4bbb-8bbb-000000000002","transcript_path":"/not/a/rollout"}"#;
+    let command = hook_command(Some(Path::new("/opt/witty/witty-server")));
+    let codex = CodexAdapter::new(Some(tmp.path().to_owned())).with_hook_command(command);
+    let adapters = registered_adapters(None, codex);
+    let codex = adapters
+        .iter()
+        .find(|a| a.id().as_str() == "codex")
+        .unwrap();
+    let global = codex.integration().unwrap().global_integration().unwrap();
+    assert!(global.addition.contains("hook codex"));
+    let reduced = codex
+        .integration()
+        .unwrap()
+        .reduce_hook(payload.as_bytes())
+        .unwrap();
+    assert_eq!(
+        hook(adapters, Some("codex"), payload, &socket),
+        ExitCode::SUCCESS
+    );
+    assert_eq!(
+        next_line(&listener).as_bytes(),
+        hook_line(5, &AdapterId::new("codex").unwrap(), &reduced).unwrap()
+    );
 }

@@ -385,3 +385,91 @@ fn a_never_that_cannot_be_saved_gives_a_notice() {
         "{seen:?}"
     );
 }
+
+pub(crate) fn codex_host(
+    home: &std::path::Path,
+    store: &MemStore,
+) -> (Host, std::sync::Arc<witty_agents::CodexAdapter>) {
+    use std::sync::Arc;
+    use witty_agents::{CodexAdapter, GenericAdapter};
+    let a = Arc::new(
+        CodexAdapter::new(Some(home.to_owned()))
+            .with_hook_command(HOOK_COMMAND.map(String::from).to_vec()),
+    );
+    let host = start_adapters(
+        vec![a.clone(), Arc::new(GenericAdapter::new())],
+        store,
+        None,
+        Box::new(procs("codex")),
+        SHORT,
+    );
+    (host, a)
+}
+
+#[test]
+fn codex_profile_needs_a_local_process_to_offer_hooks_and_consent_to_edit() {
+    use witty_core::AgentAdapter;
+    let dir = tempfile::tempdir().unwrap();
+    let store = MemStore::default();
+    let (mut h, a) = codex_host(dir.path(), &store);
+    h.send(AgentCmd::TerminalStarted {
+        terminal: t(1),
+        cwd: None,
+        profile_adapter: Some(a.id()),
+    });
+    h.send(add(a.id()));
+    assert!(!h.barrier().iter().any(is_consent_needed));
+    assert!(!dir.path().join("hooks.json").exists());
+    h.send(AgentCmd::Foreground {
+        terminal: t(1),
+        pid: Some(std::process::id()),
+        shell: false,
+    });
+    let seen = h.barrier();
+    assert!(!dir.path().join("hooks.json").exists());
+    assert!(
+        seen.contains(&AgentEvent::ConsentNeeded {
+            terminal: t(1),
+            adapter: a.id(),
+            agent_name: a.display_name(),
+            integration: a.global_integration().unwrap(),
+        }),
+        "{seen:?}"
+    );
+    h.send(AgentCmd::Consent {
+        adapter: a.id(),
+        choice: ConsentChoiceCore::Never,
+    });
+    h.send(add(a.id()));
+    h.barrier();
+    assert_eq!(store.items(), [(a.id(), ConsentState::Never)]);
+    assert!(!dir.path().join("hooks.json").exists());
+}
+
+#[test]
+fn codex_add_replaces_only_stale_and_duplicate_witty_commands() {
+    use witty_core::AgentAdapter;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("hooks.json");
+    let (mut h, a) = codex_host(dir.path(), &MemStore::default());
+    let integration = a.global_integration().unwrap();
+    let stale: serde_json::Value =
+        serde_json::from_str(&integration.addition.replace("/opt/witty/", "/old/")).unwrap();
+    let stale_group = &stale["hooks"]["Stop"][0];
+    let user = "printf '%s' 'witty-server hook'";
+    let current = serde_json::json!({"hooks":{"Stop":[
+        {"hooks":[{"type":"command","command":user}]},
+        stale_group, stale_group
+    ]}});
+    fs::write(&path, current.to_string()).unwrap();
+    h.claude_in(1);
+    assert!(h.barrier().iter().any(is_consent_needed));
+    h.send(add(a.id()));
+    assert!(!h.barrier().iter().any(is_notice));
+    let after: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let expected: serde_json::Value = serde_json::from_str(&integration.addition).unwrap();
+    assert_eq!(
+        after["hooks"]["Stop"],
+        serde_json::json!([current["hooks"]["Stop"][0], expected["hooks"]["Stop"][0]])
+    );
+}

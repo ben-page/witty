@@ -46,6 +46,17 @@ impl Follow {
         }
     }
 
+    pub(super) fn active(&self) -> bool {
+        matches!(self,Self::Watching{parser,..} if parser.active())
+    }
+
+    pub(super) fn replay(&mut self, out: &mut Vec<AgentOutput>) {
+        if let Self::Watching { path, parser } = self {
+            parser.reset();
+            out.push(AgentOutput::Watch { path: path.clone() });
+        }
+    }
+
     pub(super) fn handle(&mut self, input: AgentInput) -> Vec<AgentOutput> {
         match (&mut *self, input) {
             (

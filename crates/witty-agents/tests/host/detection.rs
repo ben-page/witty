@@ -108,7 +108,7 @@ fn zero_intervals_do_not_spin() {
     h.barrier();
 }
 
-/// Detection asks adapters in the order they were registered, so the first that claims wins.
+/// Registration order breaks ties between detections of equal strength.
 #[test]
 fn detection_follows_registration_order() {
     // An adapter whose id is "generic" is no special case: only registration order counts.

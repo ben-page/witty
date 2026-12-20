@@ -121,7 +121,7 @@ use witty_server::{Served, ServerConfig, ServerError, ServerLocks, run_with_shut
 use witty_server_app::{Composition, HookSocket, OnFailure, Services, ShellIntegration, compose};
 
 use crate::daemon::{daemonize, serve_exit};
-use crate::hook::{agent_adapters, claude_config, hook_client};
+use crate::hook::{agent_adapters, agent_configs, hook_client};
 use crate::log::{
     Foreground, KeeperArg, TAKE_OVER_ARG, init_tracing, latency_trace, parse_foreground,
 };
@@ -333,10 +333,12 @@ fn composition(
     hook_socket: HookSocket,
     shell_integration: ShellIntegration,
 ) -> Composition {
+    let (claude, codex) = agent_configs();
     Composition {
         runtime: base.dir.clone(),
         state: base.state.clone(),
-        claude: claude_config(),
+        claude,
+        codex,
         on_failure: OnFailure::RunWithout,
         hook_socket,
         shell_integration,

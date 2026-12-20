@@ -52,6 +52,20 @@ UserPromptSubmit adds prompt. SubagentStart and SubagentStop identify agent_id
 and agent_type. SubagentStop also carries agent_transcript_path and, like Stop,
 stop_hook_active and last_assistant_message. Compaction hooks identify trigger.
 
-The example Bash response text and the Interrupt event after a pending
-command illustrate the intended outcomes. Their exact wire forms were not
-captured. Confirm them before relying on response text for an exit status.
+The synthetic hooks follow the Codex 0.179.0
+[command input schemas](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/hooks/src/schema.rs).
+Every event carries a session ID. Tool, Stop and Interrupt events also carry a
+turn ID. Child tools and review-only calls do not start panel entries. A
+SessionStart can identify a thread. Only a matching local CLI using the same
+Codex home can trigger a rollout search. Witty ignores transcript paths from
+hooks.
+
+[PostToolUse](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/hooks/src/events/post_tool_use.rs)
+passes through the [exec_command response](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/core/src/tools/context.rs)
+as plain output, including on failure. Exit information goes to the model
+separately. Witty shows an early start when following a verified rollout and
+uses the rollout for times and outcomes. Hook-only pass and fail results
+remain unavailable (#709). The
+[Interrupt hook](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/hooks/src/events/interrupt.rs)
+identifies a turn without a tool ID. With hooks alone, Witty can attribute it
+only to a single outstanding Bash call in that turn.

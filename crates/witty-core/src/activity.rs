@@ -116,7 +116,8 @@ impl ActivityLog {
 
     /// Applies an event; returns the entry it changed, or `None` if it was dropped (a duplicate
     /// start, or a finish with no running entry for its key). Duplicate detection sees only the
-    /// entries still kept.
+    /// entries still kept. The first timed start replaces a running command's provisional
+    /// text and supplies its missing timestamp, so the log shows what actually ran.
     pub fn apply(&mut self, ev: ActivityEvent) -> Option<ActivityEntryId> {
         match ev {
             ActivityEvent::CommandStarted {
@@ -124,7 +125,16 @@ impl ActivityLog {
                 mut command,
                 at_unix_ms,
             } => {
-                if self.entries.iter().rev().any(|e| e.key == key) {
+                if let Some(entry) = self.entries.iter_mut().rev().find(|e| e.key == key) {
+                    if entry.state == EntryState::Running
+                        && entry.started_unix_ms.is_none()
+                        && at_unix_ms.is_some()
+                    {
+                        truncate_chars(&mut command, MAX_COMMAND_CHARS);
+                        entry.command = command;
+                        entry.started_unix_ms = at_unix_ms;
+                        return Some(entry.id);
+                    }
                     return None;
                 }
                 truncate_chars(&mut command, MAX_COMMAND_CHARS);
@@ -462,5 +472,25 @@ mod tests {
         assert_eq!(l.entries().count(), 0);
         assert_eq!(l.generation(), 1);
         assert!(l.apply(start("a", "x", None)).is_some());
+    }
+
+    #[test]
+    fn timed_start_fills_in_only_a_running_commands_missing_start() {
+        let mut l = log();
+        let first = l.apply(start("a", "pwd", None)).unwrap();
+        l.apply(start("a", &"x".repeat(MAX_COMMAND_CHARS + 1), Some(1000)));
+        l.apply(start("a", "pwd", Some(5000)));
+        assert_eq!(l.get(first).unwrap().command, "x".repeat(MAX_COMMAND_CHARS));
+        assert_eq!(
+            l.apply(finish("a", CommandOutcome::Passed, "output", Some(2600))),
+            Some(first)
+        );
+        assert_eq!(l.entries().count(), 1);
+        assert_eq!(l.get(first).unwrap().duration_ms, Some(1600));
+
+        let second = l.apply(start("b", "ls", None)).unwrap();
+        l.apply(finish("b", CommandOutcome::Passed, "", Some(2600)));
+        assert_eq!(l.apply(start("b", "ls", Some(1000))), None);
+        assert_eq!(l.get(second).unwrap().started_unix_ms, None);
     }
 }

@@ -9,7 +9,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use witty_agents::{CLAUDE_CODE_ID, ClaudeConfig, hook_line};
+use witty_agents::{CLAUDE_CODE_ID, ClaudeConfig, CodexAdapter, hook_line};
 use witty_core::{AdapterId, AgentAdapter, AgentError, MAX_HOOK_PAYLOAD};
 use witty_platform::{connect_at, peer_is_us};
 use witty_server_app::{hook_command, registered_adapters};
@@ -106,16 +106,21 @@ fn reduce_hook(
     .flatten()
 }
 
-/// Claude Code's config from this process's environment
-/// ([`ClaudeConfig::from_env`]), with this executable's [`hook_command`].
-pub(crate) fn claude_config() -> Option<ClaudeConfig> {
-    ClaudeConfig::from_env(hook_command(std::env::current_exe().ok().as_deref()))
+/// Both adapters use this executable's hook client. A missing Claude config
+/// directory must not disable hooks in an explicit `CODEX_HOME`.
+pub(crate) fn agent_configs() -> (Option<ClaudeConfig>, CodexAdapter) {
+    let command = hook_command(std::env::current_exe().ok().as_deref());
+    (
+        ClaudeConfig::from_env(command.clone()),
+        CodexAdapter::from_env().with_hook_command(command),
+    )
 }
 
 /// The [`registered_adapters`] from this process's environment: the list the
 /// agent host runs, so a hook names only an adapter the host runs.
 pub(crate) fn agent_adapters() -> Vec<Arc<dyn AgentAdapter>> {
-    registered_adapters(claude_config())
+    let (claude, codex) = agent_configs();
+    registered_adapters(claude, codex)
 }
 
 #[cfg(test)]

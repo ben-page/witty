@@ -17,6 +17,8 @@ pub(super) struct Rollout {
 struct State {
     active: bool,
     turn: Option<Turn>,
+    // Turn boundaries from the current host chunk only.
+    ended: Vec<ActivityKey>,
 }
 
 impl Rollout {
@@ -28,12 +30,21 @@ impl Rollout {
         }
     }
 
+    pub(super) fn active(&self) -> bool {
+        self.state.active
+    }
+
     pub(super) fn reset(&mut self) {
         self.lines.reset();
         self.state = State::default();
     }
 
+    pub(super) fn ended_turns(&mut self) -> impl Iterator<Item = ActivityKey> {
+        self.state.ended.drain(..)
+    }
+
     pub(super) fn feed(&mut self, bytes: &[u8]) -> Vec<ActivityEvent> {
+        self.state.ended.clear();
         let mut events = Vec::new();
         self.lines.feed(bytes, |line| {
             if let Ok(row) = serde_json::from_slice::<Value>(line) {
@@ -62,9 +73,16 @@ impl State {
             }
             Some("event_msg") if self.active => match p["type"].as_str() {
                 Some("task_started") => self.turn = Turn::start(p),
-                Some("task_complete") => self.turn = None,
-                Some("turn_aborted") => {
-                    if let Some(turn) = self.turn.take() {
+                Some("task_complete" | "turn_aborted")
+                    if p.get("thread_id").is_none_or(|s| s == id) =>
+                {
+                    if let Some(turn) = p["turn_id"].as_str().and_then(|s| ActivityKey::new(s).ok())
+                    {
+                        self.ended.push(turn);
+                    }
+                    if let Some(turn) = self.turn.take()
+                        && p["type"] == "turn_aborted"
+                    {
                         turn.abort(p, events);
                     }
                 }

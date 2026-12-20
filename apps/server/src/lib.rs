@@ -5,9 +5,8 @@
 //! `witty-server` (`src/main.rs`) runs them, and so does
 //! `witty-drainbench --services`, so a benchmark times the composition that
 //! ships. What differs between the two is a [`Composition`] field: the
-//! runtime and state folders, Claude Code's config (its folder from
-//! `ClaudeConfig::from_env`, and the hook command: the bench passes none, so
-//! no `settings.json` change is ever offered or made), and [`OnFailure`].
+//! runtime and state folders, the agents' hook commands (the bench passes
+//! none so no settings changes are offered or made), and [`OnFailure`].
 //!
 //! Prints nothing; failures the server survives are logged through `tracing`.
 //!
@@ -83,6 +82,8 @@ pub struct Composition {
     /// Claude Code adapter without a global integration, so the agent host
     /// never offers or writes a `settings.json` change.
     pub claude: Option<ClaudeConfig>,
+    /// The Codex adapter, configured independently of Claude Code.
+    pub codex: CodexAdapter,
     /// What happens when a service cannot start.
     pub on_failure: OnFailure,
     /// When the hook socket is bound.
@@ -108,6 +109,7 @@ impl Composition {
         Self {
             runtime: runtime.to_path_buf(),
             state: state.to_path_buf(),
+            codex: CodexAdapter::from_env(),
             claude: claude.map(|c| ClaudeConfig {
                 hook_command: Vec::new(),
                 ..c
@@ -156,7 +158,7 @@ pub fn compose(c: &Composition) -> anyhow::Result<Services> {
         ShellIntegration::Now => install_integration(&c.runtime),
     };
     let inbox = RouterInbox::new();
-    let adapters = registered_adapters(c.claude.clone());
+    let adapters = registered_adapters(c.claude.clone(), c.codex.clone());
     let programs = witty_platform::UnixPrograms::system();
     let programs = if cfg!(target_os = "macos") {
         programs.with_extra_dirs(vec!["/opt/homebrew/bin".into(), "/usr/local/bin".into()])
@@ -199,20 +201,23 @@ pub fn install_integration(runtime: &Path) -> Option<IntegrationDir> {
 /// known (`claude`), Codex, Antigravity, then the generic adapter. The agent host and the hook
 /// client both take this list, so a hook names only an adapter the host runs.
 #[must_use]
-pub fn registered_adapters(claude: Option<ClaudeConfig>) -> Vec<Arc<dyn AgentAdapter>> {
+pub fn registered_adapters(
+    claude: Option<ClaudeConfig>,
+    codex: CodexAdapter,
+) -> Vec<Arc<dyn AgentAdapter>> {
     let mut adapters: Vec<Arc<dyn AgentAdapter>> = Vec::new();
     let command = claude.as_ref().map_or_default(|c| c.hook_command.clone());
     let gemini = std::env::var_os("HOME").map(|dir| PathBuf::from(dir).join(".gemini"));
     if let Some(config) = claude {
         adapters.push(Arc::new(ClaudeCodeAdapter::new(config)));
     }
-    adapters.push(Arc::new(CodexAdapter::from_env()));
+    adapters.push(Arc::new(codex));
     adapters.push(Arc::new(AntigravityAdapter::new(gemini, command)));
     adapters.push(Arc::new(GenericAdapter::new()));
     adapters
 }
 
-/// Starts the agent host with the [`registered_adapters`] for `c.claude`,
+/// Starts the agent host with the [`registered_adapters`] for `c`,
 /// the consent store in `c.state`, the hook socket in `c.runtime`, and
 /// `events` as its sink. Returns the service and the hook socket's path for
 /// the terminals' environment; with no host (under [`OnFailure::RunWithout`]: logged, and
@@ -339,7 +344,7 @@ mod tests {
             }),
             ..SavedTerminal::default()
         };
-        let adapters = registered_adapters(None);
+        let adapters = registered_adapters(None, CodexAdapter::new(None));
         let held = saved.held_command(&|adapter, session| {
             adapters
                 .iter()
@@ -361,7 +366,7 @@ mod tests {
             }),
             ..SavedTerminal::default()
         };
-        let adapters = registered_adapters(None);
+        let adapters = registered_adapters(None, CodexAdapter::new(None));
         let held = saved.held_command(&|adapter, session| {
             adapters
                 .iter()
@@ -401,7 +406,7 @@ mod tests {
 
         // The agent host offers a change only for an adapter's global
         // integration (`Consent::offer`), and writes only that.
-        let adapters = registered_adapters(spec.claude.clone());
+        let adapters = registered_adapters(spec.claude.clone(), spec.codex.clone());
         assert_eq!(
             adapters.len(),
             4,
@@ -424,7 +429,7 @@ mod tests {
         }
         // The check can see an offer: the server's hook command offers one, for this very file.
         assert!(
-            registered_adapters(Some(claude_at(&claude)))
+            registered_adapters(Some(claude_at(&claude)), CodexAdapter::new(None))
                 .iter()
                 .any(|a| {
                     a.integration()
@@ -458,7 +463,10 @@ mod tests {
         let (run_none, _) = folders(tmp.path(), "run-none");
         let none = Composition::bench_with(&run_none, &state, None);
         assert_eq!(none.claude, None);
-        assert_eq!(registered_adapters(none.claude.clone()).len(), 3);
+        assert_eq!(
+            registered_adapters(none.claude.clone(), none.codex.clone()).len(),
+            3
+        );
         drop(compose(&none).expect("services without Claude Code"));
         // A config folder that does not exist is not created.
         let missing = tmp.path().join("no-claude");

@@ -587,9 +587,9 @@ fn a_clock_that_does_not_advance_neither_defers_nor_ends() {
     assert!(h.deferred.is_empty(), "nothing waits");
     assert!(has_monitor(&h, 1), "nothing ends");
     // Nothing spins: the monitor's start read the clock once, then once after its first outputs
-    // and once per step (four reads answered); the first hook gives two drives (the foreground
-    // looked at again, then the hook), each one read and one per step.
-    assert_eq!(clock.reads(), (2 + 4) + 2 * (1 + 1));
+    // and once per step (four reads answered). The unchanged foreground needs no
+    // input, so the hook alone gives one drive and one step.
+    assert_eq!(clock.reads(), (2 + 4) + (1 + 1));
 }
 
 /// The host loop runs waiting inputs as soon as it is free, not at the next poll or tick.

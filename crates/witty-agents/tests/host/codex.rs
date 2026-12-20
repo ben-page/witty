@@ -77,3 +77,70 @@ fn codex_replays_the_named_rollout_and_follows_appends() {
     append(&file, more);
     assert_eq!(outcomes(), [CommandOutcome::Interrupted]);
 }
+
+#[test]
+fn codex_named_hooks_and_process_beat_an_earlier_status_without_restarting_the_watch() {
+    use crate::hooks::{hook_line_for, send_line_and_wait};
+    let fx = fixture();
+    let home = fx.dir.path();
+    let socket = home.join("hook.sock");
+    let id = "bbbb0002-bbbb-4bbb-8bbb-000000000002";
+    let dated = home.join("sessions/2026/12/19");
+    fs::create_dir_all(&dated).unwrap();
+    let file = dated.join(format!("rollout-2026-12-19T10-00-00-{id}.jsonl"));
+    let sample = include_str!(
+        "../fixtures/parity/codex/sessions/2026/12/19/rollout-2026-12-19T10-00-00-bbbb0002-bbbb-4bbb-8bbb-000000000002.jsonl"
+    );
+    fs::write(&file, sample).unwrap();
+    fs::write(
+        home.join("session_index.jsonl"),
+        include_bytes!("../fixtures/parity/codex/session_index.jsonl"),
+    )
+    .unwrap();
+    let mut h = start_adapters(
+        vec![
+            Arc::new(fx.adapter()),
+            Arc::new(CodexAdapter::new(Some(home.into()))),
+            Arc::new(GenericAdapter::new()),
+        ],
+        &MemStore::default(),
+        Some(socket.clone()),
+        Box::new(procs("codex")),
+        SHORT,
+    );
+    for terminal in [t(1), t(2)] {
+        h.send(AgentCmd::TerminalStarted {
+            terminal,
+            cwd: None,
+            profile_adapter: None,
+        });
+        h.send(AgentCmd::StatusApp {
+            terminal,
+            app: "claude-code".into(),
+        });
+        h.barrier();
+    }
+    send_line_and_wait(&socket, &hook_line_for("codex", 1, id));
+    let codex = |ev: &AgentEvent| matches!(ev,AgentEvent::Detected{adapter,..} if adapter.as_str()=="codex");
+    let seen = h.barrier();
+    assert!(seen.iter().any(codex), "{seen:?}");
+    assert!(!seen.iter().any(is_activity), "{seen:?}");
+
+    let terminal = t(2);
+    h.send(AgentCmd::Foreground {
+        terminal,
+        pid: Some(std::process::id()),
+        shell: false,
+    });
+    h.send(AgentCmd::TerminalTitle {
+        terminal,
+        title: "parity sample | project".into(),
+    });
+    let seen = h.barrier();
+    assert!(seen.iter().any(codex), "{seen:?}");
+    assert!(seen.iter().any(is_activity), "{seen:?}");
+    send_line_and_wait(&socket, &hook_line_for("codex", 2, id));
+    send_line_and_wait(&socket, &hook_line_for("claude-code", 2, "other"));
+    let seen = h.barrier();
+    assert!(seen.is_empty(), "{seen:?}");
+}

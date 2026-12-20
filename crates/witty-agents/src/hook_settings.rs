@@ -92,9 +92,21 @@ fn parse_settings(current: Option<&[u8]>) -> Result<Value, IntegrationError> {
     }
 }
 
-/// Whether a hook entry is one of Witty's (any version: its command carries [`HOOK_MARKER`]).
+/// A guarded handler carries the marker as the script's final argument.
+/// Also recognise the older direct invocation. A user command that merely
+/// quotes the marker (for example, a logger) must survive the merge.
 fn is_witty_entry(h: &Value) -> bool {
-    command_of(h).is_some_and(|c| c.contains(HOOK_MARKER))
+    let Some(command) = command_of(h) else {
+        return false;
+    };
+    if command.starts_with(r#"sh -c '[ -n "$WITTY_HOOK_SOCKET" ] && [ -x ""#)
+        && command.ends_with("; exit 0' 'witty-server hook'")
+    {
+        return true;
+    }
+    command.strip_suffix(HOOK_MARKER).is_some_and(|dir| {
+        dir.is_empty() || (dir.starts_with('/') && dir.ends_with('/') && shell_word(dir) == dir)
+    })
 }
 
 fn command_of(h: &Value) -> Option<&str> {

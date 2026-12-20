@@ -787,7 +787,7 @@ impl HostThread {
         }
         let changed = (refresh || (first && !t.matched)) && self.resolve_foreground(terminal);
         if first || changed {
-            self.detect(terminal, true);
+            self.detect(terminal, changed);
         }
         if let Some(id) = adapter {
             let ours = self

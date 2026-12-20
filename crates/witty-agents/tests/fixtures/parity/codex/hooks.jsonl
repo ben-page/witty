@@ -1,8 +1,8 @@
 {"hook_event_name":"SessionStart","source":"startup","session_id":"bbbb0002-bbbb-4bbb-8bbb-000000000002","cwd":"/work/project","transcript_path":null}
-{"hook_event_name":"PreToolUse","tool_use_id":"a","tool_name":"Bash","tool_input":{"command":"pwd"}}
-{"hook_event_name":"PostToolUse","tool_use_id":"a","tool_name":"Bash","tool_input":{"command":"pwd"},"tool_response":"Process exited with code 0\nOutput:\n/work/project"}
-{"hook_event_name":"PreToolUse","tool_use_id":"b","tool_name":"Bash","tool_input":{"command":"ls /witty-example-nonexistent"}}
-{"hook_event_name":"PostToolUse","tool_use_id":"b","tool_name":"Bash","tool_input":{"command":"ls /witty-example-nonexistent"},"tool_response":"Process exited with code 2\nOutput:\nExample missing"}
-{"hook_event_name":"PreToolUse","tool_use_id":"c","tool_name":"Bash","tool_input":{"command":"sleep 600"}}
+{"hook_event_name":"PreToolUse","tool_use_id":"a","tool_name":"Bash","tool_input":{"command":"pwd"},"session_id":"bbbb0002-bbbb-4bbb-8bbb-000000000002","turn_id":"turn1"}
+{"hook_event_name":"PostToolUse","tool_use_id":"a","tool_name":"Bash","tool_input":{"command":"pwd"},"tool_response":"/work/project\n","session_id":"bbbb0002-bbbb-4bbb-8bbb-000000000002","turn_id":"turn1"}
+{"hook_event_name":"PreToolUse","tool_use_id":"b","tool_name":"Bash","tool_input":{"command":"ls /witty-example-nonexistent"},"session_id":"bbbb0002-bbbb-4bbb-8bbb-000000000002","turn_id":"turn1"}
+{"hook_event_name":"PostToolUse","tool_use_id":"b","tool_name":"Bash","tool_input":{"command":"ls /witty-example-nonexistent"},"tool_response":"Example missing\n","session_id":"bbbb0002-bbbb-4bbb-8bbb-000000000002","turn_id":"turn1"}
+{"hook_event_name":"PreToolUse","tool_use_id":"c","tool_name":"Bash","tool_input":{"command":"sleep 600"},"session_id":"bbbb0002-bbbb-4bbb-8bbb-000000000002","turn_id":"turn1"}
 {"hook_event_name":"Interrupt","session_id":"bbbb0002-bbbb-4bbb-8bbb-000000000002","turn_id":"turn1"}
-{"hook_event_name":"Stop","session_id":"bbbb0002-bbbb-4bbb-8bbb-000000000002","stop_hook_active":false}
+{"hook_event_name":"Stop","session_id":"bbbb0002-bbbb-4bbb-8bbb-000000000002","stop_hook_active":false,"turn_id":"turn1"}

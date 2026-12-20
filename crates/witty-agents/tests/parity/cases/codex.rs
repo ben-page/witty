@@ -20,7 +20,10 @@ pub fn codex() -> ParityCase {
     let child = "bbbb0003-bbbb-4bbb-8bbb-000000000003";
     ParityCase {
         name: "Codex",
-        adapter: Arc::new(CodexAdapter::new(Some(home.into()))),
+        adapter: Arc::new(
+            CodexAdapter::new(Some(home.into()))
+                .with_hook_command(vec!["/opt/witty/witty-server".into(), "hook".into()]),
+        ),
         mark: |row| match row {
             Row::DetectByProcess
             | Row::BehindShell
@@ -32,9 +35,10 @@ pub fn codex() -> ParityCase {
             | Row::DetectHoweverLaunched
             | Row::DetectByHook
             | Row::DetectByStatus
+            | Row::GlobalHooks
             | Row::ActivityFromFiles
             | Row::FileRoots => Mark::Supported,
-            Row::LaunchHooks | Row::GlobalHooks => Mark::KnownGap(743),
+            Row::LaunchHooks => Mark::KnownGap(743),
             Row::ActivityFromHooks => Mark::KnownGap(709),
         },
         expect: Expect {

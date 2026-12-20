@@ -4,11 +4,12 @@
 use std::path::{Path, PathBuf};
 
 use witty_core::{
-    AdapterId, AgentAdapter, AgentInput, AgentMonitor, AgentOutput, AgentSessionId, DetectContext,
-    Detection, ForegroundProcess, MonitorContext,
+    AdapterId, AgentAdapter, AgentInput, AgentIntegration, AgentMonitor, AgentOutput,
+    AgentSessionId, DetectContext, Detection, ForegroundProcess, MonitorContext,
 };
 
 mod follow;
+mod hooks;
 mod index;
 mod interrupt;
 mod process;
@@ -26,8 +27,9 @@ const SESSION_INDEX: &str = "session_index.jsonl";
 const SESSIONS: &str = "sessions";
 
 /// The Codex CLI adapter. Only a local Codex process can start an index watch.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct CodexAdapter {
+    hook_argv: Vec<String>,
     home: Option<PathBuf>,
 }
 
@@ -36,8 +38,20 @@ impl CodexAdapter {
     #[must_use]
     pub fn new(home: Option<PathBuf>) -> Self {
         Self {
+            hook_argv: Vec::new(),
             home: home.and_then(|p| crate::paths::lexical(p.to_str()?)),
         }
+    }
+
+    /// Enable global hook setup with the server's hook client argv before the
+    /// adapter id. An empty command disables setup.
+    #[must_use]
+    pub fn with_hook_command(mut self, mut command: Vec<String>) -> Self {
+        if !command.is_empty() {
+            command.push(ADAPTER_ID.to_owned());
+        }
+        self.hook_argv = command;
+        self
     }
 
     /// Uses the server's `CODEX_HOME`, defaulting to `$HOME/.codex`.
@@ -105,6 +119,10 @@ impl AgentAdapter for CodexAdapter {
         (Box::new(m), first)
     }
 
+    fn integration(&self) -> Option<&dyn AgentIntegration> {
+        Some(self)
+    }
+
     fn launch_command(&self) -> Option<Vec<String>> {
         Some(vec!["codex".into()])
     }
@@ -139,6 +157,9 @@ struct Monitor {
     session: Option<AgentSessionId>,
     index: Index,
     rollout: Follow,
+    hooks: hooks::Hooks,
+    /// A `SessionStart` established this id before a title matched it.
+    hook_session: bool,
 }
 
 impl Monitor {
@@ -148,6 +169,7 @@ impl Monitor {
             out.push(AgentOutput::Unwatch { path });
         }
         self.name = None;
+        self.hook_session = false;
         self.index = Index::default();
         self.resolve(&mut out);
         if let Some(p) = process.filter(|p| local_cli(p))
@@ -164,27 +186,46 @@ impl Monitor {
         out
     }
 
+    fn select(&mut self, id: AgentSessionId, name: Option<String>, out: &mut Vec<AgentOutput>) {
+        self.session = Some(id.clone());
+        out.push(AgentOutput::Session(id.clone()));
+        if let Some(name) = name {
+            out.push(AgentOutput::Title(name));
+        }
+        // A hook may identify the thread. Only a verified local process using
+        // this home can set up the index watch and grant access to rollouts.
+        if self.watch.is_some()
+            && let Some(home) = &self.home
+        {
+            self.rollout.find(&home.join(SESSIONS), id, out);
+        }
+    }
+
     fn resolve(&mut self, out: &mut Vec<AgentOutput>) {
         let next = self
             .name
             .as_ref()
             .and_then(|name| self.index.unique(name).map(|id| (id, name)));
+        if self.hook_session {
+            let Some((id, name)) = &next else { return };
+            self.hook_session = false;
+            if Some(id) == self.session.as_ref() {
+                out.push(AgentOutput::Title((*name).clone()));
+                return;
+            }
+        }
         // Each id has just one indexed name. On rename either the title or the
         // index changes first, losing the match until the other catches up.
         if next.as_ref().map(|(id, _)| id) == self.session.as_ref() {
             return;
         }
         if self.session.take().is_some() {
+            self.hooks = hooks::Hooks::default();
             self.rollout.stop(out);
             out.push(AgentOutput::ActivityReset);
         }
         if let Some((id, name)) = next {
-            self.session = Some(id.clone());
-            out.push(AgentOutput::Session(id.clone()));
-            out.push(AgentOutput::Title(name.clone()));
-            if let Some(home) = &self.home {
-                self.rollout.find(&home.join(SESSIONS), id, out);
-            }
+            self.select(id, Some(name.clone()), out);
         } else {
             out.push(AgentOutput::SessionCleared);
             out.push(AgentOutput::Title(String::new()));
@@ -209,7 +250,32 @@ impl AgentMonitor for Monitor {
             AgentInput::FileReset { path } if self.watch.as_ref() == Some(&path) => {
                 self.index = Index::default();
             }
-            other => return self.rollout.handle(other),
+            AgentInput::Hook { json } => return self.on_hook(&json),
+            AgentInput::Tick => {
+                let mut out = self.hooks.tick();
+                if !out.is_empty() {
+                    self.rollout.replay(&mut out);
+                }
+                return out;
+            }
+            other => {
+                let mut out = self.rollout.handle(other);
+                for item in &mut out {
+                    match item {
+                        AgentOutput::ActivityReset => self.hooks = hooks::Hooks::default(),
+                        AgentOutput::Activity(event) => self.hooks.completed(event),
+                        _ => {}
+                    }
+                }
+                // Resolve completions in this chunk before expiring any unmatched
+                // starts. The file need not be accompanied by a Stop hook.
+                if let Follow::Watching { parser, .. } = &mut self.rollout {
+                    for turn in parser.ended_turns() {
+                        self.hooks.file_end(turn);
+                    }
+                }
+                return out;
+            }
         }
         let mut out = Vec::new();
         self.resolve(&mut out);
