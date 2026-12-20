@@ -23,6 +23,7 @@ pub(in crate::app::git) struct Sidebar {
     worktrees: bool,
     sections: references::Sections,
     pub(in crate::app::git) terminals: bool,
+    pub(in crate::app::git) hosting: bool,
     filter: String,
     click: Option<worktrees::Click>,
 }
@@ -36,6 +37,7 @@ impl Default for Sidebar {
             worktrees: true,
             sections: references::Sections::default(),
             terminals: false,
+            hosting: false,
             filter: String::new(),
             click: None,
         }
@@ -57,6 +59,8 @@ pub(super) struct Navigation<'a> {
     pub marked: Option<&'a witty_protocol::review::Oid>,
     pub tab: TabId,
     pub page: GitPageView,
+    pub hosting_badge: Option<usize>,
+    pub hosting_discovered: bool,
     pub mirror: &'a Mirror,
     pub c: &'a ChromeColors,
 }
@@ -132,7 +136,7 @@ impl Navigation<'_> {
                                 ui.close();
                             }
                         } else {
-                            let was = state.terminals;
+                            let was = (state.terminals, state.hosting);
                             // Leave space for commands even in a repository with many refs.
                             action = ui
                                 .scope(|ui| {
@@ -140,7 +144,7 @@ impl Navigation<'_> {
                                     self.draw(ui, state)
                                 })
                                 .inner;
-                            if was != state.terminals {
+                            if was != (state.terminals, state.hosting) {
                                 ui.close();
                             }
                             ui.separator();
@@ -178,7 +182,7 @@ impl Navigation<'_> {
                     ui,
                     "Working Copy",
                     Some(data.files.len()),
-                    !state.terminals && self.page == GitPageView::Changes,
+                    !state.terminals && !state.hosting && self.page == GitPageView::Changes,
                     c,
                 )
             })
@@ -186,23 +190,44 @@ impl Navigation<'_> {
             .clicked()
         {
             state.terminals = false;
+            state.hosting = false;
             action = Some(Action::Page(GitPageView::Changes));
         }
         if row::page(
             ui,
             "History",
             None,
-            !state.terminals && self.page == GitPageView::History,
+            !state.terminals && !state.hosting && self.page == GitPageView::History,
             c,
         )
         .clicked()
         {
             state.terminals = false;
+            state.hosting = false;
             action = Some(Action::Page(GitPageView::History));
         }
         let count = entries(self.mirror, data).count();
-        if row::page(ui, "Terminals", Some(count), state.terminals, c).clicked() {
+        if row::page(
+            ui,
+            "Terminals",
+            Some(count),
+            state.terminals && !state.hosting,
+            c,
+        )
+        .clicked()
+        {
             state.terminals = true;
+            state.hosting = false;
+        }
+        let badge = self.hosting_badge.filter(|&n| n > 0);
+        if row::page(ui, "Hosting", badge, state.hosting, c).clicked() {
+            state.hosting = true;
+            state.terminals = false;
+            if !self.hosting_discovered {
+                action = Some(Action::Hosting(
+                    witty_protocol::hosting::HostingQuery::Discover,
+                ));
+            }
         }
         let (_, divider) = ui.allocate_space(egui::vec2(ui.available_width(), 22.));
         ui.painter().hline(

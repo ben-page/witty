@@ -256,7 +256,15 @@ impl ClientApp {
                     self.send(recover);
                 }
             }
-            ServerMsg::HostingResult { .. } => {
+            ServerMsg::HostingResult {
+                workspace,
+                tab,
+                request,
+                answer,
+            } => {
+                if let Some(next) = self.git.hosting_result(workspace, tab, request, *answer) {
+                    self.send(next);
+                }
                 self.ctx.request_repaint();
             }
             ServerMsg::Placed {

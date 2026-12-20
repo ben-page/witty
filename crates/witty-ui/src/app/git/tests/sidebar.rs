@@ -188,13 +188,14 @@ fn tabs_lead_the_sidebar_and_the_repository_summary_stays_on_the_right() {
     let out = app.frame(FrameIn::idle());
     let mut previous = text(&out, "Working Copy").1;
     let summary = text(&out, "origin/main   ·   2 ahead   3 behind").1;
-    let nav = text(&out, "Terminals").1;
+    let nav = text(&out, "Hosting").1;
     let filter = text(&out, "Filter repository…").1;
     assert!(filter.top() - nav.bottom() >= 32., "{nav:?} {filter:?}");
     assert!(previous.right() < summary.left());
     for label in [
         "History",
         "Terminals",
+        "Hosting",
         "Worktrees",
         "Branches",
         "Remotes",

@@ -100,6 +100,7 @@ impl Controls<'_> {
             if !browser
                 && size.x < super::COMPACT - 26.
                 && !state.terminals
+                && !state.hosting
                 && ui
                     .button(if *patch { "Show list" } else { "Show diff" })
                     .clicked()

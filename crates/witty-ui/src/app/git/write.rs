@@ -79,6 +79,20 @@ pub(super) struct State {
 }
 
 impl State {
+    pub(super) fn begin_hosting_checkout(&mut self, request: u64, generation: u64) {
+        self.request = Some(request);
+        self.generation = generation;
+        self.operation = 0;
+        self.running = true;
+        self.automatic = false;
+        self.direct_index = false;
+        self.declined_review = false;
+        self.review = None;
+        self.prompt = None;
+        self.submit = None;
+        self.progress = "Preparing pull/merge request checkout…".into();
+    }
+
     pub(super) fn dirty(&self) -> bool {
         self.rewrite.dirty()
             || self.recovery.dirty()

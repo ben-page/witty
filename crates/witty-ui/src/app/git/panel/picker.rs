@@ -66,6 +66,10 @@ pub(super) fn draw(
                         .map(Action::from)
                         .or(action.take());
                 }
+                if !state.running && !state.show_details {
+                    action = super::super::hosting::picker::draw(ui, &mut view.hosting, c)
+                        .or(action.take());
+                }
                 action = state.status(ui, c).or(action.take());
             });
         });

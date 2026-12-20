@@ -5,6 +5,7 @@
 use super::*;
 mod actions;
 mod editor;
+mod hosting;
 mod input;
 mod navigation;
 mod sidebar;

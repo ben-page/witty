@@ -25,6 +25,7 @@ mod diff;
 mod explore;
 mod extensions;
 mod graph;
+mod hosting;
 mod integration;
 mod local;
 mod manage;
@@ -66,6 +67,10 @@ enum Action {
     Focus(TerminalId),
     Shell(WirePath),
     Issue(String),
+    Hosting(witty_protocol::hosting::HostingQuery),
+    OpenHostingUrl { url: String, host: String },
+    LaunchCli(Vec<String>),
+    PrefillClone(String),
 }
 
 impl GitUi {
@@ -108,6 +113,30 @@ impl GitUi {
 
     pub(super) fn is_active(&self) -> bool {
         self.active.is_some()
+    }
+
+    pub(super) fn hosting_result(
+        &mut self,
+        workspace: WorkspaceId,
+        tab: TabId,
+        request: u64,
+        answer: witty_protocol::hosting::HostingAnswer,
+    ) -> Option<ClientMsg> {
+        if self.workspace != Some(workspace) {
+            return None;
+        }
+        let view = self.views.get_mut(&tab)?;
+        let in_repo = view.board.is_some();
+        let next = view.hosting.receive(request, answer, in_repo)?;
+        self.serial += 1;
+        let req_id = self.serial;
+        view.hosting.pending = Some(req_id);
+        Some(ClientMsg::Hosting {
+            workspace,
+            tab,
+            request: req_id,
+            query: Box::new(next),
+        })
     }
 
     fn draw(
@@ -294,6 +323,19 @@ impl ClientApp {
         }
     }
 
+    fn open_hosting_url(&mut self, url: String, host: &str) {
+        use super::link_worker::{Job, Open, Origin};
+        if let Ok(expected) = witty_core::hosting::HostName::parse(host)
+            && witty_core::hosting::validate_browser_url(&url, &expected)
+        {
+            self.link_worker.send(Job::Open {
+                open: Open::Url(url),
+                origin: Origin::Link,
+            });
+        }
+    }
+
+    #[allow(clippy::too_many_lines)] // Exhaustive dispatch over Git tab UI actions.
     fn git_action(&mut self, action: Action, now: f64) {
         let (Some(workspace), Some(tab)) = (self.git.workspace, self.git.active) else {
             return;
@@ -303,6 +345,53 @@ impl ClientApp {
         };
         let msg = match action {
             Action::Issue(url) => return self.open_issue(url),
+            Action::OpenHostingUrl { url, host } => return self.open_hosting_url(url, &host),
+            Action::PrefillClone(url) => {
+                let state = self
+                    .git
+                    .edits
+                    .entry((workspace, tab, view.folder.clone()))
+                    .or_default();
+                state.remote.start_clone_with_url(url);
+                self.ctx.request_repaint();
+                return;
+            }
+            Action::LaunchCli(argv) => {
+                let command = witty_protocol::WireVec::cut(
+                    argv.into_iter()
+                        .map(witty_protocol::WireText::cut)
+                        .collect(),
+                );
+                ClientMsg::Launch {
+                    spec: LaunchSpec {
+                        command,
+                        shell_integration: false,
+                        ..LaunchSpec::default()
+                    },
+                    place: LaunchPlace::NewTab,
+                }
+            }
+            Action::Hosting(query) => {
+                self.git.serial += 1;
+                let request = self.git.serial;
+                if matches!(
+                    query,
+                    witty_protocol::hosting::HostingQuery::CheckoutPullRequest { .. }
+                ) {
+                    let generation = view.generation;
+                    let folder = view.folder.clone();
+                    let state = self.git.edits.entry((workspace, tab, folder)).or_default();
+                    state.begin_hosting_checkout(request, generation);
+                }
+                view.hosting.pending = Some(request);
+                self.ctx.request_repaint();
+                ClientMsg::Hosting {
+                    workspace,
+                    tab,
+                    request,
+                    query: Box::new(query),
+                }
+            }
             Action::Write(intent) => {
                 if let Some(message) = self.git.send_intent(*intent) {
                     self.send(message);

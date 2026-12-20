@@ -153,6 +153,8 @@ fn toolbar(
         marked: view.review.marked.as_ref(),
         tab,
         page,
+        hosting_badge: view.hosting.unread_badge,
+        hosting_discovered: view.hosting.discovered,
         mirror,
         c,
     };
@@ -197,6 +199,7 @@ fn toolbar(
     action
 }
 
+#[allow(clippy::too_many_lines)] // Switches between Hosting, Terminals, History, and Working Copy panes.
 fn contents(
     ui: &mut Ui,
     mirror: &crate::mirror::Mirror,
@@ -208,6 +211,14 @@ fn contents(
 ) -> Option<Action> {
     let board = view.board.as_ref()?;
     let data = &board.data;
+    if view.sidebar.hosting {
+        return egui::CentralPanel::default()
+            .frame(frame(c, c.field))
+            .show(ui, |ui| {
+                super::hosting::views::draw(ui, &mut view.hosting, data, c, compact)
+            })
+            .inner;
+    }
     if view.sidebar.terminals {
         return egui::CentralPanel::default()
             .frame(frame(c, c.field))

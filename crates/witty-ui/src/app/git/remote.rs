@@ -98,6 +98,11 @@ impl State {
         result
     }
 
+    pub(super) fn start_clone_with_url(&mut self, url: String) {
+        self.clone_draft.source = url;
+        self.page = Some(Page::Clone);
+    }
+
     pub(super) fn show(&mut self, cx: &Context<'_>, page: Page, peer: Option<&Name>) -> Intent {
         self.open(page, cx.generation, cx.data);
         if let Some(peer) = peer {
