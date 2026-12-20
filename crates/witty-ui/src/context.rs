@@ -5,7 +5,7 @@
 //!
 //! Pure: the server sends each terminal's context in `WorkspaceView`; the
 //! client never reads git or the filesystem. Decorations are computed when a
-//! workspace view or the colour scheme arrives, never per frame.
+//! workspace view arrives or the settings change, never per frame.
 
 mod labels;
 
@@ -63,7 +63,7 @@ pub fn branch_label(b: &BranchView) -> Option<String> {
 /// What one tab draws beyond its title.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TabDeco {
-    /// The branch label, omitted when the agent's session name titles the tab.
+    /// The visible branch label. The tooltip reads the full branch from the terminal.
     pub branch: Option<String>,
     /// The repo tint, if the focused terminal is in a repository.
     pub tint: Option<Rgb>,
@@ -78,7 +78,12 @@ pub struct TabDeco {
 
 /// Refills `out` with one [`TabDeco`] per tab of `ws`, from each tab's
 /// focused terminal. Reuses `out`'s capacity.
-pub fn tab_decos(ws: &WorkspaceView, palette: &[Rgb; 16], out: &mut Vec<TabDeco>) {
+pub fn tab_decos(
+    ws: &WorkspaceView,
+    palette: &[Rgb; 16],
+    show_agent_branches: bool,
+    out: &mut Vec<TabDeco>,
+) {
     out.clear();
     let contexts: Vec<_> = ws
         .tabs
@@ -90,12 +95,12 @@ pub fn tab_decos(ws: &WorkspaceView, palette: &[Rgb; 16], out: &mut Vec<TabDeco>
                     .iter()
                     .filter_map(|t| t.context.as_ref())
                     .find(|c| c.worktree.as_ref().unwrap_or(&c.repo) == path)
-                    .map(|c| (c, None))
+                    .map(|c| (c, true))
             }
             witty_protocol::TabContentView::Terminals { focused, .. } => {
                 let term = ws.terminals.iter().find(|t| t.id == *focused)?;
-                let session = term.agent.as_ref().and_then(|a| a.title.as_ref());
-                Some((term.context.as_ref()?, session))
+                let show_branch = term.agent.is_none() || show_agent_branches;
+                Some((term.context.as_ref()?, show_branch))
             }
         })
         .collect();
@@ -105,16 +110,13 @@ pub fn tab_decos(ws: &WorkspaceView, palette: &[Rgb; 16], out: &mut Vec<TabDeco>
             .into_iter()
             .zip(ws.tabs.iter())
             .map(|(ctx, tab)| match ctx {
-                Some((c, session)) => {
+                Some((c, show_branch)) => {
                     let label = labels.get(c);
-                    // The tooltip reads the full branch from the terminal's context.
-                    let agent_named =
-                        !tab.custom_title && !tab.title.is_empty() && session == Some(&tab.title);
                     TabDeco {
-                        branch: if agent_named {
-                            None
-                        } else {
+                        branch: if show_branch {
                             branch_label(&c.branch)
+                        } else {
+                            None
                         },
                         tint: Some(palette[tint_slot(&c.repo)]),
                         repo_name: Some(c.repo_name.to_string()),
@@ -226,10 +228,10 @@ mod tests {
         .into();
         ws.tabs = [tab(1)].into();
         let mut out = Vec::new();
-        tab_decos(&ws, &palette(), &mut out);
+        tab_decos(&ws, &palette(), false, &mut out);
         assert_eq!(out, vec![TabDeco::default()]);
         ws.tabs = [tab(2)].into();
-        tab_decos(&ws, &palette(), &mut out);
+        tab_decos(&ws, &palette(), false, &mut out);
         assert_eq!(
             out,
             vec![TabDeco {
@@ -266,7 +268,7 @@ mod tests {
         .into();
         ws.tabs = [tab(1), tab(2)].into();
         let mut out = Vec::new();
-        tab_decos(&ws, &palette(), &mut out);
+        tab_decos(&ws, &palette(), false, &mut out);
         assert_eq!(out.len(), 2);
         assert!(out[0].tint.is_some());
         assert_eq!(out[0].tint, out[1].tint);
@@ -284,7 +286,7 @@ mod tests {
             repo_name: Some("stale".into()),
             ..TabDeco::default()
         }];
-        tab_decos(&ws, &palette(), &mut out);
+        tab_decos(&ws, &palette(), false, &mut out);
         assert_eq!(out, vec![TabDeco::default(); 2]);
     }
 }

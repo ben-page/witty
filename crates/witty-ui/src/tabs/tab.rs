@@ -89,8 +89,6 @@ pub(super) fn repo_marker_area(tab: Rect, marker: RepoMarker) -> Rect {
 enum Pointed {
     /// The status marker.
     Status,
-    /// Open Git for this terminal.
-    Branch,
     /// The repo marker.
     Repo,
     /// Anywhere else on the tab (the close button included).
@@ -147,14 +145,6 @@ fn describe_tab(resp: &egui::Response, tab: &TabInput<'_>, pointed: Pointed) {
         (Pointed::Status, Some(m)) => {
             own_tooltip(resp, "status", |ui| {
                 status_tip(ui, m);
-            });
-        }
-        (Pointed::Branch, _) => {
-            own_tooltip(resp, "branch", |ui| {
-                ui.label("Open Git");
-                if let Some(path) = &deco.repo_path {
-                    ui.label(path);
-                }
             });
         }
         (Pointed::Repo, _) => {
@@ -402,7 +392,7 @@ pub(super) fn place_tab<'a>(
     }
     let tip = if terminal.is_some() && resp.hovered() && is_on(branch, hover) && !hot {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        Pointed::Branch
+        Pointed::Tab
     } else {
         pointed(&tab.face, rect, visible, hover)
     };

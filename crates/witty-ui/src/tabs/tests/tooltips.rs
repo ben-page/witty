@@ -125,7 +125,28 @@ fn away_from_its_markers_a_tabs_tooltip_is_the_tabs_own() {
 }
 
 #[test]
-fn an_agent_named_tab_shows_the_branch_only_in_its_full_tooltip() {
+fn hovering_a_clickable_branch_keeps_the_full_tab_tooltip() {
+    let list = tabs(&["editor"]);
+    let deco = TabDeco {
+        branch: Some("main".into()),
+        ..repo_deco()
+    };
+    let mut bar = marked_bar(&list, &[deco], RepoMarker::Dot);
+    let title = bar.text_rect("editor").unwrap().center();
+    let branch = bar.text_rect("main").unwrap().center();
+    let before = texts(&bar);
+    let details = added(&before, hover_at(&mut bar, &list, title));
+    assert!(details.iter().any(|s| s == "Workspace"));
+    assert!(details.iter().any(|s| s == "main"));
+    assert_eq!(added(&before, hover_at(&mut bar, &list, branch)), details);
+    assert_eq!(
+        commands(click(&mut bar, &list, branch)),
+        [Command::OpenGit(list[0].focused())]
+    );
+}
+
+#[test]
+fn a_renamed_agent_tab_shows_the_branch_only_in_its_full_tooltip() {
     use witty_protocol::{AgentView, ContextView, WireName, WirePath, WorkspaceView};
 
     let title = "Fix the build";
@@ -150,21 +171,9 @@ fn an_agent_named_tab_shows_the_branch_only_in_its_full_tooltip() {
     };
     ws.terminals = [term.clone()].into();
     let mut decos = Vec::new();
-    // A manual rename can have exactly the same text as the session name.
     ws.tabs[0].custom_title = true;
-    crate::context::tab_decos(&ws, &[TINT; 16], &mut decos);
+    crate::context::tab_decos(&ws, &[TINT; 16], false, &mut decos);
     let mut bar = marked_bar(&ws.tabs, &decos, RepoMarker::Dot);
-    let link = bar
-        .text_rect(&crate::context::short_branch(branch))
-        .unwrap();
-    assert_eq!(
-        commands(click(&mut bar, &ws.tabs, link.center())),
-        [Command::OpenGit(Some(id))]
-    );
-
-    ws.tabs[0].custom_title = false;
-    crate::context::tab_decos(&ws, &[TINT; 16], &mut decos);
-    bar.decos = decos;
     bar.terminals.insert(id, term);
     bar.step(&ws.tabs, Vec::new());
     assert_eq!(bar.cache.branches[0], "");

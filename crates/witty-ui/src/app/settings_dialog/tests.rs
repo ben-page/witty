@@ -85,6 +85,43 @@ fn a_reload_that_turns_ligatures_on_or_off_marks_only_them() {
 }
 
 #[test]
+fn agent_branches_are_opt_in_even_without_a_session_title() {
+    use crate::app::test_support::{tabs, term};
+    use witty_protocol::{AgentView, BranchView, ContextView, TerminalView, WireName};
+
+    let mut app = ClientApp::for_test();
+    let mut ws = tabs(&[(1, 1), (2, 2)], 0);
+    ws.tabs[0].title = WireName::cut("Fix the build | project");
+    let terminal = |id| TerminalView {
+        id: term(id),
+        context: Some(ContextView {
+            branch: BranchView::Named(WireName::cut("main")),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    ws.terminals = [terminal(1), terminal(2)].into();
+    ws.terminals[0].agent = Some(AgentView {
+        name: WireName::cut("Codex"),
+        ..Default::default()
+    });
+    app.show(ws);
+    assert_eq!(app.mirror.tab_decos()[0].branch, None);
+    assert_eq!(app.mirror.tab_decos()[1].branch.as_deref(), Some("main"));
+
+    open(&mut app);
+    set(
+        &mut app,
+        "tabs.show_agent_branches",
+        SettingValue::Bool(true),
+    );
+    app.preview_settings();
+    assert_eq!(app.mirror.tab_decos()[0].branch.as_deref(), Some("main"));
+    app.restore_settings();
+    assert_eq!(app.mirror.tab_decos()[0].branch, None);
+}
+
+#[test]
 fn preview_changes_colours_and_cancel_restores() {
     let mut app = ClientApp::for_test();
     assert_eq!(app.settings.get().colors.name(), "crisp-dark");

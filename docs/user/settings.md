@@ -217,6 +217,7 @@ Colour overrides were removed: a file that still sets `foreground`, `background`
 | `position` | `"top"` | `top` or `bottom` (no vertical tabs yet) |
 | `max_width_px` | `525.0` | 119.0 to 1200.0; the widest a tab may be, in points: padding, markers, title, branch label and close button; a longer title ends in "…" |
 | `wheel_switches` | `true` | `true` or `false`; the wheel over the tab bar selects the next or previous tab, stopping at the ends; Shift+wheel or a sideways scroll scrolls the bar |
+| `show_agent_branches` | `false` | `true` or `false`. Show a clickable Git branch on tabs whose focused terminal runs an agent. |
 | `repo_marker` | `"dot"` | `dot` or `underline` |
 
 The Tab menu's Tab Position entries write `position`; `style` is in Settings > Tabs & Windows and in the command

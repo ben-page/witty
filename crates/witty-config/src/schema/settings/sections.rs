@@ -206,6 +206,8 @@ pub struct TabSettings {
     /// next or previous tab, stopping at the ends (default on). Shift+wheel
     /// or a sideways scroll still scrolls the bar.
     pub wheel_switches: bool,
+    /// Show the Git branch link when the focused terminal runs an agent.
+    pub show_agent_branches: bool,
     /// How a tab marks its git repo: a dot before the close button or an
     /// underline along its bottom edge (none outside a repo).
     pub repo_marker: RepoMarker,
@@ -218,6 +220,7 @@ impl Default for TabSettings {
             position: TabPosition::default(),
             max_width_px: TAB_MAX_WIDTH_DEFAULT,
             wheel_switches: true,
+            show_agent_branches: false,
             repo_marker: RepoMarker::default(),
         }
     }

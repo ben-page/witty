@@ -308,6 +308,9 @@ impl ClientApp {
         } = shown;
         let (old, new) = (&old, self.settings.get());
         let colors = new.colors != old.colors;
+        if colors || new.tabs.show_agent_branches != old.tabs.show_agent_branches {
+            self.mirror.refresh_tab_decos(new);
+        }
         // Family, size or fallbacks: `set_font` applies all three; the size
         // is the window's own. Ligatures alone need no new font:
         // `set_ligatures` applies them.
@@ -343,7 +346,6 @@ impl ClientApp {
         if colors {
             self.chrome = crate::chrome::chrome_colors(&self.settings.get().colors);
             crate::chrome::apply_style(&self.ctx, &self.chrome);
-            self.refresh_tab_decos();
         }
     }
 

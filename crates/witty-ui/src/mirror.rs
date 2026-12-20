@@ -20,7 +20,7 @@
 
 use std::collections::HashMap;
 
-use witty_config::Rgb;
+use witty_config::Settings;
 use witty_protocol::{
     LayoutNode, ScratchView, SessionView, TabId, TabView, TerminalId, TerminalView, WorkspaceView,
 };
@@ -132,14 +132,14 @@ impl Mirror {
     /// forgets those the server caught up with or whose split is gone),
     /// forgets every terminal the view no longer has in every map (a hidden
     /// scratch terminal is kept), follows the server's focus, derives the
-    /// active layout and the tab decorations (in `palette`), and lays the
+    /// active layout and the tab decorations, and lays the
     /// panes out again before they are next used. Stopped previews are
     /// forgotten: their late updates have arrived by now, or the next view
     /// prunes them.
     pub(crate) fn set_workspace(
         &mut self,
         mut ws: WorkspaceView,
-        palette: &[Rgb; 16],
+        settings: &Settings,
     ) -> ViewChange {
         self.ratios
             .reconcile(ws.tabs.iter().filter_map(TabView::layout));
@@ -206,7 +206,7 @@ impl Mirror {
             });
         }
         self.ws = Some(ws);
-        self.refresh_tab_decos(palette);
+        self.refresh_tab_decos(settings);
         self.stopped_previews.clear();
         self.invalidate_layout();
         change
@@ -289,11 +289,16 @@ impl Mirror {
         &self.tab_decos
     }
 
-    /// Recomputes the tab decorations in `palette` (the colour scheme
-    /// changed). Runs when a view or the scheme arrives, never per frame.
-    pub(crate) fn refresh_tab_decos(&mut self, palette: &[Rgb; 16]) {
+    /// Recomputes the tab decorations when the view, palette or branch visibility changes.
+    pub(crate) fn refresh_tab_decos(&mut self, settings: &Settings) {
         if let Some(ws) = &self.ws {
-            crate::context::tab_decos(ws, palette, &mut self.tab_decos);
+            let palette = &settings.colors.palette;
+            crate::context::tab_decos(
+                ws,
+                palette,
+                settings.tabs.show_agent_branches,
+                &mut self.tab_decos,
+            );
             if !self.git_labels.is_empty() {
                 for (tab, deco) in ws.tabs.iter().zip(&mut self.tab_decos) {
                     if let Some(info) = self.git_labels.get(&tab.id) {
@@ -311,7 +316,7 @@ impl Mirror {
         &mut self,
         id: TabId,
         snapshot: &witty_protocol::GitSnapshot,
-        palette: &[Rgb; 16],
+        settings: &Settings,
     ) {
         let next = crate::tabs::GitDetails::from(snapshot);
         let changed = self
@@ -320,7 +325,7 @@ impl Mirror {
             .is_none_or(|old| old.branch != next.branch || old.slot != next.slot);
         self.git_labels.insert(id, next);
         if changed {
-            self.refresh_tab_decos(palette);
+            self.refresh_tab_decos(settings);
         }
     }
 
@@ -462,11 +467,6 @@ mod tests {
     /// The area every test lays out.
     const AREA: Rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(1200.0, 800.0));
 
-    /// One colour scheme for the tab decorations.
-    fn palette() -> [witty_config::Rgb; 16] {
-        witty_config::Settings::default().colors.palette
-    }
-
     /// `m` laid out in [`AREA`] at one pixel per point.
     fn lay_out(m: &mut Mirror) {
         let panel = ActivityPanelSettings::default();
@@ -572,7 +572,7 @@ mod tests {
             Some((term(3), true)),
             &all,
         );
-        m.set_workspace(first, &palette());
+        m.set_workspace(first, &Settings::default());
         for t in all {
             fill(&mut m, t);
         }
@@ -594,7 +594,7 @@ mod tests {
             Some((term(3), false)),
             &all,
         );
-        let change = m.set_workspace(next, &palette());
+        let change = m.set_workspace(next, &Settings::default());
         assert_eq!(change.gone, [term(2)]);
         assert!(!change.workspace_changed);
         assert!(!change.scratch_shown);
@@ -616,9 +616,12 @@ mod tests {
             Some((term(3), true)),
             &all,
         );
-        assert!(m.set_workspace(back.clone(), &palette()).scratch_shown);
+        assert!(
+            m.set_workspace(back.clone(), &Settings::default())
+                .scratch_shown
+        );
         back.id = witty_protocol::WorkspaceId::from(9);
-        let change = m.set_workspace(back, &palette());
+        let change = m.set_workspace(back, &Settings::default());
         assert!(change.workspace_changed);
         assert!(!change.scratch_shown, "it stayed shown");
     }
@@ -626,7 +629,10 @@ mod tests {
     #[test]
     fn a_view_with_an_invalid_layout_keeps_its_tabs_and_has_no_layout() {
         let mut m = Mirror::default();
-        m.set_workspace(split(SplitDir::Right, term(1), term(2)), &palette());
+        m.set_workspace(
+            split(SplitDir::Right, term(1), term(2)),
+            &Settings::default(),
+        );
         lay_out(&mut m);
         assert!(m.active_layout().is_some());
         assert_eq!(m.panes().count(), 2);
@@ -641,7 +647,7 @@ mod tests {
             LayoutNode::Leaf(term(1)),
         ]
         .into();
-        m.set_workspace(bad, &palette());
+        m.set_workspace(bad, &Settings::default());
         assert_eq!(m.workspace().map(|w| w.tabs.len()), Some(1), "tabs kept");
         assert_eq!(m.focused(), Some(term(1)));
         assert!(m.active_layout().is_none(), "no stale layout");
@@ -655,7 +661,10 @@ mod tests {
     fn an_overlay_keeps_to_the_last_laid_out_area() {
         let window = Rect::from_min_max(pos2(0.0, 0.0), pos2(1400.0, 900.0));
         let mut m = Mirror::default();
-        m.set_workspace(split(SplitDir::Right, term(1), term(2)), &palette());
+        m.set_workspace(
+            split(SplitDir::Right, term(1), term(2)),
+            &Settings::default(),
+        );
         // Never laid out: the window.
         assert_eq!(m.overlay_area(window), window);
         // Laid out in an area below a bar and off the window's origin.
@@ -689,7 +698,7 @@ mod tests {
     fn ratio_overrides_survive_a_view_and_die_with_their_split() {
         let mut m = Mirror::default();
         let view = || split(SplitDir::Right, term(1), term(2));
-        m.set_workspace(view(), &palette());
+        m.set_workspace(view(), &Settings::default());
         lay_out(&mut m);
         let sep = m.separators()[0];
         m.set_ratio(&sep, 0.3);
@@ -700,13 +709,13 @@ mod tests {
         assert!((left - 0.3 * AREA.width()).abs() < 2.0, "{left}");
 
         // The server has not caught up: its view still says 0.5.
-        m.set_workspace(view(), &palette());
+        m.set_workspace(view(), &Settings::default());
         assert!((ratio(&m) - 0.3).abs() < 1e-6, "the override survives");
         // The split goes (2 closed), then comes back: the override died with it.
         let mut alone = view();
         alone.tabs[0] = single_tab(term(1));
-        m.set_workspace(alone, &palette());
-        m.set_workspace(view(), &palette());
+        m.set_workspace(alone, &Settings::default());
+        m.set_workspace(view(), &Settings::default());
         assert!((ratio(&m) - 0.5).abs() < 1e-6, "the server's ratio");
     }
 
@@ -741,7 +750,7 @@ mod tests {
         let ws = with_scratch(split(SplitDir::Right, term(1), term(2)), term(3));
         let mut ws = workspace(ws.tabs.to_vec(), Some((term(3), true)), &[term(1)]);
         ws.terminals[0].status = StatusView::Done;
-        m.set_workspace(ws, &palette());
+        m.set_workspace(ws, &Settings::default());
         lay_out(&mut m);
         for t in [term(1), term(2), term(3)] {
             fill(&mut m, t);
@@ -770,7 +779,10 @@ mod tests {
             "the new connection never subscribed"
         );
         // The old ratio does not come back with the same split.
-        m.set_workspace(split(SplitDir::Right, term(1), term(2)), &palette());
+        m.set_workspace(
+            split(SplitDir::Right, term(1), term(2)),
+            &Settings::default(),
+        );
         assert!((ratio(&m) - 0.5).abs() < 1e-6);
     }
 
@@ -829,7 +841,10 @@ mod tests {
         // No workspace view yet: nothing is dropped.
         m.stop_preview(term(3));
         assert_eq!(m.update_route(term(3), None), UpdateRoute::Window);
-        m.set_workspace(split(SplitDir::Right, term(1), term(2)), &palette());
+        m.set_workspace(
+            split(SplitDir::Right, term(1), term(2)),
+            &Settings::default(),
+        );
         // The view clears the stopped list: a terminal outside is the
         // streamed one's, else the window's.
         assert_eq!(m.update_route(term(3), Some(term(3))), UpdateRoute::Preview);

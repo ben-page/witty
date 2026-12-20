@@ -246,8 +246,7 @@ impl ClientApp {
                 answer,
             } => {
                 if let Some(data) = self.git.result(workspace, tab, request, answer) {
-                    self.mirror
-                        .git_label(tab, data, &self.settings.get().colors.palette);
+                    self.mirror.git_label(tab, data, self.settings.get());
                 }
                 if let Some(recover) = self.git.resume(workspace, tab) {
                     self.send(recover);
@@ -358,9 +357,7 @@ impl ClientApp {
     /// [`Mirror::set_workspace`]: crate::mirror::Mirror::set_workspace
     pub(super) fn set_workspace(&mut self, ws: WorkspaceView) {
         self.git.reconcile(&ws);
-        let change = self
-            .mirror
-            .set_workspace(ws, &self.settings.get().colors.palette);
+        let change = self.mirror.set_workspace(ws, self.settings.get());
         self.removed
             .extend(change.gone.iter().map(|&t| ViewKey::Terminal(t)));
         if change.workspace_changed {
@@ -396,13 +393,6 @@ impl ClientApp {
         self.empty_window_attached();
         // A mode whose terminal or tab the view took away ends in this frame.
         self.end_stale_mode();
-    }
-
-    /// Recomputes the tab decorations from the workspace view and the colour
-    /// scheme (the scheme changed).
-    pub(super) fn refresh_tab_decos(&mut self) {
-        self.mirror
-            .refresh_tab_decos(&self.settings.get().colors.palette);
     }
 
     /// Marks the terminals in view seen (see [`crate::status::seen_to_send`]):
