@@ -20,6 +20,7 @@ serde_json = { workspace = true, features = ["preserve_order"] }
 tracing.workspace = true
 
 [dev-dependencies]
+witty-config.workspace = true
 tracing-subscriber.workspace = true
 witty-core = { workspace = true, features = ["conformance"] }
 tempfile.workspace = true
