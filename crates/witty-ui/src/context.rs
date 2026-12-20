@@ -63,7 +63,7 @@ pub fn branch_label(b: &BranchView) -> Option<String> {
 /// What one tab draws beyond its title.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TabDeco {
-    /// The branch label, if the branch is known.
+    /// The branch label, omitted when the agent's session name titles the tab.
     pub branch: Option<String>,
     /// The repo tint, if the focused terminal is in a repository.
     pub tint: Option<Rgb>,
@@ -90,24 +90,32 @@ pub fn tab_decos(ws: &WorkspaceView, palette: &[Rgb; 16], out: &mut Vec<TabDeco>
                     .iter()
                     .filter_map(|t| t.context.as_ref())
                     .find(|c| c.worktree.as_ref().unwrap_or(&c.repo) == path)
+                    .map(|c| (c, None))
             }
-            witty_protocol::TabContentView::Terminals { focused, .. } => ws
-                .terminals
-                .iter()
-                .find(|t| t.id == *focused)
-                .and_then(|t| t.context.as_ref()),
+            witty_protocol::TabContentView::Terminals { focused, .. } => {
+                let term = ws.terminals.iter().find(|t| t.id == *focused)?;
+                let session = term.agent.as_ref().and_then(|a| a.title.as_ref());
+                Some((term.context.as_ref()?, session))
+            }
         })
         .collect();
-    let labels = RepoLabels::of(contexts.iter().copied().flatten());
+    let labels = RepoLabels::of(contexts.iter().flatten().map(|(c, _)| *c));
     out.extend(
         contexts
             .into_iter()
             .zip(ws.tabs.iter())
             .map(|(ctx, tab)| match ctx {
-                Some(c) => {
+                Some((c, session)) => {
                     let label = labels.get(c);
+                    // The tooltip reads the full branch from the terminal's context.
+                    let agent_named =
+                        !tab.custom_title && !tab.title.is_empty() && session == Some(&tab.title);
                     TabDeco {
-                        branch: branch_label(&c.branch),
+                        branch: if agent_named {
+                            None
+                        } else {
+                            branch_label(&c.branch)
+                        },
                         tint: Some(palette[tint_slot(&c.repo)]),
                         repo_name: Some(c.repo_name.to_string()),
                         repo_label: (label != c.repo_name.as_str()).then(|| label.to_owned()),

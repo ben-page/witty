@@ -125,6 +125,70 @@ fn away_from_its_markers_a_tabs_tooltip_is_the_tabs_own() {
 }
 
 #[test]
+fn an_agent_named_tab_shows_the_branch_only_in_its_full_tooltip() {
+    use witty_protocol::{AgentView, ContextView, WireName, WirePath, WorkspaceView};
+
+    let title = "Fix the build";
+    let branch = "topic/long-branch-name-with-an-important-ending";
+    let mut ws = WorkspaceView::default();
+    ws.tabs = witty_protocol::WireVec::cut(tabs(&[title]));
+    let id = ws.tabs[0].focused().unwrap();
+    let term = TerminalView {
+        id,
+        context: Some(ContextView {
+            repo: WirePath::new("/src/witty/.git").unwrap(),
+            repo_name: WireName::cut("witty"),
+            worktree: WirePath::new("/src/witty"),
+            branch: BranchView::Named(WireName::cut(branch)),
+        }),
+        agent: Some(AgentView {
+            name: WireName::cut("Helper"),
+            title: Some(WireName::cut(title)),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    ws.terminals = [term.clone()].into();
+    let mut decos = Vec::new();
+    // A manual rename can have exactly the same text as the session name.
+    ws.tabs[0].custom_title = true;
+    crate::context::tab_decos(&ws, &[TINT; 16], &mut decos);
+    let mut bar = marked_bar(&ws.tabs, &decos, RepoMarker::Dot);
+    let link = bar
+        .text_rect(&crate::context::short_branch(branch))
+        .unwrap();
+    assert_eq!(
+        commands(click(&mut bar, &ws.tabs, link.center())),
+        [Command::OpenGit(Some(id))]
+    );
+
+    ws.tabs[0].custom_title = false;
+    crate::context::tab_decos(&ws, &[TINT; 16], &mut decos);
+    bar.decos = decos;
+    bar.terminals.insert(id, term);
+    bar.step(&ws.tabs, Vec::new());
+    assert_eq!(bar.cache.branches[0], "");
+    let at = bar.text_rect(title).unwrap().center();
+    let before = texts(&bar);
+    let shown = added(&before, hover_at(&mut bar, &ws.tabs, at));
+    for field in [
+        title,
+        "dev",
+        "Idle",
+        "witty",
+        "/src/witty",
+        branch,
+        "Helper",
+    ] {
+        assert!(shown.iter().any(|s| s == field), "{field} in {shown:?}");
+    }
+    assert_eq!(
+        commands(click(&mut bar, &ws.tabs, at)),
+        [Command::SelectTab(ws.tabs[0].id)]
+    );
+}
+
+#[test]
 fn a_terminal_tooltip_shows_the_focused_pane_details() {
     use witty_protocol::{AgentView, ContextView, WireName, WirePath, WireText};
     let mut list = tabs(&["editor"]);

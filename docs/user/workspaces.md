@@ -619,11 +619,12 @@ a summary. The diff displays up to 100,000 rows and highlights up to 65,536 matc
 Each terminal tab shows the context of its focused terminal. A Git tab follows its chosen folder
 and shows **Git** followed by the branch unless you rename it.
 
-Hover over a tab title to see its workspace, status, directory and worktree when available.
+Hover over a tab title to see its workspace, status, directory, worktree and full branch name when available.
+When an agent's session name supplies the title, the branch appears only in this tooltip.
 On a split tab, the tooltip identifies the focused pane. On a Git tab, **Last status** comes from
 the most recent refresh.
 
-- **The branch** follows the title, shortened to 24 characters with `…`. A detached `HEAD` shows `@` and
+- **The branch** normally follows the title, shortened to 24 characters with `…`. A detached `HEAD` shows `@` and
   a short commit ID. Terminal labels use the first 7 digits and the Git view uses 8. A terminal outside a
   repository shows nothing.
 - **The repo marker:** a small dot before the tab's close button, or a line along the tab's bottom edge (the

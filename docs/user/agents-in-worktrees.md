@@ -28,7 +28,7 @@ cd ~/harbor-rate-limits
 claude
 ```
 
-Check the [branch after each tab title](workspaces.md#branch-label-and-repo-marker) before giving each
+Hover over each tab title to [check the branch](workspaces.md#branch-label-and-repo-marker) before giving each
 agent its task. You should see `docs/api-guide` and `feat/rate-limits`. Both tabs share a workspace and
 the same coloured marker because the [worktrees belong to one repository](workspaces.md#how-repositories-and-worktrees-are-recognised).
 
@@ -38,7 +38,7 @@ though tmux can pass status reports through.
 
 ## Review the changes
 
-Click **docs/api-guide** on the first tab. Check that the [Git tab](workspaces.md#git-tabs) points
+Select the first tab and choose **File → Open Git**. Check that the [Git tab](workspaces.md#git-tabs) points
 to `~/harbor-api-guide` before trusting it. Pick an unstaged file under **Working Copy**, then pick a
 commit in **History**. **Go to Terminal** takes you back to the same agent.
 
