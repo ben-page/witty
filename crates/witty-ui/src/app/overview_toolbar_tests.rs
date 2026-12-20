@@ -14,7 +14,7 @@ use super::overview_look_tests::styled;
 use super::overview_tests::{with_overview, with_two_cards, witty_view};
 use super::test_support::{FrameIn, button_in, shapes, window};
 use crate::overview::toolbar::CLEAR_H;
-use crate::overview::toolbar_layout::{CLOSE_W, GROUP_W, LABEL_W, SHOW_W, parts};
+use crate::overview::toolbar_layout::{CLOSE_W, GROUP_W, SHOW_W};
 use crate::overview::{GroupBy, StateFilter, frame};
 use crate::test_events::{press, press_with, primary, text as typed};
 
@@ -82,10 +82,9 @@ fn text_where(out: &FullOutput, area: Rect, wanted: impl Fn(&str) -> bool) -> Op
 struct Drawn {
     search: Rect,
     close: Rect,
-    label: Option<Rect>,
-    /// The Group by control, its trough around both segments.
+    /// The tab control, its trough around all three segments.
     group: Rect,
-    segments: [Rect; 2],
+    segments: [Rect; 3],
     show: Option<Rect>,
 }
 
@@ -99,8 +98,8 @@ impl Drawn {
             .expand2(egui::vec2(1000.0, 0.0))
             .with_min_y(top)
             .with_max_y(top + 128.0);
-        let segments = ["Status", "Workspace"].map(|name| button_in(out, name, near));
-        let both = segments[0].union(segments[1]);
+        let segments = ["Activity", "Workspaces", "Manage"].map(|name| button_in(out, name, near));
+        let both = segments[0].union(segments[2]);
         let (group, boxes): (Vec<Rect>, Vec<Rect>) = shapes(out)
             .into_iter()
             .filter_map(|s| match s {
@@ -112,9 +111,12 @@ impl Drawn {
             .partition(|r| r.contains_rect(both));
         // In a small window other fields show beside the sheet.
         let close = button_in(out, "Close", near);
-        let boxes: Vec<Rect> = boxes
+        let search_at = crate::overview::toolbar_layout::parts(toolbar)
+            .search
+            .center();
+        let boxes: Vec<_> = boxes
             .into_iter()
-            .filter(|r| r.y_range().contains(close.center().y))
+            .filter(|r| r.contains(search_at))
             .collect();
         let ([group], [search]) = (&group[..], &boxes[..]) else {
             panic!("one trough and one search box: {group:?} {boxes:?}");
@@ -122,7 +124,6 @@ impl Drawn {
         Self {
             search: *search,
             close,
-            label: text_where(out, near, |t| t == "Group by").map(|(_, r)| r),
             group: *group,
             segments,
             show: text_where(out, near, |t| t.starts_with("Show: "))
@@ -135,7 +136,6 @@ impl Drawn {
         [self.search, self.close, self.group]
             .into_iter()
             .chain(self.segments)
-            .chain(self.label)
             .chain(self.show)
             .collect()
     }
@@ -170,12 +170,7 @@ fn each_toolbar_control_fits_the_width_kept_for_it() {
         let toolbar = layout(&app, screen).toolbar;
         let drawn = Drawn::of(&app, &out, toolbar);
         fits("Close", drawn.close.width(), CLOSE_W);
-        fits(
-            "the words Group by",
-            drawn.label.expect("drawn").width(),
-            LABEL_W,
-        );
-        fits("the Group by control", drawn.group.width(), GROUP_W);
+        fits("the tabs", drawn.group.width(), GROUP_W);
         let show = drawn.show.expect("drawn");
         fits(name, show.width(), SHOW_W);
         // What the button would be without its least width: egui's gap
@@ -222,15 +217,12 @@ fn id_at(app: &ClientApp, at: Pos2) -> Id {
 fn no_widget_changes_its_id_with_the_toolbar() {
     let mut app = dressed(with_two_cards());
     let mut ids = Vec::new();
-    // "Group by" is drawn at 1,200 points and not at 500.
-    for (w, named) in [(1200.0, true), (500.0, false)] {
+    for w in [1200.0, 500.0] {
         let screen = window(w, 800.0);
         for group in [GroupBy::Workspace, GroupBy::Status] {
             app.overview.as_mut().expect("open").set_group(group);
             let out = settled_in(&mut app, screen);
             let r = layout(&app, screen);
-            let p = parts(r.toolbar);
-            assert_eq!(p.label.is_some(), named, "{w}");
             let drawn = Drawn::of(&app, &out, r.toolbar);
             let clear = button_in(&out, "Clear all", r.footer).center();
             let same = [
@@ -238,6 +230,7 @@ fn no_widget_changes_its_id_with_the_toolbar() {
                 drawn.search.center(),
                 drawn.segments[0].center(),
                 drawn.segments[1].center(),
+                drawn.segments[2].center(),
                 r.list.center_top() + egui::vec2(0.0, 12.0),
                 clear,
             ];
@@ -276,11 +269,6 @@ fn every_toolbar_control_is_inside_the_sheet() {
                 let drawn = Drawn::of(&app, &out, r.toolbar);
                 let case = format!("{w} wide, {group:?}, workspace: {has_workspace}");
                 assert_eq!(drawn.show.is_some(), group == GroupBy::Workspace, "{case}");
-                assert_eq!(
-                    drawn.label.is_some(),
-                    parts(r.toolbar).label.is_some(),
-                    "{case}"
-                );
                 let area = if w >= 250.0 { r.toolbar } else { r.sheet };
                 for control in drawn.all() {
                     assert!(
@@ -291,7 +279,6 @@ fn every_toolbar_control_is_inside_the_sheet() {
                 let apart = [
                     Some(drawn.search),
                     Some(drawn.close),
-                    drawn.label,
                     Some(drawn.group),
                     drawn.show,
                 ];
@@ -308,10 +295,10 @@ fn every_toolbar_control_is_inside_the_sheet() {
 }
 
 #[test]
-fn the_group_by_control_is_named_where_its_words_are_not_drawn() {
+fn the_tab_control_has_an_accessible_name() {
     let mut app = dressed(with_two_cards());
     app.ctx.enable_accesskit();
-    for (w, named) in [(1200.0, 0), (500.0, 1)] {
+    for (w, named) in [(1200.0, 1), (500.0, 1)] {
         let out = settled_in(&mut app, window(w, 800.0));
         let nodes = out
             .platform_output
@@ -321,7 +308,7 @@ fn the_group_by_control_is_named_where_its_words_are_not_drawn() {
         let groups = nodes
             .iter()
             .filter(|(_, n)| n.role() == egui::accesskit::Role::Group)
-            .filter(|(_, n)| n.label() == Some("Group by"))
+            .filter(|(_, n)| n.label() == Some("Overview tabs"))
             .count();
         assert_eq!(groups, named, "{w} wide");
     }
@@ -393,16 +380,12 @@ fn nothing_in_the_toolbar_moves_on_a_key() {
         let now = step("Backspace", vec![press(Key::Backspace)]);
         assert_eq!(now.query.len(), pasted - 1, "{w}");
         step("Escape clears the search", vec![press(Key::Escape)]);
-        step("Tab to Group by", vec![press(Key::Tab)]);
         step("Tab to Show", vec![press(Key::Tab)]);
         for (filter, name) in FILTERS.into_iter().cycle().skip(1).take(FILTERS.len()) {
             let now = step(name, vec![press(Key::ArrowRight)]);
             assert_eq!(now.filter, filter, "{w}");
         }
-        step(
-            "back to Group by",
-            vec![press_with(Key::Tab, Modifiers::SHIFT)],
-        );
+        step("to the tabs", vec![press(Key::Tab)]);
         for group in [GroupBy::Status, GroupBy::Workspace] {
             let now = step("Space", vec![press(Key::Space)]);
             assert_eq!(now.group, group, "{w}");
@@ -500,4 +483,73 @@ fn a_short_window_draws_nothing_over_the_toolbar() {
     let mut app = dressed(without_workspace());
     settled_in(&mut app, screen);
     assert!(app.overview.is_some());
+}
+
+#[test]
+fn manage_shares_the_overview_sheet_and_returns_to_activity() {
+    let screen = window(1200., 800.);
+    let mut app = dressed(with_two_cards());
+    let out = settled_in(&mut app, screen);
+    let r = layout(&app, screen);
+    let tabs = Drawn::of(&app, &out, r.toolbar);
+    assert!(tabs.group.right() < tabs.search.left());
+    click(&mut app, screen, tabs.segments[2].center());
+    let managed = settled_in(&mut app, screen);
+    super::test_support::text(&managed, "Add workspace…");
+    assert!(text_where(&managed, r.toolbar, |t| t == "Search terminals").is_none());
+    let activity = button_in(&managed, "Activity", r.toolbar);
+    assert_eq!(activity, tabs.segments[0]);
+    click(&mut app, screen, activity.center());
+    let out = settled_in(&mut app, screen);
+    assert_eq!(
+        app.overview.as_ref().unwrap().list_options().group,
+        GroupBy::Status
+    );
+    assert!(Drawn::of(&app, &out, r.toolbar).show.is_none());
+}
+
+#[test]
+fn switching_views_from_manage_keeps_the_terminal_query_and_the_overview_chord_closes_it() {
+    let screen = window(1200., 800.);
+    let mut app = dressed(with_two_cards());
+    let shortcut = |key| vec![press_with(key, Modifiers::CTRL | Modifiers::SHIFT)];
+    app.frame(vec![press_with(Key::F, Modifiers::CTRL)]);
+    app.frame(vec![typed("abc")]);
+    assert_eq!(app.overview.as_ref().unwrap().list_options().query, "abc");
+    app.frame(shortcut(Key::E));
+    let out = settled_in(&mut app, screen);
+    let toolbar = layout(&app, screen).toolbar;
+    let filter = super::test_support::text(&out, "Filter by name or path").1;
+    assert!(toolbar.contains_rect(filter));
+    click(
+        &mut app,
+        screen,
+        button_in(&out, "Workspaces", toolbar).center(),
+    );
+    settled_in(&mut app, screen);
+    let options = app.overview.as_ref().unwrap().list_options();
+    assert_eq!(options.query, "abc");
+    assert_eq!(options.group, GroupBy::Workspace);
+    app.frame(shortcut(Key::E));
+    settled_in(&mut app, screen);
+    app.frame(shortcut(Key::O));
+    assert!(!app.dialog.is_open());
+    assert!(app.overview.is_none());
+}
+
+#[test]
+fn manage_filter_and_close_never_overlap() {
+    let mut app = dressed(with_two_cards());
+    app.run(crate::command::Command::WorkspaceManager);
+    for width in [240., 320., 400., 480., 640., 1200.] {
+        let screen = window(width, 800.);
+        let out = settled_in(&mut app, screen);
+        let r = layout(&app, screen);
+        let close = button_in(&out, "Close", r.toolbar);
+        let hidden = super::test_support::text(&out, "Show hidden").1;
+        assert!(
+            r.toolbar.contains_rect(hidden) && !hidden.intersects(close),
+            "{width}: {hidden:?} vs {close:?}"
+        );
+    }
 }

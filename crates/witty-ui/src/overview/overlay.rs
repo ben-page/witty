@@ -60,14 +60,14 @@ pub(crate) struct OverviewState {
     /// What a requested paste is for (the preview when asked there), while
     /// its answer may arrive.
     paste_for: PastePin,
-    /// The configured chords of the Overview, Paste and the Witty mode
+    /// The configured chords of the Overview, Manage, Paste and the Witty mode
     /// toggle, kept from the bindings: the toggle's toggles from every part,
     /// and outside the preview the Overview's closes it and Paste's pastes
     /// into the search box, whether Witty mode is on or off (the Overview
     /// owns the keyboard there).
     exempt: Vec<(Chord, Action)>,
     /// The configured chords the preview does not type: the Overview's, and
-    /// Paste's while Witty mode is on (off, that key would reach a terminal,
+    /// Manage and Paste while Witty mode is on (off, that key would reach a terminal,
     /// so the program gets it).
     preview_exempt: Vec<(Chord, Action)>,
     /// The open row menu.
@@ -120,9 +120,9 @@ impl OverviewState {
         s
     }
 
-    /// Keeps the Overview's, Paste's and the Witty mode toggle's chords from
+    /// Keeps the Overview, Manage, Paste and Witty mode chords from
     /// the configured `bindings`, and the ones the preview does not type: the
-    /// Overview's always, Paste's only while `witty_mode` is on (the toggle's
+    /// Overview's always, Manage and Paste only while `witty_mode` is on (the toggle's
     /// is taken before the preview sees a key). On open, on reload and when
     /// Witty mode changes.
     pub(crate) fn set_bindings(&mut self, bindings: &[(Chord, Action)], witty_mode: bool) {
@@ -133,7 +133,10 @@ impl OverviewState {
                 .filter(|(_, a)| {
                     matches!(
                         a,
-                        Action::OpenOverview | Action::Paste | Action::ToggleWittyMode
+                        Action::OpenOverview
+                            | Action::WorkspaceManager
+                            | Action::Paste
+                            | Action::ToggleWittyMode
                     )
                 })
                 .cloned(),
@@ -215,7 +218,7 @@ impl OverviewState {
         self.effects.push(effect);
     }
 
-    /// The Overview's, Paste's and the toggle's configured chords, which the
+    /// The Overview, Manage, Paste and Witty mode chords, which the
     /// list and the search box keep whether Witty mode is on or off.
     pub(super) fn exempt(&self) -> &[(Chord, Action)] {
         &self.exempt

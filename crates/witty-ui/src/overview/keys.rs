@@ -4,12 +4,10 @@
 //! the arrows, page keys, Home and End select, Left and Right fold, Enter
 //! opens (Shift: in a new window), Delete closes the row's terminal and Ctrl+Enter or the Menu
 //! key opens the row menu. In the toolbar typing edits the search, Tab and
-//! Shift+Tab move between its items, Left, Right or Space toggle the
-//! grouping, Left and Right pick the workspace view's filter, and Down or
+//! Shift+Tab move between its items, Left and Right change tabs, Space switches between terminal views, Left and Right pick the workspace view's filter, and Down or
 //! Enter return to the list. Outside the preview Escape clears a search,
 //! else closes. In the preview every key is typed into the previewed
-//! terminal except the configured chords of the Overview and Paste (Paste's
-//! only while Witty mode is on); the window's menu chords, Ctrl+F included,
+//! terminal except the Overview shortcut and, while Witty mode is on, Manage and Paste; the window's menu chords, Ctrl+F included,
 //! take theirs before this overlay sees them. The Witty mode toggle's chord toggles it
 //! from every part, on or off, once per press.
 //! No F-keys. The keys go in this order: the Overview's own close chord,
@@ -107,11 +105,12 @@ impl OverviewState {
             return;
         };
         let action = match_action(self.exempt(), *key, *physical_key, *modifiers);
-        let closes = action == Some(Action::OpenOverview);
+        if let Some(action @ (Action::OpenOverview | Action::WorkspaceManager)) = action {
+            self.push_effect(Effect::RunAction(action));
+            return;
+        }
         let pastes = action == Some(Action::Paste) && self.searching();
-        if closes {
-            self.push_effect(Effect::RunAction(Action::OpenOverview));
-        } else if pastes {
+        if pastes {
             self.pin_paste_to_search();
             self.push_effect(Effect::RequestPaste);
         } else if self.menu().is_some() {
@@ -128,7 +127,7 @@ impl OverviewState {
         // The press's text and Backspace, after the press (the Overview's
         // chord closes the overlay, and Paste's asks for the clipboard: no
         // text from either).
-        if !closes && !pastes {
+        if !pastes {
             self.type_in_box(unit);
         }
     }
@@ -197,7 +196,7 @@ impl OverviewState {
     fn toolbar_key(&mut self, key: Key, mods: Modifiers) {
         let group = self.list().options().group;
         // Show is not there in the status view (picked with the mouse
-        // before the grouping changed): the keys act on Group by.
+        // before the grouping changed): the keys act on the tabs.
         let item = match self.toolbar_item() {
             ToolbarItem::Show if group == GroupBy::Status => ToolbarItem::GroupBy,
             item => item,
@@ -211,6 +210,9 @@ impl OverviewState {
                 });
             }
             (_, Key::ArrowDown | Key::Enter) => self.move_keyboard(KeyboardAt::List),
+            (ToolbarItem::GroupBy, Key::ArrowRight) if group == GroupBy::Workspace => {
+                self.push_effect(Effect::RunAction(Action::WorkspaceManager));
+            }
             (ToolbarItem::GroupBy, Key::ArrowLeft | Key::ArrowRight | Key::Space) => {
                 self.set_group(match group {
                     GroupBy::Status => GroupBy::Workspace,

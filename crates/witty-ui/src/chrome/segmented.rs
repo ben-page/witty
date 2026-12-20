@@ -1,5 +1,5 @@
 //! The segmented control: a few names in one trough, one of them selected. The
-//! settings dialog's short choices and the Overview's Group by are drawn by it.
+//! settings dialog's short choices and the Overview's tabs are drawn by it.
 
 use egui::{
     Align, Button, Frame, Layout, Margin, Rect, Response, Stroke, StrokeKind, Ui, UiBuilder,

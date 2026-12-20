@@ -20,6 +20,7 @@ use super::name_dialog::FolderPicker;
 use super::{ClientApp, Dialog};
 use crate::chrome::ChromeColors;
 use crate::command::Command;
+use crate::overview::{GroupBy, frame, toolbar::Tab};
 
 #[derive(Clone, Copy)]
 enum Add {
@@ -30,6 +31,7 @@ enum Add {
 enum Pick {
     Stay,
     Close,
+    List(GroupBy),
     Add(Add),
     Edit(CatalogRequest),
     Open(String),
@@ -102,6 +104,7 @@ impl Manager {
         files: &Arc<dyn FileReader>,
         home: Option<&str>,
         current: Option<WorkspaceId>,
+        rects: &frame::OverlayRects,
     ) -> Pick {
         let escape = dialog_frame::escape_pressed(ctx) && !egui::Popup::is_any_open(ctx);
         let mut pick = match self.picker.poll() {
@@ -121,7 +124,14 @@ impl Manager {
             .map(str::to_owned);
         let mut enter = false;
         let empty = self.picker.empty();
-        let body = |ui: &mut Ui| {
+        let body = |filter: &mut Ui, show: &mut Ui, ui: &mut Ui| {
+            if adding.is_none() {
+                if busy {
+                    filter.disable();
+                    show.disable();
+                }
+                self.rows.search(filter, show, chrome, &mut pick);
+            }
             ui.add_enabled_ui(!busy, |ui| {
                 let height = ui.available_height();
                 ScrollArea::vertical()
@@ -144,26 +154,26 @@ impl Manager {
                     });
             });
         };
-        let (back, submit) = dialog_frame::sized(
-            ctx,
-            vec2(1160., 880.),
-            body,
-            |ui| {
-                footer(ui, chrome, adding, busy, problem.as_deref());
-            },
-            |ui| {
-                let back = ui
-                    .button(if adding.is_some() { "Back" } else { "Close" })
-                    .clicked();
+        let (tab, close, (back, submit)) =
+            frame::manage(ctx, dialog_frame::modal_id(), rects, chrome, body, |ui| {
                 let submit = adding.is_some_and(|kind| {
                     ui.add_enabled_ui(!busy && !empty, |ui| {
                         dialog_frame::primary_button(ui, kind.submit(), chrome).clicked()
                     })
                     .inner
                 });
+                let back = adding.is_some() && ui.button("Back").clicked();
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    footer(ui, chrome, adding, busy, problem.as_deref());
+                });
                 (back, submit)
-            },
-        );
+            });
+        if let Some(Tab::List(group)) = tab {
+            return Pick::List(group);
+        }
+        if close {
+            return Pick::Close;
+        }
         if back || escape {
             if adding.is_some() {
                 self.adding = None;
@@ -221,13 +231,7 @@ fn list(
     });
     ui.add_space(8.);
     let space = ui.available_height();
-    let reserve = if space >= 410. {
-        172.
-    } else if space >= 300. {
-        136.
-    } else {
-        96.
-    };
+    let reserve = if space >= 410. { 120. } else { 96. };
     ui.allocate_ui(
         vec2(ui.available_width(), (space - reserve).max(96.)),
         |ui| {
@@ -291,13 +295,32 @@ impl ClientApp {
         let mut manager = Manager::default();
         manager.refresh(&self.workspaces.list);
         manager.request(&self.ctx, &self.catalog, CatalogRequest::Load);
-        self.open_dialog(Dialog::WorkspaceManager(Box::new(manager)));
+        if self.open_dialog(Dialog::WorkspaceManager(Box::new(manager))) {
+            if let Some(ov) = &mut self.overview {
+                ov.set_preview_drawn(false);
+            }
+            self.ctx.request_repaint();
+        }
     }
 
     pub(super) fn show_workspace_manager(&mut self) {
+        let rects = frame::layout(
+            self.ctx.content_rect(),
+            self.mirror.area(),
+            self.has_workspace(),
+        );
         let Some(Dialog::WorkspaceManager(manager)) = self.dialog.as_mut() else {
             return;
         };
+        if manager.adding.is_none() && self.ctx.input(|input| input.events.iter().any(|event| {
+            matches!(event, egui::Event::Key { key, physical_key, modifiers, pressed: true, repeat: false, .. }
+                if crate::shortcuts::match_action(&self.bindings, *key, *physical_key, *modifiers)
+                    == Some(witty_config::Action::OpenOverview))
+        })) {
+            self.close_dialog();
+            self.close_overlay(false);
+            return;
+        }
         manager.poll(&self.workspaces.list);
         let current = self.mirror.workspace().map(|w| w.id);
         match manager.show(
@@ -306,9 +329,24 @@ impl ClientApp {
             &self.files,
             self.profiles.home.as_deref(),
             current,
+            &rects,
         ) {
             Pick::Stay => {}
-            Pick::Close => self.close_dialog(),
+            Pick::Close => {
+                self.close_dialog();
+                self.close_overlay(false);
+            }
+            Pick::List(group) => {
+                self.close_answered_dialog();
+                if self.overview.is_none() {
+                    self.open_overview(witty_protocol::OverviewRequest::Show);
+                }
+                if let Some(ov) = &mut self.overview {
+                    ov.select_tab(group);
+                }
+                self.refresh_overview();
+                self.ctx.request_repaint();
+            }
             Pick::Add(kind) => {
                 manager.adding = Some(kind);
                 manager.picker = FolderPicker::default();

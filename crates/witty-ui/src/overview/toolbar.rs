@@ -26,8 +26,13 @@ use crate::status::marker;
 const SEARCH_H: f32 = 28.0;
 /// The Clear all button's height in the chrome's style, in points.
 pub(crate) const CLEAR_H: f32 = 26.0;
-/// What the grouping's control is called.
-const GROUP_BY: &str = "Group by";
+/// The manager shares the tab strip but has its own rows and filter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Tab {
+    List(GroupBy),
+    Manage,
+}
+
 /// What the empty search box says.
 const HINT: &str = "Search terminals";
 
@@ -49,7 +54,7 @@ fn in_part<R>(ui: &mut Ui, part: Rect, layout: Layout, add: impl FnOnce(&mut Ui)
 }
 
 /// The toolbar in `rect`, each control where [`toolbar_layout`] puts it: the
-/// search box, Group by, Show (the workspace view only) and a Close button
+/// tabs, search box, Show (the workspace view only) and a Close button
 /// (the mouse's way out of a window that shows only the Overview). The input
 /// method's `preedit` shows in the search box. Returns what the pointer did,
 /// and where the box's caret is while the keys are in it.
@@ -81,30 +86,16 @@ fn controls(
     let keyboard_is_on = |item| s.keyboard() == KeyboardAt::Toolbar && s.toolbar_item() == item;
     let parts = toolbar_layout::parts(rect);
     let from_left = Layout::left_to_right(Align::Center);
-    let from_right = Layout::right_to_left(Align::Center);
-    clicks.close = in_part(ui, parts.close, from_right, |ui| {
-        ui.button("Close")
-            .on_hover_text("Close the Overview")
-            .clicked()
-    });
+    (clicks.tab, clicks.close) = tabs(
+        ui,
+        rect,
+        Tab::List(s.list().options().group),
+        keyboard_is_on(ToolbarItem::GroupBy),
+        c,
+    );
     (clicks.search, clicks.caret) = in_part(ui, parts.search, from_left, |ui| {
         let has_keyboard = keyboard_is_on(ToolbarItem::Search);
         search_box(ui, s, parts.search.width(), has_keyboard, c, preedit)
-    });
-    if let Some(label) = parts.label {
-        in_part(ui, label, from_left, |ui| ui.colored_label(c.dim, GROUP_BY));
-    } else {
-        ui.skip_ahead_auto_ids(1);
-    }
-    clicks.group = in_part(ui, parts.group, from_left, |ui| {
-        if parts.label.is_none() {
-            // The words are not drawn: the control's node says them.
-            ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
-                node.set_role(Role::Group);
-                node.set_label(GROUP_BY);
-            });
-        }
-        group_by(ui, s, keyboard_is_on(ToolbarItem::GroupBy), c)
     });
     if s.list().options().group == GroupBy::Workspace {
         in_part(ui, parts.show, from_left, |ui| {
@@ -114,25 +105,57 @@ fn controls(
     clicks
 }
 
-/// Group by's choices as a segmented control, the keyboard's outline around the
-/// selected one while the keys are on it. Returns the choice clicked.
-fn group_by(
+/// Shared navigation for all three views. Returns the clicked tab and Close.
+pub(crate) fn tabs(
     ui: &mut Ui,
-    s: &OverviewState,
+    rect: Rect,
+    current: Tab,
     has_keyboard: bool,
     c: &ChromeColors,
-) -> Option<GroupBy> {
-    const CHOICES: [(GroupBy, &str); 2] = [
-        (GroupBy::Status, "Status"),
-        (GroupBy::Workspace, "Workspace"),
+) -> (Option<Tab>, bool) {
+    const CHOICES: [Tab; 3] = [
+        Tab::List(GroupBy::Status),
+        Tab::List(GroupBy::Workspace),
+        Tab::Manage,
     ];
-    let group = s.list().options().group;
-    let now = CHOICES.iter().position(|(g, _)| *g == group);
-    let drawn = segmented(ui, &CHOICES.map(|(_, name)| name), now, None, c);
-    if let Some(current) = drawn.current.filter(|_| has_keyboard) {
-        focus_outline(ui, current, 3);
-    }
-    drawn.picked.map(|i| CHOICES[i].0)
+    let parts = toolbar_layout::parts(rect);
+    let tab = in_part(
+        ui,
+        parts.group,
+        Layout::left_to_right(Align::Center),
+        |ui| {
+            ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+                node.set_role(Role::Group);
+                node.set_label("Overview tabs");
+            });
+            let width = parts.group.width();
+            if width < toolbar_layout::GROUP_W {
+                // The labels and trough need 192 points before padding.
+                // Share the rest between the six sides of the three buttons.
+                ui.spacing_mut().button_padding.x = ((width - 192.) / 6.).max(1.);
+                if width < 199. {
+                    ui.style_mut().override_font_id = Some(egui::FontId::proportional(10.));
+                }
+            }
+            let now = CHOICES.iter().position(|t| *t == current);
+            let drawn = segmented(ui, &["Activity", "Workspaces", "Manage"], now, None, c);
+            if let Some(selected) = drawn.current.filter(|_| has_keyboard) {
+                focus_outline(ui, selected, 3);
+            }
+            drawn.picked.map(|i| CHOICES[i])
+        },
+    );
+    let close = in_part(
+        ui,
+        parts.close,
+        Layout::right_to_left(Align::Center),
+        |ui| {
+            ui.button("Close")
+                .on_hover_text("Close the Overview")
+                .clicked()
+        },
+    );
+    (tab, close)
 }
 
 /// The painted search box, `width` wide, a field (`field`, bordered in

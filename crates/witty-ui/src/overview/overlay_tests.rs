@@ -58,10 +58,9 @@ fn keyboard_on(s: &mut OverviewState, to: KeyboardAt) {
 }
 
 /// The keys on the toolbar's Show (the workspace view's filter), as the
-/// user gets there: Ctrl+F, then Tab past Group by.
+/// user gets there: Ctrl+F, then Tab.
 fn focus_show(s: &mut OverviewState) {
     press(s, &ctrl_f());
-    press(s, &press_with(Key::Tab, Modifiers::NONE));
     press(s, &press_with(Key::Tab, Modifiers::NONE));
     assert_eq!(
         (s.keyboard(), s.toolbar_item()),
@@ -1433,11 +1432,11 @@ fn group_by_toggles_and_show_appears_only_in_the_workspace_view() {
     press(&mut s, &press_with(Key::ArrowRight, Modifiers::NONE));
     assert_eq!(s.list_options().group, GroupBy::Workspace);
     press(&mut s, &tab_key);
-    assert_eq!(s.toolbar_item(), ToolbarItem::Show);
-    press(&mut s, &tab_key);
     assert_eq!(s.toolbar_item(), ToolbarItem::Search);
-    press(&mut s, &shift_tab);
+    press(&mut s, &tab_key);
     assert_eq!(s.toolbar_item(), ToolbarItem::Show);
+    press(&mut s, &shift_tab);
+    assert_eq!(s.toolbar_item(), ToolbarItem::Search);
     press(&mut s, &shift_tab);
     assert_eq!(s.toolbar_item(), ToolbarItem::GroupBy);
 
@@ -1452,7 +1451,7 @@ fn group_by_toggles_and_show_appears_only_in_the_workspace_view() {
     assert_eq!(s.toolbar_item(), ToolbarItem::Search);
     press(&mut s, &shift_tab);
     assert_eq!(s.toolbar_item(), ToolbarItem::GroupBy);
-    // A space typed on Group by is not a search.
+    // A space typed on the tabs is not a search.
     assert_eq!(s.list_options().query, "");
     press(&mut s, &press_with(Key::ArrowDown, Modifiers::NONE));
     assert_eq!(s.keyboard(), KeyboardAt::List);
@@ -1765,7 +1764,7 @@ fn an_empty_feedback_changes_nothing() {
 fn escape_with_a_query_clears_it_from_group_by_and_from_show() {
     let esc = press_with(Key::Escape, Modifiers::NONE);
     let tab_key = press_with(Key::Tab, Modifiers::NONE);
-    for (tabs, item) in [(1, ToolbarItem::GroupBy), (2, ToolbarItem::Show)] {
+    for (tabs, item) in [(2, ToolbarItem::GroupBy), (1, ToolbarItem::Show)] {
         let mut s = open();
         press(&mut s, &ctrl_f());
         press(&mut s, &Event::Text("cl".into()));
@@ -1795,7 +1794,7 @@ fn escape_with_a_query_clears_it_from_group_by_and_from_show() {
 fn the_keyboard_leaves_show_when_the_grouping_becomes_status() {
     let mut s = open();
     focus_show(&mut s);
-    // The status view has no Show: the keyboard moves to Group by, where
+    // The status view has no Show: the keyboard moves to the tabs, where
     // Right groups by workspace again.
     s.set_group(GroupBy::Status);
     assert_eq!(
@@ -1859,4 +1858,21 @@ fn an_input_method_commit_types_only_into_the_search_box_with_the_keys() {
     assert!(s.searching());
     s.type_commit("你a\n");
     assert_eq!(query(&s), "你a", "typed as text, its controls dropped");
+}
+
+#[test]
+fn right_from_workspaces_and_the_manager_shortcut_open_manage() {
+    for via_key in [true, false] {
+        let mut s = open();
+        if via_key {
+            press(&mut s, &press_with(Key::E, CTRL_SHIFT));
+        } else {
+            s.keyboard_to_toolbar(ToolbarItem::GroupBy);
+            press(&mut s, &press_with(Key::ArrowRight, Modifiers::NONE));
+        }
+        assert_eq!(
+            s.take_effects(),
+            vec![Effect::RunAction(Action::WorkspaceManager)]
+        );
+    }
 }

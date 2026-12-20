@@ -20,8 +20,12 @@ without one.
   window too narrow to fit it beside the menus hides it.
 - **The first row** says when crash protection is off, and why, for as long as it is
   ([what to do](workspaces.md#after-a-crash-a-reboot-or-an-upgrade)).
-- **The toolbar** at the top holds the search box, **Group by** (Status or Workspace) and, in the workspace view,
-  **Show**. The grouping and whether Quiet and Recently closed are folded are remembered for every window, also after
+- **Activity** and **Workspaces** share a terminal search. **Workspaces** also has a **Show** filter.
+  Choose **[Manage](workspaces.md#workspace-manager)** or press **Ctrl+Shift+E** to open saved folders,
+  filter workspaces by name or path, and manage scan roots. Switching back restores your terminal search.
+  On the toolbar, use **Tab** and **Shift+Tab** to reach the tabs, then **Right** to move from Activity
+  to Workspaces and on to Manage. In Manage, start typing to filter the list.
+  Witty remembers the last terminal view and the Quiet and Recently closed folds for every window, also after
   a restart (in `client-state.json` under `~/.local/state/witty`). Show and the search last only while the window is
   open, so a filter left on never hides a terminal that needs you the next time. In a narrow window the toolbar takes
   two or three rows, so every control stays in reach; only the window's width moves them.
@@ -31,7 +35,7 @@ without one.
   holds at most 4,096 bytes; a notice above the list says when text was cut, until you delete some. Outside the
   preview, Escape clears a search; with none, it closes the Overview. With the keyboard in the preview, Escape goes to
   the terminal.
-- **Group by Status** (the default) lists every terminal under its status: Needs you, Failed, Done, Working, Gone
+- **Activity** (the default) lists every terminal under its status: Needs you, Failed, Done, Working, Gone
   quiet, New output, in that order, each heading with its count. Empty headings are hidden. Idle sessions are under
   **Quiet**, folded until you open it. Within a heading, sessions keep their workspace, tab and pane order, so a row
   moves only when its status changes. A workspace's scratch terminal is listed after its tabs, titled "scratch".
@@ -41,7 +45,7 @@ without one.
 - In a wide list a row is one line: the workspace, the title, and at the right the folder (`~` for your home folder)
   and the branch. In a narrow list a row takes two lines: the title, then workspace · folder · branch. The
   [`[overview] rows`](settings.md#overview) setting can fix either.
-- **Group by Workspace** lists workspaces as sections, each a card, with each terminal's status at the right. A card's
+- **Workspaces** lists workspaces as sections, each a card, with each terminal's status at the right. A card's
   header shows the workspace's name, its repository and branch (`witty · main`), and its window, or "detached". The
   repository is left out when the workspace is named after it. Terminals in several worktrees are grouped under a
   heading per worktree, and the header names only the repository; all in one worktree, they get no heading. Terminals
@@ -54,8 +58,8 @@ without one.
   the preview) and what you type goes to that terminal. The preview draws the terminal at its own size, cropped to the
   box if it is larger (with the keys in it, the view follows the cursor sideways), and never resizes it: looking at a
   terminal does not change what its program sees. A window too small for a preview shows none: Ctrl+Tab skips it, and
-  keys that were in it go to the list. Open the terminal in its own window to see all of it. Ctrl+Shift+O and Paste keep
-  their meaning inside it.
+  keys that were in it go to the list. Open the terminal in its own window to see all of it. Ctrl+Shift+O closes Overview.
+  With Witty mode on, Ctrl+Shift+E opens Manage and Paste still pastes.
 - **Dwell to mark seen:** a terminal in the preview is marked seen (clearing Done, Failed or New output) after the
   window has shown it for about a second, or as soon as you type into it. Moving the selection past a row does not mark
   it, and the selected row stays where it is, even when its status changes, until you move off it.

@@ -187,7 +187,12 @@ fn manager_and_folder_forms_share_a_roomy_size_that_fits_a_small_window() {
     for label in ["Add workspace…", "Add scan root…"] {
         let open = at(&mut app, label);
         let size = dialog_rect(&app).size();
-        assert!(size.x >= 1000. && size.y >= 650., "{size:?}");
+        assert_eq!(
+            size,
+            crate::overview::frame::layout(AREA, app.mirror.area(), true)
+                .sheet
+                .size()
+        );
         app.click_dialog(open);
         let back = at(&mut app, "Back");
         assert_eq!(dialog_rect(&app).size(), size);

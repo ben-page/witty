@@ -83,7 +83,6 @@ pub use overlay::KeyboardAt;
 pub(crate) use preview_state::SEEN_DWELL;
 #[cfg(test)]
 pub use preview_state::{visible_cols, visible_rows};
-#[cfg(test)]
 pub(crate) use row_types::GroupBy;
 pub(crate) use row_types::ListOptions;
 #[cfg(test)]

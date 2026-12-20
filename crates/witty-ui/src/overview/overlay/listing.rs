@@ -122,6 +122,11 @@ impl OverviewState {
         self.list.set_folds(layout);
     }
 
+    pub(crate) fn select_tab(&mut self, group: GroupBy) {
+        self.set_group(group);
+        self.keyboard_to_toolbar(ToolbarItem::GroupBy);
+    }
+
     /// Groups the list by `g`. The filter is kept for the workspace view;
     /// the status view has no Show, so the keyboard leaves it.
     pub(crate) fn set_group(&mut self, g: GroupBy) {

@@ -21,6 +21,13 @@ impl ClientApp {
         area: Rect,
     ) -> Option<(OverlayRects, Rect)> {
         self.overview.as_ref()?;
+        // Manage uses the whole sheet and suspends the terminal preview.
+        if matches!(
+            self.dialog.as_ref(),
+            Some(super::super::Dialog::WorkspaceManager(_))
+        ) {
+            return None;
+        }
         let rects = frame::layout(window, area, self.has_workspace());
         let inset = PREVIEW_PAD - crate::panes::PANE_PAD;
         Some((rects, grid_rect(rects.preview.shrink(inset), self.ppp)))

@@ -222,13 +222,13 @@ Upgrade… falls back a step at a time rather than failing:
 ## Git tabs
 
 Click the branch on a terminal tab to review that worktree. On [agent tabs](#branch-label-and-repo-marker) the
-branch link is hidden by default. You can always choose **File → Open Git**,
+branch link is hidden by default. Press **Ctrl+Shift+G** or choose **File → Open Git**,
 **▾ → Open Git**, or **Open Git** in the command palette or a terminal's right-click menu. In the
 Overview, right-click a worktree in the current workspace. In a split, the focused pane supplies the folder.
 If there's no local Git context, choose a known worktree or type the full path to a local repository
 root under **Open Folder**.
 
-Choose **▾ → File Browser** to open the repository’s committed files at HEAD in a separate tab.
+Press **Ctrl+Shift+B** or choose **File Browser** from the File or **▾** menu to browse committed files at HEAD in a separate tab.
 The tree and preview fill the tab. For a different revision, select a commit in **History** and choose **File Tree**.
 
 In either view, click a folder to expand or collapse it in place. Double-click it or right-click and choose
@@ -554,8 +554,8 @@ repeats a commit or push.
 
 ### Compare commits
 
-In **History**, each branch label matches its line in the graph. Tags have a tag icon and a neutral
-background. A count such as **+3** means three more names share that commit. Hover over the row
+In **History**, each branch label matches its line in the graph. Tags reverse the colors so the icon and
+text match the line. A count such as **+3** means three more names share that commit. Hover over the row
 to see the full list.
 
 Choose **Older** and **Newer** to page through history. **Refs** searches branches, tags and stashes.
@@ -693,8 +693,8 @@ In menu mode, Switch to Workspace is `w`, and its workspaces are numbered.
 
 ### Workspace Manager
 
-Open **Workspace → Workspace Manager…** from any window. You can also use the workspace switcher or search
-the command palette for **Workspace Manager**. The list includes saved folders and running workspaces.
+Choose **Manage** in Overview, press **Ctrl+Shift+E** or open **Workspace → Workspace Manager…** from any window.
+You can also use the workspace switcher or search the command palette for **Workspace Manager**. The list includes saved folders and running workspaces.
 Type to filter by name or path. Click a row to open it, or use **↑** and **↓** to select a match and
 press **Enter**. The status column shows which workspaces are running and which one is current.
 A running workspace opens in its existing location.
@@ -716,8 +716,8 @@ For a saved folder without a running workspace, Witty starts the default profile
   choose **Restore** from the same menu to bring it back.
 
 Witty saves the list in `workspace-manager.json` in its state directory. Opening the manager reads this
-list without scanning. Reopen it to see changes saved by another window. The `workspace_manager` action
-has no default shortcut.
+list without scanning. Reopen it to see changes saved by another window.
+You can rebind `workspace_manager` under Settings → Shortcuts.
 
 ### Choosing a directory
 
@@ -739,8 +739,8 @@ why and the context menu's entry is greyed out.
 
 A tab's context menu has **Move to Workspace**. The command palette has "Switch to Workspace: *name*", "Move Tab to
 Workspace: *name*", "Move Pane to Workspace:
-*name*" (for the focused pane, when it can move), New Workspace, Rename Workspace and End Workspace. The actions
-`new_workspace`, `rename_workspace` and `end_workspace` have no shortcut by default; bind them under `[keys]`.
+*name*" (for the focused pane, when it can move), New Workspace, Rename Workspace and End Workspace.
+Press **Ctrl+Shift+D** for `new_workspace`. You can bind `rename_workspace` and `end_workspace` under `[keys]`.
 
 In the [Overview](notifications-and-tray.md#the-overview), a terminal's row menu has **Move to New Window**, **Move
 to** each other workspace, **Move to New Workspace** and, when the terminal is in a repository whose workspace is not

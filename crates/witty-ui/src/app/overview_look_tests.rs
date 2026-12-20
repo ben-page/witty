@@ -1,7 +1,7 @@
 //! The Overview's look through the real `ClientApp` (see `test_support`): the
 //! sheet is the recessed well, with a scrim over a window with a workspace and
-//! none in a window without one; its search box is a bordered field and Group by
-//! a segmented control; its
+//! none in a window without one; its search box is a bordered field and the tabs
+//! share a segmented control. Its
 //! workspace cards and their headers are
 //! raised on it and bordered; the live preview is edged, and outlined in the
 //! keyboard's colour while it has the keys. `inks` tests its coloured and
@@ -233,8 +233,8 @@ fn the_search_box_is_a_bordered_field() {
         .into_iter()
         .filter(|r| toolbar.contains_rect(r.rect) && r.fill == c.field)
         .collect();
-    let [field, _group_by] = boxes[..] else {
-        panic!("the search box, then Group by's trough: {boxes:?}");
+    let [_tabs, field] = boxes[..] else {
+        panic!("the tabs, then the search box: {boxes:?}");
     };
     assert_eq!(
         field.stroke,
@@ -246,7 +246,7 @@ fn the_search_box_is_a_bordered_field() {
     );
 }
 
-/// The rect of `name`, a Group by segment's text, in the toolbar of a window of
+/// The rect of `name`, an Overview tab's text, in the toolbar of a window of
 /// `screen` (the menu bar has a Workspace too).
 fn group_name(out: &FullOutput, screen: Rect, name: &str) -> Rect {
     let toolbar = frame::layout(screen, screen, true).toolbar;
@@ -273,8 +273,8 @@ fn group_by_is_a_segmented_control() {
     let c = app.chrome;
     let sheet = frame::layout(AREA, AREA, true).sheet;
     for (group, on, off) in [
-        (GroupBy::Status, "Status", "Workspace"),
-        (GroupBy::Workspace, "Workspace", "Status"),
+        (GroupBy::Status, "Activity", "Workspaces"),
+        (GroupBy::Workspace, "Workspaces", "Activity"),
     ] {
         app.overview.as_mut().expect("open").set_group(group);
         let out = app.frame(FrameIn::new(vec![egui::Event::PointerGone]).after(0.1));
@@ -305,7 +305,7 @@ fn group_by_leaves_the_keys_to_the_overview() {
     let held = focus(&app);
     assert!(held.is_some(), "the terminal area holds egui's focus");
     let out = app.frame(FrameIn::idle().after(0.1));
-    let at = group_name(&out, AREA, "Workspace").center();
+    let at = group_name(&out, AREA, "Workspaces").center();
     app.frame(FrameIn::new(vec![egui::Event::PointerMoved(at), primary(at, true)]).after(0.1));
     app.frame(FrameIn::new(vec![primary(at, false)]).after(0.1));
     assert_eq!(grouping(&app), GroupBy::Workspace, "the click switched it");
@@ -314,7 +314,7 @@ fn group_by_leaves_the_keys_to_the_overview() {
     // The click put the Overview's keyboard there: the outline goes around
     // the selected segment, and Space switches the grouping.
     let out = app.frame(FrameIn::new(vec![egui::Event::PointerGone]).after(0.1));
-    let on = group_name(&out, AREA, "Workspace").center();
+    let on = group_name(&out, AREA, "Workspaces").center();
     let segment = rects(&out)
         .into_iter()
         .find(|r| r.fill == app.chrome.accent && r.rect.contains(on))

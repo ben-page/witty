@@ -55,7 +55,7 @@ or checks out a branch. The **Terminals** list uses the names on the terminal ta
 ## Find the agent that needs you
 
 Press **Ctrl+Shift+O** for the [Overview](notifications-and-tray.md#the-overview).
-**Group by Status** puts **Needs you** first. Choose **Group by Workspace** to see a heading for
+**Activity** puts **Needs you** first. Choose **Workspaces** to see a heading for
 each worktree in this workspace. The Overview badge counts terminals that need you across all
 workspaces, even detached ones. Muted terminals don't count.
 

@@ -17,7 +17,7 @@ pub enum KeyboardAt {
     /// The rows: arrows select, Enter opens.
     #[default]
     List,
-    /// The toolbar: search, grouping and (in the workspace view) Show.
+    /// The toolbar has tabs, search and (in the workspace view) Show.
     Toolbar,
     /// The preview: keys are typed into the previewed terminal.
     Preview,
@@ -51,21 +51,21 @@ pub(crate) enum ToolbarItem {
     /// The search box: typing edits the query.
     #[default]
     Search,
-    /// Group by Status or Workspace: Left, Right or Space toggles.
+    /// Overview tabs. Left and Right select a neighbor.
     GroupBy,
     /// The status filter (the workspace view only): Left and Right pick.
     Show,
 }
 
 impl ToolbarItem {
-    /// The next one in Tab order under grouping `group`: Search, Group by,
-    /// then Show in the workspace view, back to Search.
+    /// The next one in Tab order under grouping `group`: tabs, search, then
+    /// Show in the workspace view.
     #[must_use]
     pub(crate) fn next(self, group: GroupBy) -> Self {
         match (self, group) {
-            (Self::Search, _) => Self::GroupBy,
-            (Self::GroupBy, GroupBy::Workspace) => Self::Show,
-            (Self::GroupBy | Self::Show, _) => Self::Search,
+            (Self::GroupBy, _) => Self::Search,
+            (Self::Search, GroupBy::Workspace) => Self::Show,
+            (Self::Search | Self::Show, _) => Self::GroupBy,
         }
     }
 
@@ -73,9 +73,9 @@ impl ToolbarItem {
     #[must_use]
     pub(crate) fn prev(self, group: GroupBy) -> Self {
         match (self, group) {
-            (Self::Search, GroupBy::Workspace) => Self::Show,
-            (Self::Search, GroupBy::Status) | (Self::Show, _) => Self::GroupBy,
-            (Self::GroupBy, _) => Self::Search,
+            (Self::GroupBy, GroupBy::Workspace) => Self::Show,
+            (Self::GroupBy, GroupBy::Status) | (Self::Show, _) => Self::Search,
+            (Self::Search, _) => Self::GroupBy,
         }
     }
 }

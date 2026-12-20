@@ -1477,7 +1477,10 @@ fn a_click_in_the_toolbar_asks_for_a_repaint() {
     // without a repaint it would show only on the next input.
     let mut app = with_overview();
     let bar = layout().toolbar;
-    let asked = repaints_for_click(&mut app, pos2(bar.left() + 40.0, bar.center().y));
+    let asked = repaints_for_click(
+        &mut app,
+        crate::overview::toolbar_layout::parts(bar).search.center(),
+    );
     assert!(!asked.is_empty(), "no repaint asked for");
     app.frame(FrameIn::new(vec![Event::Text("q".into())]).after(0.1));
     let ov = app.overview.as_ref().expect("open");

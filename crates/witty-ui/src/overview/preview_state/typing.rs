@@ -1,6 +1,6 @@
 //! The keys typed into the Overview's preview: a key's text and an input method's commit, the releases owed to
 //! the previewed terminal, and what the key router made of each unit (sent to the terminal, a Paste pinned to it,
-//! or the Overview's own chord).
+//! or an Overview command).
 
 use witty_config::{Action, Chord};
 use witty_protocol::{ClientMsg, KeyEvent, KeyKind, TerminalId, WireText};
@@ -50,7 +50,7 @@ impl PreviewState {
     }
 
     /// One unit typed into the preview: every key is the terminal's but the
-    /// `exempt` chords (the Overview's, and Paste's while Witty mode is on).
+    /// `exempt` chords (the Overview's, and Manage and Paste while Witty mode is on).
     pub(in crate::overview) fn route(
         &mut self,
         unit: &KeyUnit<'_>,
@@ -85,7 +85,7 @@ impl PreviewState {
     }
 
     /// In the preview every key is the terminal's, but the Overview's and
-    /// (while Witty mode is on) Paste's configured chords and Ctrl+Tab. The
+    /// (while Witty mode is on) the Manage and Paste chords and Ctrl+Tab. The
     /// server's engine encodes the keys, text and paste for the terminal's
     /// modes. A press that types and text go after [`Effect::Typing`], as a
     /// pane's do after its return to the live screen; releases and modifier
@@ -96,8 +96,8 @@ impl PreviewState {
         let term = self.term;
         for item in routed {
             match item {
-                Routed::Action(Action::OpenOverview) => {
-                    effects.push(Effect::RunAction(Action::OpenOverview));
+                Routed::Action(action @ (Action::OpenOverview | Action::WorkspaceManager)) => {
+                    effects.push(Effect::RunAction(action));
                 }
                 Routed::Action(Action::Paste) if term.is_some() => {
                     // Pinned now: the text may arrive after the selection moved.

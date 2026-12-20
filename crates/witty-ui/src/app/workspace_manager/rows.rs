@@ -131,6 +131,7 @@ pub(super) struct Rows {
     focused: bool,
     cursor: usize,
     offset: f32,
+    reveal: bool,
 }
 
 impl Rows {
@@ -174,32 +175,38 @@ impl Rows {
         self.focused = false;
     }
 
-    fn search(&mut self, ui: &mut Ui, chrome: &ChromeColors, pick: &mut Pick) -> bool {
+    pub(super) fn search(
+        &mut self,
+        ui: &mut Ui,
+        show: &mut Ui,
+        chrome: &ChromeColors,
+        pick: &mut Pick,
+    ) {
         let field = text_field(
             ui,
             chrome,
             TextEdit::singleline(&mut self.filter)
                 .hint_text("Filter by name or path")
-                .desired_width((ui.available_width() - 145.).max(60.)),
+                .desired_width(f32::INFINITY),
         );
         if !self.focused && ui.is_enabled() {
             field.request_focus();
             self.focused = true;
         }
-        if ui.checkbox(&mut self.hidden, "Show hidden").changed() || field.changed() {
+        if show.checkbox(&mut self.hidden, "Show hidden").changed() || field.changed() {
             self.filter();
             self.cursor = 0;
             self.offset = 0.;
         }
         if self.visible.is_empty() || !ui.is_enabled() || egui::Popup::is_any_open(ui.ctx()) {
-            return false;
+            return;
         }
         if field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
             *pick = self.all[self.visible[self.cursor]].open();
             field.request_focus();
         }
         if !field.has_focus() {
-            return false;
+            return;
         }
         let key = |key| ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key));
         if key(Key::ArrowDown) {
@@ -207,9 +214,9 @@ impl Rows {
         } else if key(Key::ArrowUp) {
             self.cursor = self.cursor.saturating_sub(1);
         } else {
-            return false;
+            return;
         }
-        true
+        self.reveal = true;
     }
 
     pub(super) fn show(
@@ -219,8 +226,7 @@ impl Rows {
         current: Option<WorkspaceId>,
         pick: &mut Pick,
     ) {
-        let moved = ui.horizontal(|ui| self.search(ui, chrome, pick)).inner;
-        ui.add_space(6.);
+        let moved = std::mem::take(&mut self.reveal);
         view::well(ui, chrome, |ui| {
             if ui.available_height() >= 125. {
                 view::header(ui, chrome);

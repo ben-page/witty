@@ -132,6 +132,67 @@ pub(crate) fn layout(window: Rect, pane_area: Rect, has_workspace: bool) -> Over
     }
 }
 
+/// The Manage tab uses egui's modal input for its editable fields. Give it
+/// the same sheet, toolbar and footer as the terminal views, across both columns.
+pub(crate) fn manage<R>(
+    ctx: &egui::Context,
+    id: Id,
+    r: &OverlayRects,
+    c: &ChromeColors,
+    body: impl FnOnce(&mut egui::Ui, &mut egui::Ui, &mut egui::Ui),
+    footer: impl FnOnce(&mut egui::Ui) -> R,
+) -> (Option<toolbar::Tab>, bool, R) {
+    let area = egui::Area::new(id)
+        .kind(egui::UiKind::Modal)
+        .order(Order::Foreground)
+        .sense(Sense::hover())
+        .fixed_pos(r.sheet.min)
+        .constrain(false);
+    let frame = egui::Frame::NONE.fill(c.well);
+    let (frame, scrim) = if r.scrim.is_some() {
+        (frame.shadow(SHADOW).corner_radius(RADIUS), c.scrim)
+    } else {
+        (frame, Color32::TRANSPARENT)
+    };
+    let modal = egui::Modal::new(id)
+        .area(area)
+        .frame(frame)
+        .backdrop_color(scrim)
+        .show(ctx, |ui| {
+            ui.set_max_size(r.sheet.size());
+            ui.set_min_size(r.sheet.size());
+            let (tab, close) = toolbar::tabs(ui, r.toolbar, toolbar::Tab::Manage, false, c);
+            let parts = toolbar_layout::parts(r.toolbar);
+            let mut control = |rect| {
+                ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(rect)
+                        .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                )
+            };
+            let mut filter = control(parts.search);
+            let mut show = control(parts.show);
+            let right = r.toolbar.right();
+            let mut content =
+                ui.new_child(egui::UiBuilder::new().max_rect(r.list.with_max_x(right)));
+            content.shrink_clip_rect(content.max_rect());
+            body(&mut filter, &mut show, &mut content);
+            let mut row = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(r.footer.with_max_x(right))
+                    .layout(egui::Layout::right_to_left(egui::Align::Center)),
+            );
+            row.shrink_clip_rect(row.max_rect());
+            (tab, close, footer(&mut row))
+        });
+    let (tab, close, actions) = modal.inner;
+    (
+        tab,
+        close || (!modal.any_popup_open && modal.backdrop_response.clicked()),
+        actions,
+    )
+}
+
 /// How the overlay looks: the window's colours.
 pub(crate) struct Look {
     /// The chrome's colours (the sheet's fill, text).

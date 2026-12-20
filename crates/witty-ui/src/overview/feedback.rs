@@ -10,7 +10,8 @@ use witty_config::WindowMode;
 
 use super::overlay::{Effect, KeyboardAt, OverviewState};
 use super::overlay_types::ToolbarItem;
-use super::row_types::{GroupBy, Row, StateFilter};
+use super::row_types::{Row, StateFilter};
+use super::toolbar::Tab;
 
 /// What the window tells the Overview at each call, read from the window when
 /// the call is made so a settings change reaches an open Overview. The shell
@@ -46,8 +47,8 @@ pub(crate) enum Backdrop {
 pub(crate) struct ToolbarFeedback {
     /// The search box was clicked.
     pub(super) search: bool,
-    /// A Group by choice was clicked.
-    pub(super) group: Option<GroupBy>,
+    /// An Overview tab was clicked.
+    pub(super) tab: Option<Tab>,
     /// A Show menu entry was picked.
     pub(super) filter: Option<StateFilter>,
     /// The Show menu's button was clicked.
@@ -170,9 +171,12 @@ impl OverviewState {
         if t.search {
             self.keyboard_to_toolbar(ToolbarItem::Search);
         }
-        if let Some(g) = t.group {
-            self.set_group(g);
-            self.keyboard_to_toolbar(ToolbarItem::GroupBy);
+        match t.tab {
+            Some(Tab::List(g)) => self.select_tab(g),
+            Some(Tab::Manage) => {
+                self.push_effect(Effect::RunAction(witty_config::Action::WorkspaceManager));
+            }
+            None => {}
         }
         if t.show {
             self.keyboard_to_toolbar(ToolbarItem::Show);
