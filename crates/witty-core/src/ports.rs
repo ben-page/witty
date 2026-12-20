@@ -293,7 +293,7 @@ pub trait AgentSink: Send + Sync {
 /// Looks up the processes of a terminal, for the agent host: its foreground's, and its shell's children. Called on the
 /// host's thread only.
 pub trait ProcessLookup: Send {
-    /// The identity of process `pid` (no environment), or `None` if it is gone.
+    /// The identity of process `pid` (no environment or open files), or `None` if it is gone.
     fn foreground(&self, pid: u32) -> Option<ForegroundProcess>;
     /// The processes of every process group, by the group's id; a bounded number of each. One look at all the system's
     /// processes, which takes milliseconds, so ask once for many groups. Default: none.
@@ -304,6 +304,12 @@ pub trait ProcessLookup: Send {
     /// every terminal whose shell is in front, so it must be cheap. Default: none.
     fn children(&self, pid: u32) -> Vec<u32> {
         let _ = pid;
+        Vec::new()
+    }
+    /// A bounded sample of regular files process `pid` holds open directly in the
+    /// absolute folders `dirs`. Default: none.
+    fn open_files(&self, pid: u32, dirs: &[String]) -> Vec<String> {
+        let _ = (pid, dirs);
         Vec::new()
     }
     /// Environment variable `name` of process `pid`, if set. Default: none.

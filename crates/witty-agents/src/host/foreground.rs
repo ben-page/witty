@@ -3,7 +3,7 @@
 //! The server reports the foreground process group's leader. An agent is often not the leader:
 //! `npx` and `bunx` lead with the package runner, a wrapper script or `node` launcher may start
 //! the agent as a child. So for a program (not the shell) in the foreground, every process of the
-//! group is sampled (name, command line, executable, the environment variables adapters name)
+//! group is sampled (name, command line, executable, the variables and open files adapters name)
 //! together with each adapter's identity file, and the first process an adapter recognises by
 //! process becomes the terminal's foreground; with none, the leader stays.
 //!
@@ -36,7 +36,7 @@ type IdentityFiles = Vec<(String, Vec<u8>)>;
 pub(super) type Groups = OnceCell<HashMap<u32, Vec<u32>>>;
 
 impl HostThread {
-    /// Process `pid` with the environment variables the adapters name.
+    /// Process `pid` with the environment variables and open files the adapters name.
     pub(super) fn sample(&self, pid: u32) -> Option<ForegroundProcess> {
         let mut p = self.processes.foreground(pid)?;
         p.env = self
@@ -48,6 +48,11 @@ impl HostThread {
                 Some(((*name).to_owned(), value))
             })
             .collect();
+        p.open_files = if self.open_file_dirs.is_empty() {
+            Vec::new()
+        } else {
+            self.processes.open_files(pid, &self.open_file_dirs)
+        };
         Some(p)
     }
 

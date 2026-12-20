@@ -35,7 +35,7 @@ use self::budget::Budget;
 use self::consent::Consent;
 use self::foreground::Groups;
 use self::terminal::{Agent, Driven, Pace, Terminal, drive, resume, start};
-use crate::files::Watch;
+use crate::files::{Watch, confine};
 use crate::guard::guarded;
 use crate::hook_listener::HOOK_LINE_TIMEOUT;
 use crate::hook_listener::HookListener;
@@ -325,6 +325,8 @@ type Clock = Box<dyn Fn() -> Instant + Send>;
 struct HostThread {
     /// In registration order: detection asks them in turn and the first to claim wins.
     adapters: Vec<Registered>,
+    /// Folders to sample across all adapters, each confined to the requesting adapter's roots.
+    open_file_dirs: Vec<String>,
     sink: Arc<dyn AgentSink>,
     processes: Box<dyn ProcessLookup>,
     consent: Consent,
@@ -362,8 +364,18 @@ impl HostThread {
         processes: Box<dyn ProcessLookup>,
         cfg: AgentHostConfig,
     ) -> Self {
+        let open_file_dirs = adapters
+            .iter()
+            .flat_map(|a| {
+                guarded("open_file_dirs", || a.adapter.open_file_dirs())
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter_map(|dir| confine(&a.roots, &dir)?.into_os_string().into_string().ok())
+            })
+            .collect();
         Self {
             adapters,
+            open_file_dirs,
             sink,
             processes,
             consent: Consent::new(consent),

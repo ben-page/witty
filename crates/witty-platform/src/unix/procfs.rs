@@ -1,6 +1,6 @@
 //! Processes as `/proc` describes them (Linux): a process's working directory, name and identity, the members
-//! of a process group and one environment variable. Every read goes through a [`ProcFs`] rooted at `/proc`, or
-//! at a fixture tree in tests.
+//! of a process group, open files and one environment variable. Reads go through a [`ProcFs`] rooted at
+//! `/proc` or at a fixture tree in tests.
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -9,9 +9,11 @@ use std::os::fd::OwnedFd;
 use std::path::Path;
 use std::path::PathBuf;
 
-use rustix::fs::{AtFlags, Mode, OFlags, StatxFlags};
+use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, StatxFlags};
 
-/// What the kernel appends to the `/proc/<pid>/cwd` text of a removed folder.
+use super::files::{directory_flags, open_search_dir_no_follow};
+
+/// What the kernel appends to the link text of a removed file or folder.
 const DELETED_SUFFIX: &str = " (deleted)";
 /// Most bytes read from a one-line `/proc/<pid>` file (`comm`, `stat`); both are far shorter.
 pub(super) const PROC_LINE_MAX_BYTES: u64 = 4096;
@@ -173,6 +175,11 @@ pub(super) fn parse_stat_field<T: std::str::FromStr>(stat: &str, n: usize) -> Op
         .ok()
 }
 
+/// Most descriptor links read per foreground process.
+const MAX_FDS_READ: usize = 1024;
+/// Most regular file paths kept per foreground process.
+const MAX_OPEN_FILES: usize = 16;
+
 /// Most bytes of `/proc/<pid>/environ` read.
 const ENVIRON_MAX_BYTES: u64 = 256 * 1024;
 /// Most members of a process group, and most children of a process, returned; a pipeline, a launcher chain or a shell's
@@ -274,6 +281,51 @@ impl ProcFs {
         let dir = open_proc_dir_in(&self.root, pid)?;
         let stat = String::from_utf8(read_proc_file(&dir, "stat", PROC_LINE_MAX_BYTES)?).ok()?;
         parse_stat_field(&stat, 5)
+    }
+
+    /// At most 16 open regular files directly in `dirs`, from the first 1024 descriptors.
+    /// Skips deleted or unreadable paths and symlinks anywhere in a target's path.
+    #[must_use]
+    pub fn open_files(&self, pid: u32, dirs: &[PathBuf]) -> Vec<String> {
+        if dirs.is_empty() {
+            return Vec::new();
+        }
+        let Some(targets) = self.fd_targets(pid) else {
+            return Vec::new();
+        };
+        targets
+            .filter_map(|target| {
+                let target = target?.into_string().ok()?;
+                let path = Path::new(&target);
+                let parent = path.parent()?;
+                if !path.is_absolute()
+                    || target.ends_with(DELETED_SUFFIX)
+                    || !dirs.iter().any(|dir| dir == parent)
+                {
+                    return None;
+                }
+                let dir = open_search_dir_no_follow(parent).ok()?;
+                let stat =
+                    rustix::fs::statat(&dir, path.file_name()?, AtFlags::SYMLINK_NOFOLLOW).ok()?;
+                (FileType::from_raw_mode(stat.st_mode) == FileType::RegularFile).then_some(target)
+            })
+            .take(MAX_OPEN_FILES)
+            .collect()
+    }
+
+    /// Read links relative to the same open folder throughout, even if the pid is reused.
+    /// One item per descriptor, including `None` for a failed read.
+    fn fd_targets(&self, pid: u32) -> Option<impl Iterator<Item = Option<std::ffi::CString>>> {
+        let path = self.root.join(pid.to_string()).join("fd");
+        let dir = rustix::fs::open(path, directory_flags(), Mode::empty()).ok()?;
+        Some(
+            Dir::read_from(&dir)
+                .ok()?
+                .filter_map(Result::ok)
+                .filter(|entry| entry.file_name().to_bytes().iter().all(u8::is_ascii_digit))
+                .take(MAX_FDS_READ)
+                .map(move |entry| rustix::fs::readlinkat(&dir, entry.file_name(), Vec::new()).ok()),
+        )
     }
 
     /// The value of environment variable `name` in process `pid` as it started
@@ -433,6 +485,90 @@ mod tests {
         assert_eq!(npm.name, "npm exec @anthr");
         assert_eq!(npm.exe, None);
         assert_eq!(fs.identity(7), None);
+    }
+
+    #[test]
+    fn open_files_keeps_only_present_regular_files_in_the_dirs() {
+        use std::os::unix::fs::symlink;
+
+        let (temp, fs) = tree();
+        let root = temp.path().canonicalize().unwrap();
+        let fds = root.join("52/fd");
+        let dir = root.join("agent/presence");
+        let alias = root.join("alias");
+        std::fs::create_dir(&fds).unwrap();
+        std::fs::create_dir_all(dir.join("child")).unwrap();
+        for name in ["present", "gone (deleted)", "child/nested"] {
+            File::create(dir.join(name)).unwrap();
+        }
+        symlink(dir.join("present"), dir.join("link")).unwrap();
+        symlink(root.join("agent"), &alias).unwrap();
+        for (n, target) in [
+            dir.join("present"),
+            dir.join("child"),
+            dir.join("child/nested"),
+            dir.join("gone (deleted)"),
+            dir.join("missing"),
+            dir.join("link"),
+            alias.join("presence/present"),
+            root.join("52/comm"),
+            PathBuf::from("socket:[1]"),
+            PathBuf::from("pipe:[1]"),
+        ]
+        .iter()
+        .enumerate()
+        {
+            symlink(target, fds.join(n.to_string())).unwrap();
+        }
+        let dirs = [dir.clone(), alias.join("presence")];
+        assert_eq!(
+            fs.open_files(52, &dirs),
+            [dir.join("present").to_str().unwrap()]
+        );
+        assert_eq!(fs.open_files(7, &dirs), Vec::<String>::new());
+        assert_eq!(fs.open_files(52, &[]), Vec::<String>::new());
+    }
+
+    #[test]
+    fn open_files_checks_a_known_name_in_a_search_only_folder() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let (temp, fs) = tree();
+        let root = temp.path().canonicalize().unwrap();
+        let fds = root.join("52/fd");
+        let dir = root.join("presence");
+        let file = dir.join("session.lock");
+        std::fs::create_dir(&fds).unwrap();
+        std::fs::create_dir(&dir).unwrap();
+        File::create(&file).unwrap();
+        symlink(&file, fds.join("3")).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o300)).unwrap();
+        let files = fs.open_files(52, std::slice::from_ref(&dir));
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(files, [file.to_str().unwrap()]);
+    }
+
+    #[test]
+    fn open_files_stops_at_the_descriptor_cap() {
+        let (temp, fs) = tree();
+        let root = temp.path().canonicalize().unwrap();
+        let fds = root.join("52/fd");
+        std::fs::create_dir(&fds).unwrap();
+        for n in 0..2000 {
+            let entry = fds.join(n.to_string());
+            if n % 2 == 0 {
+                // A failed readlink costs one descriptor too.
+                File::create(entry).unwrap();
+                continue;
+            }
+            let file = root.join(format!("{n}.lock"));
+            File::create(&file).unwrap();
+            std::os::unix::fs::symlink(file, entry).unwrap();
+        }
+        // Every 1024 entries contain at least 24 regular files, regardless of directory order.
+        // Count attempts separately so the smaller result cap cannot hide excess reads.
+        assert_eq!(fs.fd_targets(52).unwrap().count(), MAX_FDS_READ);
+        assert_eq!(fs.open_files(52, &[root]).len(), MAX_OPEN_FILES);
     }
 
     #[test]

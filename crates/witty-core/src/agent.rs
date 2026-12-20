@@ -115,6 +115,9 @@ pub struct ForegroundProcess {
     /// Those of the variables adapters name in [`AgentAdapter::process_env`] that the process
     /// has set, in that order; no other variable is ever sampled.
     pub env: Vec<(String, String)>,
+    /// Absolute paths of open regular files directly in the folders adapters name in
+    /// [`AgentAdapter::open_file_dirs`]. The host samples at most 16 paths.
+    pub open_files: Vec<String>,
 }
 
 impl ForegroundProcess {
@@ -266,6 +269,12 @@ pub trait AgentAdapter: Send + Sync {
     /// monitor read (in [`ForegroundProcess::env`]). The host samples only these. Default: none.
     fn process_env(&self) -> &'static [&'static str] {
         &[]
+    }
+    /// Absolute folders whose directly contained open files the host samples in
+    /// [`ForegroundProcess::open_files`]. Read once at start. Folders outside this
+    /// adapter's [`file_roots`](Self::file_roots) are ignored. Default: none.
+    fn open_file_dirs(&self) -> Vec<String> {
+        Vec::new()
     }
     /// A file whose contents tell whether `p` is this adapter's agent; the host reads it (when
     /// `p` is in a terminal's foreground group) and hands it to [`detect`](Self::detect) in

@@ -198,6 +198,85 @@ impl ProcessLookup for Scripted {
     }
 }
 
+const LOCK: &str = "/agent/presence/2e234a7e-d151-4fd3-a06c-1939b37b175c.lock";
+
+struct Presence;
+
+impl ProcessLookup for Presence {
+    fn foreground(&self, pid: u32) -> Option<ForegroundProcess> {
+        Scripted.foreground(pid)
+    }
+
+    fn open_files(&self, pid: u32, dirs: &[String]) -> Vec<String> {
+        assert_eq!(pid, 4242);
+        assert_eq!(dirs, ["/agent/presence"]);
+        vec![LOCK.into()]
+    }
+}
+
+struct PresenceAdapter(&'static str, Vec<String>);
+
+impl AgentAdapter for PresenceAdapter {
+    fn id(&self) -> AdapterId {
+        AdapterId::new(self.0).unwrap()
+    }
+    fn display_name(&self) -> String {
+        self.0.into()
+    }
+    fn file_roots(&self) -> Vec<String> {
+        vec![format!("/{}", self.0)]
+    }
+    fn open_file_dirs(&self) -> Vec<String> {
+        self.1.clone()
+    }
+    fn detect(&self, cx: &DetectContext) -> Detection {
+        match &cx.foreground {
+            Some(p) if self.0 == "agent" && p.open_files == [LOCK] => Detection::ByProcess,
+            _ => Detection::No,
+        }
+    }
+    fn monitor(&self, _: MonitorContext) -> (Box<dyn AgentMonitor>, Vec<AgentOutput>) {
+        (
+            Box::new(TimedMonitor {
+                clock: FakeClock::new(),
+            }),
+            Vec::new(),
+        )
+    }
+}
+
+fn presence_host(dirs: &[&str]) -> HostThread {
+    let requested = dirs.iter().map(|d| (*d).to_owned()).collect();
+    let adapters = [
+        PresenceAdapter("agent", requested),
+        PresenceAdapter("other", Vec::new()),
+    ];
+    HostThread::new(
+        adapters
+            .into_iter()
+            .map(|a| Registered::read(Arc::new(a)).unwrap())
+            .collect(),
+        Box::new(NoStore),
+        Arc::new(ChanSink(unbounded().0)),
+        Box::new(Presence),
+        AgentHostConfig::default(),
+    )
+}
+
+#[test]
+fn open_file_dirs_outside_the_roots_are_ignored() {
+    // With nothing allowed, even an empty lookup would fail Presence's assertion.
+    let h = presence_host(&["/other", "/agent/../secret", "/agent-evil", "presence"]);
+    assert_eq!(h.sample(4242).unwrap().open_files, Vec::<String>::new());
+}
+
+#[test]
+fn sampled_process_carries_the_open_files_an_adapter_names() {
+    let mut h = presence_host(&["/agent/tmp/../presence/", "/other"]);
+    start(&mut h, 1);
+    assert!(has_monitor(&h, 1));
+}
+
 struct NoStore;
 
 impl ConsentStore for NoStore {

@@ -105,9 +105,19 @@ fn ancestor_flags() -> OFlags {
     access | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC
 }
 
-/// Opens a normalised absolute folder without following symlinks in any component.
-/// Each lookup starts from the handle opened at the previous step.
+/// Opens a normalised absolute folder for listing, refusing symlinks in every component.
 pub(super) fn open_dir_no_follow(path: &Path) -> io::Result<OwnedFd> {
+    walk_dir_no_follow(path, directory_flags())
+}
+
+/// As [`open_dir_no_follow`], for looking up a known name without permission to list the folder.
+#[cfg(target_os = "linux")]
+pub(super) fn open_search_dir_no_follow(path: &Path) -> io::Result<OwnedFd> {
+    walk_dir_no_follow(path, ancestor_flags())
+}
+
+/// Each lookup starts from the handle opened at the previous step.
+fn walk_dir_no_follow(path: &Path, last_flags: OFlags) -> io::Result<OwnedFd> {
     use rustix::fs::{Mode, open, openat};
     use std::path::Component;
 
@@ -117,7 +127,7 @@ pub(super) fn open_dir_no_follow(path: &Path) -> io::Result<OwnedFd> {
     }
     let flags = |remaining: &Path| {
         if remaining.as_os_str().is_empty() {
-            directory_flags()
+            last_flags
         } else {
             ancestor_flags()
         }

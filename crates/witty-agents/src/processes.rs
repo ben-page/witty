@@ -1,6 +1,7 @@
 //! The agent host's foreground processes, read from the OS.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 use witty_core::{ForegroundProcess, ProcessLookup};
 
@@ -28,6 +29,7 @@ impl ProcessLookup for SystemProcesses {
             start_ticks: p.start_ticks,
             exe: p.exe,
             env: Vec::new(),
+            open_files: Vec::new(),
         })
     }
 
@@ -37,6 +39,11 @@ impl ProcessLookup for SystemProcesses {
 
     fn children(&self, pid: u32) -> Vec<u32> {
         self.proc.children(pid)
+    }
+
+    fn open_files(&self, pid: u32, dirs: &[String]) -> Vec<String> {
+        let dirs: Vec<_> = dirs.iter().map(PathBuf::from).collect();
+        self.proc.open_files(pid, &dirs)
     }
 
     fn env_var(&self, pid: u32, name: &str) -> Option<String> {
