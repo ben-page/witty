@@ -328,96 +328,108 @@ fn draw_filter_bar(ui: &mut Ui, hosting: &mut HostingState, _c: &ChromeColors) -
                 hosting.page = 1;
                 action = Some(Action::Hosting(q));
             }
-        } else {
-            ComboBox::from_id_salt("hosting-state")
-                .selected_text(state_label(hosting.state_filter))
-                .show_ui(ui, |ui| {
-                    let states: &[ItemStateView] = if hosting.sub_tab == SubTab::PullRequests {
-                        &[
-                            ItemStateView::Open,
-                            ItemStateView::Closed,
-                            ItemStateView::Merged,
-                            ItemStateView::All,
-                        ]
-                    } else {
-                        &[
-                            ItemStateView::Open,
-                            ItemStateView::Closed,
-                            ItemStateView::All,
-                        ]
-                    };
-                    for &s in states {
-                        if ui
-                            .selectable_label(hosting.state_filter == s, state_label(s))
-                            .clicked()
-                        {
-                            hosting.state_filter = s;
-                            hosting.page = 1;
-                            if let Some(q) = hosting.query_active_subtab() {
-                                action = Some(Action::Hosting(q));
-                            }
-                        }
-                    }
-                });
-
-            let edit = ui.add(
-                TextEdit::singleline(&mut hosting.query)
-                    .hint_text("Filter…")
-                    .desired_width(180.0),
-            );
-            let submit = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            if ui.checkbox(&mut hosting.mine_only, "Mine").changed() || submit {
-                hosting.page = 1;
-                if let Some(q) = hosting.query_active_subtab() {
-                    action = Some(Action::Hosting(q));
-                }
-            }
-            if ui.button("Apply").clicked() {
-                hosting.page = 1;
-                if let Some(q) = hosting.query_active_subtab() {
-                    action = Some(Action::Hosting(q));
-                }
-            }
-            if ui.button("Reset").clicked() {
-                hosting.query.clear();
-                hosting.mine_only = false;
-                hosting.state_filter = ItemStateView::Open;
-                hosting.page = 1;
-                if let Some(q) = hosting.query_active_subtab() {
-                    action = Some(Action::Hosting(q));
-                }
-            }
+        } else if let Some(a) = draw_item_filters(ui, hosting) {
+            action = Some(a);
         }
-
-        // Pagination controls
-        let (has_prev, has_next) = match hosting.sub_tab {
-            SubTab::PullRequests => hosting
-                .prs
-                .as_ref()
-                .map_or((false, false), |p| (p.has_prev, p.has_next)),
-            SubTab::Issues => hosting
-                .issues
-                .as_ref()
-                .map_or((false, false), |p| (p.has_prev, p.has_next)),
-            SubTab::Notifications => hosting
-                .notifications
-                .as_ref()
-                .map_or((false, false), |p| (p.has_prev, p.has_next)),
-        };
-        if ui.add_enabled(has_prev, Button::new("Prev")).clicked() {
-            hosting.page = hosting.page.saturating_sub(1).max(1);
-            if let Some(q) = hosting.query_active_subtab() {
-                action = Some(Action::Hosting(q));
-            }
-        }
-        ui.label(format!("Page {}", hosting.page.max(1)));
-        if ui.add_enabled(has_next, Button::new("Next")).clicked() {
-            hosting.page = hosting.page.saturating_add(1);
-            if let Some(q) = hosting.query_active_subtab() {
-                action = Some(Action::Hosting(q));
-            }
+        if let Some(a) = draw_pagination(ui, hosting) {
+            action = Some(a);
         }
     });
+    action
+}
+
+fn draw_item_filters(ui: &mut Ui, hosting: &mut HostingState) -> Option<Action> {
+    let mut action = None;
+    ComboBox::from_id_salt("hosting-state")
+        .selected_text(state_label(hosting.state_filter))
+        .show_ui(ui, |ui| {
+            let states: &[ItemStateView] = if hosting.sub_tab == SubTab::PullRequests {
+                &[
+                    ItemStateView::Open,
+                    ItemStateView::Closed,
+                    ItemStateView::Merged,
+                    ItemStateView::All,
+                ]
+            } else {
+                &[
+                    ItemStateView::Open,
+                    ItemStateView::Closed,
+                    ItemStateView::All,
+                ]
+            };
+            for &s in states {
+                if ui
+                    .selectable_label(hosting.state_filter == s, state_label(s))
+                    .clicked()
+                {
+                    hosting.state_filter = s;
+                    hosting.page = 1;
+                    if let Some(q) = hosting.query_active_subtab() {
+                        action = Some(Action::Hosting(q));
+                    }
+                }
+            }
+        });
+
+    let edit = ui.add(
+        TextEdit::singleline(&mut hosting.query)
+            .hint_text("Filter…")
+            .desired_width(180.0),
+    );
+    let submit = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+    if ui.checkbox(&mut hosting.mine_only, "Mine").changed() || submit {
+        hosting.page = 1;
+        if let Some(q) = hosting.query_active_subtab() {
+            action = Some(Action::Hosting(q));
+        }
+    }
+    if ui.button("Apply").clicked() {
+        hosting.page = 1;
+        if let Some(q) = hosting.query_active_subtab() {
+            action = Some(Action::Hosting(q));
+        }
+    }
+    if ui.button("Reset").clicked() {
+        hosting.query.clear();
+        hosting.mine_only = false;
+        hosting.state_filter = ItemStateView::Open;
+        hosting.page = 1;
+        if let Some(q) = hosting.query_active_subtab() {
+            action = Some(Action::Hosting(q));
+        }
+    }
+    action
+}
+
+fn draw_pagination(ui: &mut Ui, hosting: &mut HostingState) -> Option<Action> {
+    let mut action = None;
+    let (has_prev, has_next) = match hosting.sub_tab {
+        SubTab::PullRequests => hosting
+            .prs
+            .as_ref()
+            .map_or((false, false), |p| (p.has_prev, p.has_next)),
+        SubTab::Issues => hosting
+            .issues
+            .as_ref()
+            .map_or((false, false), |p| (p.has_prev, p.has_next)),
+        SubTab::Notifications => hosting
+            .notifications
+            .as_ref()
+            .map_or((false, false), |p| (p.has_prev, p.has_next)),
+    };
+    if ui.add_enabled(has_prev, Button::new("Prev")).clicked() {
+        hosting.page = hosting.page.saturating_sub(1).max(1);
+        if let Some(q) = hosting.query_active_subtab() {
+            action = Some(Action::Hosting(q));
+        }
+    }
+    ui.label(format!("Page {}", hosting.page.max(1)));
+    if ui.add_enabled(has_next, Button::new("Next")).clicked() {
+        hosting.page = hosting.page.saturating_add(1);
+        if let Some(q) = hosting.query_active_subtab() {
+            action = Some(Action::Hosting(q));
+        }
+    }
     action
 }
 

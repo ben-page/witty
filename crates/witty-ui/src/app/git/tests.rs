@@ -1,7 +1,8 @@
 //! The `input` tests cover branch clicks and the upgrade overlay. The `sidebar` tests exercise
 //! worktree and terminal navigation. The `navigation` tests check paging and selection.
 //! The `editor` tests cover checked file launches. The `actions` tests cover drafts, command
-//! progress and refreshes after writes.
+//! progress and refreshes after writes. The `hosting` tests cover the Hosting view, modals
+//! and offline resilience.
 use super::*;
 mod actions;
 mod editor;
