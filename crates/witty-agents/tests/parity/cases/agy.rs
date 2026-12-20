@@ -18,7 +18,8 @@ pub fn agy() -> ParityCase {
             HOOK_COMMAND.map(String::from).to_vec(),
         )),
         mark: |row| match row {
-            Row::UserDocs
+            Row::GlobalHooks
+            | Row::UserDocs
             | Row::ActivityFromFiles
             | Row::ActivityFromHooks
             | Row::BuiltinProfile
@@ -31,7 +32,7 @@ pub fn agy() -> ParityCase {
             | Row::SessionAndTitle
             | Row::Resume
             | Row::BehindShell => Mark::Supported,
-            Row::LaunchHooks | Row::GlobalHooks => Mark::KnownGap(748),
+            Row::LaunchHooks => Mark::KnownGap(748),
         },
         expect: Expect {
             id: "antigravity",

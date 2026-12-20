@@ -29,7 +29,7 @@ use witty_core::{
     Detection, LaunchPlan, LaunchRequest, MonitorContext,
 };
 use witty_core::{AgentEvent, AgentSink, ConsentState, ConsentStore, ProcessLookup};
-use witty_platform::{Listener, PlatformError};
+use witty_platform::{FileStamp, Listener, PlatformError};
 
 use self::budget::Budget;
 use self::consent::Consent;
@@ -173,7 +173,10 @@ impl Registered {
     /// Writes the adapter's global integration into its settings file: the path written, or
     /// why not; `None` if the adapter offers no integration now. A panic in the adapter is a
     /// failed write.
-    fn write_integration(&self) -> Option<Result<String, settings_write::WriteError>> {
+    fn write_integration(
+        &self,
+        offered: FileStamp,
+    ) -> Option<Result<String, settings_write::WriteError>> {
         let panicked = || Some(Err(settings_write::WriteError::AdapterPanicked));
         let Some(integration) = guarded("integration", || self.adapter.integration()) else {
             return panicked();
@@ -184,7 +187,10 @@ impl Registered {
             return panicked();
         };
         let global = global?;
-        Some(settings_write::apply(Path::new(&global.path), integration).map(|()| global.path))
+        Some(
+            settings_write::apply(Path::new(&global.path), integration, offered)
+                .map(|()| global.path),
+        )
     }
 }
 
@@ -330,7 +336,7 @@ type Clock = Box<dyn Fn() -> Instant + Send>;
 
 /// The state the host thread owns.
 struct HostThread {
-    /// In registration order: detection asks them in turn and the first to claim wins.
+    /// Registration order breaks ties between equally strong detections.
     adapters: Vec<Registered>,
     /// Folders to sample across all adapters, each confined to the requesting adapter's roots.
     open_file_dirs: Vec<String>,
@@ -574,11 +580,22 @@ impl HostThread {
             identity_files: t.identity_files.clone(),
             hook_seen: false,
         };
-        let found = self.adapters.iter().enumerate().find_map(|(i, a)| {
-            cx.hook_seen = t.hook_seen && t.hook_adapter.as_ref().is_none_or(|id| id == &a.id);
-            let d = guarded("detect", || a.adapter.detect(&cx)).unwrap_or(Detection::No);
-            (d != Detection::No).then_some((i, d))
-        });
+        let found = self
+            .adapters
+            .iter()
+            .enumerate()
+            .filter_map(|(i, a)| {
+                cx.hook_seen = t.hook_seen && t.hook_adapter.as_ref().is_none_or(|id| id == &a.id);
+                let d = guarded("detect", || a.adapter.detect(&cx)).unwrap_or(Detection::No);
+                (d != Detection::No).then_some((i, d))
+            })
+            .min_by_key(|(_, d)| match d {
+                Detection::ByProfile => 0,
+                Detection::ByProcess => 1,
+                Detection::ByHook => 2,
+                Detection::ByStatusApp => 3,
+                Detection::No => 4,
+            });
         let current = t.agent.as_ref().map(|a| (a.adapter, a.detection, a.latest));
         match (current, found) {
             // The same adapter, and the change gains no read rights (a monitor's rights are those
@@ -587,6 +604,26 @@ impl HostThread {
             (Some((cur, started, latest)), Some((adapter, new)))
                 if cur == adapter && (started.is_local() || !new.is_local()) =>
             {
+                // A profile can have no launch hook option. Still require an actual
+                // process match before offering a global edit.
+                if foreground_changed
+                    && new == Detection::ByProfile
+                    && t.matched
+                    && let Some(process) = cx.foreground.as_ref()
+                {
+                    let a = &self.adapters[adapter].adapter;
+                    cx.profile_adapter = None;
+                    if guarded("detect", || a.detect(&cx)) == Some(Detection::ByProcess)
+                        && guarded("launch plan", || {
+                            a.launch_plan(&LaunchRequest {
+                                terminal,
+                                argv: process.argv.clone(),
+                            })
+                        }) == Some(None)
+                    {
+                        self.offer_consent(terminal, adapter);
+                    }
+                }
                 if foreground_changed {
                     self.feed(terminal, AgentInput::Foreground(cx.foreground));
                 }
@@ -676,10 +713,7 @@ impl HostThread {
     /// ever ask less, so they count either way. A "Never" the store cannot save holds for this
     /// run only, and a Notice says so.
     fn on_consent(&mut self, id: &AdapterId, choice: ConsentChoiceCore) {
-        if !self.consent.answer(id) && choice == ConsentChoiceCore::Add {
-            tracing::warn!(adapter = %id, "Add with no consent question pending ignored");
-            return;
-        }
+        let offered = self.consent.answer(id);
         match choice {
             ConsentChoiceCore::NotNow => self.consent.not_now(id),
             ConsentChoiceCore::Never => {
@@ -696,11 +730,15 @@ impl HostThread {
                 }
             }
             ConsentChoiceCore::Add => {
+                let Some(offered) = offered else {
+                    tracing::warn!(adapter = %id, "Add with no consent question pending ignored");
+                    return;
+                };
                 let Some(adapter) = self.adapters.iter().find(|a| a.id == *id).cloned() else {
                     tracing::warn!(adapter = %id, "consent for an unknown adapter ignored");
                     return;
                 };
-                let Some(result) = adapter.write_integration() else {
+                let Some(result) = adapter.write_integration(offered) else {
                     tracing::warn!(adapter = %id, "consent for an adapter with no integration");
                     return;
                 };
@@ -734,7 +772,10 @@ impl HostThread {
         };
         if !t.hook_seen || t.hook_adapter.as_ref() != adapter {
             if let Some(id) = adapter
-                && !self.adapters.iter().any(|a| a.id == *id)
+                && (!self.adapters.iter().any(|a| a.id == *id)
+                    || t.agent
+                        .as_ref()
+                        .is_some_and(|a| a.latest.is_local() && self.adapters[a.adapter].id != *id))
             {
                 return;
             }

@@ -112,6 +112,16 @@ IDs, it leaves the conversation ID out of the proposed command.
 **Command activity requires hooks.** Witty shows shell commands from the main conversation and their
 reported results. It doesn't read Antigravity's conversation database. Status and titles work without hooks.
 
+When Witty detects the local CLI, choose **Add** to install the hooks in `~/.gemini/config/hooks.json`.
+Review the path and proposed handlers in the dialog. Witty backs up an existing file and keeps your handlers.
+If you edit the file while the dialog is open, Witty leaves your edit in place. Start a new conversation
+after setup. The handlers run the hook client only inside Witty.
+
+Antigravity CLI 1.6.1 has no documented session-only hook option. Its
+[`--settings` override](https://antigravity.google/docs/settings/) covers settings.json, which
+[doesn't load hooks](https://antigravity.google/docs/hooks/). Starting a profile makes no hook file changes.
+Choose **Not now** to skip setup for this server run or **Never** to stop the offers.
+
 ## Claude Code
 
 Witty detects Claude Code in a terminal four ways:

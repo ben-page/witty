@@ -253,3 +253,174 @@ fn only_the_newest_backups_are_kept() {
     );
     assert!(lookalike.is_file() && other.is_file() && folder.is_dir());
 }
+
+fn antigravity_host(home: &Path) -> Host {
+    use std::sync::Arc;
+    let adapter = witty_agents::AntigravityAdapter::new(
+        Some(home.to_path_buf()),
+        HOOK_COMMAND.map(String::from).to_vec(),
+    );
+    start_adapters(
+        vec![
+            Arc::new(adapter),
+            Arc::new(witty_agents::GenericAdapter::new()),
+        ],
+        &MemStore::default(),
+        None,
+        Box::new(procs("agy")),
+        SHORT,
+    )
+}
+
+#[test]
+fn native_groups_keep_user_handlers() {
+    use serde_json::{Value, json};
+    let fx = fixture();
+    let config = fx.dir.path().join("config");
+    fs::create_dir(&config).unwrap();
+    let path = config.join("hooks.json");
+    let target = fx.dir.path().join("linked.json");
+    std::os::unix::fs::symlink(&target, &path).unwrap();
+    let original = json!({
+        "logger":{"PreToolUse":[{"matcher":"run_command","hooks":[{"command":"log"}]}]},
+        "disabled":{"enabled":false,"Stop":[{"command":"keep"}]},
+        "witty":{"Stop":[{"type":"command","command":"notify"}]}
+    });
+    fs::write(&target, original.to_string()).unwrap();
+    let id = AdapterId::new("antigravity").unwrap();
+    let mut h = antigravity_host(fx.dir.path());
+    h.claude_in(1);
+    let AgentEvent::ConsentNeeded { integration, .. } = h.expect("consent", is_consent_needed)
+    else {
+        unreachable!()
+    };
+    assert_eq!(Path::new(&integration.path), path);
+    let addition: Value = serde_json::from_str(&integration.addition).unwrap();
+    let group = &addition["witty"];
+    for command in [
+        &group["SessionStart"][0],
+        &group["Stop"][0],
+        &group["PreToolUse"][0]["hooks"][0],
+        &group["PostToolUse"][0]["hooks"][0],
+    ] {
+        let cmd = command["command"].as_str().unwrap();
+        assert!(
+            cmd.contains("WITTY_HOOK_SOCKET")
+                && cmd.contains("hook antigravity")
+                && cmd.contains("witty-server hook")
+        );
+    }
+    h.send(add(id.clone()));
+    h.barrier();
+    assert!(path.is_symlink());
+    let mut merged: Value = serde_json::from_slice(&fs::read(&target).unwrap()).unwrap();
+    assert_eq!(merged["logger"], original["logger"]);
+    assert_eq!(merged["disabled"], original["disabled"]);
+    assert_eq!(merged["witty"]["Stop"][0], original["witty"]["Stop"][0]);
+    assert_eq!(merged["witty"]["Stop"][1], group["Stop"][0]);
+    assert_eq!(
+        fs::read_to_string(&backups(fx.dir.path(), "linked.json")[0]).unwrap(),
+        original.to_string()
+    );
+    merged["witty"]["Stop"][1]["command"] = json!("sh -c 'exit 0' 'witty-server hook'");
+    fs::write(&target, merged.to_string()).unwrap();
+    let mut again = antigravity_host(fx.dir.path());
+    again.ask_consent(2);
+    again.send(add(id));
+    again.barrier();
+    let repaired: Value = serde_json::from_slice(&fs::read(&target).unwrap()).unwrap();
+    assert_eq!(
+        repaired["witty"]["Stop"],
+        json!([{"type":"command","command":"notify"},group["Stop"][0]])
+    );
+}
+
+#[test]
+fn unchanged_consent_is_required() {
+    let fx = fixture();
+    let config = fx.dir.path().join("config");
+    fs::create_dir(&config).unwrap();
+    let path = config.join("hooks.json");
+    let id = AdapterId::new("antigravity").unwrap();
+    for (before, after, choice) in [
+        (
+            "{}",
+            r#"{"user":{"enabled":false}}"#,
+            ConsentChoiceCore::Add,
+        ),
+        ("{", "{", ConsentChoiceCore::Add),
+        ("{}", "{}", ConsentChoiceCore::NotNow),
+    ] {
+        fs::write(&path, before).unwrap();
+        let mut h = antigravity_host(fx.dir.path());
+        h.ask_consent(1);
+        if before != after {
+            fs::write(&path, after).unwrap();
+        }
+        h.send(AgentCmd::Consent {
+            adapter: id.clone(),
+            choice,
+        });
+        let events = h.barrier();
+        assert_eq!(fs::read_to_string(&path).unwrap(), after);
+        assert_eq!(
+            events.iter().any(is_notice),
+            choice == ConsentChoiceCore::Add
+        );
+        assert_eq!(
+            backups(&config, "hooks.json"),
+            Vec::<std::path::PathBuf>::new()
+        );
+    }
+}
+
+#[test]
+fn a_profile_without_launch_hooks_offers_setup_only_after_process_detection() {
+    let fx = fixture();
+    let mut h = antigravity_host(fx.dir.path());
+    h.send(AgentCmd::TerminalStarted {
+        terminal: t(1),
+        cwd: None,
+        profile_adapter: Some(AdapterId::new("antigravity").unwrap()),
+    });
+    assert!(!h.barrier().iter().any(is_consent_needed));
+    h.send(AgentCmd::Foreground {
+        terminal: t(1),
+        pid: Some(std::process::id()),
+        shell: false,
+    });
+    assert!(h.barrier().iter().any(is_consent_needed));
+}
+
+#[test]
+fn retargeting_a_hook_symlink_invalidates_consent() {
+    let fx = fixture();
+    let config = fx.dir.path().join("config");
+    fs::create_dir(&config).unwrap();
+    let path = config.join("hooks.json");
+    let first = fx.dir.path().join("first");
+    let second = fx.dir.path().join("second");
+    fs::write(&first, "{}").unwrap();
+    fs::write(&second, "{}").unwrap();
+    std::os::unix::fs::symlink(&first, &path).unwrap();
+    let mut h = antigravity_host(fx.dir.path());
+    h.ask_consent(1);
+    fs::remove_file(&path).unwrap();
+    std::os::unix::fs::symlink(&second, &path).unwrap();
+    h.send(add(AdapterId::new("antigravity").unwrap()));
+    assert!(h.barrier().iter().any(is_notice));
+    assert!(path.is_symlink());
+    assert_eq!(fs::read_to_string(first).unwrap(), "{}");
+    assert_eq!(fs::read_to_string(second).unwrap(), "{}");
+}
+
+#[test]
+fn only_add_creates_the_hook_directory() {
+    let home = tempfile::tempdir().unwrap();
+    let mut h = antigravity_host(home.path());
+    h.ask_consent(1);
+    assert!(!home.path().join("config").exists());
+    h.send(add(AdapterId::new("antigravity").unwrap()));
+    let seen = h.barrier();
+    assert!(home.path().join("config/hooks.json").is_file(), "{seen:?}");
+}

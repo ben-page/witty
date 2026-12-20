@@ -133,9 +133,17 @@ enum Undo {
 /// [`WriteError`]. The original file is unchanged, except after a failed read-back: a file still
 /// holding what Witty wrote gets its original back (or, created by Witty, is removed), and one
 /// another writer changed meanwhile is left alone ([`AfterFailedVerify`]).
-pub(crate) fn apply(path: &Path, integration: &dyn AgentIntegration) -> Result<(), WriteError> {
+pub(crate) fn apply(
+    path: &Path,
+    integration: &dyn AgentIntegration,
+    offered: FileStamp,
+) -> Result<(), WriteError> {
     let target = resolve(path)?;
     let original = read_original(&target)?;
+    let read = original.as_ref().map_or(FileStamp::absent(), |o| o.stamp);
+    if read != offered {
+        return Err(WriteError::ChangedSinceRead(target));
+    }
     let new = guarded("apply integration", || {
         integration.apply_integration(original.as_ref().map(|o| o.bytes.as_slice()))
     })
@@ -157,7 +165,15 @@ pub(crate) fn apply(path: &Path, integration: &dyn AgentIntegration) -> Result<(
     };
     // The last check is inside the writer, after the temp file is written, so only the rename is
     // unguarded.
-    let read = original.as_ref().map_or(FileStamp::absent(), |o| o.stamp);
+    if original.is_none()
+        && let Some(parent) = target.parent()
+        && !parent.exists()
+    {
+        fs::create_dir(parent).map_err(|source| WriteError::Write {
+            path: parent.to_owned(),
+            source,
+        })?;
+    }
     replace(&target, &new, Some(read)).map_err(|e| match e {
         ReplaceError::Changed => WriteError::ChangedSinceRead(target.clone()),
         ReplaceError::Io(source) => WriteError::Write {
@@ -433,9 +449,14 @@ mod tests {
             hook_command: vec!["/opt/witty/witty-server".into(), "hook".into()],
         });
         let path = dir.path().join("settings.json");
-        apply(&path, &adapter).unwrap();
+        apply(&path, &adapter, FileStamp::absent()).unwrap();
         let first = fs::read(&path).unwrap();
-        apply(&path, &adapter).unwrap();
+        apply(
+            &path,
+            &adapter,
+            FileStamp::of(&fs::metadata(&path).unwrap()),
+        )
+        .unwrap();
         assert_eq!(fs::read(&path).unwrap(), first);
         let names: Vec<_> = fs::read_dir(dir.path()).unwrap().collect();
         assert_eq!(names.len(), 1, "no backup, no temp file");

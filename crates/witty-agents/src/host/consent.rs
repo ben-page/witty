@@ -1,16 +1,17 @@
 //! The consent question: when to ask about an adapter's global integration, and the
 //! user's answers.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::Path;
+use witty_platform::FileStamp;
 
 use witty_core::TerminalId;
 use witty_core::{AdapterId, AgentEvent};
 use witty_core::{ConsentState, ConsentStore, NewerOnce, StoreError};
 
 use super::Registered;
-use crate::files::{Symlink, read_regular};
+use crate::files::{Symlink, open_regular, read_capped};
 use crate::guard::guarded;
 
 /// The user's consent answers: stored (`Added`, `Never`) and for this run (asked, and the
@@ -22,7 +23,7 @@ pub(super) struct Consent {
     stored: Vec<(AdapterId, ConsentState)>,
     /// The adapters asked about, or answered, in this run: each gets one question per run.
     asked: HashSet<AdapterId>,
-    pending: HashSet<AdapterId>,
+    pending: HashMap<AdapterId, FileStamp>,
 }
 
 impl Consent {
@@ -36,7 +37,7 @@ impl Consent {
             newer: NewerOnce::new(),
             stored,
             asked: HashSet::new(),
-            pending: HashSet::new(),
+            pending: HashMap::new(),
         }
     }
 
@@ -51,9 +52,8 @@ impl Consent {
         !never && !self.asked.contains(id)
     }
 
-    /// An answer about `id` arrived: true when a question about it was asked in this run and not
-    /// yet answered (it is answered now). Only such an answer may add the integration.
-    pub(super) fn answer(&mut self, id: &AdapterId) -> bool {
+    /// Take the stamp from the question so a delayed Add cannot authorise a different file.
+    pub(super) fn answer(&mut self, id: &AdapterId) -> Option<FileStamp> {
         self.pending.remove(id)
     }
 
@@ -95,7 +95,7 @@ impl Consent {
     /// by process asks again. One already answered or never asked is untouched, so a drop never
     /// undoes a Not now or a Never, nor asks again a question already answered.
     pub(super) fn dropped(&mut self, id: &AdapterId) {
-        if self.pending.remove(id) {
+        if self.pending.remove(id).is_some() {
             self.asked.remove(id);
         }
     }
@@ -109,7 +109,7 @@ impl Consent {
     /// The question about `adapter`'s global integration for an agent found in `terminal`, if
     /// the integration is missing from its file and the user may be asked; asking counts as the
     /// one question of this run. The caller asks only for an agent detected by process: a
-    /// profile launch has per-process hooks and a status record alone is not trusted.
+    /// profile with launch hooks needs no global change and a status record alone is not trusted.
     pub(super) fn offer(
         &mut self,
         terminal: TerminalId,
@@ -121,7 +121,7 @@ impl Consent {
         }
         let integration = guarded("integration", || adapter.adapter.integration())??;
         let global = guarded("global integration", || integration.global_integration())??;
-        let current = read_settings(Path::new(&global.path))
+        let (current, stamp) = read_settings(Path::new(&global.path))
             .inspect_err(|e| {
                 tracing::debug!(adapter = %id, error = %e, "settings unreadable; not asking");
             })
@@ -134,7 +134,7 @@ impl Consent {
             return None;
         }
         self.asked.insert(id.clone());
-        self.pending.insert(id.clone());
+        self.pending.insert(id.clone(), stamp);
         Some(AgentEvent::ConsentNeeded {
             terminal,
             adapter: id,
@@ -146,10 +146,10 @@ impl Consent {
 
 /// A settings file's bytes (following a symlink, never waiting on a FIFO), `None` if it does
 /// not exist; anything but a regular file is an error.
-fn read_settings(path: &Path) -> io::Result<Option<Vec<u8>>> {
-    match read_regular(path, Symlink::Follow) {
-        Ok(bytes) => Ok(Some(bytes)),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+fn read_settings(path: &Path) -> io::Result<(Option<Vec<u8>>, FileStamp)> {
+    match open_regular(path, Symlink::Follow) {
+        Ok((file, meta)) => Ok((Some(read_capped(file)?), FileStamp::of(&meta))),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok((None, FileStamp::absent())),
         Err(e) => Err(e),
     }
 }
@@ -217,8 +217,8 @@ mod tests {
         std::fs::write(&target, "{}").unwrap();
         let link = dir.path().join("settings.json");
         std::os::unix::fs::symlink(&target, &link).unwrap();
-        assert_eq!(read_settings(&link).unwrap(), Some(b"{}".to_vec()));
-        assert_eq!(read_settings(&dir.path().join("none")).unwrap(), None);
+        assert_eq!(read_settings(&link).unwrap().0, Some(b"{}".to_vec()));
+        assert_eq!(read_settings(&dir.path().join("none")).unwrap().0, None);
 
         let fifo = dir.path().join("fifo.json");
         mkfifo(&fifo);

@@ -164,7 +164,8 @@ fn a_failed_add_is_asked_again() {
     );
 }
 
-/// Two failed Adds, then a good one: the store ends `Added` and one backup exists.
+/// Two failed Adds and an edit while the third offer is open. Only a fresh
+/// offer for the corrected file can write it and make a backup.
 #[test]
 fn repeated_failed_adds_then_a_good_one() {
     let fx = fixture();
@@ -179,6 +180,14 @@ fn repeated_failed_adds_then_a_good_one() {
         h.expect("ConsentNeeded again", is_consent_needed);
     }
     fs::write(fx.settings(), "{}\n").unwrap();
+    h.send(add(AdapterId::new(CLAUDE_CODE_ID).unwrap()));
+    h.expect("the file changed since the offer", is_notice);
+    assert_eq!(fs::read(fx.settings()).unwrap(), b"{}\n");
+    assert_eq!(
+        backups(&fx.config, "settings.json"),
+        Vec::<std::path::PathBuf>::new()
+    );
+    h.ask_consent(4);
     h.send(add(AdapterId::new(CLAUDE_CODE_ID).unwrap()));
     let seen = h.barrier();
     assert!(seen.is_empty(), "{seen:?}");

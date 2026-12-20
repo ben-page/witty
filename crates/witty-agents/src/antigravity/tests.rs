@@ -330,3 +330,17 @@ fn tool_hooks_are_bounded_and_exclude_other_tools() {
     v["toolCall"]["id"] = json!("a".repeat(129));
     assert!(rejected(&v));
 }
+
+#[test]
+fn a_user_command_printing_the_marker_is_left_alone() {
+    let a = AntigravityAdapter::new(
+        Some("/gemini".into()),
+        vec!["/opt/witty-server".into(), "hook".into()],
+    );
+    let current = json!({"witty":{"Stop":[{"command":"echo 'witty-server hook'"}]}});
+    let next = a
+        .apply_integration(Some(current.to_string().as_bytes()))
+        .unwrap();
+    let result: Value = serde_json::from_slice(&next).unwrap();
+    assert_eq!(result["witty"]["Stop"][0], current["witty"]["Stop"][0]);
+}

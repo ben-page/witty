@@ -335,3 +335,45 @@ fn a_named_hook_selects_its_adapter_even_after_claude_in_the_registry() {
     let detected = h.expect("Detected", |e| matches!(e, AgentEvent::Detected { .. }));
     assert!(matches!(detected,AgentEvent::Detected{adapter,..} if adapter.as_str()=="antigravity"));
 }
+
+#[test]
+fn another_agents_hook_cannot_replace_a_matched_foreground() {
+    use std::sync::Arc;
+    let fx = fixture();
+    let socket = fx.dir.path().join("hooks.sock");
+    let mut h = start_adapters(
+        vec![
+            Arc::new(fx.adapter()),
+            Arc::new(witty_agents::AntigravityAdapter::new(None, vec![])),
+            Arc::new(witty_agents::GenericAdapter::new()),
+        ],
+        &MemStore::default(),
+        Some(socket.clone()),
+        Box::new(procs("agy")),
+        SHORT,
+    );
+    // The synthetic Claude pid file must not identify this foreground.
+    fs::remove_file(
+        fx.config
+            .join(format!("sessions/{}.json", std::process::id())),
+    )
+    .unwrap();
+    h.claude_in(1);
+    assert!(
+        h.barrier().iter().any(
+            |e| matches!(e,AgentEvent::Detected{adapter,..} if adapter.as_str()=="antigravity")
+        )
+    );
+    send_line_and_wait(&socket, &hook_line_for("claude-code", 1, "foreign"));
+    h.send(AgentCmd::StatusApp {
+        terminal: t(1),
+        app: "claude-code".into(),
+    });
+    let events = h.barrier();
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, AgentEvent::Detected { .. } | AgentEvent::Session { .. })),
+        "{events:?}"
+    );
+}

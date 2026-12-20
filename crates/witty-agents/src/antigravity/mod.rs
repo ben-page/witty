@@ -8,6 +8,7 @@ use witty_core::{
 mod activity;
 mod hooks;
 mod monitor;
+mod settings;
 #[cfg(test)]
 mod tests;
 
@@ -15,7 +16,7 @@ mod tests;
 #[derive(Debug)]
 pub struct AntigravityAdapter {
     home: Option<PathBuf>,
-    _hook_command: Vec<String>,
+    hook_command: Vec<String>,
 }
 
 impl AntigravityAdapter {
@@ -24,7 +25,7 @@ impl AntigravityAdapter {
     pub fn new(home: Option<PathBuf>, hook_command: Vec<String>) -> Self {
         Self {
             home: home.filter(|p| p.is_absolute()),
-            _hook_command: hook_command,
+            hook_command,
         }
     }
 }
