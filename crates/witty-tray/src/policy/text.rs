@@ -88,29 +88,34 @@ pub(crate) fn escape(s: &str) -> String {
         .replace('>', "&gt;")
 }
 
-/// The summary and body of a notification. The summary is `title` as plain text; the body is `label`, the message
-/// when there is one, then the workspace name `ws`, one per line (an empty `label` is left out). Terminal output
-/// may be hostile: control characters are stripped and lengths capped, and `&`, `<` and `>` in the body are
-/// escaped only when `markup` says the service renders it.
+/// Returns the plain summary, the body and the plain workspace name. The body lists the status label,
+/// message and workspace on separate lines, omitting empty labels and messages. Terminal output may be
+/// hostile, so strip controls and cap lengths. Only the body needs escaping when the service renders markup.
 pub fn notification_text(
     title: &str,
     label: &str,
     msg: Option<&str>,
     ws: &str,
     markup: bool,
-) -> (String, String) {
+) -> (String, String, String) {
     let mut summary = clean(title, MAX_SUMMARY);
     if summary.is_empty() {
         "Witty".clone_into(&mut summary);
     }
+    let workspace = clean(ws, MAX_WORKSPACE);
+    let message = msg.map_or_default(|m| clean(m, MAX_MESSAGE));
     let mut lines = Vec::new();
     if !label.is_empty() {
-        lines.push(label.to_owned());
+        lines.push(label);
     }
-    if let Some(m) = msg.map(|m| clean(m, MAX_MESSAGE)).filter(|m| !m.is_empty()) {
-        lines.push(m);
+    if !message.is_empty() {
+        lines.push(&message);
     }
-    lines.push(clean(ws, MAX_WORKSPACE));
+    lines.push(&workspace);
     let body = lines.join("\n");
-    (summary, if markup { escape(&body) } else { body })
+    (
+        summary,
+        if markup { escape(&body) } else { body },
+        workspace,
+    )
 }

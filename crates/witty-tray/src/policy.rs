@@ -44,6 +44,8 @@ pub enum NotifyAction {
     Show {
         /// The terminal it is about.
         term: TerminalId,
+        /// The workspace name (plain text).
+        workspace: String,
         /// The summary (plain text).
         summary: String,
         /// The body (escaped when the service renders markup).
@@ -207,7 +209,7 @@ impl NotifyPolicy {
                 .remove(&id)
                 .is_some_and(|at| now.saturating_duration_since(at) < PROGRAM_WINDOW);
         if wanted && s.enabled && !paused && !seen && !same_event {
-            let (summary, body) = notification_text(
+            let (summary, body, workspace) = notification_text(
                 &t.title,
                 label(status),
                 t.view.status_msg.as_deref(),
@@ -216,6 +218,7 @@ impl NotifyPolicy {
             );
             Some(NotifyAction::Show {
                 term: id,
+                workspace,
                 summary,
                 body,
                 urgency: 1,
@@ -306,7 +309,8 @@ impl NotifyPolicy {
         } else {
             own
         };
-        let (summary, body) = notification_text(title, "", Some(&n.body), ws, self.markup);
+        let (summary, body, workspace) =
+            notification_text(title, "", Some(&n.body), ws, self.markup);
         let urgency = match n.urgency {
             Some(UrgencyView::Low) => 0,
             Some(UrgencyView::Critical) => 2,
@@ -316,6 +320,7 @@ impl NotifyPolicy {
         *self.in_flight.entry(n.term).or_default() += 1;
         vec![NotifyAction::Show {
             term: n.term,
+            workspace,
             summary,
             body,
             urgency,

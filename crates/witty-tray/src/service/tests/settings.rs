@@ -16,6 +16,7 @@ fn windowless(h: &Harness, n: u64) -> OverviewView {
 /// The settings notice for one error, `body`.
 fn notice(body: &str) -> NoteCall {
     NoteCall::Notify(Notification {
+        workspace: String::new(),
         summary: "config.toml has an error".into(),
         body: body.into(),
         urgency: 1,

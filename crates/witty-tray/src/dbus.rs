@@ -22,7 +22,7 @@ impl Notifier for Notifications {
     }
 
     fn notify(&self, n: &Notification) -> Result<Shown, TrayError> {
-        let n = witty_dbus::Notification {
+        let note = witty_dbus::Notification {
             summary: n.summary.clone(),
             body: n.body.clone(),
             urgency: n.urgency,
@@ -31,7 +31,11 @@ impl Notifier for Notifications {
                 Expiry::Never => witty_dbus::Expiry::Never,
             },
         };
-        let witty_dbus::Shown { id, server } = Notifications::notify(self, &n)?;
+        let witty_dbus::Shown { id, server } = if n.workspace.is_empty() {
+            self.notify(&note)?
+        } else {
+            self.notify_with_app_name(&note, format!("{} | {}", n.workspace, self.app_name()))?
+        };
         Ok(Shown { id, server })
     }
 

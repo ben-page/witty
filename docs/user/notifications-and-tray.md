@@ -104,6 +104,8 @@ An unknown key or value is an error, like every other setting. Both tables follo
 
 ## Notifications
 
+- Witty sends the workspace name in the notification header, for example `api | Witty`. Your desktop decides
+  how to display the app name. The workspace also appears in the message.
 - Each event is its own notification, so several stack. A terminal's notifications go away when you look at it (the
   moment its window has focus and shows it, or the Overview previews it) and when it ends. Clicking one raises that
   window and tab.

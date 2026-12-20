@@ -82,7 +82,7 @@ pub use witty_core::MAX_ACTIVATION_TOKEN;
 /// Its fields are public so callers build it as a literal; it is not `#[non_exhaustive]` for that reason.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AppIdentity {
-    /// The application's name: every notification's `app_name`.
+    /// The default `app_name` for notifications.
     pub name: String,
     /// The icon every notification carries: an icon theme name.
     pub notification_icon: String,

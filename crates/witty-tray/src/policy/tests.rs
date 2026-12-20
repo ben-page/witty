@@ -88,6 +88,7 @@ fn transition_into_an_enabled_state_notifies() {
     assert_eq!(a.len(), 1);
     let NotifyAction::Show {
         term: id,
+        workspace,
         summary,
         body,
         urgency,
@@ -97,6 +98,7 @@ fn transition_into_an_enabled_state_notifies() {
         panic!("{a:?}")
     };
     assert_eq!(*id, tid(1));
+    assert_eq!(workspace, "w");
     assert_eq!(summary, "t1");
     assert!(body.starts_with("Needs you"), "{body}");
     // Normal urgency, never expiring: it waits until the user looks.

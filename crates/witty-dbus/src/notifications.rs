@@ -266,6 +266,11 @@ impl Notifications {
         Ok(self.capabilities()?.iter().any(|c| c == BODY_MARKUP))
     }
 
+    /// The application's default name for notifications.
+    pub fn app_name(&self) -> &str {
+        &self.identity.name
+    }
+
     /// Shows `n` as a new notification and returns its id and the server that answered (the reply's sender). It
     /// carries the identity's name and notification icon, the default action labelled with its click label
     /// (actions `["default", label]`), and the hints `desktop-entry` (the identity's) and `urgency`; the server
@@ -276,6 +281,18 @@ impl Notifications {
     /// text holding NUL); [`DbusError::Malformed`] for a reply without an id or without a unique sender (a bus
     /// always names one).
     pub fn notify(&self, n: &Notification) -> Result<Shown, DbusError> {
+        self.notify_with_app_name(n, self.identity.name.clone())
+    }
+
+    /// Like [`Self::notify`], with a display name for this notification only. The icon and desktop entry stay the same.
+    ///
+    /// # Errors
+    /// The same as [`Self::notify`].
+    pub fn notify_with_app_name(
+        &self,
+        n: &Notification,
+        app_name: String,
+    ) -> Result<Shown, DbusError> {
         let hints = Value::Dict(
             Signature::fixed("s"),
             Signature::fixed("v"),
@@ -291,7 +308,7 @@ impl Notifications {
             ],
         );
         let body = vec![
-            Value::Str(self.identity.name.clone()),
+            Value::Str(app_name),
             Value::U32(0), // replaces_id: always a new notification
             Value::Str(self.identity.notification_icon.clone()),
             Value::Str(n.summary.clone()),

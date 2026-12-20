@@ -23,6 +23,7 @@ fn e(s: &str) -> SettingsError {
 
 fn note(summary: &str, body: &str) -> NoticeAction {
     NoticeAction::Show(Notification {
+        workspace: String::new(),
         summary: summary.to_owned(),
         body: body.to_owned(),
         urgency: 1,

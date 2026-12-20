@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn text_is_plain_capped_and_escaped() {
-    let (s, b) = notification_text(
+    let (s, b, _) = notification_text(
         "a<b>&\x1b[31m",
         "Needs you",
         Some("a<b>&\x1b[31m"),
@@ -11,7 +11,7 @@ fn text_is_plain_capped_and_escaped() {
     );
     assert_eq!(s, "a<b>&[31m", "the summary is plain text");
     assert_eq!(b, "Needs you\na&lt;b&gt;&amp;[31m\nws");
-    let (s, b) = notification_text(
+    let (s, b, _) = notification_text(
         "a<b>&\x1b[31m",
         "Needs you",
         Some("a<b>&\x1b[31m"),
@@ -21,12 +21,12 @@ fn text_is_plain_capped_and_escaped() {
     assert_eq!(s, "a<b>&[31m");
     assert_eq!(b, "Needs you\na<b>&[31m\nws");
     let long = "x".repeat(5000);
-    let (_, b) = notification_text("t", "Done", Some(&long), "ws", true);
+    let (_, b, _) = notification_text("t", "Done", Some(&long), "ws", true);
     let msg = b.lines().nth(1).unwrap_or_default();
     assert_eq!(msg.chars().count(), 201);
     assert!(msg.ends_with('…'));
     assert_eq!(b.lines().last(), Some("ws"));
-    let (_, b) = notification_text("t", "Done", None, "ws", true);
+    let (_, b, _) = notification_text("t", "Done", None, "ws", true);
     assert_eq!(b, "Done\nws");
 }
 
@@ -48,7 +48,7 @@ fn spoofing_characters_never_reach_a_label_or_a_body() {
         "x".repeat(60),
         "controls do not count toward the cap"
     );
-    let (s, b) = notification_text(all, "Needs you", Some(all), &format!("w{all}s"), false);
+    let (s, b, _) = notification_text(all, "Needs you", Some(all), &format!("w{all}s"), false);
     assert_eq!(s, "Witty", "an empty summary falls back");
     assert_eq!(b, "Needs you\nws");
     // A program's own title of only such characters falls back to the terminal's title.
@@ -95,10 +95,10 @@ fn summary_falls_back_to_terminal_title_then_witty() {
 
 #[test]
 fn whitespace_only_text_falls_back() {
-    let (s, b) = notification_text(" \t\n ", "Needs you", Some(" \n "), "w", false);
+    let (s, b, _) = notification_text(" \t\n ", "Needs you", Some(" \n "), "w", false);
     assert_eq!(s, "Witty");
     assert_eq!(b, "Needs you\nw", "a blank message gives no line");
-    let (s, b) = notification_text(" ok ", "Done", Some(" ok "), " w ", false);
+    let (s, b, _) = notification_text(" ok ", "Done", Some(" ok "), " w ", false);
     assert_eq!(s, "ok");
     assert_eq!(b, "Done\nok\nw");
     // A program's own title of only a wide space falls back to the terminal's title.
@@ -151,7 +151,7 @@ fn a_joiner_between_two_non_ascii_characters_is_kept() {
         let framed = format!("ok {text} ok");
         assert_eq!(clean(&framed, 60), framed, "{what}, in ASCII text");
     }
-    let (summary, body) = notification_text(kept[0].1, "Done", Some(kept[2].1), "w", false);
+    let (summary, body, _) = notification_text(kept[0].1, "Done", Some(kept[2].1), "w", false);
     assert_eq!(summary, kept[0].1);
     assert_eq!(body, format!("Done\n{}\nw", kept[2].1));
 }

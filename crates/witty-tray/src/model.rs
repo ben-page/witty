@@ -7,6 +7,8 @@
 /// Its fields are public so callers build it as a literal; it is not `#[non_exhaustive]` for that reason.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notification {
+    /// The workspace name in plain text, empty for a notification without a named workspace.
+    pub workspace: String,
     /// The summary (the title line): plain text.
     pub summary: String,
     /// The body, escaped already when the notification service parses bodies as markup.

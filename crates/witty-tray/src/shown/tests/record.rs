@@ -116,6 +116,7 @@ impl Notifier for FakeNotifier {
 
 fn note() -> Notification {
     Notification {
+        workspace: String::new(),
         summary: "s".into(),
         body: "b".into(),
         urgency: 1,

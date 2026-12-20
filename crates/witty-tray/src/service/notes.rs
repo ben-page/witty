@@ -217,12 +217,14 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
             match a {
                 NotifyAction::Show {
                     term,
+                    workspace,
                     summary,
                     body,
                     urgency,
                     expiry,
                 } => {
                     let note = Notification {
+                        workspace,
                         summary,
                         body,
                         urgency,

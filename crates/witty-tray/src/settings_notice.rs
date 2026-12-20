@@ -173,6 +173,7 @@ impl SettingsNotice {
             let body = clean(&first.text, MAX_MESSAGE);
             self.in_flight.push_back(true);
             actions.push(NoticeAction::Show(Notification {
+                workspace: String::new(),
                 summary,
                 body: if at.markup { escape(&body) } else { body },
                 urgency: 1,

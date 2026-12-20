@@ -266,8 +266,8 @@ fn overview_notifies_and_a_click_reveals_through_the_bus() {
     let notify = next_member(&server_calls, "Notify");
     assert_eq!(
         notify.body[0],
-        Value::Str("Example App".into()),
-        "the app name is the identity's"
+        Value::Str("repo | Example App".into()),
+        "the workspace precedes the app name"
     );
     assert_eq!(notify.body[3], Value::Str("agent".into()), "the summary");
     assert_eq!(
@@ -320,6 +320,38 @@ fn overview_notifies_and_a_click_reveals_through_the_bus() {
 
     drop(server_tx);
     runner.join().unwrap();
+}
+
+#[test]
+fn program_notifications_follow_their_workspace_name() {
+    let bus = FakeBus::new();
+    let (_server, calls) = notification_server(&bus);
+    let (_watcher, watcher_calls) = watcher(&bus);
+    let conn = bus.connect();
+    let rig = start_service(&conn, &watcher_calls);
+
+    for (name, expected) in [
+        ("  A & B\u{202e}  ", "A & B | Example App"),
+        (" \t\u{200b}", "Example App"),
+    ] {
+        let mut overview = view(StatusView::Idle);
+        let mut workspace = overview.workspaces[0].clone();
+        workspace.name = witty_protocol::WireName::cut(name);
+        overview.workspaces = [workspace].into();
+        rig.server_tx.send(ServerMsg::Overview(overview)).unwrap();
+        let mut note = witty_protocol::NotificationView::default();
+        note.term = TerminalId::from(7);
+        note.title = Some(witty_protocol::WireChars::cut("Build"));
+        rig.server_tx
+            .send(ServerMsg::TerminalNotification(note))
+            .unwrap();
+        let notify = next_member(&calls, "Notify");
+        assert_eq!(notify.body[0], Value::Str(expected.into()));
+        assert_eq!(notify.body[3], Value::Str("Build".into()));
+    }
+
+    drop(rig.server_tx);
+    rig.runner.join().unwrap();
 }
 
 #[test]
