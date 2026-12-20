@@ -5,7 +5,7 @@ Use the [workspace guide](../user/workspaces.md#git-tabs) for the available comm
 
 ## Layout and interaction
 
-- Keep **Working Copy**, **History** and **Terminals** together above a divider, then the
+- Keep **Working Copy**, **History**, **Terminals** and **Hosting** together above a divider, then the
   filter and repository lists, starting with **Worktrees**. Put the branch, upstream counts,
   Fetch, Pull, Push, Refresh and More in the right panel. Keep Stash beside Commit.
 - Start the sidebar at 350 logical points. Save a resize by workspace ID in client preferences.
@@ -49,6 +49,11 @@ Use the [workspace guide](../user/workspaces.md#git-tabs) for the available comm
 - Patch exchange is bounded at 512 KiB. ZIP export holds up to 15 MiB in the server's operation
   budget. Keep the [image input and decoded preview limits](../user/workspaces.md#repository-settings-and-local-tools)
   separate so a small compressed file cannot force an unbounded allocation.
+- GitHub (`gh`) and GitLab (`glab`) hosting runs on a separate bounded worker pool (two workers,
+  eight slots, one pending request per window) and never executes during local Git snapshots or
+  in the background ([ADR 0065](../adr/0065-cli-backed-git-hosting.md)). Hosted repository
+  deletion requires a server-issued one-use review and exact typed `<host>/<owner>/<repo>`
+  confirmation; removing a local remote never touches the host.
 
 ## Checks for changes to Git tabs
 
@@ -63,3 +68,4 @@ and inspect the resulting index, working files, refs or remote tip independently
 | Staging and commits | Test partial edits, CRLF, missing final newlines, unusual path bytes, stale selections and failed hooks. A failed line action must never widen to a file. |
 | Writes and recovery | Race an external edit, a moved stash and a changed remote lease. Reattach during a conflict and compare the recovered tree after a rewrite. Cancellation can leave partial changes. Never replay a write on reconnect. |
 | Presentation | Check both tab styles, narrow windows, keyboard focus, light and dark themes, long paths and mixed selections. Keep actionable labels available without relying on color. |
+| Hosting | Test simulated `gh` and `glab` providers across two hosts (plus two accounts on one GitHub host): verify zero cross-host token leakage, pagination, rate limits, `401` expiry/revocation, offline local Git continuity, typed `<host>/<owner>/<repo>` delete guard, PR/MR branch and worktree checkout, and GitHub notifications. |

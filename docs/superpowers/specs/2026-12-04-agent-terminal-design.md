@@ -162,7 +162,7 @@ how to run it: `docs/rules/process/releasing.md`.
 ### 7.1 Windows, tabs, panes
 - Tab bar style is a setting: **wrap onto multiple rows** or **scroll**.
 - Terminal tabs show a status marker and title. The branch link is hidden by default on agent tabs. Git tabs show **Git** or a custom title followed by the available branch. Tabs from the same repo share a color tint.
-- [Git tabs](../../user/workspaces.md#git-tabs) put Working Copy, History and Terminals beside the repository lists. Open Git uses the selected workspace. The folder picker and recent checkouts are the entry points for repositories. The owner excluded a separate repository manager, including favorites, grouping, cross-repository search, statistics and a dashboard.
+- [Git tabs](../../user/workspaces.md#git-tabs) put Working Copy, History, Terminals and Hosting beside the repository lists. Open Git uses the selected workspace. The folder picker, hosted repository discovery and recent checkouts are the entry points for repositories. The owner excluded a separate repository manager, including favorites, grouping, cross-repository search, statistics and a dashboard.
 - Drag tabs to reorder them. Drag a tab out to make a new window. Drop a tab on another window to merge it there.
 - A setting controls whether new terminals open in a new tab or a new window by default.
 - A workspace picker at the start of the tab bar's first row (when window mode is "switcher" or "single", §7.7).

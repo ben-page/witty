@@ -255,7 +255,7 @@ The layout stores the folder and page. Approval lives separately in the server's
 
 ### Find your way around
 
-The sidebar starts with **Working Copy**, **History** and **Terminals**. Drag its right edge to resize it.
+The sidebar starts with **Working Copy**, **History**, **Terminals** and **Hosting**. Drag its right edge to resize it.
 Witty remembers the width for all Git tabs in that workspace, even after a restart. If the window
 is too narrow, the sidebar shrinks until there’s room for your preferred width again.
 Use **Filter repository** to find a worktree, branch, remote, tag, stash or submodule. Expand folders
@@ -286,6 +286,8 @@ includes **Hide Navigation** and **Show Navigation**. In a narrow window, the li
 - **Terminals** lists matching terminals by tab title. Split panes have separate rows with pane numbers.
   Choose a row to focus that terminal, or **New Terminal Here** to start another. **Go to Terminal**
   returns to the original terminal while it still matches.
+- **Hosting** connects the tab's matched GitHub or GitLab remote to pull/merge requests, issues,
+  and GitHub notifications without polling in the background. See [GitHub and GitLab hosting](#github-and-gitlab-hosting).
 - Opening the same folder again brings its existing Git tab forward. Use **More → Open in Another Tab**
   to compare two selections independently. Drag pane borders to resize. In a narrow window, use
   **Show list** and **Show diff** to move between a list and its preview.
@@ -446,6 +448,68 @@ Git can use your configured credential helpers, signing setup and SSH agent. Che
 fingerprint with the server administrator before accepting. Witty sends each prompt answer once
 and does not save it. Prompts expire after two minutes. A helper or signing program that needs
 its own window may require separate setup.
+
+### GitHub and GitLab hosting
+
+Witty integrates with GitHub (through the installed `gh` CLI) and GitLab (through the installed `glab`
+CLI), including self-hosted instances. Hosting requests run only when you open **Hosting** or **Hosted
+Repositories** and refresh; Witty never polls in the background, never stores tokens on disk, and keeps
+every local Git workflow working offline.
+
+- **Connecting and switching accounts:** Choose **Sign in…** (or **Sign in in terminal…** in the Git
+  picker), choose GitHub or GitLab, and enter a hostname (`github.com`, `gitlab.com`, or a self-hosted
+  host). Witty opens a new terminal tab running `gh auth login --hostname <host>` or
+  `glab auth login --hostname <host>`. Afterward, click **Refresh** to pick up the account.
+  - On GitHub, you can switch between multiple accounts on the same host without changing `gh`'s global
+    active account.
+  - On GitLab, `glab` currently supports one account per hostname (multiple accounts on the same host
+    are tracked in #754).
+  - Non-secret account preferences are stored in `~/.local/state/witty/hosting-prefs.json`; credentials
+    remain in `gh` and `glab`.
+- **Discovering, cloning, creating and deleting repositories:** In the Git picker, expand **Hosted
+  Repositories** to browse or search repositories for the chosen `(host, account)`.
+  - Choose **Clone HTTPS** or **Clone SSH** to pre-fill Witty's checked **Clone** form.
+  - Choose **Create repository…** (or **Create… → New Hosted Repository…** in an open tab) to review
+    the provider, host, account, owner/namespace, name and visibility before creating it. Afterward,
+    Witty offers **Clone…** in the picker or **Add as remote…** in an open repository.
+  - Choose **Delete repository…** to start a permanent deletion review. You must type the exact
+    `<host>/<owner>/<repo>` string to enable **Delete hosted repository**; cancelling leaves the hosted
+    repository untouched. Removing a local Git remote under **Remotes** never deletes the hosted
+    repository.
+- **Issues, pull/merge requests and review checkouts:** In an open, approved Git tab, open **Hosting**
+  in the sidebar (or inside **More** on narrow windows) to switch between **Pull Requests** (or **Merge
+  Requests** on GitLab), **Issues**, and **Notifications** (GitHub only).
+  - Filter by state, text, or **Mine**, and step through pages with **Prev** and **Next**.
+  - Choose **Create…** to open a new issue or pull/merge request on the matched remote.
+  - Choose **Open in browser** to open a validated link pinned to the configured host.
+  - On a pull or merge request, choose **Check out ▾** to **Check out branch…** in the current worktree
+    or **Check out in new worktree…** into a new linked checkout. Both go through Witty's reviewed local
+    Git write path, checking for uncommitted changes, branch occupancy and destination safety.
+- **GitHub notifications:** Open **Notifications** under **Hosting** to view unread or participating
+  threads, open targets in the browser, or mark threads as read. An unread count badge appears on the
+  **Hosting** row once notifications are loaded.
+- **Offline, rate-limit and revoked-session handling:** If a CLI is missing, a session expires (`401`),
+  a provider rate-limits requests (`429`/`403`), or you are offline, **Hosting** shows an inline banner
+  with recovery actions while **Working Copy**, **History** and **Terminals** continue working normally.
+
+#### Provider capabilities and limitations
+
+| Capability | GitHub (`gh`) | GitLab (`glab`) |
+| --- | --- | --- |
+| Self-hosted instances | Yes (`gh auth login --hostname …`) | Yes (`glab auth login --hostname …`) |
+| Multiple accounts on the same host | Yes | One per host (#754) |
+| Search and list repositories | Yes (paginated) | Yes (paginated) |
+| Clone repository (HTTPS / SSH) | Yes | Yes |
+| Create repository | Yes (user or org) | Yes (user or namespace/group) |
+| Delete repository (typed `<host>/<owner>/<repo>`) | Yes (requires `delete_repo` scope) | Yes (requires maintainer/owner permission) |
+| List, filter and create issues | Yes | Yes |
+| List, filter and create PRs / MRs | Yes (Pull Requests) | Yes (Merge Requests) |
+| Open item in browser | Yes | Yes |
+| Check out PR / MR (branch or new worktree) | Yes (`refs/pull/<n>/head`) | Yes (`refs/merge-requests/<n>/head`) |
+| Notifications (list, open, mark read) | Yes (requires `notifications` scope) | Not supported |
+| Offline local Git work | Always available | Always available |
+
+Bitbucket is not yet supported (#753).
 
 ### Rewrite and recover history
 
