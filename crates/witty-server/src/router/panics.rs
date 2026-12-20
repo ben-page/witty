@@ -90,6 +90,7 @@ fn agent_terminal(ev: &AgentEvent) -> Option<TerminalId> {
         | AgentEvent::Background { terminal, .. }
         | AgentEvent::Title { terminal, .. }
         | AgentEvent::Session { terminal, .. }
+        | AgentEvent::SessionCleared { terminal }
         | AgentEvent::Activity { terminal, .. }
         | AgentEvent::ActivityReset { terminal }
         | AgentEvent::ConsentNeeded { terminal, .. } => Some(*terminal),

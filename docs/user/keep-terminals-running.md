@@ -19,7 +19,7 @@ running. Without it, a crash ends programs and you get fresh shells on restart.
 ## Run this again?
 
 When a fresh shell replaces a command or agent, Witty holds the command for you. For a known Claude Code
-session it holds the command to resume that session. Nothing runs automatically.
+or [Codex](agents.md#codex) session it holds the command to resume that session. Nothing runs automatically.
 
 When Witty asks “Run this again in *tab*?”, check the command. **Run** types it at the prompt,
 **Don't Run** forgets it and **Cancel** keeps it for later. See

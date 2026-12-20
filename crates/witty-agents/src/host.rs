@@ -535,6 +535,9 @@ impl HostThread {
                     self.detect(terminal, false);
                 }
             }
+            AgentCmd::TerminalTitle { terminal, title } => {
+                self.feed(terminal, AgentInput::TerminalTitle(title));
+            }
             AgentCmd::TerminalEnded { terminal } => {
                 self.terminals.remove(&terminal);
             }

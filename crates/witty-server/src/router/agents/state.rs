@@ -91,6 +91,8 @@ pub(crate) struct Agents {
     background: HashSet<TerminalId>,
     /// The status app last reported per terminal.
     apps: HashMap<TerminalId, String>,
+    /// Last program title sampled for each detected agent.
+    titles: HashMap<TerminalId, String>,
 }
 
 impl Agents {
@@ -106,6 +108,7 @@ impl Agents {
             foreground: HashMap::new(),
             background: HashSet::new(),
             apps: HashMap::new(),
+            titles: HashMap::new(),
         }
     }
 
@@ -180,6 +183,7 @@ impl Agents {
         self.foreground.remove(&t);
         self.background.remove(&t);
         self.apps.remove(&t);
+        self.titles.remove(&t);
         let (dropped, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.held)
             .into_iter()
             .partition(|h| h.terminal == t);
@@ -201,6 +205,7 @@ impl Agents {
             self.background.remove(&t);
         }
         if self.foreground.insert(t, (pid, shell)) != Some((pid, shell)) {
+            self.titles.remove(&t);
             self.service.send(AgentCmd::Foreground {
                 terminal: t,
                 pid,
@@ -222,6 +227,23 @@ impl Agents {
         } else {
             self.background.remove(&t)
         }
+    }
+
+    /// A replacement monitor needs a fresh sample even if the title stayed the same.
+    pub(super) fn reset_title(&mut self, t: TerminalId) {
+        self.titles.remove(&t);
+    }
+
+    /// Send changes at most once per poll, even if a program animates its title.
+    pub(crate) fn sample_title(&mut self, terminal: TerminalId, title: &str) {
+        if self.titles.get(&terminal).is_some_and(|old| old == title) {
+            return;
+        }
+        self.titles.insert(terminal, title.to_owned());
+        self.send(AgentCmd::TerminalTitle {
+            terminal,
+            title: title.to_owned(),
+        });
     }
 
     /// Terminal `t`'s status app (`StatusEngine::app`) now: reported when one

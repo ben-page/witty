@@ -123,8 +123,8 @@ scrollback.
   instead, each with its folder, command and agent session (the newest 50 entries are kept); reopen them once the drive
   is back. The first window you open says how many went there.
 - **Nothing runs again on its own.** A terminal that was running a command, or an agent, comes back as a shell holding
-  that command: for Claude Code with a known session, the command that resumes it (`claude --resume=…`); otherwise the
-  command its shell was running, or the command it was started with. When a window shows the terminal and no program
+  a command. For a known Claude Code or [Codex](agents.md#codex) session, Witty offers `claude --resume=…` or
+  `codex resume …`. Otherwise it offers the command its shell was running or the one it was started with. When a window shows the terminal and no program
   is running in it, Witty asks "Run this again in *tab*?" with the whole command: **Run** types it at the prompt,
   **Don't Run** forgets it, and **Cancel** leaves it held without asking again in that window. The question takes no
   answer for its first half second, so typing meant for the terminal never answers it. If you started a program in

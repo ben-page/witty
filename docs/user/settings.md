@@ -111,7 +111,7 @@ modifiers, is the profile's; Backspace sets Automatic; Escape stops with no chan
 the file's reason under the field and keeps recording. A chord an action or another profile has asks first, under the
 field: "Ctrl+Shift+T already does New Tab. Use it here instead?" Replace gives it to this profile and leaves the action
 with None, or the other profile Automatic; Cancel changes nothing. The question and the reason take a space kept under
-the field, so the fields below never move. Agent is None, an agent Witty knows (Claude Code), or an id Witty doesn't
+the field, so the fields below never move. Agent is None, an agent Witty knows (Claude Code or Codex), or an id Witty doesn't
 list, shown as is and kept. A split starts is Automatic (the same profile when it runs your shell, else the default
 profile), The same profile or The default profile; The same profile is not offered with an agent, nor an agent while a
 split starts the same profile. Each field is checked as the file is: a text the file would refuse (a duplicate name, a

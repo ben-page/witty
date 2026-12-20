@@ -283,6 +283,7 @@ fn act(out: &mut Out<'_>, agent: &mut Agent, o: AgentOutput, queue: &mut VecDequ
             out.event(AgentEvent::Title { terminal, title });
         }
         AgentOutput::Session(session) => out.event(AgentEvent::Session { terminal, session }),
+        AgentOutput::SessionCleared => out.event(AgentEvent::SessionCleared { terminal }),
         AgentOutput::Activity(mut event) => {
             cut_event(&mut event);
             out.activity.push(event);

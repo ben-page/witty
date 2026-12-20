@@ -402,6 +402,41 @@ fn recorded() -> (RouterHarness, Arc<Recorder>) {
     (h, host)
 }
 
+#[test]
+fn a_detected_agent_gets_the_program_title_once_per_change_and_again_on_replacement() {
+    let (mut h, host) = recorded();
+    let (terminal, _) = detached_pair(&mut h);
+    h.r.model.set_title(terminal, "First".into());
+    let detected = AgentEvent::Detected {
+        terminal,
+        adapter: AdapterId::generic(),
+        name: "Agent".into(),
+    };
+    h.r.agent_event(detected.clone());
+    h.r.poll_status();
+    h.r.poll_status();
+    h.r.model.set_title(terminal, "Second".into());
+    h.r.poll_status();
+    h.r.agent_event(detected);
+    h.r.poll_status();
+    let titles: Vec<_> = host
+        .take()
+        .into_iter()
+        .filter_map(|c| match c {
+            AgentCmd::TerminalTitle { terminal: t, title } if t == terminal => Some(title),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(titles, ["First", "Second", "Second"]);
+    h.r.agent_event(AgentEvent::Session {
+        terminal,
+        session: witty_core::AgentSessionId::new("s1").unwrap(),
+    });
+    assert!(h.r.detected(terminal).unwrap().session.is_some());
+    h.r.agent_event(AgentEvent::SessionCleared { terminal });
+    assert!(h.r.detected(terminal).unwrap().session.is_none());
+}
+
 fn claude_dropped() -> AgentCmd {
     AgentCmd::ConsentDropped {
         adapter: AdapterId::new("claude-code").expect("adapter id"),

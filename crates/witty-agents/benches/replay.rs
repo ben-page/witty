@@ -272,6 +272,7 @@ impl Driver {
             AgentOutput::Session(s) => {
                 black_box(s);
             }
+            AgentOutput::SessionCleared => {}
             AgentOutput::Activity(e) => self.activity.push(e),
             AgentOutput::ActivityReset => self.activity.clear(),
             AgentOutput::Read { path, max_bytes } => queue.push_back(read(&path, max_bytes)),

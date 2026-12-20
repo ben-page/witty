@@ -62,7 +62,7 @@ pub fn parse_profile_cwd(text: &str) -> Result<ProfileCwd, ProfileCwdError> {
 }
 
 /// The agents the settings dialog offers, as (adapter id, display name).
-pub const KNOWN_AGENTS: &[(&str, &str)] = &[("claude-code", "Claude Code")];
+pub const KNOWN_AGENTS: &[(&str, &str)] = &[("claude-code", "Claude Code"), ("codex", "Codex")];
 
 /// What a split of a terminal started from a profile starts (`split` in `[[profiles]]`). Either
 /// way it starts in the focused terminal's folder.

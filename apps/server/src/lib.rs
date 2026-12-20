@@ -25,7 +25,7 @@ use std::sync::Arc;
 use anyhow::Context;
 use witty_agents::{
     AgentHost, AgentHostConfig, AgentHostError, AgentService, ClaudeCodeAdapter, ClaudeConfig,
-    GenericAdapter, SystemProcesses,
+    CodexAdapter, GenericAdapter, SystemProcesses,
 };
 use witty_context::{GitProvider, HostConfig, HostSpawner};
 use witty_core::{AgentAdapter, ContextSpawner};
@@ -136,7 +136,7 @@ pub struct Services {
 
 /// Builds the server's services as `c` says: the shell integration folder in
 /// `c.runtime`, installed now or later as `c.shell_integration` says, the agent
-/// host (Claude Code and generic adapters, the consent store in `c.state`, the
+/// host (Claude Code, Codex and generic adapters, the consent store in `c.state`, the
 /// hook socket in `c.runtime`, bound now or given later as `c.hook_socket`
 /// says) and the git context host.
 ///
@@ -185,7 +185,7 @@ pub fn install_integration(runtime: &Path) -> Option<IntegrationDir> {
 }
 
 /// Every adapter the server registers: Claude Code when its config folder is
-/// known (`claude`), then the generic adapter. The agent host and the hook
+/// known (`claude`), Codex, then the generic adapter. The agent host and the hook
 /// client both take this list, so a hook names only an adapter the host runs.
 #[must_use]
 pub fn registered_adapters(claude: Option<ClaudeConfig>) -> Vec<Arc<dyn AgentAdapter>> {
@@ -193,6 +193,7 @@ pub fn registered_adapters(claude: Option<ClaudeConfig>) -> Vec<Arc<dyn AgentAda
     if let Some(config) = claude {
         adapters.push(Arc::new(ClaudeCodeAdapter::new(config)));
     }
+    adapters.push(Arc::new(CodexAdapter::from_env()));
     adapters.push(Arc::new(GenericAdapter::new()));
     adapters
 }
@@ -312,6 +313,28 @@ mod tests {
         (runtime, state)
     }
 
+    #[test]
+    fn codex_restore_uses_the_saved_thread_instead_of_starting_over() {
+        use witty_core::{AdapterId, AgentSessionId, SavedAgent, SavedTerminal};
+        let id = "01234567-89ab-7def-8012-3456789abcde";
+        let saved = SavedTerminal {
+            running: Some("codex".into()),
+            agent: Some(SavedAgent {
+                adapter: AdapterId::new("codex").unwrap(),
+                session: Some(AgentSessionId::new(id).unwrap()),
+            }),
+            ..SavedTerminal::default()
+        };
+        let adapters = registered_adapters(None);
+        let held = saved.held_command(&|adapter, session| {
+            adapters
+                .iter()
+                .find(|a| &a.id() == adapter)?
+                .resume_command(session)
+        });
+        assert_eq!(held, Some(format!("codex resume {id}")));
+    }
+
     /// Claude Code's config in `dir` as the server builds it: with a hook
     /// command, which offers a `settings.json` change.
     fn claude_at(dir: &Path) -> ClaudeConfig {
@@ -343,7 +366,7 @@ mod tests {
         // The agent host offers a change only for an adapter's global
         // integration (`Consent::offer`), and writes only that.
         let adapters = registered_adapters(spec.claude.clone());
-        assert_eq!(adapters.len(), 2, "Claude Code and generic");
+        assert_eq!(adapters.len(), 3, "Claude Code, Codex and generic");
         for a in &adapters {
             let Some(integration) = a.integration() else {
                 continue;
@@ -391,11 +414,11 @@ mod tests {
             .collect();
         assert_eq!(names, ["settings.json"], "the config folder gained files");
 
-        // No Claude Code config folder at all: the generic adapter alone.
+        // No Claude Code config folder: Codex and generic remain.
         let (run_none, _) = folders(tmp.path(), "run-none");
         let none = Composition::bench_with(&run_none, &state, None);
         assert_eq!(none.claude, None);
-        assert_eq!(registered_adapters(none.claude.clone()).len(), 1);
+        assert_eq!(registered_adapters(none.claude.clone()).len(), 2);
         drop(compose(&none).expect("services without Claude Code"));
         // A config folder that does not exist is not created.
         let missing = tmp.path().join("no-claude");

@@ -42,6 +42,11 @@ pub enum AgentEvent {
         /// The agent session.
         session: AgentSessionId,
     },
+    /// The monitor lost the association with its session.
+    SessionCleared {
+        /// The terminal.
+        terminal: TerminalId,
+    },
     /// Commands the agent ran: what one step of the host learned for the terminal, in order
     /// (a long transcript replayed at once is one event, not one per command).
     Activity {

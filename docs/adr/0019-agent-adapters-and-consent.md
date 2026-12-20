@@ -1,6 +1,6 @@
 # 0019. Agent adapters, status and consent
 
-- Status: Accepted (2026-12-07); superseded in part by 0042 (live config); revised 2026-12-10 (#209, #211); revised 2026-12-13 (#490); revised 2026-12-14 (#283); revised 2026-12-15 (#107); revised 2026-12-16 (#173)
+- Status: Accepted (2026-12-07); superseded in part by 0042 (live config); revised 2026-12-10 (#209, #211); revised 2026-12-13 (#490); revised 2026-12-14 (#283); revised 2026-12-15 (#107); revised 2026-12-16 (#173); revised 2026-12-19
 - Date: 2026-12-07
 - Deciders: owner, Claude session
 
@@ -39,7 +39,8 @@ Spec §7.4 wants a per-terminal status (working, needs you, done, failed, gone q
 - **Activity reaches a window in batches (R26).** The host collects one step's activity for a terminal into one event (a replayed transcript of thousands of commands included), and the router answers it with one `Activity` message of the changed entries, each once, as the log keeps them (at most `MAX_ACTIVITY_ENTRIES` per message). One message per command could overflow a client's 4096-message queue and drop the window.
 - **The panel and the markers never reflow terminals needlessly.** A terminal's activity panel opens by default only once it has a detected agent, at least one activity entry, and `open_for_agents` set (R24): an agent detected by its status app alone (any program printing OSC 7501 `app=`, or a `claude` over ssh) has no activity source, and an empty panel would only take width from the terminal. Every tab reserves the status marker's width whether one shows or not (R25), so a marker appearing never moves a wrapped tab row.
 - **Tab title (D10, R19).** The agent step uses only the agent's session name; the adapter's display name never appears in the title. Order: custom title, session name, OSC 7501 `title`, OSC 0/2, folder.
-- **Security rules the host enforces.** Session ids must be safe file stems (`[A-Za-z0-9_-]`, no leading `-`). Transcript watches must resolve inside `projects/` (no `..`). Resuming a session (ADR-0034) passes the id as one argument, `--resume=<id>`, never a separate argv, and only for a safe id (`AgentAdapter::resume_command`).
+- **Security rules the host enforces.** Session ids must be safe file stems (`[A-Za-z0-9_-]`, no leading `-`). Transcript watches must resolve inside `projects/` (no `..`). Each adapter validates ids again when building its resume command (ADR-0034). Claude Code accepts safe file stems and passes `--resume=<id>`. Codex accepts only a hyphenated hexadecimal UUID as the positional argument to `codex resume`.
+  - For a foreground local Codex CLI, the monitor watches only the server's Codex session index. A title sampled at the status poll can select a unique indexed name. It supplies no command text. If the match is lost or ambiguous, clear the saved id. A directory and the shared Codex server can each have several threads.
   - Every monitor read and watch is confined to its adapter's `file_roots`, read once at start. The path is normalised lexically (`.` and `..` resolved without touching the filesystem) and compared by component, and the normalised path is the one opened. A read outside every root answers `FileMissing`; a watch outside is not started. An adapter with no roots reads nothing.
   - Every monitor read and watch (transcripts, pidfiles) opens its path once with `O_NOFOLLOW | O_NONBLOCK` and checks what it opened with `fstat`, and Find opens its folder the same way and each child folder `O_DIRECTORY | O_NOFOLLOW`; folders are never listed for a monitor. A symlink in the last component is never followed, and a FIFO swapped in never stalls the host thread.
   - The user's settings file is read and written through its symlink (dotfiles often keep it elsewhere), still opened `O_NONBLOCK` and checked by `fstat`.
@@ -115,3 +116,8 @@ Spec §7.4 wants a per-terminal status (working, needs you, done, failed, gone q
   counts as running", and Consequences its cost, what it misses and what an agent host that stops leaves. Why: closing
   the terminal of an agent started with `&` or stopped with Ctrl+Z ended it without asking. Decision gains "The server
   decides whether a close asks" and Alternatives two entries. Why: the window's flags were up to half a second old.
+
+- 2026-12-19. Decision, "Security rules the host enforces", replaced the following rule because Codex accepts
+  its thread id as a positional argument. Requiring a UUID prevents the argument being read as an option.
+
+  > Resuming a session (ADR-0034) passes the id as one argument, `--resume=<id>`, never a separate argv, and only for a safe id (`AgentAdapter::resume_command`).

@@ -128,6 +128,11 @@ impl Router {
                 changed.push(t);
             }
             self.agents.foreground(t, pid, shell);
+            if let Some(info) = self.model.terminal(t)
+                && info.detected.is_some()
+            {
+                self.agents.sample_title(t, &info.title);
+            }
             // The shell's return drops a program's working records.
             self.agents.status_app(t, self.status.board().app(t));
         }

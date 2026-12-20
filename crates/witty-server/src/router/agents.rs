@@ -146,6 +146,7 @@ impl Router {
                     title: None,
                     session: None,
                 };
+                self.agents.reset_title(terminal);
                 self.model.set_detected_agent(terminal, Some(info));
                 self.status_changed(&[terminal], ViewCause::Immediate);
             }
@@ -182,6 +183,12 @@ impl Router {
                     .is_some_and(|a| a.session.as_ref() != Some(&session))
                 {
                     self.model.set_agent_session(terminal, session);
+                    self.status_changed(&[terminal], ViewCause::Immediate);
+                }
+            }
+            AgentEvent::SessionCleared { terminal } => {
+                if self.detected(terminal).is_some_and(|a| a.session.is_some()) {
+                    self.model.clear_agent_session(terminal);
                     self.status_changed(&[terminal], ViewCause::Immediate);
                 }
             }

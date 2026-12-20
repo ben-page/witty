@@ -35,6 +35,13 @@ pub enum AgentCmd {
         /// The app.
         app: String,
     },
+    /// A detected agent's terminal title, sampled at the status poll.
+    TerminalTitle {
+        /// The terminal.
+        terminal: TerminalId,
+        /// The program's title, independent of any custom tab name.
+        title: String,
+    },
     /// The terminal ended.
     TerminalEnded {
         /// The terminal.

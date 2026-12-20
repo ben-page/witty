@@ -6,6 +6,8 @@ use super::{ActivityKey, AgentSessionId, ForegroundProcess};
 /// An event the host delivers to a monitor.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AgentInput {
+    /// The terminal title sampled by the server. Untrusted, even for a local process.
+    TerminalTitle(String),
     /// The foreground process changed.
     Foreground(Option<ForegroundProcess>),
     /// The answer to [`AgentOutput::Read`].
@@ -58,6 +60,8 @@ pub enum AgentOutput {
     Title(String),
     /// The agent's session id.
     Session(AgentSessionId),
+    /// The previous session can no longer be identified.
+    SessionCleared,
     /// An activity event.
     Activity(ActivityEvent),
     /// Clear the activity log (the transcript restarted).

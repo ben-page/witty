@@ -74,6 +74,19 @@ the panes, ends the selection; a press on the menu bar or the tab bar keeps it.
 - The panel lists shell commands only, not file edits, reads or other tool calls, and not the commands of an agent's
   subagents. The scratch terminal has a status but no panel.
 
+## Codex
+
+After a restart, Witty can offer `codex resume <id>` for the conversation in each terminal. Review the command
+and choose **Run** to continue. Several tabs can use the same project.
+
+Witty looks for a local Codex CLI process and matches the conversation name in its terminal title to one
+thread in `$CODEX_HOME/session_index.jsonl` (normally `~/.codex/session_index.jsonl`). A custom Witty tab name
+doesn't affect the match. Witty reads the index only in the server's Codex home and leaves Codex settings alone.
+
+If the title lacks the full conversation name and project, the name is ambiguous, or Witty can't read the
+index, Witty falls back to the original command. If it offers plain `codex`, choose **Don't Run** and type
+`codex resume` to pick a conversation in that folder.
+
 ## Claude Code
 
 Witty detects Claude Code in a terminal four ways:

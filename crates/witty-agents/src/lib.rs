@@ -1,5 +1,5 @@
-//! Agent adapters for Witty (ADR-0019), the generic OSC 7501 adapter and the Claude Code
-//! adapter, and the agent host that runs them.
+//! Agent adapters for Witty (ADR-0019), the generic OSC 7501, Claude Code and Codex
+//! adapters, and the agent host that runs them.
 //!
 //! Adapters are pure logic. They never touch the filesystem: a monitor asks the agent host for
 //! reads and watches with [`AgentOutput`](witty_core::AgentOutput) messages and gets the
@@ -47,6 +47,7 @@
 //!   worker-thread follow-up).
 
 mod claude;
+mod codex;
 #[cfg(any(test, feature = "conformance"))]
 pub mod conformance;
 mod files;
@@ -60,6 +61,7 @@ mod service;
 mod settings_write;
 
 pub use claude::{CLAUDE_CODE_ID, ClaudeCodeAdapter, ClaudeConfig};
+pub use codex::CodexAdapter;
 pub use generic::GenericAdapter;
 pub use hook_listener::{HOOK_LINE_MAX, hook_line};
 pub use host::{AgentHost, AgentHostConfig, AgentHostError};

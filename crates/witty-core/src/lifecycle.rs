@@ -769,6 +769,15 @@ impl Model {
         });
     }
 
+    /// Forgets a session the monitor can no longer identify.
+    pub fn clear_agent_session(&mut self, t: TerminalId) {
+        checked!(self, {
+            if let Some(a) = self.terminals.get_mut(&t).and_then(|i| i.detected.as_mut()) {
+                a.session = None;
+            }
+        });
+    }
+
     /// Sets a terminal's working folder as reported by its shell (OSC 7);
     /// unknown terminals are ignored. Returns whether the folder changed
     /// (the same reported path again is `false`).
