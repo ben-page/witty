@@ -91,6 +91,7 @@ impl Router {
         // Read-only Git children belong to this server alone, even when the terminals
         // have already been handed off. No client is waiting on the router at this point.
         contained("stopping Git readers", || self.git.shutdown());
+        contained("stopping hosting workers", || self.hosting.shutdown());
         if matches!(end, RouterEnd::HandedOver | RouterEnd::Aborted) {
             // The terminals, the listeners and the locks are another server's now (the newer build's, or the older
             // build's again after an aborted takeover): nothing here may end, close or save anything on the way out.

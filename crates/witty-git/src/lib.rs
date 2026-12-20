@@ -93,6 +93,25 @@ impl Reader for Git {
         Some(self)
     }
 
+    fn remotes(
+        &self,
+        pin: &Identity,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Vec<witty_core::git::remote::Peer>, Failure> {
+        let run = runner::Run {
+            git: self,
+            folder: &pin.root.path,
+            deadline: Instant::now() + BUDGET,
+            cancelled,
+        };
+        run.remaining()?;
+        self.trust.check(pin)?;
+        let (id, _) = run.identify(Some(pin))?;
+        let peers = remote::list_peers(&run)?;
+        identity::check(&pin.root.path, &id)?;
+        Ok(peers)
+    }
+
     fn read(
         &self,
         folder: &str,

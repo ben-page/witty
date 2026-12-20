@@ -256,6 +256,9 @@ impl ClientApp {
                     self.send(recover);
                 }
             }
+            ServerMsg::HostingResult { .. } => {
+                self.ctx.request_repaint();
+            }
             ServerMsg::Placed {
                 workspace,
                 name,

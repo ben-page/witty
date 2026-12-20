@@ -83,6 +83,7 @@ impl super::Router {
     /// A second window may still have a live branch review or fetch subscription.
     /// Release it too. Future approval cannot restart contact with that remote.
     pub(super) fn revoke_repository(&mut self, tag: Tag, common: &witty_core::git::Location) {
+        self.hosting.revoke_common(common);
         self.git.actions.revoke(common);
         for (&window, w) in &mut self.git.windows {
             w.subscriptions

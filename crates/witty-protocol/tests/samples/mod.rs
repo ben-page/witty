@@ -778,6 +778,15 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
                 query: GitQuery::Refresh,
             },
         ),
+        m(
+            "Hosting",
+            ClientMsg::Hosting {
+                workspace: workspace_id(1),
+                tab: tab(1),
+                request: 1,
+                query: Box::new(witty_protocol::hosting::HostingQuery::Discover),
+            },
+        ),
     ];
     WireEnum {
         name: "ClientMsg",
@@ -851,6 +860,7 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
             ("MoveWorkspace", 66),
             ("GitAction", 67),
             ("RescanInstalled", 68),
+            ("Hosting", 69),
         ],
         samples,
         labels: labels!(
@@ -925,6 +935,7 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
                 ClientMsg::MoveWorkspace {..} => "MoveWorkspace",
                 ClientMsg::GitAction{..}=>"GitAction",
                 ClientMsg::RescanInstalled => "RescanInstalled",
+                ClientMsg::Hosting { .. } => "Hosting",
             ]
         ),
     }
@@ -1222,6 +1233,15 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
                 elsewhere: true,
             },
         ),
+        m(
+            "HostingResult",
+            ServerMsg::HostingResult {
+                workspace: workspace_id(2),
+                tab: tab(1),
+                request: 1,
+                answer: Box::new(witty_protocol::hosting::HostingAnswer::DeleteCancelled),
+            },
+        ),
     ];
     WireEnum {
         name: "ServerMsg",
@@ -1266,6 +1286,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
             ("GitChanged", 37),
             ("GitExpired", 38),
             ("Installed", 39),
+            ("HostingResult", 40),
         ],
         samples,
         labels: labels!(
@@ -1311,6 +1332,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
                 ServerMsg::GitChanged {..} => "GitChanged",
                 ServerMsg::GitExpired {..} => "GitExpired",
                 ServerMsg::Installed {..} => "Installed",
+                ServerMsg::HostingResult { .. } => "HostingResult",
             ]
         ),
     }

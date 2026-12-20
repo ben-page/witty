@@ -145,3 +145,70 @@ fn largest_git_snapshot_round_trips() {
     };
     assert!(framed_len(&msg) <= MAX_SERVER_FRAME);
 }
+
+#[test]
+fn hosting_caps_refuse_overlong_and_invalid_queries() {
+    use crate::WireName;
+    use crate::hosting::{AccountIdView, HostingQuery, MAX_HOSTING_QUERY, ProviderKindView};
+
+    // Over-cap text is refused before allocating past MAX_HOSTING_QUERY.
+    let over = "x".repeat(MAX_HOSTING_QUERY + 1);
+    assert!(WireText::<MAX_HOSTING_QUERY>::try_new(&over).is_err());
+
+    let account = AccountIdView {
+        provider: ProviderKindView::GitHub,
+        host: WireText::cut("github.com"),
+        login: WireText::cut("alice"),
+    };
+    let bad_page = ClientMsg::Hosting {
+        workspace: WorkspaceId(1),
+        tab: TabId(1),
+        request: 1,
+        query: Box::new(HostingQuery::ListRepos {
+            account: account.clone(),
+            query: WireText::cut(""),
+            mine_only: false,
+            page: 1,
+            per_page: 31,
+        }),
+    };
+    assert!(validate_client_msg(&bad_page).is_err());
+
+    let bad_token = ClientMsg::Hosting {
+        workspace: WorkspaceId(1),
+        tab: TabId(1),
+        request: 2,
+        query: Box::new(HostingQuery::ConfirmDeleteRepo {
+            token: 0,
+            confirmation: WireText::cut("github.com/a/b"),
+        }),
+    };
+    assert!(validate_client_msg(&bad_token).is_err());
+
+    let bad_checkout = ClientMsg::Hosting {
+        workspace: WorkspaceId(1),
+        tab: TabId(1),
+        request: 3,
+        query: Box::new(HostingQuery::CheckoutPullRequest {
+            remote_name: WireName::cut("origin"),
+            number: 42,
+            branch: WireName::cut("pr/42"),
+            worktree_path: WirePath::new("relative/bad"),
+        }),
+    };
+    assert!(validate_client_msg(&bad_checkout).is_err());
+
+    let valid = ClientMsg::Hosting {
+        workspace: WorkspaceId(1),
+        tab: TabId(1),
+        request: 4,
+        query: Box::new(HostingQuery::ListRepos {
+            account,
+            query: WireText::cut("witty"),
+            mine_only: true,
+            page: 1,
+            per_page: 20,
+        }),
+    };
+    assert!(validate_client_msg(&valid).is_ok());
+}

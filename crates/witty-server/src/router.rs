@@ -42,6 +42,7 @@ mod handoff;
 mod held_presses;
 #[cfg(test)]
 mod helper_tests;
+mod hosting;
 mod inbox;
 mod input;
 #[cfg(test)]
@@ -196,6 +197,7 @@ pub(crate) struct Router {
     /// for each; answers come back as [`RouterMsg::Context`].
     context: ContextLookups,
     git: git::Reads,
+    hosting: hosting::Coordinator,
     /// New tabs waiting for their folder's repo.
     placement: Placement,
     /// The clock as the current loop turn read it. Only [`turn`](Self::turn)
@@ -279,6 +281,16 @@ impl Router {
             starts: terminals::Starts::default(),
             git: git::Reads::new(cfg.git.as_ref(), &tx).map_err(|source| ServerError::Thread {
                 what: "git-read",
+                source,
+            })?,
+            hosting: hosting::Coordinator::new(
+                cfg.hosting_providers,
+                cfg.hosting_prefs,
+                cfg.git.clone(),
+                &tx,
+            )
+            .map_err(|source| ServerError::Thread {
+                what: "git-hosting",
                 source,
             })?,
             scanner: None,

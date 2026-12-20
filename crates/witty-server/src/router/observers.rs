@@ -141,6 +141,7 @@ impl Router {
             | ClientMsg::MoveWorkspace { .. }
             | ClientMsg::GitAction { .. }
             | ClientMsg::GitRead { .. }
+            | ClientMsg::Hosting { .. }
             | ClientMsg::SelectTab { .. }
             | ClientMsg::MoveTab { .. }
             | ClientMsg::RenameTab { .. }
@@ -246,6 +247,7 @@ impl Router {
             | ClientMsg::MoveWorkspace { .. }
             | ClientMsg::GitAction { .. }
             | ClientMsg::GitRead { .. }
+            | ClientMsg::Hosting { .. }
             | ClientMsg::SelectTab { .. }
             | ClientMsg::MoveTab { .. }
             | ClientMsg::RenameTab { .. }

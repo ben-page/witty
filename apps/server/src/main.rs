@@ -395,6 +395,11 @@ fn run_server(
             .with_settings(Box::new(witty_persist::JsonGitSettings::new(&base.state)))
             .with_trust(Box::new(witty_persist::JsonGitTrust::new(&base.state))),
     ));
+    cfg.hosting_providers = vec![
+        Arc::new(witty_hosting::GitHubCli::new()),
+        Arc::new(witty_hosting::GitLabCli::new()),
+    ];
+    cfg.hosting_prefs = Some(Arc::new(witty_persist::JsonHostingPrefs::new(&base.state)));
     cfg.agents = agents;
     cfg.discovery = Some(discovery);
     cfg.inbox = inbox;

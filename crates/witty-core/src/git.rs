@@ -336,6 +336,19 @@ pub trait Reader: Send + Sync {
         None
     }
 
+    /// List configured remotes for a verified repository pin without contacting any network peer.
+    /// Credentials are never returned.
+    ///
+    /// # Errors
+    /// Fails if the repository identity changed, was revoked, or Git cannot be read.
+    fn remotes(
+        &self,
+        _pin: &Identity,
+        _cancelled: &dyn Fn() -> bool,
+    ) -> Result<Vec<remote::Peer>, Failure> {
+        Ok(Vec::new())
+    }
+
     /// Returns the identity to pin and the answer to exactly this query.
     ///
     /// # Errors

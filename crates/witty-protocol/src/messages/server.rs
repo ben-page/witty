@@ -319,6 +319,17 @@ pub enum ServerMsg {
         /// Shells in profile order.
         shells: WireVec<InstalledShell, MAX_INSTALLED>,
     },
+    /// Private answer to a [`ClientMsg::Hosting`](crate::ClientMsg::Hosting) request.
+    HostingResult {
+        /// Originating workspace.
+        workspace: WorkspaceId,
+        /// Originating tab.
+        tab: TabId,
+        /// Request number being answered.
+        request: u64,
+        /// Bounded hosting answer.
+        answer: Box<crate::hosting::HostingAnswer>,
+    },
 }
 
 impl ServerMsg {

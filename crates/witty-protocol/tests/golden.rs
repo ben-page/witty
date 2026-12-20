@@ -42,8 +42,8 @@ fn assert_bytes<T: serde::Serialize>(msg: &T, want: &str) {
 }
 
 #[test]
-fn proto_version_is_48() {
-    assert_eq!(PROTO_VERSION, 48);
+fn proto_version_is_49() {
+    assert_eq!(PROTO_VERSION, 49);
     assert_bytes(
         &ClientMsg::CreateWorkspaceIn {
             directory: WirePath::new("/a").expect("fits"),
@@ -58,6 +58,24 @@ fn proto_version_is_48() {
             new_window: true,
         },
         "03 00 00 00 42 07 01",
+    );
+    assert_bytes(
+        &ClientMsg::Hosting {
+            workspace: WorkspaceId(2),
+            tab: TabId(3),
+            request: 7,
+            query: Box::new(witty_protocol::hosting::HostingQuery::Discover),
+        },
+        "05 00 00 00 45 02 03 07 00",
+    );
+    assert_bytes(
+        &ServerMsg::HostingResult {
+            workspace: WorkspaceId(2),
+            tab: TabId(3),
+            request: 7,
+            answer: Box::new(witty_protocol::hosting::HostingAnswer::DeleteCancelled),
+        },
+        "05 00 00 00 28 02 03 07 06",
     );
 }
 
@@ -225,7 +243,7 @@ fn client_messages_are_pinned() {
             proto: PROTO_VERSION,
             client_version: "witty".into(),
         },
-        "08 00 00 00 00 30 05 77 69 74 74 79",
+        "08 00 00 00 00 31 05 77 69 74 74 79",
     );
     // Appended in PROTO_VERSION 3: Attach is ClientMsg variant 20 (0x14),
     // ClaimDroppedTab variant 23 (0x17).

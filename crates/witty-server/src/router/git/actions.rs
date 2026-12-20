@@ -221,6 +221,43 @@ impl Coordinator {
 }
 
 impl Router {
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::router) fn queue_pr_checkout(
+        &mut self,
+        tag: Tag,
+        folder: String,
+        pin: Identity,
+        basis: Basis,
+        remote: String,
+        remote_ref: String,
+        branch: String,
+        worktree_path: Option<String>,
+    ) -> Result<(), String> {
+        let input = Input {
+            request: Request::Remote(Box::new(
+                witty_core::git::remote::Request::CheckoutPullRequest {
+                    name: remote,
+                    remote_ref,
+                    branch,
+                    worktree_path,
+                },
+            )),
+            folder,
+            pin: Some(pin),
+            basis,
+            mode: Mode::Once,
+        };
+        let id = self.git.actions.start(tag, input).map_err(|e| e.message)?;
+        self.connections.send(
+            tag.window,
+            tag.event(
+                id,
+                Event::Progress(witty_protocol::WireText::cut("Waiting for Git…")),
+            ),
+        );
+        Ok(())
+    }
+
     pub(in crate::router) fn git_action(
         &mut self,
         window: WindowId,
@@ -343,7 +380,7 @@ impl Router {
 
     /// Revalidate the selection and live occupancy on the router immediately before
     /// giving the worker its slot. The worker then checks all filesystem evidence.
-    fn start_ready(&mut self) {
+    pub(in crate::router) fn start_ready(&mut self) {
         for _ in 0..self.git.actions.queue.len() {
             let Some(id) = self.git.actions.queue.pop_front() else {
                 break;

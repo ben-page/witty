@@ -28,14 +28,23 @@ mod worker;
 pub(crate) use worker::Completion;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-struct Tag {
-    window: WindowId,
-    workspace: WorkspaceId,
-    tab: TabId,
-    request: u64,
+pub(super) struct Tag {
+    pub(super) window: WindowId,
+    pub(super) workspace: WorkspaceId,
+    pub(super) tab: TabId,
+    pub(super) request: u64,
 }
 
 impl Tag {
+    pub(super) fn new(window: WindowId, workspace: WorkspaceId, tab: TabId, request: u64) -> Self {
+        Self {
+            window,
+            workspace,
+            tab,
+            request,
+        }
+    }
+
     fn reply(self, answer: GitAnswer) -> ServerMsg {
         ServerMsg::GitResult {
             workspace: self.workspace.into(),
@@ -385,7 +394,33 @@ impl Router {
 
     /// Release grants for closed or moved tabs as part of the structural change, even when the
     /// user immediately moves one back. Never park rows for a tab that left this workspace.
+    pub(super) fn active_git_context(
+        &self,
+        window: WindowId,
+        ws: WorkspaceId,
+        tab: TabId,
+    ) -> Option<(String, Identity, witty_core::git::write::Basis)> {
+        if self.connections.workspace_of(window) != Some(ws) {
+            return None;
+        }
+        let folder = self
+            .model
+            .workspace(ws)
+            .and_then(|wk| wk.tabs.get(wk.active_tab))
+            .filter(|t| t.id == tab)
+            .and_then(|t| t.git())
+            .and_then(|g| g.folder.as_deref())?;
+        let w = self.git.windows.get(&window)?;
+        let rows = w.rows.as_ref().filter(|r| r.tab == tab)?;
+        let pin = w.pins.get(&tab).and_then(|p| p.get(folder))?;
+        if pin.root.path != rows.basis.board.root {
+            return None;
+        }
+        Some((folder.to_owned(), pin.clone(), rows.basis.clone()))
+    }
+
     pub(super) fn prune_git(&mut self, ws: WorkspaceId) {
+        self.prune_hosting(ws);
         if self.git.windows.is_empty() {
             return;
         }
@@ -408,6 +443,7 @@ impl Router {
     }
 
     pub(super) fn expire_git(&mut self) {
+        self.expire_hosting();
         self.expire_actions();
         if self.git.windows.is_empty() {
             return;

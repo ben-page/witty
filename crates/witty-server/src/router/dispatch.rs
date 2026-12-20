@@ -4,7 +4,7 @@
 use witty_core::{ContextAnswer, TerminalId, WindowId};
 use witty_protocol::{ClientMsg, CrashProtectionOffView};
 
-use super::{Router, TakeoverMsg, git};
+use super::{Router, TakeoverMsg, git, hosting};
 use crate::client::ClientLink;
 use crate::helper::HelperEnd;
 
@@ -30,6 +30,8 @@ pub(crate) enum RouterMsg {
     GitChanged(git::Change),
     /// Status, prompt or final result from a supervised Git operation.
     GitAction(Box<git::Notice>),
+    /// A bounded Git hosting query completed.
+    Hosting(Box<hosting::Completion>),
     /// Result of a scan for installed programs.
     Installed {
         shell: Option<String>,
@@ -95,6 +97,7 @@ impl Router {
             RouterMsg::Git(done) => self.git_done(*done),
             RouterMsg::GitChanged(change) => self.git_changed(change),
             RouterMsg::GitAction(notice) => self.git_notice(*notice),
+            RouterMsg::Hosting(done) => self.hosting_done(*done),
             RouterMsg::Installed { shell, result } => {
                 if let Some(scanner) = &mut self.scanner {
                     scanner.finished();

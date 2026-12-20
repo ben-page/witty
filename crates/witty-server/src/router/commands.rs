@@ -175,6 +175,17 @@ impl Router {
                 }
                 return;
             }
+            ClientMsg::Hosting {
+                workspace,
+                tab,
+                request,
+                query,
+            } => {
+                if WorkspaceId::from(workspace) == ws {
+                    self.hosting_query(w, ws, tab.into(), request, *query);
+                }
+                return;
+            }
             ClientMsg::GitPage { tab, page } => {
                 self.model.set_git_page(ws, tab.into(), page.into())
             }
@@ -406,6 +417,7 @@ impl Router {
             | ClientMsg::MoveWorkspace { .. }
             | ClientMsg::GitAction { .. }
             | ClientMsg::GitRead { .. }
+            | ClientMsg::Hosting { .. }
             | ClientMsg::SelectTab { .. }
             | ClientMsg::MoveTab { .. }
             | ClientMsg::RenameTab { .. }

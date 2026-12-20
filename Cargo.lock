@@ -5088,6 +5088,7 @@ dependencies = [
  "witty-context",
  "witty-core",
  "witty-git",
+ "witty-hosting",
  "witty-persist",
  "witty-platform",
  "witty-protocol",

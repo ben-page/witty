@@ -14,6 +14,12 @@ mod fetch;
 mod push;
 mod refs;
 
+pub(super) fn list_peers(
+    run: &crate::runner::Run<'_>,
+) -> Result<Vec<witty_core::git::remote::Peer>, witty_core::git::Failure> {
+    config::list_peers(run)
+}
+
 pub(super) fn create(
     git: &Git,
     r: &write::Request,

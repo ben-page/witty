@@ -347,6 +347,7 @@ impl Outbox {
             | ServerMsg::GitChanged { .. }
             | ServerMsg::Installed { .. }
             | ServerMsg::GitExpired { .. }
+            | ServerMsg::HostingResult { .. }
             | ServerMsg::Placed { .. }) => {
                 drop(slot);
                 return self.latest.count(|| queued_size(&other))

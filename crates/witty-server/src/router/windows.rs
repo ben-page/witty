@@ -171,6 +171,7 @@ impl Router {
         let wake = self.next_rerun_wake().map_or(wake, |d| d.min(wake));
         let wake = self.next_placement().map_or(wake, |d| d.min(wake));
         let wake = self.git.deadline().map_or(wake, |d| d.min(wake));
+        let wake = self.hosting.deadline().map_or(wake, |d| d.min(wake));
         let wake = self.layouts.deadline().map_or(wake, |d| d.min(wake));
         let wake = self.view_pace.deadline().map_or(wake, |d| d.min(wake));
         let wake = self.overview.deadline().map_or(wake, |d| d.min(wake));

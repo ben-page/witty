@@ -58,6 +58,10 @@ pub struct ServerConfig {
     pub context: Box<dyn ContextSpawner>,
     /// Explicit reads for Git tabs, independent of the terminal context service.
     pub git: Option<Arc<dyn witty_core::git::Reader>>,
+    /// Git hosting provider adapters (`gh`, `glab`, etc.), independent of local Git workers.
+    pub hosting_providers: Vec<Arc<dyn witty_core::hosting::HostingProvider>>,
+    /// Non-secret hosting preferences store (`hosting-prefs.json`).
+    pub hosting_prefs: Option<Arc<dyn witty_core::hosting::HostingPrefsStore>>,
     /// Profile discovery at startup and on request. A test can omit it.
     pub discovery: Option<crate::Discovery>,
     /// The agent host ([`NoAgents`] for none).
@@ -144,6 +148,8 @@ impl ServerConfig {
             selection_limit: MAX_SELECTION_BYTES,
             context: Box::new(NoContext),
             git: None,
+            hosting_providers: Vec::new(),
+            hosting_prefs: None,
             discovery: None,
             agents: Arc::new(NoAgents),
             inbox: RouterInbox::new(),

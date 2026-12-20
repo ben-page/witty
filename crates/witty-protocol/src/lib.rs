@@ -12,6 +12,7 @@ pub mod convert;
 mod framing;
 pub mod handoff;
 pub mod handshake;
+pub mod hosting;
 pub mod keeper;
 mod keys;
 mod messages;
@@ -137,4 +138,5 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 /// - 46: Git tag details and reviewed fast-forwards for inactive branches.
 /// - 47: workspace summaries include the explicitly chosen directory.
 /// - 48: File Browser targets and the dedicated repository tree page.
-pub const PROTO_VERSION: u32 = 48;
+/// - 49: Private Git hosting queries and results (`ClientMsg::Hosting`, `ServerMsg::HostingResult`).
+pub const PROTO_VERSION: u32 = 49;

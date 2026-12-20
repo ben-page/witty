@@ -8,6 +8,41 @@ use witty_core::git::{
     write,
 };
 
+pub(super) fn list_peers(
+    run: &crate::runner::Run<'_>,
+) -> Result<Vec<Peer>, witty_core::git::Failure> {
+    let out = run.run(&["remote"], RECORD_BYTES)?;
+    if out.cut {
+        return Err(witty_core::git::Failure::Read);
+    }
+    let names = std::str::from_utf8(&out.bytes)
+        .map_err(|_| witty_core::git::Failure::Read)?
+        .split_terminator('\n');
+    let mut peers = Vec::new();
+    for name in names.take(128) {
+        if !witty_core::git::manage::valid_name(name) {
+            continue;
+        }
+        let url_out = run.run(&["remote", "get-url", "--all", "--", name], 65536)?;
+        if url_out.cut {
+            continue;
+        }
+        let Some(url) = std::str::from_utf8(&url_out.bytes)
+            .ok()
+            .and_then(|s| s.strip_suffix('\n'))
+            .filter(|s| !s.contains('\n') && valid_url(s))
+        else {
+            continue;
+        };
+        peers.push(Peer {
+            name: name.to_owned(),
+            url: url.to_owned(),
+            push: None,
+        });
+    }
+    Ok(peers)
+}
+
 pub(super) fn names(task: &Task<'_>) -> Result<Vec<String>, Problem> {
     let out = task.read.run(&["remote"], RECORD_BYTES)?;
     if out.cut {

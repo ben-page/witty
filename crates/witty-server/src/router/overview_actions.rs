@@ -49,6 +49,7 @@ pub(super) fn is_row_action(msg: &ClientMsg) -> bool {
         | ClientMsg::MoveWorkspace { .. }
         | ClientMsg::GitAction { .. }
         | ClientMsg::GitRead { .. }
+        | ClientMsg::Hosting { .. }
         | ClientMsg::SelectTab { .. }
         | ClientMsg::MoveTab { .. }
         | ClientMsg::ReopenClosed { .. }

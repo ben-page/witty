@@ -244,6 +244,165 @@ fn check_git_action(command: &crate::write::Command) -> Result<(), CapError> {
     }
 }
 
+fn check_hosting_account(account: &crate::hosting::AccountIdView) -> Result<(), CapError> {
+    if account.host.is_empty()
+        || account.host.chars().any(char::is_control)
+        || account.login.is_empty()
+        || account.login.chars().any(char::is_control)
+    {
+        return Err(CapError::BadText {
+            field: "hosting account",
+        });
+    }
+    Ok(())
+}
+
+fn check_hosting_page(page: u32, per_page: u8) -> Result<(), CapError> {
+    if page == 0 || per_page == 0 || per_page > witty_core::hosting::MAX_PAGE_SIZE {
+        return Err(CapError::BadNumber {
+            field: "hosting page",
+        });
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_lines)] // Exhaustively validates every HostingQuery variant.
+fn check_hosting_query(query: &crate::hosting::HostingQuery) -> Result<(), CapError> {
+    use crate::hosting::HostingQuery as Q;
+    match query {
+        Q::ConfirmDeleteRepo { token: 0, .. } | Q::CancelDeleteRepo { token: 0 } => {
+            Err(CapError::BadNumber {
+                field: "hosting delete token",
+            })
+        }
+        Q::Discover | Q::ConfirmDeleteRepo { .. } | Q::CancelDeleteRepo { .. } => Ok(()),
+        Q::SelectAccount { account, .. } | Q::PrepareDeleteRepo { account, .. } => {
+            check_hosting_account(account)
+        }
+        Q::ListRepos {
+            account,
+            page,
+            per_page,
+            ..
+        }
+        | Q::ListNotifications {
+            account,
+            page,
+            per_page,
+            ..
+        } => {
+            check_hosting_account(account)?;
+            check_hosting_page(*page, *per_page)
+        }
+        Q::CreateRepo { account, name, .. } => {
+            check_hosting_account(account)?;
+            if name.trim().is_empty() || name.chars().any(char::is_control) {
+                return Err(CapError::BadText {
+                    field: "hosting repo name",
+                });
+            }
+            Ok(())
+        }
+        Q::ListIssues {
+            account,
+            remote_name,
+            page,
+            per_page,
+            ..
+        }
+        | Q::ListPullRequests {
+            account,
+            remote_name,
+            page,
+            per_page,
+            ..
+        } => {
+            check_hosting_account(account)?;
+            if remote_name.is_empty() {
+                return Err(CapError::BadText {
+                    field: "hosting remote",
+                });
+            }
+            check_hosting_page(*page, *per_page)
+        }
+        Q::CreateIssue {
+            account,
+            remote_name,
+            title,
+            ..
+        } => {
+            check_hosting_account(account)?;
+            if remote_name.is_empty() || title.trim().is_empty() {
+                return Err(CapError::BadText {
+                    field: "hosting issue",
+                });
+            }
+            Ok(())
+        }
+        Q::CreatePullRequest {
+            account,
+            remote_name,
+            title,
+            head_branch,
+            base_branch,
+            ..
+        } => {
+            check_hosting_account(account)?;
+            if remote_name.is_empty()
+                || title.trim().is_empty()
+                || head_branch.trim().is_empty()
+                || base_branch.trim().is_empty()
+            {
+                return Err(CapError::BadText {
+                    field: "hosting pull request",
+                });
+            }
+            Ok(())
+        }
+        Q::CheckoutPullRequest {
+            remote_name,
+            number,
+            branch,
+            worktree_path,
+        } => check_pr_checkout(remote_name, *number, branch, worktree_path.as_ref()),
+        Q::MarkNotificationRead { account, thread_id } => {
+            check_hosting_account(account)?;
+            if thread_id.is_empty() || thread_id.chars().any(char::is_control) {
+                return Err(CapError::BadText {
+                    field: "notification thread id",
+                });
+            }
+            Ok(())
+        }
+    }
+}
+
+fn check_pr_checkout(
+    remote_name: &crate::WireName,
+    number: u64,
+    branch: &crate::WireName,
+    worktree_path: Option<&crate::WirePath>,
+) -> Result<(), CapError> {
+    if number == 0 {
+        return Err(CapError::BadNumber {
+            field: "pull request number",
+        });
+    }
+    if remote_name.is_empty() || branch.trim().is_empty() {
+        return Err(CapError::BadText {
+            field: "pull request checkout",
+        });
+    }
+    if let Some(path) = worktree_path
+        && !witty_core::git::valid_folder(path.as_str())
+    {
+        return Err(CapError::BadText {
+            field: "worktree destination",
+        });
+    }
+    Ok(())
+}
+
 /// Checks the rules a client message's types do not carry: numbers, dimensions, and the content rules in this
 /// module's doc.
 ///
@@ -255,6 +414,7 @@ pub fn validate_client_msg(msg: &ClientMsg) -> Result<(), CapError> {
         ClientMsg::OpenGit { target, .. } => check_git_target(target),
         ClientMsg::GitRead { query, .. } => check_git_query(query),
         ClientMsg::GitAction { command, .. } => check_git_action(command),
+        ClientMsg::Hosting { query, .. } => check_hosting_query(query),
         ClientMsg::Pace { refresh_hz } => {
             if refresh_hz.is_finite() && *refresh_hz > 0.0 {
                 Ok(())

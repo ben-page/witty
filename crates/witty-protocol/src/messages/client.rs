@@ -520,6 +520,17 @@ pub enum ClientMsg {
     },
     /// Refresh installed agents and shells for all clients. Joins a scan in progress.
     RescanInstalled,
+    /// A Git hosting discovery, read, or mutation request for this window's active Git tab.
+    Hosting {
+        /// Attached workspace.
+        workspace: WorkspaceId,
+        /// Active Git tab.
+        tab: TabId,
+        /// Request number for correlating the private reply.
+        request: u64,
+        /// Bounded hosting query or action.
+        query: Box<crate::hosting::HostingQuery>,
+    },
 }
 
 #[cfg(test)]

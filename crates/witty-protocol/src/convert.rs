@@ -28,6 +28,7 @@
 //! the only place a value is cut or dropped for its cap.
 
 pub(crate) mod git;
+pub mod hosting;
 
 use witty_core::{
     ActivityEntry, AdapterId, AgentInfo, Attention, Branch, ConsentChoiceCore, EntryState, Launch,
