@@ -901,3 +901,37 @@ fn a_matched_process_can_open_and_change_its_lock_after_detection() {
             .any(|e| matches!(e, AgentEvent::Activity { .. }))
     );
 }
+
+#[test]
+fn codex_after_a_shell_resets_only_when_the_next_monitor_starts() {
+    let (mut h, rx, _) = host(&[]);
+    h.adapters = vec![Registered::read(Arc::new(crate::CodexAdapter::new(None))).unwrap()];
+    let terminal = t(1);
+    h.on_cmd(AgentCmd::TerminalStarted {
+        terminal,
+        cwd: None,
+        profile_adapter: None,
+    });
+    for pid in [Some(42), None, Some(43)] {
+        h.terminals.get_mut(&terminal).unwrap().foreground = pid.map(|pid| ForegroundProcess {
+            pid,
+            name: "codex".into(),
+            argv: vec!["codex".into()],
+            ..Default::default()
+        });
+        h.detect(terminal, true);
+    }
+    let events: Vec<_> = rx.try_iter().collect();
+    assert!(
+        matches!(
+            events.as_slice(),
+            [
+                AgentEvent::Detected { .. },
+                AgentEvent::Ended { .. },
+                AgentEvent::ActivityReset { .. },
+                AgentEvent::Detected { .. }
+            ]
+        ),
+        "{events:?}"
+    );
+}

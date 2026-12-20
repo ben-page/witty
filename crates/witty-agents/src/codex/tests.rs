@@ -500,3 +500,54 @@ fn oversized_index_stays_unresolved_until_reset() {
     m.handle(AgentInput::FileReset { path: INDEX.into() });
     assert_eq!(m.handle(append(&row(A, "First"))), resolved(A, "First"));
 }
+
+fn hook(id: &str, name: &str, key: usize) -> AgentInput {
+    AgentInput::Hook {
+        json: serde_json::json!({
+            "hook_event_name":name, "session_id":id, "turn_id":"turn1",
+            "tool_name":"Bash", "tool_use_id":format!("call{key}"),
+            "tool_input":{"command":"pwd"}
+        })
+        .to_string()
+        .into_bytes(),
+    }
+}
+
+#[test]
+fn codex_confirmation_retries_a_missing_rollout() {
+    let (mut m, _) = adapter().monitor(context());
+    m.handle(hook(A, "SessionStart", 0));
+    m.handle(found(A, vec![]));
+    m.handle(append(&row(A, "First")));
+    let [_, title_output, find] = resolved(A, "First");
+    assert_eq!(m.handle(title("First | project")), [title_output, find]);
+    assert_eq!(m.handle(hook(A, "PreToolUse", 1)), [] as [AgentOutput; 0]);
+    let path = rollout_path(A);
+    assert_eq!(
+        m.handle(found(A, vec![path.clone()])),
+        [AgentOutput::Watch { path }]
+    );
+}
+
+#[test]
+fn codex_tool_retries_only_empty_results_with_a_bound() {
+    for paths in [
+        vec![],
+        vec![rollout_path(B)],
+        vec![rollout_path(A), rollout_path(A)],
+    ] {
+        let (mut m, _) = adapter().monitor(context());
+        m.handle(hook(A, "SessionStart", 0));
+        m.handle(found(A, paths.clone()));
+        assert_eq!(m.handle(hook(B, "PreToolUse", 0)), [] as [AgentOutput; 0]);
+        for n in 0..10 {
+            let out = m.handle(hook(A, "PreToolUse", n));
+            if paths.is_empty() && n < 2 {
+                assert_eq!(out, [resolved(A, "First")[2].clone()]);
+            } else {
+                assert_eq!(out, [] as [AgentOutput; 0]);
+            }
+            m.handle(found(A, vec![]));
+        }
+    }
+}

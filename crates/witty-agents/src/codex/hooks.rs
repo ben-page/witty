@@ -125,9 +125,15 @@ impl Monitor {
         if self.session.as_ref() != Some(&id) {
             return vec![];
         }
-        self.hooks
-            .event(&v, self.rollout.active())
-            .unwrap_or_default()
+        let replaying = self.rollout.replaying();
+        let mut out = self
+            .hooks
+            .event(&v, self.rollout.active(), replaying)
+            .unwrap_or_default();
+        if v["tool_name"] == "Bash" {
+            self.rollout.retry(true, &mut out);
+        }
+        out
     }
 }
 
@@ -170,7 +176,7 @@ fn remember(keys: &mut VecDeque<ActivityKey>, key: ActivityKey) {
 }
 
 impl Hooks {
-    fn event(&mut self, v: &Value, visible: bool) -> Option<Vec<AgentOutput>> {
+    fn event(&mut self, v: &Value, active: bool, replaying: bool) -> Option<Vec<AgentOutput>> {
         let turn = ActivityKey::new(v["turn_id"].as_str()?).ok()?;
         if self.ended.contains(&turn) {
             return None;
@@ -202,13 +208,13 @@ impl Hooks {
         let call = Call {
             turn,
             key,
-            visible,
+            visible: active || replaying,
             command: v["tool_input"]["command"].as_str()?.to_owned(),
             output: None,
             // A lost Stop and PostToolUse must not leave a permanent start.
             remaining: 1800,
         };
-        let out = visible.then(|| vec![call.start()]);
+        let out = (active && !replaying).then(|| vec![call.start()]);
         self.pending.push(call);
         out
     }
@@ -266,21 +272,23 @@ impl Hooks {
         remember(&mut self.finished, key.clone());
     }
 
-    pub(super) fn tick(&mut self) -> Vec<AgentOutput> {
+    pub(super) fn tick(&mut self, replaying: bool) -> Vec<AgentOutput> {
         let mut replay = false;
         self.pending.retain_mut(|call| {
             call.remaining -= 1;
             replay |= call.remaining == 0 && call.visible;
             call.remaining > 0
         });
-        if !replay {
+        if !replay || replaying {
             return vec![];
         }
         // There is no "unknown" outcome or single-entry removal. Replay the
         // watched file once and keep other live commands until their own end.
-        let mut out = vec![AgentOutput::ActivityReset];
+        vec![AgentOutput::ActivityReset]
+    }
+
+    pub(super) fn restore(&self, out: &mut Vec<AgentOutput>) {
         out.extend(self.pending.iter().filter(|c| c.visible).map(Call::start));
-        out
     }
 }
 
@@ -596,6 +604,56 @@ mod tests {
         });
         assert_eq!(out.len(), 6);
         for _ in 0..3 {
+            assert_eq!(m.handle(AgentInput::Tick), [] as [AgentOutput; 0]);
+        }
+    }
+
+    #[test]
+    fn codex_survivors_follow_the_whole_replayed_history() {
+        for mode in ["running", "completed", "reset"] {
+            let mut m = monitor(true);
+            m.handle(row(2));
+            for n in [1, 2] {
+                let mut orphan = raw(n);
+                orphan["tool_use_id"] = json!("orphan");
+                m.handle(input(&orphan));
+            }
+            let survivor = m.handle(input(&raw(3)));
+            assert_eq!(survivor.len(), 1);
+            m.handle(AgentInput::Tick);
+            assert_eq!(
+                m.handle(AgentInput::Tick),
+                [
+                    AgentOutput::ActivityReset,
+                    AgentOutput::Watch { path: path() }
+                ]
+            );
+            assert_eq!(m.handle(row(0)), [] as [AgentOutput; 0]);
+            assert_eq!(m.handle(AgentInput::Tick), [] as [AgentOutput; 0]);
+            if mode == "reset" {
+                m.handle(AgentInput::FileReset { path: path() });
+                m.handle(row(0));
+            }
+            let mut bytes = format!("{}\n", FILE.lines().nth(2).unwrap());
+            if mode == "completed" {
+                bytes.push_str(FILE.lines().nth(3).unwrap());
+                bytes.push('\n');
+            }
+            let history = m.handle(AgentInput::FileAppended {
+                path: path(),
+                bytes: bytes.into_bytes(),
+            });
+            match mode {
+                "running" => assert_eq!(&history[2..], survivor),
+                "completed" => assert!(matches!(
+                    &history[2..],
+                    [
+                        Activity(CommandStarted { .. }),
+                        Activity(CommandFinished { .. })
+                    ]
+                )),
+                _ => assert_eq!(history.len(), 2),
+            }
             assert_eq!(m.handle(AgentInput::Tick), [] as [AgentOutput; 0]);
         }
     }

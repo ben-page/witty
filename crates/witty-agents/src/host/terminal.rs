@@ -81,6 +81,8 @@ pub(super) struct Terminal {
     /// What runs behind the shell, while that is in front.
     pub(super) background: Background,
     pub(super) agent: Option<Agent>,
+    /// Activity survives an agent's exit until the next monitor starts.
+    pub(super) had_monitor: bool,
     /// What a drive left when it used its slice: its monitor's next inputs wait here, in order,
     /// behind the other terminals' work.
     pub(super) deferred: Option<Deferred>,

@@ -11,15 +11,31 @@ const DEPTH: u8 = 3;
 pub(super) enum Follow {
     #[default]
     Idle,
-    Pending {
-        root: String,
-        suffix: String,
-        id: AgentSessionId,
-    },
+    Searching(Search),
     Watching {
         path: String,
         parser: Rollout,
+        offset: u64,
+        replay_until: u64,
     },
+}
+
+pub(super) struct Search {
+    root: String,
+    suffix: String,
+    id: AgentSessionId,
+    tool_retries: u8,
+    pending: bool,
+}
+
+impl Search {
+    fn request(&self) -> AgentOutput {
+        AgentOutput::FindNested {
+            root: self.root.clone(),
+            depth: DEPTH,
+            suffix: self.suffix.clone(),
+        }
+    }
 }
 
 impl Follow {
@@ -27,17 +43,32 @@ impl Follow {
         let Some(root) = sessions.to_str() else {
             return;
         };
-        let suffix = format!("-{id}.jsonl");
-        out.push(AgentOutput::FindNested {
+        let search = Search {
             root: root.to_owned(),
-            depth: DEPTH,
-            suffix: suffix.clone(),
-        });
-        *self = Self::Pending {
-            root: root.to_owned(),
-            suffix,
+            suffix: format!("-{id}.jsonl"),
             id,
+            // Allow a pre/post pair to race file creation. A one-time title
+            // confirmation can still retry after the tool budget runs out.
+            tool_retries: 2,
+            pending: true,
         };
+        out.push(search.request());
+        *self = Self::Searching(search);
+    }
+
+    pub(super) fn retry(&mut self, tool: bool, out: &mut Vec<AgentOutput>) {
+        if let Self::Searching(search) = self
+            && !search.pending
+        {
+            if tool {
+                if search.tool_retries == 0 {
+                    return;
+                }
+                search.tool_retries -= 1;
+            }
+            out.push(search.request());
+            search.pending = true;
+        }
     }
 
     pub(super) fn stop(&mut self, out: &mut Vec<AgentOutput>) {
@@ -50,9 +81,22 @@ impl Follow {
         matches!(self,Self::Watching{parser,..} if parser.active())
     }
 
+    pub(super) fn replaying(&self) -> bool {
+        matches!(self, Self::Watching { offset, replay_until, .. } if offset < replay_until)
+    }
+
     pub(super) fn replay(&mut self, out: &mut Vec<AgentOutput>) {
-        if let Self::Watching { path, parser } = self {
+        if let Self::Watching {
+            path,
+            parser,
+            offset,
+            replay_until,
+        } = self
+        {
             parser.reset();
+            // A watch reads one chunk per poll. Restore live hooks only once
+            // the parser has caught up to the old position.
+            *replay_until = std::mem::take(offset);
             out.push(AgentOutput::Watch { path: path.clone() });
         }
     }
@@ -60,37 +104,58 @@ impl Follow {
     pub(super) fn handle(&mut self, input: AgentInput) -> Vec<AgentOutput> {
         match (&mut *self, input) {
             (
-                Self::Pending { root, suffix, id },
+                Self::Searching(search),
                 AgentInput::FoundNested {
-                    root: dir,
+                    root,
                     depth: DEPTH,
-                    suffix: end,
+                    suffix,
                     paths,
                 },
-            ) if *root == dir && *suffix == end => {
-                let mut matches = paths.into_iter().filter(|p| valid_path(p, root, suffix));
+            ) if search.pending && search.root == root && search.suffix == suffix => {
+                if paths.is_empty() {
+                    search.pending = false;
+                    return vec![];
+                }
+                let mut matches = paths.into_iter().filter(|p| valid_path(p, &root, &suffix));
                 let Some(path) = matches.next().filter(|_| matches.next().is_none()) else {
                     *self = Self::Idle;
                     return vec![];
                 };
                 *self = Self::Watching {
                     path: path.clone(),
-                    parser: Rollout::new(id.clone()),
+                    parser: Rollout::new(search.id.clone()),
+                    offset: 0,
+                    replay_until: 0,
                 };
                 vec![AgentOutput::Watch { path }]
             }
-            (Self::Watching { path, parser }, AgentInput::FileAppended { path: file, bytes })
-                if *path == file =>
-            {
+            (
+                Self::Watching {
+                    path,
+                    parser,
+                    offset,
+                    ..
+                },
+                AgentInput::FileAppended { path: file, bytes },
+            ) if *path == file => {
+                *offset += bytes.len() as u64;
                 parser
                     .feed(&bytes)
                     .into_iter()
                     .map(AgentOutput::Activity)
                     .collect()
             }
-            (Self::Watching { path, parser }, AgentInput::FileReset { path: file })
-                if *path == file =>
-            {
+            (
+                Self::Watching {
+                    path,
+                    parser,
+                    offset,
+                    replay_until,
+                },
+                AgentInput::FileReset { path: file },
+            ) if *path == file => {
+                *offset = 0;
+                *replay_until = 0;
                 parser.reset();
                 vec![AgentOutput::ActivityReset]
             }

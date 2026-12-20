@@ -638,8 +638,8 @@ impl HostThread {
                     a.latest = new;
                 }
             }
-            (cur, Some((adapter, detection))) => {
-                self.start_monitor(terminal, adapter, detection, cur.is_some());
+            (_, Some((adapter, detection))) => {
+                self.start_monitor(terminal, adapter, detection);
             }
             (Some(_), None) => {
                 if let Some(t) = self.terminals.get_mut(&terminal) {
@@ -651,22 +651,12 @@ impl HostThread {
         }
     }
 
-    fn start_monitor(
-        &mut self,
-        terminal: TerminalId,
-        adapter: usize,
-        detection: Detection,
-        replacing: bool,
-    ) {
+    fn start_monitor(&mut self, terminal: TerminalId, adapter: usize, detection: Detection) {
         let Some(t) = self.terminals.get_mut(&terminal) else {
             return;
         };
         let a = self.adapters[adapter].clone();
         t.end_monitor();
-        if replacing {
-            // The new monitor reads its sources again from the start.
-            self.sink.event(AgentEvent::ActivityReset { terminal });
-        }
         let cx = MonitorContext {
             terminal,
             cwd: t.cwd.clone(),
@@ -676,6 +666,11 @@ impl HostThread {
         let Some((monitor, first)) = guarded("monitor", || a.adapter.monitor(cx)) else {
             return;
         };
+        if t.had_monitor {
+            // The new monitor reads its sources again from the start.
+            self.sink.event(AgentEvent::ActivityReset { terminal });
+        }
+        t.had_monitor = true;
         t.agent = Some(Agent {
             adapter,
             detection,

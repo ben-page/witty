@@ -211,6 +211,7 @@ impl Monitor {
             self.hook_session = false;
             if Some(id) == self.session.as_ref() {
                 out.push(AgentOutput::Title((*name).clone()));
+                self.rollout.retry(false, out);
                 return;
             }
         }
@@ -252,13 +253,14 @@ impl AgentMonitor for Monitor {
             }
             AgentInput::Hook { json } => return self.on_hook(&json),
             AgentInput::Tick => {
-                let mut out = self.hooks.tick();
+                let mut out = self.hooks.tick(self.rollout.replaying());
                 if !out.is_empty() {
                     self.rollout.replay(&mut out);
                 }
                 return out;
             }
             other => {
+                let replaying = self.rollout.replaying();
                 let mut out = self.rollout.handle(other);
                 for item in &mut out {
                     match item {
@@ -273,6 +275,9 @@ impl AgentMonitor for Monitor {
                     for turn in parser.ended_turns() {
                         self.hooks.file_end(turn);
                     }
+                }
+                if replaying && !self.rollout.replaying() && self.rollout.active() {
+                    self.hooks.restore(&mut out);
                 }
                 return out;
             }
