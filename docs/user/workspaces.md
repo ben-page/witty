@@ -607,8 +607,9 @@ deletions above them. If a line was inserted or replaced, Witty labels the neare
 limited comparison can give only an approximate position.
 
 The **Back** and **Forward** arrows return to recent selections, including the original graph row and page
-filter. Refreshing, switching worktrees or leaving the tab releases the history pages. If an old
-selection expires, reopen it from the current list.
+filter. In the File Tree and File Browser, they also restore expanded folders alongside the file preview.
+Refreshing, switching worktrees or leaving the tab releases the history pages. If an old selection
+expires, reopen it from the current list.
 
 ### Read a diff
 
@@ -636,8 +637,9 @@ a summary. The diff displays up to 100,000 rows and highlights up to 65,536 matc
 
 ## Branch label and repo marker
 
-Each terminal tab shows the context of its focused terminal. A Git tab follows its chosen folder
-and shows **Git** followed by the branch unless you rename it.
+Each terminal tab shows the context of its focused terminal. Git and File Browser tabs follow
+their chosen folder. The tab bar shows **Git** or **File Browser** followed by the branch
+unless you rename the tab.
 
 Hover over a tab title or its branch to see the workspace, status, directory, worktree and full branch name when available.
 On a split tab, the tooltip identifies the focused pane. On a Git tab, **Last status** comes from

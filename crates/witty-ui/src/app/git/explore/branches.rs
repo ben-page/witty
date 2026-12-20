@@ -1,6 +1,7 @@
 //! Inline directory reads keep the root listing and file preview intact. Each child
 //! belongs to the handle in its parent's reply, never to a display path.
 use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
 
 use super::{
     ChromeColors, DIRECTORY, Intent, Item, Oid, PathKey, Request, Tree, Ui, list, listing, pager,
@@ -13,7 +14,7 @@ const MAX_BRANCHES: usize = 20;
 
 #[derive(Default)]
 pub(in crate::app::git) struct Branches {
-    pages: HashMap<PathKey, Tree>,
+    pages: HashMap<PathKey, Arc<Tree>>,
     queue: VecDeque<(PathKey, u16)>,
     rows: Vec<Row>,
     clicked: Option<PathKey>,
@@ -27,6 +28,15 @@ struct Row {
 }
 
 impl Branches {
+    /// Share directory data with navigation history. Row indices, pending clicks and
+    /// outstanding reads belong to the visible tree only.
+    pub fn snapshot(&self) -> Self {
+        Self {
+            pages: self.pages.clone(),
+            ..Self::default()
+        }
+    }
+
     pub fn clear(&mut self) {
         *self = Self::default();
     }
@@ -46,7 +56,7 @@ impl Branches {
 
     pub fn contains(&self, root: &Tree, key: PathKey) -> bool {
         std::iter::once(root)
-            .chain(self.pages.values())
+            .chain(self.pages.values().map(Arc::as_ref))
             .any(|t| t.entries.iter().any(|e| e.path.key == key))
     }
 
@@ -95,7 +105,7 @@ impl Branches {
 
     pub fn insert(&mut self, key: PathKey, tree: Tree) {
         self.queue.retain(|&(k, _)| k != key);
-        self.pages.insert(key, tree);
+        self.pages.insert(key, Arc::new(tree));
         self.rows.clear();
     }
 
@@ -174,7 +184,7 @@ impl Branches {
 // Rebuild only when a branch changes. The scroll area paints just its visible rows.
 fn flatten(
     rows: &mut Vec<Row>,
-    pages: &HashMap<PathKey, Tree>,
+    pages: &HashMap<PathKey, Arc<Tree>>,
     tree: &Tree,
     parent: Option<PathKey>,
     indent: f32,

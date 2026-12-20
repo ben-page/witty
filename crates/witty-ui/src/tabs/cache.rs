@@ -5,7 +5,7 @@
 
 use egui::{Color32, FontId, TextStyle, Ui};
 use witty_config::{RepoMarker, TAB_MAX_WIDTH_MIN, TabStyle};
-use witty_protocol::{TabContentView, TabId, TabView};
+use witty_protocol::{GitPageView, TabContentView, TabId, TabView};
 
 use super::{
     CLOSE_GAP, CLOSE_INSET, CLOSE_S, DOT_W, GAP, MARK_GAP, MARK_W, PAD, TabBarCache, TabBarModel,
@@ -236,10 +236,16 @@ fn branch_of(decos: &[TabDeco], i: usize) -> Option<&str> {
     decos.get(i).and_then(|d| d.branch.as_deref())
 }
 
-/// Keep the folder in menus and tooltips. On the bar the branch follows "Git".
+/// Keep the folder in menus and tooltips. The bar shows the view name and branch.
 fn bar_title(tab: &TabView) -> &str {
-    if !tab.custom_title && matches!(tab.content, TabContentView::Git { .. }) {
-        return "Git";
+    if !tab.custom_title
+        && let TabContentView::Git { page, .. } = tab.content
+    {
+        return if page == GitPageView::Browser {
+            "File Browser"
+        } else {
+            "Git"
+        };
     }
     if tab.title.is_empty() {
         EMPTY_TITLE

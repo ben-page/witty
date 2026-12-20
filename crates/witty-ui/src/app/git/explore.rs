@@ -13,6 +13,7 @@ use super::{review::Intent, row};
 use crate::{chrome::ChromeColors, line_text};
 
 mod branches;
+pub(super) use branches::Branches;
 mod content;
 mod origin;
 mod rows;
@@ -22,7 +23,7 @@ mod tests;
 
 #[derive(Default)]
 pub(super) struct Lists {
-    pub branches: branches::Branches,
+    pub branches: Branches,
     changes: super::panel::Tree,
 }
 
@@ -69,7 +70,7 @@ fn tree(
     c: &ChromeColors,
     bare: bool,
     selected: Option<PathKey>,
-    branches: &mut branches::Branches,
+    branches: &mut Branches,
 ) -> Option<Intent> {
     let mut action = None;
     let current = t.folder.as_ref().map_or("/", |p| p.label.as_str());

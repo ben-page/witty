@@ -1777,6 +1777,17 @@ fn git_tab_keeps_the_branch_and_drops_only_the_generated_folder_title() {
     assert_eq!(cache.branches[0], "topic");
     assert_eq!(cache.widths[0], cache.widths[1]);
     assert!(cache.widths[0] < cache.widths[3]);
+    for tab in &mut list[..3] {
+        if let TabContentView::Git { page, .. } = &mut tab.content {
+            *page = GitPageView::Browser;
+        }
+    }
+    assert!(refresh(&list, &mut cache));
+    assert_eq!(
+        cache.titles,
+        ["File Browser", "File Browser", "Git · review", "Git · repo"]
+    );
+    assert_eq!(cache.branches[0], "topic");
     list[0].content = list[3].content.clone();
     assert!(refresh(&list, &mut cache));
     assert_eq!(cache.titles[0], "Git · repo");

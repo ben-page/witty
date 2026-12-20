@@ -199,3 +199,75 @@ fn context_menu_stays_on_the_file_when_a_folder_above_it_finishes_loading() {
     assert!(matches!(read_sent(&app).1, GitQuery::Explore(q)
         if matches!(*q, Request::Content { path, .. } if path == readme)));
 }
+
+fn file_reply(app: &mut ClientApp, file: &NamedPath) {
+    use witty_protocol::review::explore::{Anchor, Content, Format, Line};
+    app.frame(FrameIn::idle());
+    let (request, query) = read_sent(app);
+    let GitQuery::Explore(q) = query else {
+        panic!("expected preview")
+    };
+    let Request::Content { at, path, .. } = *q else {
+        panic!("expected file")
+    };
+    assert_eq!(path, file.key);
+    let content = Content {
+        at,
+        path: NamedPath {
+            key: PathKey { request, index: 0 },
+            label: file.label.clone(),
+        },
+        blame: false,
+        line: 1,
+        expanded: false,
+        mode: FILE,
+        size: 12,
+        format: Format::Text,
+        first: 1,
+        total: 1,
+        lines: [Line {
+            text: WireText::cut("fn main() {}"),
+            origin: None,
+        }]
+        .into(),
+        incomplete: false,
+        anchor: Anchor::Requested,
+    };
+    app.handle(ServerMsg::GitResult {
+        workspace: app.git.workspace.unwrap(),
+        tab: TabId(9),
+        request,
+        answer: GitAnswer::Explore(Box::new(Page::Content(content))),
+    });
+    let out = app.frame(FrameIn::idle());
+    text(&out, "fn main() {}");
+    text(&out, "README");
+    text(&out, "lib.rs");
+}
+
+#[test]
+fn back_and_forward_restore_expanded_tree_with_file_preview() {
+    let (mut app, src) = root();
+    click(&mut app, "src");
+    let files = reply(
+        &mut app,
+        Some(src),
+        &[("src/main.rs", FILE), ("src/lib.rs", FILE)],
+    );
+    click(&mut app, "main.rs");
+    file_reply(&mut app, &files[0]);
+    click(&mut app, "Back");
+    let tree = app.frame(FrameIn::idle());
+    text(&tree, "README");
+    text(&tree, "lib.rs");
+    click(&mut app, "Forward");
+    file_reply(&mut app, &files[0]);
+
+    // Leave this tree entirely. Back needs to restore the original folder and preview.
+    menus::menu(&mut app, "src");
+    click(&mut app, "Open folder");
+    app.frame(FrameIn::idle());
+    read_sent(&app);
+    click(&mut app, "Back");
+    file_reply(&mut app, &files[0]);
+}

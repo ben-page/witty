@@ -345,6 +345,9 @@ impl View {
         }
         if std::mem::take(&mut self.load_preview)
             && let Some(q) = self.selected()
+            // A restored tree already has the handles used by its previews. A fresh
+            // directory read would replace them, even for the same revision.
+            && !self.review.has_tree_for(&q)
         {
             return Some(q);
         }

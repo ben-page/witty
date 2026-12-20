@@ -160,7 +160,6 @@ impl View {
         self.cancel_detail();
         self.clear_patch();
         self.viewer.reset_target();
-        self.review.retain_listing();
         self.error = None;
         if self.review.here.page.as_deref() != previous {
             self.review.page = None;

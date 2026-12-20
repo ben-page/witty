@@ -50,7 +50,7 @@ impl View {
                     branches.clear();
                     self.review.list_id = id;
                 }
-                self.review.explorer = Some(page);
+                self.review.explorer = Some(page.into());
             }
             GitAnswer::Moved(moved) => {
                 self.review.status_due = true;

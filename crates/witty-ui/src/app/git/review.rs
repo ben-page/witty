@@ -50,9 +50,11 @@ pub(super) enum Intent {
     Refresh,
 }
 
+use super::explore::Branches;
 use std::collections::VecDeque;
+use std::sync::Arc;
 
-/// A navigation entry owns the selection, never a patch, tree, or graph page.
+/// The requested selection, independent of which replies have arrived.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Location {
     /// The page to restore when returning from history or blame.
@@ -73,13 +75,20 @@ pub(super) enum Detail {
     },
 }
 
+/// A file and its directory rows must use the same published path handles.
+/// Share only directory pages across the bounded history, never file contents or patches.
+struct Visit {
+    location: Location,
+    tree: Option<(Arc<explore::Page>, Branches)>,
+}
+
 #[derive(Default)]
 pub(super) struct Review {
     pub here: Location,
     pub page: Option<Box<history::Page>>,
-    pub explorer: Option<Box<explore::Page>>,
+    pub explorer: Option<Arc<explore::Page>>,
     /// Keep just the source list while its selected path is being previewed.
-    pub listing: Option<Box<explore::Page>>,
+    pub listing: Option<Arc<explore::Page>>,
     pub paths: super::explore::Lists,
     pub list_id: u64,
     pub marked: Option<Oid>,
@@ -89,19 +98,34 @@ pub(super) struct Review {
     pub edit_line: Option<u32>,
     pub editor: Option<(String, Option<u32>)>,
     pub folder: Option<witty_protocol::WirePath>,
-    back: VecDeque<Location>,
-    forward: Vec<Location>,
+    back: VecDeque<Visit>,
+    forward: Vec<Visit>,
 }
 
 impl Review {
+    fn replace(&mut self, next: Location) -> Visit {
+        let tree = self
+            .listing
+            .as_ref()
+            .or(self.explorer.as_ref())
+            .filter(|p| matches!(p.as_ref(), explore::Page::Tree(_)))
+            .map(|root| (Arc::clone(root), self.paths.branches.snapshot()));
+        Visit {
+            location: std::mem::replace(&mut self.here, next),
+            tree,
+        }
+    }
+
     pub fn visit(&mut self, next: Location) {
         if next != self.here {
             if self.back.len() == 12 {
                 self.back.pop_front();
             }
-            self.back.push_back(std::mem::replace(&mut self.here, next));
+            let prior = self.replace(next);
+            self.back.push_back(prior);
             self.forward.clear();
         }
+        self.retain_listing();
     }
 
     pub fn can_go(&self, back: bool) -> bool {
@@ -113,17 +137,31 @@ impl Review {
     }
 
     pub fn go(&mut self, back: bool) -> bool {
-        if back {
-            let Some(previous) = self.back.pop_back() else {
-                return false;
-            };
-            self.forward
-                .push(std::mem::replace(&mut self.here, previous));
+        let Some(visit) = (if back {
+            self.back.pop_back()
         } else {
-            let Some(next) = self.forward.pop() else {
-                return false;
-            };
-            self.back.push_back(std::mem::replace(&mut self.here, next));
+            self.forward.pop()
+        }) else {
+            return false;
+        };
+        let prior = self.replace(visit.location);
+        if back {
+            self.forward.push(prior);
+        } else {
+            self.back.push_back(prior);
+        }
+        if let Some((root, branches)) = visit.tree {
+            self.paths.branches = branches;
+            if matches!(&self.here.detail, Some(Detail::Explore(q)) if matches!(q.as_ref(), explore::Request::Tree { .. }))
+            {
+                self.explorer = Some(root);
+                self.listing = None;
+            } else {
+                self.listing = Some(root);
+                self.explorer = None;
+            }
+        } else {
+            self.retain_listing();
         }
         true
     }
@@ -144,7 +182,12 @@ impl Review {
 }
 
 impl Review {
-    pub fn retain_listing(&mut self) {
+    pub fn has_tree_for(&self, query: &witty_protocol::GitQuery) -> bool {
+        matches!(query, witty_protocol::GitQuery::Explore(q) if matches!(q.as_ref(), explore::Request::Tree { .. }))
+            && matches!(self.explorer.as_deref(), Some(explore::Page::Tree(_)))
+    }
+
+    fn retain_listing(&mut self) {
         use explore::{Page, Request};
         let origin = self
             .explorer
