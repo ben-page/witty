@@ -95,3 +95,20 @@ fn hooks_report_session_and_bash_activity() {
         Vec::new()
     );
 }
+
+#[test]
+fn interrupted_bash_hook_survives_reduction() {
+    let (mut monitor, _) = start(Detection::ByHook, None);
+    let json = crate::claude::hooks::reduce_hook_payload(
+        br#"{"hook_event_name":"PostToolUseFailure","tool_name":"Bash","tool_use_id":"wait","error":"Interrupted","is_interrupt":true}"#,
+    ).unwrap();
+    assert_eq!(
+        monitor.handle(AgentInput::Hook { json }),
+        [AgentOutput::Activity(ActivityEvent::CommandFinished {
+            key: ActivityKey::new("wait").unwrap(),
+            outcome: CommandOutcome::Interrupted,
+            output: "Interrupted".into(),
+            at_unix_ms: None,
+        })]
+    );
+}

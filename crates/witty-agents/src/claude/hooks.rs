@@ -271,7 +271,7 @@ fn cut(s: &str, max: usize) -> String {
 
 /// Cuts a hook payload down to the fields the monitor reads; `None` if it is not a JSON object.
 ///
-/// Keeps the [`KEPT_FIELDS`] that are strings, the first line of `error` and
+/// Keeps the [`KEPT_FIELDS`] that are strings, a true `is_interrupt`, the first line of `error` and
 /// `tool_input.command`, each cut to 2048 characters. Everything else (notably `tool_response`,
 /// which holds a command's whole output) is dropped. The result is compact (no line break): the
 /// adapter's `reduce_hook`, which the hook client sends.
@@ -283,6 +283,9 @@ pub(crate) fn reduce_hook_payload(json: &[u8]) -> Option<Vec<u8>> {
         if let Some(s) = obj.get(key).and_then(Value::as_str) {
             out.insert(key.to_owned(), Value::String(cut(s, MAX_FIELD_CHARS)));
         }
+    }
+    if obj.get("is_interrupt") == Some(&Value::Bool(true)) {
+        out.insert("is_interrupt".into(), Value::Bool(true));
     }
     if let Some(e) = obj.get("error").and_then(Value::as_str) {
         let first = e.lines().next().unwrap_or_default();
@@ -314,6 +317,7 @@ pub(crate) struct HookPayload {
     pub tool_use_id: Option<String>,
     pub command: Option<String>,
     pub error: Option<String>,
+    pub interrupted: bool,
 }
 
 /// Reads a hook payload; `None` if it is not a JSON object with a `hook_event_name`.
@@ -332,6 +336,7 @@ pub(crate) fn parse_hook(json: &[u8]) -> Option<HookPayload> {
             .and_then(Value::as_str)
             .map(str::to_owned),
         error: text("error"),
+        interrupted: v.get("is_interrupt") == Some(&Value::Bool(true)),
     })
 }
 

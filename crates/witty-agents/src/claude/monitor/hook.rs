@@ -65,8 +65,12 @@ fn hook_activity(h: HookPayload) -> Option<ActivityEvent> {
             let error = h.error.unwrap_or_default();
             ActivityEvent::CommandFinished {
                 key,
-                outcome: CommandOutcome::Failed {
-                    exit: exit_code(&error),
+                outcome: if h.interrupted {
+                    CommandOutcome::Interrupted
+                } else {
+                    CommandOutcome::Failed {
+                        exit: exit_code(&error),
+                    }
                 },
                 output: error,
                 at_unix_ms: None,
