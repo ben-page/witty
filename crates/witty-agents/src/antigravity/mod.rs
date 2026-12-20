@@ -97,17 +97,31 @@ impl AntigravityAdapter {
     fn presence(&self) -> Option<PathBuf> {
         Some(self.home.as_ref()?.join("antigravity-cli/presence"))
     }
+}
 
-    fn local_cli(&self, p: &ForegroundProcess) -> bool {
-        interactive(p)
-            && (p.name == "agy"
-                || p.exe
-                    .as_deref()
-                    .and_then(|s| Path::new(s).file_name())
-                    .is_some_and(|n| n == "agy")
-                || self
-                    .presence()
-                    .is_some_and(|dir| locks(p, &dir).next().is_some()))
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Program {
+    #[default]
+    Unknown,
+    Interactive,
+    Excluded,
+}
+
+fn program(p: Option<&ForegroundProcess>, dir: Option<&Path>) -> Program {
+    let Some(p) = p else {
+        return Program::Unknown;
+    };
+    let named = p.name == "agy"
+        || p.exe
+            .as_deref()
+            .and_then(|s| Path::new(s).file_name())
+            .is_some_and(|n| n == "agy");
+    if !named && dir.is_none_or(|dir| locks(p, dir).next().is_none()) {
+        Program::Unknown
+    } else if interactive(p) {
+        Program::Interactive
+    } else {
+        Program::Excluded
     }
 }
 
@@ -120,9 +134,12 @@ impl AgentAdapter for AntigravityAdapter {
         "Antigravity".into()
     }
     fn detect(&self, cx: &DetectContext) -> Detection {
+        let mode = program(cx.foreground.as_ref(), self.presence().as_deref());
         if cx.profile_adapter.as_ref() == Some(&self.id()) {
             Detection::ByProfile
-        } else if cx.foreground.as_ref().is_some_and(|p| self.local_cli(p)) {
+        } else if mode == Program::Excluded {
+            Detection::No
+        } else if mode == Program::Interactive {
             Detection::ByProcess
         } else if cx.hook_seen {
             Detection::ByHook

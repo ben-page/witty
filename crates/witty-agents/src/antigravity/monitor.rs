@@ -5,7 +5,7 @@ use witty_core::{
     AgentInput, AgentMonitor, AgentOutput, AgentSessionId, ForegroundProcess, MonitorContext,
 };
 
-use super::{hooks, interactive, locks};
+use super::{Program, hooks, locks, program};
 
 fn conversation(process: &ForegroundProcess, dir: &Path) -> Option<AgentSessionId> {
     let mut ids = locks(process, dir);
@@ -27,6 +27,7 @@ pub(super) struct Monitor {
     dir: Option<PathBuf>,
     process: Option<(u32, u64, String, Option<String>)>,
     presence: Presence,
+    mode: Program,
     hook: Option<AgentSessionId>,
     session: Option<AgentSessionId>,
     commands: super::activity::Commands,
@@ -47,18 +48,27 @@ impl Monitor {
     }
 
     fn follow(&mut self, next: Option<ForegroundProcess>) {
+        let mode = program(next.as_ref(), self.dir.as_deref());
         let presence = match (&next, &self.dir) {
-            (Some(p), Some(dir)) if interactive(p) && locks(p, dir).next().is_some() => {
+            (Some(p), Some(dir))
+                if mode == Program::Interactive && locks(p, dir).next().is_some() =>
+            {
                 conversation(p, dir).map_or(Presence::Ambiguous, Presence::Unique)
             }
             _ => Presence::Missing,
         };
-        // A new program must establish its own hook identity, even when the pid survived exec.
+        // A startup hook can beat the first poll, while the login shell is
+        // still in front. Bind that hook once, never across PID reuse or exec
+        // of an already identified agent.
         let process = next.map(|p| (p.pid, p.start_ticks, p.name, p.exe));
-        if self.process != process {
+        let reused = matches!((&self.process,&process),
+            (Some((pid,start,..)),Some((new_pid,new_start,..))) if pid==new_pid && start!=new_start);
+        let starting = self.mode == Program::Unknown && mode == Program::Interactive && !reused;
+        if mode == Program::Excluded || (self.process != process && !starting) {
             self.hook = None;
-            self.process = process;
         }
+        self.mode = mode;
+        self.process = process;
         // A vanished lock cannot fall back to an old SessionStart.
         if matches!(presence, Presence::Missing) && !matches!(self.presence, Presence::Missing) {
             self.hook = None;
@@ -97,7 +107,7 @@ impl AgentMonitor for Monitor {
         }
         match input {
             AgentInput::Foreground(p) => self.follow(p),
-            AgentInput::Hook { json } => {
+            AgentInput::Hook { json } if self.mode != Program::Excluded => {
                 let Some(event) = hooks::parse(&json) else {
                     return vec![];
                 };

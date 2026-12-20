@@ -107,7 +107,7 @@ including over SSH. Brief reports omit the title. Renaming a tab never changes w
 After a restart, review the proposed `agy --conversation <id>` command and choose **Run** to continue.
 Witty identifies a local conversation by the single presence lock the CLI holds open. On systems without
 open-file sampling, the session-start hook can supply the ID. If Witty sees several locks or conflicting
-IDs, it leaves the conversation ID out of the proposed command.
+IDs, Witty falls back to your original command. Check any conversation ID in that command before choosing **Run**.
 
 **Command activity requires hooks.** Witty shows shell commands from the main conversation and their
 reported results. It doesn't read Antigravity's conversation database. Status and titles work without hooks.

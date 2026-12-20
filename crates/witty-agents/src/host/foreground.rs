@@ -164,14 +164,7 @@ impl HostThread {
         let active: Vec<_> = self
             .terminals
             .iter()
-            .filter_map(|(&id, t)| {
-                let agent = t.agent.as_ref()?;
-                (t.matched
-                    && !t.foreground_shell
-                    && agent.detection.is_local()
-                    && !self.adapters[agent.adapter].open_dirs.is_empty())
-                .then_some(id)
-            })
+            .filter_map(|(&id, t)| t.tracks_open_files(&self.adapters).then_some(id))
             .collect();
         for terminal in active {
             if self.resolve_foreground(terminal) {
@@ -226,6 +219,15 @@ fn same_program(a: Option<&ForegroundProcess>, b: Option<&ForegroundProcess>) ->
 }
 
 impl Terminal {
+    /// A local foreground process whose session can change between two hooks.
+    pub(super) fn tracks_open_files(&self, adapters: &[super::Registered]) -> bool {
+        self.matched
+            && !self.foreground_shell
+            && self.agent.as_ref().is_some_and(|agent| {
+                agent.detection.is_local() && !adapters[agent.adapter].open_dirs.is_empty()
+            })
+    }
+
     /// Whether a program (not the shell) has the foreground and no adapter recognises any of
     /// its group by process.
     pub(super) fn unrecognised_program(&self) -> bool {

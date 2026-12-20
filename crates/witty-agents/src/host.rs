@@ -770,7 +770,10 @@ impl HostThread {
         let Some(t) = self.terminals.get_mut(&terminal) else {
             return;
         };
-        if !t.hook_seen || t.hook_adapter.as_ref() != adapter {
+        let first = !t.hook_seen || t.hook_adapter.as_ref() != adapter;
+        // A hook can arrive before the next tick sees a new session lock.
+        let refresh = t.tracks_open_files(&self.adapters);
+        if first {
             if let Some(id) = adapter
                 && (!self.adapters.iter().any(|a| a.id == *id)
                     || t.agent
@@ -781,9 +784,9 @@ impl HostThread {
             }
             t.hook_seen = true;
             t.hook_adapter = adapter.cloned();
-            if !t.matched {
-                self.resolve_foreground(terminal);
-            }
+        }
+        let changed = (refresh || (first && !t.matched)) && self.resolve_foreground(terminal);
+        if first || changed {
             self.detect(terminal, true);
         }
         if let Some(id) = adapter {

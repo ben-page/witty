@@ -344,3 +344,44 @@ fn a_user_command_printing_the_marker_is_left_alone() {
     let result: Value = serde_json::from_slice(&next).unwrap();
     assert_eq!(result["witty"]["Stop"][0], current["witty"]["Stop"][0]);
 }
+
+#[test]
+fn a_session_start_can_precede_the_first_foreground_poll() {
+    for initial in [None, Some(process("sh", &[]))] {
+        for detection in [Detection::ByHook, Detection::ByProfile] {
+            let (mut m, _) = adapter().monitor(context(detection, initial.clone()));
+            assert_eq!(m.handle(start(A)), [session(A)]);
+            assert_eq!(
+                m.handle(AgentInput::Foreground(Some(process("agy", &[])))),
+                []
+            );
+            assert_eq!(m.handle(hook(&sample(1))).len(), 1);
+            let mut reused = process("agy", &[]);
+            reused.start_ticks += 1;
+            assert_eq!(
+                m.handle(AgentInput::Foreground(Some(reused))),
+                [AgentOutput::ActivityReset, AgentOutput::SessionCleared]
+            );
+        }
+    }
+}
+
+#[test]
+fn hooks_do_not_override_excluded_cli_modes() {
+    let mut p = process("agy", &[]);
+    p.argv.push("--print".into());
+    let cx = DetectContext {
+        foreground: Some(p.clone()),
+        hook_seen: true,
+        ..Default::default()
+    };
+    assert_eq!(adapter().detect(&cx), Detection::No);
+    let (mut m, _) = adapter().monitor(context(Detection::ByProfile, Some(process("agy", &[]))));
+    assert_eq!(m.handle(start(A)), [session(A)]);
+    assert_eq!(
+        m.handle(AgentInput::Foreground(Some(p))),
+        [AgentOutput::ActivityReset, AgentOutput::SessionCleared]
+    );
+    assert_eq!(m.handle(start(B)), []);
+    assert_eq!(m.handle(hook(&sample(1))), []);
+}

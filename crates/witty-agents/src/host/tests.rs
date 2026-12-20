@@ -845,7 +845,7 @@ fn service_conformance_runs_for_codex() {
 
 #[test]
 fn a_matched_process_can_open_and_change_its_lock_after_detection() {
-    struct LateLock(std::cell::Cell<u8>);
+    struct LateLock(Arc<AtomicUsize>);
     impl ProcessLookup for LateLock {
         fn foreground(&self, pid: u32) -> Option<ForegroundProcess> {
             Some(ForegroundProcess {
@@ -856,8 +856,7 @@ fn a_matched_process_can_open_and_change_its_lock_after_detection() {
         }
 
         fn open_files(&self, _: u32, dirs: &[String]) -> Vec<String> {
-            let turn = self.0.get();
-            self.0.set(turn + 1);
+            let turn = self.0.load(Ordering::Relaxed);
             if turn == 0 {
                 return vec![];
             }
@@ -867,19 +866,38 @@ fn a_matched_process_can_open_and_change_its_lock_after_detection() {
             )]
         }
     }
+    let turn = Arc::new(AtomicUsize::new(0));
     let adapter = crate::AntigravityAdapter::new(Some("/gemini".into()), vec![]);
+    let id = adapter.id();
     let (tx, rx) = unbounded();
     let mut h = HostThread::new(
         vec![Registered::read(Arc::new(adapter)).unwrap()],
         Box::new(NoStore),
         Arc::new(ChanSink(tx)),
-        Box::new(LateLock(0.into())),
+        Box::new(LateLock(turn.clone())),
         AgentHostConfig::default(),
     );
     start(&mut h, 1);
     assert!(has_monitor(&h, 1));
     for n in [1, 2] {
+        turn.store(n, Ordering::Relaxed);
         h.tick();
         assert!(rx.try_iter().any(|e| matches!(e,AgentEvent::Session{session,..} if session.as_str().ends_with(&format!("{n:012}")))));
     }
+
+    // A switch immediately followed by a tool call must not lose the command
+    // while waiting for the next tick.
+    let event = |n, event: &str| {
+        let session = format!("cccc0004-cccc-4ccc-8ccc-{n:012}");
+        serde_json::json!({"hookEventName":event,"conversationId":session,"rootConversationId":session,
+            "toolCall":{"name":"run_command","id":"a","args":{"CommandLine":"pwd"}}}).to_string().into_bytes()
+    };
+    h.on_hook(t(1), Some(&id), event(2, "SessionStart"));
+    turn.store(3, Ordering::Relaxed);
+    h.on_hook(t(1), Some(&id), event(3, "SessionStart"));
+    h.on_hook(t(1), Some(&id), event(3, "PreToolUse"));
+    assert!(
+        rx.try_iter()
+            .any(|e| matches!(e, AgentEvent::Activity { .. }))
+    );
 }
