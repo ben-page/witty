@@ -7,7 +7,7 @@ use std::fmt;
 
 use super::{
     AgentAdapter, AgentInput, AgentIntegration, AgentMonitor, AgentOutput, DetectContext,
-    Detection, ForegroundProcess, MAX_HOOK_PAYLOAD, MonitorContext,
+    Detection, ForegroundProcess, MAX_FIND_DEPTH, MAX_HOOK_PAYLOAD, MonitorContext,
 };
 use crate::ids::TerminalId;
 
@@ -46,7 +46,7 @@ fn assert_reads_ask_for_bytes(outs: &[AgentOutput], what: &str) {
     );
 }
 
-fn assert_finds_name_one_file(outs: &[AgentOutput], what: &str) {
+fn assert_valid_finds(outs: &[AgentOutput], what: &str) {
     for o in outs {
         if let AgentOutput::Find { root, file_name } = o {
             let one_file = !file_name.is_empty()
@@ -57,6 +57,20 @@ fn assert_finds_name_one_file(outs: &[AgentOutput], what: &str) {
                 one_file && std::path::Path::new(root).is_absolute(),
                 "a Find must name one file in an absolute folder: {root:?}, {file_name:?} ({what})"
             );
+        } else if let AgentOutput::FindNested {
+            root,
+            depth,
+            suffix,
+        } = o
+        {
+            assert!(
+                std::path::Path::new(root).is_absolute()
+                    && !root.contains('\0')
+                    && (1..=MAX_FIND_DEPTH).contains(depth)
+                    && !suffix.is_empty()
+                    && !suffix.contains(['/', '\0']),
+                "a FindNested needs an absolute root, valid depth and suffix: {root:?}, {depth}, {suffix:?} ({what})"
+            );
         }
     }
 }
@@ -65,7 +79,7 @@ fn assert_finds_name_one_file(outs: &[AgentOutput], what: &str) {
 fn check_outputs(outs: &[AgentOutput], what: &str) {
     assert_no_activity(outs, what);
     assert_reads_ask_for_bytes(outs, what);
-    assert_finds_name_one_file(outs, what);
+    assert_valid_finds(outs, what);
 }
 
 /// The start of `input`'s debug form, at most [`WHAT_CHARS`] characters, formatted no further
@@ -88,6 +102,16 @@ fn describe(input: &AgentInput) -> String {
     // An error only means the description is full.
     let _ = fmt::write(&mut b, format_args!("{input:?}"));
     b.0
+}
+
+/// Malformed paths alongside a plausible match for the request.
+fn garbage_paths(inside: String) -> Vec<String> {
+    vec![
+        String::new(),
+        "relative".into(),
+        "/no/such/../../etc/passwd".into(),
+        inside,
+    ]
 }
 
 /// Answer an actual request, keeping its path or search keys. A sample read
@@ -119,12 +143,21 @@ fn answer(request: AgentOutput, big: &[u8], files: &[(&str, &[u8])]) -> Vec<Agen
             vec![AgentInput::Found {
                 root,
                 file_name,
-                paths: vec![
-                    String::new(),
-                    "relative".into(),
-                    "/no/such/../../etc/passwd".into(),
-                    inside,
-                ],
+                paths: garbage_paths(inside),
+            }]
+        }
+        AgentOutput::FindNested {
+            root,
+            depth,
+            suffix,
+        } => {
+            let folders = "/no-such".repeat(usize::from(depth));
+            let inside = format!("{root}{folders}/file{suffix}");
+            vec![AgentInput::FoundNested {
+                root,
+                depth,
+                suffix,
+                paths: garbage_paths(inside),
             }]
         }
         _ => Vec::new(),
@@ -135,7 +168,10 @@ fn answer(request: AgentOutput, big: &[u8], files: &[(&str, &[u8])]) -> Vec<Agen
 fn is_request(o: &AgentOutput) -> bool {
     matches!(
         o,
-        AgentOutput::Read { .. } | AgentOutput::Watch { .. } | AgentOutput::Find { .. }
+        AgentOutput::Read { .. }
+            | AgentOutput::Watch { .. }
+            | AgentOutput::Find { .. }
+            | AgentOutput::FindNested { .. }
     )
 }
 
@@ -227,6 +263,12 @@ fn garbage_inputs(samples: &[DetectContext], big: &[u8]) -> Vec<AgentInput> {
         inputs.push(AgentInput::Found {
             root: "/no/such".into(),
             file_name: "x".into(),
+            paths: paths.clone(),
+        });
+        inputs.push(AgentInput::FoundNested {
+            root: "/no/such".into(),
+            depth: 1,
+            suffix: "x".into(),
             paths,
         });
     }
@@ -238,11 +280,11 @@ fn garbage_inputs(samples: &[DetectContext], big: &[u8]) -> Vec<AgentInput> {
 ///
 /// Checks that `id` answers the same on every call, an empty context detects `No`, `detect`
 /// accepts every one of `samples`, and a monitor survives garbage: a fixed stream of inputs (odd
-/// and sampled foreground processes, garbage and large file reads, growth, hooks and `Found`
-/// answers), then garbage answers to the `Read`s, `Watch`es and `Find`s it asked for, from its
-/// start on (at most 64 answers). Through all of it the monitor must never emit `Activity`;
-/// every `Read` it asks for must name a `max_bytes` above zero, and every `Find` an absolute
-/// `root` and a `file_name` of one component. An adapter with an
+/// and sampled foreground processes, garbage and large file reads, growth, hooks and both
+/// kinds of find answers), then garbage answers to the reads, watches and finds it asked for,
+/// from its start on (at most 64 answers). The monitor must never emit `Activity`. Every
+/// `Read` must name a positive `max_bytes`. Both finds require an absolute `root`, with one
+/// file name for `Find` or a valid depth and suffix for `FindNested`. An adapter with an
 /// [`integration`](AgentAdapter::integration) is also held to the integration's contract.
 ///
 /// # Panics

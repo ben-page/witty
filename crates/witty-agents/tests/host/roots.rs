@@ -248,3 +248,52 @@ fn a_find_outside_the_roots_finds_nothing() {
         ]
     );
 }
+
+#[test]
+fn a_nested_find_outside_the_roots_finds_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    let root = base.join("root");
+    let outside = base.join("root-evil");
+    for folder in [&root, &outside] {
+        fs::create_dir_all(folder.join("day")).unwrap();
+        fs::write(folder.join("day/rollout-X"), "x").unwrap();
+    }
+    let escape = root.join("../root-evil");
+    let normalised = root.join("missing/..");
+    let find = |folder: &Path| AgentOutput::FindNested {
+        root: folder.to_str().unwrap().to_owned(),
+        depth: 1,
+        suffix: "-X".into(),
+    };
+    let scripted = Scripted::new("s1").rooted(&[&root]).asking(vec![
+        find(&outside),
+        find(&escape),
+        find(Path::new("relative")),
+        find(&normalised),
+    ]);
+    let h = scripted_host(vec![scripted]);
+    h.claude_in(1);
+    let last = format!(
+        "nested {} 1 -X {}/day/rollout-X",
+        normalised.display(),
+        root.display()
+    );
+    let seen = h.collect_until("the last answer", |e| titled(e, &last));
+    let titles: Vec<&str> = seen
+        .iter()
+        .filter_map(|e| match e {
+            AgentEvent::Title { title, .. } => Some(title.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        titles,
+        [
+            format!("nested {} 1 -X ", outside.display()),
+            format!("nested {} 1 -X ", escape.display()),
+            "nested relative 1 -X ".to_owned(),
+            last,
+        ]
+    );
+}

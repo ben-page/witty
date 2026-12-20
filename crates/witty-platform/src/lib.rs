@@ -16,7 +16,7 @@
 //!   handle; a FIFO or other non-regular file at a private path refused without waiting), no-follow opens and
 //!   the `flock` locks ([`lock_server`], [`lock_state`], and [`lock_file`], a lock file waited on for a bound).
 //! - Finding a file (`unix/find.rs`): [`child_folders_holding`], the child folders of a folder that hold a regular
-//!   file, read through the open folder, never through a symlink, and capped.
+//!   file, and [`nested_files`], a search at an exact depth. Both are capped and use open folder handles.
 //! - Replacing a file (`unix/replace.rs`): [`replace_file`], one temp-file-and-rename writer whose fixed
 //!   guarantees are its own and whose choices ([`ReplaceOptions`]: the mode, a symlink, the folder sync, the
 //!   [`FileStamp`] check) each caller names; [`remove_stale_temps`] sweeps the temp files of crashed saves.
@@ -149,7 +149,7 @@ pub use unix::files::{
     open_read_no_follow, open_read_nonblocking, open_regular, open_write_no_ctty, owned_by_us,
 };
 #[cfg(unix)]
-pub use unix::find::{ChildFolders, child_folders_holding};
+pub use unix::find::{ChildFolders, child_folders_holding, nested_files};
 #[cfg(all(unix, target_os = "linux"))]
 pub use unix::ipc::listener_from_fd;
 #[cfg(unix)]

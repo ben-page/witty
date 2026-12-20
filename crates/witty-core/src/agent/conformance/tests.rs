@@ -373,3 +373,48 @@ fn the_object_check_accepts_exactly_one_json_object_on_one_line() {
     let deep = format!("{{\"a\":{}{}}}", "[".repeat(1000), "]".repeat(1000));
     assert!(!is_one_json_object(deep.as_bytes()), "nesting is bounded");
 }
+
+#[test]
+#[should_panic(expected = "FindNested")]
+fn conformance_rejects_a_relative_nested_root() {
+    check_outputs(
+        &[AgentOutput::FindNested {
+            root: "relative".into(),
+            depth: 3,
+            suffix: "-x".into(),
+        }],
+        "monitor start",
+    );
+}
+
+#[test]
+fn conformance_answers_nested_requests_with_garbage() {
+    let request = AgentOutput::FindNested {
+        root: "/sessions".into(),
+        depth: 3,
+        suffix: "-x".into(),
+    };
+    assert!(is_request(&request));
+    let answers = answer(request, &[], &[]);
+    let [
+        AgentInput::FoundNested {
+            root,
+            depth,
+            suffix,
+            paths,
+        },
+    ] = answers.as_slice()
+    else {
+        panic!("expected FoundNested, got {answers:?}");
+    };
+    assert_eq!(
+        (root.as_str(), *depth, suffix.as_str()),
+        ("/sessions", 3, "-x")
+    );
+    assert!(paths.iter().any(String::is_empty));
+    assert!(
+        paths.iter().any(|p| p.starts_with("/sessions/")
+            && p.ends_with("-x")
+            && p.matches('/').count() == 5)
+    );
+}

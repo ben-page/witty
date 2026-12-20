@@ -2,8 +2,13 @@
 
 use std::fs::File;
 use std::io;
+use std::os::fd::OwnedFd;
+use std::path::Path;
 
-use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, openat, statat};
+use rustix::fs::{AtFlags, Dir, FileType, Mode, openat, statat};
+use witty_core::MAX_FIND_DEPTH;
+
+use super::files::{directory_flags, open_dir_no_follow};
 
 /// The child folders of a folder that hold a file, as [`child_folders_holding`] found them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,17 +78,97 @@ pub fn child_folders_holding(
 
 /// Whether the child folder `child` of `dir` (not a symlink) holds a regular file `file_name` (not a symlink).
 fn holds_regular_file(dir: &File, child: &std::ffi::CStr, file_name: &str) -> bool {
-    let Ok(fd) = openat(
-        dir,
-        child,
-        // `NONBLOCK` as well: should a FIFO ever pass `DIRECTORY`, its open still does not wait.
-        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
-        Mode::empty(),
-    ) else {
+    let Ok(fd) = openat(dir, child, directory_flags(), Mode::empty()) else {
         return false;
     };
-    statat(&fd, file_name, AtFlags::SYMLINK_NOFOLLOW)
+    is_regular(&fd, file_name)
+}
+
+fn is_regular(dir: &OwnedFd, name: &str) -> bool {
+    statat(dir, name, AtFlags::SYMLINK_NOFOLLOW)
         .is_ok_and(|st| FileType::from_raw_mode(st.st_mode) == FileType::RegularFile)
+}
+
+/// Regular files ending in `suffix` exactly `depth` folders below a normalised
+/// absolute `root`. Visits child folders in descending name order, never follows
+/// symlinks and skips unreadable children and non-UTF-8 paths. At most `max_entries`
+/// entries besides `.` and `..` are read across all folders, including nonmatches.
+/// Stops as soon as `max_found` paths have been found.
+///
+/// # Errors
+/// `InvalidInput` for a relative root, a parent component, a depth outside
+/// `1..=MAX_FIND_DEPTH` or an empty suffix or one containing `/` or NUL.
+/// Also returns errors from opening or reading the root.
+pub fn nested_files(
+    root: &Path,
+    depth: u8,
+    suffix: &str,
+    max_entries: usize,
+    max_found: usize,
+) -> io::Result<Vec<String>> {
+    if !(1..=MAX_FIND_DEPTH).contains(&depth) || suffix.is_empty() || suffix.contains(['/', '\0']) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let dir = open_dir_no_follow(root)?;
+    let mut search = NestedSearch {
+        entries_left: max_entries,
+        max_found,
+        suffix,
+        paths: Vec::new(),
+    };
+    search.visit(&dir, root, depth)?;
+    Ok(search.paths)
+}
+
+struct NestedSearch<'a> {
+    entries_left: usize,
+    max_found: usize,
+    suffix: &'a str,
+    paths: Vec<String>,
+}
+
+impl NestedSearch<'_> {
+    fn done(&self) -> bool {
+        self.entries_left == 0 || self.paths.len() >= self.max_found
+    }
+
+    fn visit(&mut self, dir: &OwnedFd, path: &Path, depth: u8) -> io::Result<()> {
+        // Only the intermediate levels need sorting. Stream the leaves so a full
+        // answer stops the search even in the middle of a large day folder.
+        let mut children = Vec::new();
+        let mut entries = Dir::read_from(dir)?;
+        while !self.done() {
+            let Some(entry) = entries.next() else { break };
+            let entry = entry?;
+            let raw = entry.file_name();
+            if raw == c"." || raw == c".." {
+                continue;
+            }
+            self.entries_left -= 1;
+            let Ok(name) = raw.to_str() else { continue };
+            if depth > 0 {
+                if matches!(entry.file_type(), FileType::Directory | FileType::Unknown) {
+                    children.push(name.to_owned());
+                }
+            } else if name.ends_with(self.suffix)
+                && is_regular(dir, name)
+                && let Some(file) = path.join(name).to_str()
+            {
+                self.paths.push(file.to_owned());
+            }
+        }
+        children.sort_unstable();
+        for name in children.into_iter().rev() {
+            if self.done() {
+                break;
+            }
+            if let Ok(child) = openat(dir, &name, directory_flags(), Mode::empty()) {
+                // An unreadable child does not hide the rest of this folder.
+                let _ = self.visit(&child, &path.join(name), depth - 1);
+            }
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -91,7 +176,6 @@ mod tests {
     use super::*;
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
-    use std::path::Path;
     use std::time::Duration;
 
     fn touch(path: &Path) {
@@ -101,6 +185,25 @@ mod tests {
 
     fn open(path: &Path) -> File {
         File::open(path).expect("open dir")
+    }
+
+    #[test]
+    fn nested_find_spends_no_more_entries_after_the_last_path() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let base = &dir.path().canonicalize().expect("absolute tempdir");
+        touch(&base.join("b/first.x"));
+        touch(&base.join("b/second.x"));
+        touch(&base.join("a/third.x"));
+        let mut search = NestedSearch {
+            entries_left: 9,
+            max_found: 1,
+            suffix: ".x",
+            paths: Vec::new(),
+        };
+        let root = open_dir_no_follow(base).expect("open");
+        search.visit(&root, base, 1).expect("visit");
+        assert_eq!(search.paths.len(), 1);
+        assert_eq!(search.entries_left, 6, "two folders and just one match");
     }
 
     #[test]

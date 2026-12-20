@@ -2,7 +2,7 @@
 //! adapters, and the agent host that runs them.
 //!
 //! Adapters are pure logic. They never touch the filesystem: a monitor asks the agent host for
-//! reads and watches with [`AgentOutput`](witty_core::AgentOutput) messages and gets the
+//! reads, finds and watches with [`AgentOutput`](witty_core::AgentOutput) messages and gets the
 //! answers back as [`AgentInput`](witty_core::AgentInput)s. The [`AgentHost`] is the one
 //! thread that does that I/O, takes hook events from the hook socket, and writes an adapter's
 //! global integration after the user's consent. The server sees it as an [`AgentService`] and
@@ -24,9 +24,16 @@
 //!   symlinked file, a FIFO or a folder named `file_name` is never found. A `root` that cannot
 //!   be searched, or a `file_name` that is not one component, finds nothing. `root` and
 //!   `file_name` are echoed as asked.
+//! - `FindNested` answers `FoundNested` with regular files ending in `suffix` exactly `depth`
+//!   folders below `root`. At every level the host visits child folders in descending name
+//!   order (newest dates first) and returns paths on the normalised root in discovery order.
+//!   It stops at 16,384 entries across the tree (including nonmatches) or 8 paths. It follows
+//!   no symlink, including in the root. An unreadable or relative root, a depth outside
+//!   `1..=4`, or a suffix empty or containing `/` or NUL finds nothing. The answer echoes
+//!   `root`, `depth` and `suffix` as asked.
 //! - Reads, watches and finds are confined to the adapter's `file_roots` (read and normalised
 //!   once at registration, compared lexically by component): outside them a `Read` answers
-//!   `FileMissing`, a `Watch` is not started and a `Find` finds nothing.
+//!   `FileMissing`, a `Watch` is not started and neither kind of find returns paths.
 //! - `Watch` of a file that does not exist yet keeps watching: the host delivers its bytes once it
 //!   appears (Claude Code writes a new session's transcript only after the first message).
 //!   Watched files are opened without following a symlink and checked every poll interval

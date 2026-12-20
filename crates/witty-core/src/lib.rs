@@ -34,7 +34,7 @@ pub use agent::{
     ActivityEvent, ActivityKey, AdapterId, AgentAdapter, AgentError, AgentEvent, AgentInput,
     AgentIntegration, AgentMonitor, AgentOutput, AgentSessionId, CommandOutcome, ConsentChoiceCore,
     DetectContext, Detection, ForegroundProcess, GlobalIntegration, IntegrationError, LaunchPlan,
-    LaunchRequest, MAX_ADAPTER_ID, MAX_HOOK_PAYLOAD, MAX_KEY_LEN, MonitorContext,
+    LaunchRequest, MAX_ADAPTER_ID, MAX_FIND_DEPTH, MAX_HOOK_PAYLOAD, MAX_KEY_LEN, MonitorContext,
 };
 pub use client_state::{
     ClientState, DEFAULT_SCRATCH_HEIGHT, MAX_SCRATCH_HEIGHT, MIN_SCRATCH_HEIGHT, OverviewGrouping,

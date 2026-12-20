@@ -3,7 +3,7 @@
 
 use std::fs::{File, OpenOptions};
 use std::io;
-use std::os::fd::{AsFd, BorrowedFd};
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -84,6 +84,52 @@ fn open_private(path: &Path) -> io::Result<File> {
 /// The refusal of a FIFO, a device, a socket or a folder where a regular file was expected.
 fn not_a_regular_file() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, "not a regular file")
+}
+
+/// Flags for a directory opened one component at a time. Even a FIFO swapped
+/// in for the directory must never block the caller.
+pub(super) fn directory_flags() -> OFlags {
+    OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC
+}
+
+/// A searchable ancestor (for example a 0711 /home) need not permit listing.
+/// Use a search-only handle where available, still refusing symlinks.
+fn ancestor_flags() -> OFlags {
+    #[cfg(target_os = "linux")]
+    let access = OFlags::PATH;
+    #[cfg(target_os = "macos")]
+    let access = OFlags::from_bits_retain(nix::libc::O_SEARCH.cast_unsigned());
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    let access = OFlags::RDONLY | OFlags::NONBLOCK;
+
+    access | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC
+}
+
+/// Opens a normalised absolute folder without following symlinks in any component.
+/// Each lookup starts from the handle opened at the previous step.
+pub(super) fn open_dir_no_follow(path: &Path) -> io::Result<OwnedFd> {
+    use rustix::fs::{Mode, open, openat};
+    use std::path::Component;
+
+    let mut parts = path.components();
+    if parts.next() != Some(Component::RootDir) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let flags = |remaining: &Path| {
+        if remaining.as_os_str().is_empty() {
+            directory_flags()
+        } else {
+            ancestor_flags()
+        }
+    };
+    let mut dir = open("/", flags(parts.as_path()), Mode::empty())?;
+    while let Some(part) = parts.next() {
+        let Component::Normal(name) = part else {
+            return Err(io::ErrorKind::InvalidInput.into());
+        };
+        dir = openat(&dir, name, flags(parts.as_path()), Mode::empty())?;
+    }
+    Ok(dir)
 }
 
 /// Opens `path` for reading without following a symlink in its last component (`O_NOFOLLOW`)

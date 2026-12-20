@@ -169,7 +169,7 @@ impl AgentMonitor for ClaudeMonitor {
     fn handle(&mut self, input: AgentInput) -> Vec<AgentOutput> {
         let mut out = Vec::new();
         match input {
-            AgentInput::TerminalTitle(_) => {}
+            AgentInput::TerminalTitle(_) | AgentInput::FoundNested { .. } => {}
             AgentInput::Foreground(Some(p)) => self.follow(&p, &mut out),
             AgentInput::Foreground(None) => self.unfollow(),
             AgentInput::Tick => self.request_pidfile(&mut out),

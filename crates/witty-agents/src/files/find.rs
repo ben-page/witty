@@ -7,9 +7,9 @@ use std::path::Path;
 use witty_core::AgentInput;
 use witty_platform::{child_folders_holding, open_read_no_follow};
 
-/// Most entries of the root one Find reads; past it the answer may miss files.
+/// Most entries one find reads, across every folder it visits.
 pub(crate) const MAX_FIND_ENTRIES: usize = 16_384;
-/// Most files one Find names.
+/// Most files one find names.
 pub(crate) const MAX_FOUND: usize = 8;
 
 /// Answers a Find of `file_name` in the child folders of `root`, opened at `open_root` (its

@@ -284,6 +284,7 @@ impl Driver {
             }
             AgentOutput::Unwatch { path } => self.watches.retain(|(p, _)| *p != path),
             AgentOutput::Find { root, file_name } => queue.push_back(find(&root, &file_name)),
+            AgentOutput::FindNested { .. } => unreachable!("Claude Code only requests Find"),
         }
     }
 

@@ -1,4 +1,4 @@
-//! The host's file access for monitors: one-off reads and polled watches (the host contract in
+//! The host's file access for monitors: one-off reads, finds and polled watches (the host contract in
 //! the crate docs).
 
 use std::fs::{File, Metadata};
@@ -10,8 +10,10 @@ use witty_core::AgentInput;
 use witty_platform::{file_identity, open_read_no_follow, open_read_nonblocking};
 
 mod find;
+mod find_nested;
 
 pub(crate) use find::find_at;
+pub(crate) use find_nested::find_nested_at;
 
 /// Most bytes a read returns: [`read_capped`] cuts a longer file, and a monitor's `Read` answers
 /// `FileMissing` for one.

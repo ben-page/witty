@@ -320,5 +320,22 @@ fn act(out: &mut Out<'_>, agent: &mut Agent, o: AgentOutput, queue: &mut VecDequ
                 });
             }
         }
+        AgentOutput::FindNested {
+            root,
+            depth,
+            suffix,
+        } => {
+            if let Some(open) = files::confine(&agent.roots, &root) {
+                queue.push_back(files::find_nested_at(&open, &root, depth, &suffix));
+            } else {
+                tracing::debug!(root = %root.escape_debug(), "agent nested find outside its file roots");
+                queue.push_back(AgentInput::FoundNested {
+                    root,
+                    depth,
+                    suffix,
+                    paths: Vec::new(),
+                });
+            }
+        }
     }
 }

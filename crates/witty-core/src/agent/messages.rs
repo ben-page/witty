@@ -51,6 +51,17 @@ pub enum AgentInput {
         /// sorted by child folder. Empty when nothing was found or the Find was refused.
         paths: Vec<String>,
     },
+    /// The answer to [`AgentOutput::FindNested`].
+    FoundNested {
+        /// The folder searched, exactly as asked.
+        root: String,
+        /// The depth searched, exactly as asked.
+        depth: u8,
+        /// The file name ending, exactly as asked.
+        suffix: String,
+        /// Paths on the normalised root in discovery order. Empty on refusal or no match.
+        paths: Vec<String>,
+    },
 }
 
 /// A request or fact a monitor hands the host.
@@ -94,6 +105,21 @@ pub enum AgentOutput {
         root: String,
         /// The file looked for in each child folder: one component.
         file_name: String,
+    },
+    /// Find regular files whose names end with `suffix` exactly `depth` folders below `root`.
+    /// The host visits child folders in descending name order at every level (newest dates
+    /// first), without following symlinks. It stops at `MAX_FIND_ENTRIES` (16,384 entries
+    /// across the whole tree, including nonmatches) or `MAX_FOUND` (8 paths).
+    /// [`AgentInput::FoundNested`] returns paths in discovery order, or none if `root` is
+    /// relative or outside the adapter's file roots, `depth` is outside `1..=4`, or `suffix`
+    /// is empty or contains `/` or NUL.
+    FindNested {
+        /// The absolute folder to search.
+        root: String,
+        /// The exact number of folders between the root and the file.
+        depth: u8,
+        /// The ending of the file name to match.
+        suffix: String,
     },
 }
 

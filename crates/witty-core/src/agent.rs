@@ -19,6 +19,8 @@ pub use messages::{ActivityEvent, AgentInput, AgentOutput, CommandOutcome};
 pub const MAX_ADAPTER_ID: usize = 64;
 /// Longest [`AgentSessionId`] and [`ActivityKey`], in bytes.
 pub const MAX_KEY_LEN: usize = 128;
+/// Most levels of folders a monitor may search with [`AgentOutput::FindNested`].
+pub const MAX_FIND_DEPTH: u8 = 4;
 /// Longest hook payload the hook client reads and hands to
 /// [`AgentIntegration::reduce_hook`], in bytes.
 pub const MAX_HOOK_PAYLOAD: usize = 16 * 1024 * 1024;
@@ -291,9 +293,9 @@ pub trait AgentAdapter: Send + Sync {
     fn integration(&self) -> Option<&dyn AgentIntegration> {
         None
     }
-    /// The absolute folders the adapter's monitors may read and watch, each also covering what
-    /// is inside it. The host reads them once at start and answers a read outside them
-    /// `FileMissing` and starts no such watch (ADR-0019); the default, none, reads nothing.
+    /// The absolute folders the adapter's monitors may read, watch and search, including their
+    /// contents. The host reads them once at start. Outside them a read answers `FileMissing`,
+    /// no watch starts and both kinds of find return no paths (ADR-0019). The default grants none.
     fn file_roots(&self) -> Vec<String> {
         Vec::new()
     }

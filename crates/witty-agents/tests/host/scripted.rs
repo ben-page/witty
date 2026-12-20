@@ -159,6 +159,12 @@ impl AgentMonitor for EchoMonitor {
                 file_name,
                 paths,
             } => format!("found {root} {file_name} {}", paths.join(",")),
+            AgentInput::FoundNested {
+                root,
+                depth,
+                suffix,
+                paths,
+            } => format!("nested {root} {depth} {suffix} {}", paths.join(",")),
             _ => return Vec::new(),
         };
         vec![AgentOutput::Title(title)]
