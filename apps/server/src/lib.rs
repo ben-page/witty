@@ -138,7 +138,7 @@ pub struct Services {
 
 /// Builds the server's services as `c` says: the shell integration folder in
 /// `c.runtime`, installed now or later as `c.shell_integration` says, the agent
-/// host (Claude Code, Codex and generic adapters, the consent store in `c.state`, the
+/// host (Claude Code, Codex, Antigravity and generic adapters, the consent store in `c.state`, the
 /// hook socket in `c.runtime`, bound now or given later as `c.hook_socket`
 /// says) and the git context host.
 ///

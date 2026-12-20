@@ -18,8 +18,11 @@ pub fn agy() -> ParityCase {
             HOOK_COMMAND.map(String::from).to_vec(),
         )),
         mark: |row| match row {
-            Row::BuiltinProfile => Mark::KnownGap(744),
-            Row::DetectByStatus
+            Row::UserDocs
+            | Row::ActivityFromFiles
+            | Row::ActivityFromHooks
+            | Row::BuiltinProfile
+            | Row::DetectByStatus
             | Row::FileRoots
             | Row::DetectByProfile
             | Row::DetectByProcess
@@ -28,9 +31,7 @@ pub fn agy() -> ParityCase {
             | Row::SessionAndTitle
             | Row::Resume
             | Row::BehindShell => Mark::Supported,
-            Row::ActivityFromFiles | Row::ActivityFromHooks => Mark::KnownGap(747),
             Row::LaunchHooks | Row::GlobalHooks => Mark::KnownGap(748),
-            Row::UserDocs => Mark::KnownGap(749),
         },
         expect: Expect {
             id: "antigravity",
@@ -60,7 +61,7 @@ pub fn agy() -> ParityCase {
                 "/work/gemini/antigravity-cli/oauth_creds.json".into(),
                 "/work/gemini/oauth_creds.json".into(),
             ],
-            ..scenario(include_str!("../../fixtures/parity/agy/hooks.jsonl"), 10)
+            ..scenario(include_str!("../../fixtures/parity/agy/hooks.jsonl"), 9)
         },
     }
 }

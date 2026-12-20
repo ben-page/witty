@@ -114,7 +114,7 @@ fn order(agent: &InstalledAgent) -> (u8, &str) {
     let rank = match id {
         witty_agents::CLAUDE_CODE_ID => 0,
         "codex" => 1,
-        "agy" => 2,
+        "antigravity" => 2,
         _ => 3,
     };
     (rank, id)
@@ -162,7 +162,6 @@ mod tests {
         let candidates = [
             ("zzz", "zzz"),
             ("aaa-other", "other"),
-            ("agy", "agy"),
             ("claude-code", "claude"),
         ]
         .map(|(id, command)| InstalledAgent {
@@ -174,6 +173,7 @@ mod tests {
             Box::new(FakeFinder(found)),
             &[
                 Arc::new(CodexAdapter::new(None)),
+                Arc::new(witty_agents::AntigravityAdapter::new(None, vec![])),
                 Arc::new(GenericAdapter::new()),
             ],
         );
@@ -189,7 +189,7 @@ mod tests {
         let found = agents(&["other", "codex", "agy", "zzz", "claude"]);
         assert_eq!(
             found.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
-            ["claude-code", "codex", "agy", "aaa-other", "zzz"]
+            ["claude-code", "codex", "antigravity", "aaa-other", "zzz"]
         );
         assert_eq!(
             found[0].command.as_slice(),

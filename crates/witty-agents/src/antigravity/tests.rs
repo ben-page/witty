@@ -201,3 +201,132 @@ fn only_uuid_sessions_resume() {
         assert!(resume(id).is_none());
     }
 }
+
+use serde_json::{Value, json};
+use witty_core::{ActivityEvent, CommandOutcome};
+
+fn sample(n: usize) -> Value {
+    serde_json::from_str(
+        include_str!("../../tests/fixtures/parity/agy/hooks.jsonl")
+            .lines()
+            .nth(n)
+            .unwrap(),
+    )
+    .unwrap()
+}
+
+fn hook(v: &Value) -> AgentInput {
+    let json = adapter()
+        .integration()
+        .unwrap()
+        .reduce_hook(v.to_string().as_bytes())
+        .unwrap();
+    AgentInput::Hook { json }
+}
+
+#[test]
+fn foreign_child_is_ignored() {
+    let mut m = locked();
+    assert_eq!(m.handle(hook(&sample(6))), []);
+    assert_eq!(m.handle(hook(&sample(7))), []);
+    let mut foreign = sample(1);
+    foreign["conversationId"] = json!(B);
+    foreign["rootConversationId"] = json!(B);
+    assert_eq!(m.handle(hook(&foreign)), []);
+    assert_eq!(m.handle(hook(&sample(1))).len(), 1);
+}
+
+#[test]
+fn duplicate_finish_is_idempotent() {
+    let mut m = locked();
+    assert_eq!(m.handle(hook(&sample(1))).len(), 1);
+    assert_eq!(m.handle(hook(&sample(1))), []);
+    let out = m.handle(hook(&sample(2)));
+    assert!(
+        matches!(&out[..],[AgentOutput::Activity(ActivityEvent::CommandFinished{outcome:CommandOutcome::Passed,output,..})] if output.contains("/work/project"))
+    );
+    assert_eq!(m.handle(hook(&sample(2))), []);
+    assert_eq!(m.handle(hook(&sample(1))), []);
+}
+
+#[test]
+fn late_finish_cannot_cross_sessions() {
+    let (mut m, _) = adapter().monitor(context(Detection::ByHook, None));
+    m.handle(start(A));
+    assert_eq!(m.handle(hook(&sample(1))).len(), 1);
+    m.handle(start(B));
+    let changed = |n| {
+        let mut v = sample(n);
+        v["conversationId"] = json!(B);
+        v["rootConversationId"] = json!(B);
+        hook(&v)
+    };
+    assert_eq!(m.handle(changed(1)).len(), 1);
+    assert_eq!(m.handle(hook(&sample(2))), []);
+    assert_eq!(m.handle(changed(2)).len(), 1);
+}
+
+#[test]
+fn malformed_result_cannot_report_success() {
+    for (result, error) in [
+        ("noise\nCommand exited with code 0.", ""),
+        ("Command exited with code 0.extra", ""),
+        ("Command exited with code 0.", "failed"),
+        ("", ""),
+    ] {
+        let mut m = locked();
+        m.handle(hook(&sample(1)));
+        let mut post = sample(2);
+        post["result"] = json!(result);
+        post["error"] = json!(error);
+        assert!(matches!(
+            &m.handle(hook(&post))[..],
+            [AgentOutput::Activity(ActivityEvent::CommandFinished {
+                outcome: CommandOutcome::Failed { exit: None },
+                ..
+            })]
+        ));
+    }
+}
+
+#[test]
+fn a_stop_waits_for_background_commands_and_closes_missing_posts() {
+    let mut m = locked();
+    m.handle(hook(&sample(1)));
+    let mut stop = sample(8);
+    stop["fullyIdle"] = json!(false);
+    assert_eq!(m.handle(hook(&stop)), []);
+    stop["fullyIdle"] = json!(true);
+    assert!(matches!(
+        &m.handle(hook(&stop))[..],
+        [AgentOutput::Activity(ActivityEvent::CommandFinished {
+            outcome: CommandOutcome::Interrupted,
+            ..
+        })]
+    ));
+    assert_eq!(m.handle(hook(&sample(2))), []);
+}
+
+#[test]
+fn tool_hooks_are_bounded_and_exclude_other_tools() {
+    let mut v = sample(1);
+    v["toolCall"]["args"]["CommandLine"] = json!("\0".repeat(100_000));
+    v["lastUserInput"] = json!("discard me");
+    let AgentInput::Hook { json } = hook(&v) else {
+        unreachable!()
+    };
+    assert!(json.len() < crate::HOOK_LINE_MAX - 256);
+    assert!(!String::from_utf8_lossy(&json).contains("discard me"));
+    let rejected = |v: &Value| {
+        adapter()
+            .integration()
+            .unwrap()
+            .reduce_hook(v.to_string().as_bytes())
+            .is_none()
+    };
+    v["toolCall"]["name"] = json!("edit_file");
+    assert!(rejected(&v));
+    v["toolCall"]["name"] = json!("run_command");
+    v["toolCall"]["id"] = json!("a".repeat(129));
+    assert!(rejected(&v));
+}

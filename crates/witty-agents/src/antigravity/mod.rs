@@ -5,6 +5,7 @@ use witty_core::{
     DetectContext, Detection, ForegroundProcess, MonitorContext,
 };
 
+mod activity;
 mod hooks;
 mod monitor;
 #[cfg(test)]
@@ -144,6 +145,9 @@ impl AgentAdapter for AntigravityAdapter {
     }
     fn integration(&self) -> Option<&dyn AgentIntegration> {
         Some(self)
+    }
+    fn launch_command(&self) -> Option<Vec<String>> {
+        Some(vec!["agy".into()])
     }
     fn resume_command(&self, id: &AgentSessionId) -> Option<Vec<String>> {
         uuid(id.as_str()).then(|| vec!["agy".into(), "--conversation".into(), id.to_string()])

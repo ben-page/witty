@@ -29,6 +29,7 @@ pub(super) struct Monitor {
     presence: Presence,
     hook: Option<AgentSessionId>,
     session: Option<AgentSessionId>,
+    commands: super::activity::Commands,
 }
 
 impl Monitor {
@@ -76,6 +77,7 @@ impl Monitor {
         }
         let mut out = vec![];
         if self.session.is_some() {
+            self.commands = super::activity::Commands::default();
             out.push(AgentOutput::ActivityReset);
         }
         self.session = next.cloned();
@@ -99,14 +101,22 @@ impl AgentMonitor for Monitor {
                 let Some(event) = hooks::parse(&json) else {
                     return vec![];
                 };
-                if event["hookEventName"] != "SessionStart"
-                    || event["conversationId"] != event["rootConversationId"]
-                {
+                if event["conversationId"] != event["rootConversationId"] {
                     return vec![];
                 }
-                self.hook = event["conversationId"]
+                let Some(id) = event["conversationId"]
                     .as_str()
-                    .and_then(|id| AgentSessionId::new(id).ok());
+                    .and_then(|id| AgentSessionId::new(id).ok())
+                else {
+                    return vec![];
+                };
+                if event["hookEventName"] == "SessionStart" {
+                    self.hook = Some(id);
+                } else if self.session.as_ref() == Some(&id) {
+                    return self.commands.handle(&event);
+                } else {
+                    return vec![];
+                }
             }
             _ => return vec![],
         }

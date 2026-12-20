@@ -98,6 +98,20 @@ If the title lacks the full conversation name and project, the name is ambiguous
 index, Witty falls back to the original command. If it offers plain `codex`, choose **Don't Run** and type
 `codex resume` to pick a conversation in that folder.
 
+## Antigravity
+
+Start the local CLI with `agy` or choose **Antigravity here**. For a custom profile, use
+`agent = "antigravity"`. The CLI sends the conversation title with its OSC 7501 status reports,
+including over SSH. Brief reports omit the title. Renaming a tab never changes which conversation resumes.
+
+After a restart, review the proposed `agy --conversation <id>` command and choose **Run** to continue.
+Witty identifies a local conversation by the single presence lock the CLI holds open. On systems without
+open-file sampling, the session-start hook can supply the ID. If Witty sees several locks or conflicting
+IDs, it leaves the conversation ID out of the proposed command.
+
+**Command activity requires hooks.** Witty shows shell commands from the main conversation and their
+reported results. It doesn't read Antigravity's conversation database. Status and titles work without hooks.
+
 ## Claude Code
 
 Witty detects Claude Code in a terminal four ways:
