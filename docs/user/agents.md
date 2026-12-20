@@ -106,13 +106,15 @@ The [activity panel](#the-activity-panel) follows that thread's history under `$
 Completed commands appear when Codex saves command execution records in paginated history. Older history
 can omit them. Witty estimates the start of an interrupted command from its elapsed time.
 
-To set up hooks, type `codex` in a shell. When Witty asks, choose **Add** to back up an
-existing `$CODEX_HOME/hooks.json` and add Witty's hooks alongside yours. **Not now** defers the question
-until the server restarts. **Never** declines future prompts. In Codex, open `/hooks`, review the
-`witty-server` commands with `hook codex` and approve them only if you trust them. Approved hooks can show
-commands as they start only once Witty has verified and begun following the thread's local history.
-That history also supplies pass and fail results. Profile launches leave your arguments and hook
-settings alone. Approved global hooks can still run in those sessions.
+To set up hooks, type `codex` in a shell or start a Codex profile. Once Witty detects the local CLI,
+choose **Add** to back up an existing `$CODEX_HOME/hooks.json` and add Witty's hooks alongside yours.
+If the file changes while the dialog is open, Witty leaves it alone and asks again on a later launch.
+**Not now** defers the question until the server restarts. **Never** declines future prompts.
+
+In Codex, open `/hooks`, review the `witty-server` commands with `hook codex` and approve them only if
+you trust them. Approved hooks can show commands as they start once Witty has verified and begun
+following the thread's local history. That history also supplies pass and fail results. Profile launches
+keep your arguments unchanged and can use approved global hooks.
 
 ## Antigravity
 

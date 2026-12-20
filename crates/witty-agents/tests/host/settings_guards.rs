@@ -444,8 +444,11 @@ fn codex_add_preserves_a_symlink_and_the_users_latest_hooks() {
     assert!(h.barrier().iter().any(is_notice));
     assert_eq!(fs::read(&target).unwrap(), latest);
     assert!(path.is_symlink());
-    assert!(backups(dir.path(), "dotfile.json").is_empty());
-    assert!(store.items().is_empty());
+    assert_eq!(
+        backups(dir.path(), "dotfile.json"),
+        [] as [std::path::PathBuf; 0]
+    );
+    assert_eq!(store.items(), [] as [(AdapterId, ConsentState); 0]);
     h.ask_consent(2);
     h.send(add(a.id()));
     let seen = h.barrier();

@@ -18,9 +18,10 @@ and ends with the documented fully idle Stop reason USER_CANCELED. No free-form
 interruption message is assumed.
 
 `agy changelog` describes OSC 7501 title on each state unless brief messages
-are selected. The presence lock and SQLite store are described in the
-[agent parity spec](../../../../../docs/superpowers/specs/2026-12-19-agent-parity-design.md).
-The suite uses hooks only. The OAuth filenames in the root exclusions are
+are selected. The CLI holds `presence/<uuid>.lock` open for its active conversation.
+Witty uses that lock for identity and hooks for command activity, leaving the SQLite
+store untouched ([ADR-0019](../../../../../docs/adr/0019-agent-adapters-and-consent.md)).
+The OAuth filenames in the root exclusions are
 synthetic paths based on names from `strings` on the installed binary.
 
 The OSC app is `antigravity` ([upstream status sample](https://github.com/google-antigravity/antigravity-cli/issues/1591)).

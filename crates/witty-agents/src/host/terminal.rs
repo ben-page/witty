@@ -53,6 +53,15 @@ pub(super) struct Agent {
     pub(super) watches: Vec<Watch>,
 }
 
+/// Only a legacy hook is evidence for an unnamed adapter.
+#[derive(Default)]
+pub(super) enum HookSource {
+    #[default]
+    None,
+    Legacy,
+    Named(AdapterId),
+}
+
 /// What the host knows about one terminal.
 #[derive(Default)]
 pub(super) struct Terminal {
@@ -73,10 +82,8 @@ pub(super) struct Terminal {
     /// Polls since the foreground changed while an unrecognised program is sampled again;
     /// `None` once that window is over.
     pub(super) recheck_poll: Option<u8>,
-    /// Whether a hook event arrived since the shell last had the foreground.
-    pub(super) hook_seen: bool,
-    /// Named hooks are evidence only for their sender. Legacy lines omit the id.
-    pub(super) hook_adapter: Option<AdapterId>,
+    /// Hook evidence since the shell last had the foreground.
+    pub(super) hook: HookSource,
     pub(super) status_app: Option<String>,
     /// What runs behind the shell, while that is in front.
     pub(super) background: Background,

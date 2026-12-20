@@ -34,7 +34,7 @@ use witty_platform::{FileStamp, Listener, PlatformError};
 use self::budget::Budget;
 use self::consent::Consent;
 use self::foreground::Groups;
-use self::terminal::{Agent, Driven, Pace, Terminal, drive, resume, start};
+use self::terminal::{Agent, Driven, HookSource, Pace, Terminal, drive, resume, start};
 use crate::files::{Watch, confine};
 use crate::guard::guarded;
 use crate::hook_listener::HOOK_LINE_TIMEOUT;
@@ -539,8 +539,7 @@ impl HostThread {
                 t.recheck_poll = Some(0);
                 if shell {
                     // The agent the hooks came from has left.
-                    t.hook_seen = false;
-                    t.hook_adapter = None;
+                    t.hook = HookSource::None;
                 }
                 self.resolve_foreground(terminal);
                 self.detect(terminal, true);
@@ -585,7 +584,11 @@ impl HostThread {
             .iter()
             .enumerate()
             .filter_map(|(i, a)| {
-                cx.hook_seen = t.hook_seen && t.hook_adapter.as_ref().is_none_or(|id| id == &a.id);
+                cx.hook_seen = match &t.hook {
+                    HookSource::None => false,
+                    HookSource::Legacy => true,
+                    HookSource::Named(id) => id == &a.id,
+                };
                 let d = guarded("detect", || a.adapter.detect(&cx)).unwrap_or(Detection::No);
                 (d != Detection::No).then_some((i, d))
             })
@@ -765,7 +768,11 @@ impl HostThread {
         let Some(t) = self.terminals.get_mut(&terminal) else {
             return;
         };
-        let first = !t.hook_seen || t.hook_adapter.as_ref() != adapter;
+        let first = match &t.hook {
+            HookSource::None => true,
+            HookSource::Legacy => adapter.is_some(),
+            HookSource::Named(id) => Some(id) != adapter,
+        };
         // A hook can arrive before the next tick sees a new session lock.
         let refresh = t.tracks_open_files(&self.adapters);
         if first {
@@ -777,8 +784,9 @@ impl HostThread {
             {
                 return;
             }
-            t.hook_seen = true;
-            t.hook_adapter = adapter.cloned();
+            t.hook = adapter
+                .cloned()
+                .map_or(HookSource::Legacy, HookSource::Named);
         }
         let changed = (refresh || (first && !t.matched)) && self.resolve_foreground(terminal);
         if first || changed {
