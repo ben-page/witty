@@ -88,3 +88,87 @@ fn shutdown_releases_the_server_even_when_a_worker_is_stuck() {
         .expect("worker saw cancellation");
     thread.join().expect("joined");
 }
+
+#[test]
+fn quick_return_restores_rows_until_five_seconds_away() {
+    use crate::router::test_support::{RouterHarness, config};
+    use witty_protocol::{AttachTo, ClientMsg, GitOpen};
+    let at = RouterHarness::at;
+    let mut h = RouterHarness::new(config());
+    h.attach(1, AttachTo::Default);
+    let window = WindowId::from(1);
+    let ws = h.r.connections.workspace_of(window).expect("workspace");
+    let terminal = h.r.model.workspace(ws).expect("workspace").tabs[0].id;
+    h.from(
+        1,
+        ClientMsg::OpenGit {
+            workspace: ws.into(),
+            target: GitOpen::Folder(WirePath::new("/repo").expect("folder")),
+            another: false,
+        },
+        at(0),
+    );
+    let tab = h.r.model.workspace(ws).expect("workspace").tabs[1].id;
+    let w = h.r.git.windows.entry(window).or_default();
+    w.workspace = Some(ws);
+    w.rows = Some(Box::new(Rows::new(
+        tab,
+        7,
+        witty_core::git::Snapshot::default(),
+    )));
+    let select = |id: TabId| ClientMsg::SelectTab { tab: id.into() };
+    h.from(1, select(terminal), at(100));
+    assert!(h.r.git.windows[&window].rows.is_none());
+    h.tick(at(2500));
+    h.from(1, select(tab), at(5099));
+    assert_eq!(
+        h.r.git.windows[&window].rows.as_ref().map(|r| r.generation),
+        Some(7)
+    );
+    assert_eq!(h.r.git.deadline(), None);
+    h.from(1, select(terminal), at(5100));
+    assert_eq!(h.r.git.deadline(), Some(at(10100).at));
+    h.tick(at(10100));
+    assert!(h.sent(1).contains(&witty_protocol::ServerMsg::GitExpired {
+        workspace: ws.into(),
+        tab: tab.into(),
+        generation: 7,
+    }));
+    assert_eq!(h.r.git.deadline(), None);
+    h.from(1, select(tab), at(10101));
+    assert!(h.r.git.windows[&window].rows.is_none());
+}
+
+#[test]
+fn switching_between_git_tabs_swaps_rows_and_keeps_only_one_hidden_tab() {
+    let now = Instant::now();
+    let rows = |id: u64| {
+        Box::new(Rows::new(
+            TabId::from(id),
+            id,
+            witty_core::git::Snapshot::default(),
+        ))
+    };
+    let mut window = Window {
+        rows: Some(rows(1)),
+        ..Window::default()
+    };
+    assert!(window.switch_rows(Some(TabId::from(2)), now).is_none());
+    window.rows = Some(rows(2));
+    assert!(window.switch_rows(Some(TabId::from(1)), now).is_none());
+    assert_eq!(window.rows.as_ref().expect("first").generation, 1);
+    let discarded = window
+        .switch_rows(Some(TabId::from(3)), now)
+        .expect("eviction");
+    assert_eq!(discarded.generation, 2);
+    assert!(window.rows.is_none());
+    assert!(
+        window
+            .switch_rows(Some(TabId::from(1)), now + TAB_GRACE)
+            .is_some()
+    );
+    assert!(
+        window.rows.is_none(),
+        "the return itself can be the first turn at expiry"
+    );
+}

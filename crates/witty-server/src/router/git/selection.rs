@@ -32,6 +32,14 @@ pub(super) struct Rows {
 }
 
 impl Rows {
+    pub(super) fn expired(&self, ws: witty_core::WorkspaceId) -> witty_protocol::ServerMsg {
+        witty_protocol::ServerMsg::GitExpired {
+            workspace: ws.into(),
+            tab: self.tab.into(),
+            generation: self.generation,
+        }
+    }
+
     pub(super) fn new(tab: TabId, generation: u64, mut s: Snapshot) -> Self {
         let mut known = HashSet::new();
         known.extend(s.head.iter().cloned());

@@ -393,7 +393,8 @@ fn idle_refresh_needs_focus_and_an_approved_board_and_stops_after_an_error() {
     view.pending = None;
     view.receive(3, &GitQuery::Refresh, files(&[]));
     assert!(view.next_read(132.0, false).is_none());
-    assert_eq!(view.next_read(133.0, true), Some(GitQuery::Refresh));
+    assert_eq!(view.next_read(133.0, true), None);
+    assert_eq!(view.next_read(136.0, true), Some(GitQuery::Refresh));
     view.leave();
     assert!(view.board.is_none());
 }

@@ -87,20 +87,14 @@ impl super::Router {
         for (&window, w) in &mut self.git.windows {
             w.subscriptions
                 .retain(|_, watch| &watch.pin.common != common);
-            let Some(rows) = w.rows.take_if(|r| r.basis.board.repo == common.path) else {
-                continue;
-            };
-            if window != tag.window
-                && let Some(workspace) = w.workspace
+            let Some(ws) = w.workspace else { continue };
+            if let Some((_, rows)) = w.parked.take_if(|(_, r)| r.basis.board.repo == common.path) {
+                self.connections.send(window, rows.expired(ws));
+            }
+            if let Some(rows) = w.rows.take_if(|r| r.basis.board.repo == common.path)
+                && (window != tag.window || rows.tab != tag.tab)
             {
-                self.connections.send(
-                    window,
-                    witty_protocol::ServerMsg::GitChanged {
-                        workspace: workspace.into(),
-                        tab: rows.tab.into(),
-                        generation: rows.generation,
-                    },
-                );
+                self.connections.send(window, rows.expired(ws));
             }
         }
     }

@@ -67,10 +67,32 @@ struct Window {
     pins: HashMap<TabId, WorktreePins<Identity>>,
     linked: HashMap<TabId, Vec<Identity>>,
     rows: Option<Box<Rows>>,
+    // Only the most recently hidden snapshot. No command resolves against these rows.
+    parked: Option<(Instant, Box<Rows>)>,
     pending: Option<Pending>,
 }
 
+const TAB_GRACE: Duration = Duration::from_secs(5);
+
 impl Window {
+    /// Restore before evicting so two Git tabs can trade places.
+    /// Return any discarded generation for the window to release as well.
+    fn switch_rows(&mut self, active: Option<TabId>, now: Instant) -> Option<Box<Rows>> {
+        let leaving = self.rows.take_if(|r| Some(r.tab) != active);
+        if let Some((_, rows)) = self
+            .parked
+            .take_if(|(until, r)| now < *until && Some(r.tab) == active)
+        {
+            self.rows = Some(rows);
+        }
+        let (_, expired) = if let Some(rows) = leaving {
+            self.parked.replace((now + TAB_GRACE, rows))
+        } else {
+            self.parked.take_if(|(until, _)| now >= *until)
+        }?;
+        Some(expired)
+    }
+
     fn prepare(
         &mut self,
         tag: Tag,
@@ -168,7 +190,13 @@ impl Reads {
     pub(super) fn deadline(&self) -> Option<Instant> {
         self.windows
             .values()
-            .filter_map(|w| Some(w.pending.as_ref()?.expires))
+            .flat_map(|w| {
+                [
+                    w.pending.as_ref().map(|p| p.expires),
+                    w.parked.as_ref().map(|(until, _)| *until),
+                ]
+            })
+            .flatten()
             .chain(self.actions.deadline())
             .min()
     }
@@ -354,7 +382,7 @@ impl Router {
     }
 
     /// Release grants for closed or moved tabs as part of the structural change, even when the
-    /// user immediately moves one back. An inactive tab retains its pin but no selectable rows.
+    /// user immediately moves one back. Never park rows for a tab that left this workspace.
     pub(super) fn prune_git(&mut self, ws: WorkspaceId) {
         if self.git.windows.is_empty() {
             return;
@@ -368,12 +396,13 @@ impl Router {
         else {
             return;
         };
-        w.subscriptions
-            .retain(|id, _| workspace.tabs.iter().any(|t| t.id == *id));
-        w.linked
-            .retain(|id, _| workspace.tabs.iter().any(|t| t.id == *id));
-        w.pins
-            .retain(|id, _| workspace.tabs.iter().any(|t| t.id == *id));
+        let present = |id| workspace.tabs.iter().any(|t| t.id == id);
+        w.rows.take_if(|r| !present(r.tab));
+        w.parked.take_if(|(_, r)| !present(r.tab));
+        w.pending.take_if(|p| !present(p.tag.tab));
+        w.subscriptions.retain(|id, _| present(*id));
+        w.linked.retain(|id, _| present(*id));
+        w.pins.retain(|id, _| present(*id));
     }
 
     pub(super) fn expire_git(&mut self) {
@@ -392,8 +421,8 @@ impl Router {
                 return false;
             };
             let active = wk.tabs.get(wk.active_tab).map(|tab| tab.id);
-            if w.rows.as_ref().is_some_and(|r| Some(r.tab) != active) {
-                w.rows = None;
+            if let Some(expired) = w.switch_rows(active, self.now.at) {
+                self.connections.send(*window, expired.expired(ws));
             }
             if let Some(p) = &w.pending {
                 if Some(p.tag.tab) != active || self.ending {

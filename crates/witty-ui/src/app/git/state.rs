@@ -75,7 +75,7 @@ impl Board {
     }
 }
 
-/// UI preferences outlive a switch to another tab. Only the active view holds the board and patch.
+/// UI preferences outlive the snapshot. The server tells us when to discard a hidden board.
 #[allow(clippy::struct_excessive_bools)] // Independent focus, visibility, selection and approval state.
 pub(super) struct View {
     pub folder: Option<WirePath>,
@@ -173,6 +173,40 @@ impl View {
         self.preview = None;
         self.patch_id = None;
         self.preparing = None;
+    }
+
+    /// Keep a settled snapshot until the server releases its rows. Cancel transient
+    /// interactions immediately and retry interrupted details only when visible again.
+    pub fn hide(&mut self) {
+        if self.board.is_none()
+            || self.error.is_some()
+            || matches!(self.queued, Some(super::review::Intent::Refresh))
+        {
+            self.leave();
+            return;
+        }
+        if let Some((_, query)) = self.pending.take() {
+            match query {
+                GitQuery::Approve(_) | GitQuery::Recall | GitQuery::Refresh | GitQuery::Forget => {
+                    // A replacement snapshot may already be on its way.
+                    self.leave();
+                    return;
+                }
+                GitQuery::CheckWalk => self.refresh_at = 0.,
+                GitQuery::Editor(_) => {}
+                _ => self.load_preview = true,
+            }
+        }
+        if self.preparing.take().is_some() {
+            self.load_preview = true;
+        }
+        self.sidebar.dismiss();
+        self.queued = None;
+        self.notice = None;
+        self.review.editor = None;
+        self.review.edit_line = None;
+        self.review.folder = None;
+        self.focused = false;
     }
 
     pub fn leave(&mut self) {
@@ -300,7 +334,8 @@ impl View {
         if self.board.is_none() {
             return Some(GitQuery::Refresh);
         }
-        if !regained && now < self.refresh_at {
+        // Refocusing a fresh snapshot does not move its regular or watcher deadline.
+        if now < self.refresh_at {
             return None;
         }
         if self.page == GitPageView::History

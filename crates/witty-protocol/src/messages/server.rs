@@ -268,13 +268,22 @@ pub enum ServerMsg {
         /// Progress, decision or outcome.
         event: Box<crate::write::Event>,
     },
-    /// A watched directory changed. Recheck only the matching visible snapshot.
+    /// A watched directory changed. Schedule a check when the matching snapshot is visible.
     GitChanged {
         /// Attached workspace.
         workspace: WorkspaceId,
         /// Tab that owns this snapshot.
         tab: TabId,
         /// Request that produced the selectable rows.
+        generation: u64,
+    },
+    /// The server released a snapshot and its row handles. Discard only this generation.
+    GitExpired {
+        /// Attached workspace.
+        workspace: WorkspaceId,
+        /// Tab that owned the snapshot.
+        tab: TabId,
+        /// Request that produced the released rows.
         generation: u64,
     },
 }

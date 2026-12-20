@@ -328,7 +328,82 @@ fn declining_a_review_keeps_the_form_without_a_failure_dialog() {
 }
 
 #[test]
-fn only_the_visible_snapshot_schedules_an_early_read_after_external_edits() {
+fn quick_return_keeps_the_diff_and_refresh_deadline() {
+    let mut app = ready();
+    let ws = app.mirror.workspace().cloned().expect("workspace");
+    let mut away = ws.clone();
+    away.active_tab = 0;
+    let view = app.git.views.get_mut(&TabId(9)).expect("view");
+    view.preview = Some(diff::Patch::new(
+        "diff --git a/file b/file\n@@ -1 +1 @@\n-before\n+after\n".into(),
+        false,
+    ));
+    view.patch_id = Some(3);
+    app.frame(FrameIn::idle().at(26.));
+    app.show(away);
+    app.frame(FrameIn::idle().at(27.));
+    app.show(ws);
+    let out = app.frame(FrameIn::idle().at(28.));
+    assert!(
+        !app.take_sent()
+            .iter()
+            .any(|m| matches!(m, ClientMsg::GitRead { .. }))
+    );
+    visible_patch(&out);
+    assert_eq!(app.git.views[&TabId(9)].patch_id, Some(3));
+    app.frame(FrameIn::idle().at(30.1));
+    assert_eq!(read_sent(&app).1, GitQuery::Refresh);
+}
+
+#[test]
+fn hidden_changes_wait_for_return_and_expiry_discards_only_the_matching_snapshot() {
+    let mut app = ready();
+    let ws = app.mirror.workspace().cloned().expect("workspace");
+    let mut away = ws.clone();
+    away.active_tab = 0;
+    let tab = TabId(9);
+    let expired = |generation| ServerMsg::GitExpired {
+        workspace: ws.id,
+        tab,
+        generation,
+    };
+    app.frame(FrameIn::idle().at(26.));
+    app.show(away.clone());
+    app.handle(expired(1));
+    app.handle(ServerMsg::GitChanged {
+        workspace: ws.id,
+        tab,
+        generation: 2,
+    });
+    app.frame(FrameIn::idle().at(27.));
+    assert!(app.git.views[&tab].board.is_some());
+    assert!(
+        !app.take_sent()
+            .iter()
+            .any(|m| matches!(m, ClientMsg::GitRead { .. }))
+    );
+    app.show(ws.clone());
+    app.frame(FrameIn::idle().at(27.1));
+    let (request, query) = read_sent(&app);
+    assert_eq!(query, GitQuery::Refresh);
+    app.handle(ServerMsg::GitResult {
+        workspace: ws.id,
+        tab,
+        request,
+        answer: files(&["new"]),
+    });
+    app.show(away);
+    app.handle(expired(2));
+    assert!(app.git.views[&tab].board.is_some());
+    app.handle(expired(request));
+    assert!(app.git.views[&tab].board.is_none());
+    app.show(ws);
+    app.frame(FrameIn::idle().at(33.));
+    assert_eq!(read_sent(&app).1, GitQuery::Refresh);
+}
+
+#[test]
+fn only_the_current_snapshot_schedules_an_early_read_after_external_edits() {
     let mut app = ready();
     let workspace = app.git.workspace.expect("attached");
     let changed = |generation| ServerMsg::GitChanged {

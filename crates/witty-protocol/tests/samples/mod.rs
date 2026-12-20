@@ -1165,6 +1165,14 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
             },
         ),
         m(
+            "GitExpired",
+            ServerMsg::GitExpired {
+                workspace: workspace_id(2),
+                tab: tab(1),
+                generation: 7,
+            },
+        ),
+        m(
             "GitChanged",
             ServerMsg::GitChanged {
                 workspace: workspace_id(2),
@@ -1235,6 +1243,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
             ("GitResult", 35),
             ("GitEvent", 36),
             ("GitChanged", 37),
+            ("GitExpired", 38),
         ],
         samples,
         labels: labels!(
@@ -1278,6 +1287,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
                 ServerMsg::GitResult { .. } => "GitResult",
                 ServerMsg::GitEvent {..} => "GitEvent",
                 ServerMsg::GitChanged {..} => "GitChanged",
+                ServerMsg::GitExpired {..} => "GitExpired",
             ]
         ),
     }

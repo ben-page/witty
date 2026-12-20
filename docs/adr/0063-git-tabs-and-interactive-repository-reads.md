@@ -1,6 +1,6 @@
 # 0063. Git tabs and interactive repository reads
 
-- Status: Accepted; revised 2026-12-18 (#605); revised 2026-12-18 (Git workspace plan); revised 2026-12-18 (history and local tools)
+- Status: Accepted; revised 2026-12-18 (#605); revised 2026-12-18 (Git workspace plan); revised 2026-12-18 (history and local tools); revised 2026-12-19 (brief tab switches)
 - Date: 2026-12-18
 - Deciders: Codex session, following the workspace Git plan
 
@@ -69,8 +69,17 @@ generation. The [Git operation markers](https://git-scm.com/docs/gitrevisions) f
 merge, rebase, cherry-pick or revert are read in the worktree-specific Git directory.
 Paths remain exact bytes and object IDs remain full-length on the server. The client
 gets escaped labels. That distinction matters for names containing newlines, invalid UTF-8 or
-pathspec syntax. A private Git reply goes only to the requesting window. Switching away drops
-selectable rows and cancels the read. A move or disconnect also drops that window's pins.
+pathspec syntax. A private Git reply goes only to the requesting window. Switching away cancels
+pending reads and makes the snapshot unavailable for commands. A move or disconnect also drops
+that window's pins.
+
+Wire version 44 adds a private GitExpired notice identifying the workspace, tab and generation.
+For five seconds after switching tabs in one workspace, the server keeps one hidden snapshot
+per window, including its listener and row mappings. The client keeps the corresponding view and
+diff. A return restores the mappings before the next command. The server releases them on expiry,
+eviction by another hidden snapshot or revocation and tells the window which generation to discard.
+Closing the tab, changing its checkout or leaving the workspace releases its snapshot immediately.
+Keeping the deadline on the server avoids a race between independent client and server timers.
 
 A sidebar switch keeps the tab ID and page. It replaces the folder and discards the old patch
 and branch label. Each attached tab can reuse up to eight recent verified pins. A worktree
@@ -135,7 +144,7 @@ A read worker can start a `notify` listener for a verified checkout. At most eig
 in one server. Each uses nonrecursive watches on up to 64 directories, including the worktree
 root, its Git directory, shared refs and a bounded sample of subdirectories. The listener skips
 read-only access events, has no terminal handles and sends one wake-up until a new repository
-check rearms it. Dropping the active rows releases the listener. The wire notice names the
+check rearms it. Releasing the snapshot releases the listener. The wire notice names the
 workspace, tab and snapshot generation. It never carries a path or a command.
 
 The window coalesces edits, limits automatic checks to at most once a second and holds them
@@ -237,6 +246,16 @@ drafts. Recording a permanent command journal would require a separate retention
 decision. Git's own state remains the basis for recovery.
 
 ## Revisions
+
+### 2026-12-19 · Brief tab switches
+
+The snapshot lifetime above replaces the following rule. Hidden listeners coalesce edits
+until the next check and refocusing a fresh view keeps the existing polling deadline.
+
+> Switching away drops
+> selectable rows and cancels the read. A move or disconnect also drops that window's pins.
+
+> Dropping the active rows releases the listener.
 
 - 2026-12-18 (recorded for #605). In Decision, "A workspace owns one ordered list" and
   "Approval applies to one attached view" gained the wire version 37 rules. Switching worktrees

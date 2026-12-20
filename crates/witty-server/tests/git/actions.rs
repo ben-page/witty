@@ -338,6 +338,32 @@ fn edits_and_linked_branch_changes_each_wake_the_current_snapshot_once() {
     w.expect_change("index", 3);
 }
 
+#[test]
+fn quick_return_reuses_real_file_rows_and_keeps_the_watch_armed() {
+    let mut w = Checkout::new();
+    let terminal = w.client.workspace.as_ref().expect("workspace").tabs[0].id;
+    w.client.send(&ClientMsg::SelectTab { tab: terminal });
+    w.client.wait_workspace(|ws| ws.active_tab == 0);
+    fs::write(w.dir.join("file"), "edited while hidden\n").expect("edit");
+    w.expect_change("hidden file edit", 1);
+    w.client.send(&ClientMsg::SelectTab { tab: w.tab });
+    w.client.wait_workspace(|ws| ws.active_tab == 1);
+    ask(
+        &w.client,
+        w.ws,
+        w.tab,
+        2,
+        1,
+        GitQuery::File {
+            row: 0,
+            staged: false,
+        },
+    );
+    assert!(
+        matches!(answer(&mut w.client, 2), GitAnswer::Preview { text, .. } if text.contains("+edited while hidden"))
+    );
+}
+
 /// Keep the real Git reads but control when the listener wakes the router and
 /// when a refresh may publish its result.
 struct HeldRefresh {

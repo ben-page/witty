@@ -132,4 +132,5 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 /// - 41: history rewriting and recovery, repository settings, tools and media.
 /// - 42: selected stashes, patch export, ignore proposals and checked worktree folders.
 /// - 43: workspace tabs carry the focused directory and whether their title was renamed.
-pub const PROTO_VERSION: u32 = 43;
+/// - 44: the server notifies the window when a retained Git snapshot expires.
+pub const PROTO_VERSION: u32 = 44;

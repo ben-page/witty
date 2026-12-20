@@ -282,9 +282,14 @@ includes **Hide Navigation** and **Show Navigation**. In a narrow window, the li
   to compare two selections independently. Drag pane borders to resize. In a narrow window, use
   **Show list** and **Show diff** to move between a list and its preview.
 
-**Refresh** reads local data, including upstream counts based on refs you already have. The active tab checks
-on focus and about every five seconds while visible and focused. File and ref changes in watched
-directories can trigger an earlier check. Witty pauses automatic refresh while you
+When you switch tabs in the same workspace, Witty keeps the last Git view and diff for up to five
+seconds. Switching back during that time reuses the view. Closing the tab, switching worktrees or
+leaving the workspace clears it immediately.
+
+**Refresh** reads local data, including upstream counts based on refs you already have. The active tab
+checks about every five seconds while visible and focused. Returning to the tab or window runs a
+check if one is due. File and ref changes in watched directories can bring that check forward,
+including edits made while the tab was hidden. Witty pauses automatic refresh while you
 select lines, use a menu or review an action. Working Copy updates its file list.
 History keeps the commits you started with. If another process changes a ref, a notice appears above
 the graph. Choose **Refresh** to start again from the latest tips. After a read error, check the

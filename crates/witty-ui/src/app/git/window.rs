@@ -10,7 +10,7 @@ impl GitUi {
     /// The server may ignore a read during takeover. Drop the outstanding selection and fetch
     /// a fresh snapshot after an abort. An unanswered approval remains unapproved.
     pub(in crate::app) fn pause(&mut self) {
-        if let Some(view) = self.active.and_then(|id| self.views.get_mut(&id)) {
+        for view in self.views.values_mut() {
             view.leave();
         }
     }
@@ -41,7 +41,7 @@ impl GitUi {
         let id = active.map(|t| t.id);
         if self.active != id {
             if let Some(old) = self.active.and_then(|i| self.views.get_mut(&i)) {
-                old.leave();
+                old.hide();
             }
             self.active = id;
         }
@@ -65,6 +65,17 @@ impl GitUi {
         }
     }
 
+    /// Expiry follows the server's clock. A delayed notice cannot discard a newer snapshot.
+    pub(in crate::app) fn expired(&mut self, ws: WorkspaceId, tab: TabId, generation: u64) {
+        if self.workspace == Some(ws)
+            && let Some(view) = self.views.get_mut(&tab)
+            && view.generation == generation
+            && view.board.is_some()
+        {
+            view.leave();
+        }
+    }
+
     /// A short burst should trigger one check, even on a busy checkout. Regular
     /// checks and manual refresh still cover missed events and unwatched paths.
     pub(in crate::app) fn changed(
@@ -74,7 +85,7 @@ impl GitUi {
         generation: u64,
         now: f64,
     ) -> bool {
-        if self.workspace != Some(ws) || self.active != Some(tab) {
+        if self.workspace != Some(ws) {
             return false;
         }
         let Some(v) = self.views.get_mut(&tab) else {
@@ -85,7 +96,8 @@ impl GitUi {
         }
         let earliest = v.refresh_at - REFRESH_SECS + 1.;
         v.refresh_at = v.refresh_at.min((now + 0.25).max(earliest));
-        true
+        // An inactive tab needs no repaint. Its deadline still advances for the return.
+        self.active == Some(tab)
     }
 
     pub(in crate::app) fn result(

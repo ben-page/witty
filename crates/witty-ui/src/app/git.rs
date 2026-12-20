@@ -1,5 +1,5 @@
 //! Interactive repository views. The server owns the tab, target and page. A window keeps only
-//! the active board and patch, plus the selection and approval state of tabs still attached here.
+//! the active and most recently hidden snapshots, plus selections and approvals for attached tabs.
 //! The picker and toolbar live in `panel`, comparisons in `diff` and history in `graph`.
 //! The `window` module tracks workspace changes and replies. The `prepare` module builds
 //! patch rows off the render thread.

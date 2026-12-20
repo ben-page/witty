@@ -211,6 +211,14 @@ impl ClientApp {
                 own,
                 scratch,
             } => self.close_asks(target, own, scratch),
+            ServerMsg::GitExpired {
+                workspace,
+                tab,
+                generation,
+            } => {
+                self.git.expired(workspace, tab, generation);
+                self.ctx.request_repaint();
+            }
             ServerMsg::GitChanged {
                 workspace,
                 tab,

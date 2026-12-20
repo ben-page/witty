@@ -1,4 +1,4 @@
-//! One wake-up per burst. A listener belongs to the approved active checkout and
+//! One wake-up per burst. A listener belongs to the approved checkout and
 //! survives snapshot replacement. A new read rearms the listener before it starts,
 //! so an edit during Git's scan still requests another check.
 use super::{Reader, Router, RouterMsg, Tag};
@@ -50,16 +50,20 @@ impl Listener {
 
 impl Router {
     pub(in crate::router) fn git_changed(&mut self, Change(tag): Change) {
-        let Some(rows) = self
-            .git
-            .windows
-            .get(&tag.window)
-            .and_then(|w| w.rows.as_ref())
+        let Some(w) = self.git.windows.get(&tag.window) else {
+            return;
+        };
+        // A parked listener still coalesces edits. The window checks them on return.
+        let Some(rows) = w
+            .rows
+            .iter()
+            .chain(w.parked.iter().map(|(_, rows)| rows))
+            .find(|r| r.tab == tag.tab)
         else {
             return;
         };
-        if rows.tab != tag.tab
-            || self.git_folder(tag).is_none()
+        if self.connections.workspace_of(tag.window) != Some(tag.workspace)
+            || w.workspace != Some(tag.workspace)
             || !rows
                 .listener
                 .as_ref()
