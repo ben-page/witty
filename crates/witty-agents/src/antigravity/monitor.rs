@@ -1,0 +1,115 @@
+//! A lock and a root hook must agree. Neither a status title nor a child identifies a session.
+use std::path::{Path, PathBuf};
+
+use witty_core::{
+    AgentInput, AgentMonitor, AgentOutput, AgentSessionId, ForegroundProcess, MonitorContext,
+};
+
+use super::{hooks, interactive, locks};
+
+fn conversation(process: &ForegroundProcess, dir: &Path) -> Option<AgentSessionId> {
+    let mut ids = locks(process, dir);
+    let id = AgentSessionId::new(ids.next()?).ok()?;
+    ids.next().is_none().then_some(id)
+}
+
+#[derive(Default)]
+enum Presence {
+    #[default]
+    Missing,
+    Unique(AgentSessionId),
+    Ambiguous,
+}
+
+#[derive(Default)]
+pub(super) struct Monitor {
+    local: bool,
+    dir: Option<PathBuf>,
+    process: Option<(u32, u64, String, Option<String>)>,
+    presence: Presence,
+    hook: Option<AgentSessionId>,
+    session: Option<AgentSessionId>,
+}
+
+impl Monitor {
+    pub(super) fn start(
+        cx: MonitorContext,
+        dir: Option<PathBuf>,
+    ) -> (Box<dyn AgentMonitor>, Vec<AgentOutput>) {
+        let mut monitor = Self {
+            local: cx.detection.is_local(),
+            dir,
+            ..Self::default()
+        };
+        let first = monitor.handle(AgentInput::Foreground(cx.foreground));
+        (Box::new(monitor), first)
+    }
+
+    fn follow(&mut self, next: Option<ForegroundProcess>) {
+        let presence = match (&next, &self.dir) {
+            (Some(p), Some(dir)) if interactive(p) && locks(p, dir).next().is_some() => {
+                conversation(p, dir).map_or(Presence::Ambiguous, Presence::Unique)
+            }
+            _ => Presence::Missing,
+        };
+        // A new program must establish its own hook identity, even when the pid survived exec.
+        let process = next.map(|p| (p.pid, p.start_ticks, p.name, p.exe));
+        if self.process != process {
+            self.hook = None;
+            self.process = process;
+        }
+        // A vanished lock cannot fall back to an old SessionStart.
+        if matches!(presence, Presence::Missing) && !matches!(self.presence, Presence::Missing) {
+            self.hook = None;
+        }
+        self.presence = presence;
+    }
+
+    fn resolve(&mut self) -> Vec<AgentOutput> {
+        let next = match &self.presence {
+            Presence::Missing => self.hook.as_ref(),
+            Presence::Unique(id) if self.hook.as_ref().is_none_or(|hook| hook == id) => Some(id),
+            _ => None,
+        };
+        if next == self.session.as_ref() {
+            return vec![];
+        }
+        let mut out = vec![];
+        if self.session.is_some() {
+            out.push(AgentOutput::ActivityReset);
+        }
+        self.session = next.cloned();
+        out.push(
+            self.session
+                .clone()
+                .map_or(AgentOutput::SessionCleared, AgentOutput::Session),
+        );
+        out
+    }
+}
+
+impl AgentMonitor for Monitor {
+    fn handle(&mut self, input: AgentInput) -> Vec<AgentOutput> {
+        if !self.local {
+            return vec![];
+        }
+        match input {
+            AgentInput::Foreground(p) => self.follow(p),
+            AgentInput::Hook { json } => {
+                let Some(event) = hooks::parse(&json) else {
+                    return vec![];
+                };
+                if event["hookEventName"] != "SessionStart"
+                    || event["conversationId"] != event["rootConversationId"]
+                {
+                    return vec![];
+                }
+                self.hook = event["conversationId"]
+                    .as_str()
+                    .and_then(|id| AgentSessionId::new(id).ok());
+            }
+            _ => return vec![],
+        }
+        self.resolve()
+    }
+}

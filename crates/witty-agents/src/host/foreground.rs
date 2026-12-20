@@ -158,6 +158,28 @@ impl HostThread {
         }
     }
 
+    /// An already recognised process can open, close or switch session files
+    /// without changing foreground group. Only refresh adapters that requested sampling.
+    pub(super) fn refresh_open_files(&mut self) {
+        let active: Vec<_> = self
+            .terminals
+            .iter()
+            .filter_map(|(&id, t)| {
+                let agent = t.agent.as_ref()?;
+                (t.matched
+                    && !t.foreground_shell
+                    && agent.detection.is_local()
+                    && !self.adapters[agent.adapter].open_dirs.is_empty())
+                .then_some(id)
+            })
+            .collect();
+        for terminal in active {
+            if self.resolve_foreground(terminal) {
+                self.detect(terminal, true);
+            }
+        }
+    }
+
     /// Every tick: looks up again the leader of each terminal whose program is unrecognised and
     /// past its recheck window; a changed one (an `exec`) samples the group again and opens a
     /// new window.

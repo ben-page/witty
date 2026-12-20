@@ -1,10 +1,12 @@
 //! Local Antigravity CLI detection. OSC 7501 supplies titles directly to the router.
 use std::path::{Path, PathBuf};
 use witty_core::{
-    AdapterId, AgentAdapter, AgentInput, AgentMonitor, AgentOutput, DetectContext, Detection,
-    ForegroundProcess, MonitorContext,
+    AdapterId, AgentAdapter, AgentIntegration, AgentMonitor, AgentOutput, AgentSessionId,
+    DetectContext, Detection, ForegroundProcess, MonitorContext,
 };
 
+mod hooks;
+mod monitor;
 #[cfg(test)]
 mod tests;
 
@@ -107,13 +109,6 @@ impl AntigravityAdapter {
     }
 }
 
-struct Monitor;
-impl AgentMonitor for Monitor {
-    fn handle(&mut self, _: AgentInput) -> Vec<AgentOutput> {
-        vec![]
-    }
-}
-
 impl AgentAdapter for AntigravityAdapter {
     #[allow(clippy::expect_used, reason = "literal is a valid adapter id")]
     fn id(&self) -> AdapterId {
@@ -144,7 +139,13 @@ impl AgentAdapter for AntigravityAdapter {
     fn open_file_dirs(&self) -> Vec<String> {
         self.file_roots()
     }
-    fn monitor(&self, _: MonitorContext) -> (Box<dyn AgentMonitor>, Vec<AgentOutput>) {
-        (Box::new(Monitor), vec![])
+    fn monitor(&self, cx: MonitorContext) -> (Box<dyn AgentMonitor>, Vec<AgentOutput>) {
+        monitor::Monitor::start(cx, self.presence())
+    }
+    fn integration(&self) -> Option<&dyn AgentIntegration> {
+        Some(self)
+    }
+    fn resume_command(&self, id: &AgentSessionId) -> Option<Vec<String>> {
+        uuid(id.as_str()).then(|| vec!["agy".into(), "--conversation".into(), id.to_string()])
     }
 }

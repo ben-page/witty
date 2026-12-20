@@ -349,6 +349,28 @@ mod tests {
         assert_eq!(held, Some(format!("codex resume {id}")));
     }
 
+    #[test]
+    fn antigravity_restore_uses_the_saved_conversation_instead_of_starting_over() {
+        use witty_core::{AdapterId, AgentSessionId, SavedAgent, SavedTerminal};
+        let id = "01234567-89ab-7def-8012-3456789abcde";
+        let saved = SavedTerminal {
+            running: Some("agy".into()),
+            agent: Some(SavedAgent {
+                adapter: AdapterId::new("antigravity").unwrap(),
+                session: Some(AgentSessionId::new(id).unwrap()),
+            }),
+            ..SavedTerminal::default()
+        };
+        let adapters = registered_adapters(None);
+        let held = saved.held_command(&|adapter, session| {
+            adapters
+                .iter()
+                .find(|a| &a.id() == adapter)?
+                .resume_command(session)
+        });
+        assert_eq!(held, Some(format!("agy --conversation {id}")));
+    }
+
     /// Claude Code's config in `dir` as the server builds it: with a hook
     /// command, which offers a `settings.json` change.
     fn claude_at(dir: &Path) -> ClaudeConfig {

@@ -25,8 +25,9 @@ pub fn agy() -> ParityCase {
             | Row::DetectByProcess
             | Row::DetectHoweverLaunched
             | Row::DetectByHook
+            | Row::SessionAndTitle
+            | Row::Resume
             | Row::BehindShell => Mark::Supported,
-            Row::SessionAndTitle | Row::Resume => Mark::KnownGap(746),
             Row::ActivityFromFiles | Row::ActivityFromHooks => Mark::KnownGap(747),
             Row::LaunchHooks | Row::GlobalHooks => Mark::KnownGap(748),
             Row::UserDocs => Mark::KnownGap(749),
@@ -61,5 +62,22 @@ pub fn agy() -> ParityCase {
             ],
             ..scenario(include_str!("../../fixtures/parity/agy/hooks.jsonl"), 10)
         },
+    }
+}
+
+#[test]
+fn remote_rename_and_brief_reports_use_only_the_root_status_title() {
+    use witty_core::{DetectContext, Detection};
+    let mut case = agy();
+    assert_eq!(
+        case.adapter.detect(&DetectContext {
+            status_app: Some("antigravity".into()),
+            ..Default::default()
+        }),
+        Detection::ByStatusApp
+    );
+    for title in [Some("renamed"), None] {
+        case.expect.status_report.as_mut().unwrap().title = title.map(str::to_owned);
+        assert_eq!(crate::rows::observed_title(&case, &[]).as_deref(), title);
     }
 }

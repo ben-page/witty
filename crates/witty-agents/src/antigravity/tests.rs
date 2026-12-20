@@ -1,5 +1,5 @@
 use super::*;
-use witty_core::TerminalId;
+use witty_core::{AgentInput, TerminalId};
 
 const A: &str = "cccc0004-cccc-4ccc-8ccc-000000000004";
 const DIR: &str = "/work/gemini/antigravity-cli/presence";
@@ -97,4 +97,107 @@ fn remote_status_requests_nothing() {
         &[],
     );
     assert_eq!(outputs, []);
+}
+
+const B: &str = "cccc0005-cccc-4ccc-8ccc-000000000005";
+
+fn start(id: &str) -> AgentInput {
+    let raw = serde_json::json!({"hookEventName":"SessionStart", "conversationId":id,
+        "rootConversationId":id,"lastUserInput":"unrelated field"});
+    let json = adapter()
+        .integration()
+        .unwrap()
+        .reduce_hook(raw.to_string().as_bytes())
+        .unwrap();
+    assert!(!String::from_utf8_lossy(&json).contains("unrelated field"));
+    AgentInput::Hook { json }
+}
+
+fn session(id: &str) -> AgentOutput {
+    AgentOutput::Session(witty_core::AgentSessionId::new(id).unwrap())
+}
+
+fn locked() -> Box<dyn AgentMonitor> {
+    let (m, first) = adapter().monitor(context(Detection::ByProcess, Some(process("agy", &[A]))));
+    assert_eq!(first, [session(A)]);
+    m
+}
+
+#[test]
+fn conflicting_ids_clear_resume() {
+    let mut m = locked();
+    assert_eq!(m.handle(start(A)), []);
+    assert_eq!(
+        m.handle(start(B)),
+        [AgentOutput::ActivityReset, AgentOutput::SessionCleared]
+    );
+    assert_eq!(
+        m.handle(AgentInput::Foreground(Some(process("agy", &[A])))),
+        []
+    );
+    assert_eq!(
+        m.handle(AgentInput::Foreground(Some(process("agy", &[B])))),
+        [session(B)]
+    );
+}
+
+#[test]
+fn second_lock_is_ambiguous() {
+    let mut m = locked();
+    assert_eq!(
+        m.handle(AgentInput::Foreground(Some(process("agy", &[A, B])))),
+        [AgentOutput::ActivityReset, AgentOutput::SessionCleared]
+    );
+    assert_eq!(m.handle(start(B)), []);
+    assert_eq!(
+        m.handle(AgentInput::Foreground(Some(process("agy", &[B])))),
+        [session(B)]
+    );
+}
+
+#[test]
+fn hook_identifies_session_without_open_files() {
+    let (mut m, _) = adapter().monitor(context(Detection::ByHook, Some(process("agy", &[]))));
+    assert_eq!(m.handle(start(A)), [session(A)]);
+    assert_eq!(
+        m.handle(AgentInput::Foreground(Some(process("agy", &[])))),
+        []
+    );
+    assert_eq!(m.handle(start(B)), [AgentOutput::ActivityReset, session(B)]);
+    let mut next = process("agy", &[]);
+    next.start_ticks += 1;
+    assert_eq!(
+        m.handle(AgentInput::Foreground(Some(next))),
+        [AgentOutput::ActivityReset, AgentOutput::SessionCleared]
+    );
+}
+
+#[test]
+fn brief_status_preserves_session_id() {
+    let mut m = locked();
+    for title in ["renamed", "", B] {
+        assert_eq!(m.handle(AgentInput::TerminalTitle(title.into())), []);
+    }
+    assert_eq!(
+        m.handle(AgentInput::Foreground(Some(process("agy", &[B])))),
+        [AgentOutput::ActivityReset, session(B)]
+    );
+    assert_eq!(
+        m.handle(AgentInput::Foreground(Some(process("agy", &[])))),
+        [AgentOutput::ActivityReset, AgentOutput::SessionCleared]
+    );
+}
+
+#[test]
+fn only_uuid_sessions_resume() {
+    let resume = |id| adapter().resume_command(&witty_core::AgentSessionId::new(id).unwrap());
+    assert_eq!(resume(A).unwrap(), ["agy", "--conversation", A]);
+    for id in [
+        "--help",
+        "x/y",
+        "arbitrary",
+        "cccc0004-cccc-4ccc-8ccc-00000000000g",
+    ] {
+        assert!(resume(id).is_none());
+    }
 }

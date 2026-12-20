@@ -842,3 +842,44 @@ fn service_conformance_runs_for_codex() {
             .any(|cmd| matches!(cmd, AgentCmd::StatusApp { app, .. } if app == "codex"))
     );
 }
+
+#[test]
+fn a_matched_process_can_open_and_change_its_lock_after_detection() {
+    struct LateLock(std::cell::Cell<u8>);
+    impl ProcessLookup for LateLock {
+        fn foreground(&self, pid: u32) -> Option<ForegroundProcess> {
+            Some(ForegroundProcess {
+                name: "agy".into(),
+                argv: vec!["agy".into()],
+                ..Scripted.foreground(pid)?
+            })
+        }
+
+        fn open_files(&self, _: u32, dirs: &[String]) -> Vec<String> {
+            let turn = self.0.get();
+            self.0.set(turn + 1);
+            if turn == 0 {
+                return vec![];
+            }
+            vec![format!(
+                "{}/cccc0004-cccc-4ccc-8ccc-{turn:012}.lock",
+                dirs[0]
+            )]
+        }
+    }
+    let adapter = crate::AntigravityAdapter::new(Some("/gemini".into()), vec![]);
+    let (tx, rx) = unbounded();
+    let mut h = HostThread::new(
+        vec![Registered::read(Arc::new(adapter)).unwrap()],
+        Box::new(NoStore),
+        Arc::new(ChanSink(tx)),
+        Box::new(LateLock(0.into())),
+        AgentHostConfig::default(),
+    );
+    start(&mut h, 1);
+    assert!(has_monitor(&h, 1));
+    for n in [1, 2] {
+        h.tick();
+        assert!(rx.try_iter().any(|e| matches!(e,AgentEvent::Session{session,..} if session.as_str().ends_with(&format!("{n:012}")))));
+    }
+}

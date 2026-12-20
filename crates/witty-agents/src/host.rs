@@ -125,6 +125,7 @@ pub(crate) struct Registered {
     /// The folders its monitors may read and watch (ADR-0019), normalised and absolute; a root that is relative, holds
     /// a NUL or climbs above `/` is dropped. None if reading them panicked.
     pub(crate) roots: Arc<[PathBuf]>,
+    open_dirs: Vec<String>,
 }
 
 /// `roots` normalised ([`lexical`]) once, so a read or watch compares against them as they are.
@@ -155,11 +156,17 @@ impl Registered {
         })?;
         let roots = guarded("file roots", || adapter.file_roots()).unwrap_or_default();
         let roots = normalise_roots(&id, roots);
+        let open_dirs = guarded("open_file_dirs", || adapter.open_file_dirs())
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|dir| confine(&roots, &dir)?.into_os_string().into_string().ok())
+            .collect();
         Some(Self {
             adapter,
             id,
             name,
             roots,
+            open_dirs,
         })
     }
 
@@ -366,12 +373,7 @@ impl HostThread {
     ) -> Self {
         let open_file_dirs = adapters
             .iter()
-            .flat_map(|a| {
-                guarded("open_file_dirs", || a.adapter.open_file_dirs())
-                    .unwrap_or_default()
-                    .into_iter()
-                    .filter_map(|dir| confine(&a.roots, &dir)?.into_os_string().into_string().ok())
-            })
+            .flat_map(|a| a.open_dirs.iter().cloned())
             .collect();
         Self {
             adapters,
@@ -794,6 +796,7 @@ impl HostThread {
     }
 
     fn tick(&mut self) {
+        self.refresh_open_files();
         self.watch_execs();
         self.look_behind_shells();
         let pace = Pace {
