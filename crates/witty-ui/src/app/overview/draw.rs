@@ -42,7 +42,9 @@ impl ClientApp {
             w: grid.width() * self.ppp,
             h: grid.height() * self.ppp,
         };
-        grid_dims(core, self.cell_px.0, self.cell_px.1)
+        let (cols, rows) = grid_dims(core, self.cell_px.0, self.cell_px.1);
+        // Like a pane's: the renderer draws no more rows than one buffer holds (#403).
+        (cols, self.grid_limit.rows(cols, rows).max(1))
     }
 
     /// Copies the part of the previewed grid that fits `grid` and prepares

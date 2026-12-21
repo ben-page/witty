@@ -25,7 +25,7 @@ fn app_under(limit: GridLimit) -> ClientApp {
 
 /// A limit from a buffer size, found by search, that cuts a `cols` by `rows` grid to about half
 /// its rows.
-fn half_limit(cols: u16, rows: u16) -> GridLimit {
+pub(super) fn half_limit(cols: u16, rows: u16) -> GridLimit {
     (1u64..=1 << 20)
         .map(|k| GridLimit::from_buffer_size(k * 1024))
         .find(|l| l.rows(cols, rows) >= rows / 2)

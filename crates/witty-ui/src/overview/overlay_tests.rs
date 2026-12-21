@@ -482,8 +482,10 @@ fn a_connection_that_becomes_live_gets_the_subscription_and_preview_again() {
     );
 }
 
+/// Looking sends no `Resize`: opening, selecting rows and moving the keyboard (the overlay has no fit before
+/// the window syncs its box; the typing path is tested through the window, `overview_resize_tests`).
 #[test]
-fn overlay_never_sends_resize() {
+fn overlay_sends_resize_only_before_input() {
     let mut all = Vec::new();
     let mut s = OverviewState::new(
         OverviewRequest::Show,

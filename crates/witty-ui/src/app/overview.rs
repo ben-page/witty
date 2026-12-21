@@ -2,8 +2,9 @@
 //! and feeding it server messages and keys. `draw` prepares and draws it (a
 //! sheet over the whole window, or all of an empty window under its menu
 //! bar); `effects` carries out what it asks for. The overlay never changes
-//! pane geometry, so nothing here sends `Mouse` or `Resize`: a preview never
-//! resizes the terminal it shows. Its only scroll is typing's: typed into
+//! pane geometry, so nothing here sends `Mouse`; the only `Resize` is the one
+//! before a key, text or paste typed into the preview (never from looking).
+//! Its only scroll is typing's: typed into
 //! the preview, a terminal of this window's workspace returns to the live
 //! screen, as typed into its pane.
 

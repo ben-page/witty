@@ -14,8 +14,10 @@
 //! while the preview has them, with the chords it must not type and the
 //! overlay's paste pin.
 //!
-//! The previewed terminal keeps the size its own window gave it: a preview
-//! never resizes it, with the keyboard or not. Its grid is usually larger than the
+//! The previewed terminal keeps the size its own window gave it until a key,
+//! text or paste is typed into the preview: the first of those is preceded by
+//! a `Resize` to the box's fit ([`PreviewState::size_before_input`]); looking
+//! never resizes. Its grid is usually larger than the
 //! preview. [`PreviewGrid`] holds
 //! the part that fits, at the window's font size: the columns from the left
 //! and the rows `visible_rows` picks. It is copied only when the
@@ -77,6 +79,14 @@ pub(crate) struct PreviewState {
     own: Vec<TerminalId>,
     /// The part of the previewed grid the window draws.
     shown: PreviewGrid,
+    /// The box's fit `(cols, rows)` and the source's size, as the last
+    /// [`sync_shown`](Self::sync_shown) saw them; the fit is `None` while no
+    /// box is drawn (never a zero side).
+    fit: Option<(u16, u16)>,
+    size: Option<(u16, u16)>,
+    /// The fit already asked of the previewed terminal, since its size last
+    /// changed.
+    asked: Option<(TerminalId, (u16, u16))>,
     /// The preview's heading, set when the preview or rows change.
     title: String,
     /// The keys typed into the preview: it owes the releases of the presses
@@ -102,6 +112,9 @@ impl PreviewState {
             current: false,
             own: Vec::new(),
             shown: PreviewGrid::default(),
+            fit: None,
+            size: None,
+            asked: None,
             title: String::new(),
             keys: KeyRouter::default(),
             typed: None,
@@ -199,6 +212,7 @@ impl PreviewState {
         has_keyboard: bool,
     ) -> Option<&mut GridView> {
         let term = self.term?;
+        self.fit = Some(fit).filter(|&(c, r)| self.drawn && c > 0 && r > 0);
         // `source` borrows the whole preview: the grid steps out while it is
         // copied into (a move, no allocation).
         let mut shown = std::mem::take(&mut self.shown);
@@ -206,8 +220,14 @@ impl PreviewState {
         if let Some(src) = src {
             shown.sync(term, &src.grid, fit, has_keyboard, src.preedit_drawn());
         }
+        let size = src.map(|s| (s.grid.cols(), s.grid.rows()));
         let copied = src.is_some();
         self.shown = shown;
+        if size != self.size {
+            // An update showed a new size: a fit asked before may need asking again.
+            self.size = size;
+            self.asked = None;
+        }
         copied.then_some(self.shown.grid_mut())
     }
 
@@ -294,6 +314,8 @@ impl PreviewState {
             self.term = term;
             self.current = false;
             self.typed = None;
+            self.asked = None;
+            self.size = None;
             self.shown.mark_stale();
         }
         self.title.clear();

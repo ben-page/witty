@@ -22,11 +22,27 @@ impl PreviewState {
         self.looked_at().map(|term| (term, releases))
     }
 
+    /// Before the first input that needs it: asks the previewed terminal to
+    /// be the box's size when it is not, once for each fit (until its size
+    /// changes). Nothing with no box drawn or no screen seen yet.
+    pub(in crate::overview) fn size_before_input(&mut self, effects: &mut Vec<Effect>) {
+        let (Some(term), Some(fit), Some(size)) = (self.term, self.fit, self.size) else {
+            return;
+        };
+        if fit == size || self.asked == Some((term, fit)) {
+            return;
+        }
+        self.asked = Some((term, fit));
+        let (cols, rows) = fit;
+        effects.push(Effect::Send(ClientMsg::Resize { term, cols, rows }));
+    }
+
     /// Types `text` into the previewed terminal as `ClientMsg::Text`, the
     /// path a key's text takes (an input method's commit).
     pub(in crate::overview) fn type_text(&mut self, text: String, effects: &mut Vec<Effect>) {
         let Some(term) = self.term else { return };
         self.typed = Some(term);
+        self.size_before_input(effects);
         match WireText::try_new(text) {
             Ok(text) => {
                 effects.push(Effect::Typing(term));
@@ -110,6 +126,7 @@ impl PreviewState {
                     if let Some(term) = term {
                         if event.kind != KeyKind::Release && !is_modifier(&event) {
                             self.typed = Some(term);
+                            self.size_before_input(effects);
                             effects.push(Effect::Typing(term));
                         }
                         effects.push(Effect::Send(ClientMsg::Key { term, event }));
@@ -126,6 +143,7 @@ impl PreviewState {
                         pin.clear();
                         if term == Some(t) {
                             self.typed = Some(t);
+                            self.size_before_input(effects);
                             effects.push(Effect::Paste { term: t, text });
                         }
                     }
