@@ -283,3 +283,70 @@ fn a_git_tooltip_shows_snapshot_details_without_repeating_the_worktree() {
         );
     }
 }
+
+#[test]
+fn inactive_git_tab_uses_full_terminal_context_before_its_first_snapshot() {
+    use witty_protocol::{ContextView, GitPageView, TabContentView, WireName, WirePath};
+    let mut list = tabs(&["shell", "Git · repo"]);
+    let folder = WirePath::new("/src/repo");
+    list[1].content = TabContentView::Git {
+        folder: folder.clone(),
+        source: None,
+        page: GitPageView::History,
+    };
+    let branch = "topic/a-branch-with-a-long-and-distinctive-ending";
+    let mut bar = marked_bar(
+        &list,
+        &[
+            TabDeco::default(),
+            TabDeco {
+                branch: Some(crate::context::short_branch(branch)),
+                ..Default::default()
+            },
+        ],
+        RepoMarker::Dot,
+    );
+    let id = list[0].focused().unwrap();
+    bar.terminals.insert(
+        id,
+        TerminalView {
+            id,
+            context: Some(ContextView {
+                repo: WirePath::new("/src/repo/.git").unwrap(),
+                repo_name: WireName::cut("repo"),
+                worktree: folder,
+                branch: BranchView::Named(WireName::cut(branch)),
+            }),
+            ..Default::default()
+        },
+    );
+    let at = bar.rects[1].center();
+    let shown = hover_at(&mut bar, &list, at);
+    for field in ["Worktree", "/src/repo", "/src/repo/.git", branch] {
+        assert!(shown.iter().any(|s| s == field), "{field} in {shown:?}");
+    }
+}
+
+#[test]
+fn a_git_tabs_repo_marker_keeps_the_full_checkout_details() {
+    use witty_protocol::{GitPageView, GitSnapshot, TabContentView, WirePath, WireText};
+    let mut list = tabs(&["shell", "Git · witty"]);
+    let root = WirePath::new("/src/witty").unwrap();
+    list[1].content = TabContentView::Git {
+        folder: Some(root.clone()),
+        source: None,
+        page: GitPageView::History,
+    };
+    let data = GitSnapshot {
+        root,
+        branch: WireText::cut("release"),
+        ..Default::default()
+    };
+    for marker in [RepoMarker::Dot, RepoMarker::Underline] {
+        let mut bar = marked_bar(&list, &[TabDeco::default(), repo_deco()], marker);
+        bar.git.insert(list[1].id, GitDetails::from(&data));
+        let at = repo_marker_area(bar.rects[1], marker).center();
+        let shown = hover_at(&mut bar, &list, at);
+        assert!(shown.iter().any(|s| s == "Working tree clean"), "{shown:?}");
+    }
+}

@@ -436,3 +436,33 @@ fn new_target(app: &mut ClientApp, workspace: WorkspaceId) {
     });
     app.frame(FrameIn::idle());
 }
+
+#[test]
+fn inactive_git_tab_keeps_its_summary_only_for_the_same_checkout() {
+    let mut mirror = crate::mirror::Mirror::default();
+    let settings = witty_config::Settings::default();
+    let mut ws = WorkspaceView {
+        tabs: [tab(1), tab(2)].into(),
+        ..WorkspaceView::default()
+    };
+    mirror.set_workspace(ws.clone(), &settings);
+    let snapshot = GitSnapshot {
+        branch: WireText::cut("stable"),
+        ..Default::default()
+    };
+    mirror.git_label(TabId(1), &snapshot, &settings);
+    ws.active_tab = 1;
+    let away = WorkspaceView {
+        id: WorkspaceId(99),
+        ..Default::default()
+    };
+    mirror.set_workspace(away.clone(), &settings);
+    mirror.set_workspace(ws.clone(), &settings);
+    assert_eq!(mirror.tab_decos()[0].branch.as_deref(), Some("stable"));
+    mirror.set_workspace(away, &settings);
+    if let TabContentView::Git { folder, .. } = &mut ws.tabs[0].content {
+        *folder = WirePath::new("/other");
+    }
+    mirror.set_workspace(ws, &settings);
+    assert!(!mirror.git_labels.contains_key(&TabId(1)));
+}

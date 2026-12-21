@@ -159,7 +159,8 @@ fn describe_tab(resp: &egui::Response, tab: &TabInput<'_>, pointed: Pointed) {
                 status_tip(ui, m);
             });
         }
-        (Pointed::Repo, _) => {
+        // A Git tab already describes the checkout, including its last known status.
+        (Pointed::Repo, _) if tab.view.focused().is_some() => {
             own_tooltip(resp, "repo", |ui| {
                 if let Some(name) = &deco.repo_name {
                     ui.label(name);

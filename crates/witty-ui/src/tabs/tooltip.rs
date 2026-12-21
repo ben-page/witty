@@ -99,6 +99,18 @@ pub(super) fn show(ui: &mut Ui, tab: &TabInput<'_>) {
                 if let Some(id) = &git.head {
                     detail(ui, "HEAD", id);
                 }
+            } else if let Some(ctx) = tab
+                .terminals
+                .values()
+                .filter_map(|term| term.context.as_ref())
+                .find(|ctx| Some(ctx.worktree.as_deref().unwrap_or(&ctx.repo)) == path)
+            {
+                detail(ui, "Repository", &ctx.repo_name);
+                if let Some(root) = &ctx.worktree {
+                    detail(ui, "Worktree", root);
+                }
+                detail(ui, "Git directory", &ctx.repo);
+                branch_detail(ui, Some(&ctx.branch), tab);
             } else if let Some(dir) = path {
                 detail(ui, "Directory", &shorten(dir, tab.home));
                 if let Some(branch) = &tab.face.deco.branch {
@@ -145,15 +157,7 @@ fn terminal(ui: &mut Ui, tab: &TabInput<'_>, focused: witty_protocol::TerminalId
     } else if let Some(ctx) = context {
         detail(ui, "Git directory", &shorten(&ctx.repo, tab.home));
     }
-    match context.map(|ctx| &ctx.branch) {
-        Some(BranchView::Named(branch)) => detail(ui, "Branch", branch),
-        Some(BranchView::Detached(id)) => detail(ui, "Detached", id),
-        _ => {
-            if let Some(label) = &deco.branch {
-                detail(ui, "Branch", label);
-            }
-        }
-    }
+    branch_detail(ui, context.map(|ctx| &ctx.branch), tab);
     if let Some(profile) = term.and_then(|t| t.profile.as_deref()) {
         detail(ui, "Profile", profile);
     }
@@ -165,6 +169,18 @@ fn terminal(ui: &mut Ui, tab: &TabInput<'_>, focused: witty_protocol::TerminalId
             .filter(|name| *name != tab.view.title.as_str())
         {
             detail(ui, "Session", session);
+        }
+    }
+}
+
+fn branch_detail(ui: &mut Ui, branch: Option<&BranchView>, tab: &TabInput<'_>) {
+    match branch {
+        Some(BranchView::Named(branch)) => detail(ui, "Branch", branch),
+        Some(BranchView::Detached(id)) => detail(ui, "Detached", id),
+        _ => {
+            if let Some(label) = &tab.face.deco.branch {
+                detail(ui, "Branch", label);
+            }
         }
     }
 }

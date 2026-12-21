@@ -12,6 +12,7 @@
 //! replaces the whole mirror ([`Mirror::reset`]). The window (`app`) acts on
 //! what a view changed ([`ViewChange`]) and asks the rest through methods.
 //!
+//! `git_labels` keeps recent checkout summaries across workspace switches.
 //! The module `layout` lays out the pane geometry from the workspace view,
 //! `statuses` holds the methods for the busy flags and statuses, `panels` those
 //! for the activity panels, `route` where a screen update goes, and
@@ -34,6 +35,7 @@ use crate::scratch::scratch_keyboard_after;
 use crate::scrollbar::Fade;
 use crate::term_view::{ResizeTracker, TermView};
 
+mod git_labels;
 mod layout;
 mod panels;
 mod route;
@@ -87,6 +89,7 @@ pub(crate) struct Mirror {
     tab_decos: Vec<TabDeco>,
     /// Last accepted summary for each Git tab in this workspace.
     pub(crate) git_labels: HashMap<TabId, crate::tabs::GitDetails>,
+    previous_git: git_labels::Previous,
     /// The active tab's layout as a core layout (ratio overrides applied).
     active_layout: Option<witty_core::Layout>,
     focused: Option<TerminalId>,
@@ -187,24 +190,7 @@ impl Mirror {
                 None
             }
         });
-        if change.workspace_changed {
-            self.git_labels.clear();
-        } else {
-            // Switching worktrees can keep the tab ID. Its old branch must not
-            // be painted on the new target, even while waiting for approval.
-            self.git_labels.retain(|id, _| {
-                use witty_protocol::TabContentView::Git;
-                let target = |tab: &&TabView| tab.id == *id;
-                let Some(old) = prev.and_then(|w| w.tabs.iter().find(target)) else {
-                    return false;
-                };
-                let Some(new) = ws.tabs.iter().find(target) else {
-                    return false;
-                };
-                matches!((&old.content, &new.content),
-                    (Git {folder:a,..}, Git {folder:b,..}) if a == b)
-            });
-        }
+        self.previous_git.reconcile(&mut self.git_labels, prev, &ws);
         self.ws = Some(ws);
         self.refresh_tab_decos(settings);
         self.stopped_previews.clear();
@@ -311,7 +297,7 @@ impl Mirror {
     }
 
     /// Update only on a snapshot accepted by the current Git view. A new server session
-    /// or a move to a different workspace drops this cache together with the tab.
+    /// drops the summaries, including those for other workspaces.
     pub(crate) fn git_label(
         &mut self,
         id: TabId,
