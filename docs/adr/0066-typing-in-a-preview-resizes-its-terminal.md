@@ -1,6 +1,6 @@
 # 0066. Typing in a preview resizes its terminal
 
-- Status: Accepted; revised 2026-12-21 (#769)
+- Status: Accepted; revised 2026-12-21 (#769); revised 2026-12-21 (#771)
 - Date: 2026-12-21
 - Deciders: owner, Claude session
 
@@ -12,8 +12,9 @@ agent's whole reply or the full line you are typing.
 ADR-0043 rejected protocol 17's resizing preview for three costs. Weighed again:
 
 - **The program redraws on every resize.** This is the real cost. Protocol 17 resized twice per peek: when the
-  keyboard entered the preview and when it left. Resizing once each time a different place takes a terminal over
-  costs one redraw, as tmux's `window-size latest` does.
+  keyboard entered the preview and when it left. Resizing only a terminal the preview rests on or types into, and
+  giving its size back when the preview leaves it, costs two redraws for each terminal actually read and none for
+  walking the list.
 - **The scrollback reflows under the terminal lock (#394).** A window resize costs the same. That belongs to #394
   and the performance wave.
 - **Output printed while narrow stays narrow.** That is ordinary terminal behaviour after any resize.
@@ -32,8 +33,10 @@ This supersedes ADR-0043.
 - **The last resize the server received wins.** The server takes a resize from a window that shows or previews the
   terminal (`Reach::Shown`), an empty window's preview included, also for a terminal no window shows. Nothing hands
   a size back over the wire.
-- **The terminal keeps the size of whatever used it last.** Leaving the preview or closing the Overview gives
-  nothing back.
+- **The preview gives back what it took.** When it stops showing a terminal it resized (another row, no room for
+  the box, or the Overview closing), it sends `ClientMsg::Resize` with the size the terminal had before its first
+  resize, before it tells the server the preview moved. Closing the Overview of a focused window leaves a terminal
+  in one of its own panes to that pane, which takes its size back. A preview gives back only a size it took.
 - **A window keeps sending its own size changes while the terminal is at the size it last sent**, focused or not,
   and always sizes a terminal it newly shows. It holds back only once an update shows a size its own sends don't
   explain.
@@ -49,7 +52,8 @@ This supersedes ADR-0043.
 
 ## Alternatives considered
 - **Protocol 17: hold the size while the preview has the keys, then hand it back.** Two resizes per peek, plus
-  `ReleasePreviewSize`, `SizeReleased` and a size holder on each side.
+  `ReleasePreviewSize`, `SizeReleased` and a size holder on each side. Giving the size back with an ordinary
+  `Resize`, which the last-received rule orders, needs none of them.
 - **Scale the terminal into the box with a second, smaller glyph atlas.** At the box's usual 0.37 to 0.5 scale the
   text can't be read.
 - **Re-wrap lines at the preview's width in the client only.** It breaks full-screen programs' layout.
@@ -70,6 +74,8 @@ This supersedes ADR-0043.
   `PreviewState::size_before_input` sends it before input; `PreviewState::rested`
   (`crates/witty-ui/src/overview/preview_state.rs`) after the rest, run with the seen dwell by
   `ClientApp::overview_seen`, which repaints when the next dwell ends (`PreviewState::dwell_left`).
+  `PreviewState::give_back` returns the size from before the first resize: from `follow` and `set_drawn` as
+  effects, and from `ClientApp::close_overview`.
 - Panes: `ResizeTracker::to_send` and `ResizeTracker::sized_elsewhere` (`crates/witty-ui/src/term_view.rs`), through
   `Mirror::size_to_send` and `Mirror::sized_elsewhere`, decide when a pane sends and whether it is anchored. While a
   window's own sends are in flight, an update at a size it sent, or at the size before the first of them, is stale
@@ -84,8 +90,10 @@ This supersedes ADR-0043.
   `TermCallback::paint` sets it again unclamped (`callback_viewport`, `crates/witty-render/src/pipeline/viewport.rs`).
   Checked against wgpu-core for Vulkan, DX12 and GL; not verified on Metal (#22).
 - Accepted costs:
-  - A terminal the preview rests on gets one redraw, and what it prints while at the box's size stays wrapped at
-    that width. Each window drag or box change that settles resizes it once more.
+  - A terminal the preview rests on gets two redraws, into the box and back, and what it prints while at the box's
+    size stays wrapped at that width. Each window drag or box change that settles resizes it once more.
+  - A program on the alternate screen that does not redraw on SIGWINCH keeps its old frame, cut at the box, as after
+    any resize: the alternate screen is truncated, not rewrapped.
   - Typing into the preview of a terminal in your own window's active tab, then closing the Overview, resizes twice:
     the window is in use again and takes its size back.
   - A pane that sent its size before any update, and whose first update already shows a preview's size, holds that
@@ -111,7 +119,10 @@ This supersedes ADR-0043.
     `walking_on_before_the_dwell_ends_resizes_nothing`, `a_box_that_changes_size_restarts_the_rest`,
     `an_unfocused_window_resizes_nothing_by_resting` and
     `a_terminal_in_the_windows_panes_is_not_resized_by_resting` (`crates/witty-ui/src/app/overview_resize_tests.rs`);
-    `the_window_wakes_when_the_previews_rest_ends` (`overview/overlay_tests.rs`);
+    `moving_the_preview_off_a_terminal_gives_its_size_back`, `closing_the_overview_gives_the_size_back`,
+    `a_preview_with_no_room_gives_the_size_back`, `a_preview_that_resized_nothing_gives_nothing_back`,
+    `typing_then_moving_off_gives_the_size_back` and `the_size_given_back_is_the_one_before_the_first_resize`
+    (same file); `the_window_wakes_when_the_previews_rest_ends` (`overview/overlay_tests.rs`);
     `focusing_the_preview_sends_no_resize` and `the_pane_pass_sends_its_own_size_while_its_terminal_is_previewed`
     (`app/overview_tests.rs`); `overlay_sends_resize_only_before_input` (`overview/overlay_tests.rs`).
   - Panes: `a_window_in_use_takes_its_size_back`, `an_unfocused_window_leaves_a_taken_size_alone`,
@@ -121,7 +132,9 @@ This supersedes ADR-0043.
     `a_size_the_pane_asked_for_and_not_yet_got_is_drawn_on_its_grid`, `a_smaller_terminal_is_drawn_bottom_left`,
     `a_larger_terminal_takes_clicks_on_the_rows_its_pane_shows` and
     `a_press_beside_an_anchored_terminal_only_focuses_its_pane` and
-    `a_take_back_the_window_never_saw_land_goes_out_again_when_focused` (`crates/witty-ui/src/app/pane_size_tests.rs`);
+    `a_take_back_the_window_never_saw_land_goes_out_again_when_focused` and
+    `closing_the_overview_of_an_unfocused_window_gives_its_own_terminals_size_back`
+    (`crates/witty-ui/src/app/pane_size_tests.rs`);
     `a_takeover_seen_before_our_size_is_taken_back`, `a_size_from_before_the_last_one_sent_is_no_takeover`,
     `a_terminal_is_sized_elsewhere_from_a_takeover_until_seen_at_the_pane_size`,
     `a_takeover_at_the_panes_own_size_is_adopted`,
@@ -140,3 +153,20 @@ This supersedes ADR-0043.
 
   The owner wants to read a previewed terminal whole without typing into it. A half-second rest keeps walking the
   list from resizing every terminal it passes.
+- 2026-12-21 (#771). Decision replaced:
+
+  > - **The terminal keeps the size of whatever used it last.** Leaving the preview or closing the Overview gives
+  >   nothing back.
+
+  Context replaced:
+
+  > - **The program redraws on every resize.** This is the real cost. Protocol 17 resized twice per peek: when the
+  >   keyboard entered the preview and when it left. Resizing once each time a different place takes a terminal over
+  >   costs one redraw, as tmux's `window-size latest` does.
+
+  Accepted cost replaced:
+
+  > - A terminal the preview rests on gets one redraw, and what it prints while at the box's size stays wrapped at
+  >   that width. Each window drag or box change that settles resizes it once more.
+
+  The owner wants a terminal the preview leaves to return to its own size at once, not when its window is next used.

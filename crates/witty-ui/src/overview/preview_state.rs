@@ -18,6 +18,8 @@
 //! preview rests on it ([`PreviewState::rested`]) or a key, text or paste is
 //! typed into it, the first of which is preceded by a `Resize` to the box's
 //! fit ([`PreviewState::size_before_input`]); walking the list never resizes.
+//! When the preview stops showing a terminal it resized, it gives the size
+//! from before back ([`PreviewState::give_back`]).
 //! Until then its grid is usually larger than the
 //! preview. [`PreviewGrid`] holds
 //! the part that fits, at the window's font size: the columns from the left
@@ -108,6 +110,10 @@ pub(crate) struct PreviewState {
     /// The previewed terminal, the box's fit, and since when the preview has
     /// rested on both in the focused window (see [`RESIZE_DWELL`]).
     rest: Option<(TerminalId, (u16, u16), Instant)>,
+    /// The terminal this preview resized and its size before the first of
+    /// those resizes: given back when the preview stops showing it
+    /// ([`give_back`](Self::give_back)).
+    lent: Option<(TerminalId, (u16, u16))>,
 }
 
 impl PreviewState {
@@ -130,6 +136,7 @@ impl PreviewState {
             dwell: None,
             seen_sent: HashMap::new(),
             rest: None,
+            lent: None,
         }
     }
 
@@ -160,6 +167,7 @@ impl PreviewState {
             if !drawn {
                 // The window skips `sync_shown` while there is no box: the old fit is stale.
                 self.fit = None;
+                self.give_back_into(effects);
             }
             if self.term.is_some() {
                 self.tell(effects);
@@ -325,6 +333,8 @@ impl PreviewState {
         let changed = term != self.term;
         if changed {
             self.finish_input(effects);
+            // While the server still takes a resize of the terminal left.
+            self.give_back_into(effects);
             self.term = term;
             self.current = false;
             self.typed = None;
@@ -439,6 +449,24 @@ impl PreviewState {
             return None;
         }
         self.resize_to_fit()
+    }
+
+    /// The `Resize` that gives the terminal this preview resized its size from
+    /// before back, once: the preview stops showing it (another row, no room,
+    /// or the Overview closing). Sent before the server hears the preview
+    /// moved, as it takes a resize only of a terminal the window shows or
+    /// previews. The last resize the server receives wins, so one in flight
+    /// to the box is overtaken.
+    pub(super) fn give_back(&mut self) -> Option<ClientMsg> {
+        let (term, (cols, rows)) = self.lent.take()?;
+        Some(ClientMsg::Resize { term, cols, rows })
+    }
+
+    /// [`give_back`](Self::give_back) as an effect.
+    fn give_back_into(&mut self, effects: &mut Vec<Effect>) {
+        if let Some(msg) = self.give_back() {
+            effects.push(Effect::Send(msg));
+        }
     }
 
     /// How long until the next of the preview's dwells is over (the seen

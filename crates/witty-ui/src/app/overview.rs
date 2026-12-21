@@ -73,6 +73,16 @@ impl ClientApp {
             self.finish_preview(term, releases);
         }
         self.overview_list = ov.list_options();
+        // Before `closing` tells the server nothing is previewed. Not for a
+        // terminal in one of this focused window's panes: the window is in use
+        // once the overlay is gone, and its pane takes the size back itself.
+        let taken_back =
+            |term| super::window_has_focus(&self.ctx) && self.mirror.pane(term).is_some();
+        if let Some(m) = ov.give_back()
+            && !matches!(m, ClientMsg::Resize { term, .. } if taken_back(term))
+        {
+            self.send(m);
+        }
         // Its updates still in flight are dropped, not kept as a stray copy
         // (only while the window has a workspace: see
         // `Mirror::update_route`). A dropped update the window later needs,

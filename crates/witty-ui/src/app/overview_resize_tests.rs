@@ -266,3 +266,104 @@ fn a_terminal_in_the_windows_panes_is_not_resized_by_resting() {
         assert_eq!(nines_at(&mut app, t0 + dt), vec![]);
     }
 }
+
+/// The position of the first message in `sent` that `is` matches.
+fn index_of(sent: &[ClientMsg], is: impl Fn(&ClientMsg) -> bool) -> usize {
+    sent.iter()
+        .position(is)
+        .unwrap_or_else(|| panic!("not in {sent:?}"))
+}
+
+/// [`resting_setup`] after the rest's resize went out. Returns the app and the time of the frame that sent it.
+fn rested_setup() -> (ClientApp, f64) {
+    let (mut app, fit, t0) = resting_setup();
+    let rested = t0 + RESIZE_DWELL.as_secs_f64();
+    assert_eq!(nines_at(&mut app, rested), vec![resize(NINE, fit)]);
+    (app, rested)
+}
+
+#[test]
+fn moving_the_preview_off_a_terminal_gives_its_size_back() {
+    let (mut app, rested) = rested_setup();
+    select_term(&mut app, term(2));
+    app.frame(FrameIn::idle().at(rested + 0.1));
+    let sent = app.take_sent();
+    let back = index_of(&sent, |m| *m == resize(NINE, (400, 24)));
+    // Before the server hears the preview moved: it takes a resize only for a terminal the window shows or previews.
+    let moved = index_of(
+        &sent,
+        |m| matches!(m, ClientMsg::Preview { term: Some(t) } if *t == term(2)),
+    );
+    assert!(back < moved, "{sent:?}");
+    // Given back once.
+    assert_eq!(nines_at(&mut app, rested + 1.0), vec![]);
+}
+
+#[test]
+fn closing_the_overview_gives_the_size_back() {
+    let (mut app, _) = rested_setup();
+    app.close_overview();
+    let sent = app.take_sent();
+    let back = index_of(&sent, |m| *m == resize(NINE, (400, 24)));
+    let closed = index_of(&sent, |m| *m == ClientMsg::Preview { term: None });
+    assert!(back < closed, "{sent:?}");
+}
+
+#[test]
+fn a_preview_with_no_room_gives_the_size_back() {
+    let (mut app, _) = rested_setup();
+    let ov = app.overview.as_mut().expect("open");
+    ov.set_preview_drawn(false);
+    let sent: Vec<ClientMsg> = ov
+        .take_effects()
+        .into_iter()
+        .filter_map(|e| match e {
+            crate::overview::overlay::Effect::Send(m) => Some(m),
+            _ => None,
+        })
+        .collect();
+    let back = index_of(&sent, |m| *m == resize(NINE, (400, 24)));
+    let gone = index_of(&sent, |m| *m == ClientMsg::Preview { term: None });
+    assert!(back < gone, "{sent:?}");
+}
+
+#[test]
+fn a_preview_that_resized_nothing_gives_nothing_back() {
+    let (mut app, _, t0) = resting_setup();
+    select_term(&mut app, term(2));
+    assert_eq!(nines_at(&mut app, t0 + 0.1), vec![]);
+    app.close_overview();
+    assert_eq!(size_msgs(app.take_sent()), vec![]);
+}
+
+#[test]
+fn typing_then_moving_off_gives_the_size_back() {
+    let (mut app, fit) = typing_setup(None);
+    assert_eq!(size_msgs(type_a(&mut app)), vec![resize(NINE, fit)]);
+    select_term(&mut app, term(2));
+    app.frame(FrameIn::idle().after(0.1));
+    let sent = size_msgs(app.take_sent());
+    assert!(sent.contains(&resize(NINE, (400, 24))), "{sent:?}");
+}
+
+#[test]
+fn the_size_given_back_is_the_one_before_the_first_resize() {
+    let (mut app, rested) = rested_setup();
+    // The server applied the box's size; then the box grows and the preview rests again.
+    let (_, fit) = box_in(&mut app, AREA);
+    let mut u = update(9, 2);
+    u.cols = fit.0;
+    u.rows = fit.1;
+    app.overview.as_mut().expect("open").apply_preview(&u);
+    let big = Rect::from_min_size(AREA.min, AREA.size() * 1.5);
+    let (_, grown) = box_in(&mut app, big);
+    let dwell = RESIZE_DWELL.as_secs_f64();
+    assert_eq!(nines_at(&mut app, rested + 0.1), vec![]);
+    assert_eq!(
+        nines_at(&mut app, rested + 0.1 + dwell),
+        vec![resize(NINE, grown)]
+    );
+    app.close_overview();
+    let sent = size_msgs(app.take_sent());
+    assert_eq!(sent.last(), Some(&resize(NINE, (400, 24))), "{sent:?}");
+}

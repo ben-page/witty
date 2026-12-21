@@ -175,6 +175,12 @@ impl OverviewState {
             .seen(window_focused, now, self.list.terminals())
     }
 
+    /// The `Resize` giving back the size of the terminal the preview resized
+    /// (see [`PreviewState::give_back`]), as the Overview closes.
+    pub(crate) fn give_back(&mut self) -> Option<ClientMsg> {
+        self.preview.give_back()
+    }
+
     /// The previewed terminal's `Resize` to the box once the preview has
     /// rested on it (see [`PreviewState::rested`]). `now` is injected.
     pub(crate) fn rested(

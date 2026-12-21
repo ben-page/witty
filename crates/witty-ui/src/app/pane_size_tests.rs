@@ -186,6 +186,31 @@ fn closing_the_overview_after_typing_into_its_own_terminal_takes_the_size_back()
     );
 }
 
+#[test]
+fn closing_the_overview_of_an_unfocused_window_gives_its_own_terminals_size_back() {
+    let mut app = with_preview();
+    applied(&mut app, 1);
+    move_keyboard(&mut app, KeyboardAt::Preview);
+    app.frame(FrameIn::idle().after(0.1));
+    let (_, grid) = app.overview_layout(AREA, AREA).expect("open");
+    let fit = app.preview_fit(grid);
+    app.preview_grid(grid);
+    app.take_sent();
+    app.frame(FrameIn::new(vec![press(Key::A), text("a")]).after(0.1));
+    assert_eq!(size_msgs(app.take_sent()), [resize(term(1), fit)]);
+    app.deliver(ServerMsg::TermUpdate(sized(1, 2, fit)));
+    // The window lost focus: its pane takes nothing back, so the preview gives the size back as it closes.
+    app.frame(FrameIn::idle().after(0.1).focused(false));
+    app.take_sent();
+    app.close_overview();
+    assert_eq!(
+        size_msgs(app.take_sent()),
+        [resize(term(1), pane_size(&app, term(1)))]
+    );
+    app.frame(FrameIn::idle().after(0.1).focused(false));
+    assert_eq!(size_msgs(app.take_sent()), vec![], "once");
+}
+
 /// Where terminal 1's pane draws it at [`TAKEN`]: 20 x 10 cells of
 /// [`CELL_PX`] (one pixel per point), on the pane grid's bottom-left corner.
 pub(super) fn taken_rect(app: &ClientApp) -> Rect {

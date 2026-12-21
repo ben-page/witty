@@ -59,9 +59,9 @@ without one.
   draws the terminal at its own size, cropped to the box if it is larger (with the keys in it, the view follows the
   cursor sideways). Stay on a terminal for half a second, or type or paste into it, and it is resized to fit the box,
   so you see all of it. A terminal showing in the same window behind the Overview is resized only when you type into
-  it. It keeps that size until
-  you go back to it in its own window; until then that window shows it at its real size in the bottom-left corner of
-  its pane. A window too small for a preview shows none: Ctrl+Tab skips it, and keys that were in it go to the list.
+  it. When you select another row or close Overview, it gets its own size back; until then a window showing it shows
+  it at its real size in the bottom-left corner of its pane. A full-screen program that doesn't redraw when resized
+  stays cut off at the edge of the box. A window too small for a preview shows none: Ctrl+Tab skips it, and keys that were in it go to the list.
   Ctrl+Shift+O closes Overview.
   With Witty mode on, Ctrl+Shift+E opens Manage and Paste still pastes.
 - **Dwell to mark seen:** a terminal in the preview is marked seen (clearing Done, Failed or New output) after the

@@ -272,9 +272,9 @@ how to run it: `docs/rules/process/releasing.md`.
     the whole tab moves with Tab → Move Tab to New Window. Walking the list never resizes a terminal: the preview
     draws it at its own size, cropped to the box (following the cursor's column while it has the keys). Once the
     preview rests on it for half a second in the focused window, or at the first key, text or paste typed into it, the
-    terminal is resized to the box, and it keeps that size until its own window is used again; until then that window
-    draws it at its real size, anchored bottom-left. A terminal in the window's own panes is resized only by typing
-    (ADR-0066).
+    terminal is resized to the box. When the preview moves off it (another row, or the Overview closing) it gets its
+    size from before back; while it is at the box's size, a window showing it draws it at its real size, anchored
+    bottom-left. A terminal in the window's own panes is resized only by typing (ADR-0066).
   - The list opens scrolled to the selected row (owner, 2026-12-15, #684): from the top, only as far as that row needs.
   - In a narrow window the toolbar takes two or three rows, so every control stays in the panel down to the smallest
     window; only the window's width moves them. A window too small for a useful preview shows none.

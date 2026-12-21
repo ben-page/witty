@@ -41,6 +41,10 @@ impl PreviewState {
             return None;
         }
         self.asked = Some((term, fit));
+        // The size to give back is the one from before the first resize.
+        if self.lent.is_none_or(|(t, _)| t != term) {
+            self.lent = Some((term, size));
+        }
         let (cols, rows) = fit;
         Some(ClientMsg::Resize { term, cols, rows })
     }
