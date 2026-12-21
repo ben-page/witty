@@ -60,6 +60,24 @@ for a download. For a release without one, record the results, tag the chosen co
   config but have different dependency graphs. Expect `config found for a crate not present in the graph` when a
   clarification applies only to another app.
 
+## GitHub release pipeline
+
+- **Release-candidate builds run automatically on code or packaging pushes to `main` (and on `workflow_dispatch`) via
+  `.github/workflows/build.yml`.** It runs `scripts/package.sh` and `scripts/package-smoke.sh`, uploads `smoke-results`
+  (logs and screenshots) and, only on a pass, stages `release-package` (`<archive>`, `<archive>.sha256`, `release.json`,
+  `build.json`, `smoke-summary.txt`). Never upload `*-debug.tar.xz` as a workflow artifact: artifacts on a public repo
+  are downloadable by signed-in users. Enforced by: `scripts/tests/release-workflows.test.sh` and
+  `scripts/tests/ci-release.test.sh`.
+- **Promote a passing build to a Draft GitHub Release manually via `.github/workflows/release.yml` (`workflow_dispatch`).**
+  Leave `build_run_id` blank to promote the latest passing `Build` run on `main`, or pass a specific `Build` run ID.
+  The workflow verifies the run's workflow path, `main` branch, passing conclusion, commit SHA, archive checksum and
+  absence of an existing tag or release, then creates a Draft GitHub Release targeting that exact commit (auto-marking
+  versions with `-` as pre-release unless overridden) with `<archive>` and `<archive>.sha256` attached. Inspect the
+  `smoke-results` PNGs on the Build run and review the draft notes before clicking **Publish release** in GitHub; the
+  tag is created only on publish.
+- **Pin every GitHub Action to a full commit SHA and keep `build.yml` read-only.** Enforced by:
+  `scripts/tests/release-workflows.test.sh`.
+
 ## Publishing a download
 
 The owner publishes the preview in this order.

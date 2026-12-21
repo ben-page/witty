@@ -1,0 +1,106 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/**'
+      - 'assets/**'
+      - 'crates/**'
+      - 'packaging/**'
+      - 'scripts/ci-release.sh'
+      - 'scripts/install.sh'
+      - 'scripts/install-desktop.sh'
+      - 'scripts/notices.py'
+      - 'scripts/package.sh'
+      - 'scripts/package-smoke.sh'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - 'LICENSE-APACHE'
+      - 'LICENSE-MIT'
+      - '.github/workflows/build.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+permissions: { contents: read }
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Compute build container image tag
+        id: image
+        shell: bash
+        run: echo "tag=$(bash scripts/ci-release.sh image-tag)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache build container image
+        id: image-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/package/image.tar.gz
+          key: witty-package-image-${{ steps.image.outputs.tag }}
+
+      - name: Cache Cargo dependencies and build artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            target/package/cargo
+            target/package/target
+          key: witty-package-cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'packaging/Containerfile', 'Cargo.lock') }}
+          restore-keys: |
+            witty-package-cargo-${{ runner.os }}-
+
+      - name: Load cached build container image
+        if: steps.image-cache.outputs.cache-hit == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -s target/package/image.tar.gz ]]; then
+            docker load < target/package/image.tar.gz
+          fi
+
+      - name: Build Linux release archive
+        shell: bash
+        run: bash scripts/package.sh
+
+      - name: Save build container image for cache
+        if: steps.image-cache.outputs.cache-hit != 'true'
+        shell: bash
+        env:
+          IMAGE_TAG: ${{ steps.image.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p target/package
+          docker save "$IMAGE_TAG" | gzip -1 > target/package/image.tar.gz
+
+      - name: Run Linux container smoke tests
+        shell: bash
+        run: bash scripts/package-smoke.sh
+
+      - name: Stage release-package artifact (excluding debug symbols)
+        shell: bash
+        run: bash scripts/ci-release.sh stage-build target/dist target/dist/release-package
+
+      - name: Upload smoke test screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke-results
+          path: target/dist/smoke
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Upload tested release package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-package
+          path: target/dist/release-package
+          if-no-files-found: error
+          retention-days: 90

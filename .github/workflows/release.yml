@@ -1,0 +1,62 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_run_id:
+        description: 'Build workflow run ID to release (leave blank for latest passing Build on main)'
+        required: false
+        type: string
+        default: ''
+      prerelease:
+        description: 'Mark as pre-release (auto detects "-" in version, e.g. 0.1.0-preview.1)'
+        required: false
+        type: choice
+        default: auto
+        options:
+          - auto
+          - 'true'
+          - 'false'
+      notes:
+        description: 'Optional custom release notes prepended above build verification and generated notes'
+        required: false
+        type: string
+        default: ''
+
+concurrency: { group: release, cancel-in-progress: false }
+permissions: { contents: read }
+
+jobs:
+  github-release:
+    runs-on: ubuntu-latest
+    permissions: { actions: read, contents: write }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Resolve passing Build run on main
+        id: resolve
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUILD_RUN_ID: ${{ inputs.build_run_id }}
+        run: bash scripts/ci-release.sh resolve-build
+
+      - name: Download tested release package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-package
+          run-id: ${{ steps.resolve.outputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: release-package
+
+      - name: Create Draft GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EXPECTED_RUN_ID: ${{ steps.resolve.outputs.run_id }}
+          EXPECTED_HEAD_SHA: ${{ steps.resolve.outputs.head_sha }}
+          PRERELEASE: ${{ inputs.prerelease }}
+          CUSTOM_NOTES: ${{ inputs.notes }}
+        run: bash scripts/ci-release.sh create-draft release-package
