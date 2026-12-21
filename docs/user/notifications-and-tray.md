@@ -55,10 +55,12 @@ without one.
 - **Clear all**, under the list, marks every Done, Failed and New output session seen, in every workspace. It shows
   only when there is one.
 - The **preview** shows the selected terminal live. Move the keyboard into it (Ctrl+Tab cycles the list, the toolbar and
-  the preview) and what you type goes to that terminal. The preview draws the terminal at its own size, cropped to the
-  box if it is larger (with the keys in it, the view follows the cursor sideways), and never resizes it: looking at a
-  terminal does not change what its program sees. A window too small for a preview shows none: Ctrl+Tab skips it, and
-  keys that were in it go to the list. Open the terminal in its own window to see all of it. Ctrl+Shift+O closes Overview.
+  the preview) and what you type goes to that terminal. Looking does not resize it: the preview draws the terminal at
+  its own size, cropped to the box if it is larger (with the keys in it, the view follows the cursor sideways). The
+  first thing you type or paste resizes the terminal to fit the box, so you see all of it. It keeps that size until
+  you go back to it in its own window; until then that window shows it at its real size in the bottom-left corner of
+  its pane. A window too small for a preview shows none: Ctrl+Tab skips it, and keys that were in it go to the list.
+  Ctrl+Shift+O closes Overview.
   With Witty mode on, Ctrl+Shift+E opens Manage and Paste still pastes.
 - **Dwell to mark seen:** a terminal in the preview is marked seen (clearing Done, Failed or New output) after the
   window has shown it for about a second, or as soon as you type into it. Moving the selection past a row does not mark

@@ -1,6 +1,6 @@
 # 0043. A preview never resizes the terminal it shows
 
-- Status: Accepted
+- Status: Superseded by [0066](0066-typing-in-a-preview-resizes-its-terminal.md) (typing in a preview resizes its terminal)
 - Date: 2026-12-12
 - Deciders: owner, Claude session
 
