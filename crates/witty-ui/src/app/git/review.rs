@@ -1,6 +1,9 @@
 //! Navigation shared by the graph, tree, diff and blame. The `tests` cover restoration.
+//! The `refresh` module restores selections from fresh repository snapshots.
 
 use witty_protocol::review::{Comparison, NamedPath, Oid, PathKey, explore, history};
+
+mod refresh;
 
 #[cfg(test)]
 mod tests;
@@ -98,6 +101,7 @@ pub(super) struct Review {
     pub edit_line: Option<u32>,
     pub editor: Option<(String, Option<u32>)>,
     pub folder: Option<witty_protocol::WirePath>,
+    restore: refresh::Restore,
     back: VecDeque<Visit>,
     forward: Vec<Visit>,
 }
@@ -117,6 +121,7 @@ impl Review {
     }
 
     pub fn visit(&mut self, next: Location) {
+        self.restore = refresh::Restore::default();
         if next != self.here {
             if self.back.len() == 12 {
                 self.back.pop_front();
@@ -144,6 +149,7 @@ impl Review {
         }) else {
             return false;
         };
+        self.restore = refresh::Restore::default();
         let prior = self.replace(visit.location);
         if back {
             self.forward.push(prior);
@@ -169,9 +175,11 @@ impl Review {
     /// History pages and published paths are scoped to one snapshot. Keep a
     /// commit identity for the next board, but discard all old path handles.
     pub fn reset(&mut self) {
+        let inspector = self.inspector();
         let commit = self.here.commit.take();
         let filter = std::mem::take(&mut self.here.filter);
         *self = Self::default();
+        self.here.detail = commit.clone().and_then(|at| inspector.detail(at));
         self.here.commit = commit;
         self.here.filter = filter;
     }
@@ -205,7 +213,7 @@ impl Review {
             ) => *range == files.range && files.changes.iter().any(|ch| ch.path.key == path.key),
             (Page::Tree(tree), Some(Detail::Explore(q))) => {
                 matches!(q.as_ref(), Request::Content { at, path, .. }
-                    if *at == tree.at && self.paths.branches.contains(tree, *path))
+                    if *at == tree.at && self.paths.branches.name(tree, *path).is_some())
             }
             _ => false,
         });

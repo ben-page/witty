@@ -71,10 +71,19 @@ impl Branches {
         self.waiting(*key).then_some(*key)
     }
 
-    pub fn contains(&self, root: &Tree, key: PathKey) -> bool {
+    pub fn expanded(&self) -> HashMap<String, u16> {
+        self.pages
+            .values()
+            .filter_map(|tree| Some((tree.folder.as_ref()?.label.to_string(), tree.page)))
+            .collect()
+    }
+
+    pub fn name<'a>(&'a self, root: &'a Tree, key: PathKey) -> Option<&'a str> {
         std::iter::once(root)
             .chain(self.pages.values().map(Arc::as_ref))
-            .any(|t| t.entries.iter().any(|e| e.path.key == key))
+            .flat_map(|t| &t.entries)
+            .find(|e| e.path.key == key)
+            .map(|e| e.path.label.as_str())
     }
 
     pub fn waiting(&self, key: PathKey) -> bool {
@@ -157,7 +166,7 @@ impl Branches {
             (
                 "tree",
                 &root.at,
-                &root.folder.as_ref().map(|p| p.key),
+                &root.folder.as_ref().map(|p| &p.label),
                 root.page,
             ),
             self.rows.len(),

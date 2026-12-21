@@ -1,4 +1,5 @@
 //! Exercise navigation without a repository or renderer.
+//! The `refresh` tests cover changes of revision, listing, page and file group.
 use super::*;
 
 fn oid(head: char) -> Oid {
@@ -238,3 +239,5 @@ fn browser_refreshes_after_a_ref_change_only_while_focused() {
     assert_eq!(view.next_read(6., false), None);
     assert_eq!(view.next_read(6.1, true), Some(GitQuery::Refresh));
 }
+
+mod refresh;

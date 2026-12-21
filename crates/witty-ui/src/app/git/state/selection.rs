@@ -18,6 +18,13 @@ impl View {
                             && b.data.files[c.row as usize].path.as_str() == path
                     })
                 })
+                // Staging or unstaging can move the same file to the other group.
+                .or_else(|| {
+                    let (path, _) = self.file.as_ref()?;
+                    b.changes
+                        .iter()
+                        .find(|c| b.data.files[c.row as usize].path.as_str() == path)
+                })
                 .or_else(|| b.changes.first())
                 .map(super::Change::query);
         }

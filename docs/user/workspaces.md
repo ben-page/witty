@@ -689,8 +689,9 @@ limited comparison can give only an approximate position.
 
 The **Back** and **Forward** arrows return to recent selections, including the original graph row and page
 filter. In the File Tree and File Browser, they also restore expanded folders alongside the file preview.
-Refreshing, switching worktrees or leaving the tab releases the history pages. If an old selection
-expires, reopen it from the current list.
+On refresh, History keeps **Commit**, **Changes** or **File Tree** selected and looks for the same
+revision on the refreshed page. File Browser follows HEAD. Witty reopens folders and file previews
+when it can find them in the new lists. If a selection expires, reopen it from the current list.
 
 ### Read a diff
 

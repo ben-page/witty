@@ -27,35 +27,13 @@ impl View {
                 self.patch(id, query, text.into_string(), truncated);
             }
             GitAnswer::History(page) => {
-                self.review.moved |= page.moved;
-                if self.review.here.commit.is_none() {
-                    self.review.here.commit = page.commits.first().map(|c| c.oid.clone());
-                }
-                self.review.here.page = Some(Box::new(page.request.clone()));
-                self.review.page = Some(page);
-                self.reveal = true;
+                let Some(board) = &self.board else { return };
+                self.reveal = self.review.history(page, &board.data);
                 self.history.received();
                 self.load_preview = true;
             }
             GitAnswer::Explore(page) => {
-                use witty_protocol::review::explore::Page;
-                let branches = &mut self.review.paths.branches;
-                if let Some(key) = branches.requested(query)
-                    && let Page::Tree(tree) = *page
-                {
-                    branches.insert(key, tree);
-                    return;
-                }
-                if !matches!(*page, Page::Content(_)) {
-                    branches.clear();
-                    self.review.list_id = id;
-                }
-                if matches!(*page, Page::Tree(_)) && self.review.listing.is_some() {
-                    // A sort change reloaded the root beside a file preview.
-                    self.review.listing = Some(page.into());
-                } else {
-                    self.review.explorer = Some(page.into());
-                }
+                self.load_preview = self.review.explore(id, query, page);
             }
             GitAnswer::Moved(moved) => {
                 self.review.status_due = true;
@@ -115,28 +93,13 @@ impl View {
                 GitPageView::Changes
             };
         }
-        let refresh = self.review.active();
-        self.review.reset();
+        let keep_patch = self
+            .review
+            .refresh(&data, id, self.page == GitPageView::Browser);
         self.history.received();
-        if refresh
-            || self.review.here.commit.as_ref().is_some_and(|id| {
-                !data.commits.iter().any(|c| c.oid == *id)
-                    && !data.references.iter().any(|r| r.oid.as_ref() == Some(id))
-            })
-        {
-            self.review.here.commit = None;
+        if !keep_patch && self.page != GitPageView::Changes {
             self.clear_patch();
-        }
-        if self.page == GitPageView::Browser {
-            self.review.here.commit = data
-                .head
-                .clone()
-                .or_else(|| data.commits.first().map(|c| c.oid.clone()));
-            self.review.here.detail = self.review.here.commit.clone().map(|at| {
-                super::super::review::Detail::Explore(Box::new(
-                    witty_protocol::review::explore::Request::tree(at, None),
-                ))
-            });
+            self.viewer.reset_target();
         }
         self.board = Some(Board::new(data));
         if let Some(q) = self.selected() {

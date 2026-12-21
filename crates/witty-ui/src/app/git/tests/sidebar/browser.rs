@@ -185,6 +185,18 @@ fn file_browser_opens_head_in_a_full_tab_and_keeps_that_view_on_refresh() {
             matches!(view.selected(),Some(GitQuery::Explore(q)) if matches!(*q,Request::Tree { ref at, folder: None, .. } if at.starts_with(ch)))
         );
         let paths = reply(&mut app, None, &[("source", DIR)]);
+        if ch == "b" {
+            // The open folder is still present at the new HEAD.
+            reply(
+                &mut app,
+                Some(paths[0].clone()),
+                &[("source/main.rs", FILE)],
+            );
+            let out = app.frame(FrameIn::idle());
+            text(&out, "Files · source");
+            text(&out, "main.rs");
+            break;
+        }
         let out = app.frame(FrameIn::idle());
         let source = text(&out, "source").1;
         let path = text(&out, "/").1;
@@ -257,7 +269,10 @@ fn file_reply(app: &mut ClientApp, file: &NamedPath) {
     let GitQuery::Explore(q) = query else {
         panic!("expected preview")
     };
-    let Request::Content { at, path, .. } = *q else {
+    let Request::Content {
+        at, path, blame, ..
+    } = *q
+    else {
         panic!("expected file")
     };
     assert_eq!(path, file.key);
@@ -267,7 +282,7 @@ fn file_reply(app: &mut ClientApp, file: &NamedPath) {
             key: PathKey { request, index: 0 },
             label: file.label.clone(),
         },
-        blame: false,
+        blame,
         line: 1,
         expanded: false,
         mode: FILE,
@@ -327,4 +342,67 @@ fn back_and_forward_restore_expanded_tree_with_file_preview() {
     let out = app.frame(FrameIn::idle());
     text(&out, "README");
     text(&out, "lib.rs");
+}
+
+#[test]
+fn refresh_reopens_expanded_directories_and_the_file_using_new_handles() {
+    let (mut app, src) = root();
+    click(&mut app, "src");
+    reply(&mut app, Some(src), &[("src/lib.rs", FILE)]);
+    click(&mut app, "lib.rs");
+    app.frame(FrameIn::idle());
+    app.take_sent();
+    click(&mut app, "Refresh");
+    let (request, query) = read_sent(&app);
+    assert_eq!(query, GitQuery::Refresh);
+    let board = app.git.views[&TabId(9)].board.as_ref().unwrap();
+    app.handle(ServerMsg::GitResult {
+        workspace: app.git.workspace.unwrap(),
+        tab: TabId(9),
+        request,
+        answer: GitAnswer::Snapshot(board.data.clone()),
+    });
+    let fresh = reply(&mut app, None, &[("README", FILE), ("src", DIR)]);
+    let files = reply(&mut app, Some(fresh[1].clone()), &[("src/lib.rs", FILE)]);
+    assert!(
+        matches!(read_sent(&app).1, GitQuery::Explore(q) if matches!(*q, Request::Content { path, .. } if path == files[0].key))
+    );
+    let out = app.frame(FrameIn::idle());
+    text(&out, "lib.rs");
+}
+
+#[test]
+fn refresh_reopens_standalone_blame_on_a_fresh_tree_entry() {
+    let (mut app, _) = root();
+    click(&mut app, "README");
+    let view = app.git.views.get_mut(&TabId(9)).unwrap();
+    let at = view.review.here.commit.clone().unwrap();
+    let path = NamedPath {
+        key: PathKey {
+            request: 37,
+            index: 0,
+        },
+        label: WireText::cut("README"),
+    };
+    view.review.listing = None;
+    view.review.explorer = None;
+    view.navigate(review::Intent::Blame {
+        at,
+        path: path.clone(),
+    });
+    app.take_sent();
+    file_reply(&mut app, &path);
+    click(&mut app, "Refresh");
+    let (request, _) = read_sent(&app);
+    let board = app.git.views[&TabId(9)].board.as_ref().unwrap();
+    app.handle(ServerMsg::GitResult {
+        workspace: app.git.workspace.unwrap(),
+        tab: TabId(9),
+        request,
+        answer: GitAnswer::Snapshot(board.data.clone()),
+    });
+    let files = reply(&mut app, None, &[("README", FILE)]);
+    assert!(
+        matches!(read_sent(&app).1, GitQuery::Explore(q) if matches!(*q, Request::Content { path, blame: true, .. } if path == files[0].key))
+    );
 }
