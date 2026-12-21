@@ -101,6 +101,7 @@ pub(super) struct View {
     pub trees: super::panel::Paths,
     pub viewer: diff::Viewer,
     pub sidebar: super::panel::Sidebar,
+    pub terminals: super::panel::TerminalsState,
     pub hosting: super::hosting::HostingState,
     pub review: super::review::Review,
     pub queued: Option<super::review::Intent>,
@@ -142,6 +143,7 @@ impl View {
             trees: super::panel::Paths::default(),
             viewer: diff::Viewer::default(),
             sidebar: super::panel::Sidebar::default(),
+            terminals: super::panel::TerminalsState::default(),
             hosting: super::hosting::HostingState::default(),
             review: super::review::Review::default(),
             queued: None,
@@ -170,6 +172,7 @@ impl View {
                 .as_deref()
                 .is_some_and(|f| next.recent.get(f).is_some());
             self.sidebar.dismiss();
+            self.terminals.compact_detail = false;
             next.sidebar = std::mem::take(&mut self.sidebar);
             *self = next;
         }
@@ -212,6 +215,7 @@ impl View {
             self.load_preview = true;
         }
         self.sidebar.dismiss();
+        self.terminals.compact_detail = false;
         self.queued = None;
         self.notice = None;
         self.review.editor = None;
@@ -224,6 +228,7 @@ impl View {
         self.viewer.reset_target();
         self.history.received();
         self.sidebar.dismiss();
+        self.terminals.compact_detail = false;
         self.queued = None;
         self.notice = None;
         self.review.reset();

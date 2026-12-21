@@ -2,7 +2,7 @@
 //! use the same patch pane, with a list-to-preview switch when the window is narrow.
 //! The `commit` module renders revision metadata and refs.
 //! The `changes` module draws Working Copy. Repository controls are in `toolbar`. Actions for each comparison are in `detail`. History tabs are in `inspector`.
-//! The `picker` collects approval. The `navigation` module connects worktrees and terminals.
+//! The `picker` collects approval. The `navigation` module connects worktrees and references, and `terminals` renders the worktree terminal sessions view.
 
 use super::{Action, graph, review::Intent, row, state::View, write};
 use crate::chrome::ChromeColors;
@@ -16,11 +16,13 @@ mod detail;
 mod inspector;
 mod navigation;
 mod picker;
+mod terminals;
 mod toolbar;
 
 pub(super) use changes::{Paths, Tree};
 use navigation::Navigation;
 pub(super) use navigation::{Lists, Sidebar};
+pub(super) use terminals::TerminalsState;
 
 const COMPACT: f32 = 595.0;
 const SIDEBAR: f32 = 875.0;
@@ -208,8 +210,10 @@ fn contents(
     }
     if view.sidebar.terminals {
         return egui::CentralPanel::default()
-            .frame(frame(c, c.field))
-            .show(ui, |ui| navigation::terminals(ui, mirror, data, c, home))
+            .frame(Frame::new().fill(c.field))
+            .show(ui, |ui| {
+                terminals::draw(ui, tab, &mut view.terminals, mirror, data, c, compact, home)
+            })
             .inner;
     }
     let page = view.page();

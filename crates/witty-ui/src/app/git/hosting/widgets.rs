@@ -14,7 +14,7 @@ use super::state_label;
 use crate::{chrome::ChromeColors, line_text};
 
 /// Primary accent-filled button matching Witty's Commit / Trust actions.
-pub(super) fn accent_button(ui: &mut Ui, label: &str, c: &ChromeColors) -> Response {
+pub(in crate::app::git) fn accent_button(ui: &mut Ui, label: &str, c: &ChromeColors) -> Response {
     ui.add(Button::new(RichText::new(label).color(c.accent_text)).fill(c.accent))
 }
 
@@ -33,7 +33,7 @@ pub(super) fn accent_menu_button(
 }
 
 /// Compact `⋯` overflow menu button for rare or secondary actions.
-pub(super) fn overflow_menu(
+pub(in crate::app::git) fn overflow_menu(
     ui: &mut Ui,
     tooltip: &str,
     c: &ChromeColors,
@@ -48,7 +48,7 @@ pub(super) fn overflow_menu(
 }
 
 /// Draw a full-width section bar with a distinct surface fill and bottom divider line.
-pub(super) fn bar_bottom_divider<R>(
+pub(in crate::app::git) fn bar_bottom_divider<R>(
     ui: &mut Ui,
     fill: Color32,
     margin: Margin,
@@ -66,7 +66,7 @@ pub(super) fn bar_bottom_divider<R>(
 }
 
 /// Draw a full-width footer strip with a distinct surface fill and top divider line.
-pub(super) fn bar_top_divider<R>(
+pub(in crate::app::git) fn bar_top_divider<R>(
     ui: &mut Ui,
     fill: Color32,
     margin: Margin,
@@ -84,7 +84,7 @@ pub(super) fn bar_top_divider<R>(
 }
 
 /// Pill sub-tab matching History's `inspector.rs` tab buttons.
-pub(super) fn pill_tab(
+pub(in crate::app::git) fn pill_tab(
     ui: &mut Ui,
     c: &ChromeColors,
     title: &str,
@@ -175,7 +175,13 @@ pub(super) fn state_badge_style(
 }
 
 /// Inline status pill painted as a framed rounded badge.
-pub(super) fn status_pill(ui: &mut Ui, label: &str, fill: Color32, edge: Color32, ink: Color32) {
+pub(in crate::app::git) fn status_pill(
+    ui: &mut Ui,
+    label: &str,
+    fill: Color32,
+    edge: Color32,
+    ink: Color32,
+) {
     Frame::new()
         .fill(fill)
         .stroke(Stroke::new(1.0, edge))
@@ -187,7 +193,7 @@ pub(super) fn status_pill(ui: &mut Ui, label: &str, fill: Color32, edge: Color32
 }
 
 /// Compact rounded chip for metadata labels or tags.
-pub(super) fn tag_chip(ui: &mut Ui, text: &str, mono: bool, c: &ChromeColors) {
+pub(in crate::app::git) fn tag_chip(ui: &mut Ui, text: &str, mono: bool, c: &ChromeColors) {
     let mut rt = RichText::new(text).size(11.5).color(c.tab_text);
     if mono {
         rt = rt.monospace();
@@ -203,7 +209,7 @@ pub(super) fn tag_chip(ui: &mut Ui, text: &str, mono: bool, c: &ChromeColors) {
 }
 
 /// Compact metadata pill for the header bar (e.g. `origin · alice`).
-pub(super) fn context_pill(ui: &mut Ui, text: &str, tooltip: &str, c: &ChromeColors) {
+pub(in crate::app::git) fn context_pill(ui: &mut Ui, text: &str, tooltip: &str, c: &ChromeColors) {
     Frame::new()
         .fill(c.pill)
         .stroke(Stroke::new(1.0, c.divider))

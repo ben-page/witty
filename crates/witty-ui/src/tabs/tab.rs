@@ -36,8 +36,13 @@ pub(super) fn status_slot(tab: Rect) -> Rect {
     )
 }
 
-/// Draw the adapter's strokes in the title colour, inset by half a stroke.
-fn paint_icon(painter: &Painter, slot: Rect, icon: &witty_core::AgentIcon, color: Color32) {
+/// Draw the adapter's strokes in `color`, inset by half a stroke.
+pub(crate) fn paint_agent_icon(
+    painter: &Painter,
+    slot: Rect,
+    icon: &witty_core::AgentIcon,
+    color: Color32,
+) {
     let stroke = Stroke::new(1.4, color);
     let inner = slot.shrink(stroke.width / 2.0);
     let point =
@@ -215,7 +220,7 @@ fn paint_tab_face(
             pos2(left + super::ICON_W / 2.0, rect.center().y),
             egui::Vec2::splat(super::ICON_W),
         );
-        paint_icon(painter, slot, icon, title_color);
+        paint_agent_icon(painter, slot, icon, title_color);
         left = slot.right();
     }
     let title_rect = kept_text::paint(

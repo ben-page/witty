@@ -2,7 +2,7 @@
 //! worktree and terminal navigation. The `navigation` tests check paging and selection.
 //! The `editor` tests cover checked file launches. The `actions` tests cover drafts, command
 //! progress and refreshes after writes. The `hosting` tests cover the Hosting view, modals
-//! and offline resilience.
+//! and offline resilience. The `terminals` tests cover the worktree Terminals list and inspector.
 use super::*;
 mod actions;
 mod editor;
@@ -10,6 +10,7 @@ mod hosting;
 mod input;
 mod navigation;
 mod sidebar;
+mod terminals;
 use witty_protocol::{GitFile, TabView, WireText};
 
 fn tab(id: u64) -> TabView {

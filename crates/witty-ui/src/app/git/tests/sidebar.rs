@@ -117,6 +117,8 @@ fn a_terminal_uses_its_live_tab_title_and_keeps_its_own_focus_target() {
     assert_eq!(sidebar_title(&out, "My review"), []);
     let positions = sidebar_title(&out, "Renamed review");
     assert_eq!(positions.len(), 1);
+    // Double-clicking a row jumps straight to that terminal.
+    point(&mut app, positions[0], PointerButton::Primary);
     point(&mut app, positions[0], PointerButton::Primary);
     assert!(
         app.take_sent()
@@ -140,7 +142,18 @@ fn split_panes_share_the_tab_title_but_keep_separate_destinations_and_scratch_is
     let positions = sidebar_title(&out, "Work in progress");
     assert_eq!(positions.len(), 2);
     assert_eq!(sidebar_title(&out, "Scratch Terminal").len(), 1);
+    // Single click selects pane 2 into the inspector without leaving the Git tab;
+    // clicking Go to Terminal focuses pane 2 specifically.
     point(&mut app, positions[1], PointerButton::Primary);
+    assert!(
+        !app.take_sent()
+            .iter()
+            .any(|m| matches!(m, ClientMsg::Focus { .. })),
+        "single click should select for inspection before jumping"
+    );
+    let detail_out = app.frame(FrameIn::idle());
+    text(&detail_out, "Pane 2/2");
+    click(&mut app, "Focus Terminal");
     assert!(
         app.take_sent()
             .contains(&ClientMsg::Focus { term: term(2) })

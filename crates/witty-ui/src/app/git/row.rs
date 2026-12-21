@@ -44,46 +44,6 @@ pub(super) fn background(ui: &Ui, r: &Response, active: bool, c: &ChromeColors) 
     }
 }
 
-pub(super) fn navigation(
-    ui: &mut Ui,
-    id: egui::Id,
-    title: &str,
-    detail: &str,
-    active: bool,
-    c: &ChromeColors,
-) -> Response {
-    let (_, rect) = ui.allocate_space(vec2(ui.available_width(), 40.0));
-    let response = ui.interact(rect, id, egui::Sense::click());
-    if ui.is_rect_visible(rect) {
-        background(ui, &response, active, c);
-        let text = |s: &str, y, font, color| {
-            line_text::paint(
-                ui.painter(),
-                s,
-                rect.left() + 10.0,
-                rect.right() - 6.0,
-                rect.center().y + y,
-                (&font, color),
-            );
-        };
-        text(title, -8.0, FontId::proportional(13.0), c.strong);
-        text(
-            detail,
-            8.0,
-            FontId::proportional(12.0),
-            if active { c.link_text } else { c.text },
-        );
-    }
-    response.widget_info(|| {
-        egui::WidgetInfo::labeled(
-            egui::Role::Button,
-            ui.is_enabled(),
-            format!("{title}, {detail}"),
-        )
-    });
-    response
-}
-
 pub(super) fn file(
     ui: &Ui,
     response: &Response,

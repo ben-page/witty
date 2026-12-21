@@ -61,7 +61,7 @@ use crate::new_button::NewShortcuts;
 use crate::profiles::ProfileLabel;
 use crate::status::{Marker, marker};
 use styles::{draw_rows, empty_space, uncover};
-pub(crate) use tab::{draw_marker, paint_pill, paint_repo_marker};
+pub(crate) use tab::{draw_marker, paint_agent_icon, paint_pill, paint_repo_marker};
 use tab::{paint_tab, place_tab};
 use wheel::TabWheel;
 

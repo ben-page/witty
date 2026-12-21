@@ -10,7 +10,7 @@ pub(super) use defaults::{DefaultBranch, Defaults};
 mod modals;
 pub(super) mod picker;
 pub(super) mod views;
-mod widgets;
+pub(super) mod widgets;
 
 use witty_core::hosting::{HostName, validate_browser_url};
 use witty_protocol::hosting::{
