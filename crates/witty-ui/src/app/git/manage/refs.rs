@@ -99,9 +99,9 @@ impl State {
             ui.set_min_width(ui.available_width());
             let commit = cx.data.commits.iter().find(|m| m.oid == at);
             if let Some(m) = commit.filter(|m| !m.refs.is_empty()) {
-                super::super::panel::refs(ui, cx.data, &m.refs, 0, cx.c);
+                super::super::panel::refs(ui, cx.data, &m.refs, 0, cx.c, None);
             } else if Some(&at) == cx.data.head.as_ref() {
-                super::super::panel::refs(ui, cx.data, "HEAD", 0, cx.c);
+                super::super::panel::refs(ui, cx.data, "HEAD", 0, cx.c, None);
             }
             ui.horizontal_wrapped(|ui| {
                 if ui

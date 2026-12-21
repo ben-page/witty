@@ -232,6 +232,7 @@ pub(in crate::app::git) fn refs(
     names: &str,
     lane: u8,
     c: &ChromeColors,
+    default: Option<super::super::hosting::DefaultBranch<'_>>,
 ) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = egui::vec2(5., 4.);
@@ -239,6 +240,9 @@ pub(in crate::app::git) fn refs(
             let (icon, label, fill, ink) = if let Some(tag) = name.strip_prefix("tag: ") {
                 let (fill, ink) = graph::lane_colors(c, lane);
                 (Some(Icon::Tag), tag, ink, fill)
+            } else if default.is_some_and(|d| d.matches(name)) {
+                let (fill, ink) = graph::lane_colors(c, lane);
+                (Some(Icon::Star), name, fill, ink)
             } else if name == "HEAD" {
                 let (fill, ink) = graph::lane_colors(c, lane);
                 (None, name, fill, ink)
@@ -254,25 +258,31 @@ pub(in crate::app::git) fn refs(
             let pad = if icon.is_some() { 26. } else { 7. };
             let width = ui.max_rect().width().max(50.);
             let font = egui::FontId::proportional(12.);
-            if let Some(galley) =
-                crate::line_text::lay_out(ui.painter(), label, width - pad - 7., (&font, ink))
-            {
-                let (rect, r) = ui.allocate_exact_size(
-                    egui::vec2(galley.size().x + pad + 7., 21.),
-                    egui::Sense::hover(),
-                );
-                ui.painter().rect_filled(rect, 5., fill);
-                if let Some(glyph) = icon {
-                    glyph.paint(ui, rect.left_center() + egui::vec2(13., 0.), ink);
-                }
-                crate::line_text::place(
-                    ui.painter(),
-                    galley,
-                    rect.left() + pad,
-                    rect.center().y,
-                    ink,
-                );
-                r.on_hover_text(name);
+            let galley = ui
+                .painter()
+                .layout(label.to_owned(), font, ink, width - pad - 7.);
+            let (rect, r) = ui.allocate_exact_size(
+                egui::vec2(galley.size().x + pad + 7., (galley.size().y + 4.).max(21.)),
+                egui::Sense::hover(),
+            );
+            graph::chip_background(ui, rect, fill, ink, icon);
+            if let Some(glyph) = icon {
+                glyph.paint(ui, rect.left_center() + egui::vec2(13., 0.), ink);
+            }
+            crate::line_text::place(
+                ui.painter(),
+                galley,
+                rect.left() + pad,
+                rect.center().y,
+                ink,
+            );
+            if ui.layer_id().order != egui::Order::Tooltip {
+                r.on_hover_ui(|ui| {
+                    if matches!(icon, Some(Icon::Star)) {
+                        ui.weak("Default branch");
+                    }
+                    ui.label(name);
+                });
             }
         }
     });
@@ -297,6 +307,13 @@ fn decorations(
             .position(|x| x.oid == *at)
             .and_then(|i| lanes.lanes.get(i))
             .map_or(0, |l| l.color);
-        refs(ui, data, &m.refs, color, c);
+        refs(
+            ui,
+            data,
+            &m.refs,
+            color,
+            c,
+            view.hosting.default_branch(data),
+        );
     }
 }

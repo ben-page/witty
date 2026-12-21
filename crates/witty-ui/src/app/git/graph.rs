@@ -20,6 +20,22 @@ mod tests;
 
 const HEIGHT: f32 = 26.0;
 
+pub(super) fn chip_background(
+    ui: &Ui,
+    rect: egui::Rect,
+    fill: egui::Color32,
+    ink: egui::Color32,
+    icon: Option<super::icons::Icon>,
+) {
+    let border = if matches!(icon, Some(super::icons::Icon::Tag)) {
+        egui::Stroke::new(1., ink)
+    } else {
+        egui::Stroke::NONE
+    };
+    ui.painter()
+        .rect(rect, 4., fill, border, egui::StrokeKind::Inside);
+}
+
 #[derive(Clone, Default)]
 pub(super) struct History {
     pub search: String,
@@ -71,6 +87,7 @@ impl History {
 #[derive(Clone, Copy)]
 pub(super) struct Input<'a> {
     pub data: &'a GitSnapshot,
+    pub default_branch: Option<super::hosting::DefaultBranch<'a>>,
     pub page: Option<&'a history::Page>,
     pub selected: Option<&'a str>,
     pub marked: Option<&'a str>,

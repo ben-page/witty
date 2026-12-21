@@ -1,8 +1,8 @@
 //! Only visible commits reach the painter. Keep every column distinct, including on compact layouts.
-use super::super::icons::Icon;
+use super::super::{hosting::DefaultBranch, icons::Icon, panel};
 use super::{ChromeColors, GitCommit, Input, history};
 use crate::line_text;
-use egui::{Color32, FontId, Rect, Response, Stroke, Ui, pos2};
+use egui::{Color32, FontId, Rect, Response, RichText, Stroke, Ui, pos2};
 
 const STEP: f32 = 13.0;
 
@@ -82,6 +82,10 @@ pub(super) fn row(
     if marked {
         left = paint_text("Base", left, right, FontId::proportional(12.0), c.warn_text) + 7.0;
     }
+    let color = lane.map_or(0, |l| l.color);
+    let default = input
+        .default_branch
+        .filter(|d| commit.refs.split(", ").any(|name| d.matches(name)));
     if !commit.refs.is_empty() {
         let room = (right - left).max(0.);
         // Allow more chips on wide rows while reserving space for the subject.
@@ -89,7 +93,7 @@ pub(super) fn row(
         let mut area = rect;
         area.set_left(left);
         area.set_right(left + budget);
-        left = chips(ui, area, &commit.refs, lane.map_or(0, |l| l.color), c);
+        left = chips(ui, area, &commit.refs, color, c, default);
     }
     paint_text(
         &commit.subject,
@@ -100,53 +104,115 @@ pub(super) fn row(
     );
     r.widget_info(|| {
         let status = if marked { "Comparison base, " } else { "" };
+        let note = default.map_or_else(String::new, |d| format!(", default branch {}", d.name));
         egui::WidgetInfo::labeled(
             egui::Role::Button,
             true,
             format!(
-                "{status}{}, {}, {}, {}, {}",
+                "{status}{}, {}{note}, {}, {}, {}",
                 commit.subject, commit.refs, commit.author, commit.date, commit.oid
             ),
         )
     });
-    r.clone().on_hover_ui(|ui| {
-        ui.label(commit.subject.as_str());
-        if !commit.refs.is_empty() {
-            ui.label(commit.refs.as_str());
-        }
-        ui.monospace(commit.oid.as_str());
-        ui.label(format!("{}  ·  {}", commit.author, commit.date));
-        ui.weak("Ctrl/Cmd-click a second commit to compare. Double-click to browse the tree.");
+    egui::Tooltip::for_enabled(r).width(416.).show(|ui| {
+        tooltip(ui, commit, input.data, color, c, default);
     });
+}
+
+fn tooltip(
+    ui: &mut Ui,
+    commit: &GitCommit,
+    data: &witty_protocol::GitSnapshot,
+    color: u8,
+    c: &ChromeColors,
+    default: Option<DefaultBranch<'_>>,
+) {
+    let screen = ui.ctx().content_rect().size();
+    ui.set_width((screen.x - 32.).clamp(64., 400.));
+    ui.spacing_mut().item_spacing.y = 6.;
+    egui::ScrollArea::vertical()
+        .max_height(screen.y * 0.6)
+        .show(ui, |ui| {
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(commit.subject.as_str())
+                        .size(14.)
+                        .strong(),
+                )
+                .wrap(),
+            );
+            if !commit.refs.is_empty() {
+                panel::refs(ui, data, &commit.refs, color, c, default);
+            }
+            let field = |ui: &mut Ui, label: &str, value: RichText| {
+                ui.horizontal_top(|ui| {
+                    ui.allocate_ui(egui::vec2(60., 0.), |ui| {
+                        ui.set_min_width(60.);
+                        ui.weak(label);
+                    });
+                    ui.add(egui::Label::new(value.size(12.)).wrap());
+                });
+            };
+            if let Some(branch) = default {
+                field(ui, "Default", RichText::new(branch.name));
+            }
+            field(ui, "Author", RichText::new(commit.author.as_str()));
+            field(ui, "Date", RichText::new(commit.date.as_str()));
+            field(ui, "Commit", RichText::new(commit.oid.as_str()).monospace());
+            ui.add_space(2.);
+            ui.weak("Ctrl/Cmd-click another commit to compare.\nDouble-click to browse the tree.");
+        });
 }
 
 /// Decorations come from the frozen history page. A comma is legal in a ref,
 /// but a space is not, so split only on the separator written by history.
-fn chips(ui: &Ui, mut area: Rect, refs: &str, color: u8, c: &ChromeColors) -> f32 {
+fn chips(
+    ui: &Ui,
+    mut area: Rect,
+    refs: &str,
+    color: u8,
+    c: &ChromeColors,
+    default: Option<DefaultBranch<'_>>,
+) -> f32 {
     let names = refs.split(", ");
     let count = names.clone().count();
     let start = area.left();
     let mut end = start;
     let (fill, ink) = lane_colors(c, color);
-    for (index, name) in names.enumerate() {
+    // Move the local default (or its remote ref) ahead of overflow without allocating.
+    let first = default.and_then(|d| {
+        names
+            .clone()
+            .position(|n| n == d.name)
+            .or_else(|| names.clone().position(|n| d.matches(n)))
+    });
+    let ordered = first.and_then(|i| names.clone().nth(i)).into_iter().chain(
+        names
+            .enumerate()
+            .filter_map(|(i, n)| (Some(i) != first).then_some(n)),
+    );
+    for (index, name) in ordered.enumerate() {
         let tag = name.strip_prefix("tag: ");
         let label = tag.unwrap_or(name);
-        let colors = if tag.is_some() {
-            (ink, fill)
+        let (colors, icon) = if tag.is_some() {
+            ((ink, fill), Some(Icon::Tag))
         } else {
-            (fill, ink)
+            (
+                (fill, ink),
+                default.filter(|d| d.matches(name)).map(|_| Icon::Star),
+            )
         };
         let mut slot = area;
         if index + 1 < count {
             // Leave space for a gap and the overflow count.
             slot.max.x -= if count - index > 100 { 48. } else { 38. };
         }
-        if let Some(right) = chip(ui, slot, label, colors, tag.is_some(), index == 0) {
+        if let Some(right) = chip(ui, slot, label, colors, icon, index == 0) {
             end = right;
             area.min.x = right + 4.;
         } else {
             let more = format!("+{}", count - index);
-            if let Some(right) = chip(ui, area, &more, (c.git_panel, c.text), false, false) {
+            if let Some(right) = chip(ui, area, &more, (c.git_panel, c.text), None, false) {
                 end = right;
             }
             break;
@@ -160,10 +226,10 @@ fn chip(
     area: Rect,
     label: &str,
     (fill, ink): (Color32, Color32),
-    tag: bool,
+    glyph: Option<Icon>,
     allow_elision: bool,
 ) -> Option<f32> {
-    let icon = if tag { 18. } else { 0. };
+    let icon = if glyph.is_some() { 18. } else { 0. };
     let galley = line_text::lay_out(
         ui.painter(),
         label,
@@ -178,9 +244,9 @@ fn chip(
         pos2(area.left(), y - 9.),
         egui::vec2(galley.size().x + icon + 10., 18.),
     );
-    ui.painter().rect_filled(rect, 4., fill);
-    if tag {
-        Icon::Tag.paint(ui, pos2(rect.left() + 11., y), ink);
+    super::chip_background(ui, rect, fill, ink, glyph);
+    if let Some(glyph) = glyph {
+        glyph.paint(ui, pos2(rect.left() + 11., y), ink);
     }
     line_text::place(ui.painter(), galley, rect.left() + 5. + icon, y, ink);
     Some(rect.right())

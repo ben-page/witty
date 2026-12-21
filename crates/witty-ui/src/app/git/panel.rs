@@ -239,6 +239,7 @@ fn contents(
                     return;
                 }
                 let input = graph::Input {
+                    default_branch: view.hosting.default_branch(data),
                     data,
                     page: view.review.page.as_deref(),
                     selected: view.review.here.commit.as_deref(),

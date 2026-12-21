@@ -3,7 +3,10 @@
 //! and never sends network/CLI queries until the user explicitly opens Hosting.
 //! In-repo views live in `views`, picker discovery in `picker`, dialogs in `modals`,
 //! and shared chrome-native surfaces and rows in `widgets`.
+//! `defaults` identifies the default branch from hosted metadata and local remote HEADs.
 
+mod defaults;
+pub(super) use defaults::{DefaultBranch, Defaults};
 mod modals;
 pub(super) mod picker;
 pub(super) mod views;
@@ -103,6 +106,7 @@ pub(super) struct PageData<T> {
 
 #[allow(clippy::struct_excessive_bools)] // Independent UI filter, discovery, and disclosure flags.
 pub(super) struct HostingState {
+    pub defaults: Defaults,
     pub discovered: bool,
     pub picker_open: bool,
     pub providers: Vec<ProviderSummaryView>,
@@ -143,6 +147,7 @@ pub(super) struct HostingState {
 impl Default for HostingState {
     fn default() -> Self {
         Self {
+            defaults: Defaults::default(),
             discovered: false,
             picker_open: false,
             providers: Vec::new(),

@@ -547,3 +547,38 @@ fn signed_out_shows_sign_in_button_prominently() {
     let out = app.frame(FrameIn::idle().screen(window(1280.0, 760.0)));
     let _ = text(&out, "Sign in…");
 }
+
+#[test]
+fn history_uses_the_selected_hosts_default_and_ignores_other_hosts() {
+    let mut app = open_approved_git_tab();
+    let ws = app.git.workspace.unwrap();
+    let tab = TabId(9);
+    app.git.hosting_result(
+        ws,
+        tab,
+        1,
+        HostingAnswer::RepoCreated(Box::new(HostedRepoView {
+            handle: 42,
+            owner_path: WireText::cut("alice"),
+            name: WireText::cut("demo"),
+            full_name: WireText::cut("alice/demo"),
+            description: WireText::cut(""),
+            visibility: VisibilityView::Private,
+            default_branch: WireName::cut("release/next"),
+            https_url: None,
+            ssh_url: None,
+            web_url: WireText::cut("https://github.com/alice/demo"),
+            updated_at: WireText::cut(""),
+            archived: false,
+        })),
+    );
+    discovered_github(&mut app, 2);
+    let view = app.git.views.get_mut(&tab).unwrap();
+    let data = &mut view.board.as_mut().unwrap().data;
+    data.remote_heads = [(WireText::cut("origin"), WireText::cut("old"))].into();
+    let branch = view.hosting.default_branch(data).unwrap();
+    assert!(branch.matches("release/next") && branch.matches("origin/release/next"));
+    assert!(!branch.matches("fork/release/next") && !branch.matches("tag: release/next"));
+    view.hosting.remotes[0].host = WireText::cut("other.example");
+    assert!(view.hosting.default_branch(data).unwrap().matches("old"));
+}

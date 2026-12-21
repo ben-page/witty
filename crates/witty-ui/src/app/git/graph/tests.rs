@@ -72,6 +72,8 @@ impl Screen {
                 &mut self.h,
                 Input {
                     data: &self.data,
+                    default_branch: super::super::hosting::HostingState::default()
+                        .default_branch(&self.data),
                     page: self.page.as_ref(),
                     selected: self.selected.as_deref(),
                     marked: None,
@@ -351,4 +353,75 @@ fn history_chips_leave_room_for_the_subject_and_count_overflow() {
     assert!(main.right() < more.left());
     assert!(more.right() < text(&out, "Revision 1").1.left());
     assert!(text(&out, "Revision 1").1.right() < text(&out, "00000000").1.left());
+}
+
+#[test]
+fn history_hover_separates_commit_fields_and_expands_every_chip() {
+    let mut screen = Screen {
+        width: 360.,
+        ..Screen::default()
+    };
+    let mut first = commit(1);
+    first.refs = WireText::cut("main, origin/a-very-long-topic-branch-name, tag: v1, tag: v2,rc");
+    screen.data.commits = [first].into();
+    let mut out = screen.draw(Vec::new()).0;
+    for target in ["Revision 1", "+3"] {
+        let pos = text(&out, target).1.center();
+        screen.draw(vec![egui::Event::PointerMoved(pos)]);
+        for _ in 0..60 {
+            out = screen.draw(Vec::new()).0;
+        }
+        for field in [
+            "Author",
+            "Date",
+            "Commit",
+            "Test",
+            "2024-01-02",
+            &format!("{:040x}", 1),
+        ] {
+            text(&out, field);
+        }
+        for name in ["origin/a-very-long-topic-branch-name", "v1", "v2,rc"] {
+            chip(&out, name);
+        }
+        let count = shapes(&out)
+            .iter()
+            .filter(|s| matches!(s, egui::Shape::Text(t) if t.galley.text() == "main"))
+            .count();
+        assert_eq!(count, 2, "include the already visible chip too");
+    }
+}
+
+#[test]
+fn history_tags_have_a_lane_colored_border() {
+    let mut screen = Screen::default();
+    screen.data.commits[0].refs = WireText::cut("tag: v1");
+    let out = screen.draw(Vec::new()).0;
+    let (rect, _, ink) = chip(&out, "v1");
+    assert!(shapes(&out).iter().any(|s| matches!(s, egui::Shape::Rect(r)
+        if r.rect == rect && r.stroke == egui::Stroke::new(1., ink))));
+}
+
+#[test]
+fn history_default_branch_stands_out_before_overflow_and_keeps_its_lane_color() {
+    let mut screen = Screen::default();
+    screen.data.commits[0].refs = WireText::cut("main, trunk, origin/trunk, tag: trunk-v1");
+    let plain = screen.draw(Vec::new()).0;
+    screen.data.remote_heads = [(WireText::cut("origin"), WireText::cut("trunk"))].into();
+    let marked = screen.draw(Vec::new()).0;
+    for name in ["trunk", "origin/trunk"] {
+        let (rect, fill, _) = chip(&marked, name);
+        assert_eq!(fill, chip(&plain, name).1);
+        assert!(
+            rect.width() > chip(&plain, name).0.width(),
+            "default icon on {name}"
+        );
+    }
+    assert_eq!(
+        chip(&marked, "main").0.width(),
+        chip(&plain, "main").0.width()
+    );
+    screen.width = 360.;
+    let narrow = screen.draw(Vec::new()).0;
+    assert!(chip(&narrow, "trunk").0.right() < chip(&narrow, "+3").0.left());
 }

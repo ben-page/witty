@@ -630,9 +630,14 @@ repeats a commit or push.
 
 ### Compare commits
 
-In **History**, each branch label matches its line in the graph. Tags reverse the colors so the icon and
-text match the line. A count such as **+3** means three more names share that commit. Hover over the row
-to see the full list.
+In **History**, branch labels match the graph line. Tags use its color for their border, icon and text.
+Hover over a row or a count such as **+3** to see every label on that commit, including the visible ones,
+along with the author, date and full commit ID.
+
+A star marks the default branch and its remote-tracking branch. Witty uses the default reported for
+the selected repository by GitHub or GitLab when available in this window. Otherwise it uses the
+remote's locally recorded HEAD. With no remote selected, Witty uses the only recorded remote HEAD
+or prefers `origin` if several are available. Opening History makes no hosting request.
 
 Choose **Older** and **Newer** to page through history. **Refs** searches branches, tags and stashes.
 Pin up to 16 frequently used refs at the top of that list. The text field above the graph filters the
@@ -720,7 +725,9 @@ the root, for example **Files · ~/projects/api**. Open a folder or preview a fi
 
 Hover over a tab title or its branch to see the workspace, status, directory, worktree and full branch name when available.
 On a split tab, the tooltip identifies the focused pane. On a Git tab, **Last status** comes from
-the most recent refresh.
+the most recent refresh. Witty remembers recent Git tab details across workspace switches in the
+same window. Before a tab's first refresh, a terminal in the same checkout can supply the worktree
+and full branch name.
 
 Claude Code, Codex and Antigravity show an icon before the tab title. In a split tab the icon
 follows the focused pane. Only tabs with an icon use the extra space. To hide the icons, turn off

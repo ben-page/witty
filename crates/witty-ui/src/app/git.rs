@@ -56,6 +56,7 @@ pub(super) struct GitUi {
     edits: HashMap<write::Target, write::State>,
     serial: u64,
     queue: prepare::Queue,
+    defaults: hosting::Defaults,
 }
 
 enum Action {
@@ -125,6 +126,14 @@ impl GitUi {
     ) -> Option<ClientMsg> {
         if self.workspace != Some(workspace) {
             return None;
+        }
+        let view = self.views.get_mut(&tab)?;
+        if view.hosting.pending.is_some_and(|p| p != request) {
+            return None;
+        }
+        self.defaults.update(&answer);
+        for view in self.views.values_mut() {
+            view.hosting.defaults = self.defaults.clone();
         }
         let view = self.views.get_mut(&tab)?;
         let in_repo = view.board.is_some();

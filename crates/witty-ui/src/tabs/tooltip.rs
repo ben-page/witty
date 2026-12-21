@@ -107,9 +107,9 @@ pub(super) fn show(ui: &mut Ui, tab: &TabInput<'_>) {
             {
                 detail(ui, "Repository", &ctx.repo_name);
                 if let Some(root) = &ctx.worktree {
-                    detail(ui, "Worktree", root);
+                    detail(ui, "Worktree", &shorten(root, tab.home));
                 }
-                detail(ui, "Git directory", &ctx.repo);
+                detail(ui, "Git directory", &shorten(&ctx.repo, tab.home));
                 branch_detail(ui, Some(&ctx.branch), tab);
             } else if let Some(dir) = path {
                 detail(ui, "Directory", &shorten(dir, tab.home));

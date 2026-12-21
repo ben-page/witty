@@ -13,6 +13,7 @@ pub(super) enum Icon {
     File,
     Terminal,
     Pin,
+    Star,
     Filter,
     Inspect,
     Commit,
@@ -49,6 +50,7 @@ impl Icon {
             );
         };
         match self {
+            Self::Star => line(STAR_OUTLINE),
             Self::Pin => {
                 line(PIN_OUTLINE);
                 line(&[(-3.5, 3.5), (-7., 7.)]);
@@ -131,6 +133,20 @@ impl Icon {
         }
     }
 }
+
+const STAR_OUTLINE: &[(f32, f32)] = &[
+    (0., -7.),
+    (2., -2.),
+    (7., -2.),
+    (3., 1.5),
+    (4.5, 6.),
+    (0., 3.5),
+    (-4.5, 6.),
+    (-3., 1.5),
+    (-7., -2.),
+    (-2., -2.),
+    (0., -7.),
+];
 
 const PIN_OUTLINE: &[(f32, f32)] = &[
     (-6., 1.),
