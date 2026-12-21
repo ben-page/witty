@@ -846,9 +846,53 @@ fn a_size_the_server_did_not_apply_is_not_asked_again() {
     let t = TerminalId::from(1);
     let mut r = sized_80_by_24(t);
     assert_eq!(r.to_send(t, (80, 24), Some((60, 20)), true), Some((80, 24)));
+    // The server applied another size: asked once more, then never again.
+    assert_eq!(r.to_send(t, (80, 24), Some((79, 24)), true), Some((80, 24)));
     for _ in 0..5 {
         assert_eq!(r.to_send(t, (80, 24), Some((79, 24)), true), None);
     }
+}
+
+#[test]
+fn a_first_update_after_a_first_send_is_no_takeover() {
+    let mut r = ResizeTracker::default();
+    let t = TerminalId::from(1);
+    assert_eq!(r.to_send(t, (80, 24), None, true), Some((80, 24)));
+    // The server's size before it applied ours.
+    assert_eq!(r.to_send(t, (80, 24), Some((4, 2)), true), None);
+}
+
+#[test]
+fn a_takeover_seen_before_our_size_is_taken_back() {
+    let mut r = ResizeTracker::default();
+    let t = TerminalId::from(1);
+    assert_eq!(
+        r.to_send(t, (80, 24), Some((70, 20)), false),
+        Some((80, 24))
+    );
+    // The update shows a preview's size, never ours: the two were coalesced.
+    assert_eq!(r.to_send(t, (80, 24), Some((60, 20)), false), None);
+    assert_eq!(r.to_send(t, (80, 24), Some((60, 20)), true), Some((80, 24)));
+    assert_eq!(r.to_send(t, (80, 24), Some((60, 20)), true), None);
+}
+
+#[test]
+fn a_takeover_after_a_dropped_resize_is_taken_back() {
+    let t = TerminalId::from(1);
+    let mut r = sized_80_by_24(t);
+    assert_eq!(
+        r.to_send(t, (100, 30), Some((80, 24)), false),
+        Some((100, 30))
+    );
+    assert_eq!(
+        r.to_send(t, (90, 30), Some((80, 24)), false),
+        Some((90, 30))
+    );
+    // (90, 30) is dropped; the terminal shows (100, 30), then a preview's size.
+    assert_eq!(r.to_send(t, (90, 30), Some((100, 30)), true), None);
+    assert_eq!(r.to_send(t, (90, 30), Some((60, 20)), false), None);
+    assert_eq!(r.to_send(t, (90, 30), Some((60, 20)), true), Some((90, 30)));
+    assert_eq!(r.to_send(t, (90, 30), Some((60, 20)), true), None);
 }
 
 #[test]

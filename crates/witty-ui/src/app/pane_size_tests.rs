@@ -2,7 +2,7 @@
 //! terminal is at the size it last sent; once something else resized the
 //! terminal (typing into a preview), only while its window is in use.
 
-use egui::{Rect, vec2};
+use egui::{Key, Rect, vec2};
 use witty_protocol::{LayoutNode, ServerMsg, SplitDir, TermUpdate};
 
 use super::ClientApp;
@@ -10,6 +10,7 @@ use super::overview_tests::{move_keyboard, pane_size, resize, size_msgs, with_pr
 use super::test_support::{AREA, FrameIn, split, tabs, term};
 use crate::mirror::test_views::update;
 use crate::overview::KeyboardAt;
+use crate::test_events::{press, text};
 
 /// Terminal `t`'s screen at `seq`, at `size` (columns, rows).
 fn sized(t: u64, seq: u64, (cols, rows): (u16, u16)) -> TermUpdate {
@@ -136,5 +137,46 @@ fn a_terminal_newly_shown_at_another_size_is_sized_while_unfocused() {
     assert_eq!(
         size_msgs(app.take_sent()),
         [resize(term(3), pane_size(&app, term(3)))]
+    );
+}
+
+#[test]
+fn a_takeover_coalesced_with_the_panes_own_resize_is_taken_back() {
+    let mut app = sized_split();
+    let smaller = Rect::from_min_size(AREA.min, AREA.size() - vec2(120.0, 64.0));
+    app.frame(FrameIn::idle().screen(smaller));
+    assert_eq!(size_msgs(app.take_sent()).len(), 2, "both panes sized");
+    // The next update shows a preview's size, never the pane's: the server
+    // applied both before it pushed the screen.
+    app.deliver(ServerMsg::TermUpdate(sized(1, 2, TAKEN)));
+    app.frame(FrameIn::idle().screen(smaller));
+    assert_eq!(
+        size_msgs(app.take_sent()),
+        [resize(term(1), pane_size(&app, term(1)))]
+    );
+}
+
+#[test]
+fn closing_the_overview_after_typing_into_its_own_terminal_takes_the_size_back() {
+    let mut app = with_preview();
+    applied(&mut app, 1);
+    move_keyboard(&mut app, KeyboardAt::Preview);
+    app.frame(FrameIn::idle().after(0.1));
+    // As the render pass prepares the preview's box.
+    let (_, grid) = app.overview_layout(AREA, AREA).expect("open");
+    let fit = app.preview_fit(grid);
+    app.preview_grid(grid);
+    app.take_sent();
+    app.frame(FrameIn::new(vec![press(Key::A), text("a")]).after(0.1));
+    assert_eq!(size_msgs(app.take_sent()), [resize(term(1), fit)]);
+    app.deliver(ServerMsg::TermUpdate(sized(1, 2, fit)));
+    app.frame(FrameIn::idle().after(0.1));
+    assert_eq!(size_msgs(app.take_sent()), vec![], "the Overview is open");
+    // Focused with the Overview closed: the window is in use.
+    app.close_overview();
+    app.frame(FrameIn::idle().after(0.1));
+    assert_eq!(
+        size_msgs(app.take_sent()),
+        [resize(term(1), pane_size(&app, term(1)))]
     );
 }
