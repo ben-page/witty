@@ -5,7 +5,7 @@ use std::os::unix::{ffi::OsStrExt as _, fs::symlink};
 
 use super::{Data, Failure, Git, Identity, Path, Query, fs, git, read, repo, snapshot};
 use witty_core::git::explore::{
-    Anchor, Content, ContentRequest, Files, Page, Request, Tree, Version,
+    Anchor, Content, ContentRequest, Files, Page, Request, Tree, TreeSort, Version,
 };
 use witty_core::git::{Comparison, MAX_FILES};
 
@@ -45,6 +45,7 @@ impl<'a> View<'a> {
     fn tree(&self, folder: Option<&[u8]>) -> Tree {
         let Page::Tree(t) = self
             .open(Request::Tree {
+                sort: TreeSort::default(),
                 at: self.head.clone(),
                 folder: folder.map(<[u8]>::to_vec),
                 page: 0,
@@ -239,6 +240,7 @@ fn rejects_revision_expressions_non_blobs_and_parent_directory_components() {
     for at in ["HEAD", "--help", "HEAD:/", "deadbeef"] {
         assert_eq!(
             view.open(Request::Tree {
+                sort: TreeSort::default(),
                 at: at.into(),
                 folder: None,
                 page: 0,
@@ -282,6 +284,7 @@ fn tree_and_changed_lists_mark_the_bound_and_keep_complete_rows() {
     assert!(!files.incomplete && files.more);
     let Page::Tree(next) = view
         .open(Request::Tree {
+            sort: TreeSort::default(),
             at: base.clone(),
             folder: None,
             page: 1,
@@ -293,6 +296,22 @@ fn tree_and_changed_lists_mark_the_bound_and_keep_complete_rows() {
     assert_eq!(next.entries.len(), 1);
     assert!(!next.more && !next.incomplete);
     assert_eq!(next.entries[0].path, b"name-1024");
+    let Page::Tree(reversed) = view
+        .open(Request::Tree {
+            at: base.clone(),
+            folder: None,
+            page: 1,
+            sort: TreeSort {
+                reverse: true,
+                ..Default::default()
+            },
+        })
+        .unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(reversed.entries.len(), 1);
+    assert_eq!(reversed.entries[0].path, b"name-0000");
     let Page::Files(next_files) = view
         .open(Request::Files {
             range: files.range.clone(),

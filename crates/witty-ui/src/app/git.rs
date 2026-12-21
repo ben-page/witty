@@ -291,6 +291,10 @@ impl ClientApp {
             .and_then(|p| p.git_sidebar_width);
         if let Some(view) = self.git.views.get_mut(&tab) {
             view.sidebar.width = preferred;
+            view.review
+                .paths
+                .branches
+                .set_sort(self.client_state.tree_sort);
         }
         let action = self.git.draw(
             ui,
@@ -300,6 +304,9 @@ impl ClientApp {
             self.profiles.home.as_deref(),
             enabled,
         );
+        if let Some(view) = self.git.views.get(&tab) {
+            self.keep_tree_sort(view.review.paths.branches.sort());
+        }
         if let Some(width) = self.git.views.get(&tab).and_then(|v| v.sidebar.width)
             && preferred != Some(width)
         {

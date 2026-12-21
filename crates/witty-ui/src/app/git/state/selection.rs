@@ -69,6 +69,11 @@ impl View {
     /// Keep list selection independent of presentation options. A change of
     /// options only re-reads a patch and leaves the originating graph in place.
     pub fn configured(&self, mut q: GitQuery) -> GitQuery {
+        if let GitQuery::Explore(request) = &mut q
+            && let witty_protocol::review::explore::Request::Tree { sort, .. } = request.as_mut()
+        {
+            *sort = self.review.paths.branches.sort();
+        }
         let options: Options = self.viewer.options().into();
         if options == Options::default() {
             return q;

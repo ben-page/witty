@@ -374,8 +374,12 @@ impl View {
             return Some(q);
         }
         if self.page != GitPageView::Changes
-            && let Some(at) = &self.review.here.commit
-            && let Some(query) = self.review.paths.branches.next(at)
+            && let Some(witty_protocol::review::explore::Page::Tree(root)) = self
+                .review
+                .listing
+                .as_deref()
+                .or(self.review.explorer.as_deref())
+            && let Some(query) = self.review.paths.branches.next(root)
         {
             return Some(query);
         }

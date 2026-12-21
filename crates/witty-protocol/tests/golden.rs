@@ -42,8 +42,8 @@ fn assert_bytes<T: serde::Serialize>(msg: &T, want: &str) {
 }
 
 #[test]
-fn proto_version_is_50() {
-    assert_eq!(PROTO_VERSION, 50);
+fn proto_version_is_51() {
+    assert_eq!(PROTO_VERSION, 51);
     assert_bytes(
         &witty_protocol::AgentView {
             icon: Some([[1, 2, 3, 4]; 8]),
@@ -250,7 +250,7 @@ fn client_messages_are_pinned() {
             proto: PROTO_VERSION,
             client_version: "witty".into(),
         },
-        "08 00 00 00 00 32 05 77 69 74 74 79",
+        "08 00 00 00 00 33 05 77 69 74 74 79",
     );
     // Appended in PROTO_VERSION 3: Attach is ClientMsg variant 20 (0x14),
     // ClaimDroppedTab variant 23 (0x17).
@@ -1218,6 +1218,19 @@ fn git_tabs_and_requests_have_distinct_encodings() {
 fn git_reads_use_a_separate_request_and_result() {
     use witty_protocol::{GitAnswer, GitQuery};
     assert_bytes(&GitQuery::Reference(7), "02 00 00 00 04 07");
+    assert_bytes(
+        &GitQuery::Explore(Box::new(witty_protocol::review::explore::Request::Tree {
+            at: WireText::cut("a"),
+            folder: None,
+            page: 2,
+            sort: witty_core::git::explore::TreeSort {
+                ignore_case: true,
+                folders_first: false,
+                reverse: true,
+            },
+        })),
+        "09 00 00 00 07 00 01 61 00 02 01 00 01",
+    );
     assert_bytes(
         &GitQuery::Editor(witty_protocol::review::PathKey {
             request: 6,

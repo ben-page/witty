@@ -14,7 +14,7 @@ pub mod rewrite;
 pub mod stage;
 pub mod trust;
 pub mod write;
-pub use review::{Comparison, DiffOptions, MAX_EXPANDED_PATCH};
+pub use review::{Comparison, DiffOptions, MAX_EXPANDED_PATCH, display_path};
 
 /// Maximum number of entries sent per status snapshot.
 pub const MAX_FILES: usize = 1024;

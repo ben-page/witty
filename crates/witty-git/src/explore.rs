@@ -6,6 +6,7 @@ use crate::read::{RECORD_BYTES, literal};
 use crate::runner::{Output, Run};
 use witty_core::git::explore::{
     Change, ContentRequest, DIRECTORY, Entry, Files, GITLINK, Page, Request, SYMLINK, Tree,
+    TreeSort,
 };
 use witty_core::git::{Comparison, Failure, MAX_FILES, MAX_PATH};
 
@@ -16,9 +17,14 @@ mod parent;
 impl Run<'_> {
     pub fn explore(&self, request: &Request) -> Result<Page, Failure> {
         match request {
-            Request::Tree { at, folder, page } => {
-                self.tree(at, folder.as_deref(), *page).map(Page::Tree)
-            }
+            Request::Tree {
+                at,
+                folder,
+                page,
+                sort,
+            } => self
+                .tree(at, folder.as_deref(), *page, *sort)
+                .map(Page::Tree),
             Request::Files { range, page } => self.changes(range, *page).map(Page::Files),
             Request::Content(c) => self.content(c, None).map(Page::Content),
             Request::Parent {
@@ -59,7 +65,13 @@ impl Run<'_> {
         Ok(row)
     }
 
-    fn tree(&self, at: &str, folder: Option<&[u8]>, page: u16) -> Result<Tree, Failure> {
+    fn tree(
+        &self,
+        at: &str,
+        folder: Option<&[u8]>,
+        page: u16,
+        sort: TreeSort,
+    ) -> Result<Tree, Failure> {
         if !oid(at.as_bytes()) {
             return Err(Failure::Invalid);
         }
@@ -79,31 +91,43 @@ impl Run<'_> {
             &["ls-tree", "--full-tree", "-l", "-z", &object, "--"],
             RECORD_BYTES,
         )?;
-        let mut tree = Tree {
+        // Keep only basenames while sorting the bounded ls-tree output. A long
+        // directory prefix need only be copied for entries on the requested page.
+        let mut children = Vec::new();
+        let mut incomplete = out.cut;
+        for record in records(&out) {
+            let e = entry(record)?;
+            if prefix.len() + e.path.len() > MAX_PATH || literal(&e.path).is_err() {
+                incomplete = true;
+                continue;
+            }
+            children.push((witty_core::git::display_path(&e.path), e));
+        }
+        children.sort_unstable_by(|(a, left), (b, right)| {
+            sort.compare((a, left.mode), (b, right.mode))
+        });
+        let skip = usize::from(page) * MAX_FILES;
+        let more = children.len() > skip + MAX_FILES;
+        let entries = children
+            .into_iter()
+            .skip(skip)
+            .take(MAX_FILES)
+            .map(|(_, mut e)| {
+                if !prefix.is_empty() {
+                    e.path = [prefix.as_slice(), &e.path].concat();
+                }
+                e
+            })
+            .collect();
+        let tree = Tree {
             at: at.into(),
             folder: folder.map(<[u8]>::to_vec),
-            entries: Vec::new(),
+            entries,
             page,
-            more: false,
-            incomplete: out.cut,
+            more,
+            incomplete,
+            sort,
         };
-        let mut skip = usize::from(page) * MAX_FILES;
-        for record in records(&out) {
-            let mut e = entry(record)?;
-            if !prefix.is_empty() {
-                e.path = [prefix.as_slice(), &e.path].concat();
-            }
-            if literal(&e.path).is_err() {
-                tree.incomplete = true;
-            } else if skip > 0 {
-                skip -= 1;
-            } else if tree.entries.len() == MAX_FILES {
-                tree.more = true;
-                break;
-            } else {
-                tree.entries.push(e);
-            }
-        }
         if page > 0 && tree.entries.is_empty() {
             return Err(Failure::Invalid);
         }

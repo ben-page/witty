@@ -52,6 +52,8 @@ pub struct WorkspacePreferences {
 pub struct ClientState {
     /// The scratch terminal's height as a fraction of the pane area.
     scratch_height: f32,
+    /// Shared by File Browser and the File Tree in History.
+    pub tree_sort: crate::git::explore::TreeSort,
     /// The Overview's layout.
     pub overview: OverviewLayout,
     /// Witty mode (the menu chords) is on: the value this window last knew, so it starts with it before the
@@ -66,6 +68,7 @@ impl Default for ClientState {
         Self {
             scratch_height: DEFAULT_SCRATCH_HEIGHT,
             overview: OverviewLayout::default(),
+            tree_sort: crate::git::explore::TreeSort::default(),
             witty_mode: true,
             workspaces: std::collections::BTreeMap::new(),
         }

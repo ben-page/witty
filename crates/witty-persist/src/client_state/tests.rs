@@ -187,3 +187,26 @@ fn downgrade_concurrent_clients_leave_one_complete_state_beside_the_newer_file()
         serde_json::from_slice(&fs::read(main.with_extension("v1.json")).unwrap()).unwrap();
     assert_eq!(saved["generation"], 39);
 }
+
+#[test]
+fn tree_sort_defaults_off_for_old_files_and_round_trips_each_choice() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join(FILE_NAME),
+        r#"{"version":1,"scratch_height":0.5}"#,
+    )
+    .unwrap();
+    let store = JsonClientStateStore::new(dir.path());
+    let mut state = store.load().unwrap();
+    assert_eq!(
+        state.tree_sort,
+        witty_core::git::explore::TreeSort::default()
+    );
+    for bits in 0..8 {
+        state.tree_sort.ignore_case = bits & 1 != 0;
+        state.tree_sort.folders_first = bits & 2 != 0;
+        state.tree_sort.reverse = bits & 4 != 0;
+        store.save(&state).unwrap();
+        assert_eq!(store.load().unwrap(), state);
+    }
+}

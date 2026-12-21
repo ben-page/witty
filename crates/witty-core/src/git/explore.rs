@@ -15,6 +15,36 @@ pub const SYMLINK: u32 = 0o120_000;
 /// A commit pointer into another repository.
 pub const GITLINK: u32 = 0o160_000;
 
+/// Ordering for siblings in each File Tree directory.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TreeSort {
+    /// Compare lowercase names first, using original spelling to break ties.
+    pub ignore_case: bool,
+    /// Keep directories ahead of other entries, even in reverse order.
+    pub folders_first: bool,
+    /// Descending names within each group.
+    pub reverse: bool,
+}
+
+impl TreeSort {
+    /// Compare two displayed basenames and their Git modes.
+    #[must_use]
+    pub fn compare(self, (a, left): (&str, u32), (b, right): (&str, u32)) -> std::cmp::Ordering {
+        if self.folders_first && (left == DIRECTORY) != (right == DIRECTORY) {
+            return (right == DIRECTORY).cmp(&(left == DIRECTORY));
+        }
+        let (a, b) = if self.reverse { (b, a) } else { (a, b) };
+        if self.ignore_case {
+            a.chars()
+                .flat_map(char::to_lowercase)
+                .cmp(b.chars().flat_map(char::to_lowercase))
+                .then_with(|| a.cmp(b))
+        } else {
+            a.cmp(b)
+        }
+    }
+}
+
 /// A read against commits and paths selected from an approved repository.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Request {
@@ -26,6 +56,8 @@ pub enum Request {
         folder: Option<Vec<u8>>,
         /// Zero-based directory page.
         page: u16,
+        /// Ordering applied before selecting the page.
+        sort: TreeSort,
     },
     /// Changed files in a commit or between two revisions.
     Files {
@@ -92,7 +124,7 @@ pub struct Tree {
     pub at: String,
     /// None at the root.
     pub folder: Option<Vec<u8>>,
-    /// Entries in Git's order.
+    /// Entries in the requested order.
     pub entries: Vec<Entry>,
     /// Zero-based page within this listing.
     pub page: u16,
@@ -100,6 +132,8 @@ pub struct Tree {
     pub more: bool,
     /// Some entries were too large or the list was cut.
     pub incomplete: bool,
+    /// Order used to select this page.
+    pub sort: TreeSort,
 }
 
 /// A child of the selected folder.
@@ -232,6 +266,38 @@ pub struct Version {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tree_sort_combines_all_options_and_breaks_case_ties_by_spelling() {
+        let file = 0o100_644;
+        let entries = [
+            ("a", file),
+            ("B", file),
+            ("A", file),
+            ("d", DIRECTORY),
+            ("C", DIRECTORY),
+        ];
+        for (bits, expected) in [
+            "ABCad", "AaBCd", "CdABa", "CdAaB", "daCBA", "dCBaA", "dCaBA", "dCBaA",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let sort = TreeSort {
+                ignore_case: bits & 1 != 0,
+                folders_first: bits & 2 != 0,
+                reverse: bits & 4 != 0,
+            };
+            let mut rows = entries;
+            rows.sort_by(|a, b| sort.compare(*a, *b));
+            assert_eq!(rows.map(|r| r.0).concat(), expected);
+        }
+        let sort = TreeSort {
+            ignore_case: true,
+            ..TreeSort::default()
+        };
+        assert!(sort.compare(("ä", file), ("Ö", file)).is_lt());
+    }
 
     #[test]
     fn requested_line_chooses_a_page_and_stays_in_bounds_after_an_edit() {

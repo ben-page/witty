@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::Path;
+use witty_core::git::explore::TreeSort;
 use witty_core::{ClientState, ClientStateStore, OverviewGrouping, OverviewLayout, StoreError};
 
 const FILE_NAME: &str = "client-state.json";
@@ -27,7 +28,8 @@ impl JsonClientStateStore {
 
 /// `client-state.json`: `{"version":1,"scratch_height":<fraction>,"overview":{"group":"status"|"workspace",
 /// "quiet_folded":<bool>,"closed_folded":<bool>},"witty_mode":<bool>}`; `overview` and `witty_mode` are absent in a
-/// file written before them. The optional `workspaces` object maps saved workspace IDs to UI preferences.
+/// file written before them. Missing `tree_sort` leaves all three options off.
+/// The optional `workspaces` object maps saved workspace IDs to UI preferences.
 struct ClientStateFormat;
 
 impl JsonFormat for ClientStateFormat {
@@ -48,11 +50,21 @@ struct BodyDto {
     /// Absent in a file written before it: the default layout.
     #[serde(default)]
     overview: OverviewDto,
+    #[serde(default, with = "TreeSortDto")]
+    tree_sort: TreeSort,
     /// Absent in a file written before it: on.
     #[serde(default = "witty_mode_on")]
     witty_mode: bool,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     workspaces: BTreeMap<u64, WorkspaceDto>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "TreeSort")]
+struct TreeSortDto {
+    ignore_case: bool,
+    folders_first: bool,
+    reverse: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -117,6 +129,7 @@ impl ClientStateStore for JsonClientStateStore {
         Ok(self.file.load()?.map_or_else(ClientState::default, |b| {
             let mut state = ClientState::default().with_scratch_height(b.scratch_height);
             state.overview = b.overview.into();
+            state.tree_sort = b.tree_sort;
             state.witty_mode = b.witty_mode;
             for (id, prefs) in b.workspaces {
                 state
@@ -147,6 +160,7 @@ impl ClientStateStore for JsonClientStateStore {
         self.file.save(&BodyDto {
             scratch_height: state.scratch_height(),
             overview: state.overview.into(),
+            tree_sort: state.tree_sort,
             witty_mode: state.witty_mode,
             workspaces: state
                 .workspaces

@@ -235,6 +235,11 @@ The tree and preview fill the tab. For a different revision, select a commit in 
 In either view, click a folder to expand or collapse it in place. Double-click it or right-click and choose
 **Open folder** to make it the root of the tree. Choose **Up** to return to its parent. Click a file to preview it.
 
+The three buttons at the bottom of the tree work independently. **Ignore case** sorts uppercase and
+lowercase names together. **Folders first** keeps folders above files. **Reverse order** sorts from Z to A
+within each group. Witty remembers these choices across launches and shares them between File Browser
+and File Tree.
+
 With a Git tab active, **New Tab** starts a terminal in the [workspace directory](#choosing-a-directory).
 If you left that blank, Witty uses the Git tab’s worktree once it has verified the checkout.
 A profile with a fixed starting folder still uses that folder.

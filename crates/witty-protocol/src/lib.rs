@@ -140,4 +140,5 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 /// - 48: File Browser targets and the dedicated repository tree page.
 /// - 49: Private Git hosting queries and results (`ClientMsg::Hosting`, `ServerMsg::HostingResult`).
 /// - 50: detected agents carry the adapter's optional tab icon (`AgentView.icon`).
-pub const PROTO_VERSION: u32 = 50;
+/// - 51: File Tree requests and replies carry the directory sort order.
+pub const PROTO_VERSION: u32 = 51;

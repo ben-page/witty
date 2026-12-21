@@ -1,4 +1,6 @@
 //! File Tree interactions through the window and its asynchronous read queue.
+//! The `sorting` tests cover the footer, preview and directory paging.
+mod sorting;
 use super::*;
 use witty_protocol::review::{
     NamedPath, PathKey,
@@ -10,6 +12,15 @@ fn reply(
     folder: Option<NamedPath>,
     entries: &[(&str, u32)],
 ) -> Vec<NamedPath> {
+    directory_reply(app, folder, entries, false)
+}
+
+fn directory_reply(
+    app: &mut ClientApp,
+    folder: Option<NamedPath>,
+    entries: &[(&str, u32)],
+    more: bool,
+) -> Vec<NamedPath> {
     app.frame(FrameIn::idle());
     let (request, query) = read_sent(app);
     let GitQuery::Explore(q) = query else {
@@ -19,10 +30,12 @@ fn reply(
         at,
         folder: key,
         page,
+        sort,
     } = *q
     else {
         panic!("expected directory")
     };
+    assert_eq!(sort, app.client_state.tree_sort);
     assert_eq!(key, folder.as_ref().map(|p| p.key));
     let paths: Vec<_> = (0..)
         .zip(entries)
@@ -50,6 +63,8 @@ fn reply(
             folder,
             entries: witty_protocol::WireVec::cut(entries),
             page,
+            sort,
+            more,
             ..Tree::default()
         }))),
     });

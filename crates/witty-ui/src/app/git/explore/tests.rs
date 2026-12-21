@@ -364,3 +364,60 @@ fn selecting_the_source_text_moves_the_editor_and_blame_target() {
         }))
     ));
 }
+
+#[test]
+fn sort_buttons_stay_at_the_bottom_left_while_a_narrow_tree_scrolls() {
+    let panel = Panel::new(180.);
+    let page = Page::Tree(Tree {
+        at: id("a"),
+        entries: WireVec::cut(
+            (0..60)
+                .map(|i| Entry {
+                    path: path(i, &format!("row-{i:02}")),
+                    mode: 0o100_644,
+                    oid: id("b"),
+                    size: None,
+                })
+                .collect(),
+        ),
+        ..Tree::default()
+    });
+    let buttons = || {
+        ["Ignore case", "Folders first", "Reverse order"].map(|label| {
+            panel
+                .ctx
+                .read_response(egui::Id::unique(("tree-sort", label)))
+                .expect(label)
+                .rect
+        })
+    };
+    panel.frame(&page, vec![]);
+    let (out, _) = panel.frame(&page, vec![]);
+    let initial = buttons();
+    assert!(
+        initial[0].left() < 12. && initial[0].bottom() >= 328.,
+        "{initial:?}"
+    );
+    assert!(
+        initial
+            .windows(2)
+            .all(|r| r[0].right() < r[1].left() && (r[0].top() - r[1].top()).abs() < 0.5)
+    );
+    let scroll = Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0., -2000.),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers: egui::Modifiers::NONE,
+    };
+    panel.frame(
+        &page,
+        vec![Event::PointerMoved(text(&out, "row-02").1.center()), scroll],
+    );
+    for _ in 0..20 {
+        panel.frame(&page, vec![]);
+    }
+    let (out, _) = panel.frame(&page, vec![]);
+    assert_eq!(buttons(), initial);
+    assert!(text(&out, "row-59").1.bottom() <= initial[0].top());
+}

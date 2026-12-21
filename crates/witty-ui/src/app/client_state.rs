@@ -1,5 +1,5 @@
 //! Saving the client state (`client-state.json`: the scratch terminal's
-//! height, the Overview's layout, Witty mode) off the UI thread. Every
+//! height, Overview layout, Witty mode, tree order and sidebar widths) off the UI thread. Every
 //! window process shares the file, so a save applies its one change to what
 //! the file holds then, never this window's whole copy: another window's
 //! change survives.
@@ -35,6 +35,14 @@ impl ClientApp {
     /// window now; an edge drag saves it when it ends (`edge_drag_ended`).
     pub(super) fn set_scratch_height(&mut self, fraction: f32) {
         self.client_state.set_scratch_height(fraction);
+    }
+
+    /// Apply the tree order to other Git tabs and remember it across launches.
+    pub(super) fn keep_tree_sort(&mut self, sort: witty_core::git::explore::TreeSort) {
+        if sort != self.client_state.tree_sort {
+            self.client_state.tree_sort = sort;
+            self.save_client_state(move |s| s.tree_sort = sort);
+        }
     }
 
     /// Keeps `layout` as the Overview's and saves it, when it differs from

@@ -14,7 +14,7 @@ fn pin<T: Serialize + serde::de::DeserializeOwned + Eq + std::fmt::Debug>(value:
 fn requests_and_answers_keep_their_bytes() {
     fn request(r: &Request) {
         let bytes: &[u8] = match r {
-            Request::Tree { .. } => &[0, 1, b'a', 1, 2, 3, 0],
+            Request::Tree { .. } => &[0, 1, b'a', 1, 2, 3, 0, 0, 0, 0],
             Request::Files { .. } => &[1, 0, 1, b'a', 0, 0],
             Request::Content { .. } => &[2, 1, b'a', 2, 3, 1, 1, 0],
             Request::Parent { .. } => &[3, 1, b'a', 2, 3, 1, b'b', 4, 5, 9, 1],
@@ -23,7 +23,7 @@ fn requests_and_answers_keep_their_bytes() {
     }
     fn page(p: &Page) {
         let bytes: &[u8] = match p {
-            Page::Tree(_) => &[0, 1, b'a', 0, 0, 0, 3, 1, 1],
+            Page::Tree(_) => &[0, 1, b'a', 0, 0, 0, 3, 1, 1, 0, 0, 0],
             Page::Files(_) => &[1, 0, 1, b'a', 0, 0, 0, 3, 1, 1],
             Page::Content(_) => &[2, 1, b'a', 2, 3, 1, b'f', 1, 1, 0, 2, 3, 0, 1, 4, 0, 1, 2],
         };
@@ -56,6 +56,7 @@ fn requests_and_answers_keep_their_bytes() {
         at: at.clone(),
         folder: None,
         parent: None,
+        sort: TreeSort::default(),
         entries: WireVec::default(),
         page: 3,
         more: true,
@@ -117,6 +118,7 @@ fn publishing_a_tree_does_not_authorize_blob_or_submodule_ids_as_commits() {
         &domain::Page::Tree(domain::Tree {
             at: "a".repeat(40),
             folder: Some(b"top/next".to_vec()),
+            sort: TreeSort::default(),
             page: 0,
             more: false,
             entries: vec![domain::Entry {

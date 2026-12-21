@@ -1,32 +1,13 @@
 //! Git labels are display-only. Row indices address the server's exact Git paths.
 
-use std::fmt::Write as _;
-
 use crate::{
     GitAnswer, GitCommit, GitFile, GitOperationView, GitRefKind, GitReference, GitSnapshot,
     GitWorktree, WirePath, WireText, WireVec,
 };
 use witty_core::git::{Commit, Failure, File, Preview, Snapshot, Worktree};
 
-/// Keep real Unicode readable and make control, directional and invalid bytes unambiguous.
-/// The maximum expansion is four display bytes per path byte.
 pub(crate) fn display(path: &[u8]) -> WireText<16384> {
-    let mut text = String::new();
-    for chunk in path.utf8_chunks() {
-        for c in chunk.valid().chars() {
-            if c.is_ascii_control() && !matches!(c, '\t' | '\n' | '\r') {
-                let _ = write!(text, "\\x{:02x}", u32::from(c));
-            } else if witty_core::git::label_control(c) || c == '\\' {
-                text.extend(c.escape_debug());
-            } else {
-                text.push(c);
-            }
-        }
-        for b in chunk.invalid() {
-            let _ = write!(text, "\\x{b:02x}");
-        }
-    }
-    WireText::cut(text)
+    WireText::cut(witty_core::git::display_path(path))
 }
 
 impl From<&File> for GitFile {

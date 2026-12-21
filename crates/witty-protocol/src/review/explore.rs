@@ -5,7 +5,15 @@ use witty_core::git::{Failure, MAX_FILES, explore as domain};
 
 use super::{Comparison, NamedPath, Oid, PathKey, Selections};
 use crate::{WireText, WireVec};
-use domain::{MAX_LINE, PAGE_LINES};
+use domain::{MAX_LINE, PAGE_LINES, TreeSort};
+
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "TreeSort")]
+struct TreeSortDto {
+    ignore_case: bool,
+    folders_first: bool,
+    reverse: bool,
+}
 
 /// Select historical content from an approved tab.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -18,6 +26,9 @@ pub enum Request {
         folder: Option<PathKey>,
         /// Zero-based directory page.
         page: u16,
+        /// Order applied before selecting this page.
+        #[serde(with = "TreeSortDto")]
+        sort: TreeSort,
     },
     /// Changed paths between the selected revisions.
     Files {
@@ -64,6 +75,7 @@ impl Request {
             at,
             folder: folder.map(|p| p.key),
             page: 0,
+            sort: TreeSort::default(),
         }
     }
 
@@ -112,7 +124,13 @@ impl Request {
     /// Refuses expired or unknown selections.
     pub fn resolve(&self, a: &impl Selections) -> Result<domain::Request, Failure> {
         Ok(match self {
-            Self::Tree { at, folder, page } => domain::Request::Tree {
+            Self::Tree {
+                at,
+                folder,
+                page,
+                sort,
+            } => domain::Request::Tree {
+                sort: *sort,
                 page: *page,
                 at: a.oid(at)?,
                 folder: folder.map(|key| a.path(key)).transpose()?,
@@ -185,6 +203,9 @@ pub struct Tree {
     pub more: bool,
     /// Some children could not be included.
     pub incomplete: bool,
+    /// Order used to select this page.
+    #[serde(with = "TreeSortDto")]
+    pub sort: TreeSort,
 }
 
 /// One tree entry.

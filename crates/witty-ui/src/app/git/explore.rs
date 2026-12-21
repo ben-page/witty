@@ -1,4 +1,5 @@
 //! Historical trees and comparisons. Source navigation lives in `content`.
+//! The `sorting` module draws the File Tree footer.
 //! The `branches` module loads and expands individual directories in place.
 //! Shared list rendering is in `rows`, blame actions in `origin` and headless interactions in `tests`.
 
@@ -17,6 +18,7 @@ pub(super) use branches::Branches;
 mod content;
 mod origin;
 mod rows;
+mod sorting;
 use rows::{list, listing, pager};
 #[cfg(test)]
 mod tests;
@@ -73,6 +75,7 @@ fn tree(
     branches: &mut Branches,
 ) -> Option<Intent> {
     let mut action = None;
+    sorting::draw(ui, branches, c);
     let current = t.folder.as_ref().map_or("/", |p| p.label.as_str());
     egui::Frame::new()
         .fill(c.field)
@@ -105,6 +108,7 @@ fn tree(
             at: t.at.clone(),
             folder: t.folder.as_ref().map(|p| p.key),
             page,
+            sort: t.sort,
         }));
     }
     if t.incomplete {

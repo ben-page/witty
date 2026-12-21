@@ -4,9 +4,10 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use super::{
-    ChromeColors, DIRECTORY, Intent, Item, Oid, PathKey, Request, Tree, Ui, list, listing, pager,
-    row, short,
+    ChromeColors, DIRECTORY, Intent, Item, PathKey, Request, Tree, Ui, list, listing, pager, row,
+    short,
 };
+use witty_core::git::explore::TreeSort;
 use witty_protocol::{GitQuery, review::explore::Entry};
 
 // Bound retained directory pages within the server's 24-reply selection window.
@@ -17,6 +18,7 @@ pub(in crate::app::git) struct Branches {
     pages: HashMap<PathKey, Arc<Tree>>,
     queue: VecDeque<(PathKey, u16)>,
     rows: Vec<Row>,
+    sort: TreeSort,
     clicked: Option<PathKey>,
 }
 
@@ -33,12 +35,27 @@ impl Branches {
     pub fn snapshot(&self) -> Self {
         Self {
             pages: self.pages.clone(),
+            sort: self.sort,
             ..Self::default()
         }
     }
 
     pub fn clear(&mut self) {
-        *self = Self::default();
+        *self = Self {
+            sort: self.sort,
+            ..Self::default()
+        };
+    }
+
+    pub fn sort(&self) -> TreeSort {
+        self.sort
+    }
+
+    pub fn set_sort(&mut self, sort: TreeSort) {
+        if self.sort != sort {
+            self.sort = sort;
+            self.rows.clear();
+        }
     }
 
     pub fn requested(&self, query: &GitQuery) -> Option<PathKey> {
@@ -94,12 +111,24 @@ impl Branches {
         true
     }
 
-    pub fn next(&self, at: &Oid) -> Option<GitQuery> {
-        let &(folder, page) = self.queue.front()?;
+    /// A different order can move entries across page boundaries. Reload only
+    /// paged listings, including those restored by Back or received mid-toggle.
+    pub fn next(&mut self, root: &Tree) -> Option<GitQuery> {
+        let stale = |tree: &Tree| (tree.more || tree.page > 0) && tree.sort != self.sort;
+        let (folder, page) = if stale(root) {
+            (root.folder.as_ref().map(|p| p.key), 0)
+        } else {
+            if let Some((&key, _)) = self.pages.iter().find(|(_, tree)| stale(tree)) {
+                self.toggle(key, Some(0));
+            }
+            let &(folder, page) = self.queue.front()?;
+            (Some(folder), page)
+        };
         Some(GitQuery::Explore(Box::new(Request::Tree {
-            at: at.clone(),
-            folder: Some(folder),
+            at: root.at.clone(),
+            folder,
             page,
+            sort: self.sort,
         })))
     }
 
@@ -118,7 +147,7 @@ impl Branches {
         selected: Option<PathKey>,
     ) -> Option<Intent> {
         if self.rows.is_empty() {
-            flatten(&mut self.rows, &self.pages, root, None, 0.);
+            flatten(&mut self.rows, &self.pages, root, None, 0., self.sort);
         }
         let mut action = None;
         // The menu and pointer press belong to a path even if an earlier row expands.
@@ -139,7 +168,7 @@ impl Branches {
                     let entry = &tree.entries[index];
                     let key = entry.path.key;
                     let folder = (entry.mode == DIRECTORY).then(|| self.open(key));
-                    let name = entry.path.label.rsplit('/').next().unwrap_or_default();
+                    let name = basename(entry);
                     let response = listing(
                         ui,
                         folder,
@@ -181,13 +210,14 @@ impl Branches {
     }
 }
 
-// Rebuild only when a branch changes. The scroll area paints just its visible rows.
+// Rebuild only when the order or a branch changes. The scroll area paints just its visible rows.
 fn flatten(
     rows: &mut Vec<Row>,
     pages: &HashMap<PathKey, Arc<Tree>>,
     tree: &Tree,
     parent: Option<PathKey>,
     indent: f32,
+    sort: TreeSort,
 ) {
     if parent.is_some()
         && (tree.more || tree.page > 0 || tree.incomplete || tree.entries.is_empty())
@@ -198,16 +228,38 @@ fn flatten(
             indent,
         });
     }
-    for (index, e) in tree.entries.iter().enumerate() {
+    let mut indices = Vec::new();
+    if tree.sort != sort {
+        indices.extend(0..tree.entries.len());
+        let child = |index: usize| {
+            let entry = &tree.entries[index];
+            (basename(entry), entry.mode)
+        };
+        indices.sort_unstable_by(|&a, &b| sort.compare(child(a), child(b)));
+    }
+    for i in 0..tree.entries.len() {
+        let index = indices.get(i).copied().unwrap_or(i);
+        let e = &tree.entries[index];
         rows.push(Row {
             parent,
             index: Some(index),
             indent,
         });
         if let Some(child) = pages.get(&e.path.key) {
-            flatten(rows, pages, child, Some(e.path.key), indent + row::INDENT);
+            flatten(
+                rows,
+                pages,
+                child,
+                Some(e.path.key),
+                indent + row::INDENT,
+                sort,
+            );
         }
     }
+}
+
+fn basename(entry: &Entry) -> &str {
+    entry.path.label.rsplit('/').next().unwrap_or_default()
 }
 
 fn entry_menu(

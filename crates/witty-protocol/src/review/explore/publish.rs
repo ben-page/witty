@@ -32,6 +32,7 @@ impl Page {
                         .collect(),
                 ),
                 page: t.page,
+                sort: t.sort,
                 more: t.more,
                 incomplete: t.incomplete || t.entries.len() > MAX_FILES,
             }),

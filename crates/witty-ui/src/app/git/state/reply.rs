@@ -50,7 +50,12 @@ impl View {
                     branches.clear();
                     self.review.list_id = id;
                 }
-                self.review.explorer = Some(page.into());
+                if matches!(*page, Page::Tree(_)) && self.review.listing.is_some() {
+                    // A sort change reloaded the root beside a file preview.
+                    self.review.listing = Some(page.into());
+                } else {
+                    self.review.explorer = Some(page.into());
+                }
             }
             GitAnswer::Moved(moved) => {
                 self.review.status_due = true;
