@@ -188,6 +188,31 @@ pub(super) struct Bar<'a> {
     pub colors: &'a ChromeColors,
 }
 
+/// Keep moving under a stationary pointer over either arrow. Away from
+/// the edges, only scroll enough to show the open slot.
+fn scroll_drag(ui: &Ui, bar: &Bar<'_>, slot: Rect, pos: Pos2) -> Option<f32> {
+    if bar.bounds.wrap {
+        return None;
+    }
+    let view = bar.view;
+    let edge = super::scroll::edge_width(view.width());
+    let direction = if view.contains(pos) && pos.x <= view.left() + edge {
+        -1.0
+    } else if view.contains(pos) && pos.x >= view.right() - edge {
+        1.0
+    } else {
+        return offset_to_show(slot, view, bar.scroll_x);
+    };
+    let max = (bar.widths.iter().sum::<f32>() - view.width()).max(0.0);
+    let step = 640.0 * ui.input(|i| i.stable_dt.min(0.05));
+    let next = (bar.scroll_x + direction * step).clamp(0.0, max);
+    if (bar.scroll_x - next).abs() <= 0.01 {
+        return None;
+    }
+    ui.request_repaint();
+    Some(next)
+}
+
 impl DragState {
     /// Starts a frame: nothing is reserved yet.
     pub(super) fn begin(&mut self) {
@@ -277,11 +302,7 @@ impl DragState {
             let floating = Rect::from_min_size(over.pos - grab, size);
             paint_floating(ui.ctx(), floating, &face, bar.font, bar.colors);
         }
-        self.scroll_to = if bar.bounds.wrap {
-            None
-        } else {
-            offset_to_show(at, bar.view, bar.scroll_x)
-        };
+        self.scroll_to = scroll_drag(ui, bar, at, over.pos);
     }
 
     /// Records where the dragged tab is held, when its drag begins; forgets

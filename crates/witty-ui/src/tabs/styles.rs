@@ -23,14 +23,9 @@ pub(super) fn draw_rows(
     place: &mut RowFn<'_>,
 ) -> Drawn {
     let m = model;
-    // The one exception to the chrome's scroll style
-    // (`chrome::scroll_style_to`): the tab bar's scroll areas (Scroll
-    // style's row, Wrap style's rows) keep egui's floating bar, shown only
-    // under the pointer and taking no room. A bar that showed at rest would
-    // take room beside the tabs once they overflow, so adding a tab would
-    // change the tab bar's size: nothing moves on a state change.
-    ui.spacing_mut().scroll = ScrollStyle::floating();
     if bounds.wrap {
+        // A floating scrollbar keeps the row widths stable on overflow.
+        ui.spacing_mut().scroll = ScrollStyle::floating();
         let pinned = |ui: &mut Ui| {
             new_tab_control(
                 ui,
@@ -52,6 +47,7 @@ pub(super) fn draw_rows(
         wrap_rows(ui, &rows, lead, place, &pinned)
     } else {
         let new = |ui: &mut Ui| {
+            let picked = super::scroll::picker(ui, m);
             new_tab_control(
                 ui,
                 m.profiles,
@@ -60,6 +56,7 @@ pub(super) fn draw_rows(
                 m.colors,
                 NewLabel::Text,
             )
+            .or(picked)
         };
         scroll_row(ui, rows, bounds.width, scroll_to, lead, place, &new)
     }
@@ -102,7 +99,11 @@ fn scroll_row(
             drawn.lead = place_lead(ui, &mut lead);
         }
         if let Some(row) = rows.first() {
+            // The arrows provide their own fades over the scrolling tabs.
+            ui.spacing_mut().scroll.fade.strength = 0.0;
             let mut area = egui::ScrollArea::horizontal()
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                .min_scrolled_width(0.0)
                 .max_width(width)
                 .auto_shrink([true, true]);
             if let Some(x) = scroll_to {

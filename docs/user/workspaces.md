@@ -30,7 +30,12 @@ applies to every open window. An unknown value or key is an error, like every ot
 
 ## The tab bar
 
-- **The New button** sits after the last tab: one bordered control with two halves. **+** (**+ New** in the Scroll tab
+- In **Scroll** style, click the left or right arrow to see more tabs without changing the active tab. Each arrow
+  appears only when there are more tabs in that direction. Hold a dragged tab over an arrow to keep scrolling, then
+  release it where you want to move it. The down arrow before **+ New** lists all tabs in the workspace in order.
+- In **Wrap** style, tabs can shrink by up to 15% if that keeps them all on one row. Otherwise each row that wraps
+  fills the available width. Tabs with clipped text get extra space first. The last row keeps its usual widths.
+- **The New button** has two halves. **+** (**+ New** in the Scroll tab
   style) opens a tab with the default profile. **▾** lists the profiles, then New Window, Open Git, File Browser, Split Right and Split Down.
   The splits act on the focused terminal; with no focused terminal they are disabled. With the Scroll tab style the
   tabs scroll and the button stays put at their right; with Wrap (the default) it follows the last tab, on the bottom

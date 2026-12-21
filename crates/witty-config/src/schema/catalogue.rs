@@ -692,7 +692,7 @@ static ENTRIES: &[Entry] = &[
         key: "tabs.max_width_px",
         category: Category::TabsAndWindows,
         label: "Longest tab",
-        hint: Some("In points, the whole tab; a longer title ends in …"),
+        hint: Some("In points for the whole tab. Wrapped rows can grow to fill the bar."),
         kind: Kind::Float {
             min: TAB_MAX_WIDTH_MIN as f64,
             max: TAB_MAX_WIDTH_MAX as f64,

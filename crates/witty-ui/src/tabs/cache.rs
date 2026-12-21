@@ -1,7 +1,7 @@
 //! What the tab bar caches between frames and what it measures: the short
 //! titles and branch labels, their widths and the rows they fill, the split
 //! of a tab's text room ([`split_room`]) and the row split itself
-//! ([`tab_rows_into`]), both pure and tested.
+//! ([`tab_rows_into`]), both pure and tested. `wrap` adjusts widths to fit.
 
 use egui::{Color32, FontId, TextStyle, Ui};
 use witty_config::{RepoMarker, TAB_MAX_WIDTH_MIN, TabStyle};
@@ -127,27 +127,8 @@ impl TabBarCache {
         let cuts = self.titles.iter_mut().zip(&mut self.branches);
         for (i, ((title, label), t)) in cuts.zip(tabs).enumerate() {
             let text = labels.text(i, t);
-            let TabText::Title(shown, branch, has_icon) = text else {
-                label.clear();
-                text.git_title(budget, &glyph, title);
-                self.widths
-                    .push(tab_width(measure(title), marker).min(max_width + GAP));
-                continue;
-            };
-            let icon_w = if has_icon { super::ICON_W } else { 0.0 };
-            let budget = budget - icon_w;
-            let title_w = glyphs_width(shown, &glyph, budget);
-            let branch_w = branch.map_or(0.0, |b| PAD / 2.0 + glyphs_width(b, &glyph, budget));
-            let (mut title_room, label_room) = split_room(budget, title_w, branch_w);
-            label.clear();
-            if let Some(b) = branch {
-                crate::elide::elide_into(b, label_room - PAD / 2.0, &glyph, label);
-                if label.is_empty() {
-                    // Not even "…" fits: the label goes, its room to the title.
-                    title_room = budget;
-                }
-            }
-            short_title_into(shown, title_room, &glyph, title);
+            let icon_w = text.icon_width();
+            text.cut(budget - icon_w, &glyph, title, label);
             let label_w = if label.is_empty() {
                 0.0
             } else {
@@ -180,7 +161,7 @@ impl TabBarCache {
         let (width, last_width, first_inset) = if wrap {
             (full, (full - PINNED_W).max(1.0), lead)
         } else {
-            let w = (full - lead - button_width(ui)).max(1.0);
+            let w = (full - lead - button_width(ui) - super::scroll::PICKER_WIDTH).max(1.0);
             (w, w, 0.0)
         };
         let atlas = AtlasState::of(ui.ctx());
@@ -190,51 +171,69 @@ impl TabBarCache {
         }
         self.atlas = Some(atlas);
         let measure = measure_font(ui.style());
-        let font_key = font_hash(&measure, ui.ctx().pixels_per_point(), model.repo_marker);
-        // No tab runs past the row's edge, whatever the setting. In Wrap
-        // style that is the bottom row beside the "+" and "▾" for every
-        // tab: any tab may end the list, alone on that row, and a tab's
-        // width must not change with its place (a row would gain or lose a
-        // tab, resizing every terminal). The tab's gap is in that row too:
-        // the buttons follow it, and the bar's fill under them reaches a
-        // gap to their left. Earlier rows are wider, so no tab is wider
-        // than its row either; row one after the lead may be narrower, and
-        // a tab that does not fit there starts row two.
+        let spacing = ui.spacing().item_spacing.y;
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        // Whole rows in the window.
+        let visible_rows = ((model.max_height + spacing) / (super::TAB_H + spacing)) as usize;
+        let font_key = font_hash(
+            &measure,
+            ui.ctx().pixels_per_point(),
+            model.repo_marker,
+            wrap.then_some((width, first_inset, visible_rows)),
+        );
+        // Any tab may land on the last row, so measure preferred widths
+        // beside New. In Scroll a selected tab must fit between both arrows.
         let row = if wrap {
             (last_width - GAP).max(1.0)
         } else {
-            width
+            let margin = if model.tabs.len() > 1 {
+                2.0 * super::scroll::edge_width(width)
+            } else {
+                0.0
+            };
+            (width - margin - GAP).max(1.0)
         };
-        self.refresh(
+        let labels = Labels {
+            decos: model.decos,
+            home: model.facts.home,
+            browser_path: model.browser_path,
+            has_icon: &|tab| model.agent_icon(tab).is_some(),
+        };
+        let glyph = |c| char_width(ui, c, &measure);
+        if self.refresh(
             model.tabs,
-            Labels {
-                decos: model.decos,
-                home: model.facts.home,
-                browser_path: model.browser_path,
-                has_icon: &|tab| model.agent_icon(tab).is_some(),
-            },
+            labels,
             font_key,
             Fit {
                 max_width: model.max_width.min(row),
                 marker: model.repo_marker,
             },
             |t| text_width(ui, t, &measure),
-            |c| char_width(ui, c, &measure),
-        );
-        tab_rows_into(
-            &self.widths,
-            width,
-            last_width,
-            first_inset,
-            model.style,
-            &mut self.order,
-            &mut self.rows,
-        );
+            glyph,
+        ) {
+            if wrap {
+                self.fit_wrap(model, labels, width, first_inset, visible_rows, glyph);
+            } else {
+                tab_rows_into(
+                    &self.widths,
+                    width,
+                    last_width,
+                    first_inset,
+                    model.style,
+                    &mut self.order,
+                    &mut self.rows,
+                );
+            }
+        }
         let active_id = model.tabs.get(model.active).map(|t| t.id);
         let reveal = self.shown_active != active_id;
         self.shown_active = active_id;
         let bounds = Bounds {
-            width,
+            width: if wrap && self.rows.len() > visible_rows {
+                last_width
+            } else {
+                width
+            },
             last_width,
             wrap,
             max_rows: self.rows.len().max(1),
@@ -281,6 +280,34 @@ impl Labels<'_, '_> {
 }
 
 impl TabText<'_> {
+    fn icon_width(self) -> f32 {
+        if matches!(self, Self::Title(_, _, true)) {
+            super::ICON_W
+        } else {
+            0.0
+        }
+    }
+
+    fn cut(self, budget: f32, glyph: impl Fn(char) -> f32, title: &mut String, label: &mut String) {
+        let TabText::Title(shown, branch, _) = self else {
+            label.clear();
+            self.git_title(budget, &glyph, title);
+            return;
+        };
+        let title_w = glyphs_width(shown, &glyph, budget);
+        let branch_w = branch.map_or(0.0, |b| PAD / 2.0 + glyphs_width(b, &glyph, budget));
+        let (mut title_room, label_room) = split_room(budget, title_w, branch_w);
+        label.clear();
+        if let Some(b) = branch {
+            crate::elide::elide_into(b, label_room - PAD / 2.0, &glyph, label);
+            if label.is_empty() {
+                // Not even "…" fits: the label goes, its room to the title.
+                title_room = budget;
+            }
+        }
+        short_title_into(shown, title_room, &glyph, title);
+    }
+
     fn key(self, id: TabId) -> (TabId, usize, u64) {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -322,13 +349,20 @@ impl TabText<'_> {
 /// font, the pixel density and the room the repo marker reserves. What the
 /// installed fonts have is not in it: [`TabBarCache::prepare`] looks at the
 /// font atlas for that.
-fn font_hash(font: &FontId, pixels_per_point: f32, marker: RepoMarker) -> u64 {
+fn font_hash(
+    font: &FontId,
+    pixels_per_point: f32,
+    marker: RepoMarker,
+    wrap: Option<(f32, f32, usize)>,
+) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     font.size.to_bits().hash(&mut h);
     font.family.hash(&mut h);
     pixels_per_point.to_bits().hash(&mut h);
     dot_w(marker).to_bits().hash(&mut h);
+    wrap.map(|(w, lead, rows)| (w.to_bits(), lead.to_bits(), rows))
+        .hash(&mut h);
     h.finish()
 }
 
@@ -450,3 +484,5 @@ pub fn tab_rows_into(
     }
     rows.push(start..end);
 }
+
+mod wrap;

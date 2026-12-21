@@ -1,5 +1,5 @@
 //! The tab bar's tests: layout, painting and clicks. `tooltips` holds the
-//! tab tooltips' tests.
+//! tab tooltips' tests. `scroll` covers navigation and `wrap` row sizing.
 
 use super::cache::{
     Fit, TITLE_FLOOR, fixed_w, measure_font, short_title_into, split_room, tab_width,
@@ -14,7 +14,9 @@ use egui::{Color32, FontId, pos2};
 use witty_config::{RepoMarker, Rgb, TAB_MAX_WIDTH_DEFAULT, TAB_MAX_WIDTH_MIN};
 use witty_protocol::{BranchView, StatusView};
 
+mod scroll;
 mod tooltips;
+mod wrap;
 
 #[test]
 fn tab_width_counts_the_close_button_and_the_dot() {
@@ -1162,7 +1164,11 @@ fn laid_out(
 
 #[test]
 fn every_title_is_measured_in_the_medium_font() {
-    let bar = draw_bar(0, None, &[]);
+    // One roomy row keeps the measured widths without redistribution.
+    let list = tabs(&TITLES);
+    let mut bar = bar_of(&list);
+    bar.ui.screen.x = 2000.0;
+    bar.step(&list, Vec::new());
     let style = egui::Style::default();
     let size = TextStyle::Button.resolve(&style).size;
     // The medium weight must be wider than the regular one for this to
@@ -2162,6 +2168,8 @@ fn no_tab_is_wider_than_the_longest_tab() {
     assert_eq!(branch.chars().count(), 25, "{branch}");
     for max in [119.0, 200.0, 525.0, 1200.0] {
         let mut bar = chrome_bar();
+        // Both tabs must be wholly visible beside the picker and New.
+        bar.ui.screen.x = 1800.0;
         let deco = TabDeco {
             branch: Some(branch.clone()),
             tint: Some(witty_config::Rgb(200, 80, 80)),
@@ -2218,13 +2226,12 @@ fn a_tab_is_never_wider_than_the_bar() {
         bar.max_width = 1200.0;
         bar.step(&t, Vec::new());
         bar.step(&t, Vec::new());
-        // The row a tab may fill: Scroll style's strip ends where "+ New"
-        // starts; in Wrap style every tab fits the bottom row beside the
-        // "+" and "▾", wherever it is.
+        // The scrolling strip ends at All tabs. Wrapped rows before
+        // the last can use the whole bar.
         let row = if style == TabStyle::Scroll {
-            bar.labeled("New Tab").expect("\"+ New\" is named").left()
+            bar.labeled("All tabs").unwrap().left()
         } else {
-            bar.ui.screen.x - PINNED_W
+            bar.ui.screen.x
         };
         for (i, w) in bar.cache.widths.iter().enumerate() {
             assert!(
@@ -2247,7 +2254,8 @@ fn a_tab_is_never_wider_than_the_bar() {
 
 #[test]
 fn in_wrap_style_a_lone_long_last_tab_clears_the_new_buttons() {
-    let t = tabs(&["zsh", &letters(300)]);
+    // Both together exceed the one-row shrink allowance.
+    let t = tabs(&[&letters(30), &letters(300)]);
     let mut bar = Bar::new(TabStyle::Wrap, &[]);
     bar.max_width = 1200.0;
     settle(&mut bar, &t);
@@ -3129,7 +3137,6 @@ fn a_drop_on_the_picker_lands_before_the_first_tab() {
 
 #[test]
 fn a_drop_beside_the_picker_on_an_empty_first_row_appends() {
-    // Equal widths keep the end slot at the last tab's original bounds.
     let all = tabs(&["tab 0"; 4]);
     let width = 160.0 + numbered_tab_width() / 2.0;
     let mut bar = led_bar(&all, 160.0, width);
@@ -3149,7 +3156,9 @@ fn a_drop_beside_the_picker_on_an_empty_first_row_appends() {
     assert!(picker.is_positive() && at.x > picker.right() && area.contains(at));
     assert!(bar.rects[0].top() - at.y > crate::tab_drag::ROW_REACH);
 
-    let end = bar.rects[3];
+    // The dragged tab fills a row. On the last row the slot starts
+    // where the last tab was and narrows just enough to clear New.
+    let end = Rect::from_min_size(bar.rects[3].min, vec2(width - PINNED_W - GAP, TAB_H));
     let preview = start_drag(&mut bar, &all, 2, at);
     assert!(
         commands(preview).is_empty(),

@@ -20,10 +20,11 @@
 //! style's row one then holds fewer tabs and later rows run under it; Scroll
 //! style's row scrolls beside it.
 //!
-//! No tab is wider than the longest tab (`tabs.max_width_px`), or than the
-//! row when the row is narrower (Scroll style's strip beside "+ New"; in
-//! Wrap style the bottom row beside "+" and "▾", so the buttons never cover
-//! a tab): that cap holds the whole tab, its padding, status slot, optional agent icon, repo dot,
+//! Scroll style keeps the All tabs picker just before "+ New". Its arrows
+//! cover the ends of the strip only while that direction has more tabs.
+//! Wrap style can shrink tabs by up to 15% to avoid a second row. Otherwise
+//! each row before the last fills its space, favouring clipped text.
+//! The preferred cap (`tabs.max_width_px`) includes padding, status slot, optional agent icon, repo dot,
 //! title, branch label and close button. Its text room (the cap less
 //! the fixed parts) goes to the title and the label whole when they fit;
 //! else a part that needs at most half keeps its width and the other gets
@@ -40,7 +41,7 @@
 //!
 //! The bar's pieces are children: `cache` (what it keeps between frames and
 //! measures, and the row split), `styles` (Scroll and Wrap style's rows),
-//! `tab` (the face, close button and clicks of one tab),
+//! `scroll` (edge arrows and All tabs), `tab` (one tab and its close button),
 //! `tooltip` (workspace, terminal and Git details on hover), `drag`
 //! (a tab being dragged) and `wheel` (the wheel's notches and the tab they
 //! step to).
@@ -120,14 +121,15 @@ pub struct TabBarResponse {
 /// ([`TabBarCache::refresh`] compares a cheap key: tab ids, title lengths
 /// and hashes, the font's size, family and pixels per point, and the cap),
 /// or egui starts its font atlas over, as it does when fonts are added.
-/// The rows are refilled every frame (they depend on the bar's width) into
-/// the same buffers.
+/// Wrap style also keys its rows and text cuts on the available room.
 #[derive(Default)]
 pub struct TabBarCache {
     titles: Vec<String>,
     /// Per tab: its branch label cut to its room; empty for none.
     branches: Vec<String>,
     widths: Vec<f32>,
+    /// Scratch space for the amount each tab can shrink or grow.
+    adjust: Vec<f32>,
     rows: Vec<std::ops::Range<usize>>,
     order: Vec<usize>,
     /// Per tab: id, title length, hash of the title, branch label and icon presence.
@@ -150,6 +152,7 @@ pub struct TabBarCache {
     placed: Vec<Placed>,
     /// What a tab drag keeps between frames.
     drag: drag::DragState,
+    fades: scroll::Fades,
     /// What the wheel keeps between frames (`tabs.wheel_switches`), the
     /// window's latest tab pick among it.
     wheel: TabWheel,
@@ -230,8 +233,8 @@ pub struct TabBarModel<'a> {
     pub repo_marker: RepoMarker,
     /// The most height `Wrap` style's rows take; past it they scroll.
     pub max_height: f32,
-    /// The longest tab, in points (`tabs.max_width_px`): no tab, branch
-    /// label included, is drawn wider (nor wider than the row).
+    /// Preferred maximum tab width in points (`tabs.max_width_px`). Rows
+    /// that wrap can use more space to show clipped titles and labels.
     pub max_width: f32,
     /// Whether a plain vertical wheel notch over the bar selects the next
     /// or previous tab (`tabs.wheel_switches`); Shift+wheel or a sideways
@@ -294,13 +297,7 @@ pub fn tab_bar(
     tab_rects: &mut Vec<Rect>,
     lead: Option<BarLead<'_>>,
 ) -> TabBarResponse {
-    let &TabBarModel {
-        tabs,
-        active,
-        terminals,
-        colors,
-        ..
-    } = model;
+    let (tabs, colors, active) = (model.tabs, model.colors, model.active);
     forget_lost_drag(ui.ctx());
     let font = TextStyle::Button.resolve(ui.style());
     let inset = lead.as_ref().map_or(0.0, |l| l.width + GAP);
@@ -309,52 +306,45 @@ pub fn tab_bar(
     let dragging = drag::dragged_tab(ui.ctx(), tabs);
     let wheeled = wheel_switch(ui, model, cache, dragging.is_some());
     let hover = ui.input(|i| i.pointer.hover_pos());
-    let TabBarCache {
-        titles,
-        branches,
-        widths,
-        rows,
-        order,
-        placed,
-        drag,
-        area: last_area,
-        row_starts,
-        ..
-    } = cache;
+    let widths = &cache.widths;
+    let drag = &mut cache.drag;
     drag.begin();
-    row_starts.clear();
+    cache.row_starts.clear();
     let scroll_to = drag.scroll_to.take();
-    reset_places(tab_rects, placed, tabs.len());
+    reset_places(tab_rects, &mut cache.placed, tabs.len());
     let face = |i: usize| TabFace {
-        title: &titles[i],
-        branch: Some(branches[i].as_str()).filter(|b| !b.is_empty()),
+        title: &cache.titles[i],
+        branch: Some(cache.branches[i].as_str()).filter(|b| !b.is_empty()),
         active: i == active,
         deco: model.decos.get(i).unwrap_or(&none),
         marker: marker(tabs[i].status),
         agent_icon: model.agent_icon(&tabs[i]),
         repo: model.repo_marker,
     };
-    let last = order.last().copied();
+    let last = cache.order.last().copied();
     // The painter of the rows (clipped to their scrolling part).
     let mut rows_painter = None;
     // Places the tabs of one row; returns the command given to one.
     let mut place_tabs = |ui: &mut Ui, row: &std::ops::Range<usize>| {
-        row_starts.push(ui.cursor().min);
+        cache.row_starts.push(ui.cursor().min);
+        let (clear, reveal_margin) = scroll::uncovered(ui, widths, bounds.wrap);
         let mut picked = None;
-        for &i in &order[row.clone()] {
+        for &i in &cache.order[row.clone()] {
             let tab = TabInput {
                 face: face(i),
                 view: &tabs[i],
                 workspace: model.workspace,
                 home: model.facts.home,
-                terminals,
+                terminals: model.terminals,
                 git: model.git,
                 width: widths[i] - GAP,
+                clear,
                 reveal: reveal && i == active,
-                message: tab_message(&tabs[i], terminals),
+                reveal_margin,
+                message: tab_message(&tabs[i], model.terminals),
             };
             let (p, c) = place_tab(ui, &tab, hover, &font, colors, model.tab_facts);
-            (tab_rects[i], placed[i]) = (p.visible, p);
+            (tab_rects[i], cache.placed[i]) = (p.visible, p);
             rows_painter.get_or_insert_with(|| ui.painter().clone());
             if Some(i) == last
                 && let Some(d) = dragging
@@ -364,23 +354,31 @@ pub fn tab_bar(
             picked = c.or(picked);
             ui.add_space(GAP);
         }
+        if !bounds.wrap {
+            cache.fades.draw(ui, clear, colors);
+        }
         picked
     };
+    let rows = &cache.rows;
     let drawn = draw_rows(ui, model, &bounds, rows, scroll_to, lead, &mut place_tabs);
     if bounds.wrap {
         uncover(tab_rects, drawn.new.expand2(vec2(GAP, 0.0)));
+    } else if matches!(drawn.picked, Some(Command::SelectTab(id)) if Some(id) == cache.shown_active)
+    {
+        // Choosing the active tab again must also reveal it after scrolling away.
+        cache.shown_active = None;
     }
     // The bar: its full width, the height its rows took.
     let area = Rect::from_x_y_ranges(ui.max_rect().x_range(), ui.min_rect().y_range());
-    *last_area = Some(area);
+    cache.area = Some(area);
     let over = drag::drag_over(ui.ctx(), tab_rects, drawn.lead, area);
     let (dropped, slot) = drag::drop_or_slot(ui.ctx(), tabs, over);
     if let Some(painter) = rows_painter {
         let bar = drag::Bar {
             painter,
             tabs,
-            placed,
-            row_starts,
+            placed: &cache.placed,
+            row_starts: &cache.row_starts,
             widths,
             bounds,
             dragging,
@@ -507,6 +505,9 @@ struct TabInput<'a> {
     width: f32,
     /// Scroll the tab into view: it became active this frame.
     reveal: bool,
+    reveal_margin: f32,
+    /// Only the area between the arrows can take clicks and drops.
+    clear: Rect,
     message: Option<&'a str>,
 }
 
@@ -566,6 +567,7 @@ pub fn tab_message<'a, S: BuildHasher>(
 
 mod cache;
 mod drag;
+mod scroll;
 mod styles;
 mod tab;
 #[cfg(test)]

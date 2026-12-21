@@ -197,9 +197,9 @@ pub struct TabSettings {
     pub style: TabStyle,
     /// Which edge of the window holds the bar.
     pub position: TabPosition,
-    /// The widest a tab may be, in points: padding, markers, title and
+    /// Preferred maximum in points, including padding, markers, title and
     /// branch label ([`TAB_MAX_WIDTH_MIN`]..=[`TAB_MAX_WIDTH_MAX`]). A longer
-    /// title ends in "…". Default [`TAB_MAX_WIDTH_DEFAULT`].
+    /// title ends in "…". Wrapped rows may grow to fill the bar. Default [`TAB_MAX_WIDTH_DEFAULT`].
     pub max_width_px: f32,
     /// Whether a plain vertical wheel notch over the tab bar selects the
     /// next or previous tab, stopping at the ends (default on). Shift+wheel

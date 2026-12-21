@@ -378,12 +378,16 @@ pub(super) fn place_tab<'a>(
     let (_, rect) = ui.allocate_space(vec2(tab.width, TAB_H));
     // A drop sees only the part of the tab in view: none of a tab scrolled
     // out of sight (behind "+ New", or a row scrolled away).
-    let visible = visible_part(rect, ui.clip_rect());
+    let visible = visible_part(rect, tab.clear);
     if tab.reveal {
-        ui.scroll_to_rect(rect, None);
+        ui.scroll_to_rect(rect.expand2(vec2(tab.reveal_margin, 0.0)), None);
     }
     let terminal = tab.view.focused();
-    let resp = ui.interact(rect, tab_widget_id(tab.view.id), Sense::CLICK | Sense::DRAG);
+    let resp = ui.interact(
+        rect.intersect(tab.clear),
+        tab_widget_id(tab.view.id),
+        Sense::CLICK | Sense::DRAG,
+    );
     let start = next_shape(ui);
     let hot = resp.hovered() && is_on(close_in_view(rect, visible), hover);
     let branch = paint_tab(
