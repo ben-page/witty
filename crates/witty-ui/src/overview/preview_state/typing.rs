@@ -153,3 +153,31 @@ impl PreviewState {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mirror::test_views::update;
+    use crate::term_view::TermView;
+
+    /// A preview synced to a box smaller than its terminal, then undrawn. The window skips
+    /// `sync_shown` without a box, and no key reaches an undrawn preview, so this drives the
+    /// state directly: it must not ask for the old fit.
+    #[test]
+    fn an_undrawn_preview_forgets_its_fit() {
+        let term = TerminalId(9);
+        let mut u = update(9, 1);
+        u.cols = 400;
+        u.rows = 24;
+        let mut screen = TermView::default();
+        screen.apply(&u);
+        let mut p = PreviewState::new(Some(term));
+        let mut effects = Vec::new();
+        p.follow(Some(term), "t", &mut effects);
+        p.sync_shown(Some(&screen), (53, 32), true);
+        p.set_drawn(false, &mut effects);
+        effects.clear();
+        p.size_before_input(&mut effects);
+        assert!(effects.is_empty(), "{effects:?}");
+    }
+}

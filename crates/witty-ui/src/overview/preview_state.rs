@@ -79,10 +79,11 @@ pub(crate) struct PreviewState {
     own: Vec<TerminalId>,
     /// The part of the previewed grid the window draws.
     shown: PreviewGrid,
-    /// The box's fit `(cols, rows)` and the source's size, as the last
-    /// [`sync_shown`](Self::sync_shown) saw them; the fit is `None` while no
-    /// box is drawn (never a zero side).
+    /// The box's fit `(cols, rows)` as the last [`sync_shown`](Self::sync_shown)
+    /// saw it; `None` while no box is drawn (never a zero side).
     fit: Option<(u16, u16)>,
+    /// The previewed terminal's size `(cols, rows)` as the last sync saw it;
+    /// `None` until a screen arrived.
     size: Option<(u16, u16)>,
     /// The fit already asked of the previewed terminal, since its size last
     /// changed.
@@ -147,6 +148,10 @@ impl PreviewState {
             self.finish_input(effects);
             self.drawn = drawn;
             self.current = false;
+            if !drawn {
+                // The window skips `sync_shown` while there is no box: the old fit is stale.
+                self.fit = None;
+            }
             if self.term.is_some() {
                 self.tell(effects);
             }
