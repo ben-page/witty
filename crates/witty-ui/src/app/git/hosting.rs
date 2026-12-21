@@ -1,11 +1,13 @@
 //! Git hosting UI state and rendering (4th top-level sidebar destination `Hosting` and
 //! `Hosted Repositories` in the Git picker). Window-local; never saved in workspace layouts
 //! and never sends network/CLI queries until the user explicitly opens Hosting.
-//! In-repo views live in `views`, picker discovery in `picker`, and dialogs in `modals`.
+//! In-repo views live in `views`, picker discovery in `picker`, dialogs in `modals`,
+//! and shared chrome-native surfaces and rows in `widgets`.
 
 mod modals;
 pub(super) mod picker;
 pub(super) mod views;
+mod widgets;
 
 use witty_core::hosting::{HostName, validate_browser_url};
 use witty_protocol::hosting::{

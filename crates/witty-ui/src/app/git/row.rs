@@ -157,6 +157,13 @@ pub(super) fn page(
     if title == "Terminals" {
         Icon::Terminal.paint(ui, mid, color);
         number(ui, rect, count.unwrap_or_default(), color);
+    } else if title == "Hosting" {
+        Icon::Remote.paint(ui, mid, color);
+        if let Some(count) = count
+            && count > 0
+        {
+            number(ui, rect, count, color);
+        }
     } else if let Some(count) = count {
         // Document with two lines.
         p.rect_stroke(

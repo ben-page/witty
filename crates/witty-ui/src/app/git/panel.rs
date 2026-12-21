@@ -206,9 +206,9 @@ fn contents(
     let data = &board.data;
     if view.sidebar.hosting {
         return egui::CentralPanel::default()
-            .frame(frame(c, c.field))
+            .frame(Frame::new().fill(c.field))
             .show(ui, |ui| {
-                super::hosting::views::draw(ui, &mut view.hosting, data, c, compact, home)
+                super::hosting::views::draw(ui, tab, &mut view.hosting, data, c, compact, home)
             })
             .inner;
     }

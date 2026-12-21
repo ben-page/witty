@@ -3,7 +3,7 @@
 //! (branch & new worktree), offline/revoked local continuity, and browser URL host pinning.
 
 use super::*;
-use crate::app::test_support::tabs;
+use crate::app::test_support::{shapes, tabs};
 use witty_protocol::hosting::{
     AccountIdView, AccountStateView, AccountView, CapabilitiesView, DeleteReviewView,
     HostedRepoView, HostingAnswer, HostingErrorKind, HostingErrorView, HostingQuery, ItemStateView,
@@ -414,9 +414,136 @@ fn picker_hosted_repositories_prefills_clone_on_demand() {
 
     let out = app.frame(FrameIn::idle());
     let _ = text(&out, "alice/demo");
+    assert!(
+        !has_text(&out, "Sign in in terminal…"),
+        "already signed-in picker should not show a standalone Sign in button"
+    );
+    assert!(
+        !has_text(&out, "Delete repository…"),
+        "rare destructive delete action should be tucked behind the overflow menu"
+    );
     click(&mut app, "Clone HTTPS");
     let _ = app.frame(FrameIn::idle());
     let clone_out = app.frame(FrameIn::idle());
     let _ = text(&clone_out, "Clone repository");
     let _ = text(&clone_out, "https://github.com/alice/demo.git");
+}
+
+fn has_text(out: &egui::FullOutput, needle: &str) -> bool {
+    shapes(out)
+        .into_iter()
+        .any(|s| matches!(s, egui::Shape::Text(t) if t.galley.text() == needle))
+}
+
+#[test]
+fn signed_in_hides_sign_in_and_uses_two_panel_list_and_preview_layout() {
+    let mut app = open_approved_git_tab();
+    click(&mut app, "Hosting");
+    let ws = app.git.workspace.expect("ws");
+    let discover_req = app.git.serial;
+    discovered_github(&mut app, discover_req);
+    let pr_req = app.git.serial;
+    app.take_sent();
+
+    app.handle(ServerMsg::HostingResult {
+        workspace: ws,
+        tab: TabId(9),
+        request: pr_req,
+        answer: Box::new(HostingAnswer::PullRequests {
+            page: 1,
+            has_next: false,
+            has_prev: false,
+            rate_limit: None,
+            items: WireVec::cut(vec![
+                PullRequestView {
+                    number: 42,
+                    title: WireText::cut("First pull request"),
+                    state: ItemStateView::Open,
+                    draft: false,
+                    author: WireText::cut("alice"),
+                    source_branch: WireName::cut("feat/one"),
+                    target_branch: WireName::cut("main"),
+                    labels: WireVec::cut(Vec::new()),
+                    body: WireText::cut("Body for forty-two"),
+                    web_url: WireText::cut("https://github.com/alice/demo/pull/42"),
+                    updated_at: WireText::cut("2026-12-20T12:00:00Z"),
+                },
+                PullRequestView {
+                    number: 43,
+                    title: WireText::cut("Second pull request"),
+                    state: ItemStateView::Open,
+                    draft: true,
+                    author: WireText::cut("bob"),
+                    source_branch: WireName::cut("feat/two"),
+                    target_branch: WireName::cut("main"),
+                    labels: WireVec::cut(Vec::new()),
+                    body: WireText::cut("Body for forty-three"),
+                    web_url: WireText::cut("https://github.com/alice/demo/pull/43"),
+                    updated_at: WireText::cut("2026-12-20T13:00:00Z"),
+                },
+            ]),
+        }),
+    });
+
+    let wide = window(1280.0, 760.0);
+    let out = app.frame(FrameIn::idle().screen(wide));
+    // Already signed in: no standalone "Sign in…" button cluttering the top header bar.
+    assert!(
+        !has_text(&out, "Sign in…"),
+        "already signed-in Hosting header must not show a standalone Sign in button"
+    );
+    // Forefront primary action is present.
+    let _ = text(&out, "New PR…");
+    // Two-panel layout: list item on the left, preview body + actions strictly to the right.
+    let (_, list_rect) = text(&out, "Second pull request");
+    let (_, preview_rect) = text(&out, "Body for forty-two");
+    let (_, checkout_rect) = text(&out, "Check out ▾");
+    assert!(
+        preview_rect.left() > list_rect.left(),
+        "preview panel should sit to the right of the PR list"
+    );
+    assert!(
+        checkout_rect.left() > list_rect.left(),
+        "PR actions should live in the right preview panel"
+    );
+}
+
+#[test]
+fn signed_out_shows_sign_in_button_prominently() {
+    let mut app = open_approved_git_tab();
+    click(&mut app, "Hosting");
+    let ws = app.git.workspace.expect("ws");
+    let discover_req = app.git.serial;
+    app.handle(ServerMsg::HostingResult {
+        workspace: ws,
+        tab: TabId(9),
+        request: discover_req,
+        answer: Box::new(HostingAnswer::Discovered {
+            providers: WireVec::cut(vec![ProviderSummaryView {
+                provider: ProviderKindView::GitHub,
+                capabilities: CapabilitiesView {
+                    create_repo: true,
+                    delete_repo: true,
+                    issues: true,
+                    pull_requests: true,
+                    notifications: true,
+                    multi_account_per_host: true,
+                },
+                cli_available: true,
+            }]),
+            accounts: WireVec::cut(Vec::new()),
+            preferred_accounts: WireVec::cut(Vec::new()),
+            remotes: WireVec::cut(vec![MatchedRemoteView {
+                remote_name: WireName::cut("origin"),
+                provider: ProviderKindView::GitHub,
+                host: WireText::cut("github.com"),
+                owner_path: WireText::cut("alice"),
+                repo_name: WireText::cut("demo"),
+            }]),
+            preferred_remote: Some(WireName::cut("origin")),
+        }),
+    });
+
+    let out = app.frame(FrameIn::idle().screen(window(1280.0, 760.0)));
+    let _ = text(&out, "Sign in…");
 }
