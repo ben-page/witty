@@ -198,3 +198,43 @@ fn returning_from_a_frozen_walk_reads_current_status_before_old_rows() {
     );
     assert!(view.selected().is_none());
 }
+
+#[test]
+fn a_page_with_moved_refs_waits_for_the_refresh_limit_then_reloads() {
+    use witty_protocol::{GitAnswer, GitQuery};
+    let mut view = at_history();
+    view.start(2, &GitQuery::Refresh, 5.);
+    view.pending = None;
+    let data = view.board.take().expect("board").data;
+    view.receive(2, &GitQuery::Refresh, GitAnswer::Snapshot(data));
+    let request = history::Request {
+        offset: 128,
+        ..history::Request::first()
+    };
+    view.navigate(Intent::History(request.clone()));
+    let query = view.next_read(5.1, true).expect("older page");
+    view.receive(
+        3,
+        &query,
+        GitAnswer::History(Box::new(history::Page {
+            request,
+            moved: true,
+            ..history::Page::default()
+        })),
+    );
+    assert_eq!(view.next_read(5.9, true), None);
+    assert_eq!(view.next_read(6., true), Some(GitQuery::Refresh));
+}
+
+#[test]
+fn browser_refreshes_after_a_ref_change_only_while_focused() {
+    use witty_protocol::{GitAnswer, GitPageView, GitQuery};
+    let mut view = at_history();
+    view.switch(GitPageView::Browser);
+    view.start(2, &GitQuery::CheckWalk, 5.);
+    view.pending = None;
+    view.receive(2, &GitQuery::CheckWalk, GitAnswer::Moved(true));
+    assert_eq!(view.next_read(5.9, true), None);
+    assert_eq!(view.next_read(6., false), None);
+    assert_eq!(view.next_read(6.1, true), Some(GitQuery::Refresh));
+}

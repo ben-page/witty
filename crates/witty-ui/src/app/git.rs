@@ -220,14 +220,9 @@ impl GitUi {
             ui.ctx()
                 .request_repaint_after(Duration::from_secs_f64(next - now));
         }
-        if focused
-            && view.authorized
-            && view.error.is_none()
-            && !(matches!(view.page(), GitPageView::History | GitPageView::Browser)
-                && view.review.moved)
-        {
+        if focused && view.authorized && view.error.is_none() && view.pending.is_none() {
             ui.ctx().request_repaint_after(Duration::from_secs_f64(
-                (view.refresh_at - now).clamp(0.25, REFRESH_SECS),
+                (view.refresh_deadline() - now).clamp(0.25, REFRESH_SECS),
             ));
         }
         view.next_read(now, focused).map(Action::Read)

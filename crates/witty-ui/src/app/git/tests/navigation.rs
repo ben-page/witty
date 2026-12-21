@@ -92,3 +92,67 @@ fn wide_history_paging_and_revision_tools_share_the_heading_row_to_the_right() {
         if t.galley.text()=="Most recent" && (t.galley.rect.translate(t.pos.to_vec2()).center().y-button.center().y).abs()<4.));
     assert!(matches, "{title:?} {button:?}");
 }
+
+fn assert_no_read(app: &ClientApp) {
+    for message in app.take_sent() {
+        assert!(!matches!(message, ClientMsg::GitRead { .. }), "{message:?}");
+    }
+}
+
+#[test]
+fn moved_refs_refresh_on_return_and_edits_during_refresh_get_one_trailing_check() {
+    let mut app = ready();
+    let ws = app.mirror.workspace().expect("workspace").clone();
+    let tab = TabId(9);
+    let reply = |request, answer| ServerMsg::GitResult {
+        workspace: ws.id,
+        tab,
+        request,
+        answer,
+    };
+    let changed = || ServerMsg::GitChanged {
+        workspace: ws.id,
+        tab,
+        generation: 3,
+    };
+    let view = app.git.views.get_mut(&tab).expect("Git");
+    view.pending = None;
+    view.preview = Some(diff::Patch::new(String::new(), false));
+    app.frame(FrameIn::idle().at(5.));
+    let (request, query) = read_sent(&app);
+    assert_eq!(query, GitQuery::CheckWalk);
+    app.handle(reply(request, GitAnswer::Moved(true)));
+    app.frame(FrameIn::idle().at(5.5));
+    let mut away = ws.clone();
+    away.active_tab = 0;
+    app.show(away);
+    app.frame(FrameIn::idle().at(7.));
+    app.show(ws.clone());
+    app.frame(FrameIn::idle().at(8.).focused(false));
+    assert_no_read(&app);
+    app.frame(FrameIn::idle().at(9.));
+    let (request, query) = read_sent(&app);
+    assert_eq!(query, GitQuery::Refresh);
+    app.handle(changed());
+    app.frame(FrameIn::idle().at(9.1));
+    app.handle(changed());
+    let head = commit('c', "New tip");
+    app.handle(reply(
+        request,
+        GitAnswer::Snapshot(Box::new(GitSnapshot {
+            head: Some(head.oid.clone()),
+            commits: [head, commit('a', "Most recent")].into(),
+            ..GitSnapshot::default()
+        })),
+    ));
+    let out = app.frame(FrameIn::idle().at(9.6));
+    text(&out, "New tip");
+    assert_eq!(app.git.views[&tab].selected(), Some(GitQuery::Commit(1)));
+    assert_no_read(&app);
+    app.frame(FrameIn::idle().at(10.));
+    let (request, query) = read_sent(&app);
+    assert_eq!(query, GitQuery::CheckWalk);
+    app.handle(reply(request, GitAnswer::Moved(false)));
+    app.frame(FrameIn::idle().at(13.));
+    assert_no_read(&app);
+}

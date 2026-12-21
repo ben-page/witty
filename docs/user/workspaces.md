@@ -304,9 +304,10 @@ checks about every five seconds while visible and focused. Returning to the tab 
 check if one is due. File and ref changes in watched directories can bring that check forward,
 including edits made while the tab was hidden. Witty pauses automatic refresh while you
 select lines, use a menu or review an action. Working Copy updates its file list.
-History keeps the commits you started with. If another process changes a ref, a notice appears above
-the graph. Choose **Refresh** to start again from the latest tips. After a read error, check the
-folder or Git installation and retry.
+History and File Browser refresh automatically when a branch, tag or HEAD changes. Witty
+groups changes into at most one automatic check per second. If more changes arrive during a
+refresh, Witty checks again after the limit expires. After a read error, check the folder or Git
+installation and retry.
 
 After a successful command, choose **More (⋯) → Last Git result** to read its message and any
 details. Errors and actions such as opening a newly created worktree appear in the header.

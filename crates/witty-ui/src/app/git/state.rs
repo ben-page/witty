@@ -93,6 +93,8 @@ pub(super) struct View {
     pending_until: f64,
     pub generation: u64,
     pub refresh_at: f64,
+    // Watch notifications can shorten the poll deadline, never this limit.
+    earliest_refresh: f64,
     pub compact_patch: bool,
     pub reveal: bool,
     pub history: graph::History,
@@ -133,6 +135,7 @@ impl View {
             pending_until: 0.0,
             generation: 0,
             refresh_at: 0.0,
+            earliest_refresh: 0.0,
             compact_patch: false,
             reveal: false,
             history: graph::History::default(),
@@ -197,7 +200,7 @@ impl View {
                     self.leave();
                     return;
                 }
-                GitQuery::CheckWalk => self.refresh_at = 0.,
+                GitQuery::CheckWalk => self.refresh_at = self.earliest_refresh,
                 GitQuery::Editor(_) => {}
                 // The queued folder will be retried without replacing its parent.
                 _ if self.review.paths.branches.requested(&query).is_some() => {}
@@ -228,6 +231,7 @@ impl View {
         self.clear_patch();
         self.pending = None;
         self.refresh_at = 0.0;
+        self.earliest_refresh = 0.0;
         self.load_preview = false;
         self.focused = false;
     }
@@ -300,6 +304,7 @@ impl View {
                 | GitQuery::CheckWalk
         ) {
             self.refresh_at = now + REFRESH_SECS;
+            self.earliest_refresh = now + 1.0;
         }
         self.choose(query);
         self.load_preview = matches!(query, GitQuery::Editor(_))
@@ -328,6 +333,18 @@ impl View {
         None
     }
 
+    pub fn changed(&mut self, now: f64) {
+        self.refresh_at = self.refresh_at.min((now + 0.25).max(self.earliest_refresh));
+    }
+
+    pub fn refresh_deadline(&self) -> f64 {
+        if self.review.moved {
+            self.earliest_refresh
+        } else {
+            self.refresh_at
+        }
+    }
+
     pub fn next_read(&mut self, now: f64, focused: bool) -> Option<GitQuery> {
         let regained = focused && !self.focused;
         self.focused = focused;
@@ -342,7 +359,10 @@ impl View {
         if !self.authorized || !focused || self.pending.is_some() || self.error.is_some() {
             return None;
         }
-        if self.page == GitPageView::Changes && (self.review.status_due || self.review.moved) {
+        if self.review.moved {
+            return (now >= self.refresh_deadline()).then_some(GitQuery::Refresh);
+        }
+        if self.page == GitPageView::Changes && self.review.status_due {
             return Some(GitQuery::Refresh);
         }
         if std::mem::take(&mut self.load_preview)
@@ -373,7 +393,7 @@ impl View {
                     .as_ref()
                     .is_some_and(|b| !b.data.commits.is_empty()))
         {
-            return (!self.review.moved).then_some(GitQuery::CheckWalk);
+            return Some(GitQuery::CheckWalk);
         }
         Some(GitQuery::Refresh)
     }

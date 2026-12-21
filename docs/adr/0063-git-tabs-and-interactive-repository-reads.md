@@ -1,6 +1,6 @@
 # 0063. Git tabs and interactive repository reads
 
-- Status: Accepted; revised 2026-12-18 (#605); revised 2026-12-18 (Git workspace plan); revised 2026-12-18 (history and local tools); revised 2026-12-19 (brief tab switches)
+- Status: Accepted; revised 2026-12-18 (#605); revised 2026-12-18 (Git workspace plan); revised 2026-12-18 (history and local tools); revised 2026-12-19 (brief tab switches); revised 2026-12-20 (#758)
 - Date: 2026-12-18
 - Deciders: Codex session, following the workspace Git plan
 
@@ -96,8 +96,10 @@ remote address. The dedicated remote commands validate addresses before displayi
 History starts from full commit IDs captured with the sidebar, including HEAD. The reader
 preserves their labels and carries the outgoing lanes across page boundaries. It can rebuild the
 lanes from the same tips after a jump. Filtered lists can skip parents, so they omit graph edges.
-Polling compares live refs with the captured tips. A change offers a fresh snapshot without
-retargeting the current graph. Interactive reads ignore replacement refs so a replacement
+Polling compares live refs with the captured tips. When a check or history page reports a change,
+the active, focused tab requests a new snapshot at the next allowed check. The current graph stays
+on its captured tips until the replacement arrives. Changes during the read schedule one follow-up
+check. Interactive reads ignore replacement refs so a replacement
 cannot silently change the object behind a previously displayed ID.
 
 The router resolves commit IDs and path handles against the active board and a bounded set of
@@ -246,6 +248,14 @@ drafts. Recording a permanent command journal would require a separate retention
 decision. Git's own state remains the basis for recovery.
 
 ## Revisions
+
+### 2026-12-20 · Refresh the active Git tab when refs move (#758)
+
+In **A history page belongs to the snapshot that supplied its tips**, automatic refresh keeps
+up with external commits without requiring a click for each change. It replaces the following.
+
+> A change offers a fresh snapshot without
+> retargeting the current graph.
 
 ### 2026-12-19 · Retain a hidden snapshot for three minutes
 

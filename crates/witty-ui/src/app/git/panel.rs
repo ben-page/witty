@@ -181,12 +181,6 @@ fn toolbar(
             if page != GitPageView::Browser {
                 action = nav.state.buttons(ui, &commands, busy).or(action.take());
             }
-            if view.review.moved && matches!(page, GitPageView::History | GitPageView::Browser) {
-                ui.colored_label(
-                    c.warn_text,
-                    "Repository refs changed. Choose Refresh to see the latest history.",
-                );
-            }
         });
     action
 }

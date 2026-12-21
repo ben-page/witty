@@ -42,8 +42,8 @@ Select the first tab and choose **File → Open Git**. Check that the [Git tab](
 to `~/harbor-api-guide` before trusting it. Pick an unstaged file under **Working Copy**, then pick a
 commit in **History**. **Go to Terminal** takes you back to the same agent.
 
-If the agent keeps committing while you read, History holds your place and shows a notice when
-the tips change. Choose **Refresh** when you want the new history. To review just the agent's
+If the agent keeps committing while you read, the active History tab updates automatically.
+A refresh can return you to the first page of commits. To review just the agent's
 branch changes, mark the base branch for comparison, right-click the agent's branch and choose
 **Compare from merge base**. **Files** opens the changed paths. Use **Tree** and **Blame** to
 [trace a line through a rename](workspaces.md#trace-a-line), then **Back** to retrace your steps.

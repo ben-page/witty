@@ -2,8 +2,8 @@
 //! Reconcile only replies for the active checkout and request.
 
 use super::{
-    GitAnswer, GitQuery, GitSnapshot, GitUi, REFRESH_SECS, TabContentView, TabId, View,
-    WorkspaceId, WorkspaceView,
+    GitAnswer, GitQuery, GitSnapshot, GitUi, TabContentView, TabId, View, WorkspaceId,
+    WorkspaceView,
 };
 
 impl GitUi {
@@ -104,8 +104,7 @@ impl GitUi {
         if v.generation != generation || v.board.is_none() || !v.authorized {
             return false;
         }
-        let earliest = v.refresh_at - REFRESH_SECS + 1.;
-        v.refresh_at = v.refresh_at.min((now + 0.25).max(earliest));
+        v.changed(now);
         // An inactive tab needs no repaint. Its deadline still advances for the return.
         self.active == Some(tab)
     }
