@@ -1,5 +1,6 @@
-//! The scrolls and resizes of one terminal from two windows, in every order their sessions may run them: an op of the
-//! window that lost the terminal never undoes one of the window that has it.
+//! The scrolls and resizes of one terminal from two windows, in every order their sessions may run them: a scroll of the
+//! window that lost the terminal never undoes one of the window that has it, and of two resizes the one the router
+//! received last stands.
 
 use witty_core::{TerminalId, WindowId, WorkspaceId};
 use witty_protocol::{AttachTo, ClientMsg, WorkspaceTarget};
@@ -183,6 +184,36 @@ fn a_late_scroll_from_the_old_window_is_dropped() {
     }
 }
 
+/// Window 2 previews window 1's terminal. Of their two resizes, the one the router received last is the size left,
+/// whichever session runs first.
+#[test]
+fn a_later_resize_wins_whatever_order_they_run_in() {
+    // (who sends first, who runs first)
+    for (sent_first, run_first) in [(1, 1), (1, 2), (2, 1), (2, 2)] {
+        let mut two = Two::new();
+        two.from(2, ClientMsg::SubscribeOverview { on: true });
+        let term = Some(two.t.into());
+        two.from(2, ClientMsg::Preview { term });
+        let size = |w| if w == 1 { (100, 40) } else { (60, 20) };
+        let sent_last = 3 - sent_first;
+        let earlier = two.resize(sent_first, size(sent_first));
+        let later = two.resize(sent_last, size(sent_last));
+        let ran = if run_first == sent_last {
+            (run(&later), run(&earlier))
+        } else {
+            (run(&earlier), run(&later))
+        };
+        let how = format!("window {sent_first} sent first, window {run_first} ran first");
+        let want = if run_first == sent_last {
+            (Ready::Run, Ready::Gone)
+        } else {
+            (Ready::Run, Ready::Run)
+        };
+        assert_eq!(ran, want, "{how}");
+        assert_eq!(two.size(), size(sent_last), "{how}");
+    }
+}
+
 /// A window keeps in mind the size it last sent, so one still waiting when the tab comes back must apply.
 #[test]
 fn a_resize_survives_a_round_trip() {
@@ -193,14 +224,29 @@ fn a_resize_survives_a_round_trip() {
     assert_eq!(run(&sent), Ready::Run);
     assert_eq!(two.size(), (100, 40));
 
-    // The other window sent a size while it had the tab, and its session is late.
-    let mut two = Two::new();
-    let sent = two.resize(1, (100, 40));
-    two.drag(1, 2);
-    let late = two.resize(2, (120, 50));
-    two.drag(2, 1);
-    assert_eq!((run(&sent), run(&late)), (Ready::Run, Ready::Gone));
-    assert_eq!(two.size(), (100, 40));
+    // The other window sent a size while it had the tab, received after the first: it stands, whichever session is
+    // late, until window 1 sizes the terminal again on the tab's return (`resize_after_return`).
+    for late_first in [false, true] {
+        let mut two = Two::new();
+        let sent = two.resize(1, (100, 40));
+        two.drag(1, 2);
+        let late = two.resize(2, (120, 50));
+        two.drag(2, 1);
+        let ran = if late_first {
+            (run(&late), run(&sent))
+        } else {
+            (run(&sent), run(&late))
+        };
+        let want = if late_first {
+            (Ready::Run, Ready::Gone)
+        } else {
+            (Ready::Run, Ready::Run)
+        };
+        assert_eq!(ran, want, "late first: {late_first}");
+        assert_eq!(two.size(), (120, 50), "late first: {late_first}");
+        assert_eq!(run(&two.resize(1, (100, 40))), Ready::Run);
+        assert_eq!(two.size(), (100, 40), "late first: {late_first}");
+    }
 }
 
 /// Nobody has the terminal after its window detaches, so the last size it was sent is its own.
@@ -215,13 +261,12 @@ fn a_detached_terminals_last_resize_applies() {
     assert_eq!(two.size(), (100, 40));
 }
 
-/// Window 1 misses both absences. Its first resize is either overwritten by window 2 or dropped while the tab
-/// is away. The correction is itself dropped on the second trip.
+/// Window 1 misses both absences. Its resize runs while the tab is away, or ran and is overwritten by window 2's,
+/// received later. Either way each coalesced view tells it to size the terminal again.
 #[test]
 fn each_coalesced_round_trip_tells_the_window_to_resize_again() {
     for overwritten in [false, true] {
         let mut two = Two::new();
-        let original = two.size();
         let mut resize = two.resize(1, (100, 40));
         two.h.sent(1);
         for trip in 1..=2 {
@@ -233,10 +278,14 @@ fn each_coalesced_round_trip_tells_the_window_to_resize_again() {
             if apply {
                 assert_eq!(run(&two.resize(2, (120, 50))), Ready::Run);
             } else {
-                assert_eq!(run(&resize), Ready::Gone);
+                assert_eq!(
+                    run(&resize),
+                    Ready::Run,
+                    "a resize runs while the tab is away"
+                );
             }
             two.drag(2, 1);
-            assert_eq!(two.size(), if overwritten { (120, 50) } else { original });
+            assert_eq!(two.size(), if apply { (120, 50) } else { (100, 40) });
             let mut views = two.h.sent(1).into_iter().filter_map(|msg| match msg {
                 witty_protocol::ServerMsg::Workspace(view) => Some(view),
                 _ => None,

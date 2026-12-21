@@ -7,9 +7,13 @@
 //! of the handle does, and letting go of a terminal's last handle ends its program.
 //!
 //! The ops of two windows on one terminal run on two threads, in any order. Each terminal has an [`OpTurn`], which says
-//! whether an op may still run: one of a window that has lost the terminal to another is dropped, so however late it
-//! comes, it does not undo what the other window did. While this server hands itself to a newer build's, every op is
-//! held: none changes a terminal whose screen the new server was already sent.
+//! whether an op may still run, so however late one comes, it does not undo what should stand:
+//! - A scroll of a window that has lost the terminal to another is dropped.
+//! - A resize comes from any window that shows the terminal, its own or one previewing it in the Overview, and the last
+//!   one the router received wins: one received earlier is dropped once a later one ran. Scrolls keep their turn.
+//!
+//! While this server hands itself to a newer build's, every op is held: none changes a terminal whose screen the new
+//! server was already sent.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
@@ -61,16 +65,19 @@ pub(crate) enum Ready {
     Gone,
 }
 
-/// Which window's ops may run on one terminal, set by the router and asked by the sessions. The router and every op of
-/// the terminal share one.
+/// Which window's scrolls may run on one terminal, and which of its resizes still may, set by the router and asked by
+/// the sessions. The router and every op of the terminal share one.
 ///
-/// [`ready`](Self::ready) is asked only under the terminal's lock, so the answer holds for what the op then does:
+/// [`ready`](Self::ready) and [`resize_ready`](Self::resize_ready) are asked only under the terminal's lock, so the
+/// answer holds for what the op then does:
 /// - The router says [`held_by(B)`](Self::held_by) before it takes a command of window B for the terminal, so before
 ///   B's op is handed over. Once an op of B has had the lock, whoever takes the lock next sees B, or a window after it.
-///   So an op of A, the window before, either ran before B's or is dropped.
+///   So a scroll of A, the window before, either ran before B's op or is dropped.
 /// - The router [pauses](Self::pause) the ops before it starts the thread that reads the screens, each under its
 ///   terminal's lock. An op told to run before has the lock until it is done, so the screen is read after it; one that
 ///   has the lock after the screen was read waits.
+/// - The router [stamps](Self::stamp_resize) each resize as it builds it, so in the order it received them. A resize
+///   told to run records its place under the lock, so a resize received earlier that has the lock after it is dropped.
 /// - Asked before the lock, an op of A could be told to run, wait for the lock behind B's op and undo it; or wait
 ///   behind the read of the screen and change what was read.
 ///
@@ -81,6 +88,12 @@ pub(crate) enum Ready {
 pub(crate) struct OpTurn {
     /// The window that has, or last had, the terminal; 0 before the first (the listener numbers windows from 1).
     holder: AtomicU64,
+    /// How many resizes the router has built: the last one's place in the order it received them ([`stamp_resize`]).
+    ///
+    /// [`stamp_resize`]: Self::stamp_resize
+    resizes_received: AtomicU64,
+    /// The place of the latest resize that ran; 0 before the first.
+    resize_ran: AtomicU64,
     /// An upgrade holds the ops.
     paused: AtomicBool,
     /// How many times an op asked.
@@ -105,13 +118,17 @@ impl OpTurn {
         self.paused.store(false, Ordering::Relaxed);
     }
 
-    /// Whether an op of window `w` may run now. Asked only under the terminal's lock (see the type). It tells windows
-    /// apart, not stays: the ops of a window that lost the terminal and has it again run. While paused, the op of a
-    /// window without the terminal waits too, since the window may have it again by the time the ops run.
+    /// The place of a resize the router is building in the order it received the terminal's resizes: one more than the
+    /// last. Only the router calls it, so the places follow its messages.
+    pub(crate) fn stamp_resize(&self) -> u64 {
+        self.resizes_received.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
+    /// Whether a scroll of window `w` may run now. Asked only under the terminal's lock (see the type). It tells
+    /// windows apart, not stays: the ops of a window that lost the terminal and has it again run. While paused, the op
+    /// of a window without the terminal waits too, since the window may have it again by the time the ops run.
     pub(crate) fn ready(&self, w: WindowId) -> Ready {
-        #[cfg(test)]
-        self.asked.fetch_add(1, Ordering::SeqCst);
-        if self.paused.load(Ordering::Relaxed) {
+        if self.is_paused() {
             return Ready::Wait;
         }
         match self.holder.load(Ordering::Relaxed) {
@@ -120,6 +137,27 @@ impl OpTurn {
             _ => Ready::Gone,
         }
     }
+
+    /// Whether the resize stamped `seq` ([`stamp_resize`](Self::stamp_resize)) may run now, from whichever window:
+    /// unless one received after it already ran, which it would undo. Asked only under the terminal's lock (see the
+    /// type), and the caller runs the resize when told to, so `Run` records it as the latest that ran.
+    pub(crate) fn resize_ready(&self, seq: u64) -> Ready {
+        if self.is_paused() {
+            return Ready::Wait;
+        }
+        if self.resize_ran.fetch_max(seq, Ordering::Relaxed) > seq {
+            Ready::Gone
+        } else {
+            Ready::Run
+        }
+    }
+
+    /// Whether an upgrade holds the ops; counts the ask in tests.
+    fn is_paused(&self) -> bool {
+        #[cfg(test)]
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        self.paused.load(Ordering::Relaxed)
+    }
 }
 
 /// One act on one terminal, asked by one window.
@@ -127,6 +165,9 @@ pub(crate) struct TermOp {
     term: TerminalId,
     window: WindowId,
     act: TermAct,
+    /// A resize's place in the order the router received the terminal's resizes ([`OpTurn::stamp_resize`]); `None`
+    /// for a scroll.
+    resize_seq: Option<u64>,
     state: SharedTerm,
     /// `None` once the session was told the terminal exited ([`drop_handle`](Self::drop_handle)).
     handle: Option<Weak<dyn TerminalIo>>,
@@ -136,6 +177,7 @@ pub(crate) struct TermOp {
 }
 
 impl TermOp {
+    /// The op, built by the router as it takes the command: a resize is stamped with its place in the order received.
     pub(crate) fn new(
         term: TerminalId,
         window: WindowId,
@@ -145,10 +187,12 @@ impl TermOp {
         turn: Arc<OpTurn>,
         damage: Arc<DamageMap>,
     ) -> Self {
+        let resize_seq = matches!(act, TermAct::Resize { .. }).then(|| turn.stamp_resize());
         Self {
             term,
             window,
             act,
+            resize_seq,
             state,
             handle: Some(handle),
             turn,
@@ -187,9 +231,13 @@ impl TermOp {
         self.handle = None;
     }
 
-    /// Whether the op may run now. Asked only under the terminal's lock ([`OpTurn`]).
+    /// Whether the op may run now. Asked only under the terminal's lock ([`OpTurn`]): a resize unless one received
+    /// after it ran, a scroll while its window has the terminal.
     pub(crate) fn ready(&self) -> Ready {
-        self.turn.ready(self.window)
+        match self.resize_seq {
+            Some(seq) => self.turn.resize_ready(seq),
+            None => self.turn.ready(self.window),
+        }
     }
 
     /// Runs the act on `state`, this op's terminal's own, locked by the caller, with the terminal's handle `io`.

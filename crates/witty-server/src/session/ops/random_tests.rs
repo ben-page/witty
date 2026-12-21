@@ -20,11 +20,12 @@ impl Rng {
     }
 }
 
-/// A window's session, its thread stood in for by the test, and what it was handed and has not done.
+/// A window's session, its thread stood in for by the test, and what it was handed and has not done: each act, with a
+/// resize's place in the order the router received them.
 struct Window {
     id: WindowId,
     f: Fixture,
-    waiting: VecDeque<TermAct>,
+    waiting: VecDeque<(TermAct, u64)>,
 }
 
 /// Two windows and the terminal they pass between them, with what the router last said of it.
@@ -34,8 +35,12 @@ struct World {
     /// Which of the windows has the terminal.
     holder: usize,
     paused: bool,
-    /// The last size the holder asked since it last took the terminal.
+    /// The last size either window asked.
     asked: Option<(u16, u16)>,
+    /// How many resizes were handed over: the last one's place.
+    resizes: u64,
+    /// The place of the latest resize that ran.
+    resize_ran: u64,
     /// Ops handed over, so each has an effect of its own.
     ops: u16,
 }
@@ -55,6 +60,8 @@ impl World {
             holder: 0,
             paused: false,
             asked: None,
+            resizes: 0,
+            resize_ran: 0,
             ops: 0,
         }
     }
@@ -62,26 +69,32 @@ impl World {
     /// One step; what it was, for a failure.
     fn step(&mut self, rng: &mut Rng) -> String {
         match rng.below(20) {
+            // A resize from either window (the other previews the terminal); a scroll from the one that has it.
             0..8 => {
                 self.ops += 1;
-                let act = if rng.below(2) == 0 {
+                let (n, act, seq) = if rng.below(2) == 0 {
                     let size = (SIZE.0 + self.ops, 4 + self.ops % 5);
                     self.asked = Some(size);
-                    TermAct::Resize {
+                    self.resizes += 1;
+                    let act = TermAct::Resize {
                         cols: size.0,
                         rows: size.1,
-                    }
+                    };
+                    (usize::from(rng.below(2) == 1), act, self.resizes)
                 } else {
-                    TermAct::Scroll(1 + i32::from(self.ops % 40))
+                    (
+                        self.holder,
+                        TermAct::Scroll(1 + i32::from(self.ops % 40)),
+                        0,
+                    )
                 };
-                let w = &mut self.windows[self.holder];
+                let w = &mut self.windows[n];
                 w.f.hand_over_op(self.t.op_from(w.id, act));
-                w.waiting.push_back(act);
-                format!("window {} asks {act:?}", self.holder)
+                w.waiting.push_back((act, seq));
+                format!("window {n} asks {act:?}")
             }
             8..11 => {
                 self.holder = 1 - self.holder;
-                self.asked = None;
                 self.t.turn.held_by(self.windows[self.holder].id);
                 format!("window {} takes the terminal", self.holder)
             }
@@ -102,8 +115,9 @@ impl World {
         }
     }
 
-    /// Window `n`'s session runs its next op: it must do that op and no other, and only if the window has the terminal
-    /// and no upgrade holds the ops; held, it stays, and of a window without the terminal, it goes undone.
+    /// Window `n`'s session runs its next op: it must do that op and no other, and only if no upgrade holds the ops, and
+    /// for a scroll the window has the terminal, for a resize none received after it ran. Held, it stays; otherwise it
+    /// goes undone.
     fn run_next(&mut self, n: usize) {
         // From the live screen, so a scroll leaves its own offset.
         lock(&self.t.state).scroll_to_bottom();
@@ -113,7 +127,7 @@ impl World {
         let after = (self.t.size(), self.t.offset());
         let left = w.f.session.line.ops();
 
-        let Some(next) = w.waiting.front().copied() else {
+        let Some((next, seq)) = w.waiting.front().copied() else {
             assert_eq!((after, left), (before, 0), "an op from nowhere");
             return;
         };
@@ -125,8 +139,12 @@ impl World {
         w.waiting.pop_front();
         assert_eq!(left, w.waiting.len(), "{next:?} is not done");
         let done = match next {
+            TermAct::Resize { .. } if seq < self.resize_ran => before,
+            TermAct::Resize { cols, rows } => {
+                self.resize_ran = seq;
+                ((cols, rows), 0)
+            }
             _ if n != self.holder => before,
-            TermAct::Resize { cols, rows } => ((cols, rows), 0),
             TermAct::Scroll(rows) => (before.0, rows.unsigned_abs()),
             other => unreachable!("not asked here: {other:?}"),
         };
@@ -145,7 +163,7 @@ impl World {
             self.run_next(usize::from(rng.below(2) == 1));
         }
         if let Some(size) = self.asked {
-            assert_eq!(self.t.size(), size, "the size the holder asked last");
+            assert_eq!(self.t.size(), size, "the size asked last");
         }
         for (n, w) in self.windows.iter().enumerate() {
             let latest = &w.f.session.out.latest;
@@ -156,8 +174,8 @@ impl World {
 }
 
 /// However the two sessions, the moves of the terminal and an upgrade interleave: each window's ops run in the order
-/// sent, none runs while an upgrade holds them or while another window has the terminal, none is lost otherwise, and in
-/// the end the terminal has the size its window asked last.
+/// sent, none runs while an upgrade holds them, no scroll runs while another window has the terminal, no resize runs
+/// after one asked later, none is lost otherwise, and in the end the terminal has the size asked last.
 #[test]
 fn random_orders_keep_the_promises() {
     for seed in 0..200 {

@@ -22,8 +22,8 @@ pub(super) enum Reach {
     /// Those of its window's workspace: scrolling, clicking and selecting.
     Workspace,
     /// Those it shows: its workspace's and its preview. Typing (keys, text
-    /// and raw input), pasting, focus reports and marking seen. Resizing is
-    /// not among them: a preview never resizes its terminal.
+    /// and raw input), pasting, focus reports and marking seen. Resizing
+    /// reaches them too (`term_op`).
     Shown,
 }
 
@@ -316,11 +316,11 @@ impl Router {
     }
 
     /// Commands aimed at one terminal's PTY, emulator state or activity log,
-    /// the answer to a consent request, and Clear all. Typing, pasting
-    /// and marking seen reach the terminals connection `w` shows (its
-    /// workspace's and its preview); Clear all reaches every terminal;
-    /// everything else, resizing included, only its workspace's, so a preview
-    /// never resizes, scrolls or clicks the real terminal.
+    /// the answer to a consent request, and Clear all. Typing, pasting,
+    /// marking seen and resizing reach the terminals connection `w` shows
+    /// (its workspace's and its preview); Clear all reaches every terminal;
+    /// everything else only its workspace's, so a preview never scrolls or
+    /// clicks the real terminal.
     #[allow(clippy::too_many_lines)] // one arm per message: the match names every variant
     pub(super) fn terminal_command(&mut self, w: WindowId, msg: ClientMsg) {
         match msg {
@@ -531,12 +531,20 @@ impl Router {
 
     /// Hands `act` on terminal `t` to window `w`'s session, which runs it
     /// under the terminal's lock (`crate::session`): the router waits for no
-    /// terminal. Only for a terminal of `w`'s workspace: a preview never
-    /// resizes or scrolls the terminal it shows, so one asked of any other
-    /// terminal is dropped. A window over its backlog budget is marked
-    /// overflowed (see `connections`).
+    /// terminal. A resize is for a terminal `w` shows (its workspace's or its
+    /// preview), and the last one received wins (`OpTurn`); a scroll only for
+    /// one of `w`'s workspace, so a preview never scrolls the terminal it
+    /// shows. Any other is dropped. A window over its backlog budget is
+    /// marked overflowed (see `connections`).
     fn term_op(&mut self, w: WindowId, t: TerminalId, act: TermAct) {
-        if self.owned(w, t).is_none() {
+        let reaches = match act {
+            TermAct::Resize { .. } => self.shown_to(w, t),
+            TermAct::Scroll(_)
+            | TermAct::ScrollToBottom
+            | TermAct::ScrollTo(_)
+            | TermAct::ScrollToOffset(_) => self.owned(w, t),
+        };
+        if reaches.is_none() {
             return;
         }
         let built = self.terminals.op(t, w, act);

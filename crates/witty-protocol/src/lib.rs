@@ -104,7 +104,7 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 ///   fields that were unchecked are now capped (tab titles, agent fields, a closed session's title and cwd,
 ///   `Notice`, versions); an empty activation token is refused.
 /// - 25: `ClientMsg::PasteRaw`, a paste that keeps control characters.
-/// - 26: the preview's two size-release messages (17) are removed: a preview never resizes its terminal again
+/// - 26: the preview's two size-release messages (17) are removed: a preview never resizes its terminal again (until 53)
 ///   (#463). The variants after each are renumbered one lower. `TermUpdate::row_starts` is optional: `None` when they did
 ///   not change since the session's last update of the terminal, and the client keeps the last set (#468).
 /// - 27: an upgrade hands the server to a newer build (ADR-0037): `ServerMsg::Upgrading`, `Relaunch` and
@@ -142,4 +142,6 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 /// - 50: detected agents carry the adapter's optional tab icon (`AgentView.icon`).
 /// - 51: File Tree requests and replies carry the directory sort order.
 /// - 52: Git snapshots include the default branches recorded by remote-tracking HEADs.
-pub const PROTO_VERSION: u32 = 52;
+/// - 53: `ClientMsg::Resize` applies from a window that previews the terminal, an empty window's included; the last
+///   resize the server received wins (no new message).
+pub const PROTO_VERSION: u32 = 53;

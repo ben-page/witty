@@ -11,12 +11,12 @@
 //!
 //! A preview streams a terminal to a connection that does not show it: a
 //! window with its Overview open, or an empty window. The terminal then counts
-//! as visible, and the connection may type into it, but never resizes,
-//! scrolls or clicks it: those stay with the window showing it. A window
-//! may also preview a terminal of its own workspace; one it shows is not
-//! streamed again. While a window's Overview is open, its panes count as
-//! hidden and only its preview as shown (#128). A preview never resizes its
-//! terminal: the window that shows it gives it its size (ADR-0021).
+//! as visible, and the connection may type into it and resize it (the last
+//! resize received wins, `crate::term_op`), but never scrolls or clicks it:
+//! those stay with the window showing it. A window may also preview a
+//! terminal of its own workspace; one it shows is not streamed again. While a
+//! window's Overview is open, its panes count as hidden and only its preview
+//! as shown (#128).
 // A match on a wire enum names every variant, so a new variant is a compile error here (#198).
 #![deny(clippy::wildcard_enum_match_arm)]
 
@@ -72,9 +72,9 @@ impl Router {
     /// leave, reveal a terminal, raise a workspace's window, set attention,
     /// ask for the Overview and reopen a closed session; the tray reports
     /// desktop services; an empty window also previews and types into
-    /// terminals, takes row actions, chooses a workspace and may quit
-    /// everything. The rest is ignored: it has no workspace, so a resize from
-    /// it is dropped.
+    /// terminals, resizes the one it previews, takes row actions, chooses a
+    /// workspace and may quit everything. The rest is ignored: it has no
+    /// workspace.
     #[allow(clippy::too_many_lines)] // one arm per message: the match names every variant
     pub(super) fn observer_command(&mut self, w: WindowId, msg: ClientMsg) {
         let Some(tray) = self.connections.get(w).map(Connection::tray_kind) else {
@@ -217,7 +217,7 @@ impl Router {
                 let fx = self.quit_all_clearing();
                 self.apply(fx);
             }
-            // Limited to its preview there, except Clear all; a resize is dropped (it owns no terminal).
+            // Limited to its preview there, except Clear all.
             msg @ (ClientMsg::Paste { .. }
             | ClientMsg::PasteRaw { .. }
             | ClientMsg::Key { .. }

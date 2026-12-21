@@ -4,12 +4,11 @@
 //! a slow reader, and workspace-less connections neither keep the server
 //! alive nor act on a workspace beyond what the Overview offers.
 //!
-//! What the Overview offers: previewing and typing into any terminal (a
-//! preview never resizes it),
-//! revealing one (raising the window that shows it), raising a workspace's
-//! window as it is, attention, row actions by id, Clear all (every
-//! workspace), an empty window choosing a workspace, and the tray receiving
-//! every program notification. While a window's Overview is open, only its
+//! What the Overview offers: previewing, typing into and resizing any
+//! terminal (the last resize received wins), revealing one (raising the
+//! window that shows it), raising a workspace's window as it is, attention,
+//! row actions by id, Clear all (every workspace), an empty window choosing
+//! a workspace, and the tray receiving every program notification. While a window's Overview is open, only its
 //! preview counts as looked at (#128).
 
 #![allow(clippy::expect_used)]
@@ -438,27 +437,30 @@ fn preview_shown(c: &mut TestClient, t: u64) {
     c.wait_until("the preview's first update", |c| c.size_of(t).is_some());
 }
 
+/// The size a preview's box asks for in these tests: not a window's default.
+const PREVIEW_BOX: (u16, u16) = (60, 20);
+
 #[test]
-fn a_preview_resize_of_a_shown_terminal_is_dropped() {
+fn a_preview_resize_of_a_shown_terminal_applies() {
     let (server, spawner) = TestServer::scripted();
     let (mut b, tb) = attach(&server);
     b.wait_until("first update", |c| c.size_of(tb).is_some());
     let size = b.size_of(tb).expect("first update");
-    assert_ne!(size, BIG, "the test's size is the default");
+    assert_ne!(size, PREVIEW_BOX, "the test's size is the default");
     let (mut a, _) = attach(&server);
     preview_shown(&mut a, tb);
-    resize(&a, tb, BIG);
+    resize(&a, tb, PREVIEW_BOX);
     flush(&mut a);
-    // An update that follows the resize, were it applied, carries the new size.
+    // An update that follows the resize carries the new size.
     script(&spawner, tb).output(b"after-resize\r\n");
     a.wait_screen(tb, "after-resize");
     b.wait_screen(tb, "after-resize");
-    assert_eq!(a.size_of(tb), Some(size), "the preview resized");
-    assert_eq!(b.size_of(tb), Some(size), "the window's terminal resized");
+    assert_eq!(a.size_of(tb), Some(PREVIEW_BOX), "the preview's size");
+    assert_eq!(b.size_of(tb), Some(PREVIEW_BOX), "the window's terminal");
 }
 
 #[test]
-fn a_preview_resize_of_a_terminal_no_window_shows_is_dropped() {
+fn a_preview_resize_of_a_terminal_no_window_shows_applies() {
     let (server, spawner) = TestServer::scripted();
     // `a` attaches first: a window attached after the detach would take the
     // detached workspace and own its terminal.
@@ -466,12 +468,34 @@ fn a_preview_resize_of_a_terminal_no_window_shows_is_dropped() {
     let (_, t) = detached_workspace(&server);
     preview_shown(&mut a, t);
     let size = a.size_of(t).expect("first update");
-    assert_ne!(size, BIG, "the test's size is the default");
-    resize(&a, t, BIG);
+    assert_ne!(size, PREVIEW_BOX, "the test's size is the default");
+    resize(&a, t, PREVIEW_BOX);
     flush(&mut a);
     script(&spawner, t).output(b"after-resize\r\n");
     a.wait_screen(t, "after-resize");
-    assert_eq!(a.size_of(t), Some(size), "the last window's size stays");
+    assert_eq!(a.size_of(t), Some(PREVIEW_BOX));
+}
+
+#[test]
+fn an_empty_windows_preview_resize_applies() {
+    let (server, spawner) = TestServer::scripted();
+    let (mut b, tb) = attach(&server);
+    b.wait_until("first update", |c| c.size_of(tb).is_some());
+    assert_ne!(
+        b.size_of(tb),
+        Some(PREVIEW_BOX),
+        "the test's size is the default"
+    );
+    let mut e = attach_with(&server, AttachTo::Overview);
+    preview(&e, Some(tb));
+    e.wait_until("the preview's first update", |c| c.size_of(tb).is_some());
+    resize(&e, tb, PREVIEW_BOX);
+    flush(&mut e);
+    script(&spawner, tb).output(b"after-resize\r\n");
+    e.wait_screen(tb, "after-resize");
+    b.wait_screen(tb, "after-resize");
+    assert_eq!(e.size_of(tb), Some(PREVIEW_BOX), "the preview's size");
+    assert_eq!(b.size_of(tb), Some(PREVIEW_BOX), "the window's terminal");
 }
 
 #[test]

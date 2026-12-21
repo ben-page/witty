@@ -42,7 +42,8 @@ pub enum ClientMsg {
         /// Text to paste.
         text: WireText<MAX_PASTE>,
     },
-    /// The terminal's viewport size changed.
+    /// The terminal's viewport size changed. Applies to a terminal the window shows or previews; the last resize the
+    /// server received wins.
     Resize {
         /// Target terminal.
         term: TerminalId,
