@@ -39,6 +39,7 @@ These operations must never store hosting credentials in Witty, never leak token
 - **Embedding an HTTP/TLS client and OS keyring crate directly in Witty:** Would add large transitive dependency trees (`reqwest`/`rustls`/keyring backends), duplicate OAuth/SSO/enterprise CA/proxy setup already configured by users in `gh` and `glab`, and make Witty a credential holder.
 - **Calling `gh auth switch` when switching accounts:** Would mutate the user's global `~/.config/gh/hosts.yml` and race with other terminals running `gh`.
 - **Reusing the local Git read worker pool for hosting:** Would let slow or offline network calls exhaust local Git read slots and delay local diff/status refreshes.
+- **In-app code review, merge controls, and background notification polling:** Rejected to keep Git tabs focused, predictable, and offline-safe. Inline PR comments, approvals, merge/close actions, issue editing/closing, CI job logs, and GitLab Todos stay in the browser via validated host-pinned links; hosting calls run only on explicit user action.
 - **Adding Bitbucket and multi-account `glab` in the first cut:** Bitbucket lacks an official CLI and splits Cloud REST 2.0 and Data Center REST 1.0 APIs (tracked in #753); `glab` stores one account per hostname by default and needs isolated `GLAB_CONFIG_DIR` profiles for multi-account support (tracked in #754). Both plug into `HostingProvider` without changing `witty-server` or `witty-ui` routing.
 
 ## Consequences
