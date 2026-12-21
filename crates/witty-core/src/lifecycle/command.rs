@@ -130,6 +130,7 @@ mod tests {
             m.set_detected_agent(
                 t,
                 Some(crate::AgentInfo {
+                    icon: None,
                     adapter: crate::AdapterId::new("claude-code").unwrap(),
                     name: "Claude Code".into(),
                     title: None,

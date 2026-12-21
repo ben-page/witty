@@ -408,6 +408,7 @@ fn a_detected_agent_gets_the_program_title_once_per_change_and_again_on_replacem
     let (terminal, _) = detached_pair(&mut h);
     h.r.model.set_title(terminal, "First".into());
     let detected = AgentEvent::Detected {
+        icon: None,
         terminal,
         adapter: AdapterId::generic(),
         name: "Agent".into(),
@@ -603,6 +604,7 @@ fn recently_closed_remembers_an_agent_after_it_returns_to_the_shell() {
     let session = AgentSessionId::new("s-42").unwrap();
     for ev in [
         AgentEvent::Detected {
+            icon: None,
             terminal,
             adapter: AdapterId::new("claude-code").unwrap(),
             name: "Claude Code".into(),

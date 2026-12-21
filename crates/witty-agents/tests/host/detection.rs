@@ -31,6 +31,7 @@ fn spoofed_app_without_local_process_reads_nothing() {
             terminal: t(1),
             adapter: AdapterId::new(CLAUDE_CODE_ID).unwrap(),
             name: "Claude Code".into(),
+            icon: witty_core::AgentAdapter::icon(&fx.adapter()),
         }
     );
     // Past many ticks, when a monitor would have re-read its pidfile.
@@ -122,6 +123,7 @@ fn detection_follows_registration_order() {
                 terminal: t(1),
                 adapter: AdapterId::new(order[0]).unwrap(),
                 name: format!("Scripted {}", order[0]),
+                icon: None,
             },
             "registered {order:?}"
         );

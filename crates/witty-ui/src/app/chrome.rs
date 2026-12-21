@@ -164,6 +164,7 @@ impl ClientApp {
             active: usize::try_from(ws.active_tab).unwrap_or(usize::MAX),
             style: self.settings.tab_style(),
             repo_marker: self.settings.tab_repo_marker(),
+            show_agent_icons: self.settings.get().tabs.show_agent_icons,
             max_height,
             max_width: self.settings.get().tabs.max_width_px,
             wheel_switches: self.settings.get().tabs.wheel_switches,

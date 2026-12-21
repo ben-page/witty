@@ -494,6 +494,7 @@ impl Model {
             && a.session.is_some()
         {
             info.detected = Some(AgentInfo {
+                icon: None,
                 name: a.adapter.to_string(),
                 adapter: a.adapter,
                 title: None,

@@ -70,6 +70,7 @@ fn detected_agent_names_tab_and_reaches_view() {
         terminal: id(t),
         adapter: AdapterId::new("claude-code").expect("adapter id"),
         name: "Claude Code".into(),
+        icon: Some([[1, 2, 3, 4]; 8]),
     });
     let v = c.wait_workspace(|w| w.terminals[0].agent.is_some());
     // The display name is for the UI, never the tab.
@@ -77,6 +78,7 @@ fn detected_agent_names_tab_and_reaches_view() {
     let agent = v.terminals[0].agent.clone().expect("agent view");
     assert_eq!(agent.adapter, "claude-code");
     assert_eq!(agent.name, "Claude Code");
+    assert_eq!(agent.icon, Some([[1, 2, 3, 4]; 8]));
     assert_eq!((agent.title, agent.session_id), (None, None));
 
     h.inject(AgentEvent::Title {

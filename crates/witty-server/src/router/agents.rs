@@ -136,6 +136,7 @@ impl Router {
                 terminal,
                 adapter,
                 name,
+                icon,
             } => {
                 if !self.terminals.contains(terminal) {
                     return;
@@ -143,6 +144,7 @@ impl Router {
                 let info = AgentInfo {
                     adapter,
                     name: capped(name),
+                    icon,
                     title: None,
                     session: None,
                 };

@@ -23,7 +23,7 @@
 //! No tab is wider than the longest tab (`tabs.max_width_px`), or than the
 //! row when the row is narrower (Scroll style's strip beside "+ New"; in
 //! Wrap style the bottom row beside "+" and "▾", so the buttons never cover
-//! a tab): that cap holds the whole tab, its padding, status slot, repo dot,
+//! a tab): that cap holds the whole tab, its padding, status slot, optional agent icon, repo dot,
 //! title, branch label and close button. Its text room (the cap less
 //! the fixed parts) goes to the title and the label whole when they fit;
 //! else a part that needs at most half keeps its width and the other gets
@@ -78,7 +78,9 @@ pub(crate) const GAP: f32 = 4.0;
 pub(crate) const RADIUS: u8 = 7;
 /// Width (and height) of the status slot, left of the title, on every tab.
 const MARK_W: f32 = 14.0;
-/// Room between the status slot and the title.
+/// Width of the icon after the status slot, only on tabs showing one.
+const ICON_W: f32 = 12.0;
+/// Room before the title.
 const MARK_GAP: f32 = 4.0;
 /// Diameter of the repo dot.
 const TINT_D: f32 = 6.0;
@@ -113,8 +115,8 @@ pub struct TabBarResponse {
 }
 
 /// Caller-owned buffers reused across frames: short titles, cut branch
-/// labels and widths are recomputed only when the tabs' titles or branch
-/// labels, the font, the pixel density or the longest tab in effect change
+/// labels and widths are recomputed only when the tabs' titles, branch
+/// labels, icon presence, the font, the pixel density or the longest tab in effect change
 /// ([`TabBarCache::refresh`] compares a cheap key: tab ids, title lengths
 /// and hashes, the font's size, family and pixels per point, and the cap),
 /// or egui starts its font atlas over, as it does when fonts are added.
@@ -128,7 +130,7 @@ pub struct TabBarCache {
     widths: Vec<f32>,
     rows: Vec<std::ops::Range<usize>>,
     order: Vec<usize>,
-    /// Per tab: id, title length, hash of the title and branch label.
+    /// Per tab: id, title length, hash of the title, branch label and icon presence.
     key: Vec<(TabId, usize, u64)>,
     /// Hash of everything besides the titles that a width depends on, the
     /// installed fonts left out (see `atlas`).
@@ -222,6 +224,8 @@ pub struct TabBarModel<'a> {
     pub active: usize,
     /// How tabs that do not fit are laid out.
     pub style: TabStyle,
+    /// Show the focused terminal's agent icon when its adapter supplies one.
+    pub show_agent_icons: bool,
     /// How a tab shows its focused terminal's repo.
     pub repo_marker: RepoMarker,
     /// The most height `Wrap` style's rows take; past it they scroll.
@@ -248,6 +252,16 @@ pub struct TabBarModel<'a> {
     pub terminals: &'a HashMap<TerminalId, TerminalView>,
     /// The chrome's colours.
     pub colors: &'a ChromeColors,
+}
+
+impl TabBarModel<'_> {
+    fn agent_icon(&self, tab: &TabView) -> Option<(&str, &witty_core::AgentIcon)> {
+        if !self.show_agent_icons {
+            return None;
+        }
+        let agent = self.terminals.get(&tab.focused()?)?.agent.as_ref()?;
+        Some((&agent.name, agent.icon.as_ref()?))
+    }
 }
 
 /// What the tab bar draws before row one's first tab: the workspace
@@ -282,9 +296,7 @@ pub fn tab_bar(
 ) -> TabBarResponse {
     let &TabBarModel {
         tabs,
-        decos,
         active,
-        repo_marker,
         terminals,
         colors,
         ..
@@ -317,9 +329,10 @@ pub fn tab_bar(
         title: &titles[i],
         branch: Some(branches[i].as_str()).filter(|b| !b.is_empty()),
         active: i == active,
-        deco: decos.get(i).unwrap_or(&none),
+        deco: model.decos.get(i).unwrap_or(&none),
         marker: marker(tabs[i].status),
-        repo: repo_marker,
+        agent_icon: model.agent_icon(&tabs[i]),
+        repo: model.repo_marker,
     };
     let last = order.last().copied();
     // The painter of the rows (clipped to their scrolling part).
@@ -479,6 +492,7 @@ struct TabFace<'a> {
     active: bool,
     deco: &'a TabDeco,
     marker: Option<Marker>,
+    agent_icon: Option<(&'a str, &'a witty_core::AgentIcon)>,
     /// How the repo in `deco` is marked.
     repo: RepoMarker,
 }

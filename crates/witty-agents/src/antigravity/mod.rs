@@ -133,6 +133,21 @@ impl AgentAdapter for AntigravityAdapter {
     fn display_name(&self) -> String {
         "Antigravity".into()
     }
+
+    fn icon(&self) -> Option<witty_core::AgentIcon> {
+        // Rising arch and a floating chevron.
+        Some([
+            [0, 220, 44, 183],
+            [44, 183, 101, 47],
+            [101, 47, 128, 26],
+            [128, 26, 154, 47],
+            [154, 47, 211, 183],
+            [211, 183, 255, 220],
+            [88, 223, 128, 180],
+            [128, 180, 167, 223],
+        ])
+    }
+
     fn detect(&self, cx: &DetectContext) -> Detection {
         let mode = program(cx.foreground.as_ref(), self.presence().as_deref());
         if cx.profile_adapter.as_ref() == Some(&self.id()) {

@@ -165,15 +165,14 @@ pub enum TabPosition {
 }
 
 /// The narrowest longest tab ([`TabSettings::max_width_px`]) the loader
-/// accepts, in points: the tab's 77 fixed points and 42 of text room, a few
-/// characters of its title.
+/// accepts, in points. With a repo dot it leaves 42 points for the
+/// title and optional agent icon.
 pub const TAB_MAX_WIDTH_MIN: f32 = 119.0;
 /// The widest longest tab ([`TabSettings::max_width_px`]) the loader accepts,
 /// in points.
 pub const TAB_MAX_WIDTH_MAX: f32 = 1200.0;
-/// The default longest tab, in points: the 448-point title room that never
-/// cuts a 32-letter Latin title, plus the tab's 77 fixed points (padding,
-/// status slot, repo dot and close button).
+/// The default longest tab, in points. With a repo dot it leaves 448
+/// points for the title, optional agent icon and branch.
 pub const TAB_MAX_WIDTH_DEFAULT: f32 = 525.0;
 
 /// How a tab shows that its focused terminal is inside a git repo, in the
@@ -206,6 +205,8 @@ pub struct TabSettings {
     /// next or previous tab, stopping at the ends (default on). Shift+wheel
     /// or a sideways scroll still scrolls the bar.
     pub wheel_switches: bool,
+    /// Show the focused terminal's agent icon before the tab title.
+    pub show_agent_icons: bool,
     /// Show the Git branch link when the focused terminal runs an agent.
     pub show_agent_branches: bool,
     /// How a tab marks its git repo: a dot before the close button or an
@@ -220,6 +221,7 @@ impl Default for TabSettings {
             position: TabPosition::default(),
             max_width_px: TAB_MAX_WIDTH_DEFAULT,
             wheel_switches: true,
+            show_agent_icons: true,
             show_agent_branches: false,
             repo_marker: RepoMarker::default(),
         }

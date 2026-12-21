@@ -253,6 +253,12 @@ pub enum IntegrationError {
     Unsupported(String),
 }
 
+/// A monochrome mark drawn with up to eight straight strokes. Each stroke is
+/// `[x1, y1, x2, y2]` on a square from 0 (top left) to 255 (bottom right).
+/// Equal endpoints leave a stroke unused. The fixed size bounds both wire
+/// space and drawing work independently of the adapter.
+pub type AgentIcon = [[u8; 4]; 8];
+
 /// Recognises one kind of agent and starts monitors for it.
 ///
 /// Profile discovery may read the id, display name and launch command off the agent host thread.
@@ -264,6 +270,10 @@ pub trait AgentAdapter: Send + Sync {
     fn id(&self) -> AdapterId;
     /// A name for the user.
     fn display_name(&self) -> String;
+    /// The adapter's optional tab icon, read once at registration.
+    fn icon(&self) -> Option<AgentIcon> {
+        None
+    }
     /// Whether this adapter owns the terminal described by `cx`.
     fn detect(&self, cx: &DetectContext) -> Detection;
     /// The environment variables of a foreground process that [`detect`](Self::detect) and the

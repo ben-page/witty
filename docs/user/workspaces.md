@@ -712,6 +712,10 @@ Hover over a tab title or its branch to see the workspace, status, directory, wo
 On a split tab, the tooltip identifies the focused pane. On a Git tab, **Last status** comes from
 the most recent refresh.
 
+Claude Code, Codex and Antigravity show an icon before the tab title. In a split tab the icon
+follows the focused pane. Only tabs with an icon use the extra space. To hide the icons, turn off
+**Settings → Tabs & Windows → Show agent icons** ([`tabs.show_agent_icons`](settings.md#tabs)).
+
 When Witty detects an agent in the focused terminal, the tab hides the branch link by default.
 The tooltip still shows the full branch name. To put the link back, turn on **Settings → Tabs & Windows →
 Show Git branches on agent tabs** ([`tabs.show_agent_branches`](settings.md#tabs)).

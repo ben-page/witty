@@ -115,13 +115,14 @@ pub enum AgentHostError {
     },
 }
 
-/// An adapter with the id, name and file roots read once at start, so no later lookup can reach
+/// An adapter with the id, name, icon and file roots read once at start, so no later lookup can reach
 /// a panicking adapter.
 #[derive(Clone)]
 pub(crate) struct Registered {
     pub(crate) adapter: Arc<dyn AgentAdapter>,
     pub(crate) id: AdapterId,
     pub(crate) name: String,
+    icon: Option<witty_core::AgentIcon>,
     /// The folders its monitors may read and watch (ADR-0019), normalised and absolute; a root that is relative, holds
     /// a NUL or climbs above `/` is dropped. None if reading them panicked.
     pub(crate) roots: Arc<[PathBuf]>,
@@ -154,6 +155,7 @@ impl Registered {
         let (id, name) = guarded("adapter identity", || {
             (adapter.id(), adapter.display_name())
         })?;
+        let icon = guarded("adapter icon", || adapter.icon()).flatten();
         let roots = guarded("file roots", || adapter.file_roots()).unwrap_or_default();
         let roots = normalise_roots(&id, roots);
         let open_dirs = guarded("open_file_dirs", || adapter.open_file_dirs())
@@ -165,6 +167,7 @@ impl Registered {
             adapter,
             id,
             name,
+            icon,
             roots,
             open_dirs,
         })
@@ -686,6 +689,7 @@ impl HostThread {
             terminal,
             adapter: a.id.clone(),
             name: a.name.clone(),
+            icon: a.icon,
         });
         let pace = Pace {
             budget: self.budget,

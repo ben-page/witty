@@ -136,6 +136,23 @@ checks! {
 }
 
 #[test]
+fn dedicated_adapters_supply_distinct_tab_icons() {
+    use witty_core::AgentAdapter;
+
+    let mut seen = std::collections::HashSet::new();
+    for case in cases() {
+        let icon = case.adapter.icon().expect(case.name);
+        assert!(
+            icon.iter().any(|[x, y, u, v]| x != u || y != v),
+            "empty icon for {}",
+            case.name
+        );
+        assert!(seen.insert(icon), "duplicate icon for {}", case.name);
+    }
+    assert_eq!(GenericAdapter::new().icon(), None);
+}
+
+#[test]
 fn every_known_agent_has_a_case() {
     // The server's known_agents_are_registered_adapters checks this same list
     // against registered_adapters in both directions, excluding generic.

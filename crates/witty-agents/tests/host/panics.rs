@@ -37,6 +37,7 @@ fn a_panic_in_identity_leaves_the_other_adapters_working() {
             terminal: t(1),
             adapter: AdapterId::new(CLAUDE_CODE_ID).unwrap(),
             name: "Claude Code".into(),
+            icon: witty_core::AgentAdapter::icon(&fx.adapter()),
         }
     );
     // The host is alive and the generic adapter still answers.

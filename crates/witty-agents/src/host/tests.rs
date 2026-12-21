@@ -785,6 +785,7 @@ fn the_host_meets_the_agent_service_contract() {
         config_dir: dir.path().join("config"),
         hook_command: vec!["/test/witty-server".into(), "hook".into()],
     });
+    let icon = adapter.icon();
     let plan = adapter.launch_plan(&request()).expect("hook settings");
     let (tx, events) = unbounded();
     let service = AgentHost::start(
@@ -809,6 +810,7 @@ fn the_host_meets_the_agent_service_contract() {
             terminal: request().terminal,
             adapter: AdapterId::new(CLAUDE_CODE_ID).unwrap(),
             name: "Claude Code".into(),
+            icon,
         }
     );
 }

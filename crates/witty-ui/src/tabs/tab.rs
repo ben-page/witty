@@ -36,9 +36,17 @@ pub(super) fn status_slot(tab: Rect) -> Rect {
     )
 }
 
-/// Where `tab`'s title starts: past the status slot.
-fn title_left(tab: Rect) -> f32 {
-    tab.left() + PAD + MARK_W + MARK_GAP
+/// Draw the adapter's strokes in the title colour, inset by half a stroke.
+fn paint_icon(painter: &Painter, slot: Rect, icon: &witty_core::AgentIcon, color: Color32) {
+    let stroke = Stroke::new(1.4, color);
+    let inner = slot.shrink(stroke.width / 2.0);
+    let point =
+        |x: u8, y: u8| inner.min + vec2(f32::from(x), f32::from(y)) * (inner.width() / 255.0);
+    for &[x, y, u, v] in icon {
+        if (x, y) != (u, v) {
+            painter.line_segment([point(x, y), point(u, v)], stroke);
+        }
+    }
 }
 
 /// The close button: a square at the right end of `tab`, as far from its
@@ -113,7 +121,7 @@ fn pointed(tab: &TabFace<'_>, rect: Rect, visible: Rect, pos: Option<Pos2>) -> P
     }
 }
 
-/// A tab's accessibility label (its full title, then its status and status
+/// A tab's accessibility label (its full title, agent icon's name, status and status
 /// message, then its repo) and its tooltip, which names what the pointer
 /// is on (`pointed`): over the status marker the status and its message,
 /// over the repo marker the repo's name and path, elsewhere the full title,
@@ -123,6 +131,10 @@ fn describe_tab(resp: &egui::Response, tab: &TabInput<'_>, pointed: Pointed) {
     let (marker, deco) = (tab.face.marker, tab.face.deco);
     resp.widget_info(|| {
         let mut label = tab.view.title.to_string();
+        if let Some((name, _)) = tab.face.agent_icon {
+            label.push_str(", ");
+            label.push_str(name);
+        }
         if let Some(m) = marker {
             label.push_str(", ");
             label.push_str(m.label);
@@ -190,12 +202,24 @@ fn paint_tab_face(
         (colors.tab_text, colors.tab_text)
     };
     paint_pill(painter, rect, tab.active, hovered, colors);
+    let status = status_slot(rect);
     if let Some(m) = &tab.marker {
-        draw_marker(painter, status_slot(rect), m);
+        draw_marker(painter, status, m);
+    }
+    let mut left = status.right();
+    if let Some((_, icon)) = tab.agent_icon
+        && rect.width() >= super::cache::fixed_w(tab.repo) + super::ICON_W
+    {
+        let slot = Rect::from_center_size(
+            pos2(left + super::ICON_W / 2.0, rect.center().y),
+            egui::Vec2::splat(super::ICON_W),
+        );
+        paint_icon(painter, slot, icon, title_color);
+        left = slot.right();
     }
     let title_rect = kept_text::paint(
         painter,
-        pos2(title_left(rect), rect.center().y),
+        pos2(left + MARK_GAP, rect.center().y),
         Align2::LEFT_CENTER,
         tab.title,
         &title_font(tab.active, font),

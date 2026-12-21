@@ -222,6 +222,7 @@ fn an_agent_with_a_session_holds_its_resume_command() {
     m.set_detected_agent(
         t,
         Some(AgentInfo {
+            icon: None,
             adapter: AdapterId::new("claude-code").unwrap(),
             name: "Claude Code".into(),
             title: None,

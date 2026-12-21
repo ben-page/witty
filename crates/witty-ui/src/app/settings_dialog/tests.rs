@@ -803,6 +803,8 @@ fn the_menu_bar_position_previews_and_cancel_restores() {
         d.category = Category::TabsAndWindows;
     });
     assert!(app.open_dialog(open));
+    // The tab settings can put Menu bar position below the fold.
+    editors::scroll(&mut app, -180.0);
     let out = app.show_dialog(big(), 8, Vec::new());
     assert!(
         text(&out, "File").1.bottom() <= app.mirror.area().top(),

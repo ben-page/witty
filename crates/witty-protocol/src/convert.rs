@@ -381,6 +381,7 @@ impl From<&AgentInfo> for AgentView {
         Self {
             adapter: WireText::cut(a.adapter.as_str()),
             name: WireName::cut(a.name.as_str()),
+            icon: a.icon,
             title: a.title.as_deref().map(WireName::cut),
             // Core bounds a session id to the wire's cap; an id is never cut.
             session_id: a

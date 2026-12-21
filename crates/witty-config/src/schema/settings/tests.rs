@@ -1680,3 +1680,11 @@ fn every_shortcut_clash_is_reported_at_its_own_profile() {
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(found[0].contains("same shortcut"), "{found:?}");
 }
+
+#[test]
+fn agent_icons_default_on_and_can_be_disabled() {
+    assert!(Settings::default().tabs.show_agent_icons);
+    let dir = tempfile::tempdir().unwrap();
+    let p = write(&dir, "[tabs]\nshow_agent_icons = false\n");
+    assert!(!load_strict(&p).unwrap().tabs.show_agent_icons);
+}

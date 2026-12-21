@@ -33,10 +33,11 @@ pub use activity::{
     MAX_ENTRIES,
 };
 pub use agent::{
-    ActivityEvent, ActivityKey, AdapterId, AgentAdapter, AgentError, AgentEvent, AgentInput,
-    AgentIntegration, AgentMonitor, AgentOutput, AgentSessionId, CommandOutcome, ConsentChoiceCore,
-    DetectContext, Detection, ForegroundProcess, GlobalIntegration, IntegrationError, LaunchPlan,
-    LaunchRequest, MAX_ADAPTER_ID, MAX_FIND_DEPTH, MAX_HOOK_PAYLOAD, MAX_KEY_LEN, MonitorContext,
+    ActivityEvent, ActivityKey, AdapterId, AgentAdapter, AgentError, AgentEvent, AgentIcon,
+    AgentInput, AgentIntegration, AgentMonitor, AgentOutput, AgentSessionId, CommandOutcome,
+    ConsentChoiceCore, DetectContext, Detection, ForegroundProcess, GlobalIntegration,
+    IntegrationError, LaunchPlan, LaunchRequest, MAX_ADAPTER_ID, MAX_FIND_DEPTH, MAX_HOOK_PAYLOAD,
+    MAX_KEY_LEN, MonitorContext,
 };
 pub use catalog::{CatalogPort, CatalogRequest, WorkspaceCatalog};
 pub use client_state::{

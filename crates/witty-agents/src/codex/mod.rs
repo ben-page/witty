@@ -84,6 +84,20 @@ impl AgentAdapter for CodexAdapter {
         "Codex".into()
     }
 
+    fn icon(&self) -> Option<witty_core::AgentIcon> {
+        // Prompt inside a hexagon.
+        Some([
+            [128, 0, 242, 64],
+            [242, 64, 242, 191],
+            [242, 191, 128, 255],
+            [128, 255, 13, 191],
+            [13, 191, 13, 64],
+            [13, 64, 128, 0],
+            [98, 79, 155, 128],
+            [155, 128, 98, 177],
+        ])
+    }
+
     fn detect(&self, cx: &DetectContext) -> Detection {
         if cx.profile_adapter.as_ref().map(AdapterId::as_str) == Some(ADAPTER_ID) {
             Detection::ByProfile

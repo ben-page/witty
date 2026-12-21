@@ -112,6 +112,7 @@ struct Bar {
     git: HashMap<TabId, GitDetails>,
     /// The longest tab, in points (the default unless set).
     max_width: f32,
+    show_agent_icons: bool,
     /// Whether the wheel switches tabs (on unless set).
     wheel_switches: bool,
     /// The active tab of every [`Bar::step`] frame.
@@ -163,6 +164,7 @@ impl Bar {
             terminals: HashMap::new(),
             git: HashMap::new(),
             max_width: TAB_MAX_WIDTH_DEFAULT,
+            show_agent_icons: true,
             wheel_switches: true,
             active: 0,
             rects: Vec::new(),
@@ -224,6 +226,7 @@ impl Bar {
                 repo_marker,
                 max_height,
                 max_width,
+                show_agent_icons: self.show_agent_icons,
                 wheel_switches,
                 profiles: &[],
                 shortcuts: &shortcuts,
@@ -1234,6 +1237,67 @@ fn a_tabs_state_never_changes_the_row_split() {
 }
 
 #[test]
+fn only_the_focused_agents_icon_takes_room_before_the_title() {
+    use witty_protocol::{AgentView, TabContentView, WireName};
+
+    let mut list = tabs(&["Review"]);
+    let id = list[0].focused().unwrap();
+    list[0].status = StatusView::Working;
+    list[0].layout_mut().unwrap().nodes =
+        [LayoutNode::Leaf(id), LayoutNode::Leaf(TerminalId(42))].into();
+    let mut bar = marked_bar(&list, &[], RepoMarker::Dot);
+    let plain = bar.rects[0];
+    let title = bar.text_rect("Review").unwrap();
+    let mut icon = [[0; 4]; 8];
+    icon[0] = [0, 0, 255, 255];
+    let agent = AgentView {
+        name: WireName::cut("Helper"),
+        icon: Some(icon),
+        ..Default::default()
+    };
+    bar.terminals.insert(
+        id,
+        TerminalView {
+            id,
+            agent: Some(agent),
+            ..Default::default()
+        },
+    );
+    let strokes = |bar: &Bar| {
+        let slot = status_slot(bar.rects[0]);
+        let end = bar.text_rect("Review").unwrap().left();
+        bar.shapes
+            .iter()
+            .filter(|cs| {
+                matches!(&cs.shape, egui::Shape::LineSegment { points, .. }
+                if points[0].x >= slot.right() && points[1].x <= end)
+            })
+            .count()
+    };
+    bar.step(&list, vec![]);
+    let shifted = bar.text_rect("Review").unwrap();
+    assert_eq!(shifted.left() - title.left(), 12.0);
+    assert_eq!(bar.rects[0].width() - plain.width(), 12.0);
+    assert_eq!(strokes(&bar), 1);
+    assert!(bar.labels.iter().any(|(l, _)| l.contains("Helper")));
+    bar.show_agent_icons = false;
+    bar.step(&list, vec![]);
+    assert_eq!(bar.rects[0], plain);
+    assert_eq!(bar.text_rect("Review").unwrap(), title);
+    assert_eq!(strokes(&bar), 0);
+    bar.show_agent_icons = true;
+    bar.step(&list, vec![]);
+    assert_eq!(strokes(&bar), 1);
+    let TabContentView::Terminals { focused, .. } = &mut list[0].content else {
+        unreachable!()
+    };
+    *focused = TerminalId(42);
+    bar.step(&list, vec![]);
+    assert_eq!(strokes(&bar), 0);
+    assert_eq!(bar.rects[0], plain);
+}
+
+#[test]
 fn tab_message_comes_from_the_loudest_terminal() {
     let t = TerminalId::from;
     let mut tab = TabView::default();
@@ -1262,10 +1326,11 @@ fn tab_message_comes_from_the_loudest_terminal() {
     assert_eq!(tab_message(&tab, &terms), None);
 }
 
-fn labels(decos: &[TabDeco]) -> cache::Labels<'_> {
+fn labels(decos: &[TabDeco]) -> cache::Labels<'_, '_> {
     cache::Labels {
         home: None,
         decos,
+        has_icon: &|_| false,
         browser_path: &|_| None,
     }
 }

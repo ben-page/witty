@@ -174,6 +174,20 @@ impl AgentAdapter for ClaudeCodeAdapter {
         "Claude Code".to_owned()
     }
 
+    fn icon(&self) -> Option<witty_core::AgentIcon> {
+        // Sunburst.
+        Some([
+            [0, 116, 250, 139],
+            [23, 55, 226, 200],
+            [79, 0, 181, 255],
+            [146, 12, 109, 240],
+            [206, 26, 49, 229],
+            [249, 76, 6, 179],
+            [0, 0, 0, 0],
+            [0, 0, 0, 0],
+        ])
+    }
+
     fn detect(&self, cx: &DetectContext) -> Detection {
         let by_process = cx
             .foreground

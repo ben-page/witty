@@ -472,6 +472,7 @@ fn widest_terminal_view() -> crate::TerminalView {
         status_msg: Some(text_at()),
         agent: Some(crate::AgentView {
             adapter: text_at(),
+            icon: Some([[u8::MAX; 4]; 8]),
             name: widest_name(),
             title: Some(widest_name()),
             session_id: Some(text_at()),

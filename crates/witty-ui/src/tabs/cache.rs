@@ -19,7 +19,7 @@ use crate::tab_drag::Bounds;
 /// A tab's fixed parts, in points, its repo shown by `marker`: the padding
 /// left of the status slot, the slot and its gap, the repo dot's room (dot
 /// mode) and the close button with its gap and inset. The rest of the
-/// longest tab is its text room.
+/// longest tab holds the optional agent icon and text.
 pub(super) const fn fixed_w(marker: RepoMarker) -> f32 {
     PAD + MARK_W + MARK_GAP + dot_w(marker) + CLOSE_GAP + CLOSE_S + CLOSE_INSET
 }
@@ -83,7 +83,7 @@ impl TabBarCache {
     /// Brings the titles, branch labels and widths up to date with `tabs`
     /// and the paths or branches in `labels`, each tab fitting `fit`: at most its `max_width` wide (the
     /// longest tab in effect) and reserving the room its `marker` takes (see
-    /// [`tab_width`]). A tab's text room, `max_width` less [`fixed_w`], is
+    /// [`tab_width`]). A tab's text room, `max_width` less [`fixed_w`] and its icon, is
     /// shared by [`split_room`], and the title and label are cut to their
     /// rooms. `font_key` is a hash of what a width depends on besides the
     /// text, the marker included (see [`font_hash`]); `measure` gives a
@@ -93,7 +93,7 @@ impl TabBarCache {
     pub(super) fn refresh(
         &mut self,
         tabs: &[TabView],
-        labels: Labels<'_>,
+        labels: Labels<'_, '_>,
         font_key: u64,
         fit: Fit,
         mut measure: impl FnMut(&str) -> f32,
@@ -127,13 +127,15 @@ impl TabBarCache {
         let cuts = self.titles.iter_mut().zip(&mut self.branches);
         for (i, ((title, label), t)) in cuts.zip(tabs).enumerate() {
             let text = labels.text(i, t);
-            let TabText::Title(shown, branch) = text else {
+            let TabText::Title(shown, branch, has_icon) = text else {
                 label.clear();
                 text.git_title(budget, &glyph, title);
                 self.widths
                     .push(tab_width(measure(title), marker).min(max_width + GAP));
                 continue;
             };
+            let icon_w = if has_icon { super::ICON_W } else { 0.0 };
+            let budget = budget - icon_w;
             let title_w = glyphs_width(shown, &glyph, budget);
             let branch_w = branch.map_or(0.0, |b| PAD / 2.0 + glyphs_width(b, &glyph, budget));
             let (mut title_room, label_room) = split_room(budget, title_w, branch_w);
@@ -152,7 +154,7 @@ impl TabBarCache {
                 PAD / 2.0 + measure(label)
             };
             self.widths
-                .push(tab_width(measure(title) + label_w, marker).min(max_width + GAP));
+                .push(tab_width(icon_w + measure(title) + label_w, marker).min(max_width + GAP));
         }
         true
     }
@@ -209,6 +211,7 @@ impl TabBarCache {
                 decos: model.decos,
                 home: model.facts.home,
                 browser_path: model.browser_path,
+                has_icon: &|tab| model.agent_icon(tab).is_some(),
             },
             font_key,
             Fit {
@@ -242,20 +245,21 @@ impl TabBarCache {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Labels<'a> {
+pub(super) struct Labels<'a, 'icon> {
     pub decos: &'a [TabDeco],
     pub home: Option<&'a str>,
+    pub has_icon: &'icon dyn Fn(&TabView) -> bool,
     pub browser_path: &'a dyn Fn(TabId) -> Option<&'a str>,
 }
 
 #[derive(Clone, Copy, Hash)]
 enum TabText<'a> {
-    Title(&'a str, Option<&'a str>),
+    Title(&'a str, Option<&'a str>, bool),
     Git(Option<&'a str>),
     File(Option<&'a str>, Option<&'a str>),
 }
 
-impl Labels<'_> {
+impl Labels<'_, '_> {
     fn text<'a>(&'a self, i: usize, tab: &'a TabView) -> TabText<'a> {
         let branch = self.decos.get(i).and_then(|d| d.branch.as_deref());
         if !tab.custom_title
@@ -272,7 +276,7 @@ impl Labels<'_> {
         } else {
             &tab.title
         };
-        TabText::Title(title, branch)
+        TabText::Title(title, branch, (self.has_icon)(tab))
     }
 }
 
@@ -282,7 +286,7 @@ impl TabText<'_> {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         self.hash(&mut h);
         let len = match self {
-            Self::Title(title, _) => title.len(),
+            Self::Title(title, ..) => title.len(),
             Self::Git(value) | Self::File(value, _) => value.map_or(0, str::len),
         };
         (id, len, h.finish())

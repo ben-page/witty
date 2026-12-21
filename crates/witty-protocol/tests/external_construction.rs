@@ -50,6 +50,7 @@ fn terminal_view(id: u64) -> TerminalView {
         agent: Some(AgentView {
             adapter: witty_protocol::WireText::cut("claude-code"),
             name: witty_protocol::WireName::cut("Claude Code"),
+            icon: Some([[1, 2, 3, 4]; 8]),
             title: Some(witty_protocol::WireName::cut("fixing")),
             session_id: Some(witty_protocol::WireText::cut("s1")),
         }),

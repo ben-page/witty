@@ -42,8 +42,15 @@ fn assert_bytes<T: serde::Serialize>(msg: &T, want: &str) {
 }
 
 #[test]
-fn proto_version_is_49() {
-    assert_eq!(PROTO_VERSION, 49);
+fn proto_version_is_50() {
+    assert_eq!(PROTO_VERSION, 50);
+    assert_bytes(
+        &witty_protocol::AgentView {
+            icon: Some([[1, 2, 3, 4]; 8]),
+            ..Default::default()
+        },
+        "25 00 00 00 00 00 00 00 01 01 02 03 04 01 02 03 04 01 02 03 04 01 02 03 04 01 02 03 04 01 02 03 04 01 02 03 04 01 02 03 04",
+    );
     assert_bytes(
         &ClientMsg::CreateWorkspaceIn {
             directory: WirePath::new("/a").expect("fits"),
@@ -243,7 +250,7 @@ fn client_messages_are_pinned() {
             proto: PROTO_VERSION,
             client_version: "witty".into(),
         },
-        "08 00 00 00 00 31 05 77 69 74 74 79",
+        "08 00 00 00 00 32 05 77 69 74 74 79",
     );
     // Appended in PROTO_VERSION 3: Attach is ClientMsg variant 20 (0x14),
     // ClaimDroppedTab variant 23 (0x17).

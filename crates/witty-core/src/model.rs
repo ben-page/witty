@@ -122,6 +122,8 @@ pub struct AgentInfo {
     pub adapter: AdapterId,
     /// The adapter's name for the user.
     pub name: String,
+    /// The adapter's optional icon.
+    pub icon: Option<crate::AgentIcon>,
     /// The agent's own title for its work (its session name), once reported.
     pub title: Option<String>,
     /// The agent's session id, once known.

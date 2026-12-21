@@ -18,6 +18,7 @@ fn detects_claude_by_process_and_streams_transcript() {
             terminal: t(1),
             adapter: AdapterId::new(CLAUDE_CODE_ID).unwrap(),
             name: "Claude Code".into(),
+            icon: witty_core::AgentAdapter::icon(&fx.adapter()),
         }
     );
     h.expect("Session s-1", |e| session(e, "s-1"));

@@ -222,6 +222,8 @@ pub struct AgentView {
     pub title: Option<WireName>,
     /// The agent's session id, if known (at most 128 bytes).
     pub session_id: Option<WireText<MAX_AGENT_SESSION_ID>>,
+    /// Optional monochrome strokes in the format of [`witty_core::AgentIcon`].
+    pub icon: Option<[[u8; 4]; 8]>,
 }
 
 /// How an activity entry ended.

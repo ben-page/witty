@@ -149,6 +149,7 @@ mod tests {
         m.set_detected_agent(
             agent,
             Some(AgentInfo {
+                icon: None,
                 adapter: AdapterId::new("claude-code").expect("adapter id"),
                 name: "Claude Code".into(),
                 title: None,

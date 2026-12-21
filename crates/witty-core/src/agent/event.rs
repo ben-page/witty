@@ -14,6 +14,8 @@ pub enum AgentEvent {
         adapter: AdapterId,
         /// The adapter's name for the user.
         name: String,
+        /// The adapter's optional icon.
+        icon: Option<super::AgentIcon>,
     },
     /// No adapter claims the terminal any more.
     Ended {

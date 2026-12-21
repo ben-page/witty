@@ -217,16 +217,16 @@ Colour overrides were removed: a file that still sets `foreground`, `background`
 | `position` | `"top"` | `top` or `bottom` (no vertical tabs yet) |
 | `max_width_px` | `525.0` | 119.0 to 1200.0; the widest a tab may be, in points: padding, markers, title, branch label and close button; a longer title ends in "…" |
 | `wheel_switches` | `true` | `true` or `false`; the wheel over the tab bar selects the next or previous tab, stopping at the ends; Shift+wheel or a sideways scroll scrolls the bar |
+| `show_agent_icons` | `true` | `true` or `false`. Show the focused pane’s agent icon before the title when the adapter supplies one. |
 | `show_agent_branches` | `false` | `true` or `false`. Show a clickable Git branch on tabs whose focused terminal runs an agent. |
 | `repo_marker` | `"dot"` | `dot` or `underline` |
 
 The Tab menu's Tab Position entries write `position`; `style` is in Settings > Tabs & Windows and in the command
 palette (Tab Style: Wrap, Tab Style: Scroll).
 
-The default `max_width_px` is the 448-point title room that never cuts a 32-letter Latin title, plus the tab's 77
-fixed points (padding, status slot, repo dot and close button). A tab is never wider than the bar. A branch label
-shares the tab's text room with the title, and the title always keeps at least 42 points, so near the 119-point low
-end a long branch label is left out.
+At the default `max_width_px` of 525 points, the padding, status slot, repo dot and close button take 77 points.
+That leaves 448 points for the title and branch label. An agent icon takes 12 of those points when shown.
+At the minimum width of 119 points the title takes priority over the branch label. A tab is never wider than the bar.
 
 `repo_marker` picks how a tab in a git repo shows it, in the repo's colour: `dot` draws a small dot just before the
 tab's close button, `underline` draws a line along the inside of the tab's bottom edge. A tab outside a repo draws no

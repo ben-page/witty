@@ -112,6 +112,7 @@ fn model_of(case: &Case) -> (Model, StatusBoard, TerminalId) {
     m.set_detected_agent(
         t,
         Some(AgentInfo {
+            icon: None,
             adapter: AdapterId::generic(),
             name: case.name.clone(),
             // The longest title the agent host passes on: it names the tab, cut.

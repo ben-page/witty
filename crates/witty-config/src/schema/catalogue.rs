@@ -717,6 +717,17 @@ static ENTRIES: &[Entry] = &[
         write: |s, v| set_bool(&mut s.tabs.wheel_switches, v),
     },
     Entry {
+        key: "tabs.show_agent_icons",
+        category: Category::TabsAndWindows,
+        label: "Show agent icons",
+        hint: Some("Before the tab title, for the focused pane"),
+        kind: Kind::Switch,
+        applies: Applies::Now,
+        previews: true,
+        read: |s| SettingValue::Bool(s.tabs.show_agent_icons),
+        write: |s, v| set_bool(&mut s.tabs.show_agent_icons, v),
+    },
+    Entry {
         key: "tabs.show_agent_branches",
         category: Category::TabsAndWindows,
         label: "Show Git branches on agent tabs",

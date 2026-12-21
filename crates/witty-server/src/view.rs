@@ -487,6 +487,7 @@ mod tests {
         m.set_detected_agent(
             t,
             Some(AgentInfo {
+                icon: None,
                 adapter: AdapterId::generic(),
                 name: "Generic".into(),
                 title: None,

@@ -120,6 +120,7 @@ fn terminal_view() -> TerminalView {
     let mut agent = witty_protocol::AgentView::default();
     agent.adapter = witty_protocol::WireText::cut("claude-code");
     agent.name = witty_protocol::WireName::cut("Claude Code");
+    agent.icon = Some([[1, 2, 3, 4]; 8]);
     agent.title = Some(witty_protocol::WireName::cut("fix the bug"));
     agent.session_id = Some(witty_protocol::WireText::cut("s-1"));
     let mut view = TerminalView::default();
