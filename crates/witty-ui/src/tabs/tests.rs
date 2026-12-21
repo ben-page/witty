@@ -1264,6 +1264,7 @@ fn tab_message_comes_from_the_loudest_terminal() {
 
 fn labels(decos: &[TabDeco]) -> cache::Labels<'_> {
     cache::Labels {
+        home: None,
         decos,
         browser_path: &|_| None,
     }

@@ -90,10 +90,11 @@ impl Dialog {
                 selected: None,
                 commit: None,
                 patch: None,
+                home: Some("/tmp"),
                 background: self.background.as_deref(),
             };
             result = if self.state.page.is_some_and(Page::new_repository) {
-                self.state.picker(ui, cx.tab, cx.c)
+                self.state.picker(ui, cx.tab, cx.c, cx.home)
             } else {
                 self.state.draw(ui, &cx)
             };
@@ -195,30 +196,30 @@ fn creation_requires_an_unambiguous_new_path_and_an_address_free_of_passwords() 
         source: "https://user:password@example.test/private".into(),
         branch: String::new(),
     };
-    assert!(draft.request(true).is_none());
+    assert!(draft.request(true, None).is_none());
     draft.source = "git@example.test:project/repo".into();
     assert!(matches!(
-        draft.request(true),
+        draft.request(true, None),
         Some(Request::New {
             source: Some(_),
             ..
         })
     ));
     assert!(matches!(
-        draft.request(false),
+        draft.request(false, None),
         Some(Request::New { source: None, .. })
     ));
     draft.path = "/tmp/../shared".into();
-    assert!(draft.request(false).is_none());
+    assert!(draft.request(false, None).is_none());
     draft.path = format!("/{}", "a".repeat(4096));
-    assert!(draft.request(false).is_none());
+    assert!(draft.request(false, None).is_none());
 }
 
 #[test]
 fn clone_picker_keeps_failed_input_and_never_silently_initializes() {
     let mut w = Dialog::open(Page::Clone);
-    w.state.clone_draft.source = "/tmp/fixture".into();
-    w.state.clone_draft.path = "/tmp/output".into();
+    w.state.clone_draft.source = "~/fixture".into();
+    w.state.clone_draft.path = "~/output".into();
     w.state.clone_draft.branch = "next".into();
     let Some(Intent::Remote(request)) = w.click("Review clone") else {
         panic!()
@@ -230,7 +231,7 @@ fn clone_picker_keeps_failed_input_and_never_silently_initializes() {
     ));
     w.state.finished(&request, false);
     assert!(w.state.dirty());
-    assert_eq!(w.state.clone_draft.source, "/tmp/fixture");
+    assert_eq!(w.state.clone_draft.source, "~/fixture");
     w.state.finished(&request, true);
     assert!(!w.state.active());
 }
@@ -344,10 +345,11 @@ fn clone_draft_survives_navigation_and_cannot_be_submitted_as_an_init() {
 fn remote_address_drafts_stay_with_the_selected_peer_after_a_failed_edit() {
     let mut w = Dialog::open(Page::Peers);
     w.click("Replacement remote address");
-    w.draw(vec![egui::Event::Paste("/tmp/new-remote".into())]);
+    w.draw(vec![egui::Event::Paste("~/new-remote".into())]);
     let Some(Intent::Remote(first)) = w.click("Review URL change") else {
         panic!()
     };
+    assert!(matches!(&first, Request::Edit { url, .. } if url.as_str() == "/tmp/new-remote"));
     w.state.finished(&first, false);
     w.state.finished(
         &Request::Fetch {

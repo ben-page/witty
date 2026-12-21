@@ -162,23 +162,11 @@ pub fn reopen_launch(
 
 /// A fixed folder: `~` and `~/…` expanded against `home`, else as given.
 fn fixed_cwd(path: &str, home: Option<&str>) -> Result<LaunchCwd, CapError> {
-    let rest = if path == "~" {
-        ""
-    } else if let Some(rest) = path.strip_prefix("~/") {
-        rest
-    } else {
-        return WirePath::try_new(path).map(LaunchCwd::Path);
-    };
-    let Some(home) = home.filter(|h| !h.is_empty()) else {
+    let path = crate::home_path::expand(path, home);
+    if path == "~" || path.starts_with("~/") {
         return Ok(LaunchCwd::Default);
-    };
-    let home = home.trim_end_matches('/');
-    WirePath::try_new(match (home.is_empty(), rest.is_empty()) {
-        (true, true) => "/".to_owned(),
-        (_, true) => home.to_owned(),
-        (_, false) => format!("{home}/{rest}"),
-    })
-    .map(LaunchCwd::Path)
+    }
+    WirePath::try_new(path).map(LaunchCwd::Path)
 }
 
 /// What a profile's row shows: its icon, if any, then its name.

@@ -8,6 +8,7 @@ use witty_preview::FileReader;
 use witty_protocol::WirePath;
 
 use super::{ChromeColors, NARROW, dialog_frame, text_field};
+use crate::home_path::{expand, shorten};
 
 enum Answer {
     Listed(PathBuf, Vec<String>),
@@ -25,13 +26,20 @@ pub(in crate::app) struct FolderPicker {
 }
 
 impl FolderPicker {
-    fn request(&mut self, ctx: &Context, files: &Arc<dyn FileReader>, browse: bool) {
+    fn request(
+        &mut self,
+        ctx: &Context,
+        files: &Arc<dyn FileReader>,
+        browse: bool,
+        home: Option<&str>,
+    ) {
         self.problem = None;
-        if !Path::new(&self.path).is_absolute() || self.path.contains('\0') {
+        let path = expand(&self.path, home);
+        if !Path::new(path.as_ref()).is_absolute() || path.contains('\0') {
             self.problem = Some("Enter an absolute directory path.".into());
             return;
         }
-        let Some(directory) = WirePath::new(&self.path[..]) else {
+        let Some(directory) = WirePath::new(path) else {
             self.problem = Some("The directory path is too long.".into());
             return;
         };
@@ -64,7 +72,7 @@ impl FolderPicker {
         }
     }
 
-    fn browse(&mut self, ui: &mut Ui, files: &Arc<dyn FileReader>) {
+    fn browse(&mut self, ui: &mut Ui, files: &Arc<dyn FileReader>, home: Option<&str>) {
         let Some((path, children)) = &self.children else {
             return;
         };
@@ -86,8 +94,7 @@ impl FolderPicker {
                 }
             });
         if let Some(child) = next {
-            self.path = child.to_string_lossy().into_owned();
-            self.request(ui.ctx(), files, true);
+            self.list(ui.ctx(), files, &child, false, home);
         }
     }
 
@@ -129,11 +136,12 @@ impl FolderPicker {
         ctx: &Context,
         files: &Arc<dyn FileReader>,
         saved: Option<String>,
+        home: Option<&str>,
     ) {
         if let Some(path) = saved {
             self.path = path;
         }
-        self.request(ctx, files, false);
+        self.request(ctx, files, false, home);
     }
 
     /// List one level for the manager. Leave the initial field blank so opening
@@ -144,9 +152,10 @@ impl FolderPicker {
         files: &Arc<dyn FileReader>,
         path: &Path,
         initial: bool,
+        home: Option<&str>,
     ) {
-        self.path = path.to_string_lossy().into_owned();
-        self.request(ctx, files, true);
+        self.path = shorten(&path.to_string_lossy(), home).into_owned();
+        self.request(ctx, files, true, home);
         if initial {
             self.path.clear();
         }
@@ -162,7 +171,7 @@ impl FolderPicker {
         self.path.is_empty()
     }
 
-    /// Browse or type a path. Returns whether Enter submitted the field.
+    /// Browse or type a path. Return the text field response.
     pub(in crate::app) fn path_field(
         &mut self,
         ui: &mut Ui,
@@ -170,7 +179,7 @@ impl FolderPicker {
         files: &Arc<dyn FileReader>,
         home: Option<&str>,
         hint: &str,
-    ) -> bool {
+    ) -> egui::Response {
         ui.horizontal(|ui| {
             let path = text_field(
                 ui,
@@ -188,11 +197,11 @@ impl FolderPicker {
             }
             if ui.button("Browse…").clicked() {
                 if self.path.is_empty() {
-                    home.unwrap_or("/").clone_into(&mut self.path);
+                    self.path = shorten(home.unwrap_or("/"), home).into_owned();
                 }
-                self.request(ui.ctx(), files, true);
+                self.request(ui.ctx(), files, true, home);
             }
-            path.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))
+            path
         })
         .inner
     }
@@ -234,17 +243,13 @@ impl FolderPicker {
                     self.focused = true;
                 }
                 ui.label("Directory (optional)");
-                let path_enter = self.path_field(ui, chrome, files, home, "Use the default folder");
-                if self
-                    .children
-                    .as_ref()
-                    .is_some_and(|(p, _)| p != Path::new(&self.path))
-                {
+                let path = self.path_field(ui, chrome, files, home, "Use the default folder");
+                if path.changed() {
                     self.children = None;
                 }
-                self.browse(ui, files);
-                enter =
-                    path_enter || (name.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)));
+                self.browse(ui, files, home);
+                enter = (path.lost_focus() || name.lost_focus())
+                    && ui.input(|i| i.key_pressed(Key::Enter));
                 ui.weak("Choosing a Git repository includes all its worktrees.");
             });
             if let Some(message) = &self.problem {
@@ -271,7 +276,7 @@ impl FolderPicker {
                     None,
                 ));
             }
-            self.request(ctx, files, false);
+            self.request(ctx, files, false, home);
         }
         None
     }

@@ -153,7 +153,11 @@ impl State {
                         });
                         return None;
                     }
-                    ui.weak(format!("{}   ·   {}", cx.data.branch, cx.data.root));
+                    ui.weak(format!(
+                        "{}   ·   {}",
+                        cx.data.branch,
+                        crate::home_path::shorten(&cx.data.root, cx.home)
+                    ));
                     ui.add_space(8.);
                     let stale = self.generation != cx.generation;
                     if stale && let Some(inspect) = self.stale(ui, cx) {

@@ -286,7 +286,6 @@ pub fn tab_bar(
         active,
         repo_marker,
         terminals,
-        tab_facts,
         colors,
         ..
     } = model;
@@ -334,13 +333,14 @@ pub fn tab_bar(
                 face: face(i),
                 view: &tabs[i],
                 workspace: model.workspace,
+                home: model.facts.home,
                 terminals,
                 git: model.git,
                 width: widths[i] - GAP,
                 reveal: reveal && i == active,
                 message: tab_message(&tabs[i], terminals),
             };
-            let (p, c) = place_tab(ui, &tab, hover, &font, colors, tab_facts);
+            let (p, c) = place_tab(ui, &tab, hover, &font, colors, model.tab_facts);
             (tab_rects[i], placed[i]) = (p.visible, p);
             rows_painter.get_or_insert_with(|| ui.painter().clone());
             if Some(i) == last
@@ -487,6 +487,7 @@ struct TabInput<'a> {
     face: TabFace<'a>,
     view: &'a TabView,
     workspace: &'a str,
+    home: Option<&'a str>,
     terminals: &'a HashMap<TerminalId, TerminalView>,
     git: &'a HashMap<TabId, GitDetails>,
     width: f32,

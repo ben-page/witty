@@ -51,9 +51,11 @@ fn at(app: &mut ClientApp, name: &str) -> Pos2 {
 #[test]
 fn right_click_a_root_to_rescan_and_hide_a_workspace_without_ending_it() {
     let (mut app, rx) = manager();
+    app.profiles.home = Some("/src".into());
+    at(&mut app, "~/project");
     for (label, choice, request) in [
         (
-            "/src",
+            "~",
             "Rescan directory",
             CatalogRequest::Rescan(Some("/src".into())),
         ),
@@ -271,9 +273,12 @@ fn picker_browses_one_level_at_a_time_and_saves_only_on_confirmation() {
     app.profiles.home = Some(home.path().display().to_string());
     let add = at(&mut app, "Add workspace…");
     app.click_dialog(add);
-    let examples = at(&mut app, "Examples");
+    at(&mut app, "~");
     assert!(matches!(app.dialog.as_ref(), Some(Dialog::WorkspaceManager(m)) if m.picker.empty()));
+    app.frame(FrameIn::new(vec![egui::Event::Text("~/".into())]));
+    let examples = at(&mut app, "Examples");
     app.click_dialog(examples);
+    at(&mut app, "~/Examples");
     let nested = at(&mut app, "Nested");
     app.click_dialog(nested);
     at(&mut app, "No subfolders here.");

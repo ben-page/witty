@@ -45,7 +45,7 @@ impl Uncut {
             }
             Self::Closed(id) => {
                 let session = facts.closed.iter().find(|s| s.id == id)?;
-                Some(Cow::Owned(session_label(session)))
+                Some(Cow::Owned(session_label(session, facts.home)))
             }
             Self::Profile(i) => Some(Cow::Borrowed(&facts.profiles.get(i)?.name)),
         }

@@ -37,6 +37,7 @@ fn narrow_settings_editor_and_action_scope() {
         }),
         commit: None,
         patch: None,
+        home: None,
         background: None,
     };
     assert!(matches!(

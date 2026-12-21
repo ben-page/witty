@@ -1,6 +1,6 @@
 //! Keep the server row alongside a filtered view so duplicate folder names cannot retarget actions.
 
-use super::{Context, GitRefKind, GitSnapshot, Page};
+use super::{Context, GitRefKind, Page};
 use crate::chrome;
 use egui::{Button, ScrollArea, TextEdit, Ui, vec2};
 
@@ -20,13 +20,18 @@ impl Picker {
             ..Self::default()
         }
     }
-    fn rows(&self, data: &GitSnapshot, page: Page) -> Vec<u32> {
+    fn rows(&self, cx: &Context<'_>, page: Page) -> Vec<u32> {
+        let data = cx.data;
         let needle = self.filter.trim().to_lowercase();
         let matches = |s: &str| needle.is_empty() || s.to_lowercase().contains(&needle);
         if page == Page::Worktrees {
             return (0u32..)
                 .zip(&data.worktrees)
-                .filter(|(_, w)| matches(&w.path) || matches(&w.branch))
+                .filter(|(_, w)| {
+                    matches(&w.path)
+                        || matches(&w.branch)
+                        || matches(&crate::home_path::shorten(&w.path, cx.home))
+                })
                 .map(|(i, _)| i)
                 .collect();
         }
@@ -59,7 +64,7 @@ impl Picker {
             self.reveal = true;
         }
         if self.visible.is_none() {
-            self.visible = Some(self.rows(cx.data, page));
+            self.visible = Some(self.rows(cx, page));
         }
         let rows = self.visible.as_deref()?;
         if rows.is_empty() {
@@ -82,7 +87,7 @@ impl Picker {
         }
         list.show_rows(ui, 24.0, rows.len(), |ui, visible| {
             for &row in &rows[visible] {
-                let text = label(cx.data, page, row);
+                let text = label(cx, page, row);
                 let button = Button::selectable(self.selected == Some(row), &text).truncate();
                 if ui
                     .add_sized(vec2(ui.available_width(), 24.0), button)
@@ -97,7 +102,8 @@ impl Picker {
     }
 }
 
-fn label(data: &GitSnapshot, page: Page, row: u32) -> String {
+fn label(cx: &Context<'_>, page: Page, row: u32) -> String {
+    let data = cx.data;
     if page == Page::Worktrees {
         let w = &data.worktrees[row as usize];
         let state = if w.prunable {
@@ -107,7 +113,11 @@ fn label(data: &GitSnapshot, page: Page, row: u32) -> String {
         } else {
             ""
         };
-        return format!("{state}{} · {}", w.branch, w.path);
+        return format!(
+            "{state}{} · {}",
+            w.branch,
+            crate::home_path::shorten(&w.path, cx.home)
+        );
     }
     let r = &data.references[row as usize];
     if page == Page::Add {

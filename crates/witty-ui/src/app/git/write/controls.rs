@@ -11,6 +11,11 @@ use witty_protocol::{
 };
 
 impl<'a> Context<'a> {
+    pub(in crate::app::git) fn show_root(&self, ui: &mut Ui) {
+        ui.weak(crate::home_path::shorten(&self.data.root, self.home))
+            .on_hover_text(self.data.root.as_str());
+    }
+
     pub(in crate::app::git) fn new(
         tab: TabId,
         view: &View,
@@ -28,6 +33,7 @@ impl<'a> Context<'a> {
             commit,
             patch: view.patch_id,
             background,
+            home: None,
         }
     }
 }
@@ -200,6 +206,7 @@ impl State {
         tab: TabId,
         view: &View,
         c: &ChromeColors,
+        home: Option<&str>,
     ) -> Option<Action> {
         if self.operation != 0 {
             if let Some(question) = &mut self.prompt {
@@ -210,7 +217,7 @@ impl State {
                 if self.direct_index && !review.destructive && review.watch.is_none() {
                     return Some(Intent::Control(Command::Confirm(self.operation)).into());
                 }
-                return decision(ui, review, self.operation, &mut self.review_page, c)
+                return decision(ui, review, self.operation, &mut self.review_page, c, home)
                     .map(Action::from);
             }
         }
@@ -222,7 +229,7 @@ impl State {
             return None;
         }
         let data = &view.board.as_ref()?.data;
-        let cx = Context::new(
+        let mut cx = Context::new(
             tab,
             view,
             data,
@@ -230,6 +237,7 @@ impl State {
             self.background.as_deref(),
             c,
         );
+        cx.home = home;
         ui.scope(|ui| {
             if self.rewrite.active() {
                 return self.rewrite.draw(ui, &cx);
@@ -290,10 +298,12 @@ fn decision(
     id: u64,
     page: &mut usize,
     c: &ChromeColors,
+    home: Option<&str>,
 ) -> Option<Intent> {
     let (choice, dismiss) = modal(ui, "git-review", c, 740., |ui, footer| {
         ui.heading(review.title.as_str());
-        ui.weak(review.folder.as_str());
+        ui.weak(crate::home_path::shorten(&review.folder, home))
+            .on_hover_text(review.folder.as_str());
         if let Some(peer) = &review.watch {
             ui.colored_label(c.warn_text,format!("Also fetch {peer} every five minutes while this tab is active. Background fetches cannot ask for credentials."));
         }

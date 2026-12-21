@@ -190,7 +190,7 @@ impl State {
                             discard = ui.button("Discard edits").clicked();
                         }
                     });
-                    ui.weak(cx.data.root.as_str());
+                    cx.show_root(ui);
                     ui.add_space(8.);
                     self.form(ui, cx, footer)
                 })
@@ -226,7 +226,7 @@ impl State {
                     .desired_width(f32::INFINITY)
                     .char_limit(4097),
             );
-            let path = WirePath::new(self.destination.as_str())
+            let path = WirePath::new(crate::home_path::expand(&self.destination, cx.home))
                 .filter(|p| witty_core::git::valid_folder(p));
             footer.review(
                 "Review export",

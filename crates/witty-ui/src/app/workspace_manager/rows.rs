@@ -30,20 +30,24 @@ impl Target {
 struct Row {
     name: String,
     target: Target,
+    shown: String,
     hidden: bool,
     search: String,
 }
 
 impl Row {
-    fn new(name: &str, target: Target, saved: &WorkspaceCatalog) -> Self {
+    fn new(name: &str, target: Target, saved: &WorkspaceCatalog, home: Option<&str>) -> Self {
         let hidden = match &target {
             Target::Live(id, None) => saved.hidden_ids.contains(&(*id).into()),
             Target::Live(_, Some(path)) | Target::Saved(path) => saved.hidden.contains(path),
         };
-        let search = format!("{name}\n{}", target.path().unwrap_or_default()).to_lowercase();
+        let path = target.path().unwrap_or_default();
+        let shown = crate::home_path::shorten(path, home).into_owned();
+        let search = format!("{name}\n{path}\n{shown}").to_lowercase();
         Self {
             name: name.to_owned(),
             target,
+            shown,
             hidden,
             search,
         }
@@ -83,14 +87,7 @@ impl Row {
             Target::Saved(_) => Status::Saved,
         };
         let row = view::item(ui, c, &self.name, selected, true);
-        status.draw(
-            ui,
-            c,
-            &row,
-            &self.name,
-            self.target.path().unwrap_or_default(),
-            selected,
-        );
+        status.draw(ui, c, &row, &self.name, &self.shown, selected);
         if row.clicked() {
             *pick = self.open();
         }
@@ -135,7 +132,12 @@ pub(super) struct Rows {
 }
 
 impl Rows {
-    pub(super) fn refresh(&mut self, live: &[WorkspaceSummary], saved: &WorkspaceCatalog) {
+    pub(super) fn refresh(
+        &mut self,
+        live: &[WorkspaceSummary],
+        saved: &WorkspaceCatalog,
+        home: Option<&str>,
+    ) {
         self.all.clear();
         let mut running = HashSet::new();
         for workspace in live {
@@ -145,6 +147,7 @@ impl Rows {
                 &workspace.name,
                 Target::Live(workspace.id, path.map(str::to_owned)),
                 saved,
+                home,
             ));
         }
         for path in &saved.folders {
@@ -154,7 +157,7 @@ impl Rows {
                     .and_then(|s| s.to_str())
                     .unwrap_or(path);
                 self.all
-                    .push(Row::new(name, Target::Saved(path.clone()), saved));
+                    .push(Row::new(name, Target::Saved(path.clone()), saved, home));
             }
         }
         self.all.sort_by(|a, b| a.search.cmp(&b.search));

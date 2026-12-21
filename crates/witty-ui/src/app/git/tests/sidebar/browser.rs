@@ -136,8 +136,10 @@ fn file_browser_opens_head_in_a_full_tab_and_keeps_that_view_on_refresh() {
         target: GitOpen::Browser(Some(term(1))),
         another: true,
     }));
+    app.profiles.home = Some("/home/me/".into());
     let mut browser = tab(9);
-    if let TabContentView::Git { page, .. } = &mut browser.content {
+    if let TabContentView::Git { page, folder, .. } = &mut browser.content {
+        *folder = WirePath::new("/home/me/repo");
         *page = GitPageView::Browser;
     }
     ws.tabs.try_push(browser).unwrap();
@@ -189,7 +191,7 @@ fn file_browser_opens_head_in_a_full_tab_and_keeps_that_view_on_refresh() {
             (field.left() - app.mirror.area().left() - 8.).abs() < 1.,
             "{field:?}"
         );
-        text(&out, "Files · /repo");
+        text(&out, "Files · ~/repo");
         assert!(!shapes(&out).into_iter().any(|s| matches!(s, egui::Shape::Text(t) if matches!(t.galley.text(), "Graph row" | "Working Copy" | "File Tree"))));
         click(&mut app, "source");
         reply(

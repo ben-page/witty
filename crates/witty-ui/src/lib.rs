@@ -55,7 +55,7 @@
 //! a window asks for (`gpu`), and the link under the pointer with its pill's
 //! text (`links`).
 //!
-//! Smaller models: the banner's rules (`banner`), the window's life
+//! Smaller models: home-relative paths (`home_path`), the banner's rules (`banner`), the window's life
 //! (`window_life`: quitting, detached, the banner's Later), waiting for an
 //! activation token (`token_wait`, shared by launches and reveals), a viewport
 //! cell (`cell`), chord display text (`chords`), the command table with what
@@ -119,6 +119,7 @@ mod galley_cache;
 mod gpu;
 mod handoff;
 mod help;
+mod home_path;
 mod icon;
 mod ime;
 mod input;

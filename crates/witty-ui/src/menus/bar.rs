@@ -295,17 +295,25 @@ pub(super) fn entry_button<'a>(
 }
 
 /// "title — folder" for a closed session; the re-run dialog names it so.
-pub(crate) fn session_label(s: &SessionView) -> String {
-    titled_label(session_title(s), s.cwd.as_deref())
+pub(crate) fn session_label(s: &SessionView, home: Option<&str>) -> String {
+    let folder = s
+        .cwd
+        .as_deref()
+        .map(|dir| crate::home_path::shorten(dir, home));
+    titled_label(session_title(s), folder.as_deref())
 }
 
 /// [`session_label`] with the title cut to
 /// [`NAME_COLUMNS`](crate::elide::NAME_COLUMNS) and the folder cut from the
 /// left to [`FOLDER_COLUMNS`](crate::elide::FOLDER_COLUMNS): a Recently
 /// Closed entry.
-pub(crate) fn closed_label(s: &SessionView) -> Short<'static> {
+pub(crate) fn closed_label(s: &SessionView, home: Option<&str>) -> Short<'static> {
     let title = short_name(session_title(s));
-    let folder = s.cwd.as_deref().map(cut_folder_left);
+    let path = s
+        .cwd
+        .as_deref()
+        .map(|dir| crate::home_path::shorten(dir, home));
+    let folder = path.as_deref().map(cut_folder_left);
     Short {
         text: Cow::Owned(titled_label(&title.text, folder.as_ref().map(|f| &*f.text))),
         cut: title.cut || folder.is_some_and(|f| f.cut),

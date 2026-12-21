@@ -162,7 +162,8 @@ impl State {
                 .desired_width(f32::INFINITY)
                 .hint_text("/absolute/path/change.patch"),
         );
-        let valid = witty_core::git::valid_folder(&self.path);
+        let path = crate::home_path::expand(&self.path, cx.home);
+        let valid = witty_core::git::valid_folder(&path);
         let label = if export {
             "Review export"
         } else {
@@ -170,18 +171,16 @@ impl State {
         };
         footer.review(
             label,
-            WirePath::new(self.path.as_str())
-                .filter(|_| valid)
-                .map(|path| {
-                    Intent::Recovery(if export {
-                        Request::Export {
-                            source: self.source.clone(),
-                            path,
-                        }
-                    } else {
-                        Request::Import { path }
-                    })
-                }),
+            WirePath::new(path).filter(|_| valid).map(|path| {
+                Intent::Recovery(if export {
+                    Request::Export {
+                        source: self.source.clone(),
+                        path,
+                    }
+                } else {
+                    Request::Import { path }
+                })
+            }),
         );
         None
     }

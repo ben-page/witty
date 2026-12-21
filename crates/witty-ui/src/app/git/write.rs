@@ -23,6 +23,7 @@ pub(super) struct Context<'a> {
     pub commit: Option<&'a Oid>,
     pub patch: Option<u64>,
     pub background: Option<&'a str>,
+    pub home: Option<&'a str>,
 }
 pub(super) enum Intent {
     Rewrite(rewrite::Request),

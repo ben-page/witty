@@ -50,8 +50,8 @@ pub(super) struct Manager {
 }
 
 impl Manager {
-    pub(super) fn refresh(&mut self, live: &[WorkspaceSummary]) {
-        self.rows.refresh(live, &self.snapshot);
+    pub(super) fn refresh(&mut self, live: &[WorkspaceSummary], home: Option<&str>) {
+        self.rows.refresh(live, &self.snapshot, home);
     }
 
     fn busy(&self) -> bool {
@@ -76,7 +76,7 @@ impl Manager {
         }
     }
 
-    fn poll(&mut self, live: &[WorkspaceSummary]) {
+    fn poll(&mut self, live: &[WorkspaceSummary], home: Option<&str>) {
         let Some(rx) = &self.pending else { return };
         match rx.try_recv() {
             Err(TryRecvError::Empty) => return,
@@ -91,7 +91,7 @@ impl Manager {
                     self.rows.refocus();
                 }
                 self.picker = FolderPicker::default();
-                self.refresh(live);
+                self.refresh(live, home);
             }
         }
         self.pending = None;
@@ -147,6 +147,7 @@ impl Manager {
                                 chrome,
                                 &mut self.rows,
                                 &self.snapshot.roots,
+                                home,
                                 current,
                                 &mut pick,
                             );
@@ -185,7 +186,7 @@ impl Manager {
             return Pick::Close;
         }
         if (enter || submit) && !busy && !self.picker.busy() {
-            self.picker.check(ctx, files, None);
+            self.picker.check(ctx, files, None, home);
         }
         pick
     }
@@ -218,6 +219,7 @@ fn list(
     c: &ChromeColors,
     rows: &mut rows::Rows,
     roots: &[String],
+    home: Option<&str>,
     current: Option<WorkspaceId>,
     pick: &mut Pick,
 ) {
@@ -261,13 +263,13 @@ fn list(
                     return;
                 }
                 for path in &roots[range] {
-                    ui.push_id(path, |ui| ui.horizontal(|ui| root(ui, c, path, pick)));
+                    ui.push_id(path, |ui| ui.horizontal(|ui| root(ui, c, path, home, pick)));
                 }
             });
     });
 }
 
-fn root(ui: &mut Ui, c: &ChromeColors, path: &str, pick: &mut Pick) {
+fn root(ui: &mut Ui, c: &ChromeColors, path: &str, home: Option<&str>, pick: &mut Pick) {
     let mut menu = |ui: &mut Ui| {
         if ui.button("Rescan directory").clicked() {
             *pick = Pick::Edit(CatalogRequest::Rescan(Some(path.to_owned())));
@@ -282,7 +284,7 @@ fn root(ui: &mut Ui, c: &ChromeColors, path: &str, pick: &mut Pick) {
             ui.close();
         }
     };
-    let row = view::folder(ui, c, path, true);
+    let row = view::folder(ui, c, &crate::home_path::shorten(path, home), true);
     row.context_menu(&mut menu);
     view::actions(ui, "Scan root actions", Some(row), menu);
 }
@@ -293,7 +295,7 @@ impl ClientApp {
             return;
         }
         let mut manager = Manager::default();
-        manager.refresh(&self.workspaces.list);
+        manager.refresh(&self.workspaces.list, self.profiles.home.as_deref());
         manager.request(&self.ctx, &self.catalog, CatalogRequest::Load);
         if self.open_dialog(Dialog::WorkspaceManager(Box::new(manager))) {
             if let Some(ov) = &mut self.overview {
@@ -321,16 +323,10 @@ impl ClientApp {
             self.close_overlay(false);
             return;
         }
-        manager.poll(&self.workspaces.list);
+        let home = self.profiles.home.as_deref();
+        manager.poll(&self.workspaces.list, home);
         let current = self.mirror.workspace().map(|w| w.id);
-        match manager.show(
-            &self.ctx,
-            &self.chrome,
-            &self.files,
-            self.profiles.home.as_deref(),
-            current,
-            &rects,
-        ) {
+        match manager.show(&self.ctx, &self.chrome, &self.files, home, current, &rects) {
             Pick::Stay => {}
             Pick::Close => {
                 self.close_dialog();
@@ -350,14 +346,19 @@ impl ClientApp {
             Pick::Add(kind) => {
                 manager.adding = Some(kind);
                 manager.picker = FolderPicker::default();
-                let home = self.profiles.home.as_deref().unwrap_or("/");
-                manager
-                    .picker
-                    .list(&self.ctx, &self.files, std::path::Path::new(home), true);
+                manager.picker.list(
+                    &self.ctx,
+                    &self.files,
+                    std::path::Path::new(home.unwrap_or("/")),
+                    true,
+                    home,
+                );
                 manager.message = None;
             }
             Pick::Edit(request) => manager.request(&self.ctx, &self.catalog, request),
-            Pick::Open(path) => manager.picker.check(&self.ctx, &self.files, Some(path)),
+            Pick::Open(path) => manager
+                .picker
+                .check(&self.ctx, &self.files, Some(path), home),
             Pick::Create(path) => {
                 self.close_answered_dialog();
                 self.close_overlay(true);

@@ -97,6 +97,7 @@ impl Window {
                 selected: None,
                 commit: None,
                 patch: None,
+                home: Some("/two"),
                 background: None,
             };
             if let Some((page, row)) = open {
@@ -148,10 +149,10 @@ fn stash_selection_drafts_and_untracked_consent_survive_failure() {
 }
 
 #[test]
-fn branch_occupancy_names_the_full_folder_and_navigation_key() {
+fn branch_occupancy_shows_the_home_path_and_opens_the_absolute_path() {
     let mut w = Window::new();
     let out = w.show(Page::Branches, 0);
-    text(&out, "/two/repo");
+    text(&out, "~/repo");
     let Some(Intent::Open(path)) = w.click("Open checkout") else {
         panic!()
     };

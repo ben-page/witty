@@ -65,9 +65,8 @@ pub(super) struct ProfileState {
     pub(super) bindings: Vec<(Chord, usize)>,
     /// The tab bar's profile list.
     pub(super) labels: Vec<ProfileLabel>,
-    /// The home folder given at start (`None` when unset or not UTF-8): for
-    /// profiles that start in `~` or `~/…`, and the paths the notices and the
-    /// Overview show with `~`.
+    /// The home folder given at start (`None` when unset or not UTF-8).
+    /// Local paths use it to show and expand `~`.
     pub(super) home: Option<String>,
 }
 

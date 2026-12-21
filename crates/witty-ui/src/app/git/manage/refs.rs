@@ -231,7 +231,8 @@ impl State {
             .min_by_key(|w| w.path == cx.data.root);
         if let Some(w) = occupied {
             ui.weak("Checked out in");
-            ui.label(w.path.as_str());
+            ui.label(crate::home_path::shorten(&w.path, cx.home).as_ref())
+                .on_hover_text(w.path.as_str());
             if w.path != cx.data.root && ui.button("Open checkout").clicked() {
                 return Some(Intent::Open(w.path.clone()));
             }

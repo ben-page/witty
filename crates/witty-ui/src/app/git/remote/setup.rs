@@ -3,6 +3,7 @@
 use super::super::write::Footer;
 use super::{ChromeColors, Intent, Name, Request, field};
 use crate::chrome;
+use crate::home_path::expand;
 use egui::{Button, TextBuffer, TextEdit, Ui, text::CharIndex};
 use std::{collections::BTreeMap, ops::Range};
 use witty_core::git::{label_control, manage::valid_name, remote::valid_url, valid_folder};
@@ -55,7 +56,7 @@ impl TextBuffer for Address {
     }
 }
 
-fn address(ui: &mut Ui, c: &ChromeColors, input: &mut String, hint: &str) {
+fn address(ui: &mut Ui, c: &ChromeColors, input: &mut String, hint: &str, home: Option<&str>) {
     let mut value = Address {
         value: std::mem::take(input),
         rejected: false,
@@ -71,10 +72,10 @@ fn address(ui: &mut Ui, c: &ChromeColors, input: &mut String, hint: &str) {
             c.warn_text,
             "Use a credential helper or SSH agent. Remove credentials, queries and fragments from the address.",
         );
-    } else if !input.is_empty() && !valid_url(input) {
+    } else if !input.is_empty() && !valid_url(&expand(input, home)) {
         ui.colored_label(
             c.warn_text,
-            "Use a Git address without credentials or an absolute local path.",
+            "Use a Git address without credentials or a local path starting with / or ~.",
         );
     }
 }
@@ -91,25 +92,27 @@ impl New {
         !(self.path.is_empty() && self.source.is_empty() && self.branch.is_empty())
     }
 
-    pub fn request(&self, clone: bool) -> Option<Request> {
-        if !valid_folder(&self.path)
-            || self.path.ends_with('/')
-            || self.path.contains("//")
-            || self.path.split('/').any(|part| part == ".git")
+    pub fn request(&self, clone: bool, home: Option<&str>) -> Option<Request> {
+        let path = expand(&self.path, home);
+        if !valid_folder(&path)
+            || path.ends_with('/')
+            || path.contains("//")
+            || path.split('/').any(|part| part == ".git")
             || !self.branch.is_empty() && !valid_name(&self.branch)
         {
             return None;
         }
         let source = if clone {
-            if !valid_url(&self.source) {
+            let source = expand(&self.source, home);
+            if !valid_url(&source) {
                 return None;
             }
-            Some(Url::try_new(&self.source).ok()?)
+            Some(Url::try_new(source).ok()?)
         } else {
             None
         };
         Some(Request::New {
-            path: WirePath::new(&self.path)?,
+            path: WirePath::new(path)?,
             source,
             branch: Name::try_new(&self.branch).ok()?,
         })
@@ -121,6 +124,7 @@ impl New {
         c: &ChromeColors,
         clone: bool,
         footer: &mut Footer<'_>,
+        home: Option<&str>,
     ) -> Option<Intent> {
         if clone {
             ui.label("Clone only from a trusted source. Use Git's credential helper or SSH agent.");
@@ -128,11 +132,12 @@ impl New {
                 ui,
                 c,
                 &mut self.source,
-                "Repository URL or absolute local path",
+                "Repository URL or local path",
+                home,
             );
         }
         ui.label("Git will create a new folder inside an existing parent.");
-        field(ui, c, &mut self.path, "Absolute destination path", 4096);
+        field(ui, c, &mut self.path, "Destination path", 4096);
         field(
             ui,
             c,
@@ -147,7 +152,7 @@ impl New {
         if !self.branch.is_empty() && !valid_name(&self.branch) {
             ui.colored_label(c.warn_text, "Enter a short branch name.");
         }
-        let request = self.request(clone);
+        let request = self.request(clone, home);
         let label = if clone {
             "Review clone"
         } else {
@@ -189,6 +194,7 @@ impl Settings {
         c: &ChromeColors,
         peer: Option<&Name>,
         names: &[Name],
+        home: Option<&str>,
     ) -> Option<Intent> {
         ui.weak(
             "Use a local path, HTTPS or SSH address. Keep credentials in a helper or SSH agent.",
@@ -198,15 +204,16 @@ impl Settings {
             // Give each peer its own text buffer and widget undo history.
             let edit = self.edits.entry(name.clone()).or_default();
             ui.push_id(("replacement", name), |ui| {
-                address(ui, c, edit, "Replacement remote address");
+                address(ui, c, edit, "Replacement remote address", home);
             });
+            let edit = expand(edit, home);
             if ui
-                .add_enabled(valid_url(edit), Button::new("Review URL change"))
+                .add_enabled(valid_url(&edit), Button::new("Review URL change"))
                 .clicked()
             {
                 return Some(Intent::Remote(Request::Edit {
                     name: name.clone(),
-                    url: Url::try_new(edit.as_str()).ok()?,
+                    url: Url::try_new(edit).ok()?,
                 }));
             }
             if ui.button("Remove remote…").clicked() {
@@ -216,7 +223,7 @@ impl Settings {
         }
         ui.strong("Add remote");
         field(ui, c, &mut self.name, "Remote name", 1024);
-        address(ui, c, &mut self.add, "New remote address");
+        address(ui, c, &mut self.add, "New remote address", home);
         let taken = names.iter().any(|name| {
             name.as_str() == self.name
                 || name
@@ -233,14 +240,15 @@ impl Settings {
                 "That name conflicts with an existing remote's tracking refs.",
             );
         }
-        let ready = !taken && valid_name(&self.name) && valid_url(&self.add);
+        let url = expand(&self.add, home);
+        let ready = !taken && valid_name(&self.name) && valid_url(&url);
         if ui
             .add_enabled(ready, Button::new("Review new remote"))
             .clicked()
         {
             return Some(Intent::Remote(Request::Add {
                 name: Name::try_new(&self.name).ok()?,
-                url: Url::try_new(&self.add).ok()?,
+                url: Url::try_new(url).ok()?,
             }));
         }
         None

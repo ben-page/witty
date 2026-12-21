@@ -126,7 +126,7 @@ fn closed_rows(cx: &WindowFacts<'_>) -> Vec<Entry> {
         .iter()
         .enumerate()
         .map(|(i, s)| {
-            let label = closed_label(s);
+            let label = closed_label(s, cx.home);
             Entry::command(label.text, Command::ReopenClosed(s.id))
                 .letter(list_key(i))
                 .uncut(label.cut.then_some(Uncut::Closed(s.id)))

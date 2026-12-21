@@ -22,6 +22,7 @@ pub(in crate::app::git) fn draw(
     data: &GitSnapshot,
     c: &ChromeColors,
     compact: bool,
+    home: Option<&str>,
 ) -> Option<Action> {
     let mut action = None;
 
@@ -252,7 +253,7 @@ pub(in crate::app::git) fn draw(
         }
     }
 
-    if let Some(a) = modals::draw_all(ui, hosting, c) {
+    if let Some(a) = modals::draw_all(ui, hosting, c, home) {
         action = Some(a);
     }
 

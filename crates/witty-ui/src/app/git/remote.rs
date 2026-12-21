@@ -63,7 +63,13 @@ pub(super) struct State {
 }
 
 impl State {
-    pub(super) fn picker(&mut self, ui: &mut Ui, tab: TabId, c: &ChromeColors) -> Option<Intent> {
+    pub(super) fn picker(
+        &mut self,
+        ui: &mut Ui,
+        tab: TabId,
+        c: &ChromeColors,
+        home: Option<&str>,
+    ) -> Option<Intent> {
         ui.horizontal_wrapped(|ui| {
             if ui.button("Init…").clicked() {
                 self.page = Some(Page::Init);
@@ -88,7 +94,7 @@ impl State {
                             *draft = setup::New::default();
                         }
                     });
-                    draft.draw(ui, c, page == Page::Clone, footer)
+                    draft.draw(ui, c, page == Page::Clone, footer, home)
                 })
             })
             .inner;
@@ -230,7 +236,7 @@ impl State {
         page: Page,
         footer: &mut write::Footer<'_>,
     ) -> Option<Intent> {
-        ui.weak(cx.data.root.as_str());
+        cx.show_root(ui);
         if cx.generation != self.generation {
             ui.colored_label(
                 cx.c.warn_text,
@@ -299,7 +305,7 @@ impl State {
         if page == Page::Peers {
             return self
                 .settings
-                .draw(ui, cx.c, self.peer.as_ref(), &self.refs.peers);
+                .draw(ui, cx.c, self.peer.as_ref(), &self.refs.peers, cx.home);
         }
         let Some(peer) = self.peer.as_ref() else {
             if self.refs.peers.is_empty() {
@@ -343,9 +349,15 @@ impl State {
                 .iter()
                 .find(|p| Some(&p.name) == self.peer.as_ref())
         {
-            ui.add(egui::Label::new(peer.url.as_str()).wrap());
+            ui.add(egui::Label::new(crate::home_path::shorten(&peer.url, cx.home).as_ref()).wrap());
             if let Some(push) = &peer.push {
-                ui.add(egui::Label::new(format!("Push to {push}")).wrap());
+                ui.add(
+                    egui::Label::new(format!(
+                        "Push to {}",
+                        crate::home_path::shorten(push, cx.home)
+                    ))
+                    .wrap(),
+                );
             }
         }
     }

@@ -130,7 +130,7 @@ impl State {
                     },
                     |ui, footer| {
                         ui.heading(page.title());
-                        ui.weak(cx.data.root.as_str());
+                        cx.show_root(ui);
                         ui.add_space(8.);
                         if matches!(page, Page::Create | Page::NewTag | Page::Save | Page::Add) {
                             footer.close = "Cancel";

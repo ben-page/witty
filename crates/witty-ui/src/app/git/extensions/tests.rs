@@ -61,6 +61,7 @@ impl Panel {
                 selected: None,
                 commit: None,
                 patch: None,
+                home: None,
                 background: None,
             };
             if self.state.generation == 0 {

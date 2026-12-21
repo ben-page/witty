@@ -7,6 +7,7 @@ use witty_core::git::valid_folder;
 use witty_protocol::{GitOpen, GitQuery, TabId, WirePath, WorkspaceView};
 
 use super::{Action, ChromeColors, View};
+use crate::home_path::{expand, shorten};
 
 pub(super) fn draw(
     ui: &mut Ui,
@@ -15,6 +16,7 @@ pub(super) fn draw(
     view: &mut View,
     c: &ChromeColors,
     state: &mut super::write::State,
+    home: Option<&str>,
 ) -> Option<Action> {
     let mut action = None;
     let inset = ((ui.available_width() - 550.0) * 0.5).max(12.0);
@@ -48,7 +50,7 @@ pub(super) fn draw(
                     ui.strong("Recent repositories");
                     for path in &view.repositories {
                         if ui
-                            .add(egui::Button::new(path.as_str()).truncate())
+                            .add(egui::Button::new(shorten(path, home).as_ref()).truncate())
                             .on_hover_text(path.as_str())
                             .clicked()
                         {
@@ -57,17 +59,17 @@ pub(super) fn draw(
                         }
                     }
                 }
-                let selected = worktrees(ui, ws, view);
-                action = entry(ui, &mut view.path, c).or(selected).or(approved);
+                let selected = worktrees(ui, ws, view, home);
+                action = entry(ui, &mut view.path, c, home).or(selected).or(approved);
                 if !state.running && !state.show_details {
                     action = state
                         .remote
-                        .picker(ui, tab, c)
+                        .picker(ui, tab, c, home)
                         .map(Action::from)
                         .or(action.take());
                 }
                 if !state.running && !state.show_details {
-                    action = super::super::hosting::picker::draw(ui, &mut view.hosting, c)
+                    action = super::super::hosting::picker::draw(ui, &mut view.hosting, c, home)
                         .or(action.take());
                 }
                 action = state.status(ui, c).or(action.take());
@@ -95,6 +97,7 @@ fn approval(ui: &mut Ui, view: &View, c: &ChromeColors) -> Option<Action> {
         );
         return None;
     }
+    // Trust applies to this exact absolute path (ADR 0063).
     let path = RichText::new(folder.as_str()).monospace().strong();
     ui.add(egui::Label::new(path).wrap().selectable(true));
     ui.label("Only open folders you trust. Git can run programs configured by a repository, even when reading changes.");
@@ -121,7 +124,7 @@ fn approval(ui: &mut Ui, view: &View, c: &ChromeColors) -> Option<Action> {
     clicked.then(|| Action::Read(GitQuery::Approve(folder.clone())))
 }
 
-fn worktrees(ui: &mut Ui, ws: &WorkspaceView, view: &View) -> Option<Action> {
+fn worktrees(ui: &mut Ui, ws: &WorkspaceView, view: &View, home: Option<&str>) -> Option<Action> {
     let mut seen = HashSet::new();
     let mut action = None;
     for term in &ws.terminals {
@@ -130,7 +133,8 @@ fn worktrees(ui: &mut Ui, ws: &WorkspaceView, view: &View) -> Option<Action> {
         if Some(path) == view.folder.as_ref() || !valid_folder(path) || !seen.insert(path) {
             continue;
         }
-        let button = Button::new(format!("{}   ·   {}", ctx.repo_name, path)).truncate();
+        let button =
+            Button::new(format!("{}   ·   {}", ctx.repo_name, shorten(path, home))).truncate();
         if ui
             .add_sized([ui.available_width(), 28.0], button)
             .on_hover_text(path.as_str())
@@ -142,27 +146,29 @@ fn worktrees(ui: &mut Ui, ws: &WorkspaceView, view: &View) -> Option<Action> {
     action
 }
 
-fn entry(ui: &mut Ui, path: &mut String, c: &ChromeColors) -> Option<Action> {
+fn entry(ui: &mut Ui, path: &mut String, c: &ChromeColors, home: Option<&str>) -> Option<Action> {
     ui.strong("Open Folder");
     // Keep one character beyond the cap so a pasted path cannot silently select its prefix.
     let edit = TextEdit::singleline(path)
-        .hint_text("/home/me/projects/repo")
+        .hint_text(if home.is_some() {
+            "~/projects/repo"
+        } else {
+            "/projects/repo"
+        })
         .char_limit(witty_protocol::MAX_ARG + 1);
     let entry = ui.add_sized([ui.available_width(), 28.0], edit);
     let enter = entry.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-    let valid = valid_folder(path);
+    let path = expand(path, home);
+    let valid = valid_folder(&path);
     if !valid && !path.is_empty() {
         ui.colored_label(
             c.warn_text,
-            "Use the full path to a local worktree or bare repository.",
+            "Enter a path to a local worktree or bare repository.",
         );
     }
     let open = ui.add_enabled(valid, Button::new("Open Folder")).clicked();
     if valid && (open || enter) {
-        return Some(Action::Open(
-            GitOpen::Folder(WirePath::new(path.as_str())?),
-            false,
-        ));
+        return Some(Action::Open(GitOpen::Folder(WirePath::new(path)?), false));
     }
     None
 }

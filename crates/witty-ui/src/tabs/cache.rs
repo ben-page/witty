@@ -207,6 +207,7 @@ impl TabBarCache {
             model.tabs,
             Labels {
                 decos: model.decos,
+                home: model.facts.home,
                 browser_path: model.browser_path,
             },
             font_key,
@@ -243,6 +244,7 @@ impl TabBarCache {
 #[derive(Clone, Copy)]
 pub(super) struct Labels<'a> {
     pub decos: &'a [TabDeco],
+    pub home: Option<&'a str>,
     pub browser_path: &'a dyn Fn(TabId) -> Option<&'a str>,
 }
 
@@ -250,7 +252,7 @@ pub(super) struct Labels<'a> {
 enum TabText<'a> {
     Title(&'a str, Option<&'a str>),
     Git(Option<&'a str>),
-    File(Option<&'a str>),
+    File(Option<&'a str>, Option<&'a str>),
 }
 
 impl Labels<'_> {
@@ -260,7 +262,7 @@ impl Labels<'_> {
             && let TabContentView::Git { folder, page, .. } = &tab.content
         {
             return if *page == GitPageView::Browser {
-                TabText::File((self.browser_path)(tab.id).or(folder.as_deref()))
+                TabText::File((self.browser_path)(tab.id).or(folder.as_deref()), self.home)
             } else {
                 TabText::Git(branch)
             };
@@ -281,14 +283,14 @@ impl TabText<'_> {
         self.hash(&mut h);
         let len = match self {
             Self::Title(title, _) => title.len(),
-            Self::Git(value) | Self::File(value) => value.map_or(0, str::len),
+            Self::Git(value) | Self::File(value, _) => value.map_or(0, str::len),
         };
         (id, len, h.finish())
     }
 
     fn git_title(self, budget: f32, glyph: impl Fn(char) -> f32, title: &mut String) {
         let (name, value) = match self {
-            Self::File(path) => ("Files", path),
+            Self::File(path, _) => ("Files", path),
             Self::Git(branch) => ("Git", branch),
             Self::Title(..) => return,
         };
@@ -300,8 +302,9 @@ impl TabText<'_> {
             budget - glyphs_width(name, &glyph, budget) - glyphs_width(" · ", &glyph, budget);
         let end = title.len();
         title.push_str(" · ");
-        if matches!(self, Self::File(_)) {
-            title.push_str(&crate::elide::cut_path_left(value, room, glyph).text);
+        if let Self::File(_, home) = self {
+            let path = crate::home_path::shorten(value, home);
+            title.push_str(&crate::elide::cut_path_left(&path, room, glyph).text);
         } else {
             crate::elide::elide_into(value, room, glyph, title);
         }

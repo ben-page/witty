@@ -21,7 +21,7 @@ fn rerun_dialog(
     launch: Option<LaunchSpec>,
     missing: Option<String>,
 ) -> Dialog {
-    crate::reopen::rerun_dialog(s, command, launch, missing).into()
+    crate::reopen::rerun_dialog(s, command, launch, missing, None).into()
 }
 
 /// `ws` with `held` as the commands its terminals hold.
@@ -210,6 +210,20 @@ fn closed(id: u64, last_command: Option<&str>) -> SessionView {
     s.cwd = Some(witty_protocol::WirePath::new("/var/log").expect("fits"));
     s.last_command = last_command.map(witty_protocol::WireText::cut);
     s
+}
+
+#[test]
+fn reopen_shows_the_home_path_without_changing_the_command() {
+    let mut app = ClientApp::keyboard_on_1();
+    app.profiles.home = Some("/var".into());
+    app.mirror
+        .set_closed(vec![closed(4, Some("cat /var/log/file"))]);
+    app.run(crate::command::Command::ReopenClosed(SessionId::from(4)));
+    let Some(Dialog::Reopen { label, command, .. }) = app.dialog.as_ref() else {
+        panic!("expected the reopen dialog");
+    };
+    assert!(label.contains("logs — ~/log"), "{label}");
+    assert_eq!(command, "cat /var/log/file");
 }
 
 #[test]

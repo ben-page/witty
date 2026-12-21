@@ -36,13 +36,7 @@ impl Add {
         ui.horizontal(|ui| view::title(ui, c, title, matches!(self, Self::Root)));
         ui.label(hint);
         ui.add_space(8.);
-        let enter = picker.path_field(
-            ui,
-            c,
-            files,
-            home,
-            "Type an absolute path or choose a folder below",
-        );
+        let field = picker.path_field(ui, c, files, home, "Type a path or choose a folder below");
         ui.add_space(10.);
         if let Some((path, children)) = picker.listing() {
             let mut next = None;
@@ -64,7 +58,8 @@ impl Add {
                         {
                             next = path.parent().map(Path::to_owned);
                         }
-                        let location = path.to_string_lossy();
+                        let path_text = path.to_string_lossy();
+                        let location = crate::home_path::shorten(&path_text, home);
                         ui.add(
                             Label::new(egui::RichText::new(location.as_ref()).color(c.strong))
                                 .truncate(),
@@ -90,9 +85,9 @@ impl Add {
                     });
             });
             if let Some(next) = next {
-                picker.list(ui.ctx(), files, &next, false);
+                picker.list(ui.ctx(), files, &next, false, home);
             }
         }
-        enter
+        field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
     }
 }

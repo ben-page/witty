@@ -100,17 +100,10 @@ pub(super) fn lines(layout: RowLayout, list_w: f32) -> Lines {
 /// `cwd` for a row: under `home` it starts with `~`; longer than
 /// `max_chars` characters it is `…` and its last `max_chars - 1`.
 pub(super) fn short_folder(cwd: &str, home: Option<&str>, max_chars: usize) -> String {
-    // `/home/u` matches `/home/u` and `/home/u/…`, never `/home/user2`; a
-    // home of `/` would match everything, so it never shortens.
-    let rest = home
-        .map(|h| h.trim_end_matches('/'))
-        .filter(|h| !h.is_empty())
-        .and_then(|h| cwd.strip_prefix(h))
-        .filter(|r| r.is_empty() || r.starts_with('/'));
-    let path = rest.map_or_else(|| cwd.to_owned(), |r| format!("~{r}"));
+    let path = crate::home_path::shorten(cwd, home);
     let n = path.chars().count();
     if n <= max_chars {
-        return path;
+        return path.into_owned();
     }
     let Some(keep) = max_chars.checked_sub(1) else {
         return String::new();

@@ -208,7 +208,10 @@ impl ClientApp {
                 launch,
                 missing,
             } => {
-                self.open_dialog(rerun_dialog(&s, &command, launch, missing).into());
+                self.open_dialog(
+                    rerun_dialog(&s, &command, launch, missing, self.profiles.home.as_deref())
+                        .into(),
+                );
             }
             Reopen::Send { msg, missing } => {
                 self.send(msg);
@@ -253,6 +256,7 @@ impl ClientApp {
         WindowFacts {
             focused: self.mirror.focused(),
             key_target: self.key_target(),
+            home: self.profiles.home.as_deref(),
             closed: self.mirror.closed(),
             tab_position: self.settings.tab_position(),
             has_selection: self.selection.is_some()

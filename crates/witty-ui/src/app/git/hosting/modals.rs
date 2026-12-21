@@ -15,13 +15,14 @@ pub(super) fn draw_all(
     ui: &mut Ui,
     hosting: &mut HostingState,
     c: &ChromeColors,
+    home: Option<&str>,
 ) -> Option<Action> {
     draw_delete_modal(ui, hosting, c)
         .or_else(|| draw_auth_modal(ui, hosting, c))
         .or_else(|| draw_create_repo_modal(ui, hosting, c))
         .or_else(|| draw_create_issue_modal(ui, hosting, c))
         .or_else(|| draw_create_pr_modal(ui, hosting, c))
-        .or_else(|| draw_checkout_modal(ui, hosting, c))
+        .or_else(|| draw_checkout_modal(ui, hosting, c, home))
 }
 
 fn draw_delete_modal(ui: &mut Ui, hosting: &mut HostingState, c: &ChromeColors) -> Option<Action> {
@@ -347,6 +348,7 @@ fn draw_checkout_modal(
     ui: &mut Ui,
     hosting: &mut HostingState,
     c: &ChromeColors,
+    home: Option<&str>,
 ) -> Option<Action> {
     let form = hosting.checkout_modal.as_mut()?;
     let mut action = None;
@@ -368,35 +370,36 @@ fn draw_checkout_modal(
                 .desired_width(f32::INFINITY),
         );
         let branch_ok = valid_name(form.branch.trim());
-        let path_ok = match form.mode {
-            CheckoutMode::Branch => true,
+        let path = match form.mode {
+            CheckoutMode::Branch => None,
             CheckoutMode::Worktree => {
-                ui.label("New linked worktree folder (absolute path):");
+                ui.label("New linked worktree folder");
                 ui.add(
                     TextEdit::singleline(&mut form.worktree_path)
                         .font(egui::TextStyle::Monospace)
-                        .hint_text("/home/me/projects/review-pr")
+                        .hint_text(if home.is_some() {
+                            "~/projects/review-pr"
+                        } else {
+                            "/projects/review-pr"
+                        })
                         .desired_width(f32::INFINITY),
                 );
-                valid_folder(form.worktree_path.trim())
+                Some(crate::home_path::expand(form.worktree_path.trim(), home))
             }
         };
         if let Some(err) = &form.error {
             ui.colored_label(c.error_text, err);
         }
+        let path_ok = path.as_deref().is_none_or(valid_folder);
         if ui
             .add_enabled(branch_ok && path_ok, Button::new("Review checkout…"))
             .clicked()
         {
-            let worktree_path = match form.mode {
-                CheckoutMode::Branch => None,
-                CheckoutMode::Worktree => WirePath::new(form.worktree_path.trim()),
-            };
             action = Some(Action::Hosting(HostingQuery::CheckoutPullRequest {
                 remote_name: WireName::cut(&form.remote_name),
                 number: form.number,
                 branch: WireName::cut(form.branch.trim()),
-                worktree_path,
+                worktree_path: path.and_then(WirePath::new),
             }));
         }
         None::<()>

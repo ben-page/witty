@@ -105,8 +105,10 @@ fn a_terminal_uses_its_live_tab_title_and_keeps_its_own_focus_target() {
     ws.tabs[0].title = WireName::cut("My review");
     ws.terminals.try_push(terminal(1)).expect("room");
     let mut app = showing(ws);
+    app.profiles.home = Some("/repo".into());
     click(&mut app, "Terminals");
     let out = app.frame(FrameIn::idle());
+    text(&out, "main  ·  ~");
     assert_eq!(sidebar_title(&out, "My review").len(), 1);
     let mut renamed = app.mirror.workspace().cloned().expect("workspace");
     renamed.tabs[0].title = WireName::cut("Renamed review");

@@ -146,6 +146,7 @@ impl GitUi {
         area: Rect,
         mirror: &crate::mirror::Mirror,
         colors: &crate::chrome::ChromeColors,
+        home: Option<&str>,
         enabled: bool,
     ) -> Option<Action> {
         let tab = self.active?;
@@ -178,8 +179,8 @@ impl GitUi {
                     if !enabled {
                         ui.disable();
                     }
-                    let action = panel::draw(ui, mirror, tab, view, colors, state);
-                    if enabled && let Some(a) = state.overlay(ui, tab, view, colors) {
+                    let action = panel::draw(ui, mirror, tab, view, colors, state, home);
+                    if enabled && let Some(a) = state.overlay(ui, tab, view, colors, home) {
                         return Some(a);
                     }
                     action
@@ -296,7 +297,14 @@ impl ClientApp {
         if let Some(view) = self.git.views.get_mut(&tab) {
             view.sidebar.width = preferred;
         }
-        let action = self.git.draw(ui, area, &self.mirror, &self.chrome, enabled);
+        let action = self.git.draw(
+            ui,
+            area,
+            &self.mirror,
+            &self.chrome,
+            self.profiles.home.as_deref(),
+            enabled,
+        );
         if let Some(width) = self.git.views.get(&tab).and_then(|v| v.sidebar.width)
             && preferred != Some(width)
         {

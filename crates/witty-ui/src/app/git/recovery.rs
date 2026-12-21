@@ -128,7 +128,7 @@ impl State {
                     if page == Page::Log { 820. } else { 560. },
                     |ui, footer| {
                         ui.heading(page.title());
-                        ui.weak(cx.data.root.as_str());
+                        cx.show_root(ui);
                         ui.add_space(8.);
                         if cx.generation != self.generation {
                             ui.colored_label(cx.c.warn_text, "The snapshot changed");

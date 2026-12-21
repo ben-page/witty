@@ -81,6 +81,7 @@ fn full(f: &Fixture) -> WindowFacts<'_> {
     WindowFacts {
         focused: Some(term()),
         key_target: Some(term()),
+        home: None,
         closed: &f.closed,
         tab_position: TabPosition::Top,
         has_selection: true,
@@ -1136,10 +1137,10 @@ fn session_labels_show_the_folder() {
     let mut s = SessionView::default();
     s.title = witty_protocol::WireName::cut("vim");
     s.cwd = Some(witty_protocol::WirePath::new("/tmp").expect("fits"));
-    assert_eq!(session_label(&s), "vim — /tmp");
+    assert_eq!(session_label(&s, None), "vim — /tmp");
     s.cwd = None;
     s.title = witty_protocol::WireName::default();
-    assert_eq!(session_label(&s), "(untitled)");
+    assert_eq!(session_label(&s, None), "(untitled)");
 }
 
 /// The entries of the Tab menu's submenu `label`.
@@ -1230,14 +1231,17 @@ fn tab_keyboard_entries_follow_the_active_tab_and_show_shortcuts() {
 fn recently_closed_cuts_a_deep_folder_from_the_left() {
     let deep = format!("/home/{}/project", "d".repeat(40));
     let s = closed_session(7, "notes", Some(&deep));
-    let label = closed_label(&s).text;
+    let label = closed_label(&s, None).text;
     let folder = label.strip_prefix("notes — ").unwrap();
     assert!(
         folder.starts_with('…') && folder.ends_with("/project"),
         "{label}"
     );
     assert_eq!(folder.chars().count(), 32);
-    assert!(session_label(&s).ends_with(&deep), "the dialog's is whole");
+    assert!(
+        session_label(&s, None).ends_with(&deep),
+        "the dialog's is whole"
+    );
 }
 
 #[test]
@@ -1250,9 +1254,12 @@ fn go_to_tab_and_recently_closed_cut_long_titles() {
     let sub = tab_sub(&full(&f), "Go to Tab");
     assert_eq!(sub[1].label, cut);
     // A short folder is kept whole.
-    assert_eq!(closed_label(&f.closed[0]).text, format!("{cut} — /tmp"));
     assert_eq!(
-        session_label(&f.closed[0]),
+        closed_label(&f.closed[0], None).text,
+        format!("{cut} — /tmp")
+    );
+    assert_eq!(
+        session_label(&f.closed[0], None),
         format!("{long} — /tmp"),
         "the dialog's"
     );

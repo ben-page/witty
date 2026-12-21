@@ -1,5 +1,6 @@
 //! Tab details are laid out only while the pointer rests on the tab.
 use super::TabInput;
+use crate::home_path::shorten;
 use egui::Ui;
 use witty_protocol::{BranchView, GitOperationView, GitSnapshot, LayoutNode, TabContentView};
 
@@ -81,15 +82,15 @@ pub(super) fn show(ui: &mut Ui, tab: &TabInput<'_>) {
             if let Some(git) = tab.git.get(&tab.view.id) {
                 detail(ui, "Last status", &git.status);
                 if let Some(dir) = path.filter(|p| *p != git.root) {
-                    detail(ui, "Directory", dir);
+                    detail(ui, "Directory", &shorten(dir, tab.home));
                 }
                 detail(
                     ui,
                     if git.bare { "Repository" } else { "Worktree" },
-                    &git.root,
+                    &shorten(&git.root, tab.home),
                 );
                 if !git.bare && git.repo != git.root {
-                    detail(ui, "Git directory", &git.repo);
+                    detail(ui, "Git directory", &shorten(&git.repo, tab.home));
                 }
                 detail(ui, "Branch", &git.branch);
                 if let Some(name) = &git.upstream {
@@ -99,7 +100,7 @@ pub(super) fn show(ui: &mut Ui, tab: &TabInput<'_>) {
                     detail(ui, "HEAD", id);
                 }
             } else if let Some(dir) = path {
-                detail(ui, "Directory", dir);
+                detail(ui, "Directory", &shorten(dir, tab.home));
                 if let Some(branch) = &tab.face.deco.branch {
                     detail(ui, "Branch", branch);
                 }
@@ -134,15 +135,15 @@ fn terminal(ui: &mut Ui, tab: &TabInput<'_>, focused: witty_protocol::TerminalId
     let context = term.and_then(|t| t.context.as_ref());
     let worktree = context.map_or(deco.repo_path.as_deref(), |ctx| ctx.worktree.as_deref());
     if let Some(dir) = tab.view.cwd.as_deref().filter(|dir| Some(*dir) != worktree) {
-        detail(ui, "Directory", dir);
+        detail(ui, "Directory", &shorten(dir, tab.home));
     }
     if let Some(name) = deco.repo_label.as_ref().or(deco.repo_name.as_ref()) {
         detail(ui, "Repository", name);
     }
     if let Some(root) = worktree {
-        detail(ui, "Worktree", root);
+        detail(ui, "Worktree", &shorten(root, tab.home));
     } else if let Some(ctx) = context {
-        detail(ui, "Git directory", &ctx.repo);
+        detail(ui, "Git directory", &shorten(&ctx.repo, tab.home));
     }
     match context.map(|ctx| &ctx.branch) {
         Some(BranchView::Named(branch)) => detail(ui, "Branch", branch),

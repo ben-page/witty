@@ -38,6 +38,7 @@ pub(super) fn draw(
     view: &mut View,
     c: &ChromeColors,
     state: &mut write::State,
+    home: Option<&str>,
 ) -> Option<Action> {
     ui.painter().rect_filled(ui.max_rect(), 0.0, c.field);
     let style = ui.style_mut();
@@ -60,7 +61,7 @@ pub(super) fn draw(
             ui.centered_and_justified(Ui::spinner);
             return None;
         }
-        return picker::draw(ui, mirror.workspace()?, tab, view, c, state);
+        return picker::draw(ui, mirror.workspace()?, tab, view, c, state, home);
     }
     let action = toolbar(ui, mirror, tab, view, c, state);
     if view.page() == GitPageView::Browser {
@@ -76,16 +77,7 @@ pub(super) fn draw(
             .inner
             .or(action);
     }
-    contents(
-        ui,
-        mirror,
-        tab,
-        view,
-        c,
-        state,
-        ui.available_width() < COMPACT,
-    )
-    .or(action)
+    contents(ui, mirror, tab, view, c, state, home).or(action)
 }
 
 /// egui remembers a panel per tab, including automatic clamps. Keep the workspace's
@@ -207,22 +199,23 @@ fn contents(
     view: &mut View,
     c: &ChromeColors,
     state: &mut write::State,
-    compact: bool,
+    home: Option<&str>,
 ) -> Option<Action> {
+    let compact = ui.available_width() < COMPACT;
     let board = view.board.as_ref()?;
     let data = &board.data;
     if view.sidebar.hosting {
         return egui::CentralPanel::default()
             .frame(frame(c, c.field))
             .show(ui, |ui| {
-                super::hosting::views::draw(ui, &mut view.hosting, data, c, compact)
+                super::hosting::views::draw(ui, &mut view.hosting, data, c, compact, home)
             })
             .inner;
     }
     if view.sidebar.terminals {
         return egui::CentralPanel::default()
             .frame(frame(c, c.field))
-            .show(ui, |ui| navigation::terminals(ui, mirror, data, c))
+            .show(ui, |ui| navigation::terminals(ui, mirror, data, c, home))
             .inner;
     }
     let page = view.page();
@@ -240,6 +233,7 @@ fn contents(
             selected: selection.clone(),
             commit: view.review.here.commit.as_ref(),
             patch: view.patch_id,
+            home,
             background: None,
         };
         let mut list = |ui: &mut Ui| {

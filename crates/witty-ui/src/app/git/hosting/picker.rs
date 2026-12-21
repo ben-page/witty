@@ -15,6 +15,7 @@ pub(in crate::app::git) fn draw(
     ui: &mut Ui,
     hosting: &mut HostingState,
     c: &ChromeColors,
+    home: Option<&str>,
 ) -> Option<Action> {
     let mut action = None;
     ui.separator();
@@ -34,7 +35,7 @@ pub(in crate::app::git) fn draw(
     });
 
     if !hosting.picker_open {
-        if let Some(a) = modals::draw_all(ui, hosting, c) {
+        if let Some(a) = modals::draw_all(ui, hosting, c, home) {
             action = Some(a);
         }
         return action;
@@ -187,7 +188,7 @@ pub(in crate::app::git) fn draw(
         }
     }
 
-    if let Some(a) = modals::draw_all(ui, hosting, c) {
+    if let Some(a) = modals::draw_all(ui, hosting, c, home) {
         action = Some(a);
     }
     action

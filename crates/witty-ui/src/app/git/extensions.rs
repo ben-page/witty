@@ -112,7 +112,7 @@ impl State {
                     if page == Page::Signature { 500. } else { 720. },
                     |ui, _footer| {
                         ui.heading(page.title());
-                        ui.weak(cx.data.root.as_str());
+                        cx.show_root(ui);
                         ui.add_space(8.);
                         if self.generation != cx.generation {
                             ui.colored_label(cx.c.warn_text, "Snapshot changed");
@@ -147,7 +147,7 @@ impl State {
         }
         if let Some(Details::Parent(parent)) = &self.details {
             if let Some(path) = parent {
-                ui.label(path.as_str());
+                ui.label(crate::home_path::shorten(path, cx.home).as_ref());
                 if ui.button("Return to parent").clicked() {
                     return Some(Intent::Parent(path.clone()));
                 }
@@ -172,7 +172,7 @@ impl State {
             });
         let row = u32::try_from(self.selected).ok()?;
         let selected = entries.get(self.selected)?;
-        ui.label(selected.as_str());
+        ui.label(crate::home_path::shorten(selected, cx.home).as_ref());
         ui.weak("Initialize registers the URL. Update checks out the recorded commit. Sync copies a changed URL from .gitmodules.");
         ui.horizontal_wrapped(|ui| {
             if ui.button("Open").clicked() {

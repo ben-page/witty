@@ -43,6 +43,7 @@ impl Window {
             selected: None,
             commit: None,
             patch: None,
+            home: None,
             background: None,
         };
         let input = egui::RawInput {

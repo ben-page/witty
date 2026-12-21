@@ -225,8 +225,9 @@ Click the branch on a terminal tab to review that worktree. On [agent tabs](#bra
 branch link is hidden by default. Press **Ctrl+Shift+G** or choose **File → Open Git**,
 **▾ → Open Git**, or **Open Git** in the command palette or a terminal's right-click menu. In the
 Overview, right-click a worktree in the current workspace. In a split, the focused pane supplies the folder.
-If there's no local Git context, choose a known worktree or type the full path to a local repository
-root under **Open Folder**.
+If there's no local Git context, choose a known worktree or enter a repository path under
+**Open Folder**. You can use `~` for your home directory, as in `~/projects/api`. Witty expands it
+before asking you to trust a repository. **Copy Path** copies the absolute path.
 
 Press **Ctrl+Shift+B** or choose **File Browser** from the File or **▾** menu to browse committed files at HEAD in a separate tab.
 The tree and preview fill the tab. For a different revision, select a commit in **History** and choose **File Tree**.
@@ -703,7 +704,7 @@ a summary. The diff displays up to 100,000 rows and highlights up to 65,536 matc
 
 Each terminal tab shows the context of its focused terminal. Unless you rename the tab, a Git tab
 shows the branch (for example, **Git · main**). A File Browser tab shows the worktree path at
-the root. Open a folder or preview a file to see its repository-relative path, such as
+the root, for example **Files · ~/projects/api**. Open a folder or preview a file to see its repository-relative path, such as
 **Files · src/main.rs**. Long paths keep the end so the filename stays visible.
 
 Hover over a tab title or its branch to see the workspace, status, directory, worktree and full branch name when available.
@@ -765,8 +766,8 @@ A running workspace opens in its existing location.
 For a saved folder without a running workspace, Witty starts the default profile there using the
 [usual directory rules](#choosing-a-directory).
 
-- **Add workspace…** saves a single folder, with or without Git. Type an absolute path or pick
-  a subfolder. **Home** returns to your home directory and **↑ Up** goes to the parent folder.
+- **Add workspace…** saves a single folder, with or without Git. Type a path such as `~/projects/api`
+  or pick a subfolder. **Home** returns to your home directory and **↑ Up** goes to the parent folder.
   **Browse…** lists the folders at the path you typed. Choose **Add** to save the folder.
 - **Add scan root…** searches that folder and its subfolders once. Add as many roots as you need.
   Witty finds Git repositories, including nested repositories, without invoking Git.
@@ -785,7 +786,8 @@ You can rebind `workspace_manager` under Settings → Shortcuts.
 
 ### Choosing a directory
 
-Use **Browse…** or type an absolute path in **Directory**. The first terminal starts there. If Git recognizes
+Use **Browse…** or type an absolute path, `~` or a path starting with `~/` in **Directory**.
+The first terminal starts there. If Git recognizes
 the directory as part of a repository, Witty associates the workspace with the repository shared by all
 its worktrees. For example, choosing `/projects/api` also covers a linked worktree at `/scratch/fix`.
 New and reopened terminal tabs in those worktrees go to this workspace even with **A workspace per repository**

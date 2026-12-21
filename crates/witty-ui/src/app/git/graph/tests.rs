@@ -87,6 +87,7 @@ impl Screen {
                     selected: None,
                     commit: None,
                     patch: None,
+                    home: None,
                     background: None,
                 },
                 &mut write::State::default(),

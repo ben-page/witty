@@ -88,12 +88,13 @@ pub(crate) fn rerun_dialog(
     command: &str,
     launch: Option<LaunchSpec>,
     missing: Option<String>,
+    home: Option<&str>,
 ) -> ReopenQuestion {
     ReopenQuestion {
         launch,
         missing,
         session: s.id,
         command: visible_controls(command),
-        label: format!("Reopen “{}”? Its last command was:", session_label(s)),
+        label: format!("Reopen “{}”? Its last command was:", session_label(s, home)),
     }
 }

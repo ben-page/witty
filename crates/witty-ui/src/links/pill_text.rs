@@ -66,18 +66,6 @@ fn push_shown(out: &mut String, s: &str) {
     out.extend(s.chars().skip(count - tail).map(shown));
 }
 
-/// `path` with `home` shown as `~` (`home` itself, or a path under it).
-fn shorten_home<'a>(path: &'a str, home: Option<&str>) -> std::borrow::Cow<'a, str> {
-    let home = home
-        .map(|h| h.trim_end_matches('/'))
-        .filter(|h| !h.is_empty());
-    match home.and_then(|h| path.strip_prefix(h)) {
-        Some("") => "~".into(),
-        Some(rest) if rest.starts_with('/') => format!("~{rest}").into(),
-        _ => path.into(),
-    }
-}
-
 /// The notice for a link that failed to open: "Couldn't open {target}: {error}", both escaped and
 /// shortened as the pill shows them, and a file's `home` shown as `~` (`path`: `target` is a file,
 /// not an address).
@@ -89,7 +77,7 @@ pub(crate) fn open_failure_notice(
     home: Option<&str>,
 ) -> String {
     let shown = if path {
-        shorten_home(target, home)
+        crate::home_path::shorten(target, home)
     } else {
         target.into()
     };
@@ -106,7 +94,7 @@ pub(crate) fn open_failure_notice(
 #[must_use]
 pub(crate) fn not_for_desktop_notice(path: &str, text: bool, home: Option<&str>) -> String {
     let mut notice = String::from("Witty won't hand ");
-    push_shown(&mut notice, &shorten_home(path, home));
+    push_shown(&mut notice, &crate::home_path::shorten(path, home));
     notice.push_str(" to the desktop");
     if text {
         notice.push_str("; set [links] editor to open it");
@@ -168,7 +156,7 @@ pub(crate) fn pill_text(
             p.push(url, true);
         }
         LinkTargetView::File { path, line, .. } => {
-            let shown = shorten_home(path, home);
+            let shown = crate::home_path::shorten(path, home);
             match facts.map(|f| f.kind) {
                 Some(FileKind::Text) => {
                     open_with(&mut p);

@@ -196,6 +196,7 @@ fn wait_for_patch(app: &mut ClientApp) {
 fn the_window_opens_a_worktree_reads_both_views_and_returns_to_the_agent() {
     let mut app = ClientApp::keyboard_on_1();
     let mut ws = app.mirror.workspace().cloned().expect("workspace");
+    app.profiles.home = Some("/repo".into());
     let root = WirePath::new("/repo").expect("path");
     let mut t = tab(9);
     if let TabContentView::Git { source, .. } = &mut t.content {
@@ -217,6 +218,7 @@ fn the_window_opens_a_worktree_reads_both_views_and_returns_to_the_agent() {
     app.show(ws);
     app.frame(FrameIn::idle().after(0.05));
     new_target(&mut app, workspace);
+    text(&app.frame(FrameIn::idle()), "/repo");
     click(&mut app, "Trust and Open");
     let (id, q) = read_sent(&app);
     assert_eq!(q, GitQuery::Approve(root.clone()));
@@ -297,6 +299,7 @@ fn typing_pasting_and_confirming_a_folder_do_not_reach_the_hidden_shell() {
     let mut app = ClientApp::keyboard_on_1();
     let mut ws = app.mirror.workspace().cloned().expect("workspace");
     let workspace = ws.id;
+    app.profiles.home = Some("/local".into());
     let mut picker = tab(9);
     picker.content = TabContentView::Git {
         folder: None,
@@ -308,8 +311,8 @@ fn typing_pasting_and_confirming_a_folder_do_not_reach_the_hidden_shell() {
     app.show(ws);
     app.frame(FrameIn::idle());
     new_target(&mut app, workspace);
-    click(&mut app, "/home/me/projects/repo");
-    app.frame(vec![crate::test_events::text("/local/")]);
+    click(&mut app, "~/projects/repo");
+    app.frame(vec![crate::test_events::text("~/")]);
     app.frame(vec![egui::Event::Paste("folder".to_owned())]);
     app.frame(crate::test_events::tap(egui::Key::Enter));
     let sent = app.take_sent();

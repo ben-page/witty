@@ -9,18 +9,19 @@ use witty_protocol::{
 };
 
 fn destination(ui: &mut Ui, cx: &Context<'_>, text: &mut String) -> Option<WirePath> {
-    field(ui, cx, text, "Absolute path to a new folder");
+    field(ui, cx, text, "Path to a new folder");
     if text.is_empty() {
         return None;
     }
-    if !witty_core::git::valid_folder(text) || text.ends_with('/') {
+    let text = crate::home_path::expand(text, cx.home);
+    if !witty_core::git::valid_folder(&text) || text.ends_with('/') {
         ui.colored_label(
             cx.c.warn_text,
-            "Enter a full absolute path without a trailing slash.",
+            "Enter a folder path without a trailing slash.",
         );
         return None;
     }
-    WirePath::new(text.as_str())
+    WirePath::new(text)
 }
 
 impl State {
@@ -42,7 +43,8 @@ impl State {
                 .find(|w| w.branch == r.name && !w.prunable)
         {
             ui.weak("Already checked out in");
-            ui.label(w.path.as_str());
+            ui.label(crate::home_path::shorten(&w.path, cx.home).as_ref())
+                .on_hover_text(w.path.as_str());
             return ui
                 .button("Open checkout")
                 .clicked()
@@ -79,7 +81,8 @@ impl State {
         };
         let w = cx.data.worktrees.get(row as usize)?;
         ui.add_space(8.);
-        ui.strong(w.path.as_str());
+        ui.strong(crate::home_path::shorten(&w.path, cx.home))
+            .on_hover_text(w.path.as_str());
         ui.label(w.branch.as_str());
         if w.prunable {
             ui.colored_label(

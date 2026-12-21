@@ -309,6 +309,7 @@ pub(super) fn terminals(
     mirror: &Mirror,
     data: &GitSnapshot,
     c: &ChromeColors,
+    home: Option<&str>,
 ) -> Option<Action> {
     let mut action = None;
     let ws = mirror.workspace()?;
@@ -322,7 +323,11 @@ pub(super) fn terminals(
             action = Some(Action::Shell(data.root.clone()));
         }
     });
-    ui.label(format!("{}  ·  {}", data.branch, data.root));
+    ui.label(format!(
+        "{}  ·  {}",
+        data.branch,
+        crate::home_path::shorten(&data.root, home)
+    ));
     ui.separator();
     if entries(mirror, data).next().is_none() {
         ui.weak("No terminals in this worktree");

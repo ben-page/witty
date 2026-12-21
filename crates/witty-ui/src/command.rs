@@ -202,6 +202,8 @@ pub struct WindowFacts<'a> {
     /// focus, else the focused pane (what Close Pane, Paste and Select All
     /// act on).
     pub key_target: Option<TerminalId>,
+    /// Local home directory for paths in tab and session labels.
+    pub home: Option<&'a str>,
     /// Recently closed sessions, newest first.
     pub closed: &'a [SessionView],
     /// The current tab position.
@@ -256,6 +258,7 @@ impl WindowFacts<'static> {
         Self {
             focused: None,
             key_target: None,
+            home: None,
             closed: &[],
             tab_position: TabPosition::default(),
             has_selection: false,
