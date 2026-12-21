@@ -6,7 +6,7 @@ use witty_preview::{FileFacts, FileKind};
 use witty_protocol::{AttachTo, ClientMsg, WireName, WirePath, WorkspaceSummary};
 
 use crate::app::tab_bar_tests::with_tabs;
-use crate::app::test_support::{AREA, FakeFiles, FrameIn, text};
+use crate::app::test_support::{AREA, FakeFiles, FrameIn, shapes, text};
 use crate::app::{ClientApp, Dialog};
 use crate::command::Command;
 
@@ -98,6 +98,54 @@ fn opening_a_running_folder_reuses_its_workspace_after_the_list_changes() {
     }]);
     let row = at(&mut app, "My project");
     app.click_dialog(row);
+    assert!(app.take_sent().contains(&ClientMsg::SwitchWorkspace {
+        to: AttachTo::Workspace(5.into()),
+        launch: None
+    }));
+}
+
+#[test]
+fn a_discovered_repository_shows_only_its_running_workspace() {
+    let (mut app, _rx) = manager();
+    at(&mut app, "project");
+    app.set_workspaces(vec![WorkspaceSummary {
+        id: 5.into(),
+        name: WireName::cut("My project"),
+        repo: WirePath::new("/src/project/.git"),
+        ..Default::default()
+    }]);
+    let out = app.show_dialog(AREA, 5, vec![]);
+    assert!(
+        !shapes(&out)
+            .iter()
+            .any(|s| matches!(s, egui::Shape::Text(t) if t.galley.text() == "project"))
+    );
+    let path = text(&out, "/src/project").1;
+    assert!((path.center().y - text(&out, "My project").1.center().y).abs() < 1.);
+    app.click_dialog(path.center());
+    assert!(app.take_sent().contains(&ClientMsg::SwitchWorkspace {
+        to: AttachTo::Workspace(5.into()),
+        launch: None
+    }));
+}
+
+#[test]
+fn a_repository_adopted_during_the_folder_check_is_reused() {
+    let (mut app, _rx) = manager();
+    at(&mut app, "notes");
+    app.frame(FrameIn::new(vec![egui::Event::Text("notes".into())]));
+    app.frame(FrameIn::new(crate::test_events::tap(egui::Key::Enter)));
+    app.set_workspaces(vec![WorkspaceSummary {
+        id: 5.into(),
+        name: WireName::cut("Notes team"),
+        repo: WirePath::new("/notes/.git"),
+        ..Default::default()
+    }]);
+    let start = Instant::now();
+    while app.dialog.is_open() {
+        app.frame(FrameIn::idle());
+        assert!(start.elapsed() < Duration::from_secs(2));
+    }
     assert!(app.take_sent().contains(&ClientMsg::SwitchWorkspace {
         to: AttachTo::Workspace(5.into()),
         launch: None

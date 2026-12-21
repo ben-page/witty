@@ -42,23 +42,27 @@ struct Named<'a> {
     folder: Cow<'a, str>,
 }
 
+/// The folder for a Git common directory. A submodule's Git directory
+/// (`/a/witty/.git/modules/sub`) reads as a folder of the parent (`/a/witty/sub`).
+pub(crate) fn repo_folder(id: &str) -> Cow<'_, str> {
+    let id = without_end_slash(id);
+    let folder = match id.strip_suffix("/.git") {
+        Some("") => "/",
+        Some(parent) => parent,
+        None => id,
+    };
+    if folder.contains("/.git/modules/") {
+        Cow::Owned(folder.replace("/.git/modules/", "/"))
+    } else {
+        Cow::Borrowed(folder)
+    }
+}
+
 impl<'a> Named<'a> {
-    /// The repository of `c`. Its folder is its id without the `/.git` at the end; a submodule's id is inside its
-    /// parent's git folder (`/a/witty/.git/modules/sub`), and reads as a folder of the parent (`/a/witty/sub`).
     fn repo(c: &'a ContextView) -> Self {
-        let id = without_end_slash(&c.repo);
-        let folder = match id.strip_suffix("/.git") {
-            Some("") => "/",
-            Some(parent) => parent,
-            None => id,
-        };
         Self {
             name: &c.repo_name,
-            folder: if folder.contains("/.git/modules/") {
-                Cow::Owned(folder.replace("/.git/modules/", "/"))
-            } else {
-                Cow::Borrowed(folder)
-            },
+            folder: repo_folder(&c.repo),
         }
     }
 

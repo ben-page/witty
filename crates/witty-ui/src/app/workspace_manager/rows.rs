@@ -1,4 +1,4 @@
-//! Join live workspaces to saved folders by their explicit starting directory.
+//! Join live workspaces to saved folders by starting directory or adopted repository.
 //! Cache the sorted names and filtered indices between changes, drawing only visible rows.
 
 use std::collections::HashSet;
@@ -131,6 +131,18 @@ pub(super) struct Rows {
     reveal: bool,
 }
 
+/// A chosen folder distinguishes linked worktrees. For an automatically
+/// adopted repository, use its folder only when it is in the manager.
+pub(super) fn live_folder<'a>(
+    workspace: &'a WorkspaceSummary,
+    saved: &'a WorkspaceCatalog,
+) -> Option<&'a str> {
+    workspace.directory.as_deref().or_else(|| {
+        let folder = crate::context::repo_folder(workspace.repo.as_deref()?);
+        saved.folders.get(folder.as_ref()).map(String::as_str)
+    })
+}
+
 impl Rows {
     pub(super) fn refresh(
         &mut self,
@@ -141,7 +153,7 @@ impl Rows {
         self.all.clear();
         let mut running = HashSet::new();
         for workspace in live {
-            let path = workspace.directory.as_deref();
+            let path = live_folder(workspace, saved);
             running.extend(path);
             self.all.push(Row::new(
                 &workspace.name,

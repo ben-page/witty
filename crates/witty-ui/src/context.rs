@@ -9,7 +9,7 @@
 
 mod labels;
 
-pub(crate) use labels::{RepoLabels, WorktreeLabels, worktree_key};
+pub(crate) use labels::{RepoLabels, WorktreeLabels, repo_folder, worktree_key};
 use witty_config::Rgb;
 use witty_protocol::{BranchView, WorkspaceView};
 

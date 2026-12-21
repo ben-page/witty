@@ -360,15 +360,17 @@ impl ClientApp {
                 .picker
                 .check(&self.ctx, &self.files, Some(path), home),
             Pick::Create(path) => {
-                self.close_answered_dialog();
-                self.close_overlay(true);
-                if let Some(ws) = self
+                // A workspace may have appeared while the folder was being checked.
+                let running = self
                     .workspaces
                     .list
                     .iter()
-                    .find(|ws| ws.directory.as_ref() == Some(&path))
-                {
-                    self.open_managed_workspace(ws.id);
+                    .find(|ws| rows::live_folder(ws, &manager.snapshot) == Some(path.as_str()))
+                    .map(|ws| ws.id);
+                self.close_answered_dialog();
+                self.close_overlay(true);
+                if let Some(id) = running {
+                    self.open_managed_workspace(id);
                 } else {
                     self.create_in_folder(None, path);
                 }
