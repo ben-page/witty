@@ -238,6 +238,8 @@ pub struct GitSnapshot {
     pub incomplete: bool,
     /// Older history exists.
     pub more_commits: bool,
+    /// Remote name and branch from each local remote-tracking HEAD, for display only.
+    pub remote_heads: WireVec<(WireText<1024>, WireText<1024>), MAX_REFS>,
 }
 
 /// Display fields for a changed path.

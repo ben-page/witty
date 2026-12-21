@@ -109,6 +109,17 @@ impl TryFrom<&Snapshot> for GitSnapshot {
             graph: crate::review::history::Graph::initial(s),
             incomplete: s.incomplete,
             more_commits: s.more_commits,
+            remote_heads: WireVec::cut(
+                s.remote_heads
+                    .iter()
+                    .filter_map(|(remote, branch)| {
+                        Some((
+                            WireText::try_new(remote.as_str()).ok()?,
+                            WireText::try_new(branch.as_str()).ok()?,
+                        ))
+                    })
+                    .collect(),
+            ),
         })
     }
 }

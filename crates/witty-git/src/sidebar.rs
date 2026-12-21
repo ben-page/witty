@@ -50,6 +50,11 @@ impl Run<'_> {
             let (kind, id, peeled_kind, peeled_id, symbolic) =
                 (next()?, next()?, next()?, next()?, next()?);
             if !symbolic.is_empty() {
+                if kind == b"commit"
+                    && let Some(pair) = remote_head(name, symbolic)
+                {
+                    s.remote_heads.push(pair);
+                }
                 continue;
             }
             let (category, short) = if let Some(branch) = name.strip_prefix(b"refs/heads/") {
@@ -179,6 +184,20 @@ fn submodule_path(root: &str, relative: &[u8]) -> Option<String> {
     }
     let full = format!("{}/{path}", root.trim_end_matches('/'));
     valid_folder(&full).then_some(full)
+}
+
+// This is display metadata only. Never turn a symbolic ref into a selectable tip.
+fn remote_head(name: &[u8], symbolic: &[u8]) -> Option<(String, String)> {
+    let remote = std::str::from_utf8(name)
+        .ok()?
+        .strip_prefix("refs/remotes/")?
+        .strip_suffix("/HEAD")?;
+    let branch = std::str::from_utf8(symbolic)
+        .ok()?
+        .strip_prefix("refs/remotes/")?
+        .strip_prefix(remote)?
+        .strip_prefix('/')?;
+    (valid_name(remote) && valid_name(branch)).then(|| (remote.to_owned(), branch.to_owned()))
 }
 
 fn lines(output: &Output) -> impl Iterator<Item = &[u8]> {

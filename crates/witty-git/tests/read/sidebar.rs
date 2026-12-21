@@ -102,3 +102,23 @@ fn submodule_navigation_uses_indexed_relative_paths_without_following_includes()
     assert!(s.incomplete);
     assert!(s.submodules.is_empty());
 }
+
+#[test]
+fn remote_heads_name_only_their_own_default_branch() {
+    let (tmp, reader) = repo();
+    let a = tmp.path().join("repo");
+    git(&a, &["commit", "--allow-empty", "-m", "Root"]);
+    for remote in ["origin", "fork"] {
+        git(&a, &["remote", "add", remote, "/unused"]);
+    }
+    let target = "refs/remotes/origin/release/stable";
+    git(&a, &["update-ref", target, "HEAD"]);
+    git(&a, &["symbolic-ref", "refs/remotes/origin/HEAD", target]);
+    git(&a, &["symbolic-ref", "refs/remotes/fork/HEAD", target]);
+    let (_, s) = snapshot(&reader, &a);
+    assert_eq!(
+        s.remote_heads,
+        [("origin".to_owned(), "release/stable".to_owned())]
+    );
+    assert!(!s.references.iter().any(|r| r.name.ends_with("/HEAD")));
+}

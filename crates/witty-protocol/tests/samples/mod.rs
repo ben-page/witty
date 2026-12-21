@@ -1495,7 +1495,10 @@ wire_enum!(
     git_answer,
     GitAnswer,
     [
-        ("Snapshot", 0, GitAnswer::Snapshot(..) => GitAnswer::Snapshot(Box::default())),
+        ("Snapshot", 0, GitAnswer::Snapshot(..) => GitAnswer::Snapshot(Box::new(witty_protocol::GitSnapshot {
+            remote_heads: [(WireText::cut("r"), WireText::cut("b"))].into(),
+            ..Default::default()
+        }))),
         ("Preview", 1, GitAnswer::Preview { .. } => GitAnswer::Preview { text: WireText::cut("diff"), truncated: false }),
         ("Error", 2, GitAnswer::Error { .. } => GitAnswer::Error { message: WireText::cut("Offline"), reconnect: true }),
         ("History",3,GitAnswer::History(..)=>GitAnswer::History(Box::default())),

@@ -254,6 +254,8 @@ pub struct Snapshot {
     pub incomplete: bool,
     /// More history exists beyond this page.
     pub more_commits: bool,
+    /// Remote name and branch from each local remote-tracking HEAD, for display only.
+    pub remote_heads: Vec<(String, String)>,
 }
 
 /// A plain-text comparison, never interpreted as terminal output.

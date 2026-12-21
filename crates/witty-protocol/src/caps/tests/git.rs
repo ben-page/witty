@@ -136,6 +136,13 @@ fn largest_git_snapshot_round_trips() {
         },
         incomplete: true,
         more_commits: true,
+        remote_heads: WireVec::cut(vec![
+            (
+                WireText::cut("x".repeat(1024)),
+                WireText::cut("x".repeat(1024))
+            );
+            MAX_REFS
+        ]),
     };
     let msg = ServerMsg::GitResult {
         workspace: WorkspaceId(u64::MAX),
