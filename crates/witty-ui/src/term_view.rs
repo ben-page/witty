@@ -312,6 +312,10 @@ struct Asked {
     /// Until the terminal is seen at `sent`: the sizes an update may still
     /// show without anything else having resized it. `None` once seen.
     in_flight: Option<Stale>,
+    /// Whether something else sized the terminal: on when an update shows a
+    /// size no send of this window explains, off once it is seen at `sent`
+    /// (so it stays on through the take-back until that lands).
+    elsewhere: bool,
 }
 
 /// The sizes that are stale while a window's sends are in flight: the
@@ -396,6 +400,7 @@ impl ResizeTracker {
                 Asked {
                     sent: pane,
                     in_flight,
+                    elsewhere: false,
                 },
             );
             return Some(pane);
@@ -404,6 +409,7 @@ impl ResizeTracker {
             (None, _) => false,
             (Some(n), in_flight) if n == last.sent => {
                 *in_flight = None;
+                last.elsewhere = false;
                 false
             }
             (Some(_), None) => true,
@@ -413,6 +419,7 @@ impl ResizeTracker {
                 !stale.holds(n)
             }
         };
+        last.elsewhere |= taken;
         let send = if taken {
             in_use && now != Some(pane) && last.in_flight.is_none_or(|s| s.answered != now)
         } else {
@@ -427,6 +434,15 @@ impl ResizeTracker {
             None => last.in_flight = Some(Stale::new(now, pane)),
         }
         Some(pane)
+    }
+
+    /// Whether something else sized `term` (a preview typed into it) and it
+    /// has not been seen at the size its pane last sent since: its pane draws
+    /// it at its own size, bottom-left. Off for a pane's own sends in
+    /// flight and for a terminal with no record.
+    #[must_use]
+    pub fn sized_elsewhere(&self, term: TerminalId) -> bool {
+        self.0.get(&term).is_some_and(|a| a.elsewhere)
     }
 
     /// The size last sent for `term`, if any.

@@ -113,7 +113,7 @@ fn ctrl_alt_drag_selects_a_block_and_copies_it_as_one() {
     use crate::selection::SelKind;
     use witty_protocol::{Pos, PosRange, ScreenView};
     let mut app = stacked_with_panel();
-    let inner = app.drawn_grid(term(1));
+    let inner = app.pane_rects(term(1)).0;
     // The cell (col, row) of terminal 1 at `CELL_PX` (8 × 16 points).
     let at = |col: f32, row: f32| {
         pos2(
@@ -150,7 +150,7 @@ fn ctrl_alt_drag_selects_a_block_and_copies_it_as_one() {
 fn a_plain_drag_still_copies_a_stream() {
     use witty_protocol::{Pos, PosRange, ScreenView};
     let mut app = stacked_with_panel();
-    let inner = app.drawn_grid(term(1));
+    let inner = app.pane_rects(term(1)).0;
     let at = |col: f32, row: f32| {
         pos2(
             inner.left() + col * 8.0 + 4.0,
@@ -188,7 +188,7 @@ fn a_double_click_asks_for_the_word_with_the_configured_word_chars() {
     use witty_protocol::{Pos, ScreenView, SpanKind};
     let mut app = stacked_with_panel();
     app.settings.get_mut().selection.word_chars = "_".to_owned();
-    let inner = app.drawn_grid(term(1));
+    let inner = app.pane_rects(term(1)).0;
     double_click(&mut app, pos2(inner.left() + 4.0, inner.top() + 8.0));
     let spans: Vec<_> = app
         .take_sent()

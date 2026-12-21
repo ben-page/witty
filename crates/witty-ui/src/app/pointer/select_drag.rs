@@ -1,7 +1,11 @@
 //! The terminal selection drag: its head follows the pointer's cell, and held
 //! past its pane's top or bottom edge it keeps scrolling its terminal (#584)
 //! through the wheel's path ([`ClientApp::scroll`]), at the rate
-//! [`EdgeScroll`](crate::pointer::EdgeScroll) gives.
+//! [`EdgeScroll`](crate::pointer::EdgeScroll) gives. The edges are those of
+//! the grid the pane shows ([`ClientApp::shown`]): above a terminal sized
+//! elsewhere and larger than its pane, the drag scrolls history while the
+//! terminal's own top rows stay hidden above the pane, and the head stays on
+//! the top row the pane shows.
 //!
 //! Each pointer pass ticks it from where the pointer is, or was last seen in
 //! the drag: egui forgets the position the pass after the pointer leaves the

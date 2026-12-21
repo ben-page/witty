@@ -941,3 +941,45 @@ fn a_terminal_already_at_the_pane_size_is_not_taken_back() {
     let mut r = sized_80_by_24(t);
     assert_eq!(r.to_send(t, (100, 30), Some((100, 30)), true), None);
 }
+
+#[test]
+fn a_terminal_is_sized_elsewhere_from_a_takeover_until_seen_at_the_pane_size() {
+    let t = TerminalId::from(1);
+    let mut r = sized_80_by_24(t);
+    assert!(!r.sized_elsewhere(t), "at the size the pane sent");
+    // A preview's size, the window away: on.
+    assert_eq!(r.to_send(t, (80, 24), Some((60, 20)), false), None);
+    assert!(r.sized_elsewhere(t));
+    // The window takes it back: still on while updates show the old size.
+    assert_eq!(r.to_send(t, (80, 24), Some((60, 20)), true), Some((80, 24)));
+    assert!(r.sized_elsewhere(t));
+    assert_eq!(r.to_send(t, (80, 24), Some((60, 20)), true), None);
+    assert!(r.sized_elsewhere(t), "the take-back is in flight");
+    // Seen at the pane's size: off.
+    assert_eq!(r.to_send(t, (80, 24), Some((80, 24)), true), None);
+    assert!(!r.sized_elsewhere(t));
+}
+
+#[test]
+fn a_panes_own_send_in_flight_is_never_sized_elsewhere() {
+    let mut r = ResizeTracker::default();
+    let t = TerminalId::from(1);
+    // A new terminal at the server's first size, the pane's size in flight.
+    assert_eq!(
+        r.to_send(t, (146, 44), Some((80, 24)), true),
+        Some((146, 44))
+    );
+    assert_eq!(r.to_send(t, (146, 44), Some((80, 24)), true), None);
+    assert!(!r.sized_elsewhere(t));
+    // The window resizes while that is in flight.
+    assert_eq!(
+        r.to_send(t, (140, 40), Some((80, 24)), true),
+        Some((140, 40))
+    );
+    assert_eq!(r.to_send(t, (140, 40), Some((146, 44)), true), None);
+    assert!(!r.sized_elsewhere(t));
+    assert_eq!(r.to_send(t, (140, 40), Some((140, 40)), true), None);
+    assert!(!r.sized_elsewhere(t));
+    // An unknown terminal is not.
+    assert!(!r.sized_elsewhere(TerminalId::from(2)));
+}

@@ -28,7 +28,7 @@ fn a_cell_is_row_then_column_everywhere() {
     app.mirror.focus(term(1));
     // Positions are read from the layout a frame draws.
     app.settle();
-    let inner = app.drawn_grid(term(1));
+    let inner = app.pane_rects(term(1)).0;
     let at = pos2(
         inner.left() + f32::from(cell.col) * 8.0 + 4.0,
         inner.top() + f32::from(cell.row) * 16.0 + 8.0,

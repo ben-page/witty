@@ -36,19 +36,13 @@ mod presses_overview;
 mod reports;
 mod selection;
 
-/// The rows of [`stacked_with_panel`]'s screens: fewer than their panes
-/// hold, so a pane hides none of them (a screen taller than its pane shows
-/// its bottom rows) and they are drawn on their panes' bottom edges.
-pub(super) const ROWS: u16 = 20;
-
 /// Terminal 1 above terminal 2, with terminal 1's activity panel open (on
-/// the default right side), each 80 × [`ROWS`]. Neither scrolls back nor
-/// reports the mouse.
+/// the default right side). Neither scrolls back nor reports the mouse.
 pub(super) fn stacked_with_panel() -> ClientApp {
     let mut app = ClientApp::for_test();
     app.show(split(SplitDir::Down, term(1), term(2)));
-    app.add_term(term(1), term_view(80, ROWS, 0, 0));
-    app.add_term(term(2), term_view(80, ROWS, 0, 0));
+    app.add_term(term(1), term_view(80, 24, 0, 0));
+    app.add_term(term(2), term_view(80, 24, 0, 0));
     app.open_panel(term(1));
     // A frame lays the window out (its chrome included), as positions are read from it; what
     // the first frame sends by itself is dropped.
@@ -110,7 +104,7 @@ pub(super) fn is_mouse_press(m: &ClientMsg, to: TerminalId) -> bool {
 /// swallows it.
 pub(super) fn terminal_2_reports(app: &mut ClientApp) {
     for n in [2, 3] {
-        let mut v = term_view(80, ROWS, 0, 0);
+        let mut v = term_view(80, 24, 0, 0);
         v.modes.mouse = MouseMode::Motion;
         app.add_term(term(n), v);
     }
@@ -123,7 +117,8 @@ pub(super) fn is_mouse_move(m: &ClientMsg, to: TerminalId) -> bool {
 /// The centre of terminal 1's cell (`col`, `row`).
 pub(super) fn cell_point(app: &ClientApp, col: u16, row: u16) -> egui::Pos2 {
     let (w, h) = super::test_support::CELL_PX;
-    app.drawn_grid(term(1)).min + egui::vec2((f32::from(col) + 0.5) * w, (f32::from(row) + 0.5) * h)
+    app.pane_rects(term(1)).0.min
+        + egui::vec2((f32::from(col) + 0.5) * w, (f32::from(row) + 0.5) * h)
 }
 
 /// Double-clicks terminal 1's cell (`col`, 0) and leaves the button down:
@@ -200,7 +195,7 @@ pub(super) fn reports(sent: &[ClientMsg]) -> Vec<Report> {
 /// Terminals 1, 2 and 3 report mouse motion.
 pub(super) fn all_report(app: &mut ClientApp) {
     terminal_2_reports(app);
-    let mut v = term_view(80, ROWS, 0, 0);
+    let mut v = term_view(80, 24, 0, 0);
     v.modes.mouse = MouseMode::Motion;
     app.add_term(term(1), v);
 }

@@ -195,7 +195,7 @@ fn the_keyboard_moving_without_a_click_ends_the_composition() {
     assert_eq!(row_text(&app, term(1), 1), "");
     assert_eq!(row_text(&app, term(2), 1), "", "not carried to terminal 2");
     let (grid2, _) = app.pane_rects(term(2));
-    assert_eq!(out.rect, app.drawn_grid(term(2)).intersect(grid2));
+    assert_eq!(out.rect, grid2);
 }
 
 #[test]
@@ -388,12 +388,11 @@ fn ime_output_is_the_keyboard_terminals_cursor_cell() {
         .platform_output
         .ime
         .expect("IME on");
-    // The 80 x 24 screen is drawn bottom-left in its pane, cut at its right.
-    let (grid, drawn) = (app.pane_rects(term(1)).0, app.drawn_grid(term(1)));
+    let (grid, _) = app.pane_rects(term(1));
     assert_eq!(out.purpose, egui::IMEPurpose::Terminal);
-    assert_eq!(out.rect, drawn.intersect(grid));
+    assert_eq!(out.rect, grid);
     // The caret: after "ni", two columns right of the program's cursor.
-    assert_eq!(out.cursor_rect, cursor_rect(drawn, CELL_PX, 1.0, 5, 1));
+    assert_eq!(out.cursor_rect, cursor_rect(grid, CELL_PX, 1.0, 5, 1));
     assert!(!out.should_interrupt_composition);
 }
 

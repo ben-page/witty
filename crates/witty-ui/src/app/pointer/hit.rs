@@ -1,8 +1,8 @@
 //! The hit tests over the panes: whether something covers them, the layer a press lands on, the pane, grid,
 //! separator and cell under the pointer, and a cell's position. Read-only: nothing here changes the window.
 //!
-//! A pane draws its terminal at [`ClientApp::drawn`]: its grid rect, or, while the terminal is at another
-//! size, that size on the grid rect's bottom-left corner. Every mapping between a point and a cell (the paint,
+//! A pane draws its terminal at [`ClientApp::drawn`]: its grid rect, or, while something else sized the
+//! terminal, its size on the grid rect's bottom-left corner. Every mapping between a point and a cell (the paint,
 //! the pointer, links, the input method's caret) goes through it. The size a pane asks for and its scrollbar
 //! lane (which maps no cell) read its grid rect.
 
@@ -101,12 +101,27 @@ impl ClientApp {
         self.drawn(p).intersect(p.grid)
     }
 
-    /// Where pane `p` draws its terminal's grid: its grid rect while the
-    /// terminal is at the pane's size (or has no screen yet), else the
+    /// Whether `pos` is on `term`'s pane grid but off the grid it shows: the
+    /// pane's background beside a terminal sized elsewhere and smaller than
+    /// the pane. Never on a pane drawn on its grid rect.
+    pub(in crate::app) fn beside_terminal(&self, term: TerminalId, pos: Pos2) -> bool {
+        self.mirror
+            .pane(term)
+            .is_some_and(|p| p.grid.contains(pos) && !self.shown(p).contains(pos))
+    }
+
+    /// Where pane `p` draws its terminal's grid: while something else sized
+    /// the terminal ([`crate::mirror::Mirror::sized_elsewhere`]: a preview
+    /// typed into it, until the pane's own size is seen again), the
     /// terminal's own size on the grid rect's bottom-left corner
-    /// ([`drawn_rect`]). The pane's clip cuts what reaches past it.
+    /// ([`drawn_rect`]), cut by the pane's clip; else its grid rect, as
+    /// while the pane's own resize is in flight.
     pub(in crate::app) fn drawn(&self, p: &PaneRect) -> egui::Rect {
-        let Some(v) = self.mirror.term(p.term) else {
+        let Some(v) = self
+            .mirror
+            .term(p.term)
+            .filter(|_| self.mirror.sized_elsewhere(p.term))
+        else {
             return p.grid;
         };
         let cell_pt = (self.cell_px.0 / self.ppp, self.cell_px.1 / self.ppp);

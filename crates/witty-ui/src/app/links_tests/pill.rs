@@ -16,14 +16,11 @@ fn the_pill_shows_only_while_armed() {
 }
 
 /// The pill's rect and the cell's for a hover held with Ctrl at terminal 1's cell (`col`, `row`),
-/// its grid as tall as its pane (as a window sizes it); `row` is given the grid's height.
+/// its grid its pane's size (as a window sizes it); `row` is given the grid's height.
 fn armed_pill(col: u16, row: impl FnOnce(u16) -> u16) -> (Rect, Rect) {
     let mut app = app();
-    let (inner, _) = app.pane_rects(term(1));
-    // Whole cells: the cast cannot truncate past them.
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let rows = (inner.height() / CELL_PX.1) as u16;
-    app.add_term(term(1), term_view(80, rows, 10, 0));
+    let (cols, rows) = app.cells_in(app.pane_rects(term(1)).0);
+    app.add_term(term(1), term_view(cols, rows, 10, 0));
     let row = row(rows);
     crate::chrome::install_fonts(&app.ctx);
     hovering_url(&mut app, col, row, col, col + 8);

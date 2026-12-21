@@ -157,6 +157,10 @@ impl ClientApp {
         self.end_select_mode_on_press();
         self.ime_pointer_press();
         self.give_keyboard(term);
+        // Beside a terminal drawn smaller than its pane, a press only focuses the pane.
+        if self.beside_terminal(term, pos) {
+            return;
+        }
         let Some(btn) = button_number(button) else {
             return;
         };

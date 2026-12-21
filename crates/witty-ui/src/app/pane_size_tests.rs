@@ -280,7 +280,11 @@ fn a_larger_terminal_takes_clicks_on_the_rows_its_pane_shows() {
     let top = grid.bottom() - f32::from(rows + 10) * CELL_PX.1;
     let drawn = Rect::from_min_max(pos2(grid.left(), top), grid.right_bottom());
     // The row under the pane's top edge, maybe partly hidden.
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a whole, small, non-negative count of rows"
+    )]
     let top_shown = ((grid.top() - top) / CELL_PX.1).floor() as u16;
     assert!((9..=10).contains(&top_shown), "{top_shown}");
     // A cell it shows is the one under the pointer; a release held far above
@@ -302,6 +306,85 @@ fn a_larger_terminal_takes_clicks_on_the_rows_its_pane_shows() {
                     col: 3
                 }
             ),
+        ]
+    );
+}
+
+#[test]
+fn a_size_the_pane_asked_for_and_not_yet_got_is_drawn_on_its_grid() {
+    // New panes: the server's first screens are at its first size, 80 x 24,
+    // until the panes' sizes land.
+    let mut app = ClientApp::for_test();
+    app.show(split(SplitDir::Right, term(1), term(2)));
+    app.frame(FrameIn::idle());
+    assert_eq!(size_msgs(app.take_sent()).len(), 2, "both panes sized");
+    for t in [1, 2] {
+        app.deliver(ServerMsg::TermUpdate(sized(t, 1, (80, 24))));
+    }
+    app.frame(FrameIn::idle());
+    assert_ne!(pane_size(&app, term(1)), (80, 24));
+    for t in [1, 2] {
+        assert_eq!(app.drawn_grid(term(t)), app.pane_rects(term(t)).0, "{t}");
+    }
+    // The sizes land; then the window shrinks, and its new sizes are in
+    // flight while the screens show the old ones.
+    applied(&mut app, 2);
+    app.frame(FrameIn::idle());
+    let smaller = Rect::from_min_size(AREA.min, AREA.size() - vec2(120.0, 64.0));
+    app.frame(FrameIn::idle().screen(smaller));
+    assert_eq!(
+        size_msgs(app.take_sent()).len(),
+        2,
+        "both panes sized again"
+    );
+    app.frame(FrameIn::idle().screen(smaller));
+    for t in [1, 2] {
+        assert_eq!(app.drawn_grid(term(t)), app.pane_rects(term(t)).0, "{t}");
+    }
+}
+
+#[test]
+fn a_press_beside_an_anchored_terminal_only_focuses_its_pane() {
+    for reads in [true, false] {
+        let mut app = taken_while_away(|u| {
+            if reads {
+                u.modes.mouse = MouseMode::Click;
+            }
+        });
+        app.mirror.focus(term(2));
+        // Over the pane's background above terminal 1's drawn grid.
+        let at = taken_rect(&app).center_top() - vec2(0.0, 2.0 * CELL_PX.1);
+        assert!(app.pane_rects(term(1)).0.contains(at));
+        app.press_at(at);
+        app.release_at(at);
+        assert_eq!(app.key_target(), Some(term(1)), "reads {reads}: focused");
+        assert_eq!(reports(&app.take_sent()), [], "reads {reads}: no report");
+        assert!(
+            app.selection.current().is_none(),
+            "reads {reads}: no selection"
+        );
+    }
+}
+
+#[test]
+fn a_click_in_a_pane_at_its_size_hits_the_cell_from_the_grid_top_left() {
+    // The terminal at its pane's size: drawn on the pane's grid, placed here
+    // from the grid rect, not from the drawn one.
+    let mut app = sized_split();
+    let mut u = sized(1, 2, pane_size(&app, term(1)));
+    u.modes.mouse = MouseMode::Click;
+    app.deliver(ServerMsg::TermUpdate(u));
+    app.frame(FrameIn::idle());
+    app.take_sent();
+    let cell = Cell { row: 4, col: 7 };
+    let at = cell_middle(app.pane_rects(term(1)).0, cell);
+    app.press_at(at);
+    app.release_at(at);
+    assert_eq!(
+        reports(&app.take_sent()),
+        [
+            (term(1), MouseKind::Press, 0, cell),
+            (term(1), MouseKind::Release, 0, cell),
         ]
     );
 }

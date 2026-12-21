@@ -396,6 +396,12 @@ impl Mirror {
         self.resizes.to_send(term, pane, now, in_use)
     }
 
+    /// Whether something else sized `term` since its pane's size was last
+    /// seen applied ([`ResizeTracker::sized_elsewhere`]).
+    pub(crate) fn sized_elsewhere(&self, term: TerminalId) -> bool {
+        self.resizes.sized_elsewhere(term)
+    }
+
     /// The size last sent for `term`.
     #[cfg(test)]
     pub(crate) fn last_resize(&self, term: TerminalId) -> Option<(u16, u16)> {

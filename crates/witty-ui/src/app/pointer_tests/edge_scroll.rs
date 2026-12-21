@@ -12,7 +12,7 @@ use witty_protocol::{ClientMsg, MouseMode, Pos, ScreenView, TerminalId};
 
 use super::super::test_support::{AREA, FrameIn, term, term_view};
 use super::super::{ClientApp, Dialog};
-use super::{ROWS, cell_point, stacked_with_panel};
+use super::{cell_point, stacked_with_panel};
 use crate::selection::{SelKind, Selection};
 
 /// Seconds between the held frames: 1 row a frame at 8 points past.
@@ -23,7 +23,7 @@ const HELD_DT: f64 = 0.125;
 fn show_at(app: &mut ClientApp, offset: u32) {
     let v = app.mirror.term_mut(term(1)).expect("terminal 1's screen");
     v.viewport_offset = offset;
-    v.row_starts = (0..u32::from(ROWS))
+    v.row_starts = (0..24_u32)
         .map(|r| Pos::new(ScreenView::Primary, u64::from(100 - offset + r), 0))
         .collect();
 }
@@ -33,14 +33,14 @@ fn show_at(app: &mut ClientApp, offset: u32) {
 fn app_at(history: u32, offset: u32) -> ClientApp {
     let mut app = stacked_with_panel();
     *app.mirror.term_mut(term(1)).expect("terminal 1's screen") =
-        term_view(80, ROWS, history, offset);
+        term_view(80, 24, history, offset);
     show_at(&mut app, offset);
     app
 }
 
-/// Where terminal 1's grid is drawn: the edges a drag is held past.
+/// Terminal 1's grid rect.
 fn grid1(app: &ClientApp) -> egui::Rect {
-    app.drawn_grid(term(1))
+    app.pane_rects(term(1)).0
 }
 
 /// The point `dy` points above terminal 1's grid (below it, for a negative

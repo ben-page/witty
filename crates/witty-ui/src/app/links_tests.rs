@@ -60,8 +60,8 @@ fn app() -> ClientApp {
 
 /// The rect of terminal 1's cell (`col`, `row`).
 fn cell_rect(app: &ClientApp, col: u16, row: u16) -> Rect {
-    let min =
-        app.drawn_grid(term(1)).min + vec2(f32::from(col) * CELL_PX.0, f32::from(row) * CELL_PX.1);
+    let (inner, _) = app.pane_rects(term(1));
+    let min = inner.min + vec2(f32::from(col) * CELL_PX.0, f32::from(row) * CELL_PX.1);
     Rect::from_min_size(min, vec2(CELL_PX.0, CELL_PX.1))
 }
 

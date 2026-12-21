@@ -1,6 +1,7 @@
-//! Where the window's frames paint the panes: a terminal at its pane's size
-//! on the pane's grid, one of another size (a preview typed into it) at its
-//! own size on the grid's bottom-left corner, cut at the grid.
+//! Where the window's frames paint the panes: a terminal sized elsewhere (a
+//! preview typed into it) at its own size on the grid's bottom-left corner,
+//! cut at the grid; any other on the pane's grid, one still awaiting its
+//! pane's size included.
 
 use egui::{FullOutput, Rect, Shape};
 
@@ -53,4 +54,28 @@ fn a_larger_terminal_paints_its_bottom_rows_cut_at_the_pane() {
     assert_eq!(drawn.left_bottom(), grid.left_bottom());
     let painted = callbacks(&out);
     assert!(painted.contains(&(drawn, grid)), "{painted:?}");
+}
+
+#[test]
+#[ignore = "needs a GPU"]
+fn a_new_terminal_awaiting_its_panes_size_paints_on_the_grid() {
+    let gpu = TestGpu::new();
+    let mut app = super::super::ClientApp::for_test();
+    app.show(super::super::test_support::split(
+        witty_protocol::SplitDir::Right,
+        term(1),
+        term(2),
+    ));
+    app.gpu_frame(&gpu);
+    // The server's first screens, at its first size, before the panes' sizes land.
+    for t in [1, 2] {
+        let first = super::super::pane_size_tests::sized(t, 1, (80, 24));
+        app.deliver(witty_protocol::ServerMsg::TermUpdate(first));
+    }
+    let out = app.gpu_frame(&gpu);
+    let painted = callbacks(&out);
+    for t in [1, 2] {
+        let grid = app.pane_rects(term(t)).0;
+        assert!(painted.contains(&(grid, grid)), "{t}: {painted:?}");
+    }
 }
