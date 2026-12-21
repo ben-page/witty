@@ -301,8 +301,9 @@ pub fn grid_fit_delta(
 /// A terminal's size in cells: (columns, rows).
 type Size = (u16, u16);
 
-/// How many of a window's sends still in flight [`Stale`] remembers.
-const IN_FLIGHT: usize = 4;
+/// How many of a window's sends still in flight [`Stale`] remembers: enough
+/// that a drag-resize outrunning the server rarely forgets its own sizes.
+const IN_FLIGHT: usize = 8;
 
 /// What a window asked of one terminal's size.
 #[derive(Clone, Copy, Debug)]
@@ -314,14 +315,16 @@ struct Asked {
     in_flight: Option<Stale>,
     /// Whether something else sized the terminal: on when an update shows a
     /// size no send of this window explains, off once it is seen at `sent`
-    /// (so it stays on through the take-back until that lands).
+    /// (so it stays on through the take-back until that lands) or taken to
+    /// the pane's own size.
     elsewhere: bool,
 }
 
 /// The sizes that are stale while a window's sends are in flight: the
 /// terminal's size when the first of them went out (or, if it had none yet,
 /// the first one an update showed after) and the sizes sent since the last
-/// one seen applied, the newest [`IN_FLIGHT`] of them. Any other size means
+/// one seen applied, the newest [`IN_FLIGHT`] of them (a size sent again is
+/// the newest). Any other size means
 /// something else resized the terminal: the server coalesces a screen's
 /// updates and may drop a resize, so ours need never be seen.
 #[derive(Clone, Copy, Debug)]
@@ -352,11 +355,14 @@ impl Stale {
         self.before == Some(size) || self.sends.contains(&Some(size))
     }
 
-    /// Another send of `sent` while the terminal was at `now`; the oldest
-    /// remembered drops.
+    /// Another send of `sent` while the terminal was at `now`: it becomes
+    /// the newest, and the oldest remembered drops unless `sent` was already
+    /// among them (then it only moves to the newest place).
     fn push(&mut self, now: Option<Size>, sent: Size) {
         self.answered = now;
-        if !self.sends.contains(&Some(sent)) {
+        if let Some(at) = self.sends.iter().position(|s| *s == Some(sent)) {
+            self.sends[at..].rotate_left(1);
+        } else {
             self.sends.rotate_left(1);
             self.sends[IN_FLIGHT - 1] = Some(sent);
         }
@@ -385,7 +391,9 @@ impl ResizeTracker {
     /// - At any other size, something else resized the terminal (a preview
     ///   typed into it). The pane leaves it alone while its window is not in
     ///   use. In use, it sends `pane` if `now` differs, and again only when
-    ///   `now` changes before the terminal is seen at the size sent.
+    ///   `now` changes before the terminal is seen at the size sent. Taken to
+    ///   `pane` itself, the pane adopts it: as if it had sent it and seen it
+    ///   applied.
     pub fn to_send(
         &mut self,
         term: TerminalId,
@@ -419,6 +427,15 @@ impl ResizeTracker {
                 !stale.holds(n)
             }
         };
+        if taken && now == Some(pane) {
+            // Taken to the pane's own size: the pane has that size now.
+            *last = Asked {
+                sent: pane,
+                in_flight: None,
+                elsewhere: false,
+            };
+            return None;
+        }
         last.elsewhere |= taken;
         let send = if taken {
             in_use && now != Some(pane) && last.in_flight.is_none_or(|s| s.answered != now)

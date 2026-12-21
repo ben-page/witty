@@ -983,3 +983,45 @@ fn a_panes_own_send_in_flight_is_never_sized_elsewhere() {
     // An unknown terminal is not.
     assert!(!r.sized_elsewhere(TerminalId::from(2)));
 }
+
+#[test]
+fn a_takeover_at_the_panes_own_size_is_adopted() {
+    let t = TerminalId::from(1);
+    let mut r = sized_80_by_24(t);
+    // While away, a preview sizes the terminal to (100, 30), and the pane
+    // becomes (100, 30) too: nothing to send, nothing sized elsewhere.
+    assert_eq!(r.to_send(t, (100, 30), Some((100, 30)), false), None);
+    assert!(!r.sized_elsewhere(t));
+    // The window, in use, changes size: its own send in flight.
+    assert_eq!(
+        r.to_send(t, (90, 28), Some((100, 30)), true),
+        Some((90, 28))
+    );
+    assert_eq!(r.to_send(t, (90, 28), Some((100, 30)), true), None);
+    assert!(!r.sized_elsewhere(t), "the pane's own size in flight");
+}
+
+#[test]
+fn a_repeated_send_is_kept_as_the_newest() {
+    let t = TerminalId::from(1);
+    let mut r = sized_80_by_24(t);
+    // A drag fills the sends in flight, sends the first size again, then one
+    // more: all went out while the screen still shows (80, 24).
+    let n = u16::try_from(IN_FLIGHT).expect("a small bound");
+    let sizes: Vec<(u16, u16)> = (0..=n).map(|i| (81 + i, 24)).collect();
+    for &s in &sizes[..IN_FLIGHT] {
+        assert_eq!(r.to_send(t, s, Some((80, 24)), false), Some(s));
+    }
+    assert_eq!(
+        r.to_send(t, sizes[0], Some((80, 24)), false),
+        Some(sizes[0])
+    );
+    assert_eq!(
+        r.to_send(t, sizes[IN_FLIGHT], Some((80, 24)), false),
+        Some(sizes[IN_FLIGHT])
+    );
+    // An update at the repeated size, the second newest, is the pane's own.
+    let last = sizes[IN_FLIGHT];
+    assert_eq!(r.to_send(t, last, Some(sizes[0]), true), None);
+    assert!(!r.sized_elsewhere(t), "no takeover");
+}
