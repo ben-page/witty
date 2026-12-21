@@ -7,8 +7,7 @@
 ## Context
 [ADR-0043](0043-a-preview-never-resizes-the-terminal-it-shows.md) made the Overview's preview draw a terminal at its
 own size, cropped to the box, and never resize it. A terminal wider than the box is cut off, so you can't read an
-agent's whole reply or the full line you are typing. The spec is
-`docs/superpowers/specs/2026-12-20-preview-resize-design.md`.
+agent's whole reply or the full line you are typing.
 
 ADR-0043 rejected protocol 17's resizing preview for three costs. Weighed again:
 
@@ -77,7 +76,7 @@ This supersedes ADR-0043.
   `ClientApp::beside_terminal` makes a press beside it focus-only. The paint callback is clipped to the pane grid.
   egui-wgpu clamps a callback's viewport to the screen, which would squeeze a larger terminal, so witty-render's
   `TermCallback::paint` sets it again unclamped (`callback_viewport`, `crates/witty-render/src/pipeline/viewport.rs`).
-  Checked against wgpu-core for Vulkan, DX12 and GL; not verified on Metal.
+  Checked against wgpu-core for Vulkan, DX12 and GL; not verified on Metal (#22).
 - Accepted costs:
   - Typing into the preview of a terminal in your own window's active tab, then closing the Overview, resizes twice:
     the window is in use again and takes its size back.
@@ -85,11 +84,12 @@ This supersedes ADR-0043.
     size until its geometry changes. A preview that sizes a terminal to exactly its size before a window's own sends
     in flight is held too. Both need a preview typed into within one round trip (documented on `Stale`). A take-back
     the window never saw land, followed by the preview re-sending its size, holds only until the window is next in
-    use.
+    use, or until its geometry changes if the window was hidden before it saw its size land (#764). Losing and
+    regaining focus while a take-back is in flight sends it once more.
   - A window drag that outruns the server by more than `IN_FLIGHT` sends can take one of its own sizes for a
     takeover: the pane is anchored until its size is seen, with one extra resize if in use.
   - A pane sized elsewhere whose take-back the server never applies stays anchored.
-  - Nothing labels a pane whose terminal is sized elsewhere.
+  - Nothing labels a pane whose terminal is sized elsewhere (#765).
 - Tests:
   - Server: `a_preview_resize_of_a_shown_terminal_applies`, `a_preview_resize_of_a_terminal_no_window_shows_applies`,
     `an_empty_windows_preview_resize_applies` and `a_resize_of_a_terminal_not_previewed_is_still_dropped`
