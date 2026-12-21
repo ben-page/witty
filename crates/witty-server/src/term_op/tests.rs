@@ -62,16 +62,6 @@ fn a_later_resize_wins_whatever_order_they_run_in() {
 }
 
 #[test]
-fn a_resize_runs_for_a_window_without_the_turn() {
-    let (a, b) = windows();
-    let turn = OpTurn::default();
-    turn.held_by(a);
-    assert_eq!(turn.ready(b), Ready::Gone, "b has no turn");
-    let seq = turn.stamp_resize();
-    assert_eq!(turn.resize_ready(seq), Ready::Run);
-}
-
-#[test]
 fn scrolls_keep_the_holders_turn() {
     let (a, b) = windows();
     let turn = OpTurn::default();

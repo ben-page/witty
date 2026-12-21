@@ -8,8 +8,8 @@
 //! terminal (the last resize received wins), revealing one (raising the
 //! window that shows it), raising a workspace's window as it is, attention,
 //! row actions by id, Clear all (every workspace), an empty window choosing
-//! a workspace, and the tray receiving every program notification. While a window's Overview is open, only its
-//! preview counts as looked at (#128).
+//! a workspace, and the tray receiving every program notification. While a
+//! window's Overview is open, only its preview counts as looked at (#128).
 
 #![allow(clippy::expect_used)]
 // Tests fill wire structs from `Default` and set the fields a case needs.

@@ -61,7 +61,8 @@ pub(crate) enum Ready {
     /// An upgrade holds every op: ask again once it ended. The router then sends a message to every window, after it
     /// resumed the terminals, which wakes the session.
     Wait,
-    /// Another window has the terminal: the op is dropped.
+    /// The op is dropped: a scroll's window lost the terminal to another, or a resize received after this one already
+    /// ran ([`TermOp::gone_why`]).
     Gone,
 }
 
@@ -102,8 +103,9 @@ pub(crate) struct OpTurn {
 }
 
 impl OpTurn {
-    /// Window `w` has the terminal from now on: the ops of every other window are dropped. A window that loses the
-    /// terminal to none, as one that detaches, keeps the turn, so its last ops still apply.
+    /// Window `w` has the terminal from now on: the scrolls of every other window are dropped (resizes are ordered by
+    /// [`resize_ready`](Self::resize_ready) instead). A window that loses the terminal to none, as one that detaches,
+    /// keeps the turn, so its last scrolls still apply.
     pub(crate) fn held_by(&self, w: WindowId) {
         self.holder.store(w.get(), Ordering::Relaxed);
     }
@@ -237,6 +239,15 @@ impl TermOp {
         match self.resize_seq {
             Some(seq) => self.turn.resize_ready(seq),
             None => self.turn.ready(self.window),
+        }
+    }
+
+    /// Why the op was dropped when [`ready`](Self::ready) said [`Ready::Gone`], for the log.
+    pub(crate) fn gone_why(&self) -> &'static str {
+        if self.resize_seq.is_some() {
+            "a resize received later already ran"
+        } else {
+            "another window has the terminal"
         }
     }
 

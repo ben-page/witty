@@ -33,6 +33,26 @@ fn a_scroll_of_a_window_that_lost_the_terminal_is_dropped() {
     assert_eq!(f.session.out.latest.queued_bytes(), 0, "bytes drift");
 }
 
+/// A resize of a window without the terminal's turn runs (it may preview the terminal). One received before a resize
+/// that already ran is dropped, for a reason the log names, even from the same window.
+#[test]
+fn a_resize_runs_without_the_turn_unless_a_later_one_ran() {
+    let mut f = fixture();
+    let t = Terminal::new(1);
+    t.turn.held_by(WindowId::from(2));
+    let earlier = t.op(TermAct::Resize { cols: 30, rows: 8 });
+    let later = t.op(TermAct::Resize { cols: 25, rows: 6 });
+    f.hand_over_op(later);
+    f.session.run_ops().expect("pass");
+    assert_eq!(t.size(), (25, 6), "window 1 lacks the turn");
+    f.hand_over_op(earlier);
+    let log = capture_logs(|| {
+        f.session.run_ops().expect("pass");
+    });
+    assert_eq!((t.size(), f.queued()), ((25, 6), 0));
+    assert!(log.contains("a resize received later already ran"), "{log}");
+}
+
 /// Sends a notice, which wakes the session, and returns the one other message it writes. The session may have seen the end
 /// of the hold before the notice, so either is first.
 fn woken(w: &mut Running) -> ServerMsg {

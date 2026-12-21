@@ -16,10 +16,10 @@
 //! what it hands over joins the line, and a close ends the wait and drops the op. The wait does hold up this window's
 //! own pushes and queries, of its other terminals too, as a push's wait does; no other window's.
 //!
-//! An op is done when it ran, when it was skipped (its terminal has ended, this session no longer reads it, or another
-//! window has it now: `OpTurn`) or when it panicked. A panic is contained (standards §2): the session never reads the
-//! terminal again, and the router is told once, so it stops the terminal. Whichever it was, the op is uncounted and the
-//! `Sync`s that waited only for it are written.
+//! An op is done when it ran, when it was skipped (its terminal has ended, this session no longer reads it, or `OpTurn`
+//! drops it: a scroll's window lost the terminal, or a resize received later ran) or when it panicked. A panic is
+//! contained (standards §2): the session never reads the terminal again, and the router is told once, so it stops the
+//! terminal. Whichever it was, the op is uncounted and the `Sync`s that waited only for it are written.
 
 use std::io;
 use std::panic::{self, AssertUnwindSafe};
@@ -147,7 +147,7 @@ fn decide(panicked: &[TerminalId], op: &TermOp) -> Verdict {
             Ready::Wait => Verdict::Wait(handle),
             Ready::Gone => Verdict::Skip {
                 handle: Some(handle),
-                why: "another window has the terminal",
+                why: op.gone_why(),
             },
         },
     }
