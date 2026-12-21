@@ -150,17 +150,14 @@ impl ClientApp {
     }
 
     /// Draws the shown scratch terminal over the panes: an opaque fill, its
-    /// grid, and a line on its bottom edge (`divider`, or `highlight` while it
-    /// has the keyboard).
+    /// grid (where [`Self::drawn`] puts it, cut at its grid rect), and a line
+    /// on its bottom edge (`divider`, or `highlight` while it has the
+    /// keyboard).
     pub(super) fn draw_scratch(&self, ui: &Ui) {
-        let Some(&PaneRect {
-            term,
-            grid: inner,
-            outer,
-        }) = self.mirror.scratch_pane()
-        else {
+        let Some(pane) = self.mirror.scratch_pane() else {
             return;
         };
+        let PaneRect { term, outer, .. } = *pane;
         let painter = ui.painter();
         painter.rect_filled(
             outer,
@@ -168,12 +165,14 @@ impl ClientApp {
             color32(self.settings.get().colors.background),
         );
         if self.mirror.term(term).is_some() {
-            painter.add(egui_wgpu::Callback::new_paint_callback(
-                inner,
-                TermCallback {
-                    key: ViewKey::Terminal(term),
-                },
-            ));
+            painter
+                .with_clip_rect(pane.grid)
+                .add(egui_wgpu::Callback::new_paint_callback(
+                    self.drawn(pane),
+                    TermCallback {
+                        key: ViewKey::Terminal(term),
+                    },
+                ));
         }
         let line = if self.scratch.has_keyboard {
             ui.visuals().selection.bg_fill

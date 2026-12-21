@@ -58,7 +58,8 @@ impl ClientApp {
         self.renderer_changes(rs);
         let laid = self.pane_input(ui, area);
         if let Some(rs) = rs {
-            self.prepare_and_paint(ui, rs, laid.overview);
+            self.prepare_views(rs, laid.overview);
+            self.paint_panes(ui);
         }
         self.pane_overlays(ui, laid);
     }
@@ -109,58 +110,64 @@ impl ClientApp {
     }
 
     /// Prepares every shown terminal's grid (and the Overview's preview) on
-    /// the GPU and adds the panes' paint callbacks. Prepares again while an
-    /// atlas eviction left a terminal prepared before it behind, then
-    /// retires every view the frame did not prepare (#224).
-    fn prepare_and_paint(
+    /// the GPU, each for the rect it is drawn in ([`Self::drawn`]). Prepares
+    /// again while an atlas eviction left a terminal prepared before it
+    /// behind, then retires every view the frame did not prepare (#224).
+    fn prepare_views(
         &mut self,
-        ui: &Ui,
         rs: &egui_wgpu::RenderState,
         overview: Option<(OverlayRects, egui::Rect)>,
     ) {
         let ppp = self.ppp;
-        {
-            let mut renderer = rs.renderer.write();
-            let Some(res) = renderer.callback_resources.get_mut::<RenderResources>() else {
-                return;
-            };
-            // A screen's scrollbar fade went with it from the mirror.
-            for key in self.removed.drain(..) {
-                res.remove(key);
-            }
-            let current = res.prepare_until_current(|res| {
-                if let Some((rects, grid)) = overview
-                    && rects.shows_preview()
-                {
-                    self.prepare_overview(res, rs, grid);
-                }
-                for i in 0..self.mirror.pane_count() {
-                    let Some(&PaneRect { term, grid, .. }) = self.mirror.nth_pane(i) else {
-                        continue;
-                    };
-                    if let Some(v) = self.mirror.term_mut(term) {
-                        let px = [grid.width() * ppp, grid.height() * ppp];
-                        let key = ViewKey::Terminal(term);
-                        res.prepare(key, &rs.device, &rs.queue, &mut v.grid, px);
-                    }
-                }
-            });
-            // The frame's views are prepared: those it did not draw (a
-            // hidden tab's, a hidden scratch terminal's, a preview with
-            // nothing to show) give their buffers back.
-            res.retire_unprepared();
-            if !current {
-                self.ctx.request_repaint();
-            }
+        let mut renderer = rs.renderer.write();
+        let Some(res) = renderer.callback_resources.get_mut::<RenderResources>() else {
+            return;
+        };
+        // A screen's scrollbar fade went with it from the mirror.
+        for key in self.removed.drain(..) {
+            res.remove(key);
         }
+        let current = res.prepare_until_current(|res| {
+            if let Some((rects, grid)) = overview
+                && rects.shows_preview()
+            {
+                self.prepare_overview(res, rs, grid);
+            }
+            for i in 0..self.mirror.pane_count() {
+                let Some(&pane) = self.mirror.nth_pane(i) else {
+                    continue;
+                };
+                let drawn = self.drawn(&pane);
+                if let Some(v) = self.mirror.term_mut(pane.term) {
+                    let px = [drawn.width() * ppp, drawn.height() * ppp];
+                    let key = ViewKey::Terminal(pane.term);
+                    res.prepare(key, &rs.device, &rs.queue, &mut v.grid, px);
+                }
+            }
+        });
+        // The frame's views are prepared: those it did not draw (a
+        // hidden tab's, a hidden scratch terminal's, a preview with
+        // nothing to show) give their buffers back.
+        res.retire_unprepared();
+        if !current {
+            self.ctx.request_repaint();
+        }
+    }
+
+    /// Adds the tab's panes' paint callbacks: each terminal drawn where
+    /// [`Self::drawn`] puts it, cut at its pane's grid (the scratch
+    /// terminal's is added over them, in `draw_scratch`).
+    fn paint_panes(&self, ui: &Ui) {
         for p in self.mirror.tab_panes() {
             if self.mirror.term(p.term).is_some() {
-                ui.painter().add(egui_wgpu::Callback::new_paint_callback(
-                    p.grid,
-                    TermCallback {
-                        key: ViewKey::Terminal(p.term),
-                    },
-                ));
+                ui.painter()
+                    .with_clip_rect(p.grid)
+                    .add(egui_wgpu::Callback::new_paint_callback(
+                        self.drawn(p),
+                        TermCallback {
+                            key: ViewKey::Terminal(p.term),
+                        },
+                    ));
             }
         }
     }
@@ -291,16 +298,7 @@ impl ClientApp {
             else {
                 continue;
             };
-            let px = witty_core::Rect {
-                x: 0.0,
-                y: 0.0,
-                w: inner.width() * self.ppp,
-                h: inner.height() * self.ppp,
-            };
-            let (cols, rows) = grid_dims(px, self.cell_px.0, self.cell_px.1);
-            // The renderer draws no more rows than one buffer holds (#403); the floor of 1 is
-            // `grid_dims`'s.
-            let rows = self.grid_limit.rows(cols, rows).max(1);
+            let (cols, rows) = self.cells_in(inner);
             // Under an upgrade's overlay the server takes no size: it is sent once the upgrade aborts.
             if !self.upgrade.holds_input()
                 && let Some((cols, rows)) = self.mirror.size_to_send(term, (cols, rows), in_use)
@@ -331,6 +329,22 @@ impl ClientApp {
             }
         }
         picked
+    }
+
+    /// The grid size `(cols, rows)` that fits the grid rect `grid`: what a
+    /// pane of that rect asks its terminal for, and what the Overview's
+    /// preview shows.
+    pub(super) fn cells_in(&self, grid: egui::Rect) -> (u16, u16) {
+        let px = witty_core::Rect {
+            x: 0.0,
+            y: 0.0,
+            w: grid.width() * self.ppp,
+            h: grid.height() * self.ppp,
+        };
+        let (cols, rows) = grid_dims(px, self.cell_px.0, self.cell_px.1);
+        // The renderer draws no more rows than one buffer holds (#403); the floor of 1 is
+        // `grid_dims`'s.
+        (cols, self.grid_limit.rows(cols, rows).max(1))
     }
 
     /// Shows the selection in its terminal's grid; clears it elsewhere.

@@ -874,7 +874,9 @@ fn a_frame_runs_the_windows_order() {
     let (grid2, _) = app.pane_rects(term(2));
     assert!(grid2.contains(at));
     assert_eq!(app.key_target(), Some(term(2)));
-    assert_eq!(ime.rect, grid2, "terminal 2's grid in this frame's layout");
+    // Its 80 x 24 screen is drawn on the grid's bottom-left corner.
+    let shown = app.drawn_grid(term(2)).intersect(grid2);
+    assert_eq!(ime.rect, shown, "terminal 2's grid in this frame's layout");
     assert!(grid2.contains_rect(ime.cursor_rect));
 }
 

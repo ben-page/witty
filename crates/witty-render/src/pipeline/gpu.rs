@@ -18,6 +18,8 @@ pub struct RenderShared {
     /// Atlas rects waiting for upload (reused).
     pending: Vec<Rect>,
     pub(super) cpu: CpuState,
+    /// The device's `max_texture_dimension_2d`: the bound wgpu puts on a viewport.
+    pub(super) max_viewport: u32,
 }
 
 fn bgl_entry(
@@ -187,6 +189,7 @@ impl RenderShared {
             atlas_bg,
             pending: Vec::new(),
             cpu: CpuState::new(atlas, ligatures, colors),
+            max_viewport: device.limits().max_texture_dimension_2d,
         }
     }
 

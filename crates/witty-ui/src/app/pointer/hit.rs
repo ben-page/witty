@@ -1,5 +1,10 @@
 //! The hit tests over the panes: whether something covers them, the layer a press lands on, the pane, grid,
 //! separator and cell under the pointer, and a cell's position. Read-only: nothing here changes the window.
+//!
+//! A pane draws its terminal at [`ClientApp::drawn`]: its grid rect, or, while the terminal is at another
+//! size, that size on the grid rect's bottom-left corner. Every mapping between a point and a cell (the paint,
+//! the pointer, links, the input method's caret) goes through it. The size a pane asks for and its scrollbar
+//! lane (which maps no cell) read its grid rect.
 
 use egui::{Event, LayerId, Pos2, Rect};
 use witty_protocol::{Pos, TerminalId};
@@ -10,6 +15,7 @@ use crate::key_mode::{InputOwner, Over};
 use crate::mirror::PaneRect;
 use crate::panes::Separator;
 use crate::pointer::cell_at;
+use crate::term_view::drawn_rect;
 
 /// Whether the panes take no pointer input under `owner`: a dialog, or the
 /// Overview (with menu mode over it or not), which covers them; its preview
@@ -71,14 +77,41 @@ impl ClientApp {
         self.mirror.top_pane(pos)
     }
 
-    /// The topmost pane under `pos`: its terminal and grid rect.
+    /// The topmost pane under `pos`: its terminal and the part of its grid
+    /// it shows ([`Self::shown`]).
     pub(in crate::app) fn pane_at(&self, pos: Pos2) -> Option<(TerminalId, egui::Rect)> {
-        self.top_pane(pos).map(|p| (p.term, p.grid))
+        self.top_pane(pos).map(|p| (p.term, self.shown(p)))
     }
 
-    /// `term`'s grid rect, if it has a pane (the scratch terminal included).
-    pub(in crate::app) fn inner_of(&self, term: TerminalId) -> Option<egui::Rect> {
-        self.mirror.pane(term).map(|p| p.grid)
+    /// Where `term`'s grid is drawn ([`Self::drawn`]), if it has a pane (the
+    /// scratch terminal included).
+    pub(in crate::app) fn drawn_of(&self, term: TerminalId) -> Option<egui::Rect> {
+        self.mirror.pane(term).map(|p| self.drawn(p))
+    }
+
+    /// The part of `term`'s drawn grid its pane shows ([`Self::shown`]), if
+    /// it has a pane.
+    pub(in crate::app) fn shown_of(&self, term: TerminalId) -> Option<egui::Rect> {
+        self.mirror.pane(term).map(|p| self.shown(p))
+    }
+
+    /// The part of pane `p`'s drawn grid ([`Self::drawn`]) inside its grid
+    /// rect: all of it, unless the terminal is larger than the pane.
+    pub(in crate::app) fn shown(&self, p: &PaneRect) -> egui::Rect {
+        self.drawn(p).intersect(p.grid)
+    }
+
+    /// Where pane `p` draws its terminal's grid: its grid rect while the
+    /// terminal is at the pane's size (or has no screen yet), else the
+    /// terminal's own size on the grid rect's bottom-left corner
+    /// ([`drawn_rect`]). The pane's clip cuts what reaches past it.
+    pub(in crate::app) fn drawn(&self, p: &PaneRect) -> egui::Rect {
+        let Some(v) = self.mirror.term(p.term) else {
+            return p.grid;
+        };
+        let cell_pt = (self.cell_px.0 / self.ppp, self.cell_px.1 / self.ppp);
+        let term_dims = (v.grid.cols(), v.grid.rows());
+        drawn_rect(p.grid, self.cells_in(p.grid), term_dims, cell_pt)
     }
 
     /// The separator under `pos`; none under the scratch terminal.
@@ -86,13 +119,17 @@ impl ClientApp {
         self.mirror.separator_at(pos)
     }
 
-    /// The cell of `term` under `pos` (clamped to its grid).
+    /// The cell of `term` under `pos` (clamped to its grid). The rows above
+    /// its pane and the columns past it, of a terminal larger than the pane,
+    /// are never under the pointer: `pos` is taken at the pane's edge there.
     pub(in crate::app) fn cell(&self, term: TerminalId, pos: Pos2) -> Option<Cell> {
-        let inner = self.inner_of(term)?;
+        let p = self.mirror.pane(term)?;
         let v = self.mirror.term(term)?;
+        let drawn = self.drawn(p);
+        let pos = Pos2::new(pos.x.min(p.grid.right()), pos.y.max(p.grid.top()));
         let rel = (
-            (pos.x - inner.left()) * self.ppp,
-            (pos.y - inner.top()) * self.ppp,
+            (pos.x - drawn.left()) * self.ppp,
+            (pos.y - drawn.top()) * self.ppp,
         );
         Some(cell_at(rel, self.cell_px, v.grid.cols(), v.grid.rows()))
     }

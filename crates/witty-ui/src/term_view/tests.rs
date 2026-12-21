@@ -722,6 +722,46 @@ fn grid_fit_asks_for_the_middle_of_the_target_cell_count() {
     assert!((dx - 31.5).abs() < 1e-3 && (dy - 70.0).abs() < 1e-3);
 }
 
+/// The pane [`drawn_rect`]'s tests draw in: 100 x 24 cells of 8 x 16 pt,
+/// with 5 pt and 6 pt to spare right and below.
+const PANE: (egui::Rect, (u16, u16)) = (
+    egui::Rect {
+        min: egui::pos2(0.0, 0.0),
+        max: egui::pos2(805.0, 390.0),
+    },
+    (100, 24),
+);
+
+/// Where [`PANE`] draws a terminal of `term_dims`.
+fn drawn_in_pane(term_dims: (u16, u16)) -> egui::Rect {
+    drawn_rect(PANE.0, PANE.1, term_dims, (8.0, 16.0))
+}
+
+fn rect(min: (f32, f32), max: (f32, f32)) -> egui::Rect {
+    egui::Rect::from_min_max(egui::pos2(min.0, min.1), egui::pos2(max.0, max.1))
+}
+
+#[test]
+fn an_equal_size_is_drawn_where_it_is_today() {
+    // The sub-cell slack stays at the bottom and right, as it always was.
+    assert_eq!(drawn_in_pane(PANE.1), PANE.0);
+}
+
+#[test]
+fn a_smaller_terminal_sits_bottom_left() {
+    assert_eq!(drawn_in_pane((60, 20)), rect((0.0, 70.0), (480.0, 390.0)));
+}
+
+#[test]
+fn a_larger_terminal_shows_its_bottom_rows_and_left_columns() {
+    assert_eq!(drawn_in_pane((120, 30)), rect((0.0, -90.0), (960.0, 390.0)));
+}
+
+#[test]
+fn a_narrower_taller_terminal_anchors_both_ways() {
+    assert_eq!(drawn_in_pane((60, 30)), rect((0.0, -90.0), (480.0, 390.0)));
+}
+
 #[test]
 fn resize_is_sent_once_per_change() {
     let mut r = ResizeTracker::default();

@@ -12,7 +12,6 @@ use witty_preview::FileKind;
 use super::ClientApp;
 use crate::chrome::{ChromeColors, medium};
 use crate::links::{Hover, Opener, PillText, pill_text};
-use crate::mirror::PaneRect;
 
 /// Space between the pill and the link's cell, in points.
 const PILL_GAP: f32 = 4.0;
@@ -120,13 +119,12 @@ impl ClientApp {
         }
         let job = self.pill_job(ui.style())?;
         let hover = self.links.hover()?;
-        let &PaneRect {
-            grid: inner, outer, ..
-        } = self.mirror.pane(hover.term)?;
+        let pane = self.mirror.pane(hover.term)?;
+        let (drawn, outer) = (self.drawn(pane), pane.outer);
         let (row, col) = hover.cells.first()?.start;
         let (w, h) = (self.cell_px.0 / self.ppp, self.cell_px.1 / self.ppp);
         let cell = Rect::from_min_size(
-            inner.min + vec2(f32::from(col) * w, f32::from(row) * h),
+            drawn.min + vec2(f32::from(col) * w, f32::from(row) * h),
             vec2(w, h),
         );
         let id = Id::unique("witty-link-pill");

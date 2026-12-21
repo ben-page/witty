@@ -10,6 +10,10 @@
 //! bytes are what the window holds after a frame that prepared it alone, and
 //! the panes of each test have grids of one size ([`same_size`]), so each
 //! pane's view holds that many.
+//!
+//! `paint` holds where those frames paint the panes.
+
+mod paint;
 
 use witty_protocol::{DecodedCell, OverviewRequest, Style, TerminalId};
 use witty_render::ViewKey;

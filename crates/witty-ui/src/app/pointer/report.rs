@@ -59,7 +59,7 @@ impl ClientApp {
                 continue;
             };
             let lost = all
-                || self.inner_of(press.term).is_none()
+                || self.mirror.pane(press.term).is_none()
                 || (!down[i] && !released_in(&self.events, button));
             if lost {
                 self.release_reported(i, None, mods);

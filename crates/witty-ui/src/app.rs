@@ -96,8 +96,8 @@
 //! and the Overview), `frame_alloc_tests` (what a frame of the chrome
 //! allocates and lays out again), `system_fonts_tests`, `tab_bar_tests`, `switcher_tests` (where the
 //! workspace switcher's list opens), and `test_gpu` (a headless render state for the
-//! window's frames) with `gpu_tests` (what the frame's end gives back),
-//! which need a GPU.
+//! window's frames) with `gpu_tests` (what the frame's end gives back, and
+//! where it paints the panes), which need a GPU.
 
 mod activity;
 #[cfg(test)]

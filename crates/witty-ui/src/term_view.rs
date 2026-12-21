@@ -2,9 +2,10 @@
 //! [`TermUpdate`]s, plus the pure helpers that map selections and pane sizes
 //! onto it (tested). An input method's preedit is drawn into the grid as an
 //! overlay (`overlay`). The position helpers are the child `positions`; whether an update keeps
-//! given cells' text, the child `cells`.
+//! given cells' text, the child `cells`; where a pane draws a terminal of another size, `drawn`.
 
 mod cells;
+mod drawn;
 mod overlay;
 mod positions;
 
@@ -20,6 +21,7 @@ use crate::ime::PreeditCell;
 use crate::selection::Selection;
 use overlay::Overlay;
 
+pub(crate) use drawn::drawn_rect;
 pub use positions::{cell_of, cell_pos, pos_at, range_cells, sel_range};
 
 /// One terminal as the client knows it.

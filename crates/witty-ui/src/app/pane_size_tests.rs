@@ -1,19 +1,24 @@
 //! When a pane sends its terminal's size: as its window changes while the
 //! terminal is at the size it last sent; once something else resized the
-//! terminal (typing into a preview), only while its window is in use.
+//! terminal (typing into a preview), only while its window is in use. Until
+//! then the pane draws the terminal at its own size, bottom-left, and the
+//! pointer and the input method's caret find its cells there.
 
-use egui::{Key, Rect, vec2};
-use witty_protocol::{LayoutNode, ServerMsg, SplitDir, TermUpdate};
+use egui::{Key, Rect, pos2, vec2};
+use witty_protocol::{LayoutNode, MouseKind, MouseMode, ServerMsg, SplitDir, TermUpdate};
 
 use super::ClientApp;
 use super::overview_tests::{move_keyboard, pane_size, resize, size_msgs, with_preview};
-use super::test_support::{AREA, FrameIn, split, tabs, term};
+use super::pointer_tests::reports;
+use super::test_support::{AREA, CELL_PX, FrameIn, split, tabs, term};
+use crate::cell::Cell;
+use crate::ime::cursor_rect;
 use crate::mirror::test_views::update;
 use crate::overview::KeyboardAt;
-use crate::test_events::{press, text};
+use crate::test_events::{preedit, press, text};
 
 /// Terminal `t`'s screen at `seq`, at `size` (columns, rows).
-fn sized(t: u64, seq: u64, (cols, rows): (u16, u16)) -> TermUpdate {
+pub(super) fn sized(t: u64, seq: u64, (cols, rows): (u16, u16)) -> TermUpdate {
     let mut u = update(t, seq);
     u.cols = cols;
     u.rows = rows;
@@ -21,7 +26,7 @@ fn sized(t: u64, seq: u64, (cols, rows): (u16, u16)) -> TermUpdate {
 }
 
 /// A size no pane of [`AREA`] has: what a preview's box resized a terminal to.
-const TAKEN: (u16, u16) = (20, 10);
+pub(super) const TAKEN: (u16, u16) = (20, 10);
 
 /// Tells `app` that terminals 1 and 2 are at their panes' sizes at `seq`:
 /// the server applied what the window sent.
@@ -34,7 +39,7 @@ fn applied(app: &mut ClientApp, seq: u64) {
 
 /// A focused window showing terminals 1 and 2 side by side, both at their
 /// panes' sizes, with nothing left to send.
-fn sized_split() -> ClientApp {
+pub(super) fn sized_split() -> ClientApp {
     let mut app = ClientApp::for_test();
     app.show(split(SplitDir::Right, term(1), term(2)));
     app.frame(FrameIn::idle());
@@ -178,5 +183,125 @@ fn closing_the_overview_after_typing_into_its_own_terminal_takes_the_size_back()
     assert_eq!(
         size_msgs(app.take_sent()),
         [resize(term(1), pane_size(&app, term(1)))]
+    );
+}
+
+/// Where terminal 1's pane draws it at [`TAKEN`]: 20 x 10 cells of
+/// [`CELL_PX`] (one pixel per point), on the pane grid's bottom-left corner.
+pub(super) fn taken_rect(app: &ClientApp) -> Rect {
+    let grid = app.pane_rects(term(1)).0;
+    let size = vec2(
+        f32::from(TAKEN.0) * CELL_PX.0,
+        f32::from(TAKEN.1) * CELL_PX.1,
+    );
+    Rect::from_min_size(pos2(grid.left(), grid.bottom() - size.y), size)
+}
+
+/// The middle of cell `cell` of a grid drawn at `drawn`.
+fn cell_middle(drawn: Rect, cell: Cell) -> egui::Pos2 {
+    drawn.min
+        + vec2(
+            (f32::from(cell.col) + 0.5) * CELL_PX.0,
+            (f32::from(cell.row) + 0.5) * CELL_PX.1,
+        )
+}
+
+/// [`sized_split`] with terminal 1 resized to [`TAKEN`] by something else
+/// (at `seq` 2, in `u`), and a frame drawn with the window not in use.
+pub(super) fn taken_while_away(u: impl FnOnce(&mut TermUpdate)) -> ClientApp {
+    let mut app = sized_split();
+    app.frame(FrameIn::idle().focused(false));
+    let mut taken = sized(1, 2, TAKEN);
+    u(&mut taken);
+    app.deliver(ServerMsg::TermUpdate(taken));
+    app.frame(FrameIn::idle().focused(false));
+    app.take_sent();
+    app
+}
+
+/// What the paint, the pointer and the caret read (the paint itself is
+/// `gpu_tests::paint`'s, as a frame paints only with a render state).
+#[test]
+fn a_smaller_terminal_is_drawn_bottom_left() {
+    let app = taken_while_away(|_| {});
+    assert_eq!(app.drawn_grid(term(1)), taken_rect(&app));
+    // Terminal 2, at its pane's size, is drawn on its pane's grid as before.
+    assert_eq!(app.drawn_grid(term(2)), app.pane_rects(term(2)).0);
+}
+
+#[test]
+fn a_click_in_an_anchored_pane_hits_the_cell_under_it() {
+    let mut app = taken_while_away(|u| u.modes.mouse = MouseMode::Click);
+    let cell = Cell { row: 1, col: 2 };
+    let at = cell_middle(taken_rect(&app), cell);
+    app.press_at(at);
+    app.release_at(at);
+    assert_eq!(
+        reports(&app.take_sent()),
+        [
+            (term(1), MouseKind::Press, 0, cell),
+            (term(1), MouseKind::Release, 0, cell),
+        ]
+    );
+}
+
+#[test]
+fn the_input_methods_caret_is_on_the_anchored_cursor() {
+    let mut app = taken_while_away(|u| {
+        u.cursor.row = 3;
+        u.cursor.col = 4;
+        u.cursor.visible = true;
+    });
+    app.mirror.focus(term(1));
+    let out = app
+        .frame(vec![preedit("ni")])
+        .platform_output
+        .ime
+        .expect("IME on");
+    let drawn = taken_rect(&app);
+    assert_eq!(out.rect, drawn);
+    // The caret: after "ni", two columns right of the program's cursor.
+    assert_eq!(out.cursor_rect, cursor_rect(drawn, CELL_PX, 1.0, 6, 3));
+}
+
+#[test]
+fn a_larger_terminal_takes_clicks_on_the_rows_its_pane_shows() {
+    // 10 columns and rows larger than the pane: about 10 of its top rows
+    // are above the pane.
+    let mut app = sized_split();
+    app.frame(FrameIn::idle().focused(false));
+    let (cols, rows) = pane_size(&app, term(1));
+    let mut larger = sized(1, 2, (cols + 10, rows + 10));
+    larger.modes.mouse = MouseMode::Click;
+    app.deliver(ServerMsg::TermUpdate(larger));
+    app.frame(FrameIn::idle().focused(false));
+    app.take_sent();
+    let grid = app.pane_rects(term(1)).0;
+    let top = grid.bottom() - f32::from(rows + 10) * CELL_PX.1;
+    let drawn = Rect::from_min_max(pos2(grid.left(), top), grid.right_bottom());
+    // The row under the pane's top edge, maybe partly hidden.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let top_shown = ((grid.top() - top) / CELL_PX.1).floor() as u16;
+    assert!((9..=10).contains(&top_shown), "{top_shown}");
+    // A cell it shows is the one under the pointer; a release held far above
+    // the pane is at the top row it shows, never one hidden above it.
+    let cell = Cell { row: 12, col: 3 };
+    let at = cell_middle(drawn, cell);
+    app.press_at(at);
+    app.release_at(pos2(at.x, grid.top() - 100.0));
+    assert_eq!(
+        reports(&app.take_sent()),
+        [
+            (term(1), MouseKind::Press, 0, cell),
+            (
+                term(1),
+                MouseKind::Release,
+                0,
+                Cell {
+                    row: top_shown,
+                    col: 3
+                }
+            ),
+        ]
     );
 }

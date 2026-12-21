@@ -2,7 +2,6 @@
 //! shows, and the frame's draw with what the pointer did.
 
 use egui::Rect;
-use witty_core::grid_dims;
 use witty_render::{GridView, RenderResources};
 
 use super::super::ClientApp;
@@ -36,15 +35,7 @@ impl ClientApp {
     /// The grid size `(cols, rows)` that fits the preview's grid rect
     /// `grid`: the most of the terminal the preview shows.
     pub(in crate::app) fn preview_fit(&self, grid: Rect) -> (u16, u16) {
-        let core = witty_core::Rect {
-            x: 0.0,
-            y: 0.0,
-            w: grid.width() * self.ppp,
-            h: grid.height() * self.ppp,
-        };
-        let (cols, rows) = grid_dims(core, self.cell_px.0, self.cell_px.1);
-        // Like a pane's: the renderer draws no more rows than one buffer holds (#403).
-        (cols, self.grid_limit.rows(cols, rows).max(1))
+        self.cells_in(grid)
     }
 
     /// Copies the part of the previewed grid that fits `grid` and prepares

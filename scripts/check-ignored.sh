@@ -3,7 +3,7 @@
 # Usage: scripts/check-ignored.sh [gpu] [dbus] [x11] [wayland] [fonts] [pty] [latency]
 #   gpu   witty-render's tests/gpu_smoke.rs (renders offscreen and sends a real validation error through the window's
 #         uncaptured-error handler) and witty-ui's app/gpu_tests.rs (the window's frames on a headless render state:
-#         what the end of a frame gives back); both need a GPU adapter
+#         what the end of a frame gives back, and where it paints the panes); both need a GPU adapter
 #   dbus  witty-dbus's tests/real_daemon.rs (starts a private dbus-daemon, one test thread)
 #   x11   witty-platform's Xvfb tests (the X11 key tap and its keymap, filter `x11`; need Xvfb, setxkbmap and xkbcomp)
 #         and witty-client-app's tests/x11_raise.rs (raising Witty's windows on Xvfb under Openbox and xfwm4) and

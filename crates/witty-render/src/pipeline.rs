@@ -22,8 +22,9 @@
 //! is retired on its own.
 //!
 //! [`TermCallback::paint`] runs later under egui-wgpu's read lock and only issues draw calls.
-//! egui sets the viewport to the callback rect, so the `viewport_px` passed to `prepare` must be
-//! that rect's size in physical pixels.
+//! It sets the viewport to the whole callback rect (egui-wgpu's is clamped to the screen; see
+//! `viewport`), so the `viewport_px` passed to `prepare` must be that rect's size in physical
+//! pixels. The callback's clip rect is the scissor: a rect larger than what shows is cut there.
 //!
 //! # Layout
 //!
@@ -39,6 +40,7 @@ mod gpu;
 mod limit;
 mod paint_stamp;
 mod renderer;
+mod viewport;
 
 pub use cpu::RowBench;
 pub use gpu::RenderShared;
@@ -186,13 +188,20 @@ pub struct TermCallback {
 impl egui_wgpu::CallbackTrait for TermCallback {
     fn paint(
         &self,
-        _info: egui::PaintCallbackInfo,
+        info: egui::PaintCallbackInfo,
         pass: &mut wgpu::RenderPass<'static>,
         resources: &egui_wgpu::CallbackResources,
     ) {
         if let Some(res) = resources.get::<RenderResources>()
             && let Some(r) = res.renderers.get(&self.key)
         {
+            // egui-wgpu clamped the viewport to the screen; a grid reaching past it keeps its size.
+            let max_dim = res.shared.max_viewport;
+            if let Some([x, y, w, h]) =
+                viewport::callback_viewport(info.viewport, info.pixels_per_point, max_dim)
+            {
+                pass.set_viewport(x, y, w, h, 0.0, 1.0);
+            }
             r.paint(&res.shared, pass);
             res.paint_stamp.stamp();
         }

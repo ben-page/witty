@@ -172,6 +172,13 @@ impl ClientApp {
             .expect("the terminal has a pane")
     }
 
+    /// Where `term`'s pane draws its grid ([`ClientApp::drawn`]): the grid
+    /// rect, or bottom-left in it for a screen not at the pane's size (as
+    /// most tests' screens are); panics if it has no pane.
+    pub(super) fn drawn_grid(&self, term: TerminalId) -> Rect {
+        self.drawn_of(term).expect("the terminal has a pane")
+    }
+
     /// Queues `settings` as the writer does after a good reload of the
     /// config file.
     pub(super) fn reload_file(&self, settings: Settings) {

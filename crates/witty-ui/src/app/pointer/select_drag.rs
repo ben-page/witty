@@ -30,7 +30,8 @@ impl ClientApp {
     }
 
     /// One pass of the selection drag's edge auto-scroll at egui's clock
-    /// `time`: held past its pane's top (bottom) with history above (below)
+    /// `time`: held past the top (bottom) of the grid its pane shows
+    /// ([`ClientApp::shown`]) with history above (below)
     /// the view, it scrolls the rows due, moves the head with the view and
     /// asks for a repaint when the next row is due. Inside, or with no room,
     /// it asks for nothing.
@@ -42,7 +43,7 @@ impl ClientApp {
         let term = drag.term;
         let pos = seen.or(drag.at);
         drag.at = pos;
-        let (past, room) = match (pos, self.inner_of(term), self.mirror.term(term)) {
+        let (past, room) = match (pos, self.shown_of(term), self.mirror.term(term)) {
             (Some(pos), Some(grid), Some(v)) => (
                 past_edge(pos.y, grid.top(), grid.bottom()),
                 Room {
