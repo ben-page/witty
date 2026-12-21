@@ -35,17 +35,22 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Compute build container image tag
+      - name: Select packaging engine and compute image tag
         id: image
         shell: bash
-        run: echo "tag=$(bash scripts/ci-release.sh image-tag)" >> "$GITHUB_OUTPUT"
+        run: |
+          source scripts/package.sh
+          engine="$(container_engine)"
+          tag="$(bash scripts/ci-release.sh image-tag)"
+          echo "PACKAGE_ENGINE=$engine" >> "$GITHUB_ENV"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Cache build container image
         id: image-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/package/image.tar.gz
-          key: witty-package-image-${{ steps.image.outputs.tag }}
+          key: witty-package-image-${{ env.PACKAGE_ENGINE }}-${{ steps.image.outputs.tag }}
 
       - name: Cache Cargo dependencies and build artifacts
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -63,7 +68,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -s target/package/image.tar.gz ]]; then
-            docker load < target/package/image.tar.gz
+            "$PACKAGE_ENGINE" load --input target/package/image.tar.gz
           fi
 
       - name: Build Linux release archive
@@ -78,7 +83,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p target/package
-          docker save "$IMAGE_TAG" | gzip -1 > target/package/image.tar.gz
+          "$PACKAGE_ENGINE" save "$IMAGE_TAG" | gzip -1 > target/package/image.tar.gz
 
       - name: Run Linux container smoke tests
         shell: bash

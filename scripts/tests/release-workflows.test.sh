@@ -89,6 +89,15 @@ on:
 EXPECTED
 }
 
+build_caches_with_the_packaging_engine() {
+  # Hosted runners can have both engines, each with a separate image store.
+  grep -Fq 'source scripts/package.sh' "$build_wf" &&
+  grep -Fq 'engine="$(container_engine)"' "$build_wf" &&
+  grep -Fq 'echo "PACKAGE_ENGINE=$engine" >> "$GITHUB_ENV"' "$build_wf" &&
+  grep -Fq '"$PACKAGE_ENGINE" load --input target/package/image.tar.gz' "$build_wf" &&
+  grep -Fq '"$PACKAGE_ENGINE" save "$IMAGE_TAG"' "$build_wf"
+}
+
 release_triggers_only_on_workflow_dispatch() {
   [[ -f $release_wf ]] || return 1
   python3 -I - "$release_wf" <<'PY'
@@ -190,7 +199,8 @@ PY
 for test in workflows_exist every_action_is_pinned_to_a_sha \
   every_checkout_disables_persisted_credentials build_workflow_has_no_write_permissions \
   release_workflow_grants_write_only_to_release_job build_triggers_on_main_code_push_and_dispatch \
-  release_triggers_only_on_workflow_dispatch no_pull_request_target no_debug_archive_uploaded \
+  build_caches_with_the_packaging_engine release_triggers_only_on_workflow_dispatch \
+  no_pull_request_target no_debug_archive_uploaded \
   no_untrusted_expression_interpolation_in_run_blocks \
   release_workflow_uses_draft_creator_and_serialized_concurrency workflows_are_valid_yaml; do
   if "$test"; then echo "PASS $test"; ((PASS+=1))
