@@ -260,6 +260,16 @@ impl TermOp {
             TermAct::Resize { cols, rows } => {
                 if let Err(e) = io.resize(state, cols, rows) {
                     tracing::warn!(terminal = self.term.get(), error = %e, "resize failed");
+                } else {
+                    // Which window's resize applied, in the order received: what a check reads from the log.
+                    tracing::debug!(
+                        terminal = self.term.get(),
+                        window = self.window.get(),
+                        seq = self.resize_seq.unwrap_or_default(),
+                        cols,
+                        rows,
+                        "resized"
+                    );
                 }
                 true
             }

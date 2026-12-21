@@ -198,3 +198,23 @@ fn an_op_held_on_a_terminal_that_ends_is_skipped() {
     assert_eq!(t.offset(), 0);
     w.end();
 }
+
+/// A resize that runs is logged with its terminal, window, place in the order received and size, so a check can
+/// read from the log which resizes applied.
+#[test]
+fn a_resize_that_runs_is_logged() {
+    let mut f = fixture();
+    let t = Terminal::new(1);
+    f.hand_over_op(t.op(TermAct::Resize { cols: 30, rows: 8 }));
+    let log = capture_logs(|| {
+        f.session.run_ops().expect("pass");
+    });
+    assert_eq!(t.size(), (30, 8));
+    let line = log
+        .lines()
+        .find(|l| l.contains("resized"))
+        .unwrap_or_else(|| panic!("no resize logged: {log}"));
+    for field in ["terminal=1", "window=1", "seq=", "cols=30", "rows=8"] {
+        assert!(line.contains(field), "{field} in {line}");
+    }
+}
