@@ -266,14 +266,22 @@ impl ClientApp {
         self.mirror.lay_out(area, &input);
     }
 
-    /// Sends resizes for panes whose grid size changed (the Overview's preview
-    /// never resizes a terminal) and attaches the pane
+    /// Sends each pane's grid size when its terminal should take it
+    /// ([`crate::term_view::ResizeTracker::to_send`]) and attaches the pane
     /// menus (the scratch terminal's last, so it is on top). Returns a
     /// command picked from a menu.
+    ///
+    /// A pane sends its size when it changes while its terminal is at the
+    /// size it last sent. Once something else resized the terminal (typing
+    /// into a preview), the pane takes the size back only while the window is
+    /// in use: focused, with its Overview closed. Every pane here is the
+    /// active tab's or the shown scratch terminal's.
     pub(super) fn pane_widgets(&mut self, ui: &mut Ui) -> Option<Command> {
         let mut picked = None;
         let shift = ui.input(|i| i.modifiers.shift);
         let scratch = self.mirror.scratch_pane().map(|p| p.term);
+        // Looking (an open Overview, its preview with the keys) takes nothing back.
+        let in_use = super::window_has_focus(&self.ctx) && self.overview.is_none();
         for i in 0..self.mirror.pane_count() {
             let Some(&PaneRect {
                 term,
@@ -294,7 +302,9 @@ impl ClientApp {
             // `grid_dims`'s.
             let rows = self.grid_limit.rows(cols, rows).max(1);
             // Under an upgrade's overlay the server takes no size: it is sent once the upgrade aborts.
-            if !self.upgrade.holds_input() && self.mirror.resize_changed(term, (cols, rows)) {
+            if !self.upgrade.holds_input()
+                && let Some((cols, rows)) = self.mirror.size_to_send(term, (cols, rows), in_use)
+            {
                 self.send(ClientMsg::Resize { term, cols, rows });
             }
             let resp = ui.interact(outer, Id::unique(("witty-pane", term.0)), Sense::CLICK);

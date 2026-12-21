@@ -1,0 +1,140 @@
+//! When a pane sends its terminal's size: as its window changes while the
+//! terminal is at the size it last sent; once something else resized the
+//! terminal (typing into a preview), only while its window is in use.
+
+use egui::{Rect, vec2};
+use witty_protocol::{LayoutNode, ServerMsg, SplitDir, TermUpdate};
+
+use super::ClientApp;
+use super::overview_tests::{move_keyboard, pane_size, resize, size_msgs, with_preview};
+use super::test_support::{AREA, FrameIn, split, tabs, term};
+use crate::mirror::test_views::update;
+use crate::overview::KeyboardAt;
+
+/// Terminal `t`'s screen at `seq`, at `size` (columns, rows).
+fn sized(t: u64, seq: u64, (cols, rows): (u16, u16)) -> TermUpdate {
+    let mut u = update(t, seq);
+    u.cols = cols;
+    u.rows = rows;
+    u
+}
+
+/// A size no pane of [`AREA`] has: what a preview's box resized a terminal to.
+const TAKEN: (u16, u16) = (20, 10);
+
+/// Tells `app` that terminals 1 and 2 are at their panes' sizes at `seq`:
+/// the server applied what the window sent.
+fn applied(app: &mut ClientApp, seq: u64) {
+    for t in [1, 2] {
+        let size = pane_size(app, term(t));
+        app.deliver(ServerMsg::TermUpdate(sized(t, seq, size)));
+    }
+}
+
+/// A focused window showing terminals 1 and 2 side by side, both at their
+/// panes' sizes, with nothing left to send.
+fn sized_split() -> ClientApp {
+    let mut app = ClientApp::for_test();
+    app.show(split(SplitDir::Right, term(1), term(2)));
+    app.frame(FrameIn::idle());
+    assert_eq!(size_msgs(app.take_sent()).len(), 2, "both panes sized");
+    applied(&mut app, 1);
+    app.frame(FrameIn::idle());
+    assert_eq!(size_msgs(app.take_sent()), vec![]);
+    app
+}
+
+/// `app`'s workspace with the split moved to 0.3 (the panes change size).
+fn split_moved() -> witty_protocol::WorkspaceView {
+    let mut ws = split(SplitDir::Right, term(1), term(2));
+    ws.tabs[0].layout_mut().expect("terminal tab").nodes = [
+        LayoutNode::Split {
+            dir: SplitDir::Right,
+            ratio: 0.3,
+        },
+        LayoutNode::Leaf(term(1)),
+        LayoutNode::Leaf(term(2)),
+    ]
+    .into();
+    ws
+}
+
+#[test]
+fn a_window_in_use_takes_its_size_back() {
+    let mut app = sized_split();
+    app.deliver(ServerMsg::TermUpdate(sized(1, 2, TAKEN)));
+    app.frame(FrameIn::idle());
+    assert_eq!(
+        size_msgs(app.take_sent()),
+        [resize(term(1), pane_size(&app, term(1)))]
+    );
+    // Once: more updates at that size ask nothing more.
+    app.deliver(ServerMsg::TermUpdate(sized(1, 3, TAKEN)));
+    app.frame(FrameIn::idle());
+    assert_eq!(size_msgs(app.take_sent()), vec![]);
+}
+
+#[test]
+fn an_unfocused_window_leaves_a_taken_size_alone() {
+    let mut app = sized_split();
+    app.frame(FrameIn::idle().focused(false));
+    app.deliver(ServerMsg::TermUpdate(sized(1, 2, TAKEN)));
+    for _ in 0..2 {
+        app.frame(FrameIn::idle().focused(false));
+    }
+    assert_eq!(size_msgs(app.take_sent()), vec![]);
+    app.frame(FrameIn::idle());
+    assert_eq!(
+        size_msgs(app.take_sent()),
+        [resize(term(1), pane_size(&app, term(1)))]
+    );
+}
+
+#[test]
+fn a_window_with_the_overview_open_takes_nothing_back() {
+    let mut app = with_preview();
+    applied(&mut app, 1);
+    move_keyboard(&mut app, KeyboardAt::Preview);
+    app.frame(FrameIn::idle().after(0.1));
+    app.take_sent();
+    // The preview resized terminal 1, then the panes change size under the
+    // Overview: terminal 2's size goes out, terminal 1's does not.
+    app.deliver(ServerMsg::TermUpdate(sized(1, 2, TAKEN)));
+    app.show(split_moved());
+    for _ in 0..2 {
+        app.frame(FrameIn::idle().after(0.1));
+    }
+    assert_eq!(
+        size_msgs(app.take_sent()),
+        [resize(term(2), pane_size(&app, term(2)))]
+    );
+}
+
+#[test]
+fn an_unfocused_window_keeps_sending_its_own_changes() {
+    let mut app = sized_split();
+    let smaller = Rect::from_min_size(AREA.min, AREA.size() - vec2(120.0, 64.0));
+    app.frame(FrameIn::idle().focused(false).screen(smaller));
+    let sizes = (pane_size(&app, term(1)), pane_size(&app, term(2)));
+    assert_ne!(sizes.0, (0, 0));
+    assert_eq!(
+        size_msgs(app.take_sent()),
+        [resize(term(1), sizes.0), resize(term(2), sizes.1)]
+    );
+}
+
+#[test]
+fn a_terminal_newly_shown_at_another_size_is_sized_while_unfocused() {
+    let mut app = ClientApp::for_test();
+    app.show(tabs(&[(1, 1)], 0));
+    app.frame(FrameIn::idle().focused(false));
+    app.take_sent();
+    // A tab moves in from another window, its terminal at a size set there.
+    app.deliver(ServerMsg::Workspace(tabs(&[(1, 1), (3, 3)], 1)));
+    app.deliver(ServerMsg::TermUpdate(sized(3, 1, TAKEN)));
+    app.frame(FrameIn::idle().focused(false));
+    assert_eq!(
+        size_msgs(app.take_sent()),
+        [resize(term(3), pane_size(&app, term(3)))]
+    );
+}

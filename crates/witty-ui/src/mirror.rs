@@ -380,9 +380,20 @@ impl Mirror {
         self.invalidate_layout();
     }
 
-    /// Whether `dims` differs from the size last sent for `term`; records it.
-    pub(crate) fn resize_changed(&mut self, term: TerminalId, dims: (u16, u16)) -> bool {
-        self.resizes.changed(term, dims)
+    /// The size `term`'s pane of `pane` cells sends now, if any; records it
+    /// as sent. The terminal's current size is its screen's here.
+    /// [`ResizeTracker::to_send`] has the rules.
+    pub(crate) fn size_to_send(
+        &mut self,
+        term: TerminalId,
+        pane: (u16, u16),
+        in_use: bool,
+    ) -> Option<(u16, u16)> {
+        let now = self
+            .terms
+            .get(&term)
+            .map(|v| (v.grid.cols(), v.grid.rows()));
+        self.resizes.to_send(term, pane, now, in_use)
     }
 
     /// The size last sent for `term`.
@@ -530,7 +541,7 @@ mod tests {
             None,
             "no agent, or the scratch terminal"
         );
-        assert!(m.resize_changed(t, (80, 24)));
+        assert_eq!(m.size_to_send(t, (80, 24), false), Some((80, 24)));
         m.scroll_fade(t, 0);
     }
 

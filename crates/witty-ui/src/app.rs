@@ -90,7 +90,8 @@
 //! (the Overview's texts stay in their room), `overview_resize_tests`
 //! (typing in the preview resizes its terminal), `preview_typing_tests`,
 //! `hints_tests`, `grid_limit_tests` (what size a pane asks for),
-//! `resize_tests` (a returning pane),
+//! `resize_tests` (a returning pane), `pane_size_tests` (when a pane takes
+//! its terminal's size back from a preview),
 //! `cut_search_tests` (what a search cut at its cap says, in the search bar
 //! and the Overview), `frame_alloc_tests` (what a frame of the chrome
 //! allocates and lays out again), `system_fonts_tests`, `tab_bar_tests`, `switcher_tests` (where the
@@ -172,6 +173,8 @@ mod overview_tests;
 #[cfg(test)]
 mod overview_toolbar_tests;
 mod pace;
+#[cfg(test)]
+mod pane_size_tests;
 mod panes;
 mod paste_check;
 mod paste_dialog;

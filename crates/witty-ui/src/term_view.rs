@@ -296,22 +296,78 @@ pub fn grid_fit_delta(
     ))
 }
 
-/// Remembers the size last sent for each terminal while it stays in the workspace.
-/// A returning pane sends its size again, even if its grid dimensions are unchanged.
+/// What a window asked of one terminal's size.
+#[derive(Clone, Copy, Debug)]
+struct Asked {
+    /// The size last sent.
+    sent: (u16, u16),
+    /// Whether the terminal has been seen at `sent` since it was sent. Until
+    /// it has, a terminal at another size is one the server has not resized
+    /// yet (an update from before), not one resized elsewhere.
+    applied: bool,
+}
+
+/// Remembers, for each terminal while it stays in the workspace, the size
+/// last sent and whether the server has applied it, and decides when a pane
+/// sends its size ([`Self::to_send`]). A returning pane sends its size again,
+/// even if its grid dimensions are unchanged.
 #[derive(Debug, Default)]
-pub struct ResizeTracker(HashMap<TerminalId, (u16, u16)>);
+pub struct ResizeTracker(HashMap<TerminalId, Asked>);
 
 impl ResizeTracker {
-    /// True if `dims` differs from what was last sent for `term`; records it.
-    pub fn changed(&mut self, term: TerminalId, dims: (u16, u16)) -> bool {
-        self.0.insert(term, dims) != Some(dims)
+    /// The size `term`'s pane sends now, if any; records it as sent. `pane`
+    /// is the pane's grid size, `now` the terminal's size as the last update
+    /// gave it (`None` before one), and `in_use` whether the pane's window is
+    /// in use (focused, its Overview closed, and the pane its active tab's or
+    /// its shown scratch terminal's).
+    ///
+    /// - A terminal with no record (newly shown, returning, or forgotten) is
+    ///   sent `pane`, whatever `now` is.
+    /// - While the terminal is at the size last sent, or the server has not
+    ///   applied it yet, `pane` is sent when it differs from that size.
+    /// - Once the server applied it, a terminal at another size was resized
+    ///   elsewhere (a preview typed into it). The pane leaves it alone while
+    ///   its window is not in use. In use, it sends `pane` once if `now`
+    ///   differs; it asks again only after the server applied that and
+    ///   something resized the terminal again.
+    pub fn to_send(
+        &mut self,
+        term: TerminalId,
+        pane: (u16, u16),
+        now: Option<(u16, u16)>,
+        in_use: bool,
+    ) -> Option<(u16, u16)> {
+        // Applied once an update shows it: one at that size now may be from
+        // before an earlier size the server has still to apply.
+        let asked = Asked {
+            sent: pane,
+            applied: false,
+        };
+        let Some(last) = self.0.get_mut(&term) else {
+            self.0.insert(term, asked);
+            return Some(pane);
+        };
+        if now == Some(last.sent) {
+            last.applied = true;
+        }
+        let taken = last.applied && now.is_some_and(|n| n != last.sent);
+        let send = if taken {
+            in_use && now != Some(pane)
+        } else {
+            pane != last.sent
+        };
+        if !send {
+            return None;
+        }
+        *last = asked;
+        Some(pane)
     }
 
     /// The size last sent for `term`, if any.
     #[cfg(test)]
     #[must_use]
     pub fn last(&self, term: TerminalId) -> Option<(u16, u16)> {
-        self.0.get(&term).copied()
+        self.0.get(&term).map(|a| a.sent)
     }
 
     /// Forgets terminals not in `keep`.

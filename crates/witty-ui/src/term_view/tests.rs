@@ -726,10 +726,134 @@ fn grid_fit_asks_for_the_middle_of_the_target_cell_count() {
 fn resize_is_sent_once_per_change() {
     let mut r = ResizeTracker::default();
     let t = TerminalId::from(1);
-    assert!(r.changed(t, (80, 24)));
-    assert!(!r.changed(t, (80, 24)));
-    assert!(r.changed(t, (100, 24)));
-    assert!(r.changed(TerminalId::from(2), (100, 24)));
-    r.retain(|x| x == TerminalId::from(2));
-    assert!(r.changed(t, (100, 24)), "forgotten terminal resends");
+    assert_eq!(r.to_send(t, (80, 24), None, false), Some((80, 24)));
+    assert_eq!(r.to_send(t, (80, 24), None, false), None);
+    assert_eq!(r.to_send(t, (100, 24), None, false), Some((100, 24)));
+    let two = TerminalId::from(2);
+    assert_eq!(r.to_send(two, (100, 24), None, false), Some((100, 24)));
+    r.retain(|x| x == two);
+    assert_eq!(
+        r.to_send(t, (100, 24), Some((100, 24)), false),
+        Some((100, 24)),
+        "a forgotten terminal resends"
+    );
+    r.clear();
+    assert_eq!(
+        r.to_send(two, (100, 24), Some((100, 24)), false),
+        Some((100, 24)),
+        "so does every terminal after a clear"
+    );
+}
+
+/// A tracker that sent `t` `(80, 24)` and saw the server apply it.
+fn sized_80_by_24(t: TerminalId) -> ResizeTracker {
+    let mut r = ResizeTracker::default();
+    assert_eq!(r.to_send(t, (80, 24), None, false), Some((80, 24)));
+    assert_eq!(r.to_send(t, (80, 24), Some((80, 24)), false), None);
+    r
+}
+
+#[test]
+fn a_first_size_is_sent() {
+    let mut r = ResizeTracker::default();
+    let t = TerminalId::from(1);
+    assert_eq!(r.to_send(t, (80, 24), None, false), Some((80, 24)));
+}
+
+#[test]
+fn an_unchanged_size_is_not_sent() {
+    let t = TerminalId::from(1);
+    let mut r = sized_80_by_24(t);
+    assert_eq!(r.to_send(t, (80, 24), Some((80, 24)), false), None);
+    assert_eq!(r.to_send(t, (80, 24), Some((80, 24)), true), None);
+}
+
+#[test]
+fn a_newly_shown_terminal_is_sized_whatever_its_size() {
+    let mut r = ResizeTracker::default();
+    let t = TerminalId::from(1);
+    assert_eq!(
+        r.to_send(t, (100, 30), Some((80, 24)), false),
+        Some((100, 30))
+    );
+}
+
+#[test]
+fn an_unfocused_window_sends_its_own_change() {
+    let t = TerminalId::from(1);
+    let mut r = sized_80_by_24(t);
+    assert_eq!(
+        r.to_send(t, (100, 30), Some((80, 24)), false),
+        Some((100, 30))
+    );
+}
+
+#[test]
+fn a_size_from_before_the_last_one_sent_is_no_takeover() {
+    let t = TerminalId::from(1);
+    let mut r = sized_80_by_24(t);
+    assert_eq!(
+        r.to_send(t, (100, 30), Some((80, 24)), false),
+        Some((100, 30))
+    );
+    // Updates from before the server applied (100, 30), then the window
+    // changes again: it sends, focused or not, and asks nothing twice.
+    assert_eq!(r.to_send(t, (100, 30), Some((80, 24)), true), None);
+    assert_eq!(
+        r.to_send(t, (90, 30), Some((80, 24)), false),
+        Some((90, 30))
+    );
+    assert_eq!(r.to_send(t, (90, 30), Some((100, 30)), true), None);
+    assert_eq!(r.to_send(t, (90, 30), Some((90, 30)), true), None);
+}
+
+#[test]
+fn a_size_taken_elsewhere_is_left_alone_when_not_in_use() {
+    let t = TerminalId::from(1);
+    let mut r = sized_80_by_24(t);
+    assert_eq!(r.to_send(t, (100, 30), Some((60, 20)), false), None);
+    assert_eq!(r.to_send(t, (100, 30), Some((60, 20)), false), None);
+}
+
+#[test]
+fn a_window_in_use_takes_its_size_back_once() {
+    let t = TerminalId::from(1);
+    let mut r = sized_80_by_24(t);
+    // The pane did not change: only the takeover makes it send.
+    assert_eq!(r.to_send(t, (80, 24), Some((60, 20)), true), Some((80, 24)));
+    assert_eq!(r.to_send(t, (80, 24), Some((60, 20)), true), None);
+    // A pane that changed while the size was taken goes out once in use.
+    let mut r = sized_80_by_24(t);
+    assert_eq!(r.to_send(t, (100, 30), Some((60, 20)), false), None);
+    assert_eq!(
+        r.to_send(t, (100, 30), Some((60, 20)), true),
+        Some((100, 30))
+    );
+    assert_eq!(r.to_send(t, (100, 30), Some((60, 20)), true), None);
+}
+
+#[test]
+fn a_second_takeover_is_taken_back_again() {
+    let t = TerminalId::from(1);
+    let mut r = sized_80_by_24(t);
+    assert_eq!(r.to_send(t, (80, 24), Some((60, 20)), true), Some((80, 24)));
+    assert_eq!(r.to_send(t, (80, 24), Some((80, 24)), true), None);
+    assert_eq!(r.to_send(t, (80, 24), Some((50, 18)), true), Some((80, 24)));
+}
+
+#[test]
+fn a_size_the_server_did_not_apply_is_not_asked_again() {
+    let t = TerminalId::from(1);
+    let mut r = sized_80_by_24(t);
+    assert_eq!(r.to_send(t, (80, 24), Some((60, 20)), true), Some((80, 24)));
+    for _ in 0..5 {
+        assert_eq!(r.to_send(t, (80, 24), Some((79, 24)), true), None);
+    }
+}
+
+#[test]
+fn a_terminal_already_at_the_pane_size_is_not_taken_back() {
+    let t = TerminalId::from(1);
+    let mut r = sized_80_by_24(t);
+    assert_eq!(r.to_send(t, (100, 30), Some((100, 30)), true), None);
 }
