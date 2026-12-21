@@ -49,7 +49,7 @@ impl<'a> Summary<'a> {
             .then(|| n.parse().ok())?
     }
 
-    pub(super) fn show(
+    pub(super) fn footer(
         &self,
         ui: &mut Ui,
         view: &View,
@@ -101,61 +101,71 @@ impl<'a> Summary<'a> {
                     }
                 });
             });
-        if !raw {
-            egui::ScrollArea::vertical()
-                .id_salt(("commit", at))
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 8.;
-                    ui.set_max_width(ui.available_width().min(710.));
-                    decorations(ui, view, data, at, c);
-                    ui.add(
-                        Label::new(
-                            RichText::new(self.subject)
-                                .font(crate::chrome::medium(16.))
-                                .color(c.strong),
-                        )
-                        .wrap()
-                        .selectable(true),
-                    );
-                    person(ui, "Author", self.author, c);
-                    if self.committer != self.author {
-                        person(ui, "Committer", self.committer, c);
-                    }
-                    if !self.message.trim().is_empty() {
-                        let body = self
-                            .message
-                            .lines()
-                            .map(|s| s.strip_prefix("    ").unwrap_or(s))
-                            .collect::<Vec<_>>()
-                            .join("\n");
-                        ui.add(Label::new(body.trim()).wrap().selectable(true));
-                    }
-                    if let Some(m) =
-                        detail::find_commit(view, data, at).filter(|m| !m.parents.is_empty())
-                    {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.weak(if m.parents.len() == 1 {
-                                "Parent"
-                            } else {
-                                "Parents"
-                            });
-                            for parent in &m.parents {
-                                if ui
-                                    .link(detail::short(parent))
-                                    .on_hover_text(parent.as_str())
-                                    .clicked()
-                                {
-                                    action = Some(Action::Review(Intent::Inspect(parent.clone())));
-                                }
-                            }
-                        });
-                    }
-                    if !self.stat.is_empty() {
-                        ui.collapsing("File statistics", |ui| ui.monospace(self.stat));
-                    }
-                });
-        }
         (action, raw)
+    }
+
+    pub(super) fn body(
+        &self,
+        ui: &mut Ui,
+        view: &View,
+        data: &GitSnapshot,
+        at: &witty_protocol::review::Oid,
+        c: &ChromeColors,
+    ) -> Option<Action> {
+        let mut action = None;
+        egui::ScrollArea::vertical()
+            .id_salt(("commit", at))
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 8.;
+                ui.set_max_width(ui.available_width().min(710.));
+                decorations(ui, view, data, at, c);
+                ui.add(
+                    Label::new(
+                        RichText::new(self.subject)
+                            .font(crate::chrome::medium(16.))
+                            .color(c.strong),
+                    )
+                    .wrap()
+                    .selectable(true),
+                );
+                person(ui, "Author", self.author, c);
+                if self.committer != self.author {
+                    person(ui, "Committer", self.committer, c);
+                }
+                if !self.message.trim().is_empty() {
+                    let body = self
+                        .message
+                        .lines()
+                        .map(|s| s.strip_prefix("    ").unwrap_or(s))
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    ui.add(Label::new(body.trim()).wrap().selectable(true));
+                }
+                if let Some(m) =
+                    detail::find_commit(view, data, at).filter(|m| !m.parents.is_empty())
+                {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.weak(if m.parents.len() == 1 {
+                            "Parent"
+                        } else {
+                            "Parents"
+                        });
+                        for parent in &m.parents {
+                            if ui
+                                .link(detail::short(parent))
+                                .on_hover_text(parent.as_str())
+                                .clicked()
+                            {
+                                action = Some(Action::Review(Intent::Inspect(parent.clone())));
+                            }
+                        }
+                    });
+                }
+                if !self.stat.is_empty() {
+                    ui.collapsing("File statistics", |ui| ui.monospace(self.stat));
+                }
+            });
+        action
     }
 
     fn stats(&self, ui: &mut Ui, c: &ChromeColors) -> bool {

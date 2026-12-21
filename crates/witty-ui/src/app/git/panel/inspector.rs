@@ -213,7 +213,7 @@ pub(super) fn draw(
     state: &mut write::State,
 ) -> Option<Action> {
     let Some(at) = view.review.here.commit.as_ref() else {
-        return detail::draw(ui, view, choice, c, tab, state);
+        return detail::draw(ui, egui::Frame::NONE, view, choice, c, tab, state);
     };
     let mut action = if view.page() == witty_protocol::GitPageView::Browser {
         None
@@ -262,23 +262,20 @@ pub(super) fn draw(
             }
             return action;
         }
-        let preview = egui::Frame::new()
-            .inner_margin(if view.page() == witty_protocol::GitPageView::Browser {
+        let preview = egui::Frame::new().inner_margin(
+            if view.page() == witty_protocol::GitPageView::Browser {
                 egui::Margin::same(8)
             } else {
                 egui::Margin {
                     left: 10,
                     ..Default::default()
                 }
-            })
-            .show(ui, |ui| detail::draw(ui, view, choice, c, tab, state));
-        return preview.inner.or(action);
+            },
+        );
+        return detail::draw(ui, preview, view, choice, c, tab, state).or(action);
     }
-    egui::Frame::new()
-        .inner_margin(egui::Margin::symmetric(14, 8))
-        .show(ui, |ui| detail::draw(ui, view, choice, c, tab, state))
-        .inner
-        .or(action)
+    let body = egui::Frame::new().inner_margin(egui::Margin::symmetric(14, 8));
+    detail::draw(ui, body, view, choice, c, tab, state).or(action)
 }
 
 fn change_count(view: &View) -> Option<usize> {

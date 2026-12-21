@@ -255,6 +255,7 @@ fn explorer(ui: &mut Ui, view: &mut View, c: &ChromeColors, bare: bool) -> Optio
 
 pub(super) fn draw(
     ui: &mut Ui,
+    body: egui::Frame,
     view: &mut View,
     choice: Option<&GitQuery>,
     c: &ChromeColors,
@@ -263,7 +264,10 @@ pub(super) fn draw(
 ) -> Option<Action> {
     let data = &view.board.as_ref()?.data;
     let range = match choice {
-        Some(GitQuery::Explore(_)) => return explorer(ui, view, c, data.bare),
+        Some(GitQuery::Explore(_)) => {
+            let bare = data.bare;
+            return body.show(ui, |ui| explorer(ui, view, c, bare)).inner;
+        }
         Some(GitQuery::History(_)) => return None,
         Some(GitQuery::File { .. }) => None,
         Some(GitQuery::Compare(q)) => Some(q.range.clone()),
@@ -274,14 +278,60 @@ pub(super) fn draw(
             data.references.get(*row as usize)?.oid.clone()?,
         )),
         _ => {
-            ui.colored_label(c.dim, "Select a file or commit to inspect its changes.");
+            body.show(ui, |ui| {
+                ui.colored_label(c.dim, "Select a file or commit to inspect its changes.")
+            });
             return None;
         }
     };
+    if let Some(range) = &range
+        && range.from.is_none()
+        && view.review.here.detail.is_none()
+        && let Some(patch) = view.preview.as_ref()
+        && let Some(summary) = patch
+            .commit_header()
+            .and_then(super::commit::Summary::parse)
+    {
+        // Reserve the entire bottom edge before insetting the scrollable content.
+        let (action, raw) = summary.footer(ui, view, data, range, c, patch);
+        if !raw {
+            return body
+                .show(ui, |ui| summary.body(ui, view, data, &range.to, c))
+                .inner
+                .or(action);
+        }
+        let header = title(view, data, range);
+        if body
+            .show(ui, |ui| {
+                view.viewer
+                    .draw(ui, patch, ("git-patch", &header, &range.to), c)
+            })
+            .inner
+        {
+            return choice.cloned().map(Action::Read);
+        }
+        return action;
+    }
+    body.show(ui, |ui| {
+        patch_body(ui, view, choice, c, tab, state, range.as_ref())
+    })
+    .inner
+}
+
+fn patch_body(
+    ui: &mut Ui,
+    view: &mut View,
+    choice: Option<&GitQuery>,
+    c: &ChromeColors,
+    tab: witty_protocol::TabId,
+    state: &mut super::write::State,
+    range: Option<&Comparison>,
+) -> Option<Action> {
+    let data = &view.board.as_ref()?.data;
     let header = if let Some(GitQuery::File { row, staged }) = choice {
         let file = &data.files[*row as usize];
         format!("{}  ·  {}", base(file, *staged), file.path)
-    } else if let Some(range) = &range {
+    } else if let Some(range) = range {
         let caption = title(view, data, range);
         if let Some(Detail::Compare {
             path: Some(file), ..
@@ -294,29 +344,11 @@ pub(super) fn draw(
     } else {
         String::new()
     };
-    if let Some(range) = &range
-        && range.from.is_none()
-        && view.review.here.detail.is_none()
-        && let Some(patch) = view.preview.as_ref()
-        && let Some(summary) = patch
-            .commit_header()
-            .and_then(super::commit::Summary::parse)
-    {
-        let (action, raw) = summary.show(ui, view, data, range, c, patch);
-        if raw
-            && view
-                .viewer
-                .draw(ui, patch, ("git-patch", &header, &range.to), c)
-        {
-            return choice.cloned().map(Action::Read);
-        }
-        return action;
-    }
     let compact = ui.available_width() < 540. && matches!(choice, Some(GitQuery::File { .. }));
     let mut action = if compact {
         None
     } else {
-        header_actions(ui, view, data, choice, range.as_ref(), &header)
+        header_actions(ui, view, data, choice, range, &header)
     };
     if let Some(GitQuery::File { row, staged }) = choice {
         let cx = super::write::Context::new(tab, view, data, None, None, c);
@@ -351,7 +383,7 @@ pub(super) fn draw(
         ui.separator();
     }
     if let Some(patch) = &view.preview {
-        let key = ("git-patch", &header, range.as_ref().map(|r| &r.to));
+        let key = ("git-patch", &header, range.map(|r| &r.to));
         if view.viewer.draw(ui, patch, key, c) {
             return choice.cloned().map(Action::Read);
         }

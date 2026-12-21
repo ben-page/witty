@@ -297,7 +297,7 @@ fn contents(
             let result = if page == GitPageView::History {
                 inspector::draw(ui, view, selection.as_ref(), c, tab, state)
             } else {
-                detail::draw(ui, view, selection.as_ref(), c, tab, state)
+                detail::draw(ui, Frame::NONE, view, selection.as_ref(), c, tab, state)
             };
             if let Some(action) = result {
                 picked = Some(action);

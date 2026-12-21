@@ -550,3 +550,51 @@ fn polished_inspector_separates_refs_and_opens_the_change_summary() {
     app.frame(FrameIn::idle());
     assert!(matches!(read_sent(&app).1, GitQuery::Explore(_)));
 }
+
+#[test]
+fn commit_bar_meets_the_inspector_edges_with_and_without_the_patch() {
+    let mut app = board();
+    let view = app.git.views.get_mut(&TabId(9)).unwrap();
+    view.compact_patch = true;
+    view.preview = Some(super::super::super::diff::Patch::new(
+        format!(
+            "commit {}\nAuthor: Ada\nAuthorDate: 2026-01-01\nCommit: Ada\nCommitDate: 2026-01-01\n\n    Latest\n---\n file | 1 +\n 1 file changed, 1 insertion(+)\n\ndiff --git a/file b/file\n",
+            "a".repeat(40)
+        ),
+        false,
+    ));
+    for raw in [false, true] {
+        if raw {
+            click(&mut app, "Full patch");
+        }
+        for width in [420., 1200.] {
+            let frame = || FrameIn::idle().screen(window(width, 800.));
+            // Let the bottom panel settle at its wrapped or single-row height.
+            app.frame(frame());
+            let out = app.frame(frame());
+            let panel = |label: &str, fill| {
+                let inside = text(&out, label).1;
+                shapes(&out)
+                    .into_iter()
+                    .find_map(|s| match s {
+                        egui::Shape::Rect(r) if r.fill == fill && r.rect.contains_rect(inside) => {
+                            Some(r.rect)
+                        }
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| panic!("missing panel around {label}"))
+            };
+            let tabs = panel("File Tree", app.chrome.well);
+            let bar = panel("Copy patch", app.chrome.git_panel);
+            let content = text(&out, if raw { "Unified" } else { "Author" }).1;
+            assert!(content.left() > bar.left() && content.bottom() < bar.top());
+            assert!((bar.left() - tabs.left()).abs() < 1., "{bar:?} {tabs:?}");
+            assert!((bar.right() - tabs.right()).abs() < 1., "{bar:?} {tabs:?}");
+            assert!(
+                (bar.bottom() - app.ctx.content_rect().bottom()).abs() < 1.,
+                "{bar:?}"
+            );
+            assert!(bar.contains_rect(text(&out, "1 file changed").1));
+        }
+    }
+}
