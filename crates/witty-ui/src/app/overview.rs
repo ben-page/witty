@@ -261,15 +261,21 @@ impl ClientApp {
 
     /// `MarkSeen` for the previewed terminal once it has been on screen for
     /// the dwell while the window has focus, or was typed into; the panes
-    /// under the overlay are not in view. A running dwell repaints when it
-    /// ends, so the mark goes out without input. `now` is the frame's time.
+    /// under the overlay are not in view. Then its `Resize` to the box once
+    /// the preview has rested on it, unless one of this window's panes shows
+    /// it. A running dwell repaints when it ends, so the mark and the resize go
+    /// out without input. `now` is the frame's time.
     pub(super) fn overview_seen(&mut self, window_focused: bool, now: Instant) {
+        let in_panes = self
+            .previewed()
+            .is_some_and(|t| self.mirror.pane(t).is_some());
         let Some(ov) = &mut self.overview else { return };
         let msgs = ov.seen(window_focused, now);
+        let resize = ov.rested(window_focused, in_panes, now);
         if let Some(left) = ov.dwell_left(now) {
             self.ctx.request_repaint_after(left);
         }
-        for m in msgs {
+        for m in msgs.into_iter().chain(resize) {
             self.send(m);
         }
     }

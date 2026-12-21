@@ -80,7 +80,7 @@ pub use model::{rows, select_next};
 #[cfg(test)]
 pub use overlay::KeyboardAt;
 #[cfg(test)]
-pub(crate) use preview_state::SEEN_DWELL;
+pub(crate) use preview_state::{RESIZE_DWELL, SEEN_DWELL};
 #[cfg(test)]
 pub use preview_state::{visible_cols, visible_rows};
 pub(crate) use row_types::GroupBy;

@@ -55,9 +55,11 @@ without one.
 - **Clear all**, under the list, marks every Done, Failed and New output session seen, in every workspace. It shows
   only when there is one.
 - The **preview** shows the selected terminal live. Move the keyboard into it (Ctrl+Tab cycles the list, the toolbar and
-  the preview) and what you type goes to that terminal. Looking does not resize it: the preview draws the terminal at
-  its own size, cropped to the box if it is larger (with the keys in it, the view follows the cursor sideways). The
-  first thing you type or paste resizes the terminal to fit the box, so you see all of it. It keeps that size until
+  the preview) and what you type goes to that terminal. Moving through the list does not resize anything: the preview
+  draws the terminal at its own size, cropped to the box if it is larger (with the keys in it, the view follows the
+  cursor sideways). Stay on a terminal for half a second, or type or paste into it, and it is resized to fit the box,
+  so you see all of it. A terminal showing in the same window behind the Overview is resized only when you type into
+  it. It keeps that size until
   you go back to it in its own window; until then that window shows it at its real size in the bottom-left corner of
   its pane. A window too small for a preview shows none: Ctrl+Tab skips it, and keys that were in it go to the list.
   Ctrl+Shift+O closes Overview.

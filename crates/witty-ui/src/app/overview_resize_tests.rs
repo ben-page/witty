@@ -1,14 +1,15 @@
-//! Typing into the Overview's preview resizes the previewed terminal to the preview's box, once, before the first
-//! input that needs it; looking, and a preview with no box, never do.
+//! The Overview's preview resizes the previewed terminal to the preview's box: once it has rested on the terminal
+//! for `RESIZE_DWELL` in the focused window, and before the first input that needs it. Walking the list, a
+//! terminal in the window's own panes (until typed into) and a preview with no box never do.
 
 use egui::{Event, Key, Modifiers, Rect};
 use witty_protocol::{ClientMsg, TerminalId};
 
 use super::ClientApp;
-use super::overview_tests::{move_keyboard, previewing_nine, resize, size_msgs};
-use super::test_support::{AREA, FrameIn};
+use super::overview_tests::{move_keyboard, previewing_nine, resize, select_term, size_msgs};
+use super::test_support::{AREA, FrameIn, term};
 use crate::mirror::test_views::update;
-use crate::overview::KeyboardAt;
+use crate::overview::{KeyboardAt, RESIZE_DWELL};
 use crate::test_events::{press, press_with, text};
 
 const NINE: TerminalId = TerminalId(9);
@@ -159,4 +160,109 @@ fn the_box_fit_respects_the_renderers_grid_limit() {
     let mut sent = size_msgs(type_a(&mut app));
     sent.retain(|m| matches!(m, ClientMsg::Resize { term, .. } if *term == NINE));
     assert_eq!(sent, vec![resize(NINE, fit)]);
+}
+
+/// Streams terminal 9's screen at `cols` x 24 to the preview.
+fn stream_nine(app: &mut ClientApp, cols: u16) {
+    let mut u = update(9, 1);
+    u.cols = cols;
+    u.rows = 24;
+    app.overview.as_mut().expect("open").apply_preview(&u);
+}
+
+/// A window previewing terminal 9, streamed far wider than the box, the box prepared and nothing unsent; the
+/// rest starts at the focused frame at the returned time (a whole second on the frames' clock, so the dwell's
+/// end is exact). Returns the app, the box's fit and that time.
+fn resting_setup() -> (ClientApp, (u16, u16), f64) {
+    let mut app = previewing_nine(false, false, false);
+    stream_nine(&mut app, 400);
+    let t0 = app.ctx.input(|i| i.time).ceil() + 1.0;
+    app.frame(FrameIn::idle().at(t0 - 0.5));
+    let (_, fit) = box_in(&mut app, AREA);
+    assert_eq!(nines_at(&mut app, t0), vec![]);
+    (app, fit, t0)
+}
+
+/// Terminal 9's resizes among what a focused frame at `time` sends.
+fn nines_at(app: &mut ClientApp, time: f64) -> Vec<ClientMsg> {
+    nines_in(app, FrameIn::idle().at(time))
+}
+
+/// Terminal 9's resizes among what the frame `input` sends (the panes send their own sizes).
+fn nines_in(app: &mut ClientApp, input: FrameIn) -> Vec<ClientMsg> {
+    app.frame(input);
+    let mut sent = size_msgs(app.take_sent());
+    sent.retain(|m| matches!(m, ClientMsg::Resize { term, .. } if *term == NINE));
+    sent
+}
+
+#[test]
+fn a_preview_resting_on_a_terminal_resizes_it_to_the_box() {
+    let (mut app, fit, t0) = resting_setup();
+    let dwell = RESIZE_DWELL.as_secs_f64();
+    assert_eq!(
+        nines_at(&mut app, t0 + dwell - 0.01),
+        vec![],
+        "under the dwell"
+    );
+    assert_eq!(nines_at(&mut app, t0 + dwell), vec![resize(NINE, fit)]);
+    assert_eq!(nines_at(&mut app, t0 + dwell + 1.0), vec![], "once");
+}
+
+#[test]
+fn walking_on_before_the_dwell_ends_resizes_nothing() {
+    let (mut app, fit, t0) = resting_setup();
+    let dwell = RESIZE_DWELL.as_secs_f64();
+    // On to terminal 2 (a pane of this window) and back: the rest starts again.
+    select_term(&mut app, term(2));
+    assert_eq!(nines_at(&mut app, t0 + dwell - 0.2), vec![]);
+    select_term(&mut app, NINE);
+    stream_nine(&mut app, 400);
+    box_in(&mut app, AREA);
+    let back = t0 + dwell - 0.1;
+    assert_eq!(nines_at(&mut app, back), vec![]);
+    assert_eq!(
+        nines_at(&mut app, back + dwell - 0.01),
+        vec![],
+        "the rest restarted"
+    );
+    assert_eq!(nines_at(&mut app, back + dwell), vec![resize(NINE, fit)]);
+}
+
+#[test]
+fn a_box_that_changes_size_restarts_the_rest() {
+    let (mut app, fit, t0) = resting_setup();
+    let dwell = RESIZE_DWELL.as_secs_f64();
+    let big = Rect::from_min_size(AREA.min, AREA.size() * 1.5);
+    let (_, grown) = box_in(&mut app, big);
+    assert_ne!(grown, fit);
+    let changed = t0 + dwell - 0.1;
+    assert_eq!(nines_at(&mut app, changed), vec![]);
+    assert_eq!(nines_at(&mut app, changed + dwell - 0.01), vec![]);
+    assert_eq!(
+        nines_at(&mut app, changed + dwell),
+        vec![resize(NINE, grown)]
+    );
+}
+
+#[test]
+fn an_unfocused_window_resizes_nothing_by_resting() {
+    let (mut app, _, t0) = resting_setup();
+    for dt in [0.1, 1.0, 5.0] {
+        let input = FrameIn::idle().at(t0 + dt).focused(false);
+        assert_eq!(nines_in(&mut app, input), vec![]);
+    }
+}
+
+#[test]
+fn a_terminal_in_the_windows_panes_is_not_resized_by_resting() {
+    let mut app = previewing_nine(true, true, false);
+    let t0 = app.ctx.input(|i| i.time).ceil() + 1.0;
+    app.frame(FrameIn::idle().at(t0));
+    let (_, fit) = box_in(&mut app, AREA);
+    assert_ne!(fit, (80, 24), "the box does not fit the pane's terminal");
+    app.take_sent();
+    for dt in [0.1, 1.0, 5.0] {
+        assert_eq!(nines_at(&mut app, t0 + dt), vec![]);
+    }
 }

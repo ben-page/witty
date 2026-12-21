@@ -23,18 +23,26 @@ impl PreviewState {
     }
 
     /// Before the first input that needs it: asks the previewed terminal to
-    /// be the box's size when it is not, once for each fit (until its size
-    /// changes). Nothing with no box drawn or no screen seen yet.
+    /// be the box's size (see [`resize_to_fit`](Self::resize_to_fit)).
     pub(in crate::overview) fn size_before_input(&mut self, effects: &mut Vec<Effect>) {
+        if let Some(msg) = self.resize_to_fit() {
+            effects.push(Effect::Send(msg));
+        }
+    }
+
+    /// The `Resize` of the previewed terminal to the box's size when it is
+    /// not, once for each fit (until its size changes). `None` with no box
+    /// drawn or no screen seen yet.
+    pub(in crate::overview) fn resize_to_fit(&mut self) -> Option<ClientMsg> {
         let (Some(term), Some(fit), Some(size)) = (self.term, self.fit, self.size) else {
-            return;
+            return None;
         };
         if fit == size || self.asked == Some((term, fit)) {
-            return;
+            return None;
         }
         self.asked = Some((term, fit));
         let (cols, rows) = fit;
-        effects.push(Effect::Send(ClientMsg::Resize { term, cols, rows }));
+        Some(ClientMsg::Resize { term, cols, rows })
     }
 
     /// Types `text` into the previewed terminal as `ClientMsg::Text`, the

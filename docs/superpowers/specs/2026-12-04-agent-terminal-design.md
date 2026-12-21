@@ -269,10 +269,12 @@ how to run it: `docs/rules/process/releasing.md`.
   - A single click selects a row and previews it, and never switches or raises anything; a double click or Enter
     opens it. A terminal row's **Move to New Window** (Shift+Enter) moves only that terminal, not its tab, into a new
     workspace with its own window (`MoveTerminalToNewWindow`, protocol 21), as Konsole, kitty, WezTerm and iTerm2 do;
-    the whole tab moves with Tab → Move Tab to New Window. Looking at a terminal in the preview never resizes it: the
-    preview draws it at its own size, cropped to the box (following the cursor's column while it has the keys). The
-    first key, text or paste typed into the preview resizes the terminal to the box, and it keeps that size until its
-    own window is used again; until then that window draws it at its real size, anchored bottom-left (ADR-0066).
+    the whole tab moves with Tab → Move Tab to New Window. Walking the list never resizes a terminal: the preview
+    draws it at its own size, cropped to the box (following the cursor's column while it has the keys). Once the
+    preview rests on it for half a second in the focused window, or at the first key, text or paste typed into it, the
+    terminal is resized to the box, and it keeps that size until its own window is used again; until then that window
+    draws it at its real size, anchored bottom-left. A terminal in the window's own panes is resized only by typing
+    (ADR-0066).
   - The list opens scrolled to the selected row (owner, 2026-12-15, #684): from the top, only as far as that row needs.
   - In a narrow window the toolbar takes two or three rows, so every control stays in the panel down to the smallest
     window; only the window's width moves them. A window too small for a useful preview shows none.

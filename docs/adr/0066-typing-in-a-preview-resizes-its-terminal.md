@@ -1,6 +1,6 @@
 # 0066. Typing in a preview resizes its terminal
 
-- Status: Accepted
+- Status: Accepted; revised 2026-12-21 (#769)
 - Date: 2026-12-21
 - Deciders: owner, Claude session
 
@@ -21,8 +21,11 @@ ADR-0043 rejected protocol 17's resizing preview for three costs. Weighed again:
 ## Decision
 This supersedes ADR-0043.
 
-- **Looking changes nothing.** Opening the Overview, selecting a row, or moving the keyboard into the preview sends
-  no resize.
+- **Resting resizes.** Once the preview has shown a terminal for `RESIZE_DWELL` (half a second) at one box size,
+  in the focused window, it sends `ClientMsg::Resize` with the box's size if the terminal's size differs. Walking
+  the list, a window drag that changes the box, an unfocused window and moving the keyboard into the preview send
+  none. A terminal one of the window's own panes shows (under the overlay; your active tab's as the Overview opens)
+  is not resized by resting: the window takes its size back when the Overview closes, so only typing resizes it.
 - **Typing resizes.** Before the first key, text or paste it sends, the preview sends `ClientMsg::Resize` with the
   box's size if the terminal's size differs, and again while you type if the box changes size. A paste sends it
   before the paste dialog shows.
@@ -41,8 +44,8 @@ This supersedes ADR-0043.
   takeover until the terminal is seen at the pane's size. A smaller terminal leaves the pane's background above and
   to its right; a larger one shows its bottom rows and left columns, cut at the pane. A pane awaiting its own resize
   draws on its grid as before. A press on the pane beside the drawn terminal only focuses the pane.
-- **The preview keeps its crop and cursor-following** before the first key, and for a terminal larger than the box
-  that typing has not resized.
+- **The preview keeps its crop and cursor-following** until the rest or the first key, and for a terminal larger
+  than the box that neither has resized.
 
 ## Alternatives considered
 - **Protocol 17: hold the size while the preview has the keys, then hand it back.** Two resizes per peek, plus
@@ -62,8 +65,11 @@ This supersedes ADR-0043.
   later-numbered one already ran. Scrolls keep `OpTurn::ready`, the window holding the terminal. A skipped op logs
   `TermOp::gone_why`. `Router::term_op` reaches a resize through `shown_to`
   (`crates/witty-server/src/router/commands.rs`).
-- Preview: `PreviewState::size_before_input` (`crates/witty-ui/src/overview/preview_state/typing.rs`) sends the box's
-  fit, clamped to the renderer's grid limit, and forgets it while the preview is not drawn.
+- Preview: `PreviewState::resize_to_fit` (`crates/witty-ui/src/overview/preview_state/typing.rs`) asks for the box's
+  fit, clamped to the renderer's grid limit, once per fit, and forgets it while the preview is not drawn.
+  `PreviewState::size_before_input` sends it before input; `PreviewState::rested`
+  (`crates/witty-ui/src/overview/preview_state.rs`) after the rest, run with the seen dwell by
+  `ClientApp::overview_seen`, which repaints when the next dwell ends (`PreviewState::dwell_left`).
 - Panes: `ResizeTracker::to_send` and `ResizeTracker::sized_elsewhere` (`crates/witty-ui/src/term_view.rs`), through
   `Mirror::size_to_send` and `Mirror::sized_elsewhere`, decide when a pane sends and whether it is anchored. While a
   window's own sends are in flight, an update at a size it sent, or at the size before the first of them, is stale
@@ -78,6 +84,8 @@ This supersedes ADR-0043.
   `TermCallback::paint` sets it again unclamped (`callback_viewport`, `crates/witty-render/src/pipeline/viewport.rs`).
   Checked against wgpu-core for Vulkan, DX12 and GL; not verified on Metal (#22).
 - Accepted costs:
+  - A terminal the preview rests on gets one redraw, and what it prints while at the box's size stays wrapped at
+    that width. Each window drag or box change that settles resizes it once more.
   - Typing into the preview of a terminal in your own window's active tab, then closing the Overview, resizes twice:
     the window is in use again and takes its size back.
   - A pane that sent its size before any update, and whose first update already shows a preview's size, holds that
@@ -98,8 +106,12 @@ This supersedes ADR-0043.
     (`src/term_op/tests.rs`); `a_resize_runs_without_the_turn_unless_a_later_one_ran` (`src/session/ops/turn_tests.rs`).
   - Preview: `typing_in_the_preview_resizes_its_terminal_to_the_box`, `typing_again_sends_no_second_resize`,
     `typing_into_a_preview_that_already_fits_sends_no_resize`, `pasting_into_the_preview_resizes_first`,
-    `a_preview_box_that_grows_while_typing_resizes_again`, `a_terminal_resized_elsewhere_is_asked_again` and
-    `the_box_fit_respects_the_renderers_grid_limit` (`crates/witty-ui/src/app/overview_resize_tests.rs`);
+    `a_preview_box_that_grows_while_typing_resizes_again`, `a_terminal_resized_elsewhere_is_asked_again`,
+    `the_box_fit_respects_the_renderers_grid_limit`, `a_preview_resting_on_a_terminal_resizes_it_to_the_box`,
+    `walking_on_before_the_dwell_ends_resizes_nothing`, `a_box_that_changes_size_restarts_the_rest`,
+    `an_unfocused_window_resizes_nothing_by_resting` and
+    `a_terminal_in_the_windows_panes_is_not_resized_by_resting` (`crates/witty-ui/src/app/overview_resize_tests.rs`);
+    `the_window_wakes_when_the_previews_rest_ends` (`overview/overlay_tests.rs`);
     `focusing_the_preview_sends_no_resize` and `the_pane_pass_sends_its_own_size_while_its_terminal_is_previewed`
     (`app/overview_tests.rs`); `overlay_sends_resize_only_before_input` (`overview/overlay_tests.rs`).
   - Panes: `a_window_in_use_takes_its_size_back`, `an_unfocused_window_leaves_a_taken_size_alone`,
@@ -118,3 +130,13 @@ This supersedes ADR-0043.
   - Paint: `a_larger_terminal_paints_its_bottom_rows_cut_at_the_pane` and
     `a_new_terminal_awaiting_its_panes_size_paints_on_the_grid` (`app/gpu_tests/paint.rs`, GPU, ignored by default);
     `a_rect_above_the_screen_keeps_its_size` (`crates/witty-render/src/pipeline/viewport.rs`).
+
+## Revisions
+
+- 2026-12-21 (#769). Decision replaced:
+
+  > - **Looking changes nothing.** Opening the Overview, selecting a row, or moving the keyboard into the preview sends
+  >   no resize.
+
+  The owner wants to read a previewed terminal whole without typing into it. A half-second rest keeps walking the
+  list from resizing every terminal it passes.

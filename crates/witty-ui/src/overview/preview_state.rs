@@ -14,10 +14,11 @@
 //! while the preview has them, with the chords it must not type and the
 //! overlay's paste pin.
 //!
-//! The previewed terminal keeps the size its own window gave it until a key,
-//! text or paste is typed into the preview: the first of those is preceded by
-//! a `Resize` to the box's fit ([`PreviewState::size_before_input`]); looking
-//! never resizes. Its grid is usually larger than the
+//! The previewed terminal keeps the size its own window gave it until the
+//! preview rests on it ([`PreviewState::rested`]) or a key, text or paste is
+//! typed into it, the first of which is preceded by a `Resize` to the box's
+//! fit ([`PreviewState::size_before_input`]); walking the list never resizes.
+//! Until then its grid is usually larger than the
 //! preview. [`PreviewGrid`] holds
 //! the part that fits, at the window's font size: the columns from the left
 //! and the rows `visible_rows` picks. It is copied only when the
@@ -48,6 +49,10 @@ pub use grid::{visible_cols, visible_rows};
 /// How long a preview is on screen in a focused window before it counts as
 /// seen.
 pub(crate) const SEEN_DWELL: Duration = Duration::from_secs(1);
+
+/// How long the preview rests on a terminal at one box size, in a focused
+/// window, before it resizes the terminal to the box.
+pub(crate) const RESIZE_DWELL: Duration = Duration::from_millis(500);
 
 /// The terminal the server streams as the preview, and its screen once an
 /// update for it arrived.
@@ -100,6 +105,9 @@ pub(crate) struct PreviewState {
     dwell: Option<(TerminalId, Instant)>,
     /// The statuses `MarkSeen` was sent for (see [`seen_to_send`]).
     seen_sent: HashMap<TerminalId, StatusView>,
+    /// The previewed terminal, the box's fit, and since when the preview has
+    /// rested on both in the focused window (see [`RESIZE_DWELL`]).
+    rest: Option<(TerminalId, (u16, u16), Instant)>,
 }
 
 impl PreviewState {
@@ -121,6 +129,7 @@ impl PreviewState {
             typed: None,
             dwell: None,
             seen_sent: HashMap::new(),
+            rest: None,
         }
     }
 
@@ -397,12 +406,54 @@ impl PreviewState {
         )
     }
 
-    /// How long until the preview's dwell is over, while one runs.
+    /// The `Resize` to the box's fit once the preview has rested on the
+    /// terminal for [`RESIZE_DWELL`] at one fit while the window has focus
+    /// (see [`size_before_input`](Self::size_before_input) for when the
+    /// terminal is asked), so walking the list, or a window drag that changes
+    /// the box, resizes nothing until it stops. Not for a terminal `in_panes`,
+    /// one of the window's own panes under the overlay, which takes its size
+    /// back when the Overview closes: only typing resizes it. `now` is
+    /// injected.
+    pub(super) fn rested(
+        &mut self,
+        window_focused: bool,
+        in_panes: bool,
+        now: Instant,
+    ) -> Option<ClientMsg> {
+        let resting = self
+            .looked_at()
+            .filter(|_| window_focused && !in_panes)
+            .zip(self.fit);
+        let Some((term, fit)) = resting else {
+            self.rest = None;
+            return None;
+        };
+        let since = match self.rest {
+            Some((t, f, since)) if (t, f) == (term, fit) => since,
+            _ => {
+                self.rest = Some((term, fit, now));
+                now
+            }
+        };
+        if now.saturating_duration_since(since) < RESIZE_DWELL {
+            return None;
+        }
+        self.resize_to_fit()
+    }
+
+    /// How long until the next of the preview's dwells is over (the seen
+    /// dwell and the rest), while one runs.
     pub(super) fn dwell_left(&self, now: Instant) -> Option<Duration> {
-        let (_, since) = self.dwell?;
-        SEEN_DWELL
-            .checked_sub(now.saturating_duration_since(since))
-            .filter(|d| !d.is_zero())
+        let left = |dwell: Duration, since: Instant| {
+            dwell
+                .checked_sub(now.saturating_duration_since(since))
+                .filter(|d| !d.is_zero())
+        };
+        let seen = self.dwell.and_then(|(_, since)| left(SEEN_DWELL, since));
+        let rest = self
+            .rest
+            .and_then(|(_, _, since)| left(RESIZE_DWELL, since));
+        seen.into_iter().chain(rest).min()
     }
 }
 

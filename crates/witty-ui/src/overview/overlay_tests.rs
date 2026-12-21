@@ -16,7 +16,7 @@ use super::feedback::{Backdrop, Feedback, MenuFeedback, OverviewFacts};
 use super::menu_state::RowMenu;
 use super::overlay::{Effect, KeyboardAt, OverviewState};
 use super::overlay_types::ToolbarItem;
-use super::preview_state::SEEN_DWELL;
+use super::preview_state::{RESIZE_DWELL, SEEN_DWELL};
 use super::tests::{
     by_workspace, facts, four_is, frame, frame_with, mine, open, overlay_sample, own, press, sent,
     t, tab, term, ws,
@@ -675,6 +675,29 @@ fn the_previewed_terminal_streams_into_the_preview_view() {
     // Another terminal selected: the old screen is dropped.
     s.select(row_of(&s, 4));
     assert!(s.screen(None).is_none());
+}
+
+#[test]
+fn the_window_wakes_when_the_previews_rest_ends() {
+    let t0 = Instant::now();
+    let mut s = open();
+    s.select(row_of(&s, 3));
+    // Terminal 3 is 4x2; the box fits 2x1.
+    s.apply_preview(&update(3, 7));
+    s.sync_shown(None, (2, 1));
+    s.take_effects();
+    assert_eq!(s.seen(true, t0), vec![]);
+    assert_eq!(s.rested(true, false, t0), None);
+    assert_eq!(s.dwell_left(t0), Some(RESIZE_DWELL));
+    let due = t0 + RESIZE_DWELL;
+    let resize = ClientMsg::Resize {
+        term: t(3),
+        cols: 2,
+        rows: 1,
+    };
+    assert_eq!(s.rested(true, false, due), Some(resize));
+    // Then the seen dwell's end.
+    assert_eq!(s.dwell_left(due), SEEN_DWELL.checked_sub(RESIZE_DWELL));
 }
 
 #[test]

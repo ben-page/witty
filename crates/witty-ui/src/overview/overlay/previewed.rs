@@ -175,8 +175,20 @@ impl OverviewState {
             .seen(window_focused, now, self.list.terminals())
     }
 
-    /// How long until the preview's dwell is over, while one runs (the
-    /// window repaints then, so [`seen`](Self::seen) runs without input).
+    /// The previewed terminal's `Resize` to the box once the preview has
+    /// rested on it (see [`PreviewState::rested`]). `now` is injected.
+    pub(crate) fn rested(
+        &mut self,
+        window_focused: bool,
+        in_panes: bool,
+        now: Instant,
+    ) -> Option<ClientMsg> {
+        self.preview.rested(window_focused, in_panes, now)
+    }
+
+    /// How long until the next of the preview's dwells is over, while one
+    /// runs (the window repaints then, so [`seen`](Self::seen) and
+    /// [`rested`](Self::rested) run without input).
     pub(crate) fn dwell_left(&self, now: Instant) -> Option<Duration> {
         self.preview.dwell_left(now)
     }
