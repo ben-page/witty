@@ -194,8 +194,15 @@ Only the checked branch mapping can be pruned. Explicit refmaps and disabled tag
 keep local branches and tags out of this operation. No fetch integrates the changes.
 
 Folder commands send a set of status handles. For deletion the server derives the selected
-ancestor from the component count and raw paths, unlinks only reviewed files and uses
-nonrecursive directory removal up to that ancestor.
+ancestor from the component count and raw paths. It moves the selected folder to Trash when
+its entries match the reviewed files and their ancestors exactly. Otherwise it moves only
+reviewed files and uses nonrecursive directory removal up to that ancestor.
+
+Wire version 55 adds a separate reviewed Trash request for one untracked nested repository.
+The server verifies the current row against the parent Git index and filesystem identity.
+The whole directory moves together, including ignored files and its own history. A supervised
+desktop Trash helper handles explicit file removals, accepting a conflict deletion and
+removing a linked checkout. Git still manages worktree registrations and ref operations.
 
 Push binds one source object and one destination to the advertised old tip using an
 [explicit lease](https://git-scm.com/docs/git-push). Ordinary branch updates also check ancestry.

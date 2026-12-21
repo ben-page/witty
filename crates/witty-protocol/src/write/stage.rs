@@ -102,6 +102,8 @@ pub enum Request {
     },
     /// Review a proposed commit.
     Commit(Box<Commit>),
+    /// Move exactly one untracked nested repository to desktop Trash.
+    TrashRepository(PathKey),
 }
 
 /// Commit composer data requested by this tab only.
@@ -172,6 +174,7 @@ fn files(
         if key.request != basis.generation
             || original
             || rows.last().is_some_and(|r| *r >= row)
+            || item.path.ends_with(b"/")
             || !action.accepts(item.xy, item.conflict)
             || item.path != selections.path(key)?
         {
@@ -200,6 +203,20 @@ impl Request {
                 template: template.as_ref().map(ToString::to_string),
             }),
             Self::Commit(commit) => commit.resolve(),
+            Self::TrashRepository(key) => {
+                let (row, original) = key.status_row();
+                let file = basis.board.files.get(row).ok_or_else(Problem::stale)?;
+                if original
+                    || key.request != basis.generation
+                    || file.xy != *b"??"
+                    || file.conflict
+                    || !file.path.ends_with(b"/")
+                    || file.path != selections.path(*key)?
+                {
+                    return Err(Problem::stale());
+                }
+                Ok(core::Request::TrashRepository(row))
+            }
             Self::Files { action, paths } => files(basis, selections, (*action).into(), paths),
             Self::Partial {
                 action,

@@ -23,6 +23,7 @@ mod rewrite;
 mod runner;
 mod sidebar;
 mod stage;
+mod trash;
 mod trust;
 mod watch;
 mod write;
@@ -145,7 +146,7 @@ impl Reader for Git {
             } if !bare && path.ends_with(b"/") => {
                 read::literal(&path[..path.len() - 1])?;
                 Data::Preview(Preview {
-                    text: "Untracked directory. Git lists this folder as one entry.\nOpen the nested repository separately to see its changes.".into(),
+                    text: "Untracked directory. Git lists this folder as one entry.\nOpen the nested repository separately to see its changes, or right-click its row to review moving it to Trash.".into(),
                     truncated: false,
                     evidence: None,
                 })

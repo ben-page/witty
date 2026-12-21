@@ -283,6 +283,9 @@ impl Selection {
         if staged {
             return None;
         }
+        if cx.data.files.get(row as usize)?.is_untracked_directory() {
+            return Some(stage::State::trash_repository(cx, row));
+        }
         stage::State::single(cx, row, Edit::Discard)
             .or_else(|| stage::State::single(cx, row, Edit::Delete))
     }

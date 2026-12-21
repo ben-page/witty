@@ -1,6 +1,12 @@
 //! Whole-file operations. Only the raw status paths can become arguments or deletions.
 
-use std::{collections::BTreeSet, fmt::Write as _, fs, os::unix::ffi::OsStrExt as _};
+use std::{
+    collections::BTreeSet,
+    fmt::Write as _,
+    fs,
+    os::unix::ffi::OsStrExt as _,
+    path::{Path, PathBuf},
+};
 
 use crate::{
     parse,
@@ -13,7 +19,7 @@ use witty_core::git::{
     write::{Preview, Problem, Success},
 };
 
-use super::{label, proof, stamp::unlink_path};
+use super::{label, proof, stamp::removal_path};
 
 pub(crate) fn paths<'a>(
     task: &'a Task<'_>,
@@ -88,8 +94,8 @@ fn consequence(action: Action) -> (&'static str, &'static str, bool) {
             true,
         ),
         Action::Delete | Action::DeleteFolder(_) => (
-            "Delete untracked files",
-            "Permanently delete these untracked files. Git cannot recover their contents.",
+            "Move to Trash",
+            "Move these untracked files to desktop Trash. You can restore them from Trash.",
             true,
         ),
     }
@@ -109,7 +115,7 @@ pub(super) fn prepare(task: &Task<'_>, action: Action, rows: &[usize]) -> Result
         let folder = folder_root(&paths, depth)?;
         let _ = writeln!(
             description,
-            "Remove newly empty folders up to and including {}/. Keep all other files.",
+            "Move {}/ as one folder if it contains only these files. Otherwise move the listed files and remove newly empty folders.",
             label(folder)
         );
     }
@@ -155,6 +161,58 @@ fn folder_root<'a>(paths: &[&'a [u8]], depth: u16) -> Result<&'a [u8], Problem> 
     Ok(&first[..end])
 }
 
+fn reviewed_path(task: &Task<'_>, path: &[u8]) -> Result<PathBuf, Problem> {
+    task.read.remaining()?;
+    let reviewed = task
+        .basis
+        .board
+        .stage
+        .paths
+        .get(path)
+        .ok_or_else(Problem::stale)?;
+    removal_path(&task.id.root.path, literal(path)?, reviewed)
+}
+
+/// Keep the tree intact in Trash only if every entry is accounted for. Check
+/// just the parents of reviewed paths, never descend into an unknown folder.
+fn whole_folder(task: &Task<'_>, paths: &[&[u8]], root: &[u8]) -> Result<Option<PathBuf>, Problem> {
+    let root = Path::new(&task.id.root.path).join(literal(root)?);
+    let files = paths
+        .iter()
+        .map(|p| reviewed_path(task, p))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut entries = BTreeSet::new();
+    let mut dirs = BTreeSet::new();
+    for file in &files {
+        entries.insert(file.as_path());
+        for dir in file.ancestors().skip(1) {
+            if !dirs.insert(dir) || dir == root {
+                break;
+            }
+            entries.insert(dir);
+        }
+    }
+    for dir in dirs {
+        task.read.remaining()?;
+        if !dir.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+            return Err(Problem::stale());
+        }
+        let Ok(children) = dir.read_dir() else {
+            return Ok(None);
+        };
+        for child in children {
+            let child = child.map_err(|_| Problem::stale())?;
+            if !entries.remove(child.path().as_path()) {
+                return Ok(None);
+            }
+        }
+    }
+    if !entries.is_empty() {
+        return Err(Problem::stale());
+    }
+    Ok(Some(root))
+}
+
 /// Only remove ancestors of reviewed files. Ignored files, concurrent additions
 /// and nested repositories keep their containing directories in place.
 fn empty_folders(task: &Task<'_>, paths: &[&[u8]], root: &[u8]) {
@@ -178,36 +236,16 @@ fn empty_folders(task: &Task<'_>, paths: &[&[u8]], root: &[u8]) {
     }
 }
 
-/// An exact unlink cannot recurse into a directory that replaced an untracked file.
+/// Never move a replacement directory in place of a reviewed file.
 fn delete(task: &Task<'_>, paths: &[&[u8]]) -> Result<(), Problem> {
     for (deleted, &path) in paths.iter().enumerate() {
-        let name = literal(path)?;
-        let reviewed = task
-            .basis
-            .board
-            .stage
-            .paths
-            .get(path)
-            .ok_or_else(Problem::stale)?;
-        let result = task
-            .read
-            .remaining()
-            .map_err(Problem::from)
-            .and_then(|_| unlink_path(&task.id.root.path, name, reviewed))
-            .and_then(|full| {
-                fs::remove_file(full).map_err(|_| {
-                    Problem::new(format!(
-                        "Could not delete {}. Check permissions and refresh.",
-                        label(path)
-                    ))
-                })
-            });
+        let result = reviewed_path(task, path).and_then(|full| crate::trash::send(task, &full));
         if let Err(problem) = result {
             if deleted == 0 {
                 return Err(problem);
             }
             return Err(Problem::uncertain(format!(
-                "Deleted {deleted} of {} files. {}",
+                "Moved {deleted} of {} files to Trash. {}",
                 paths.len(),
                 problem.message
             )));
@@ -225,13 +263,18 @@ pub(super) fn apply(task: &Task<'_>, action: Action, rows: &[usize]) -> Result<S
         Action::Delete | Action::DeleteFolder(_) => {
             if let Action::DeleteFolder(depth) = action {
                 let folder = folder_root(&paths, depth)?;
-                delete(task, &paths)?;
-                empty_folders(task, &paths, folder);
+                if let Some(dir) = whole_folder(task, &paths, folder)? {
+                    crate::trash::send(task, &dir)?;
+                } else {
+                    delete(task, &paths)?;
+                    empty_folders(task, &paths, folder);
+                }
             } else {
                 delete(task, &paths)?;
             }
+            let noun = if rows.len() == 1 { "file" } else { "files" };
             return Ok(Success::new(format!(
-                "Deleted {} untracked files",
+                "Moved {} untracked {noun} to Trash",
                 rows.len()
             )));
         }

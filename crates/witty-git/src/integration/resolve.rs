@@ -168,7 +168,7 @@ pub(super) fn prepare(
         }
         Resolution::Take(side) if current.stages.side(*side).is_none() => (
             "Accept deletion",
-            "Delete this working file. Mark its deletion separately to resolve the conflict.",
+            "Move this working file to desktop Trash. Mark its deletion separately to resolve the conflict.",
             true,
         ),
         Resolution::Take(side) => (
@@ -233,8 +233,7 @@ pub(super) fn apply(
                 };
                 task.paths(&["restore", "--worktree", arg, "--"], &[path], &[])?;
             } else if current.working.body != Body::Deleted {
-                std::fs::remove_file(&current.working.path)
-                    .map_err(|_| Problem::new("Git could not remove the selected working file."))?;
+                crate::trash::send(task, &current.working.path)?;
             }
         }
         Resolution::Mark => {

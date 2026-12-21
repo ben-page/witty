@@ -351,8 +351,20 @@ tab adds nothing to Recently Closed. Closing the last tab still checks a running
    Review and edit the root `.gitignore` before saving. Tracked files stay tracked.
 
    Right-click a folder to review staging, unstaging, discarding tracked edits or deleting
-   untracked files in that folder. Check the list before confirming. Deletion also removes
-   folders left empty up to the selected folder. It skips ignored files and nested repositories.
+   untracked files in that folder. Check the list before confirming. Witty moves the folder to Trash as one
+   item if it contains only the reviewed files and their parent folders. Otherwise it moves
+   the listed files individually and removes newly empty folders up to the selected folder.
+   Ignored files and nested repositories stay in place.
+
+   Git shows a standalone nested repository as a single untracked row ending in `/`.
+   Right-click that row and choose **Move repository to Trash**. Review the path before
+   confirming. This moves the entire folder, including its `.git` history, local changes
+   and ignored files. Restore it from your desktop Trash to undo the move. Linked worktrees
+   and submodules have separate management commands.
+
+   Witty uses `gio trash` or `trash-put` for these moves. If Trash is unavailable or the
+   filesystem refuses the move, Witty stops and shows the error. In a batch, earlier files
+   may already be in Trash.
 
    **Stash 2 files** saves both staged and unstaged changes to the two selected files.
    It also removes any selected untracked files from disk after saving them in the stash.
@@ -386,7 +398,7 @@ tab adds nothing to Recently Closed. Closing the last tab still checks a running
 **Stage** and **Unstage** apply immediately to files, hunks and selected lines.
 To discard changes, select files in **Unstaged** and right-click the selection.
 **Discard** restores tracked files from the index, keeping any staged changes.
-**Delete** permanently removes untracked files. Each command asks for confirmation and
+**Delete** moves untracked files to desktop Trash. Each command asks for confirmation and
 lists the affected paths. If you select both kinds, choose which group to review from the
 menu. With just one kind selected, the Delete key opens the corresponding confirmation.
 
@@ -421,7 +433,9 @@ Witty refuses to move a branch in use by another worktree or one with divergent 
   agents out of it and close or switch Git tabs using it. **Preview prune** shows stale worktree
   records that Git would remove. To remove the checkout you are viewing, right-click it,
   choose **Switch to main worktree**, then right-click the original checkout and choose
-  **Remove worktree**. Keep a branch or tag pointing to any detached commits you want to save.
+  **Remove worktree**. Witty moves the checkout folder to Trash and asks Git to remove its
+  registration. Restoring the folder recovers the files. Recreate the worktree through Git
+  to restore the registration. Keep a branch or tag pointing to detached commits you want to save.
 
 ### Integrate and resolve conflicts
 

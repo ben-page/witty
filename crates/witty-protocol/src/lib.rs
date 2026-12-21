@@ -146,4 +146,5 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 /// - 53: `ClientMsg::Resize` applies from a window that previews the terminal, an empty window's included; the last
 ///   resize the server received wins (no new message).
 /// - 54: missing upstreams, folder deletions and repository fetch preferences.
-pub const PROTO_VERSION: u32 = 54;
+/// - 55: reviewed Trash action for a standalone nested repository.
+pub const PROTO_VERSION: u32 = 55;

@@ -125,7 +125,7 @@ fn bulk_stage_and_unstage_preserve_working_bytes_even_before_first_commit() {
 }
 
 #[test]
-fn tracked_restore_and_permanent_deletion_are_distinct_actions() {
+fn tracked_restore_and_trashing_are_distinct_actions() {
     let c = Checkout::new();
     c.file("tracked", "original");
     c.call(&["add", "--", "tracked"]);
@@ -147,6 +147,10 @@ fn tracked_restore_and_permanent_deletion_are_distinct_actions() {
     assert!(plan.destructive && plan.description.contains("untracked"));
     apply(&c.reader, &id, &b, &deletion, &plan).unwrap();
     assert!(!c.dir.join("untracked").exists());
+    assert_eq!(
+        fs::read(c.home.path().join(".local/share/Trash/files/untracked")).unwrap(),
+        b"new"
+    );
 }
 
 #[test]
@@ -239,6 +243,8 @@ fn delete_folder_stops_at_the_reviewed_root_and_preserves_ignored_files() {
     c.files(Action::DeleteFolder(2), &[0]).unwrap();
     assert!(!c.dir.join("outer/remove").exists());
     assert!(c.dir.join("outer").is_dir());
+    let trash = c.home.path().join(".local/share/Trash/files");
+    assert_eq!(fs::read(trash.join("remove/sub/a")).unwrap(), b"new");
     fs::create_dir_all(c.dir.join("outer/keep")).unwrap();
     c.file(".git/info/exclude", "hidden");
     c.file("outer/keep/hidden", "ignored");
@@ -249,4 +255,65 @@ fn delete_folder_stops_at_the_reviewed_root_and_preserves_ignored_files() {
         b"ignored"
     );
     assert!(!c.dir.join("outer/keep/new").exists());
+    assert_eq!(fs::read(trash.join("new")).unwrap(), b"new");
+}
+
+#[test]
+fn nested_repository_is_reviewed_separately_and_restorable_with_ignored_files() {
+    let c = Checkout::new();
+    c.call(&["init", "-b", "main", "nested"]);
+    c.file("nested/.git/info/exclude", "ignored");
+    c.file("nested/ignored", "local");
+    c.file("nested/untracked", "other");
+    let (id, b) = c.base();
+    assert_eq!(b.board.files[0].path, b"nested/");
+    assert!(prepare(&c.reader, &id, &b, &files(Action::Delete)).is_err());
+    let w = request(Request::TrashRepository(0));
+    let plan = c.plan(&id, &b, &w);
+    assert!(
+        plan.destructive
+            && plan.description.contains("ignored")
+            && plan.description.contains(".git")
+    );
+    assert_eq!(plan.exclusive, [c.dir.join("nested").to_str().unwrap()]);
+    apply(&c.reader, &id, &b, &w, &plan).unwrap();
+    let saved = c.home.path().join(".local/share/Trash/files/nested");
+    assert!(!c.dir.join("nested").exists());
+    assert_eq!(fs::read(saved.join("ignored")).unwrap(), b"local");
+    assert!(saved.join(".git/HEAD").is_file());
+    fs::rename(saved, c.dir.join("nested")).unwrap();
+    assert_eq!(
+        c.call(&["-C", "nested", "symbolic-ref", "--short", "HEAD"])
+            .trim(),
+        "main"
+    );
+}
+
+#[test]
+fn nested_trash_refuses_replacement_and_shared_git_directories() {
+    let c = Checkout::new();
+    c.call(&["init", "-b", "main", "nested"]);
+    let (id, b) = c.base();
+    let w = request(Request::TrashRepository(0));
+    let plan = c.plan(&id, &b, &w);
+    fs::rename(c.dir.join("nested"), c.home.path().join("old")).unwrap();
+    c.call(&["init", "-b", "main", "nested"]);
+    assert!(apply(&c.reader, &id, &b, &w, &plan).is_err());
+    assert!(c.dir.join("nested/.git").is_dir());
+    fs::create_dir_all(c.dir.join("nested/.git/worktrees/sibling")).unwrap();
+    let (id, b) = c.base();
+    assert!(prepare(&c.reader, &id, &b, &w).is_err());
+}
+
+#[test]
+fn unavailable_trash_never_turns_into_an_unlink() {
+    let mut c = Checkout::new();
+    c.file("untracked", "keep");
+    let mut vars = environment(c.home.path());
+    let blocked = c.home.path().join("blocked");
+    fs::write(&blocked, "a file").unwrap();
+    vars.push(("XDG_DATA_HOME".into(), blocked.into()));
+    c.reader = Git::new(vars);
+    assert!(c.files(Action::Delete, &[0]).is_err());
+    assert_eq!(fs::read(c.dir.join("untracked")).unwrap(), b"keep");
 }

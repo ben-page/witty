@@ -123,6 +123,16 @@ fn capture<'a>(run: &Run<'_>, id: &Identity, paths: impl Iterator<Item = &'a [u8
         if run.remaining().is_err() {
             break;
         }
+        // A nested checkout has a trailing slash in status. Capture its identity
+        // without passing the directory as a recursive pathspec.
+        if let Some(directory) = path.strip_suffix(b"/") {
+            if let Ok(name) = literal(directory) {
+                facts
+                    .paths
+                    .insert(path.to_vec(), working(&id.root.path, name));
+            }
+            continue;
+        }
         let Ok(name) = literal(path) else { continue };
         if facts.paths.contains_key(path) {
             continue;
@@ -157,8 +167,8 @@ pub(crate) fn checked_path(root: &str, name: &OsStr) -> Option<PathBuf> {
     Some(full)
 }
 
-/// Recheck each individual file just before unlinking it in a bulk operation.
-pub(super) fn unlink_path(root: &str, name: &OsStr, reviewed: &Stamp) -> Result<PathBuf, Problem> {
+/// Recheck each individual entry immediately before a reviewed move to Trash.
+pub(super) fn removal_path(root: &str, name: &OsStr, reviewed: &Stamp) -> Result<PathBuf, Problem> {
     if reviewed.stat.is_none() || working(root, name).stat != reviewed.stat {
         return Err(Problem::stale());
     }
@@ -355,7 +365,7 @@ fn verified(task: &Task<'_>, paths: &[&[u8]], integration: bool) -> Result<Vec<u
 
 #[cfg(test)]
 mod tests {
-    use super::{Stamp, checked_content, unlink_path, working};
+    use super::{Stamp, checked_content, removal_path, working};
     #[test]
     fn a_replaced_file_is_not_unlinked_even_if_its_bytes_match() {
         let tmp = tempfile::tempdir().unwrap();
@@ -364,10 +374,10 @@ mod tests {
         let path = tmp.path().join(name);
         std::fs::write(&path, b"mine").unwrap();
         let original = working(root, name);
-        assert_eq!(unlink_path(root, name, &original).unwrap(), path);
+        assert_eq!(removal_path(root, name, &original).unwrap(), path);
         std::fs::rename(&path, tmp.path().join("previous")).unwrap();
         std::fs::write(&path, b"mine").unwrap();
-        assert!(unlink_path(root, name, &original).is_err());
+        assert!(removal_path(root, name, &original).is_err());
     }
 
     #[test]

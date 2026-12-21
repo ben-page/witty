@@ -10,6 +10,7 @@ use witty_core::git::{
 
 mod compose;
 pub(crate) mod files;
+mod nested;
 mod partial;
 mod stamp;
 pub(crate) use stamp::{checked_path, integration_proof, proof, receipt, snapshot};
@@ -43,6 +44,7 @@ pub(crate) fn prepare(task: &Task<'_>, request: &Request) -> Result<Prepared, Pr
         ));
     }
     match request {
+        Request::TrashRepository(row) => nested::prepare(task, *row).map(Prepared::Confirm),
         Request::Partial {
             action,
             review,
@@ -62,6 +64,7 @@ pub(crate) fn prepare(task: &Task<'_>, request: &Request) -> Result<Prepared, Pr
 
 pub(crate) fn apply(task: &Task<'_>, request: &Request, plan: &Plan) -> Result<Success, Problem> {
     match request {
+        Request::TrashRepository(row) => nested::apply(task, *row),
         Request::Partial { action, .. } => partial::execute(task, *action, plan),
         Request::Files { action, rows } => files::apply(task, *action, rows),
         Request::Commit(draft) => compose::apply(task, draft),

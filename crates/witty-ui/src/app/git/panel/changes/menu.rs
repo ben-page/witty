@@ -17,13 +17,15 @@ impl List<'_, '_> {
         let path = cx.data.files[row as usize].path.as_str();
         let multiple = self.selection.multiple(staged, path);
         if cx.data.files[row as usize].is_untracked_directory() {
-            ui.weak("Git reports a directory. Open it separately to inspect its contents.");
-        } else {
-            if let Some(action) = self.file_commands(ui, row, staged, multiple) {
-                return Some(action);
+            if !self.state.active()
+                && let Some(intent) = self.state.file(ui, cx, row, staged)
+            {
+                return Some(intent.into());
             }
-            ui.separator();
+        } else if let Some(action) = self.file_commands(ui, row, staged, multiple) {
+            return Some(action);
         }
+        ui.separator();
         let labels = if multiple {
             ["Copy relative paths", "Copy full paths"]
         } else {

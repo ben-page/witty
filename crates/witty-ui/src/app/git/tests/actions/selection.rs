@@ -418,3 +418,31 @@ fn folder_actions_target_only_matching_descendants() {
     click(&mut app, "Delete untracked files (2)…");
     batch(&app, stage::Action::DeleteFolder(1), 3, &[1, 2]);
 }
+
+#[test]
+fn nested_repository_has_a_separate_trash_review() {
+    let mut app = ready();
+    let GitAnswer::Snapshot(mut data) = files(&["nested/", "other"]) else {
+        panic!()
+    };
+    data.files[0].xy = *b"??";
+    let view = app.git.views.get_mut(&TabId(9)).unwrap();
+    view.pending = None;
+    view.receive(3, &GitQuery::Refresh, GitAnswer::Snapshot(data));
+    view.next_read(0., true);
+    app.git.serial = 3;
+    app.frame(FrameIn::idle());
+    app.take_sent();
+    menu(&mut app, "nested/");
+    click(&mut app, "Move repository to Trash…");
+    let (request, generation, command) = action(&app);
+    assert_eq!(generation, 3);
+    assert!(
+        matches!(command,Command::Prepare(Request::Stage(r)) if *r==stage::Request::TrashRepository(PathKey::status(3,0,false)))
+    );
+    event(&mut app, request, review(true));
+    app.frame(FrameIn::idle());
+    assert_eq!(app.take_sent(), []);
+    click(&mut app, "Cancel");
+    assert_eq!(action(&app), (request, 3, Command::Cancel(55)));
+}

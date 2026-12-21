@@ -209,6 +209,19 @@ struct List<'a, 'b> {
     selection: &'a mut Selection,
 }
 
+fn file_shortcuts(ui: &mut Ui, file: &witty_protocol::GitFile, staged: bool) {
+    if file.is_untracked_directory() {
+        ui.weak("Delete to review moving the entire repository to Trash.");
+    } else if !file.conflict {
+        ui.weak("Ctrl/Cmd-click to toggle. Shift-click to select a range.");
+        ui.weak(if staged {
+            "Enter to unstage."
+        } else {
+            "Enter to stage. Delete to review discard or deletion."
+        });
+    }
+}
+
 impl List<'_, '_> {
     fn file(
         &mut self,
@@ -259,14 +272,7 @@ impl List<'_, '_> {
         });
         let response = response.on_hover_ui(|ui| {
             ui.label(name);
-            if !file.conflict && !file.is_untracked_directory() {
-                ui.weak("Ctrl/Cmd-click to toggle. Shift-click to select a range.");
-                ui.weak(if staged {
-                    "Enter to unstage."
-                } else {
-                    "Enter to stage. Delete to review discard or deletion."
-                });
-            }
+            file_shortcuts(ui, file, staged);
         });
         if response.has_focus() && !self.state.active() && !egui::Popup::is_any_open(ui.ctx()) {
             use egui::{Key, Modifiers};

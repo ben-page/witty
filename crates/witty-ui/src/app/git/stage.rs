@@ -73,7 +73,7 @@ impl State {
                     );
                 }
             }
-            Request::Files { .. } | Request::Partial { .. } => {}
+            Request::Files { .. } | Request::Partial { .. } | Request::TrashRepository(_) => {}
         }
     }
 

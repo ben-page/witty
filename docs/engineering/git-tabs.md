@@ -34,6 +34,8 @@ Use the [workspace guide](../user/workspaces.md#git-tabs) for the available comm
   source and destination for merge and rebase. Distinguish local and remote deletion.
   Stage and Unstage apply immediately after validation. Confirm Discard and Delete separately
   and list the paths at risk. Folder actions always review the matching status rows.
+  Send user-requested file and checkout removals to desktop Trash. A failed move stops the
+  command. Keep nested repositories out of bulk file actions and review them individually.
   Keep successful command details under More → Last Git result. Show failures in a dialog
   and put transient refresh warnings in the toolbar tooltip.
 - Put source and destination side by side in transport dialogs, stacking them on narrow

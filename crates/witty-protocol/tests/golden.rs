@@ -42,8 +42,8 @@ fn assert_bytes<T: serde::Serialize>(msg: &T, want: &str) {
 }
 
 #[test]
-fn proto_version_is_54() {
-    assert_eq!(PROTO_VERSION, 54);
+fn proto_version_is_55() {
+    assert_eq!(PROTO_VERSION, 55);
     assert_bytes(
         &witty_protocol::AgentView {
             icon: Some([[1, 2, 3, 4]; 8]),
@@ -250,7 +250,7 @@ fn client_messages_are_pinned() {
             proto: PROTO_VERSION,
             client_version: "witty".into(),
         },
-        "08 00 00 00 00 36 05 77 69 74 74 79",
+        "08 00 00 00 00 37 05 77 69 74 74 79",
     );
     // Appended in PROTO_VERSION 3: Attach is ClientMsg variant 20 (0x14),
     // ClaimDroppedTab variant 23 (0x17).
@@ -1300,6 +1300,12 @@ fn git_writes_confirm_server_ids_and_secrets_have_no_debug_representation() {
     assert_bytes(
         &remote::Request::Preferences(remote::Preferences::default()),
         "0a 00 00 00 08 01 01 01 05 01 01 01 05 00",
+    );
+    assert_bytes(
+        &witty_protocol::write::stage::Request::TrashRepository(
+            witty_protocol::review::PathKey::status(6, 2, false),
+        ),
+        "03 00 00 00 04 06 02",
     );
     assert_bytes(
         &witty_protocol::write::stage::Action::DeleteFolder(2),

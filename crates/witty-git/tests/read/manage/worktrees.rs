@@ -63,6 +63,12 @@ fn occupancy_lock_move_and_remove_preserve_other_checkouts() {
     repo.run(edit(Tree::Remove)).unwrap();
     assert_eq!(repo.board().worktrees.len(), 1);
     assert!(!std::path::Path::new(&to).exists());
+    assert!(
+        repo.home
+            .path()
+            .join(".local/share/Trash/files/moved/a")
+            .is_file()
+    );
 }
 
 #[test]

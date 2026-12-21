@@ -155,6 +155,12 @@ fn deletion_requires_a_second_step_to_remove_the_index_entries() {
     repo.resolve(&data.guard, Resolution::Take(Side::Incoming))
         .unwrap();
     assert!(!repo.dir.join("file").exists());
+    assert!(
+        repo.root
+            .path()
+            .join(".local/share/Trash/files/file")
+            .is_file()
+    );
     let deleted = repo.inspect(b"file");
     assert_eq!(deleted.working, Body::Deleted);
     repo.resolve(&deleted.guard, Resolution::Mark).unwrap();

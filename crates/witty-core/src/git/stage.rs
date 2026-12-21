@@ -140,6 +140,8 @@ pub enum Request {
     },
     /// Submit a draft for review.
     Commit(Box<Commit>),
+    /// Move one standalone, untracked repository to the desktop Trash.
+    TrashRepository(usize),
 }
 
 /// Read-only composer defaults. The template body is requested separately.

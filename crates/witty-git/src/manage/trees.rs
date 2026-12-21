@@ -181,9 +181,9 @@ pub(super) fn edit(task: &Task<'_>, row: u32, action: &Tree) -> Result<Plan, Pro
             } else {
                 plan(
                     "Remove linked worktree",
-                    "Remove",
+                    "Move to Trash",
                     format!(
-                        "Delete the entire checkout at {path}. This removes the folder and Git's registration. A local branch or tag keeps the current tip of {}.",
+                        "Move {path} to desktop Trash and remove its Git registration. Restoring the folder recovers files only. A local branch or tag keeps the current tip of {}.",
                         w.branch
                     ),
                     true,
@@ -282,8 +282,15 @@ pub(super) fn apply(task: &Task<'_>, request: &Request) -> Result<Success, Probl
                     opened(task, to, "Worktree moved")
                 }
                 Tree::Remove => {
-                    task.run(&["worktree", "remove", "--", path])?;
-                    Ok(Success::new("Worktree removed"))
+                    crate::trash::send(task, Path::new(path))?;
+                    // Git can remove one missing worktree registration without
+                    // pruning unrelated checkouts or forcing through a lock.
+                    if task.run(&["worktree", "remove", "--", path]).is_err() {
+                        return Err(Problem::uncertain(
+                            "The folder moved to Trash. Git could not remove its registration. Refresh and review missing worktrees.",
+                        ));
+                    }
+                    Ok(Success::new("Worktree moved to Trash and unregistered"))
                 }
             }
         }

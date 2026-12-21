@@ -139,7 +139,7 @@ impl Picker {
         self.tabs(ui);
         if matches!(self.action, Action::Delete | Action::Discard) {
             let text = if self.action == Action::Delete {
-                "Permanently delete the selected untracked files."
+                "Move the selected untracked files to desktop Trash."
             } else {
                 "Replace unstaged edits with the indexed files."
             };
@@ -278,6 +278,14 @@ impl State {
         send(cx.generation, action, std::iter::once(row as usize))
     }
 
+    pub(in crate::app::git) fn trash_repository(cx: &Context<'_>, row: u32) -> Intent {
+        Intent::Stage(Request::TrashRepository(PathKey::status(
+            cx.generation,
+            row,
+            false,
+        )))
+    }
+
     pub(in crate::app::git) fn file(
         &mut self,
         ui: &mut Ui,
@@ -289,6 +297,14 @@ impl State {
             return None;
         }
         let file = cx.data.files.get(row as usize)?;
+        if file.is_untracked_directory() && !staged {
+            let hint = "Review moving the repository, including its history and ignored files.";
+            return ui
+                .add(Button::new("Move repository to Trash…").shortcut_text("Delete"))
+                .on_hover_text(hint)
+                .clicked()
+                .then(|| Self::trash_repository(cx, row));
+        }
         for (action, label) in [
             (Action::Stage, "Stage file"),
             (Action::Unstage, "Unstage file"),

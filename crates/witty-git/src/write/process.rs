@@ -308,7 +308,7 @@ fn local_failure(code: i32, error: &str, input: &[u8]) -> Problem {
 #[cfg(test)]
 mod tests;
 
-/// Run only a user-defined executable with literal arguments and no Git bridge.
+/// Run a reviewed local action or desktop Trash helper with literal arguments and no Git bridge.
 pub(crate) fn external(
     read: &Run<'_>,
     program: &std::path::Path,
