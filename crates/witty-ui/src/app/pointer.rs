@@ -157,8 +157,12 @@ impl ClientApp {
         self.end_select_mode_on_press();
         self.ime_pointer_press();
         self.give_keyboard(term);
-        // Beside a terminal drawn smaller than its pane, a press only focuses the pane.
+        // Beside a terminal drawn smaller than its pane, a press only focuses the pane, and clears
+        // the selection where a press in a pane's margin would start a new one.
         if self.beside_terminal(term, pos) {
+            if button == PointerButton::Primary && !self.reporting(term, mods) {
+                self.selection.clear();
+            }
             return;
         }
         let Some(btn) = button_number(button) else {

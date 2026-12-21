@@ -179,13 +179,21 @@ impl ClientApp {
     }
 
     /// The part of a terminal's grid its pane shows and its drawn cursor cell (the caret while
-    /// composing), kept on the grid as it is drawn; `None` until it has a rect and a screen.
+    /// composing), kept on the grid as it is drawn and moved into the shown part when a terminal
+    /// larger than its pane has it past the pane's edge; `None` until it has a rect and a screen.
     fn terminal_caret(&self, t: TerminalId) -> Option<(egui::Rect, egui::Rect)> {
         let (shown, drawn) = (self.shown_of(t)?, self.drawn_of(t)?);
         let g = &self.mirror.term(t)?.grid;
         let col = g.cursor.col.min(g.cols().saturating_sub(1));
         let row = g.cursor.row.min(g.rows().saturating_sub(1));
-        Some((shown, cursor_rect(drawn, self.cell_px, self.ppp, col, row)))
+        let caret = cursor_rect(drawn, self.cell_px, self.ppp, col, row);
+        // Each axis kept in `shown`, its far edge first so a caret wider than `shown` keeps its near edge.
+        let into = |v: f32, lo: f32, hi: f32| v.min(hi).max(lo);
+        let min = egui::pos2(
+            into(caret.min.x, shown.min.x, shown.max.x - caret.width()),
+            into(caret.min.y, shown.min.y, shown.max.y - caret.height()),
+        );
+        Some((shown, egui::Rect::from_min_size(min, caret.size())))
     }
 
     /// The preview's grid rect `grid` and the caret's cell in the copy it paints (synced here

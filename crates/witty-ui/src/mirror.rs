@@ -396,6 +396,12 @@ impl Mirror {
         self.resizes.to_send(term, pane, now, in_use)
     }
 
+    /// The window started being in use: a terminal sized elsewhere is taken
+    /// back again ([`ResizeTracker::in_use_again`]).
+    pub(crate) fn in_use_again(&mut self) {
+        self.resizes.in_use_again();
+    }
+
     /// Whether something else sized `term` since its pane's size was last
     /// seen applied ([`ResizeTracker::sized_elsewhere`]).
     pub(crate) fn sized_elsewhere(&self, term: TerminalId) -> bool {

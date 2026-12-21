@@ -326,7 +326,11 @@ struct Asked {
 /// one seen applied, the newest [`IN_FLIGHT`] of them (a size sent again is
 /// the newest). Any other size means
 /// something else resized the terminal: the server coalesces a screen's
-/// updates and may drop a resize, so ours need never be seen.
+/// updates and may drop a resize, so ours need never be seen. A size that
+/// is both stale and a preview's (the preview types again and re-sends the
+/// size from before a take-back the window never saw land) passes for stale:
+/// [`ResizeTracker::in_use_again`] drops the sends of a terminal sized
+/// elsewhere when its window is next in use, so it is taken back then.
 #[derive(Clone, Copy, Debug)]
 struct Stale {
     /// The terminal's size when the first send went out.
@@ -460,6 +464,19 @@ impl ResizeTracker {
     #[must_use]
     pub fn sized_elsewhere(&self, term: TerminalId) -> bool {
         self.0.get(&term).is_some_and(|a| a.elsewhere)
+    }
+
+    /// The pane's window started being in use (it gained focus, or its
+    /// Overview closed): every terminal sized elsewhere forgets its sends in
+    /// flight, so an update at any size but the pane's is a takeover again
+    /// and is taken back once. A take-back the window never saw land, while a
+    /// preview typed the terminal back to the size from before it, would
+    /// otherwise pass for stale for good. Terminals not sized elsewhere keep
+    /// theirs, so a normal pane never sends twice.
+    pub fn in_use_again(&mut self) {
+        for a in self.0.values_mut().filter(|a| a.elsewhere) {
+            a.in_flight = None;
+        }
     }
 
     /// The size last sent for `term`, if any.

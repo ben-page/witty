@@ -257,6 +257,7 @@ impl ClientApp {
                 asked_at: None,
                 attempts: 0,
             }),
+            was_in_use: false,
             workspaces: workspaces::WorkspacesUi::default(),
             closes: close::Closes::default(),
             toasts: crate::toast::Toasts::default(),

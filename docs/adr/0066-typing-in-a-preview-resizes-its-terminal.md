@@ -70,7 +70,8 @@ This supersedes ADR-0043.
   window's own sends are in flight, an update at a size it sent, or at the size before the first of them, is stale
   (`Stale`, at most `IN_FLIGHT` sends, which is 8); any other size is a takeover. The sized-elsewhere latch stays on
   through the take-back until the terminal is seen at the pane's size, and a takeover to the pane's own size is
-  adopted.
+  adopted. Each time a window starts being in use, `ResizeTracker::in_use_again` drops the sends in flight of every
+  terminal still sized elsewhere, so a take-back the window never saw land goes out again.
 - Drawing: `drawn_rect` (`crates/witty-ui/src/term_view/drawn.rs`) places the terminal; `ClientApp::drawn` and
   `shown` (`app/pointer/hit.rs`) map clicks, selection, links and the IME caret from it, and
   `ClientApp::beside_terminal` makes a press beside it focus-only. The paint callback is clipped to the pane grid.
@@ -81,8 +82,10 @@ This supersedes ADR-0043.
   - Typing into the preview of a terminal in your own window's active tab, then closing the Overview, resizes twice:
     the window is in use again and takes its size back.
   - A pane that sent its size before any update, and whose first update already shows a preview's size, holds that
-    size until its geometry changes. A preview that sizes a terminal to exactly its size before a window's sends in
-    flight is held too. Both need a preview typed into within one round trip (documented on `Stale`).
+    size until its geometry changes. A preview that sizes a terminal to exactly its size before a window's own sends
+    in flight is held too. Both need a preview typed into within one round trip (documented on `Stale`). A take-back
+    the window never saw land, followed by the preview re-sending its size, holds only until the window is next in
+    use.
   - A window drag that outruns the server by more than `IN_FLIGHT` sends can take one of its own sizes for a
     takeover: the pane is anchored until its size is seen, with one extra resize if in use.
   - A pane sized elsewhere whose take-back the server never applies stays anchored.
@@ -105,10 +108,13 @@ This supersedes ADR-0043.
     `closing_the_overview_after_typing_into_its_own_terminal_takes_the_size_back`,
     `a_size_the_pane_asked_for_and_not_yet_got_is_drawn_on_its_grid`, `a_smaller_terminal_is_drawn_bottom_left`,
     `a_larger_terminal_takes_clicks_on_the_rows_its_pane_shows` and
-    `a_press_beside_an_anchored_terminal_only_focuses_its_pane` (`crates/witty-ui/src/app/pane_size_tests.rs`);
+    `a_press_beside_an_anchored_terminal_only_focuses_its_pane` and
+    `a_take_back_the_window_never_saw_land_goes_out_again_when_focused` (`crates/witty-ui/src/app/pane_size_tests.rs`);
     `a_takeover_seen_before_our_size_is_taken_back`, `a_size_from_before_the_last_one_sent_is_no_takeover`,
     `a_terminal_is_sized_elsewhere_from_a_takeover_until_seen_at_the_pane_size`,
-    `a_takeover_at_the_panes_own_size_is_adopted` and the `drawn_rect` tests (`crates/witty-ui/src/term_view/tests.rs`).
+    `a_takeover_at_the_panes_own_size_is_adopted`,
+    `a_take_back_held_at_the_previews_size_is_sent_again_when_in_use_anew` and the `drawn_rect` tests
+    (`crates/witty-ui/src/term_view/tests.rs`).
   - Paint: `a_larger_terminal_paints_its_bottom_rows_cut_at_the_pane` and
     `a_new_terminal_awaiting_its_panes_size_paints_on_the_grid` (`app/gpu_tests/paint.rs`, GPU, ignored by default);
     `a_rect_above_the_screen_keeps_its_size` (`crates/witty-render/src/pipeline/viewport.rs`).

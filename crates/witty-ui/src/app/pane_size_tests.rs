@@ -352,6 +352,10 @@ fn a_press_beside_an_anchored_terminal_only_focuses_its_pane() {
             }
         });
         app.mirror.focus(term(2));
+        // A selection made before, in terminal 1.
+        let start = witty_protocol::Pos::new(witty_protocol::ScreenView::Primary, 0, 0);
+        app.selection
+            .set(Some(crate::selection::Selection::new(term(1), start)));
         // Over the pane's background above terminal 1's drawn grid.
         let at = taken_rect(&app).center_top() - vec2(0.0, 2.0 * CELL_PX.1);
         assert!(app.pane_rects(term(1)).0.contains(at));
@@ -359,9 +363,12 @@ fn a_press_beside_an_anchored_terminal_only_focuses_its_pane() {
         app.release_at(at);
         assert_eq!(app.key_target(), Some(term(1)), "reads {reads}: focused");
         assert_eq!(reports(&app.take_sent()), [], "reads {reads}: no report");
-        assert!(
-            app.selection.current().is_none(),
-            "reads {reads}: no selection"
+        // As a press in a pane's margin would: one that would select clears the
+        // selection, one a program would read leaves it.
+        assert_eq!(
+            app.selection.current().is_some(),
+            reads,
+            "reads {reads}: the selection"
         );
     }
 }
@@ -386,5 +393,56 @@ fn a_click_in_a_pane_at_its_size_hits_the_cell_from_the_grid_top_left() {
             (term(1), MouseKind::Press, 0, cell),
             (term(1), MouseKind::Release, 0, cell),
         ]
+    );
+}
+
+#[test]
+fn a_take_back_the_window_never_saw_land_goes_out_again_when_focused() {
+    let mut app = sized_split();
+    app.deliver(ServerMsg::TermUpdate(sized(1, 2, TAKEN)));
+    app.frame(FrameIn::idle());
+    assert_eq!(
+        size_msgs(app.take_sent()),
+        [resize(term(1), pane_size(&app, term(1)))],
+        "taken back"
+    );
+    // Before that lands here, the window is left and the preview types again:
+    // the next screen the window sees is the preview's size once more.
+    app.frame(FrameIn::idle().focused(false));
+    app.deliver(ServerMsg::TermUpdate(sized(1, 3, TAKEN)));
+    app.frame(FrameIn::idle().focused(false));
+    assert_eq!(size_msgs(app.take_sent()), vec![]);
+    // Focused again: the window takes its size back again.
+    app.frame(FrameIn::idle());
+    assert_eq!(
+        size_msgs(app.take_sent()),
+        [resize(term(1), pane_size(&app, term(1)))]
+    );
+}
+
+#[test]
+fn the_caret_of_a_larger_terminal_stays_in_its_pane() {
+    let mut app = sized_split();
+    app.frame(FrameIn::idle().focused(false));
+    let (cols, rows) = pane_size(&app, term(1));
+    let mut larger = sized(1, 2, (cols + 10, rows + 10));
+    // The cursor in the columns past the pane's right edge.
+    larger.cursor.row = rows + 5;
+    larger.cursor.col = cols + 5;
+    larger.cursor.visible = true;
+    app.deliver(ServerMsg::TermUpdate(larger));
+    app.frame(FrameIn::idle().focused(false));
+    app.mirror.focus(term(1));
+    let out = app
+        .frame(vec![preedit("ni")])
+        .platform_output
+        .ime
+        .expect("IME on");
+    let grid = app.pane_rects(term(1)).0;
+    assert_eq!(out.rect, grid, "all of the grid shows the terminal");
+    assert!(
+        grid.contains_rect(out.cursor_rect),
+        "{:?} in {grid:?}",
+        out.cursor_rect
     );
 }

@@ -176,6 +176,7 @@ impl ClientApp {
             debug_actions: Vec::new(),
             palette_sources: Vec::new(),
             grid_fit: None,
+            was_in_use: false,
             workspaces: workspaces::WorkspacesUi::default(),
             closes: super::close::Closes::default(),
             toasts: crate::toast::Toasts::default(),

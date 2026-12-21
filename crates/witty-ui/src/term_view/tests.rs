@@ -861,6 +861,8 @@ fn a_window_in_use_takes_its_size_back_once() {
     let mut r = sized_80_by_24(t);
     // The pane did not change: only the takeover makes it send.
     assert_eq!(r.to_send(t, (80, 24), Some((60, 20)), true), Some((80, 24)));
+    // Once while the window stays in use; again only once it is in use anew
+    // (`a_take_back_held_at_the_previews_size_is_sent_again_when_in_use_anew`).
     assert_eq!(r.to_send(t, (80, 24), Some((60, 20)), true), None);
     // A pane that changed while the size was taken goes out once in use.
     let mut r = sized_80_by_24(t);
@@ -1024,4 +1026,32 @@ fn a_repeated_send_is_kept_as_the_newest() {
     let last = sizes[IN_FLIGHT];
     assert_eq!(r.to_send(t, last, Some(sizes[0]), true), None);
     assert!(!r.sized_elsewhere(t), "no takeover");
+}
+
+#[test]
+fn a_take_back_held_at_the_previews_size_is_sent_again_when_in_use_anew() {
+    let t = TerminalId::from(1);
+    let mut r = sized_80_by_24(t);
+    // A preview sized the terminal to its box's fit F; the window, in use,
+    // takes its size back. It never sees that land: the preview types again
+    // and sends F, and the window, now away, sees F again.
+    let f = (60, 20);
+    assert_eq!(r.to_send(t, (80, 24), Some(f), true), Some((80, 24)));
+    assert_eq!(r.to_send(t, (80, 24), Some(f), false), None);
+    assert!(r.sized_elsewhere(t));
+    // In use again: the take-back goes out once more, and only once.
+    r.in_use_again();
+    assert_eq!(r.to_send(t, (80, 24), Some(f), true), Some((80, 24)));
+    assert_eq!(r.to_send(t, (80, 24), Some(f), true), None);
+    // A terminal not sized elsewhere keeps its sends in flight: an update
+    // from before them is still no takeover.
+    let two = TerminalId::from(2);
+    let mut r = sized_80_by_24(two);
+    assert_eq!(
+        r.to_send(two, (100, 30), Some((80, 24)), false),
+        Some((100, 30))
+    );
+    r.in_use_again();
+    assert_eq!(r.to_send(two, (100, 30), Some((80, 24)), true), None);
+    assert!(!r.sized_elsewhere(two));
 }

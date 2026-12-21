@@ -448,6 +448,10 @@ pub struct ClientApp {
     debug_actions: Vec<Action>,
     palette_sources: Vec<Box<dyn PaletteSource>>,
     grid_fit: Option<GridFit>,
+    /// Whether the window was in use (focused, its Overview closed) in the
+    /// last pane pass: the edge into use lets a stuck take-back go out again
+    /// ([`crate::mirror::Mirror::in_use_again`]).
+    was_in_use: bool,
     workspaces: workspaces::WorkspacesUi,
     /// The closes the server may still answer with a question.
     closes: close::Closes,

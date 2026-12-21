@@ -281,14 +281,19 @@ impl ClientApp {
     /// A pane sends its size when it changes while its terminal is at the
     /// size it last sent. Once something else resized the terminal (typing
     /// into a preview), the pane takes the size back only while the window is
-    /// in use: focused, with its Overview closed. Every pane here is the
-    /// active tab's or the shown scratch terminal's.
+    /// in use: focused, with its Overview closed. Each time the window starts
+    /// being in use, a terminal still sized elsewhere is taken back again.
+    /// Every pane here is the active tab's or the shown scratch terminal's.
     pub(super) fn pane_widgets(&mut self, ui: &mut Ui) -> Option<Command> {
         let mut picked = None;
         let shift = ui.input(|i| i.modifiers.shift);
         let scratch = self.mirror.scratch_pane().map(|p| p.term);
         // Looking (an open Overview, its preview with the keys) takes nothing back.
         let in_use = super::window_has_focus(&self.ctx) && self.overview.is_none();
+        if in_use && !self.was_in_use {
+            self.mirror.in_use_again();
+        }
+        self.was_in_use = in_use;
         for i in 0..self.mirror.pane_count() {
             let Some(&PaneRect {
                 term,
