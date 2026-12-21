@@ -92,7 +92,6 @@ fn review_and_prompt_controls_are_nonempty_and_legible() {
             description: WireText::cut("Changes\nacross files"),
             confirm: WireText::cut(bad),
             destructive: true,
-            watch: None,
         };
         assert!(server(5, Event::Review(Box::new(review))).is_err());
     }
@@ -135,7 +134,15 @@ fn arbitrary_destination_text_never_becomes_a_git_folder() {
 #[test]
 fn peer_names_and_addresses_are_checked_without_echoing_them() {
     for bad in ["", "-option", "name\nother"] {
-        assert!(client(Command::Watch(WireText::cut(bad))).is_err());
+        assert!(
+            client(Command::Prepare(Request::Remote(Box::new(
+                remote::Request::Fetch {
+                    name: WireText::cut(bad),
+                    prune: true
+                }
+            ))))
+            .is_err()
+        );
     }
     for bad in [
         "https://id:private@host.invalid/repo",
@@ -148,5 +155,24 @@ fn peer_names_and_addresses_are_checked_without_echoing_them() {
         })));
         let error = client(command).unwrap_err();
         assert!(!error.to_string().contains("private"));
+    }
+}
+
+#[test]
+fn both_automatic_fetch_intervals_must_be_bounded() {
+    let mut prefs = remote::Preferences::default();
+    for (n, valid) in [(0, false), (1, true), (1440, true), (1441, false)] {
+        prefs.global.minutes = n;
+        let check = |p| {
+            client(Command::Prepare(Request::Remote(Box::new(
+                remote::Request::Preferences(p),
+            ))))
+            .is_ok()
+        };
+        assert_eq!(check(prefs), valid);
+        prefs.global.minutes = 5;
+        prefs.local.minutes = n;
+        assert_eq!(check(prefs), valid);
+        prefs.local.minutes = 5;
     }
 }

@@ -117,7 +117,9 @@ impl State {
                     intent = action(Tree::Lock(reason));
                 }
             });
-            if !here {
+            if here {
+                ui.weak("To remove this worktree, switch to another one and right-click this worktree in the sidebar.");
+            } else {
                 self.section("Move worktree").show(ui, |ui| {
                     if let Some(to) = destination(ui, cx, &mut self.path)
                         && ui.button("Review move").clicked()

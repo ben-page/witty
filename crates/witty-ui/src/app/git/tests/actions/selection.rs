@@ -144,7 +144,6 @@ fn review(destructive: bool) -> Event {
         description: WireText::cut("src"),
         confirm: WireText::cut("Apply now"),
         destructive,
-        watch: None,
     }))
 }
 
@@ -394,4 +393,28 @@ fn folder_arrows_share_the_file_gutter_at_every_level() {
     assert!((x("util") - x("one")).abs() < 1.);
     assert!((x("one") - x("plain") - 12.).abs() < 1.);
     assert!((x("two") - x("one") - 12.).abs() < 1.);
+}
+
+#[test]
+fn folder_actions_target_only_matching_descendants() {
+    let mut app = ready();
+    let GitAnswer::Snapshot(mut data) =
+        files(&["src/a", "src/new", "src/more/b", "src/nested/", "src2/c"])
+    else {
+        panic!()
+    };
+    data.files[0].xy = *b".M";
+    for row in [1, 2, 3, 4] {
+        data.files[row].xy = *b"??";
+    }
+    let view = app.git.views.get_mut(&TabId(9)).unwrap();
+    view.pending = None;
+    view.receive(3, &GitQuery::Refresh, GitAnswer::Snapshot(data));
+    view.next_read(0., true);
+    app.git.serial = 3;
+    app.frame(FrameIn::idle());
+    app.take_sent();
+    menu(&mut app, "src");
+    click(&mut app, "Delete untracked files (2)…");
+    batch(&app, stage::Action::DeleteFolder(1), 3, &[1, 2]);
 }

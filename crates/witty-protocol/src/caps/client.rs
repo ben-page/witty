@@ -156,6 +156,15 @@ fn check_remote(request: &crate::write::remote::Request) -> Result<(), CapError>
             }
             source.as_deref().map_or(Ok(()), url)
         }
+        Request::Preferences(p) => {
+            if p.valid() {
+                Ok(())
+            } else {
+                Err(CapError::BadNumber {
+                    field: "Git fetch interval",
+                })
+            }
+        }
         Request::Inspect => Ok(()),
         Request::Add { name, url: value } | Request::Edit { name, url: value } => {
             check_git_name(name)?;
@@ -221,7 +230,6 @@ fn check_git_action(command: &crate::write::Command) -> Result<(), CapError> {
     use crate::write::Command;
     match command {
         Command::Prepare(request) => check_git_prepare(request),
-        Command::Watch(name) => check_git_name(name),
         Command::Cancel(0) | Command::Confirm(0) | Command::Reply { operation: 0, .. } => {
             Err(CapError::BadNumber {
                 field: "Git operation",
@@ -235,12 +243,9 @@ fn check_git_action(command: &crate::write::Command) -> Result<(), CapError> {
         } if text.is_empty() || text.contains(['\0', '\r', '\n']) => {
             Err(CapError::BadText { field: "Git reply" })
         }
-        Command::Reply { .. }
-        | Command::Cancel(_)
-        | Command::Confirm(_)
-        | Command::Recover
-        | Command::Stop
-        | Command::Tick => Ok(()),
+        Command::Reply { .. } | Command::Cancel(_) | Command::Confirm(_) | Command::Recover => {
+            Ok(())
+        }
     }
 }
 

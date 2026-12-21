@@ -145,4 +145,5 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 /// - 52: Git snapshots include the default branches recorded by remote-tracking HEADs.
 /// - 53: `ClientMsg::Resize` applies from a window that previews the terminal, an empty window's included; the last
 ///   resize the server received wins (no new message).
-pub const PROTO_VERSION: u32 = 53;
+/// - 54: missing upstreams, folder deletions and repository fetch preferences.
+pub const PROTO_VERSION: u32 = 54;

@@ -217,3 +217,18 @@ fn worktree_destinations_reject_existing_and_symlinked_folders() {
     }
     assert!(!repo.dir.join("new").exists());
 }
+
+#[test]
+fn detached_removal_needs_a_branch_or_tag_that_keeps_the_tip() {
+    let repo = Repo::new();
+    let path = PathBuf::from(add(&repo));
+    git(&path, &["switch", "--detach"]);
+    git(&path, &["commit", "--allow-empty", "-m", "keep this"]);
+    assert!(repo.preview(edit(Tree::Remove)).is_err());
+    git(&path, &["branch", "keep"]);
+    repo.run(edit(Tree::Remove)).unwrap();
+    assert_eq!(
+        git(&repo.dir, &["log", "-1", "--format=%s", "keep"]),
+        "keep this"
+    );
+}

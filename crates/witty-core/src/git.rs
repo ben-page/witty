@@ -216,6 +216,10 @@ pub enum Operation {
 /// A shallow repository overview. Detailed patches travel separately.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Snapshot {
+    /// Shared fetch defaults and override. Unavailable settings disable scheduling.
+    pub fetch: Option<remote::Preferences>,
+    /// Checked effective addresses, private to the server.
+    pub peers: Vec<remote::Peer>,
     /// Reciprocally verified worktrees of this repository, never accepted from a client.
     pub linked: Vec<Identity>,
     /// Private file and index evidence for a later review.
@@ -238,6 +242,8 @@ pub struct Snapshot {
     pub head: Option<String>,
     /// Upstream and number of unpushed and incoming commits.
     pub upstream: Option<(String, u64, u64)>,
+    /// Configured upstream whose tracking ref is missing.
+    pub gone: Option<String>,
     /// Changed paths, including untracked and unmerged files.
     pub files: Vec<File>,
     /// Main and linked worktrees.

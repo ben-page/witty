@@ -20,17 +20,17 @@ use witty_core::{
 };
 use witty_protocol::{
     ServerMsg,
-    write::{Command, Event, Outcome, remote::Name},
+    write::{Command, Event, Outcome},
 };
 
 mod access;
 mod finish;
+mod schedule;
 mod worker;
 pub(crate) use worker::Notice;
 
 const SLOTS: usize = 8;
 const REVIEW_TIME: Duration = Duration::from_secs(300);
-const INTERVAL: Duration = Duration::from_secs(300);
 
 impl Tag {
     fn event(self, operation: u64, event: Event) -> ServerMsg {
@@ -44,16 +44,8 @@ impl Tag {
     }
 }
 
-pub(super) struct Watch {
-    pub(super) pin: Identity,
-    name: Name,
-    endpoint: String,
-    next: Instant,
-}
-
 enum Mode {
     Once,
-    Subscribe(Name),
     Background(String),
 }
 
@@ -130,6 +122,8 @@ pub(super) struct Coordinator {
     queue: VecDeque<u64>,
     next: u64,
     recent: VecDeque<Record>,
+    polls: Vec<schedule::Poll>,
+    next_poll: Option<Instant>,
 }
 
 impl Coordinator {
@@ -141,6 +135,8 @@ impl Coordinator {
             queue: VecDeque::new(),
             next: 0,
             recent: VecDeque::new(),
+            polls: Vec::new(),
+            next_poll: None,
         }
     }
     pub(super) fn idle(&self) -> bool {
@@ -153,9 +149,12 @@ impl Coordinator {
                 Phase::Reviewing(_, expires) => Some(expires),
                 _ => None,
             })
+            .chain(self.next_poll)
             .min()
     }
     pub(super) fn revoke(&mut self, common: &witty_core::git::Location) {
+        self.polls.retain(|poll| &poll.common != common);
+        self.reset_deadline();
         for op in self.active.values_mut() {
             if op.input.pin.as_ref().is_some_and(|id| &id.common == common)
                 && (!op.attempted() || !matches!(op.input.mode, Mode::Once) || op.prompt.is_some())
@@ -172,7 +171,13 @@ impl Coordinator {
     }
 
     fn start(&mut self, owner: Tag, input: Input) -> Result<u64, Problem> {
-        if self.active.len() >= SLOTS || self.active.values().any(|op| op.owner.tab == owner.tab) {
+        if self.active.len() >= SLOTS
+            || self.active.values().any(|op| {
+                op.owner.tab == owner.tab
+                    && matches!(op.input.mode, Mode::Once)
+                    && matches!(input.mode, Mode::Once)
+            })
+        {
             return Err(Failure::Busy.into());
         }
         self.next = self.next.checked_add(1).ok_or_else(Problem::invalid)?;
@@ -195,11 +200,11 @@ impl Coordinator {
     }
 
     fn recovered(&mut self, tag: Tag, folder: &str) -> ServerMsg {
-        if let Some((&id, op)) = self
-            .active
-            .iter_mut()
-            .find(|(_, op)| op.owner.tab == tag.tab && op.input.folder == folder)
-        {
+        if let Some((&id, op)) = self.active.iter_mut().find(|(_, op)| {
+            matches!(op.input.mode, Mode::Once)
+                && op.owner.tab == tag.tab
+                && op.input.folder == folder
+        }) {
             op.viewer = Some(tag);
             return tag.event(
                 id,
@@ -212,8 +217,7 @@ impl Coordinator {
             .rev()
             .find(|r| r.tag.tab == tag.tab && r.folder == folder)
         {
-            let mut result = record.outcome.clone();
-            result.watch = None;
+            let result = record.outcome.clone();
             return tag.event(record.operation, Event::Finished(Box::new(result)));
         }
         tag.event(0, Event::Idle)
@@ -278,9 +282,7 @@ impl Router {
             // form without looking up or revealing the newly active checkout.
             if self.connections.workspace_of(window) == Some(workspace) {
                 let event = match command {
-                    Command::Prepare(_) | Command::Watch(_) | Command::Tick => {
-                        failure(Failure::Cancelled.into())
-                    }
+                    Command::Prepare(_) => failure(Failure::Cancelled.into()),
                     Command::Recover => Event::Idle,
                     _ => return,
                 };
@@ -310,17 +312,7 @@ impl Router {
                 let msg = self.git.actions.recovered(tag, &folder);
                 self.connections.send(window, msg);
             }
-            Command::Stop => {
-                if let Some(w) = self.git.windows.get_mut(&window) {
-                    w.subscriptions.remove(&tab);
-                }
-                for op in self.git.actions.active.values_mut() {
-                    if op.owner.tab == tab && matches!(op.input.mode, Mode::Background(_)) {
-                        op.cancel();
-                    }
-                }
-            }
-            command @ (Command::Prepare(_) | Command::Watch(_) | Command::Tick) => {
+            command @ Command::Prepare(_) => {
                 let result = self
                     .git_input(tag, generation, folder, &command)
                     .and_then(|input| self.git.actions.start(tag, input));

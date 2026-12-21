@@ -222,7 +222,7 @@ pub trait Control: Sync {
     fn background(&self) -> bool {
         false
     }
-    /// The effective address approved for this tab's unattended fetches.
+    /// The effective address approved for the repository’s unattended fetches.
     fn permitted_peer(&self) -> Option<&str> {
         None
     }

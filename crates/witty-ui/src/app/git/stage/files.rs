@@ -151,7 +151,7 @@ impl Picker {
         let label = match self.action {
             Action::Stage => "Stage selected",
             Action::Unstage => "Unstage selected",
-            Action::Discard | Action::Delete => "Review selection",
+            Action::Discard | Action::Delete | Action::DeleteFolder(_) => "Review selection",
         };
         footer.review(label, (!self.checked.is_empty()).then_some(()));
     }
@@ -196,6 +196,46 @@ impl State {
             action,
             matching(cx.data, action).map(|(i, _)| i),
         )
+    }
+
+    pub(in crate::app::git) fn folder(
+        ui: &mut Ui,
+        cx: &Context<'_>,
+        staged: bool,
+        prefix: &str,
+    ) -> Option<Intent> {
+        ui.strong(prefix);
+        if cx.data.incomplete {
+            ui.weak("Incomplete list. Review individual files.");
+            return None;
+        }
+        let actions = if staged {
+            &[(Action::Unstage, "Unstage files")][..]
+        } else {
+            &[
+                (Action::Stage, "Stage files"),
+                (Action::Discard, "Discard tracked changes"),
+                (
+                    Action::DeleteFolder(u16::try_from(prefix.split('/').count()).ok()?),
+                    "Delete untracked files",
+                ),
+            ][..]
+        };
+        let prefix = format!("{prefix}/");
+        for &(action, title) in actions {
+            let rows = matching(cx.data, action)
+                .filter(|(_, file)| file.path.starts_with(&prefix))
+                .map(|(i, _)| i)
+                .collect::<Vec<_>>();
+            if !rows.is_empty()
+                && ui.button(format!("{title} ({})…", rows.len())).clicked()
+                && let Some(Intent::Stage(request)) = send(cx.generation, action, rows.into_iter())
+            {
+                return Some(Intent::FolderFiles(request));
+            }
+        }
+        ui.weak("Skips ignored files and nested repositories.");
+        None
     }
 
     pub(in crate::app::git) fn choose(&mut self, cx: &Context<'_>) {
@@ -262,7 +302,7 @@ impl State {
             if egui::containers::menu::is_in_menu(ui) {
                 button = button.shortcut_text(match action {
                     Action::Stage | Action::Unstage => "Enter",
-                    Action::Discard | Action::Delete => "Delete",
+                    Action::Discard | Action::Delete | Action::DeleteFolder(_) => "Delete",
                 });
             }
             if ui.add(button).clicked() {

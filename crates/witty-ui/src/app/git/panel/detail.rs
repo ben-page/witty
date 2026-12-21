@@ -351,7 +351,7 @@ fn patch_body(
         header_actions(ui, view, data, choice, range, &header)
     };
     if let Some(GitQuery::File { row, staged }) = choice {
-        let cx = super::write::Context::new(tab, view, data, None, None, c);
+        let cx = super::write::Context::new(tab, view, data, None, c);
         if compact {
             action = file_menu(ui, view, &cx, *row, *staged, &header, state);
         }

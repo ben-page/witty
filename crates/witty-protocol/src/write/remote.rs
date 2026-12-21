@@ -6,6 +6,28 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 use witty_core::git::remote as domain;
 
+pub use domain::{Fetch, Preferences};
+
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "Fetch")]
+struct WireFetch {
+    enabled: bool,
+    on_open: bool,
+    prune: bool,
+    minutes: u16,
+}
+
+/// Checked fetch settings sent between Git tabs and the server.
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "Preferences")]
+pub(crate) struct WirePreferences {
+    #[serde(with = "WireFetch")]
+    global: Fetch,
+    #[serde(with = "WireFetch")]
+    local: Fetch,
+    custom: bool,
+}
+
 /// Branch, tag or remote name.
 pub type Name = WireText<1024>;
 /// Absolute local path or a transport address without secrets.
@@ -93,6 +115,8 @@ pub enum Request {
         /// Set upstream after publishing a local branch.
         track: bool,
     },
+    /// Save the global defaults and this repository's override.
+    Preferences(#[serde(with = "WirePreferences")] Preferences),
 }
 
 impl fmt::Debug for Request {
@@ -138,6 +162,7 @@ impl Request {
     pub(super) fn resolve(&self) -> domain::Request {
         use domain::Request as D;
         match self {
+            Self::Preferences(settings) => D::Preferences(*settings),
             Self::Inspect => D::Inspect,
             Self::New {
                 path,

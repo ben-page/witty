@@ -22,7 +22,6 @@ pub(super) struct Context<'a> {
     pub selected: Option<GitQuery>,
     pub commit: Option<&'a Oid>,
     pub patch: Option<u64>,
-    pub background: Option<&'a str>,
     pub home: Option<&'a str>,
 }
 pub(super) enum Intent {
@@ -31,8 +30,8 @@ pub(super) enum Intent {
     Extensions(extensions::Request),
     Local(local::Request),
     Stage(stage::Request),
+    FolderFiles(stage::Request),
     Remote(remote::Request),
-    Background(Option<remote::Name>),
     Manage(manage::Request),
     Integration(integration::Request),
     Review(super::review::Intent),
@@ -48,7 +47,7 @@ pub(super) type Target = (witty_protocol::WorkspaceId, TabId, Option<WirePath>);
 
 /// Keep the draft and command outcome attached to their original tab and checkout.
 /// Replacing a board or viewing a sibling worktree must not transplant them.
-#[allow(clippy::struct_excessive_bools)] // Activity, recovery, subscription and visibility are independent.
+#[allow(clippy::struct_excessive_bools)] // Activity, recovery, review and visibility are independent.
 #[derive(Default)]
 pub(super) struct State {
     pub stage: super::stage::State,
@@ -69,11 +68,10 @@ pub(super) struct State {
     prompt: Option<Prompt>,
     review_page: usize,
     pub outcome: Option<Box<witty_protocol::write::Outcome>>,
-    pub background: Option<remote::Name>,
-    pub next_fetch: Option<f64>,
     pub recovered: bool,
-    pub automatic: bool,
     pub show_details: bool,
+    failed_push: Option<Push>,
+    comparing: Option<Push>,
     declined_review: bool,
     /// One click can apply one prepared index edit. Never carry it into recovery.
     direct_index: bool,
@@ -85,7 +83,6 @@ impl State {
         self.generation = generation;
         self.operation = 0;
         self.running = true;
-        self.automatic = false;
         self.direct_index = false;
         self.declined_review = false;
         self.review = None;
@@ -103,6 +100,69 @@ impl State {
             || self.manage.dirty()
             || self.integration.dirty()
             || self.remote.dirty()
+    }
+}
+
+struct Push {
+    peer: remote::Name,
+    source: remote::Name,
+    destination: remote::Name,
+}
+
+impl State {
+    pub(super) fn after_fetch(&mut self, view: &mut super::View) {
+        use witty_protocol::{GitRefKind, review::Comparison};
+        let Some(push) = self.comparing.take() else {
+            return;
+        };
+        let Some(board) = &view.board else { return };
+        let oid = |kind, name: &str| {
+            board
+                .data
+                .references
+                .iter()
+                .find(|r| r.kind == kind && r.name == name)?
+                .oid
+                .clone()
+        };
+        let target = format!("{}/{}", push.peer, push.destination);
+        if let (Some(from), Some(to)) = (
+            oid(GitRefKind::Branch, &push.source),
+            oid(GitRefKind::RemoteBranch, &target),
+        ) {
+            view.queued = Some(super::review::Intent::Range(Comparison {
+                from: Some(from),
+                to,
+                merge_base: false,
+            }));
+        } else {
+            view.notice = Some(format!(
+                "Fetched {}, but {} or {target} is unavailable for comparison.",
+                push.peer, push.source
+            ));
+        }
+    }
+
+    fn publication_error(&self) -> Option<Push> {
+        let witty_protocol::write::Request::Remote(r) = self.submit.as_ref()? else {
+            return None;
+        };
+        let remote::Request::Push {
+            name,
+            source,
+            destination,
+            tag: false,
+            mode: remote::Mode::Publish,
+            ..
+        } = r.as_ref()
+        else {
+            return None;
+        };
+        Some(Push {
+            peer: name.clone(),
+            source: source.clone(),
+            destination: destination.clone(),
+        })
     }
 }
 
@@ -181,25 +241,20 @@ impl State {
                 let report = matches!(&self.submit, Some(witty_protocol::write::Request::Extensions(r))
                     if matches!(r.as_ref(), extensions::Request::Lfs(_, extensions::Lfs::Locks)));
                 self.review_page = 0;
+                if !out.success || !out.refresh {
+                    self.comparing = None;
+                }
+                self.failed_push = if out.success || self.declined_review {
+                    None
+                } else {
+                    self.publication_error()
+                };
                 self.finished(out.success);
-                if let Some(name) = &out.watch {
-                    self.background = Some(name.clone());
-                    self.next_fetch = None;
-                }
-                if self.automatic {
-                    self.next_fetch = None;
-                    if !out.success {
-                        self.background = None;
-                    }
-                }
                 refresh = out.refresh;
                 let declined = self.declined_review && !out.refresh && !out.uncertain;
-                if !declined && (!self.automatic || !out.success) {
-                    self.show_details = if out.success {
-                        report
-                    } else {
-                        self.form_open()
-                    };
+                if !declined {
+                    self.show_details =
+                        report || !out.success || out.uncertain || out.open.is_some();
                     self.outcome = Some(out);
                 }
             }
@@ -211,7 +266,6 @@ impl State {
         self.progress.clear();
         self.operation = 0;
         self.running = false;
-        self.automatic = false;
         self.direct_index = false;
         self.declined_review = false;
         refresh

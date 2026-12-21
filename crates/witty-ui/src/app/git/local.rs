@@ -185,7 +185,7 @@ impl State {
                         "Export ZIP"
                     };
                     ui.horizontal_wrapped(|ui| {
-                        ui.heading(self.doc.map_or(fallback, title));
+                        cx.heading(ui, self.doc.map_or(fallback, title));
                         if self.dirty() {
                             discard = ui.button("Discard edits").clicked();
                         }

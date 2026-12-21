@@ -1,7 +1,7 @@
 //! Replies, expiring reviews and reconnecting viewers. Only a running command can
 //! outlive its owner. No draft, credentials, proof or prompt goes into the result cache.
 use super::{
-    INTERVAL, Mode, Operation, Phase, REVIEW_TIME, Record, Router, Watch,
+    Mode, Operation, Phase, REVIEW_TIME, Record, Router,
     worker::{Answer, Notice, Signal},
 };
 use std::sync::atomic::Ordering;
@@ -121,8 +121,11 @@ impl Router {
         };
         self.git.actions.queue.retain(|&n| n != id);
         let attempted = op.attempted();
-        let mut outcome = Outcome::from_result(result, attempted);
-        self.configure_watch(&op, &mut outcome);
+        self.poll_finished(&op, result.is_ok());
+        if matches!(op.input.mode, Mode::Background(_)) {
+            return;
+        }
+        let outcome = Outcome::from_result(result, attempted);
         if attempted {
             self.refresh_contexts(&op.input);
             let recent = &mut self.git.actions.recent;
@@ -138,35 +141,6 @@ impl Router {
             });
         }
         self.publish(&op, id, Event::Finished(Box::new(outcome)));
-    }
-
-    fn configure_watch(&mut self, op: &Operation, outcome: &mut Outcome) {
-        let tag = op.owner;
-        if self.git_folder(tag) != Some(&op.input.folder) {
-            return;
-        }
-        let Some(w) = self.git.windows.get_mut(&tag.window) else {
-            return;
-        };
-        if let (Mode::Subscribe(name), Some(pin), Phase::Applying(plan)) =
-            (&op.input.mode, &op.input.pin, &op.phase)
-            && outcome.success
-            && !op.stop.load(Ordering::Acquire)
-            && let Some(endpoint) = &plan.watch
-        {
-            w.subscriptions.insert(
-                tag.tab,
-                Watch {
-                    pin: pin.clone(),
-                    name: name.clone(),
-                    endpoint: endpoint.clone(),
-                    next: self.now.at + INTERVAL,
-                },
-            );
-            outcome.watch = Some(name.clone());
-        } else if matches!(op.input.mode, Mode::Background(_)) && !outcome.success {
-            w.subscriptions.remove(&tag.tab);
-        }
     }
 
     fn publish(&mut self, op: &Operation, id: u64, event: Event) {
@@ -189,9 +163,14 @@ impl Router {
         }
         let mut end = Vec::new();
         for (&id, op) in &self.git.actions.active {
-            let detached = self.ending || self.git_folder(op.owner) != Some(&op.input.folder);
+            let background = matches!(op.input.mode, Mode::Background(_));
+            let detached = if background {
+                !self.poll_authorized(op)
+            } else {
+                self.ending || self.git_folder(op.owner) != Some(&op.input.folder)
+            };
             if op.running {
-                if detached && (!op.attempted() || op.prompt.is_some()) {
+                if detached && (background || !op.attempted() || op.prompt.is_some()) {
                     op.stop.store(true, Ordering::Release);
                 }
                 continue;

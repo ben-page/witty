@@ -2,6 +2,55 @@
 //! The adapter resolves them and pins advertised object IDs before confirmation.
 use std::fmt;
 
+/// Automatic branch refresh policy for approved repositories.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Fetch {
+    /// Poll while any attached Git tab has opened the repository.
+    pub enabled: bool,
+    /// Fetch on the first opening, before the first interval.
+    pub on_open: bool,
+    /// Remove obsolete remote-tracking branches only.
+    pub prune: bool,
+    /// Polling period in minutes.
+    pub minutes: u16,
+}
+
+impl Default for Fetch {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            on_open: true,
+            prune: true,
+            minutes: 5,
+        }
+    }
+}
+
+/// The shared default and optional override for this common Git directory.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Preferences {
+    /// Defaults shared by every repository.
+    pub global: Fetch,
+    /// Effective only when override is selected.
+    pub local: Fetch,
+    /// Whether the repository overrides the global policy.
+    pub custom: bool,
+}
+impl Preferences {
+    /// Policy shared by linked worktrees.
+    #[must_use]
+    pub fn effective(self) -> Fetch {
+        if self.custom { self.local } else { self.global }
+    }
+    /// Keep the scheduler interval bounded, including on restore.
+    #[must_use]
+    pub fn valid(self) -> bool {
+        [self.global, self.local]
+            .iter()
+            .all(|p| (1..=1440).contains(&p.minutes))
+    }
+}
+
 /// Explicit strategy. Never defer to a surprising local pull default.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Strategy {
@@ -27,6 +76,8 @@ pub enum Mode {
 /// One checked transport, lookup or configuration request.
 #[derive(Clone, PartialEq, Eq)]
 pub enum Request {
+    /// Save the global defaults and this repository's override.
+    Preferences(Preferences),
     /// Create a fresh directory. No existing directory may be repurposed.
     New {
         /// Absolute new path.

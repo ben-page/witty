@@ -1,6 +1,6 @@
 //! Whole-file operations. Only the raw status paths can become arguments or deletions.
 
-use std::{collections::BTreeSet, fs, os::unix::ffi::OsStrExt as _};
+use std::{collections::BTreeSet, fmt::Write as _, fs, os::unix::ffi::OsStrExt as _};
 
 use crate::{
     parse,
@@ -87,7 +87,7 @@ fn consequence(action: Action) -> (&'static str, &'static str, bool) {
             "Replace these working files with their indexed versions. Unstaged edits will be lost.",
             true,
         ),
-        Action::Delete => (
+        Action::Delete | Action::DeleteFolder(_) => (
             "Delete untracked files",
             "Permanently delete these untracked files. Git cannot recover their contents.",
             true,
@@ -105,6 +105,14 @@ pub(super) fn prepare(task: &Task<'_>, action: Action, rows: &[usize]) -> Result
         "{note}\nHEAD {}\n",
         board.head.as_deref().unwrap_or("(unborn)")
     );
+    if let Action::DeleteFolder(depth) = action {
+        let folder = folder_root(&paths, depth)?;
+        let _ = writeln!(
+            description,
+            "Remove newly empty folders up to and including {}/. Keep all other files.",
+            label(folder)
+        );
+    }
     for path in paths {
         description.push('\n');
         description.push_str(&label(path));
@@ -125,6 +133,49 @@ pub(super) fn prepare(task: &Task<'_>, action: Action, rows: &[usize]) -> Result
         proof,
         ..Preview::default()
     })
+}
+
+/// Recover the selected ancestor from raw status paths, never a display string.
+fn folder_root<'a>(paths: &[&'a [u8]], depth: u16) -> Result<&'a [u8], Problem> {
+    let first = paths.first().ok_or_else(Problem::invalid)?;
+    let end = first
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| **b == b'/')
+        .nth(
+            usize::from(depth)
+                .checked_sub(1)
+                .ok_or_else(Problem::invalid)?,
+        )
+        .ok_or_else(Problem::invalid)?
+        .0;
+    if paths.iter().any(|p| !p.starts_with(&first[..=end])) {
+        return Err(Problem::invalid());
+    }
+    Ok(&first[..end])
+}
+
+/// Only remove ancestors of reviewed files. Ignored files, concurrent additions
+/// and nested repositories keep their containing directories in place.
+fn empty_folders(task: &Task<'_>, paths: &[&[u8]], root: &[u8]) {
+    for path in paths {
+        let mut directory = *path;
+        while let Some(end) = directory.iter().rposition(|b| *b == b'/') {
+            if end < root.len() {
+                break;
+            }
+            directory = &directory[..end];
+            let Some(full) = super::stamp::checked_path(
+                &task.id.root.path,
+                std::ffi::OsStr::from_bytes(directory),
+            ) else {
+                break;
+            };
+            if fs::remove_dir(full).is_err() {
+                break;
+            }
+        }
+    }
 }
 
 /// An exact unlink cannot recurse into a directory that replaced an untracked file.
@@ -171,8 +222,14 @@ pub(super) fn apply(task: &Task<'_>, action: Action, rows: &[usize]) -> Result<S
         Action::Stage => (["add", "-A"], "Staged"),
         Action::Unstage => (["reset", "-q"], "Unstaged"),
         Action::Discard => (["restore", "--worktree"], "Restored"),
-        Action::Delete => {
-            delete(task, &paths)?;
+        Action::Delete | Action::DeleteFolder(_) => {
+            if let Action::DeleteFolder(depth) = action {
+                let folder = folder_root(&paths, depth)?;
+                delete(task, &paths)?;
+                empty_folders(task, &paths, folder);
+            } else {
+                delete(task, &paths)?;
+            }
             return Ok(Success::new(format!(
                 "Deleted {} untracked files",
                 rows.len()

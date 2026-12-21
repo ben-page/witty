@@ -89,6 +89,29 @@ pub(super) fn add(
     Ok(p)
 }
 
+// A linked HEAD and its private reflog disappear with the checkout. Only a
+// local branch or tag provides a durable name independent of remote pruning.
+fn keep_tip(task: &Task<'_>, tip: &str) -> Result<(), Problem> {
+    let keep = task.read.run(
+        &[
+            "for-each-ref",
+            "--count=1",
+            "--format=%(refname)",
+            "--contains",
+            tip,
+            "refs/heads/",
+            "refs/tags/",
+        ],
+        RECORD_BYTES,
+    )?;
+    if keep.cut || keep.bytes.is_empty() {
+        return Err(Problem::new(
+            "This worktree holds a commit without a local branch or tag. Create a branch or tag at its HEAD before removing it.",
+        ));
+    }
+    Ok(())
+}
+
 pub(super) fn edit(task: &Task<'_>, row: u32, action: &Tree) -> Result<Plan, Problem> {
     let w = target(task, row)?;
     let (current, mut proof) = list(task)?;
@@ -140,6 +163,10 @@ pub(super) fn edit(task: &Task<'_>, row: u32, action: &Tree) -> Result<Plan, Pro
                 ));
             }
             member::clean(task, &id)?;
+            if matches!(action, Tree::Remove) {
+                let tip = head.and_then(Option::as_deref).ok_or_else(Problem::stale)?;
+                keep_tip(task, tip)?;
+            }
             let mut p = if let Tree::Move(to) = action {
                 proof.extend_from_slice(&new_folder(task, to)?);
                 plan(
@@ -156,7 +183,7 @@ pub(super) fn edit(task: &Task<'_>, row: u32, action: &Tree) -> Result<Plan, Pro
                     "Remove linked worktree",
                     "Remove",
                     format!(
-                        "Delete the entire checkout at {path}. This removes the folder and Git's registration. Commits on {} remain available.",
+                        "Delete the entire checkout at {path}. This removes the folder and Git's registration. A local branch or tag keeps the current tip of {}.",
                         w.branch
                     ),
                     true,

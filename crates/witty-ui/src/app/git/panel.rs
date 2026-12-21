@@ -129,15 +129,7 @@ fn toolbar(
     let data = &board.data;
     let mut action = None;
     let width = ui.available_width();
-    let background = state.background.clone();
-    let commands = write::Context::new(
-        tab,
-        view,
-        data,
-        view.review.here.commit.as_ref(),
-        background.as_deref(),
-        c,
-    );
+    let commands = write::Context::new(tab, view, data, view.review.here.commit.as_ref(), c);
     let page = view.page();
     let mut nav = Navigation {
         commands: &commands,
@@ -171,7 +163,6 @@ fn toolbar(
             let controls = toolbar::Controls {
                 wide,
                 blocked: busy,
-
                 busy: view.pending.is_some() || view.preparing.is_some(),
                 review: &view.review,
                 error: view.error.as_deref(),
@@ -232,7 +223,6 @@ fn contents(
             commit: view.review.here.commit.as_ref(),
             patch: view.patch_id,
             home,
-            background: None,
         };
         let mut list = |ui: &mut Ui| {
             if page == GitPageView::History {
@@ -317,7 +307,7 @@ fn footer(
     state: &mut write::State,
 ) -> Option<Action> {
     let data = &view.board.as_ref()?.data;
-    let cx = write::Context::new(tab, view, data, None, None, c);
+    let cx = write::Context::new(tab, view, data, None, c);
     let h = ui.available_height();
     Panel::bottom(("git-message", tab))
         .resizable(true)

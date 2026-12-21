@@ -9,10 +9,21 @@ use witty_core::git::{
 
 fn checked_address(task: &Task<'_>, peer: &str, prune: bool) -> Result<String, Problem> {
     let url = config::address(task, peer, false)?;
-    if task.control.background() && (prune || task.control.permitted_peer() != Some(url.as_str())) {
-        return Err(Problem::new(
-            "The automatic fetch address changed. Review the remote and enable automatic fetch again.",
-        ));
+    if task.control.background() {
+        let policy = task
+            .read
+            .git
+            .settings
+            .fetch(&task.id.common, None)?
+            .effective();
+        if !policy.enabled
+            || (prune && !policy.prune)
+            || task.control.permitted_peer() != Some(url.as_str())
+        {
+            return Err(Problem::new(
+                "Automatic fetch settings or the remote address changed. Review the remote and fetch manually.",
+            ));
+        }
     }
     Ok(url)
 }
@@ -51,7 +62,7 @@ pub(super) fn plan_fetch(task: &Task<'_>, peer: &str, prune: bool) -> Result<Pre
         if prune { "Fetch and prune" } else { "Fetch" },
         destructive,
     );
-    if !prune {
+    if !prune || task.control.background() {
         p.watch = Some(url);
     }
     // Unchanged names also matter, especially when pruning.

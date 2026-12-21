@@ -193,7 +193,7 @@ pub(in crate::stage) fn prepare(
             "Discard",
             "These changes will be lost from the working file. The index stays in place.",
         ),
-        Action::Delete => return Err(Problem::invalid()),
+        Action::Delete | Action::DeleteFolder(_) => return Err(Problem::invalid()),
     };
     let unit = if pick.count == 1 {
         "changed line"
@@ -269,6 +269,6 @@ pub(in crate::stage) fn execute(
         Action::Stage => "Staged selected lines",
         Action::Unstage => "Unstaged selected lines",
         Action::Discard => "Discarded selected lines",
-        Action::Delete => return Err(Problem::invalid()),
+        Action::Delete | Action::DeleteFolder(_) => return Err(Problem::invalid()),
     }))
 }

@@ -61,14 +61,6 @@ impl Supervisor {
     }
 
     fn review(&self, p: Preview) -> Result<Answer, Problem> {
-        let watch = if let Mode::Subscribe(name) = &self.input.mode {
-            if p.watch.is_none() {
-                return Err(Problem::invalid());
-            }
-            Some(name.clone())
-        } else {
-            None
-        };
         let too_large = |_| Problem::new("The change is too large to review.");
         let wire = Review {
             folder: WirePath::new(self.input.target()?).ok_or_else(Problem::invalid)?,
@@ -76,7 +68,6 @@ impl Supervisor {
             description: WireText::try_new(&*p.description).map_err(too_large)?,
             confirm: WireText::try_new(&*p.confirm).map_err(too_large)?,
             destructive: p.destructive,
-            watch,
         };
         Ok(Answer::Review(Arc::new(p), Box::new(wire)))
     }
@@ -86,7 +77,28 @@ impl Supervisor {
             .writer()
             .ok_or_else(|| Problem::from(Failure::Unavailable))?;
         let input = &self.input;
-        let args = (input.pin.as_ref(), &input.basis, &input.request);
+        // An inactive checkout may have moved since its last visible snapshot.
+        let fresh;
+        let basis = if self.background() {
+            let pin = input.pin.as_ref().ok_or_else(Problem::stale)?;
+            let (_, witty_core::git::Data::Snapshot(board)) = reader.read(
+                &input.folder,
+                Some(pin),
+                &witty_core::git::Query::Snapshot,
+                &|| self.cancelled(),
+            )?
+            else {
+                return Err(Problem::stale());
+            };
+            fresh = witty_core::git::write::Basis {
+                board: Arc::from(board),
+                ..Default::default()
+            };
+            &fresh
+        } else {
+            &input.basis
+        };
+        let args = (input.pin.as_ref(), basis, &input.request);
         if let Some(plan) = confirmed {
             return writer
                 .apply(args.0, args.1, args.2, plan, self)
@@ -96,7 +108,7 @@ impl Supervisor {
             Prepared::Confirm(p) if self.background() => {
                 if p.watch.as_deref() != self.permitted_peer()
                     || !p.exclusive.is_empty()
-                    || p.destructive
+                    || !matches!(&input.request,witty_core::git::write::Request::Remote(r) if matches!(r.as_ref(),witty_core::git::remote::Request::Fetch{..}))
                 {
                     return Err(Problem::new(
                         "Background fetch stopped. Review this remote again.",
@@ -120,7 +132,7 @@ impl Control for Supervisor {
         self.stop.load(Ordering::Acquire) || Instant::now() >= self.deadline
     }
     fn progress(&self, message: &str) {
-        if self.count.fetch_add(1, Ordering::Relaxed) < 32 {
+        if !self.background() && self.count.fetch_add(1, Ordering::Relaxed) < 32 {
             self.notify(Signal::Progress(WireText::cut(message)));
         }
     }
@@ -183,7 +195,12 @@ pub(super) fn start(
         stop: op.stop.clone(),
         next: op.challenge.clone(),
         count: AtomicU64::new(0),
-        deadline: Instant::now() + Duration::from_secs(300),
+        deadline: Instant::now()
+            + Duration::from_secs(if matches!(op.input.mode, Mode::Background(_)) {
+                45
+            } else {
+                300
+            }),
     };
     std::thread::Builder::new()
         .name("git-operation".to_owned())

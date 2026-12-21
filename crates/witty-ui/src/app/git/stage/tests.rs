@@ -69,7 +69,6 @@ impl Window {
                 commit: None,
                 patch: None,
                 home: None,
-                background: None,
             };
             let button = State::bulk(ui, &cx, false);
             if ui.button("Choose files…").clicked() {

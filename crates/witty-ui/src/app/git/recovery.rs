@@ -127,7 +127,7 @@ impl State {
                     cx.c,
                     if page == Page::Log { 820. } else { 560. },
                     |ui, footer| {
-                        ui.heading(page.title());
+                        cx.heading(ui, page.title());
                         cx.show_root(ui);
                         ui.add_space(8.);
                         if cx.generation != self.generation {

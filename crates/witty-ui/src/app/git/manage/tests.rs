@@ -98,7 +98,6 @@ impl Window {
                 commit: None,
                 patch: None,
                 home: Some("/two"),
-                background: None,
             };
             if let Some((page, row)) = open {
                 self.state.open(&cx, page, row);

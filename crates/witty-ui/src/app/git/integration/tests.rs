@@ -110,7 +110,6 @@ fn resolver_shows_rebase_roles_and_one_block_controls_at_two_widths() {
             commit: None,
             patch: None,
             home: None,
-            background: None,
         };
         let mut state = State::default();
         state.details(1, &details(Kind::Rebase));

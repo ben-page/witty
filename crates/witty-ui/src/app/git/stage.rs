@@ -152,7 +152,7 @@ impl State {
         footer: &mut Footer<'_, ()>,
     ) -> Option<Intent> {
         let staged = files::count(cx.data, Action::Unstage);
-        ui.heading("Commit changes");
+        cx.heading(ui, "Commit changes");
         ui.label(format!("{}  ·  {staged} staged", cx.data.branch));
         if self.loading {
             ui.colored_label(cx.c.dim, "Reading commit details…");

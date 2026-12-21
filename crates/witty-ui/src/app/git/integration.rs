@@ -167,7 +167,7 @@ impl State {
         if let Some(picker) = &mut self.picker {
             return picker.show(ui, cx, footer);
         }
-        ui.heading("Resolve conflict");
+        cx.heading(ui, "Resolve conflict");
         if let Some(saved) = &self.draft {
             ui.colored_label(
                 cx.c.warn_text,

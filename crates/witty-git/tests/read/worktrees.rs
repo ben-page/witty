@@ -313,3 +313,34 @@ fn a_damaged_nested_checkout_is_not_recalled_even_inside_an_approved_repository(
         Err(Failure::Replaced)
     );
 }
+
+#[test]
+fn history_notices_a_detached_checkout_without_new_refs() {
+    let (tmp, reader) = repo();
+    let dir = tmp.path().join("repo");
+    git(&dir, &["commit", "--allow-empty", "-m", "base"]);
+    let (id, s) = snapshot(&reader, &dir);
+    git(&dir, &["worktree", "add", "--detach", "../other"]);
+    assert_eq!(
+        read(&reader, &dir, Some(&id), Query::CheckWalk(Box::new(s.walk)))
+            .unwrap()
+            .1,
+        Data::Moved(true)
+    );
+}
+
+#[test]
+fn a_deleted_upstream_has_no_comparison_counts() {
+    let (tmp, reader) = repo();
+    let dir = tmp.path().join("repo");
+    git(&dir, &["commit", "--allow-empty", "-m", "base"]);
+    git(&dir, &["branch", "topic"]);
+    git(tmp.path(), &["clone", "-b", "topic", "repo", "client"]);
+    let client = tmp.path().join("client");
+    assert!(snapshot(&reader, &client).1.upstream.is_some());
+    git(&dir, &["branch", "-d", "topic"]);
+    git(&client, &["fetch", "--prune", "origin"]);
+    let board = snapshot(&reader, &client).1;
+    assert!(board.upstream.is_none());
+    assert_eq!(board.gone.as_deref(), Some("origin/topic"));
+}

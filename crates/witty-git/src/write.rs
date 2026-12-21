@@ -150,7 +150,7 @@ impl<'a> Task<'a> {
 
     fn propose(&self, request: &Request) -> Result<Prepared, Problem> {
         if self.control.background()
-            && !matches!(request, Request::Remote(r) if matches!(r.as_ref(),witty_core::git::remote::Request::Fetch{prune:false,..}))
+            && !matches!(request, Request::Remote(r) if matches!(r.as_ref(),witty_core::git::remote::Request::Fetch{..}))
         {
             return Err(Problem::invalid());
         }

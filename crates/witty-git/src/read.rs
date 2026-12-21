@@ -10,19 +10,17 @@ use crate::runner::{Output, Run};
 
 pub(super) const RECORD_BYTES: usize = 2 * 1024 * 1024;
 
-/// Git's pseudo-refs live in the per-worktree directory, even when refs and objects
-/// are shared. A rebase may itself be replaying a cherry-pick or a merge.
-fn paused(id: &Identity) -> Option<witty_core::git::Operation> {
-    use witty_core::git::Operation;
-    let dir = Path::new(&id.git_dir.path);
-    [
-        ("REBASE_HEAD", Operation::Rebase),
-        ("MERGE_HEAD", Operation::Merge),
-        ("CHERRY_PICK_HEAD", Operation::CherryPick),
-        ("REVERT_HEAD", Operation::Revert),
-    ]
-    .into_iter()
-    .find_map(|(name, op)| dir.join(name).is_file().then_some(op))
+// REBASE_HEAD can survive a completed replay. Derive both displays from
+// the same validated worktree operation used for Continue and Abort.
+fn operation(state: &witty_core::git::integration::Ongoing) -> Option<witty_core::git::Operation> {
+    use witty_core::git::{Operation, integration::Kind};
+    Some(match state.kind {
+        Kind::Rebase => Operation::Rebase,
+        Kind::Merge => Operation::Merge,
+        Kind::CherryPick => Operation::CherryPick,
+        Kind::Revert => Operation::Revert,
+        _ => return None,
+    })
 }
 
 impl Run<'_> {
@@ -49,7 +47,6 @@ impl Run<'_> {
                 RECORD_BYTES,
             )?;
             parse::status(&mut s, &out)?;
-            s.operation = paused(id);
         }
         parse::worktrees(
             &mut s,
@@ -67,7 +64,20 @@ impl Run<'_> {
         self.initial_history(&mut s)?;
         if !bare {
             s.ongoing = crate::integration::ongoing(self, id, &s);
+            s.operation = s.ongoing.as_ref().and_then(operation);
             crate::stage::snapshot(self, id, &mut s);
+        }
+        s.fetch = self.git.settings.fetch(&id.common, None).ok();
+        if s.fetch.is_some()
+            && s.references
+                .iter()
+                .any(|r| r.kind == witty_core::git::RefKind::Remote)
+        {
+            if let Ok(peers) = crate::remote::list_peers(self) {
+                s.peers = peers;
+            } else {
+                s.incomplete = true;
+            }
         }
         Ok(s)
     }

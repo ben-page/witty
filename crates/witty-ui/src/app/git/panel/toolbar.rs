@@ -33,7 +33,13 @@ pub(super) fn more_actions(ui: &mut Ui, data: &GitSnapshot, action: &mut Option<
 }
 
 fn summary(ui: &mut Ui, data: &GitSnapshot, c: &ChromeColors) {
-    ui.spacing_mut().item_spacing.x = 10.;
+    ui.spacing_mut().item_spacing.x = 8.;
+    let folder = data.root.rsplit('/').next().unwrap_or(&data.root);
+    ui.add(Label::new(RichText::new(format!("Viewing {folder}")).weak()).truncate())
+        .on_hover_text(format!(
+            "{}\nSelecting a worktree changes this view only.",
+            data.root
+        ));
     ui.add(
         Label::new(
             RichText::new(data.branch.as_str())
@@ -45,15 +51,9 @@ fn summary(ui: &mut Ui, data: &GitSnapshot, c: &ChromeColors) {
     .on_hover_text(format!("{}\n{}", data.branch, data.root));
     if let Some(ongoing) = &data.ongoing {
         ui.colored_label(c.warn_text, ongoing.label());
-    } else if let Some(operation) = data.operation {
-        use witty_protocol::GitOperationView;
-        let label = match operation {
-            GitOperationView::Merge => "Merge in progress",
-            GitOperationView::Rebase => "Rebase paused",
-            GitOperationView::CherryPick => "Cherry-pick paused",
-            GitOperationView::Revert => "Revert paused",
-        };
-        ui.colored_label(c.warn_text, label);
+    }
+    if let Some(name) = &data.gone {
+        ui.colored_label(c.warn_text,"Upstream gone").on_hover_text(format!("{name} no longer exists. Push to recreate it or choose another upstream in Manage → Branches."));
     }
     if let Some((upstream, ahead, behind)) = &data.upstream {
         let status = format!("{upstream}   ·   {ahead} ahead   {behind} behind");
@@ -61,12 +61,30 @@ fn summary(ui: &mut Ui, data: &GitSnapshot, c: &ChromeColors) {
     }
 }
 
-fn notices(ui: &mut Ui, data: &GitSnapshot, error: Option<&str>, c: &ChromeColors) {
-    if let Some(err) = error {
-        ui.colored_label(c.error_text, err);
+fn fetch_status(data: &GitSnapshot) -> String {
+    if data.fetch_unavailable {
+        return "Automatic fetch paused. Could not load preferences.".into();
     }
-    if data.incomplete {
-        ui.colored_label(c.warn_text, "Some repository entries could not be shown.");
+    if !data
+        .references
+        .iter()
+        .any(|r| r.kind == witty_protocol::GitRefKind::Remote)
+    {
+        return "No remote configured.".into();
+    }
+    if !data.fetch.effective().enabled {
+        return "Automatic fetch is off.".into();
+    }
+    if data.fetch_failed {
+        return "Automatic fetch failed. Witty will retry. Use Fetch to review the remote or sign in.".into();
+    }
+    match data.fetch_age {
+        Some(0..60) => "Fetched less than a minute ago.".into(),
+        Some(age) => format!("Last fetched {} min ago.", age / 60),
+        None => format!(
+            "Automatic fetch every {} min.",
+            data.fetch.effective().minutes
+        ),
     }
 }
 
@@ -79,6 +97,36 @@ pub(super) struct Controls<'a> {
 }
 
 impl Controls<'_> {
+    fn refresh(&self, ui: &mut Ui, nav: &Navigation<'_>) -> bool {
+        let mut clicked = false;
+        let data = nav.data;
+        let refresh = icon(ui, nav.tab, Icon::Refresh, nav.c).on_hover_ui(|ui| {
+            ui.label(fetch_status(data));
+        });
+        if refresh.clicked() {
+            clicked = true;
+        }
+        if self.error.is_some() || data.incomplete || data.fetch_unavailable || data.fetch_failed {
+            let mut text = fetch_status(data);
+            if data.incomplete {
+                text.push_str("\nSome repository entries could not be shown.");
+            }
+            if let Some(err) = self.error {
+                text.push('\n');
+                text.push_str(err);
+            }
+            text.push_str("\nClick to refresh.");
+            if ui
+                .button(RichText::new("!").strong().color(nav.c.warn_text))
+                .on_hover_text(text)
+                .clicked()
+            {
+                clicked = true;
+            }
+        }
+        clicked
+    }
+
     pub fn draw(
         &self,
         ui: &mut Ui,
@@ -94,7 +142,7 @@ impl Controls<'_> {
             ui.spacing_mut().item_spacing.x = 4.;
             let more = icon(ui, nav.tab, Icon::More, nav.c);
             action = nav.popup(ui, state, &more, self.wide, self.blocked);
-            if icon(ui, nav.tab, Icon::Refresh, nav.c).clicked() {
+            if self.refresh(ui, nav) {
                 action = Some(Action::Review(Intent::Refresh));
             }
             if !browser
@@ -165,7 +213,7 @@ impl Controls<'_> {
                 },
             );
         }
-        notices(ui, nav.data, self.error, nav.c);
+
         action
     }
 }

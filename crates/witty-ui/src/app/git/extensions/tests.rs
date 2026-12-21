@@ -62,7 +62,6 @@ impl Panel {
                 commit: None,
                 patch: None,
                 home: None,
-                background: None,
             };
             if self.state.generation == 0 {
                 self.state.open(self.state.page.unwrap(), &cx);

@@ -9,6 +9,7 @@ use egui::Ui;
 use witty_core::git::manage::valid_name;
 use witty_protocol::write::remote::{Mode, Strategy};
 
+#[allow(clippy::struct_excessive_bools)] // Tag namespace, tracking, disclosure and reset hint are independent.
 pub(super) struct Transport {
     pub destination: String,
     source: Option<Name>,
@@ -17,7 +18,9 @@ pub(super) struct Transport {
     mode: Mode,
     tag: bool,
     track: bool,
-    prune: bool,
+    prune: Option<bool>,
+    advanced: bool,
+    reset_force: bool,
     local: Picker,
     target: Picker,
     pulls: Picker,
@@ -33,7 +36,9 @@ impl Default for Transport {
             mode: Mode::Publish,
             tag: false,
             track: false,
-            prune: false,
+            prune: None,
+            advanced: false,
+            reset_force: false,
             local: Picker::default(),
             target: Picker::default(),
             pulls: Picker::default(),
@@ -49,7 +54,7 @@ impl Transport {
         }
         self.mode = Mode::Publish;
         self.strategy = Strategy::FastForward;
-        self.prune = false;
+        self.prune = None;
         self.track = false;
         self.local = Picker::default();
         self.target = Picker::default();
@@ -64,7 +69,11 @@ impl Transport {
     }
 
     pub fn change_peer(&mut self, refs: &Index, peer: &Name) {
-        self.refresh();
+        self.clear_force();
+        if self.source.is_none() && !self.tag {
+            self.source.clone_from(&refs.current);
+        }
+        self.mode = Mode::Publish;
         self.reset_destination(refs, peer);
     }
 
@@ -94,27 +103,15 @@ impl Transport {
         footer: &mut Footer<'_>,
     ) -> Option<Intent> {
         ui.label("Update local tracking refs without changing working files.");
-        ui.checkbox(&mut self.prune, "Prune stale tracking refs");
+        let prune = self.prune.get_or_insert(cx.data.fetch.effective().prune);
+        ui.checkbox(prune, "Prune stale tracking refs");
         footer.review(
             "Review fetch",
             Some(Intent::Remote(Request::Fetch {
                 name: name.clone(),
-                prune: self.prune,
+                prune: *prune,
             })),
         );
-        ui.add_space(8.);
-        ui.strong("Automatic fetch");
-        let mut enabled = cx.background == Some(name.as_str());
-        if ui
-            .checkbox(&mut enabled, "Fetch every five minutes")
-            .changed()
-        {
-            return Some(Intent::Background(enabled.then(|| name.clone())));
-        }
-        ui.weak("Only while this tab is active. Automatic fetch skips pruning and never prompts.");
-        if cx.background.is_some() && !enabled {
-            ui.weak("Enabling automatic fetch here will switch remotes.");
-        }
         None
     }
 
@@ -130,14 +127,20 @@ impl Transport {
             ui.weak("Check out a local branch before pulling.");
             return None;
         };
-        ui.strong(format!("Integrate into {local}"));
-        field(ui, cx.c, &mut self.branch, "Remote branch", 1024);
-        if let Some(choice) =
-            self.pulls
-                .select(ui, cx.c, "Choose tracked branch", "", refs.targets(name))
-        {
-            self.branch = choice.into_string();
-        }
+        pair(ui, cx, |ui, first| {
+            if !first {
+                ui.strong(format!("Integrate into {local}"));
+                ui.weak("Current working branch");
+                return;
+            }
+            field(ui, cx.c, &mut self.branch, "Remote branch", 1024);
+            if let Some(choice) =
+                self.pulls
+                    .select(ui, cx.c, "Choose tracked branch", "", refs.targets(name))
+            {
+                self.branch = choice.into_string();
+            }
+        });
         ui.horizontal_wrapped(|ui| {
             ui.radio_value(
                 &mut self.strategy,
@@ -177,18 +180,36 @@ impl Transport {
         None
     }
 
+    fn clear_force(&mut self) {
+        if self.mode == Mode::Lease {
+            self.mode = Mode::Publish;
+            self.reset_force = true;
+        }
+        self.track = false;
+    }
+
     fn controls(&mut self, ui: &mut Ui, refs: &Index, name: &Name) {
         let previous = (self.tag, self.mode);
         ui.horizontal_wrapped(|ui| {
             super::super::write::mode(ui, &mut self.tag, false, "Branch");
             super::super::write::mode(ui, &mut self.tag, true, "Tag");
+            ui.toggle_value(&mut self.advanced, "Advanced");
         });
-        ui.horizontal_wrapped(|ui| {
-            ui.radio_value(&mut self.mode, Mode::Publish, "Publish or advance");
-            ui.radio_value(&mut self.mode, Mode::Lease, "Force with lease");
-            ui.radio_value(&mut self.mode, Mode::Delete, "Delete remote ref");
-        });
+        if !self.advanced && self.mode != Mode::Publish {
+            self.mode = Mode::Publish;
+        }
+        if self.advanced {
+            ui.horizontal_wrapped(|ui| {
+                ui.radio_value(&mut self.mode, Mode::Publish, "Publish or advance");
+                ui.radio_value(&mut self.mode, Mode::Lease, "Force with lease");
+                ui.radio_value(&mut self.mode, Mode::Delete, "Delete remote ref");
+            });
+        }
+        if previous.1 != self.mode {
+            self.reset_force = false;
+        }
         if previous.0 != self.tag {
+            self.clear_force();
             self.local = Picker::default();
             self.source = if self.tag { None } else { refs.current.clone() };
             self.mode = Mode::Publish;
@@ -211,44 +232,54 @@ impl Transport {
         self.controls(ui, refs, name);
         let local = if self.tag { &refs.tags } else { &refs.branches };
         let label = if self.tag { "tag" } else { "branch" };
-        if self.mode != Mode::Delete {
-            if local.is_empty() {
-                ui.weak(format!("No local {label} to push."));
-                return None;
+        pair(ui, cx, |ui, first| {
+            if first {
+                if self.mode == Mode::Delete {
+                    ui.weak("The local ref stays in place.");
+                } else {
+                    if local.is_empty() {
+                        ui.weak(format!("No local {label} to push."));
+                        return;
+                    }
+                    if let Some(choice) = self.local.select(
+                        ui,
+                        cx.c,
+                        "Local source",
+                        self.source.as_deref().unwrap_or("Choose…"),
+                        local,
+                    ) {
+                        self.clear_force();
+                        self.source = Some(choice);
+                        self.reset_destination(refs, name);
+                    }
+                }
+            } else {
+                let mut changed = field(
+                    ui,
+                    cx.c,
+                    &mut self.destination,
+                    &format!("Remote {label} on {name}"),
+                    1024,
+                );
+                let (hint, targets) = if self.tag {
+                    ("Suggest from local tags", refs.tags.as_slice())
+                } else {
+                    ("Choose tracked branch", refs.targets(name))
+                };
+                if let Some(choice) = self.target.select(ui, cx.c, hint, "", targets) {
+                    changed |= self.destination != choice.as_str();
+                    self.destination = choice.into_string();
+                }
+                if changed {
+                    self.clear_force();
+                }
             }
-            if let Some(choice) = self.local.select(
-                ui,
-                cx.c,
-                "Local source",
-                self.source.as_deref().unwrap_or("Choose…"),
-                local,
-            ) {
-                self.source = Some(choice);
-                self.mode = Mode::Publish;
-                self.reset_destination(refs, name);
-            }
-        }
-        let mut changed = field(
-            ui,
-            cx.c,
-            &mut self.destination,
-            &format!("Remote {label} on {name}"),
-            1024,
-        );
-        let (hint, targets) = if self.tag {
-            ("Suggest from local tags", refs.tags.as_slice())
-        } else {
-            ("Choose tracked branch", refs.targets(name))
-        };
-        if let Some(choice) = self.target.select(ui, cx.c, hint, "", targets) {
-            changed |= self.destination != choice.as_str();
-            self.destination = choice.into_string();
-        }
-        if changed {
-            self.track = false;
-            if self.mode == Mode::Lease {
-                self.mode = Mode::Publish;
-            }
+        });
+        if self.reset_force {
+            ui.colored_label(
+                cx.c.warn_text,
+                "Target changed. Review force push again if needed.",
+            );
         }
         if !self.tag && self.mode != Mode::Delete {
             ui.checkbox(&mut self.track, "Set as upstream after pushing");
@@ -296,5 +327,32 @@ impl Transport {
             .flatten();
         footer.review(submit, action);
         None
+    }
+}
+
+fn pair(ui: &mut Ui, cx: &Context<'_>, mut body: impl FnMut(&mut Ui, bool)) {
+    let columns = ui.available_width() >= 520.;
+    let mut card = |ui: &mut Ui, first| {
+        egui::Frame::new()
+            .fill(cx.c.card)
+            .corner_radius(8.)
+            .inner_margin(12)
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                if columns {
+                    ui.set_min_height(138.);
+                }
+                ui.colored_label(cx.c.link_text, if first { "From" } else { "To" });
+                body(ui, first);
+            });
+    };
+    if columns {
+        ui.columns(2, |cols| {
+            card(&mut cols[0], true);
+            card(&mut cols[1], false);
+        });
+    } else {
+        card(ui, true);
+        card(ui, false);
     }
 }

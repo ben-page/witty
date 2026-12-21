@@ -27,6 +27,8 @@ pub enum Action {
     Discard,
     /// Remove identified untracked files.
     Delete,
+    /// Delete exact untracked rows and empty directories down to this component depth.
+    DeleteFolder(u16),
 }
 
 impl From<Action> for core::Action {
@@ -36,6 +38,7 @@ impl From<Action> for core::Action {
             Action::Unstage => Self::Unstage,
             Action::Discard => Self::Discard,
             Action::Delete => Self::Delete,
+            Action::DeleteFolder(depth) => Self::DeleteFolder(depth),
         }
     }
 }
@@ -203,7 +206,7 @@ impl Request {
                 review,
                 selection,
             } => {
-                if *action == Action::Delete
+                if matches!(action, Action::Delete | Action::DeleteFolder(_))
                     || !basis
                         .patch
                         .as_ref()

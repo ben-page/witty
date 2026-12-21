@@ -248,7 +248,7 @@ fn empty_worktree_shows_framed_card_with_new_terminal_cta() {
     let mut app = open_git_with_terminals(&[(3, 1)], Vec::new(), None);
     click(&mut app, "Terminals");
     let out = app.frame(FrameIn::idle().screen(window(1280.0, 960.0)));
-    text(&out, "No terminals in this worktree");
+    text(&out, "No terminals in this repository");
     click(&mut app, "New Terminal Here");
     let sent = app.take_sent();
     assert!(

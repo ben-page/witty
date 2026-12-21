@@ -7,7 +7,7 @@ use egui::{
     Align, Color32, CornerRadius, Frame, Label, Layout, Margin, Panel, Rect, RichText, ScrollArea,
     Sense, Stroke, Ui, vec2,
 };
-use witty_protocol::{EntryStateView, GitSnapshot, StatusView, TabId};
+use witty_protocol::{EntryStateView, StatusView, TabId};
 
 use super::super::super::hosting::widgets;
 use super::super::super::icons::Icon;
@@ -25,7 +25,6 @@ pub(super) fn draw(
     state: &mut TerminalsState,
     entry: Option<&TerminalEntry<'_>>,
     mirror: &Mirror,
-    data: &GitSnapshot,
     c: &ChromeColors,
     compact: bool,
     home: Option<&str>,
@@ -42,12 +41,12 @@ pub(super) fn draw(
         .show_separator_line(false)
         .frame(Frame::NONE)
         .show(ui, |ui| {
-            draw_detail_header(ui, state, entry, data, c, compact, home)
+            draw_detail_header(ui, state, entry, c, compact, home)
         })
         .inner;
     egui::CentralPanel::default()
         .frame(Frame::new().fill(c.field))
-        .show(ui, |ui| draw_detail_body(ui, entry, mirror, data, c, home));
+        .show(ui, |ui| draw_detail_body(ui, entry, mirror, c, home));
     action
 }
 
@@ -55,7 +54,6 @@ fn draw_detail_header(
     ui: &mut Ui,
     state: &mut TerminalsState,
     entry: &TerminalEntry<'_>,
-    data: &GitSnapshot,
     c: &ChromeColors,
     compact: bool,
     home: Option<&str>,
@@ -113,7 +111,7 @@ fn draw_detail_header(
         });
 
         // Row 3: primary CTA + secondary + overflow actions.
-        action = draw_detail_actions(ui, entry, data, c, home);
+        action = draw_detail_actions(ui, entry, c, home);
     });
     action
 }
@@ -121,7 +119,6 @@ fn draw_detail_header(
 fn draw_detail_actions(
     ui: &mut Ui,
     entry: &TerminalEntry<'_>,
-    data: &GitSnapshot,
     c: &ChromeColors,
     home: Option<&str>,
 ) -> Option<Action> {
@@ -139,7 +136,7 @@ fn draw_detail_actions(
         {
             action = Some(Action::Focus(entry.term.id));
         }
-        let target_dir = launch_dir(entry, data);
+        let target_dir = launch_dir(entry);
         let dir_tip = format!(
             "Open a new terminal in {}",
             crate::home_path::shorten(target_dir.as_str(), home)
@@ -157,7 +154,7 @@ fn draw_detail_actions(
                 ui.ctx().copy_text(entry.title.to_owned());
                 ui.close();
             }
-            let dir = entry.cwd.unwrap_or(data.root.as_str());
+            let dir = entry.cwd.unwrap_or(entry.root.as_str());
             if ui.button("Copy Directory Path").clicked() {
                 ui.ctx().copy_text(dir.to_owned());
                 ui.close();
@@ -178,10 +175,10 @@ fn draw_detail_actions(
                 ui.ctx().copy_text(cmd.to_owned());
                 ui.close();
             }
-            if entry.cwd.is_some_and(|d| d != data.root.as_str()) {
+            if entry.cwd.is_some_and(|d| d != entry.root.as_str()) {
                 ui.separator();
                 if ui.button("New Terminal in Worktree Root").clicked() {
-                    action = Some(Action::Shell(data.root.clone()));
+                    action = Some(Action::Shell(entry.root.clone()));
                     ui.close();
                 }
             }
@@ -205,7 +202,6 @@ fn draw_detail_body(
     ui: &mut Ui,
     entry: &TerminalEntry<'_>,
     mirror: &Mirror,
-    data: &GitSnapshot,
     c: &ChromeColors,
     home: Option<&str>,
 ) {
@@ -225,7 +221,7 @@ fn draw_detail_body(
                     {
                         draw_held_command_callout(ui, cmd, c);
                     }
-                    draw_session_card(ui, entry, data, c, home);
+                    draw_session_card(ui, entry, c, home);
                     if let Some(panel) = mirror.activity_panels().get(&entry.term.id)
                         && panel.entries().len() > 0
                     {
@@ -303,13 +299,7 @@ fn callout_card(ui: &mut Ui, stripe: Color32, c: &ChromeColors, body: impl FnOnc
     ui.painter().rect_filled(bar, 1.5, stripe);
 }
 
-fn draw_session_card(
-    ui: &mut Ui,
-    entry: &TerminalEntry<'_>,
-    data: &GitSnapshot,
-    c: &ChromeColors,
-    home: Option<&str>,
-) {
+fn draw_session_card(ui: &mut Ui, entry: &TerminalEntry<'_>, c: &ChromeColors, home: Option<&str>) {
     section_card(ui, "Session Details", None, c, |ui| {
         ui.spacing_mut().item_spacing.y = 5.0;
 
@@ -350,11 +340,11 @@ fn draw_session_card(
         detail_text_row(ui, "Location", &format_location(entry), false, c);
 
         // Directory & worktree.
-        let short_root = crate::home_path::shorten(&data.root, home);
+        let short_root = crate::home_path::shorten(entry.root, home);
         if let Some(cwd) = entry.cwd {
             let short_cwd = crate::home_path::shorten(cwd, home);
             detail_text_row(ui, "Directory", &short_cwd, true, c);
-            if cwd != data.root.as_str() {
+            if cwd != entry.root.as_str() {
                 detail_text_row(ui, "Worktree", &short_root, true, c);
             }
         } else {

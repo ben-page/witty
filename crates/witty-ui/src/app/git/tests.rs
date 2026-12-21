@@ -378,7 +378,7 @@ fn selecting_during_refresh_waits_for_the_new_row_number() {
 }
 
 #[test]
-fn idle_refresh_needs_focus_and_an_approved_board_and_stops_after_an_error() {
+fn idle_refresh_needs_focus_and_an_approved_board_and_retries_after_an_error() {
     let mut view = View::new(&tab(1)).expect("Git");
     assert_eq!(view.next_read(99.0, true), Some(GitQuery::Recall));
     view.start(1, &GitQuery::Refresh, 100.0);
@@ -398,7 +398,7 @@ fn idle_refresh_needs_focus_and_an_approved_board_and_stops_after_an_error() {
             reconnect: false,
         },
     );
-    assert!(view.next_read(130.0, true).is_none());
+    assert_eq!(view.next_read(130.0, true), Some(GitQuery::Refresh));
     view.start(3, &GitQuery::Refresh, 131.0);
     view.pending = None;
     view.receive(3, &GitQuery::Refresh, files(&[]));

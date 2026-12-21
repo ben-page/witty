@@ -265,6 +265,7 @@ impl View {
 
     pub fn switch(&mut self, page: GitPageView) {
         self.sidebar.terminals = false;
+        self.sidebar.hosting = false;
         if self.page == page {
             return;
         }
@@ -328,6 +329,7 @@ impl View {
         self.pending = None;
         self.queued = None;
         self.clear_patch();
+        self.refresh_at = now + REFRESH_SECS;
         self.error = Some(if self.board.is_some() {
             "Git read interrupted. Refresh to try again.".into()
         } else {
@@ -343,7 +345,7 @@ impl View {
     }
 
     pub fn refresh_deadline(&self) -> f64 {
-        if self.review.moved {
+        if self.review.moved && self.error.is_none() {
             self.earliest_refresh
         } else {
             self.refresh_at
@@ -361,8 +363,11 @@ impl View {
         {
             return Some(GitQuery::Recall);
         }
-        if !self.authorized || !focused || self.pending.is_some() || self.error.is_some() {
+        if !self.authorized || !focused || self.pending.is_some() {
             return None;
+        }
+        if self.error.is_some() {
+            return (self.board.is_some() && now >= self.refresh_at).then_some(GitQuery::Refresh);
         }
         if self.review.moved {
             return (now >= self.refresh_deadline()).then_some(GitQuery::Refresh);

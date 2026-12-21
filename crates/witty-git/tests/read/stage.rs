@@ -230,3 +230,23 @@ exec git "$@"
     c.execute(&id, &board, &files(Action::Stage)).unwrap();
     assert_eq!(c.bytes(":notes"), b"ready to review\n");
 }
+
+#[test]
+fn delete_folder_stops_at_the_reviewed_root_and_preserves_ignored_files() {
+    let c = Checkout::new();
+    fs::create_dir_all(c.dir.join("outer/remove/sub")).unwrap();
+    c.file("outer/remove/sub/a", "new");
+    c.files(Action::DeleteFolder(2), &[0]).unwrap();
+    assert!(!c.dir.join("outer/remove").exists());
+    assert!(c.dir.join("outer").is_dir());
+    fs::create_dir_all(c.dir.join("outer/keep")).unwrap();
+    c.file(".git/info/exclude", "hidden");
+    c.file("outer/keep/hidden", "ignored");
+    c.file("outer/keep/new", "new");
+    c.files(Action::DeleteFolder(2), &[0]).unwrap();
+    assert_eq!(
+        fs::read(c.dir.join("outer/keep/hidden")).unwrap(),
+        b"ignored"
+    );
+    assert!(!c.dir.join("outer/keep/new").exists());
+}

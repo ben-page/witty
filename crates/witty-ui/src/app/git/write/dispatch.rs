@@ -62,6 +62,7 @@ impl GitUi {
             .edits
             .entry((workspace, tab, view.folder.clone()))
             .or_default();
+        let review_files = matches!(intent, Intent::FolderFiles(_));
         let command = state.command(intent)?;
         let (request, generation) = match command {
             Command::Reply { .. } | Command::Confirm(_) | Command::Cancel(_) => {
@@ -78,17 +79,13 @@ impl GitUi {
                 .into();
                 (state.request?, state.generation)
             }
-            Command::Stop => {
-                state.background = None;
-                self.serial += 1;
-                (self.serial, view.generation)
-            }
-            Command::Prepare(_) | Command::Watch(_) | Command::Tick => {
+            Command::Prepare(_) => {
                 if state.running {
                     return None;
                 }
                 self.serial += 1;
                 state.begin(self.serial, view, &command);
+                state.direct_index &= !review_files;
                 (self.serial, state.generation)
             }
             Command::Recover => return None,
@@ -122,7 +119,7 @@ impl GitUi {
             };
             if active.is_none_or(|t| t.id != *tab) || root != folder {
                 s.leave();
-                return s.dirty() || s.running || s.background.is_some() || s.outcome.is_some();
+                return s.dirty() || s.running || s.outcome.is_some();
             }
             true
         });
@@ -150,7 +147,9 @@ impl State {
     fn command(&mut self, intent: Intent) -> Option<Command> {
         Some(match intent {
             Intent::Compose => return self.stage.compose().and_then(|i| self.command(i)),
-            Intent::Stage(req) => Command::Prepare(Request::Stage(Box::new(req))),
+            Intent::Stage(req) | Intent::FolderFiles(req) => {
+                Command::Prepare(Request::Stage(Box::new(req)))
+            }
             Intent::Manage(req) => Command::Prepare(Request::Manage(Box::new(req))),
             Intent::Integration(req) => Command::Prepare(Request::Integration(Box::new(req))),
             Intent::Rewrite(req) => Command::Prepare(Request::Rewrite(Box::new(req))),
@@ -158,8 +157,6 @@ impl State {
             Intent::Extensions(req) => Command::Prepare(Request::Extensions(Box::new(req))),
             Intent::Local(req) => Command::Prepare(Request::Local(Box::new(req))),
             Intent::Remote(req) => Command::Prepare(Request::Remote(Box::new(req))),
-            Intent::Background(Some(name)) => Command::Watch(name),
-            Intent::Background(None) => Command::Stop,
             Intent::Control(c) => c,
             Intent::Issue(_)
             | Intent::Review(_)
@@ -172,12 +169,8 @@ impl State {
     fn begin(&mut self, request: u64, view: &View, command: &Command) {
         self.generation = view.generation;
         self.recovered = true;
-        self.automatic = matches!(command, Command::Tick);
         self.direct_index = index_edit(command);
-        if !self.automatic {
-            self.outcome = None;
-            self.show_details = false;
-        }
+        self.show_details = false;
         self.running = true;
         self.operation = 0;
         self.request = Some(request);
@@ -193,6 +186,7 @@ impl State {
     }
 
     fn leave(&mut self) {
+        self.comparing = None;
         self.review = None;
         self.prompt = None;
         self.rewrite.reset();
@@ -207,7 +201,6 @@ impl State {
     pub(in crate::app::git) fn detach(&mut self) {
         self.direct_index = false;
         self.recovered = false;
-        self.background = None;
         self.request = None;
         self.operation = 0;
         self.prompt = None;

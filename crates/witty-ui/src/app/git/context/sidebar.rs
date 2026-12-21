@@ -96,16 +96,8 @@ pub(in crate::app::git) fn peer(
                 );
             }
         }
-        let mut watching = cx.background == Some(name.as_str());
-        if ui
-            .checkbox(&mut watching, "Fetch every five minutes")
-            .on_hover_text(
-                "Only while this tab is active. Enabling this switches the watched remote.",
-            )
-            .changed()
-        {
-            ui.close();
-            return Some(Intent::Background(watching.then(|| name.clone())).into());
+        if clicked(ui, "Fetch preferences…") {
+            return Some(state.remote.show(cx, Remote::Fetch, Some(name)).into());
         }
         ui.separator();
         for (title, page) in [
@@ -159,6 +151,30 @@ pub(in crate::app::git) fn worktree(
         return None;
     }
     ui.separator();
+    let reason = if row == 0 {
+        Some("Git keeps the main worktree.")
+    } else if w.prunable {
+        Some("Use Prune worktrees to remove a missing checkout.")
+    } else if w.locked {
+        Some("Unlock this worktree before removing it.")
+    } else if here {
+        Some("Switch to another worktree first, then right-click this one to remove it.")
+    } else {
+        None
+    };
+    if let Some(reason) = reason {
+        ui.add_enabled(false, egui::Button::new("Remove worktree…"))
+            .on_disabled_hover_text(reason);
+        if here && row != 0 && !w.locked && clicked(ui, "Switch to main worktree") {
+            return Some(Action::Open(
+                GitOpen::Worktree {
+                    tab: cx.tab,
+                    path: cx.data.worktrees.first()?.path.clone(),
+                },
+                false,
+            ));
+        }
+    }
     if w.prunable {
         if clicked(ui, "Prune worktrees…") {
             menu.send(Intent::Manage(Request::Prune));

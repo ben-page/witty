@@ -99,6 +99,7 @@ fn rebase_reverses_the_usual_roles_and_allows_abort_or_continue() {
         }
         repo.execute(Request::Transition(action)).unwrap();
         assert!(repo.board().ongoing.is_none());
+        assert!(repo.board().operation.is_none());
         assert_eq!(repo.git(&["branch", "--show-current"]), "main");
         assert_eq!(
             repo.git(&["rev-parse", "HEAD"]) == head,

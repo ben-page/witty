@@ -72,7 +72,6 @@ struct Window {
     workspace: Option<WorkspaceId>,
     last: u64,
     last_action: u64,
-    subscriptions: HashMap<TabId, actions::Watch>,
     pins: HashMap<TabId, WorktreePins<Identity>>,
     linked: HashMap<TabId, Vec<Identity>>,
     rows: Option<Box<Rows>>,
@@ -386,9 +385,17 @@ impl Router {
         else {
             return;
         };
-        let Some(answer) = w.complete(tag, folder, done.result) else {
+        let Some(mut answer) = w.complete(tag, folder, done.result) else {
             return;
         };
+        if let GitAnswer::Snapshot(data) = &mut answer
+            && let Some(pin) = w.pins.get(&tag.tab).and_then(|pins| pins.get(folder))
+            && let Some(rows) = &w.rows
+        {
+            self.git
+                .actions
+                .register(tag, folder, pin, &rows.basis.board, data, self.now.at);
+        }
         self.connections.send(tag.window, tag.reply(answer));
     }
 
@@ -421,6 +428,7 @@ impl Router {
 
     pub(super) fn prune_git(&mut self, ws: WorkspaceId) {
         self.prune_hosting(ws);
+        self.prune_polls();
         if self.git.windows.is_empty() {
             return;
         }
@@ -437,17 +445,18 @@ impl Router {
         w.rows.take_if(|r| !present(r.tab));
         w.parked.take_if(|(_, r)| !present(r.tab));
         w.pending.take_if(|p| !present(p.tag.tab));
-        w.subscriptions.retain(|id, _| present(*id));
         w.linked.retain(|id, _| present(*id));
         w.pins.retain(|id, _| present(*id));
     }
 
     pub(super) fn expire_git(&mut self) {
         self.expire_hosting();
+        self.poll_repositories();
         self.expire_actions();
         if self.git.windows.is_empty() {
             return;
         }
+        let attached = self.git.windows.len();
         self.git.windows.retain(|window, w| {
             let Some(ws) = self.connections.workspace_of(*window) else {
                 return false;
@@ -473,6 +482,9 @@ impl Router {
             }
             true
         });
+        if attached != self.git.windows.len() {
+            self.prune_polls();
+        }
     }
 }
 

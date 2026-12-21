@@ -216,20 +216,9 @@ impl GitUi {
         }
         if focused
             && view.authorized
+            && (view.error.is_none() || view.board.is_some())
             && view.pending.is_none()
-            && view.board.is_some()
-            && state.background.is_some()
         {
-            // The server starts its five-minute interval when the reviewed fetch
-            // finishes. Include a little slack for different clock resolution.
-            let next = *state.next_fetch.get_or_insert(now + 305.);
-            if now >= next {
-                return Some(write::Intent::Control(witty_protocol::write::Command::Tick).into());
-            }
-            ui.ctx()
-                .request_repaint_after(Duration::from_secs_f64(next - now));
-        }
-        if focused && view.authorized && view.error.is_none() && view.pending.is_none() {
             ui.ctx().request_repaint_after(Duration::from_secs_f64(
                 (view.refresh_deadline() - now).clamp(0.25, REFRESH_SECS),
             ));

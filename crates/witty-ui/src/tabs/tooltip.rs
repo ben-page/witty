@@ -27,6 +27,10 @@ impl From<&GitSnapshot> for GitDetails {
             (_, n, true) => format!("{n}+ changed files"),
             (_, n, _) => format!("{n} changed files"),
         };
+        if let Some(name) = &data.gone {
+            use std::fmt::Write as _;
+            let _ = write!(status, " · Upstream gone ({name})");
+        }
         if let Some(operation) = data.operation {
             status.push_str(match operation {
                 GitOperationView::Merge => " · Merge in progress",

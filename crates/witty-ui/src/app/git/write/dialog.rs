@@ -79,7 +79,8 @@ pub(in crate::app::git) fn modal<'a, T>(
     let response = Modal::new(id).frame(frame).show(ctx, |ui| {
         ui.set_width(width);
         ui.set_max_height((area.height() - margin.y - 20.).max(40.));
-        ui.spacing_mut().item_spacing = egui::vec2(8., 7.);
+        ui.spacing_mut().item_spacing = egui::vec2(12., 10.);
+        ui.visuals_mut().widgets.noninteractive.fg_stroke.color = c.strong;
         ui.spacing_mut().text_edit_width = width.min(320.);
         ui.visuals_mut().extreme_bg_color = c.field;
         let mut footer = Footer {
@@ -89,7 +90,7 @@ pub(in crate::app::git) fn modal<'a, T>(
         };
         let body = ScrollArea::vertical()
             .max_height(
-                (area.height() - 24. - margin.y - height - dialog_frame::BUTTON_GAP - 7.).max(40.),
+                (area.height() - 24. - margin.y - height - dialog_frame::BUTTON_GAP - 10.).max(40.),
             )
             .auto_shrink([false, true])
             .show(ui, |ui| contents(ui, &mut footer))

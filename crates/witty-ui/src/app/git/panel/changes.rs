@@ -178,16 +178,28 @@ fn pane(
         order: &pane.order,
         selection,
     };
+    let mut directory = None;
+    let enabled = !list.state.active();
     pane.tree.show(
         ui,
         ("files", cx.tab, title),
         cx.c,
         path,
+        |response, prefix| {
+            if enabled {
+                super::super::context::popup(response, cx.c, |ui| {
+                    if let Some(intent) = stage::State::folder(ui, cx, staged, prefix) {
+                        directory = Some(Action::from(intent));
+                        ui.close();
+                    }
+                });
+            }
+        },
         |ui, index, rect, leaf| {
             picked = list.file(ui, &rows[index], rect, leaf).or(picked.take());
         },
     );
-    picked
+    directory.or(picked)
 }
 
 struct List<'a, 'b> {

@@ -201,44 +201,51 @@ fn files(
     if f.changes.is_empty() {
         return action;
     }
-    paths.show(ui, key, c, name, |ui, i, rect, leaf| {
-        let change = &f.changes[i];
-        let label = change
-            .original
-            .as_ref()
-            .map(|old| format!("{} to {}", old.label, change.path.label));
-        let r = ui.interact(
-            rect,
-            ui.scope_id().with(("change", i)),
-            egui::Sense::click(),
-        );
-        let (kind, color) = status(change.status, c);
-        row::file(
-            ui,
-            &r,
-            selected == Some(change.path.key),
-            char::from(change.status),
-            label.as_deref().unwrap_or(leaf),
-            color,
-            c,
-        );
-        let r = r.on_hover_ui(|ui| {
-            ui.label(label.as_deref().unwrap_or(&change.path.label));
-            ui.monospace(format!("{kind}  {}", mode_change(change)));
-        });
-        if r.clicked() {
-            action = Some(Intent::Patch {
-                range: f.range.clone(),
-                path: change.path.clone(),
-                original: change.original.clone(),
+    paths.show(
+        ui,
+        key,
+        c,
+        name,
+        |_, _| {},
+        |ui, i, rect, leaf| {
+            let change = &f.changes[i];
+            let label = change
+                .original
+                .as_ref()
+                .map(|old| format!("{} to {}", old.label, change.path.label));
+            let r = ui.interact(
+                rect,
+                ui.scope_id().with(("change", i)),
+                egui::Sense::click(),
+            );
+            let (kind, color) = status(change.status, c);
+            row::file(
+                ui,
+                &r,
+                selected == Some(change.path.key),
+                char::from(change.status),
+                label.as_deref().unwrap_or(leaf),
+                color,
+                c,
+            );
+            let r = r.on_hover_ui(|ui| {
+                ui.label(label.as_deref().unwrap_or(&change.path.label));
+                ui.monospace(format!("{kind}  {}", mode_change(change)));
             });
-        }
-        super::context::popup(&r, c, |ui| {
-            if let Some(a) = changed_menu(ui, f, change, bare) {
-                action = Some(a);
+            if r.clicked() {
+                action = Some(Intent::Patch {
+                    range: f.range.clone(),
+                    path: change.path.clone(),
+                    original: change.original.clone(),
+                });
             }
-        });
-    });
+            super::context::popup(&r, c, |ui| {
+                if let Some(a) = changed_menu(ui, f, change, bare) {
+                    action = Some(a);
+                }
+            });
+        },
+    );
     action
 }
 

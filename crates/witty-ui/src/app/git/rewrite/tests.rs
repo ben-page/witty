@@ -89,7 +89,6 @@ fn narrow_window_shows_the_order_and_retains_failed_edits() {
         commit: None,
         patch: None,
         home: None,
-        background: None,
     };
     let ui = egui::Context::default();
     let mut render = || {

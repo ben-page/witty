@@ -133,8 +133,36 @@ pub struct Record {
     /// Validated settings document.
     pub body: String,
 }
+/// Private per-repository polling override.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FetchRecord {
+    /// Canonical administrative directory.
+    pub common: Location,
+    /// Filesystem creation time, if supported.
+    pub created: Option<(u64, u32)>,
+    /// Override for this repository.
+    pub options: super::remote::Fetch,
+}
+
+/// Global defaults and shared checkout overrides.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FetchSettings {
+    /// Global defaults.
+    pub global: super::remote::Fetch,
+    /// Common directory overrides.
+    pub overrides: Vec<FetchRecord>,
+}
+
 /// Private storage owned by the server.
 pub trait Store: Send + Sync {
+    /// Load polling preferences on a Git worker.
+    /// # Errors
+    /// Reports corrupt state and I/O failures.
+    fn load_fetch(&self) -> Result<FetchSettings, StoreError>;
+    /// Atomically replace polling preferences.
+    /// # Errors
+    /// Reports I/O failures.
+    fn save_fetch(&self, settings: &FetchSettings) -> Result<(), StoreError>;
     /// Read all settings.
     /// # Errors
     /// Reports corrupt state and I/O failures.

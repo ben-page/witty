@@ -27,6 +27,8 @@ pub enum Action {
     Discard,
     /// Remove the named untracked files, never a directory.
     Delete,
+    /// Delete exact untracked rows and empty directories down to this component depth.
+    DeleteFolder(u16),
 }
 
 impl Action {
@@ -40,7 +42,7 @@ impl Action {
             Self::Stage => xy == *b"??" || matches!(xy[1], b'M' | b'T' | b'D' | b'A'),
             Self::Unstage => matches!(xy[0], b'M' | b'T' | b'D' | b'A' | b'R' | b'C'),
             Self::Discard => matches!(xy[1], b'M' | b'T' | b'D'),
-            Self::Delete => xy == *b"??",
+            Self::Delete | Self::DeleteFolder(_) => xy == *b"??",
         }
     }
 }

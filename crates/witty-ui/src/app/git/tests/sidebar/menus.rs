@@ -366,12 +366,12 @@ fn selecting_a_changed_file_keeps_its_siblings_beside_the_patch() {
 }
 
 #[test]
-fn automatic_fetch_from_the_remote_row_targets_that_remote() {
+fn remote_row_opens_fetch_preferences() {
     let mut app = board();
     click(&mut app, "Remotes");
     menu(&mut app, "origin");
-    click(&mut app, "Fetch every five minutes");
-    assert!(app.take_sent().iter().any(|msg|matches!(msg,ClientMsg::GitAction{command,..} if matches!(command.as_ref(),Command::Watch(name) if name=="origin"))));
+    click(&mut app, "Fetch preferences…");
+    assert!(matches!(request(&app),Request::Remote(r) if matches!(*r,remote::Request::Inspect)));
 }
 
 #[test]

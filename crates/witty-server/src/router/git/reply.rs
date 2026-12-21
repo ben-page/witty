@@ -17,6 +17,14 @@ impl Window {
                 if let Some(update) = reply.update {
                     self.install(tag, folder, update)?;
                 }
+                if matches!(reply.answer, GitAnswer::Moved(false))
+                    && self
+                        .rows
+                        .as_ref()
+                        .is_some_and(|r| r.fetch_changed || r.basis.board.ongoing.is_some())
+                {
+                    return Some(GitAnswer::Moved(true));
+                }
                 Some(reply.answer)
             }
             Err(e) => {
@@ -30,7 +38,6 @@ impl Window {
                     for links in self.linked.values_mut() {
                         links.retain(|link| link.root.path != folder);
                     }
-                    self.subscriptions.remove(&tag.tab);
                     self.rows = None;
                 }
                 Some(e.into())
@@ -46,7 +53,6 @@ impl Window {
             Update::Picker(forgot) => {
                 self.rows = None;
                 if forgot.is_some() {
-                    self.subscriptions.remove(&tag.tab);
                     self.pins.remove(&tag.tab);
                     self.linked.remove(&tag.tab);
                 }
@@ -81,13 +87,11 @@ impl Window {
 
 impl super::Router {
     /// A second window may still have a live branch review or fetch subscription.
-    /// Release it too. Future approval cannot restart contact with that remote.
+    /// Release it too. A later approval starts with a fresh snapshot.
     pub(super) fn revoke_repository(&mut self, tag: Tag, common: &witty_core::git::Location) {
         self.hosting.revoke_common(common);
         self.git.actions.revoke(common);
         for (&window, w) in &mut self.git.windows {
-            w.subscriptions
-                .retain(|_, watch| &watch.pin.common != common);
             let Some(ws) = w.workspace else { continue };
             if let Some((_, rows)) = w.parked.take_if(|(_, r)| r.basis.board.repo == common.path) {
                 self.connections.send(window, rows.expired(ws));

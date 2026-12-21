@@ -62,7 +62,7 @@ fn config(p: &Pair, text: &str) {
 }
 
 #[test]
-fn watch_approves_only_the_non_pruning_endpoint() {
+fn watch_requires_the_pinned_endpoint_even_when_pruning() {
     let p = Pair::new();
     let (id, s) = snapshot(&p.git, &p.local);
     let r = Request::Remote(Box::new(fetch(false)));
@@ -83,8 +83,9 @@ fn watch_approves_only_the_non_pruning_endpoint() {
     assert!(
         writer
             .prepare(Some(&id), &basis(&s), &prune, &watch)
-            .is_err()
+            .is_ok()
     );
+    assert!(watch.contacted.swap(false, Ordering::Relaxed));
     git(
         &p.local,
         &["remote", "set-url", "origin", p.peer.to_str().unwrap()],

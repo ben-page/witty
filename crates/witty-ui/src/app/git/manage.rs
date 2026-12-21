@@ -129,7 +129,7 @@ impl State {
                         _ => 800.,
                     },
                     |ui, footer| {
-                        ui.heading(page.title());
+                        cx.heading(ui, page.title());
                         cx.show_root(ui);
                         ui.add_space(8.);
                         if matches!(page, Page::Create | Page::NewTag | Page::Save | Page::Add) {

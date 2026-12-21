@@ -109,6 +109,7 @@ impl Tree {
         id: impl std::hash::Hash + std::fmt::Debug,
         c: &ChromeColors,
         path: impl Fn(usize) -> &'a str,
+        mut folder: impl FnMut(&egui::Response, &str),
         mut file: impl FnMut(&mut Ui, usize, Rect, &str),
     ) {
         if self.entries.is_empty() {
@@ -147,6 +148,7 @@ impl Tree {
                         response.widget_info(|| {
                             egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), name)
                         });
+                        folder(&response, prefix);
                         if response.on_hover_text(prefix).clicked() {
                             toggle = Some(prefix);
                         }

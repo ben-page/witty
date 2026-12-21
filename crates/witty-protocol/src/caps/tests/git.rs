@@ -99,6 +99,11 @@ fn largest_git_snapshot_round_trips() {
         refs: WireText::cut("x".repeat(2048)),
     };
     let snapshot = GitSnapshot {
+        fetch: crate::write::remote::Preferences::default(),
+        fetch_age: Some(u64::MAX),
+        fetch_failed: true,
+        fetch_unavailable: true,
+        gone: Some(super::text_at()),
         root: longest_path(),
         repo: longest_path(),
         bare: false,

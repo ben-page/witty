@@ -2,8 +2,7 @@
 //! Reconcile only replies for the active checkout and request.
 
 use super::{
-    GitAnswer, GitQuery, GitSnapshot, GitUi, TabContentView, TabId, View, WorkspaceId,
-    WorkspaceView,
+    GitAnswer, GitSnapshot, GitUi, TabContentView, TabId, View, WorkspaceId, WorkspaceView,
 };
 
 impl GitUi {
@@ -122,23 +121,11 @@ impl GitUi {
             && let Some((_, query)) = view.pending.take_if(|(request, _)| *request == id)
         {
             let fresh = matches!(answer, GitAnswer::Snapshot(_));
-            if matches!(query, GitQuery::Forget) && matches!(answer, GitAnswer::Approval(_))
-                || matches!(
-                    answer,
-                    GitAnswer::Error {
-                        reconnect: true,
-                        ..
-                    }
-                )
-            {
-                for ((workspace, target, _), state) in &mut self.edits {
-                    if *workspace == ws && *target == tab {
-                        state.background = None;
-                    }
-                }
-            }
             view.receive(id, &query, answer);
             if fresh {
+                if let Some(state) = self.edits.get_mut(&(ws, tab, view.folder.clone())) {
+                    state.after_fetch(view);
+                }
                 return Some(&view.board.as_ref()?.data);
             }
         }

@@ -20,6 +20,7 @@ pub(super) struct Rows {
     pub listener: Option<super::change::Listener>,
     pub tab: TabId,
     pub generation: u64,
+    pub fetch_changed: bool,
     pub worktrees: Vec<String>,
     pub linked: Vec<witty_core::git::Identity>,
     pub walk: Walk,
@@ -52,6 +53,7 @@ impl Rows {
             listener: None,
             tab,
             generation,
+            fetch_changed: false,
             known,
             linked: std::mem::take(&mut s.linked),
             worktrees: s

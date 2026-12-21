@@ -74,9 +74,28 @@ pub(super) fn draw(
                 .id_salt("git-terminals-list")
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
+                    let mut group = None;
                     for &entry in filtered {
+                        if group != Some(entry.root) {
+                            group = Some(entry.root);
+                            let short = crate::home_path::shorten(entry.root, home);
+                            let color = if entry.root == &data.root {
+                                c.link_text
+                            } else {
+                                c.dim
+                            };
+                            ui.add_space(6.);
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(short.as_ref()).strong().color(color),
+                                )
+                                .truncate(),
+                            )
+                            .on_hover_text(entry.root.as_str());
+                            ui.add_space(4.);
+                        }
                         let selected = state.selected == Some(entry.term.id);
-                        let resp = session_row(ui, entry, data, selected, c, home);
+                        let resp = session_row(ui, entry, selected, c, home);
                         context::popup(&resp, c, |ui| {
                             if ui.button("Focus Terminal").clicked() {
                                 action = Some(Action::Focus(entry.term.id));
@@ -99,7 +118,7 @@ pub(super) fn draw(
                                 ui.close();
                             }
                             if ui.button("New Terminal Here").clicked() {
-                                action = Some(Action::Shell(launch_dir(entry, data)));
+                                action = Some(Action::Shell(launch_dir(entry)));
                                 ui.close();
                             }
                         });
@@ -200,7 +219,6 @@ fn plural(n: usize, one: &str, many: &str) -> String {
 fn session_row(
     ui: &mut Ui,
     entry: &TerminalEntry<'_>,
-    data: &GitSnapshot,
     selected: bool,
     c: &ChromeColors,
     home: Option<&str>,
@@ -210,7 +228,7 @@ fn session_row(
     let (badge_text, badge_fill, badge_edge, badge_ink) =
         status_badge_style(entry.term.status, entry.busy, c);
     let meta = identity_line(entry);
-    let (sub_text, sub_color) = context_line(entry, data, selected, c, home);
+    let (sub_text, sub_color) = context_line(entry, selected, c, home);
 
     if ui.is_rect_visible(rect) {
         row::background(ui, &response, selected, c);
@@ -363,7 +381,6 @@ fn identity_line(entry: &TerminalEntry<'_>) -> String {
 
 fn context_line(
     entry: &TerminalEntry<'_>,
-    data: &GitSnapshot,
     selected: bool,
     c: &ChromeColors,
     home: Option<&str>,
@@ -379,21 +396,19 @@ fn context_line(
         return (msg.to_owned(), color);
     }
     let mut parts: Vec<String> = Vec::new();
-    if let Some(rel) = entry.relative_cwd(data.root.as_str()) {
+    if let Some(rel) = entry.relative_cwd(entry.root.as_str()) {
         parts.push(format!("./{rel}"));
     } else if let Some(cwd) = entry.cwd {
         parts.push(crate::home_path::shorten(cwd, home).into_owned());
     }
-    if let Some(branch) = entry.branch_label()
-        && (parts.is_empty() || branch != data.branch.as_str())
-    {
+    if let Some(branch) = entry.branch_label() {
         parts.push(branch);
     }
     if entry.activity_count > 0 {
         parts.push(plural(entry.activity_count, "command", "commands"));
     }
     if parts.is_empty() {
-        parts.push(crate::home_path::shorten(&data.root, home).into_owned());
+        parts.push(crate::home_path::shorten(entry.root, home).into_owned());
     }
     let color = if selected { c.text } else { c.dim };
     (parts.join("  ·  "), color)

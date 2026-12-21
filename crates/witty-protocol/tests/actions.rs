@@ -90,7 +90,6 @@ fn review() -> Event {
         description: WireText::try_new("x".repeat(2 * 1024 * 1024)).unwrap(),
         confirm: WireText::cut("Proceed"),
         destructive: true,
-        watch: Some(WireText::cut("origin")),
     }))
 }
 
@@ -102,9 +101,6 @@ fn controls_and_private_replies_keep_their_indices() {
         Command::Cancel(u64::MAX),
         reply(Some(PRIVATE)),
         Command::Recover,
-        Command::Watch(WireText::cut("origin")),
-        Command::Tick,
-        Command::Stop,
     ]
     .into_iter()
     .enumerate()
@@ -132,7 +128,6 @@ fn progress_review_prompts_and_outcomes_keep_their_indices() {
             commit: Some(Oid::cut("b".repeat(64))),
             message: WireText::cut("Finished"),
             detail: WireText::cut(PRIVATE),
-            watch: Some(WireText::cut("origin")),
             ..Outcome::default()
         })),
         Event::Idle,

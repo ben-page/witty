@@ -140,7 +140,7 @@ impl State {
         let (intent, dismiss) = ui
             .push_id(("rewrite", cx.tab), |ui| {
                 write::modal(ui, "rewrite", cx.c, 820., |ui, footer| {
-                    ui.heading("Interactive rebase");
+                    cx.heading(ui, "Interactive rebase");
                     if self.discard {
                         ui.label("Discard the edited order and commit messages?");
                         ui.horizontal_wrapped(|ui| {

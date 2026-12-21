@@ -51,6 +51,12 @@ impl View {
                     return;
                 }
                 self.clear_patch();
+                self.refresh_at = self.pending_until;
+                if self.error.is_none()
+                    && (!matches!(query, GitQuery::Refresh | GitQuery::CheckWalk) || reconnect)
+                {
+                    self.notice = Some(message.to_string());
+                }
                 self.error = Some(message.into_string());
                 if reconnect || matches!(query, GitQuery::Approve(_)) {
                     if let Some(path) = self.folder.as_deref() {

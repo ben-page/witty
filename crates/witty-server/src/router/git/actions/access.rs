@@ -2,10 +2,10 @@
 //! consumers. No path lookup or Git process runs here.
 use std::path::Path;
 
-use super::{INTERVAL, Input, Mode, Operation, Phase, Router, Tag};
+use super::{Input, Mode, Operation, Phase, Router, Tag};
 use witty_core::git::{
-    Failure, remote,
-    write::{Basis, Problem, Request},
+    Failure,
+    write::{Basis, Problem},
 };
 use witty_protocol::write::Command;
 
@@ -67,19 +67,6 @@ impl Router {
         }
         let (request, mode) = match command {
             Command::Prepare(r) => (r.resolve(&rows.basis, rows.as_ref())?, Mode::Once),
-            Command::Watch(name) => (fetch(name), Mode::Subscribe(name.clone())),
-            Command::Tick => {
-                let watch = w
-                    .subscriptions
-                    .get_mut(&tag.tab)
-                    .filter(|s| s.pin == *id)
-                    .ok_or_else(Problem::invalid)?;
-                if watch.next > self.now.at {
-                    return Err(Failure::Busy.into());
-                }
-                watch.next = self.now.at + INTERVAL;
-                (fetch(&watch.name), Mode::Background(watch.endpoint.clone()))
-            }
             _ => return Err(Problem::invalid()),
         };
         Ok(Input {
@@ -93,6 +80,13 @@ impl Router {
 
     pub(super) fn authorize(&self, op: &Operation) -> Result<(), Problem> {
         let tag = op.owner;
+        if matches!(op.input.mode, Mode::Background(_)) {
+            return if self.poll_authorized(op) {
+                Ok(())
+            } else {
+                Err(Failure::Cancelled.into())
+            };
+        }
         if self.ending || self.git_folder(tag) != Some(&op.input.folder) {
             return Err(Failure::Cancelled.into());
         }
@@ -180,11 +174,4 @@ impl Router {
             }
         }
     }
-}
-
-fn fetch(name: &str) -> Request {
-    Request::Remote(Box::new(remote::Request::Fetch {
-        name: name.to_owned(),
-        prune: false,
-    }))
 }

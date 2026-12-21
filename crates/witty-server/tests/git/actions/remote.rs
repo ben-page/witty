@@ -1,43 +1,5 @@
-//! Background fetch must have a reviewed destination and keep its rate limit.
+//! Background fetch runs for attached, approved Git tabs with shared settings.
 use super::*;
-
-#[test]
-fn background_fetch_requires_a_reviewed_remote_and_does_not_run_early_or_after_stop() {
-    let mut w = Checkout::new();
-    let repo = w.dir.parent().expect("home").join("origin.git");
-    let path = repo.to_str().expect("path");
-    git(&w.dir, &["clone", "-q", "--bare", ".", path]);
-    git(&w.dir, &["remote", "add", "origin", path]);
-    w.refresh(2);
-    w.action(3, 2, Action::Tick);
-    let unapproved = w.result(3);
-    assert!(!unapproved.success && !unapproved.refresh);
-    let origin = WireText::cut("origin");
-    w.action(4, 2, Action::Watch(origin.clone()));
-    let op = w.review(4);
-    assert_eq!(w.inspect(&["branch", "-r"]), "");
-    w.action(4, 2, Action::Confirm(op));
-    let fetched = w.result(4);
-    assert!(fetched.success && fetched.refresh, "{}", fetched.message);
-    assert_eq!(fetched.watch, Some(origin));
-    assert_eq!(
-        w.inspect(&["rev-parse", "origin/main"]),
-        w.inspect(&["rev-parse", "HEAD"])
-    );
-    w.refresh(5);
-    w.action(6, 5, Action::Tick);
-    let early = w.result(6);
-    assert!(!early.success && !early.refresh);
-    assert_ne!(unapproved.message, early.message);
-    w.action(7, 5, Action::Stop);
-    w.action(8, 5, Action::Tick);
-    assert_eq!(unapproved.message, w.result(8).message);
-    w.action(9, 0, Action::Recover);
-    assert!(
-        w.result(9).watch.is_none(),
-        "recovery cannot silently opt in"
-    );
-}
 
 #[test]
 fn a_request_that_crossed_an_active_tab_change_releases_its_sender() {
@@ -54,42 +16,104 @@ fn a_request_that_crossed_an_active_tab_change_releases_its_sender() {
 }
 
 #[test]
-fn forgetting_from_a_second_window_stops_the_first_windows_fetch_grant() {
+fn approved_repository_fetches_and_prunes_while_the_terminal_is_active() {
     let mut w = Checkout::new();
-    let repo = w.dir.parent().expect("home").join("origin.git");
-    let path = repo.to_str().expect("path");
-    git(&w.dir, &["clone", "-q", "--bare", ".", path]);
-    git(&w.dir, &["remote", "add", "origin", path]);
+    let peer = w.dir.parent().unwrap().join("peer.git");
+    git(
+        &w.dir,
+        &["clone", "-q", "--bare", ".", peer.to_str().unwrap()],
+    );
+    git(&w.dir, &["remote", "add", "origin", peer.to_str().unwrap()]);
+    git(&w.dir, &["branch", "local-only"]);
+    git(&w.dir, &["tag", "local-tag"]);
+    git(&w.dir, &["update-ref", "refs/remotes/origin/gone", "HEAD"]);
+    let before = w.inspect(&["status", "--short", "--branch"]);
     w.refresh(2);
-    w.action(3, 2, Action::Tick);
-    let unapproved = w.result(3);
-    w.action(4, 2, Action::Watch(WireText::cut("origin")));
-    let op = w.review(4);
-    w.action(4, 2, Action::Confirm(op));
-    assert!(w.result(4).watch.is_some());
-    let (mut other, _) = attach(&w.server);
-    let ws = other.workspace.as_ref().expect("workspace").id;
-    let linked = w.dir.parent().expect("root").join("docs");
-    let path = linked.to_str().expect("path");
-    let (tab, _) = open(
-        &mut other,
-        ws,
-        path,
-        GitOpen::Folder(WirePath::new(path).expect("path")),
+    let terminal = w.client.workspace.as_ref().unwrap().tabs[0].id;
+    w.client.send(&ClientMsg::SelectTab { tab: terminal });
+    w.client
+        .wait_workspace(|ws| ws.tabs[ws.active_tab as usize].id == terminal);
+    common::poll_until("updated tracking refs", || {
+        let refs = w.inspect(&["branch", "-r"]);
+        refs.contains("origin/main") && !refs.contains("origin/gone")
+    });
+    assert_eq!(w.inspect(&["status", "--short", "--branch"]), before);
+    assert_eq!(
+        w.inspect(&["rev-parse", "local-only"]),
+        w.inspect(&["rev-parse", "local-tag"])
+    );
+}
+
+#[test]
+fn a_non_pruning_override_updates_branches_but_keeps_deleted_tracking_names() {
+    use witty_protocol::write::remote::{Preferences, Request as Remote};
+    let mut w = Checkout::new();
+    let mut settings = Preferences {
+        custom: true,
+        ..Preferences::default()
+    };
+    settings.local.prune = false;
+    w.action(
+        2,
         1,
+        Action::Prepare(Request::Remote(Box::new(Remote::Preferences(settings)))),
     );
-    ask(&other, ws, tab, 2, 1, GitQuery::Forget);
-    assert!(matches!(answer(&mut other, 2), GitAnswer::Approval(_)));
-    // Approving the checkout again must not silently restore contact with a peer.
-    ask(
-        &w.client,
+    let (operation, review) = w.reply(2);
+    assert!(matches!(review, Event::Review(_)));
+    w.action(2, 1, Action::Confirm(operation));
+    assert!(w.result(2).success);
+    let peer = w.dir.parent().unwrap().join("peer.git");
+    git(
+        &w.dir,
+        &["clone", "-q", "--bare", ".", peer.to_str().unwrap()],
+    );
+    git(&w.dir, &["remote", "add", "origin", peer.to_str().unwrap()]);
+    git(&w.dir, &["update-ref", "refs/remotes/origin/gone", "HEAD"]);
+    w.refresh(3);
+    common::poll_until("updated tracking refs", || {
+        w.inspect(&["branch", "-r"]).contains("origin/main")
+    });
+    assert!(w.inspect(&["branch", "-r"]).contains("origin/gone"));
+}
+
+#[test]
+fn viewing_a_linked_worktree_keeps_both_indexes_heads_and_the_fetch_clock() {
+    let mut w = Checkout::new();
+    let peer = w.dir.parent().unwrap().join("peer.git");
+    git(
+        &w.dir,
+        &["clone", "-q", "--bare", ".", peer.to_str().unwrap()],
+    );
+    git(&w.dir, &["remote", "add", "origin", peer.to_str().unwrap()]);
+    let status = |checkout: &Checkout| {
+        [".", "../docs"]
+            .map(|folder| checkout.inspect(&["-C", folder, "status", "--porcelain=v2", "--branch"]))
+    };
+    let before = status(&w);
+    w.refresh(2);
+    let mut request = 3;
+    common::poll_until("successful fetch", || {
+        request += 1;
+        ask(&w.client, w.ws, w.tab, request, 2, GitQuery::Refresh);
+        matches!(answer(&mut w.client,request),GitAnswer::Snapshot(s) if s.fetch_age.is_some())
+    });
+    let docs = w.dir.parent().unwrap().join("docs");
+    let folder = docs.to_str().unwrap();
+    let (tab, board) = open(
+        &mut w.client,
         w.ws,
-        w.tab,
-        5,
-        0,
-        GitQuery::Approve(WirePath::new(w.dir.to_str().expect("path")).expect("fits")),
+        folder,
+        GitOpen::Worktree {
+            tab: w.tab,
+            path: WirePath::new(folder).unwrap(),
+        },
+        request + 1,
     );
-    assert!(matches!(answer(&mut w.client, 5), GitAnswer::Snapshot(_)));
-    w.action(6, 5, Action::Tick);
-    assert_eq!(w.result(6).message, unapproved.message);
+    assert_eq!(tab, w.tab);
+    assert_eq!(board.branch.as_str(), "docs");
+    assert_eq!(status(&w), before);
+    assert!(
+        board.fetch_age.is_some(),
+        "switching worktrees reset the fetch clock"
+    );
 }

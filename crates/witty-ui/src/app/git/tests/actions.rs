@@ -68,7 +68,6 @@ fn staging_applies_the_prepared_operation_without_a_dialog_and_refreshes_on_fail
             description: WireText::cut("src"),
             confirm: WireText::cut("Stage now"),
             destructive: false,
-            watch: None,
         })),
     );
     app.frame(FrameIn::idle().after(31.));
@@ -82,8 +81,10 @@ fn staging_applies_the_prepared_operation_without_a_dialog_and_refreshes_on_fail
             ..Outcome::default()
         })),
     );
+    app.frame(FrameIn::idle()); // The modal sizes itself before painting.
     let out = app.frame(FrameIn::idle());
     text(&out, "The index changed.");
+    text(&out, "Git could not finish");
     assert_eq!(read_sent(&app).1, GitQuery::Refresh);
 }
 
@@ -213,54 +214,27 @@ fn working_buttons_name_the_whole_file_and_leave_the_heading_to_the_left() {
 }
 
 #[test]
-fn background_fetch_waits_five_minutes_after_consent_and_skips_an_unfocused_tab() {
+fn inspecting_remotes_keeps_the_last_result() {
     let mut app = ready();
-    app.git.views.get_mut(&TabId(9)).expect("tab").refresh_at = 800.;
-    let origin = WireText::cut("origin");
-    app.git_action(write::Intent::Background(Some(origin.clone())).into(), 5.);
-    let (request, _, cmd) = action(&app);
-    assert_eq!(cmd, Command::Watch(origin.clone()));
-    app.frame(FrameIn::idle().at(80.));
+    let request = stage(&mut app);
     event(
         &mut app,
         request,
         Event::Finished(Box::new(Outcome {
-            watch: Some(origin),
             success: true,
-            ..Outcome::default()
+            message: WireText::cut("Staged"),
+            ..Default::default()
         })),
     );
-    app.frame(FrameIn::idle().at(82.));
-    app.frame(FrameIn::idle().at(320.));
-    assert!(
-        app.take_sent().is_empty(),
-        "no early tick after a long review"
+    app.git_action(
+        write::Intent::Remote(witty_protocol::write::remote::Request::Inspect).into(),
+        5.,
     );
-    app.frame(FrameIn::idle().at(400.).focused(false));
-    assert!(
-        !app.take_sent()
-            .iter()
-            .any(|m| matches!(m, ClientMsg::GitAction { .. }))
-    );
-    app.frame(FrameIn::idle().at(410.));
-    let (tick, _, cmd) = action(&app);
-    assert_eq!(cmd, Command::Tick);
-    event(
-        &mut app,
-        tick,
-        Event::Finished(Box::new(Outcome {
-            success: true,
-            ..Outcome::default()
-        })),
-    );
-    app.git_action(write::Intent::Background(None).into(), 411.);
-    assert_eq!(action(&app).2, Command::Stop);
-    app.frame(FrameIn::idle().at(730.));
-    assert!(
-        !app.take_sent()
-            .iter()
-            .any(|m| matches!(m, ClientMsg::GitAction { .. }))
-    );
+    assert!(app.git.edits.values().any(|s| {
+        s.outcome
+            .as_ref()
+            .is_some_and(|out| out.message == "Staged")
+    }));
 }
 
 #[test]
@@ -289,6 +263,7 @@ fn a_new_repo_result_is_recoverable_without_refreshing_the_empty_picker() {
             ..Outcome::default()
         })),
     );
+    app.frame(FrameIn::idle());
     let frame = app.frame(FrameIn::idle());
     text(&frame, "Open in Next Tab");
     assert!(
@@ -312,7 +287,6 @@ fn declining_a_review_keeps_the_form_without_a_failure_dialog() {
             description: WireText::cut("src"),
             confirm: WireText::cut("Discard now"),
             destructive: true,
-            watch: None,
         })),
     );
     app.frame(FrameIn::idle());
@@ -484,12 +458,10 @@ fn only_the_current_snapshot_schedules_an_early_read_after_external_edits() {
 }
 
 #[test]
-fn forgetting_a_repository_stops_the_watch_even_if_the_same_path_is_approved_again() {
+fn forgetting_a_repository_clears_the_board() {
     let mut app = ready();
     let ws = app.git.workspace.expect("attached");
     let tab = TabId(9);
-    let key = (ws, tab, WirePath::new("/repo"));
-    app.git.edits.entry(key.clone()).or_default().background = Some(WireText::cut("origin"));
     app.git
         .views
         .get_mut(&tab)
@@ -501,7 +473,7 @@ fn forgetting_a_repository_stops_the_watch_even_if_the_same_path_is_approved_aga
         9,
         GitAnswer::Approval(witty_protocol::WireVec::default()),
     );
-    assert!(app.git.edits[&key].background.is_none());
+    assert!(app.git.views[&tab].board.is_none());
 }
 
 #[test]
@@ -652,4 +624,76 @@ fn compact_file_rows_and_flat_list_keep_the_original_file_identity() {
             staged: false
         }
     );
+}
+
+#[test]
+fn rejected_publication_offers_a_reviewed_fetch_before_comparing() {
+    use witty_protocol::write::remote::{Mode, Request as Remote};
+    let mut app = ready();
+    app.git_action(
+        write::Intent::Remote(Remote::Push {
+            name: WireText::cut("team"),
+            source: WireText::cut("main"),
+            destination: WireText::cut("topic"),
+            mode: Mode::Publish,
+            tag: false,
+            track: false,
+        })
+        .into(),
+        1.,
+    );
+    let request = action(&app).0;
+    event(
+        &mut app,
+        request,
+        Event::Finished(Box::new(Outcome {
+            message: WireText::cut("Fetch and compare first."),
+            ..Outcome::default()
+        })),
+    );
+    app.frame(FrameIn::idle());
+    click(&mut app, "Fetch and compare");
+    let (fetch, _, command) = action(&app);
+    assert!(
+        matches!(command,Command::Prepare(Request::Remote(r)) if matches!(*r,Remote::Fetch{ref name,prune:false} if name=="team"))
+    );
+
+    event(
+        &mut app,
+        fetch,
+        Event::Finished(Box::new(Outcome {
+            success: true,
+            refresh: true,
+            ..Outcome::default()
+        })),
+    );
+    app.frame(FrameIn::idle());
+    let (read, query) = read_sent(&app);
+    assert_eq!(query, GitQuery::Refresh);
+    let mut data = GitSnapshot::default();
+    for (kind, name, ch) in [
+        (witty_protocol::GitRefKind::Branch, "main", "a"),
+        (witty_protocol::GitRefKind::RemoteBranch, "team/topic", "b"),
+    ] {
+        data.references
+            .try_push(witty_protocol::GitReference {
+                kind,
+                name: WireText::cut(name),
+                oid: Some(WireText::cut(ch.repeat(40))),
+            })
+            .unwrap();
+    }
+    app.handle(ServerMsg::GitResult {
+        workspace: app.git.workspace.unwrap(),
+        tab: TabId(9),
+        request: read,
+        answer: GitAnswer::Snapshot(Box::new(data)),
+    });
+    app.frame(FrameIn::idle());
+    app.frame(FrameIn::idle()); // History loads the selected comparison on entry.
+    let GitQuery::Compare(range) = read_sent(&app).1 else {
+        panic!()
+    };
+    assert_eq!(range.range.from.as_deref(), Some("a".repeat(40).as_str()));
+    assert_eq!(range.range.to.as_str(), "b".repeat(40));
 }

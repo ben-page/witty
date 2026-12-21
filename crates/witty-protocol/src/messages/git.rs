@@ -205,7 +205,17 @@ pub enum GitOperationView {
 
 /// A bounded board of status rows and one graph page. Exact path bytes remain server-side.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)] // Repository, coverage and fetch flags are independent.
 pub struct GitSnapshot {
+    /// Auto-fetch settings for the common repository.
+    #[serde(with = "crate::write::remote::WirePreferences")]
+    pub fetch: crate::write::remote::Preferences,
+    /// A failed settings load disables unattended work.
+    pub fetch_unavailable: bool,
+    /// Seconds since the last successful fetch during this attachment.
+    pub fetch_age: Option<u64>,
+    /// At least one automatic update failed and will be retried.
+    pub fetch_failed: bool,
     /// Validated worktree or bare root.
     pub root: WirePath,
     /// Common Git directory, used to match the terminal repo tint.
@@ -222,6 +232,8 @@ pub struct GitSnapshot {
     pub head: Option<WireText<64>>,
     /// Upstream name, ahead and behind counts.
     pub upstream: Option<(WireText<1024>, u64, u64)>,
+    /// Configured upstream whose tracking ref is missing.
+    pub gone: Option<WireText<1024>>,
     /// Status including untracked files.
     pub files: WireVec<GitFile, MAX_FILES>,
     /// Entries from the repository's worktree list.

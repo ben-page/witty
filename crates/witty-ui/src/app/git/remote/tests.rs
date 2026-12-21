@@ -40,7 +40,7 @@ struct Dialog {
     ui: egui::Context,
     state: State,
     data: GitSnapshot,
-    background: Option<String>,
+    width: f32,
 }
 
 impl Dialog {
@@ -69,14 +69,14 @@ impl Dialog {
             ui: egui::Context::default(),
             state,
             data,
-            background: None,
+            width: 430.,
         }
     }
 
     fn draw(&mut self, events: Vec<egui::Event>) -> (egui::FullOutput, Option<Intent>) {
         let c = crate::chrome::chrome_colors(&witty_config::ColorScheme::default());
         let input = egui::RawInput {
-            screen_rect: Some(window(430.0, 740.0)),
+            screen_rect: Some(window(self.width, 740.0)),
             events,
             ..egui::RawInput::default()
         };
@@ -91,7 +91,6 @@ impl Dialog {
                 commit: None,
                 patch: None,
                 home: Some("/tmp"),
-                background: self.background.as_deref(),
             };
             result = if self.state.page.is_some_and(Page::new_repository) {
                 self.state.picker(ui, cx.tab, cx.c, cx.home)
@@ -113,7 +112,7 @@ impl Dialog {
 }
 
 #[test]
-fn safe_pull_and_fetch_defaults_and_explicit_background_opt_in() {
+fn safe_pull_and_pruning_fetch_defaults() {
     let mut pull = Dialog::open(Page::Pull);
     let Some(Intent::Remote(Request::Pull {
         name,
@@ -128,12 +127,12 @@ fn safe_pull_and_fetch_defaults_and_explicit_background_opt_in() {
     let mut fetch = Dialog::open(Page::Fetch);
     assert!(matches!(
         fetch.click("Review fetch"),
-        Some(Intent::Remote(Request::Fetch { prune: false, .. }))
+        Some(Intent::Remote(Request::Fetch { prune: true, .. }))
     ));
-    assert!(matches!(
-        fetch.click("Fetch every five minutes"),
-        Some(Intent::Background(Some(peer))) if peer.as_str() == "team/api"
-    ));
+    fetch.click("Automatically fetch");
+    assert!(
+        matches!(fetch.click("Save preferences"),Some(Intent::Remote(Request::Preferences(p))) if !p.global.enabled)
+    );
 }
 
 #[test]
@@ -150,6 +149,7 @@ fn publication_does_not_implicitly_rewrite_delete_or_track() {
     ));
     w.state.finished(&req, false);
     assert!(w.state.active());
+    w.click("Advanced");
     w.click("Delete remote ref");
     assert_eq!(w.state.transport.destination, "");
     w.state.transport.destination = "deprecated".into();
@@ -242,6 +242,7 @@ fn tag_force_and_remote_removal_are_distinct_explicit_requests() {
     w.click("Tag");
     w.click("Local source · Choose…");
     w.click("v1");
+    w.click("Advanced");
     w.click("Force with lease");
     let Some(Intent::Remote(Request::Push {
         tag: true,
@@ -276,10 +277,15 @@ fn multiple_remotes_without_an_upstream_require_a_deliberate_choice() {
 #[test]
 fn a_new_source_clears_a_previous_lease_and_upstream_choice() {
     let mut w = Dialog::open(Page::Push);
+    w.click("Advanced");
     w.click("Force with lease");
     w.click("Set as upstream after pushing");
     w.click("Local source · main");
     w.click("topic");
+    text(
+        &w.draw(Vec::new()).0,
+        "Target changed. Review force push again if needed.",
+    );
     let Some(Intent::Remote(Request::Push {
         mode: Mode::Publish,
         track: false,
@@ -297,10 +303,15 @@ fn a_new_source_clears_a_previous_lease_and_upstream_choice() {
 #[test]
 fn a_different_destination_clears_the_previous_force_choice() {
     let mut w = Dialog::open(Page::Push);
+    w.click("Advanced");
     w.click("Force with lease");
     w.click("Set as upstream after pushing");
     w.click("Choose tracked branch");
     w.click("topic");
+    text(
+        &w.draw(Vec::new()).0,
+        "Target changed. Review force push again if needed.",
+    );
     let Some(Intent::Remote(Request::Push {
         mode: Mode::Publish,
         track: false,
@@ -314,14 +325,13 @@ fn a_different_destination_clears_the_previous_force_choice() {
 }
 
 #[test]
-fn an_unavailable_peer_does_not_prevent_stopping_automatic_fetch() {
+fn a_repository_can_override_the_fetch_default() {
     let mut w = Dialog::open(Page::Fetch);
-    w.background = Some("removed".into());
-    w.state.peer = None;
-    assert!(matches!(
-        w.click("Stop automatic fetch"),
-        Some(Intent::Background(None))
-    ));
+    w.click("Override for this repository");
+    w.click("Automatically fetch");
+    assert!(
+        matches!(w.click("Save preferences"),Some(Intent::Remote(Request::Preferences(p))) if p.custom && !p.local.enabled && p.global.enabled)
+    );
 }
 
 #[test]
@@ -370,4 +380,23 @@ fn remote_address_drafts_stay_with_the_selected_peer_after_a_failed_edit() {
     assert_eq!(first, retry);
     w.state.finished(&retry, true);
     assert!(!w.state.dirty());
+}
+
+#[test]
+fn source_and_destination_stack_only_on_narrow_windows() {
+    for page in [Page::Push, Page::Pull] {
+        let mut dialog = Dialog::open(page);
+        for width in [430., 940.] {
+            dialog.width = width;
+            dialog.draw(Vec::new());
+            let output = dialog.draw(Vec::new()).0;
+            let from = text(&output, "From").1;
+            let to = text(&output, "To").1;
+            if width < 500. {
+                assert!(to.top() > from.bottom());
+            } else {
+                assert!((to.top() - from.top()).abs() < 1. && to.left() > from.right());
+            }
+        }
+    }
 }

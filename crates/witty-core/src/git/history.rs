@@ -100,6 +100,8 @@ pub struct Tips {
     pub branch: Option<String>,
     /// Named commits in the sidebar, including tags and stashes.
     pub references: Vec<Reference>,
+    /// Linked registrations can change independently of named refs.
+    pub worktrees: Vec<super::Worktree>,
     /// Some older commits may lie outside this repository.
     pub shallow: bool,
     /// The ref list was cut short.

@@ -72,7 +72,7 @@ pub(super) fn draw(
                     action = super::super::hosting::picker::draw(ui, &mut view.hosting, c, home)
                         .or(action.take());
                 }
-                action = state.status(ui, c).or(action.take());
+                action = state.status(ui).or(action.take());
             });
         });
     });
@@ -101,6 +101,7 @@ fn approval(ui: &mut Ui, view: &View, c: &ChromeColors) -> Option<Action> {
     let path = RichText::new(folder.as_str()).monospace().strong();
     ui.add(egui::Label::new(path).wrap().selectable(true));
     ui.label("Only open folders you trust. Git can run programs configured by a repository, even when reading changes.");
+    ui.label("By default, Witty fetches from configured remotes and prunes deleted remote-tracking branches. Change this in Fetch.");
     ui.label(
         RichText::new(
             "Witty remembers this repository and its verified worktrees on this computer. You can forget it in More.",

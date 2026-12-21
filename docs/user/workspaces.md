@@ -254,7 +254,8 @@ A profile with a fixed starting folder still uses that folder.
 Check the path before choosing **Trust and Open**. Git can run configured programs such as filters
 even when reading changes. Witty remembers your approval on this computer across tabs, workspaces
 and restarts. Linked worktrees of the same repository share that approval, including worktrees you
-create later. Other clones and submodules have their own approval.
+create later. Other clones and submodules have their own approval. Opening an approved repository
+can contact its remotes and prune stale tracking branches [according to your fetch settings](#clone-fetch-pull-and-push).
 
 Witty verifies the checkout and shared Git directory before reopening them. If a different repository
 replaces the one at that path, check the target again. Use **More → Forget Repository** to remove
@@ -294,7 +295,9 @@ includes **Hide Navigation** and **Show Navigation**. In a narrow window, the li
   **Stashes** to inspect its commit in History. Even a tip outside the displayed page has a preview.
   Right-click and choose **History from here** to limit the graph to that tip and its ancestors.
   **Submodules** lists folders from the indexed `.gitmodules`. Select one to open the local checkout.
-- **Terminals** lists matching terminals by tab title. Split panes have separate rows with pane numbers.
+- **Terminals** groups terminals in this workspace by worktree, with the viewed checkout first.
+  Split panes have separate rows with pane numbers. When a pane's directory is unavailable,
+  **New Terminal Here** uses that pane's worktree root.
   Choose a row to focus that terminal, or **New Terminal Here** to start another. **Go to Terminal**
   returns to the original terminal while it still matches.
 - **Hosting** connects the tab's matched GitHub or GitLab remote to pull/merge requests, issues,
@@ -305,7 +308,7 @@ includes **Hide Navigation** and **Show Navigation**. In a narrow window, the li
 
 When you switch tabs in the same workspace, Witty keeps the most recently hidden Git view and
 diff for up to three minutes per window. While hidden, the tab listens for file changes without
-polling Git. When you return, Witty shows the saved view immediately and refreshes it in the
+polling local status. Automatic fetch can still run while the tab is hidden. When you return, Witty shows the saved view immediately and refreshes it in the
 background if a check is due. Closing the tab, switching worktrees or leaving the workspace
 clears the saved view immediately.
 
@@ -316,11 +319,12 @@ including edits made while the tab was hidden. Witty pauses automatic refresh wh
 select lines, use a menu or review an action. Working Copy updates its file list.
 History and File Browser refresh automatically when a branch, tag or HEAD changes. Witty
 groups changes into at most one automatic check per second. If more changes arrive during a
-refresh, Witty checks again after the limit expires. After a read error, check the folder or Git
-installation and retry.
+refresh, Witty checks again after the limit expires. A failed local read retries while the tab is focused.
+Hover over **!** to see a refresh warning or click it to retry.
 
 After a successful command, choose **More (⋯) → Last Git result** to read its message and any
-details. Errors and actions such as opening a newly created worktree appear in the header.
+details. Command failures appear in a dialog. A newly created worktree offers shortcuts
+to open it or start a terminal.
 
 A workspace can have up to 128 Git tabs. Its Git tabs stay open when its last shell exits. Closing a Git
 tab adds nothing to Recently Closed. Closing the last tab still checks a running scratch terminal.
@@ -345,6 +349,10 @@ tab adds nothing to Recently Closed. Closing the last tab still checks a running
    Right-click a file and choose **Show in file manager** to open its folder. **Ignore** in
    **Unstaged** proposes rules for the exact paths, containing folders or file extensions.
    Review and edit the root `.gitignore` before saving. Tracked files stay tracked.
+
+   Right-click a folder to review staging, unstaging, discarding tracked edits or deleting
+   untracked files in that folder. Check the list before confirming. Deletion also removes
+   folders left empty up to the selected folder. It skips ignored files and nested repositories.
 
    **Stash 2 files** saves both staged and unstaged changes to the two selected files.
    It also removes any selected untracked files from disk after saving them in the stash.
@@ -411,7 +419,9 @@ Witty refuses to move a branch in use by another worktree or one with divergent 
 - **Worktrees** lets you create, lock, unlock, move and remove checkouts. Open the result beside
   the current tab or start a terminal there. Before moving or removing one, move terminals and
   agents out of it and close or switch Git tabs using it. **Preview prune** shows stale worktree
-  records that Git would remove.
+  records that Git would remove. To remove the checkout you are viewing, right-click it,
+  choose **Switch to main worktree**, then right-click the original checkout and choose
+  **Remove worktree**. Keep a branch or tag pointing to any detached commits you want to save.
 
 ### Integrate and resolve conflicts
 
@@ -443,18 +453,25 @@ Right-click **Remotes** and choose **Manage remotes** to add, change or remove a
 an absolute local path or a Git transport address such as `git@host:team/project.git` or
 `https://host/team/project.git`. Keep credentials out of the address.
 
-- **Fetch** updates local tracking refs. Check **Prune stale tracking refs** to review removals.
-  Right-click **Remotes** for **Incoming and outgoing**. Fetch first for the latest commits.
-- **Fetch every five minutes** asks you to review the remote once. It runs while the Git tab is
-  active and focused, skips pruning and cannot prompt for credentials. You can select one remote
-  per tab. Use **Stop automatic fetch** to turn it off. It ends when the workspace detaches.
+- **Fetch** updates local tracking branches. The default is to fetch when you open an approved
+  repository and every five minutes while its Git tab is open in an attached workspace.
+  Linked worktrees share one schedule per remote. Automatic fetch runs without prompts and
+  retries failures. Hover over **Refresh** for the last update. Use **Fetch** to sign in.
+- Pruning is on by default. When a branch disappears on the remote, Witty removes its local
+  remote-tracking ref, such as `origin/topic`. Local branches, tags and working files stay
+  in place. **Upstream gone** means you can choose another upstream or publish the branch again.
+- Open **Fetch** to change the defaults or select **Override for this repository** and save
+  a separate schedule for its worktrees. **Fetch once** has its own prune checkbox.
+  Right-click **Remotes** for **Incoming and outgoing**.
 - **Pull** requires a branch and an explicit strategy. **Fast-forward only** stops when the
   branches have diverged. **Merge** combines the histories and **Rebase** replays local commits.
 - **Push** lets you choose a local branch or tag and the destination name, including a new one.
-  Check both before confirming. You can also set a branch's upstream. **Force with lease** and
+  Check both before confirming. You can also set a branch's upstream. Under **Advanced**, **Force with lease** and
   **Delete remote ref** depend on the remote tip shown in the review. If it moves, review again.
   On a remote branch, **Delete local tracking ref** removes only your local copy of the ref.
   **Delete remote branch** requests deletion on the server.
+  If a normal branch push fails, **Fetch and compare** offers a reviewed fetch followed by
+  a comparison of the selected local and remote branches.
 
 Git can use your configured credential helpers, signing setup and SSH agent. Check a new SSH host
 fingerprint with the server administrator before accepting. Witty sends each prompt answer once

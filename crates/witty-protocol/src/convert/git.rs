@@ -91,6 +91,11 @@ impl TryFrom<&Snapshot> for GitSnapshot {
             ongoing: s.ongoing.as_ref().map(Into::into),
             branch: WireText::cut(&s.branch),
             head: s.head.as_ref().map(WireText::cut),
+            fetch: s.fetch.unwrap_or_default(),
+            fetch_unavailable: s.fetch.is_none(),
+            fetch_age: None,
+            fetch_failed: false,
+            gone: s.gone.as_deref().map(WireText::cut),
             upstream: s
                 .upstream
                 .as_ref()

@@ -60,6 +60,7 @@ pub(super) struct State {
     init_draft: setup::New,
     settings: setup::Settings,
     transport: transport::Transport,
+    preferences: witty_protocol::write::remote::Preferences,
 }
 
 impl State {
@@ -89,7 +90,7 @@ impl State {
                 write::modal(ui, "new-repository", c, 510., |ui, footer| {
                     footer.close = "Cancel";
                     ui.horizontal_wrapped(|ui| {
-                        ui.heading(page.title());
+                        ui.heading(egui::RichText::new(page.title()).color(c.link_text));
                         if draft.dirty() && ui.button("Discard draft").clicked() {
                             *draft = setup::New::default();
                         }
@@ -128,6 +129,7 @@ impl State {
     fn open(&mut self, page: Page, generation: u64, data: &GitSnapshot) {
         self.reset();
         self.page = Some(page);
+        self.preferences = data.fetch;
         self.generation = generation;
         self.refs = names::Index::new(data);
         self.peer = self.refs.preferred();
@@ -167,7 +169,7 @@ impl State {
         if !success {
             return;
         }
-        // An automatic fetch can complete while a different form has a draft.
+        // Only dismiss the form which submitted this request.
         let submitted = match request {
             Request::New {
                 source: Some(_), ..
@@ -188,7 +190,7 @@ impl State {
                 Page::Peers
             }
             Request::Inspect => return,
-            Request::Fetch { .. } => Page::Fetch,
+            Request::Preferences(_) | Request::Fetch { .. } => Page::Fetch,
             Request::Pull { .. } => Page::Pull,
             Request::Push { .. } => Page::Push,
         };
@@ -207,11 +209,11 @@ impl State {
                     cx.c,
                     match page {
                         Page::Changes | Page::Peers => 800.,
-                        Page::Push => 590.,
+                        Page::Push | Page::Pull => 710.,
                         _ => 520.,
                     },
                     |ui, footer| {
-                        ui.heading(page.title());
+                        cx.heading(ui, page.title());
                         if page == Page::Peers
                             && self.settings.dirty()
                             && ui.button("Discard all remote drafts").clicked()
@@ -248,7 +250,11 @@ impl State {
             }
             return None;
         }
-        if let Some((name, ahead, behind)) = &cx.data.upstream {
+        if let Some(name) = &cx.data.gone {
+            ui.colored_label(cx.c.warn_text, format!("Upstream {name} was removed."));
+        } else if page != Page::Push
+            && let Some((name, ahead, behind)) = &cx.data.upstream
+        {
             ui.label(format!(
                 "{} → {name}   ·   {behind} incoming   {ahead} outgoing",
                 cx.data.branch
@@ -280,6 +286,7 @@ impl State {
             self.peer = None;
         }
         self.transport.refresh();
+        self.preferences = cx.data.fetch;
     }
 
     fn contents(
@@ -294,13 +301,9 @@ impl State {
         }
         self.choose_peer(ui, cx);
         if page == Page::Fetch
-            && let Some(current) = cx.background
-            && self.peer.as_deref() != Some(current)
+            && let Some(action) = self.preferences(ui, cx)
         {
-            ui.label(format!("Automatic fetch is on for {current}."));
-            if ui.button("Stop automatic fetch").clicked() {
-                return Some(Intent::Background(None));
-            }
+            return Some(action);
         }
         if page == Page::Peers {
             return self
@@ -324,6 +327,63 @@ impl State {
             Page::Push => self.transport.push(ui, cx, &self.refs, peer, footer),
             _ => None,
         }
+    }
+
+    fn preferences(&mut self, ui: &mut Ui, cx: &Context<'_>) -> Option<Intent> {
+        if cx.data.fetch_unavailable {
+            ui.colored_label(
+                cx.c.warn_text,
+                "Automatic fetch is off because preferences could not be loaded.",
+            );
+            return None;
+        }
+        ui.separator();
+        let prefs = &mut self.preferences;
+        ui.colored_label(
+            cx.c.link_text,
+            if prefs.custom {
+                "This repository and its worktrees"
+            } else {
+                "Defaults for all repositories"
+            },
+        );
+        if ui
+            .checkbox(&mut prefs.custom, "Override for this repository")
+            .changed()
+            && prefs.custom
+        {
+            prefs.local = prefs.global;
+        }
+        let options = if prefs.custom {
+            &mut prefs.local
+        } else {
+            &mut prefs.global
+        };
+        ui.checkbox(&mut options.enabled, "Automatically fetch");
+        ui.add_enabled_ui(options.enabled, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Every");
+                ui.add(
+                    egui::DragValue::new(&mut options.minutes)
+                        .range(1..=1440)
+                        .suffix(" min"),
+                );
+                ui.checkbox(&mut options.on_open, "Fetch on open");
+            });
+            ui.checkbox(&mut options.prune, "Prune deleted remote branches")
+                .on_hover_text(
+                    "Remove obsolete remote-tracking branches. Keep local branches and tags.",
+                );
+        });
+        if ui
+            .add_enabled(*prefs != cx.data.fetch, Button::new("Save preferences"))
+            .clicked()
+        {
+            return Some(Intent::Remote(Request::Preferences(*prefs)));
+        }
+        ui.separator();
+        ui.strong("Fetch once");
+        None
     }
 
     fn choose_peer(&mut self, ui: &mut Ui, cx: &Context<'_>) {

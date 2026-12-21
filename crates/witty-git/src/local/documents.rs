@@ -12,9 +12,67 @@ use witty_platform::{FileMode, FileStamp, OnSymlink, ReplaceOptions, replace_fil
 #[derive(Default)]
 pub(crate) struct Book {
     pub store: Option<Box<dyn Store>>,
+    fetch: Mutex<Option<witty_core::git::local::FetchSettings>>,
     records: Mutex<Option<Vec<Record>>>,
 }
 impl Book {
+    pub(crate) fn fetch(
+        &self,
+        common: &witty_core::git::Location,
+        change: Option<(
+            witty_core::git::remote::Preferences,
+            witty_core::git::remote::Preferences,
+        )>,
+    ) -> Result<witty_core::git::remote::Preferences, Problem> {
+        use witty_core::git::{local::FetchRecord, remote::Preferences};
+        let failed = || Problem::new("Cannot access Witty’s Git fetch settings.");
+        let created = created(common);
+        let mut lock = self.fetch.lock().map_err(|_| failed())?;
+        if lock.is_none() {
+            *lock = Some(
+                self.store
+                    .as_ref()
+                    .map(|s| s.load_fetch())
+                    .transpose()
+                    .map_err(|_| failed())?
+                    .unwrap_or_default(),
+            );
+        }
+        let all = lock.as_mut().ok_or_else(failed)?;
+        let item = all
+            .overrides
+            .iter()
+            .find(|r| r.common == *common && r.created == created);
+        let current = Preferences {
+            global: all.global,
+            local: item.map_or(all.global, |r| r.options),
+            custom: item.is_some(),
+        };
+        if !current.valid() {
+            return Err(failed());
+        }
+        if let Some((before, after)) = change {
+            if before != current || !after.valid() {
+                return Err(Problem::stale());
+            }
+            let mut next = all.clone();
+            next.global = after.global;
+            next.overrides.retain(|r| r.common.path != common.path);
+            if after.custom {
+                next.overrides.push(FetchRecord {
+                    common: common.clone(),
+                    created,
+                    options: after.local,
+                });
+            }
+            if let Some(store) = &self.store {
+                store.save_fetch(&next).map_err(|_| failed())?;
+            }
+            *all = next;
+        }
+        Ok(current)
+    }
+
     pub(super) fn get(&self, task: &Task<'_>) -> Result<Option<String>, Problem> {
         self.access(task, None)
     }

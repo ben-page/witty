@@ -37,7 +37,7 @@ fn showing(mut ws: WorkspaceView) -> ClientApp {
         *source = Some(term(1));
     }
     ws.tabs.try_push(git).expect("room");
-    ws.active_tab = 1;
+    ws.active_tab = u32::try_from(ws.tabs.len() - 1).unwrap();
     app.show(ws);
     let mut s = GitSnapshot {
         root: path("/repo"),
@@ -530,4 +530,31 @@ fn git_sidebar_starts_at_350_and_restores_a_workspace_resize() {
     let mut other = showing(ws);
     other.client_state = restored.client_state.clone();
     assert!((sidebar(&mut other).width() - initial.width()).abs() <= 1.);
+}
+
+#[test]
+fn terminals_include_linked_siblings_only_and_keep_the_source() {
+    let mut ws = tabs(&[(3, 1), (4, 2)], 0);
+    for (id, dir) in [(1, "/linked"), (2, "/other")] {
+        let mut t = terminal(id);
+        t.context.as_mut().unwrap().worktree = Some(path(dir));
+        ws.terminals.try_push(t).unwrap();
+    }
+    ws.tabs[0].title = WireName::cut("Linked shell");
+    ws.tabs[1].title = WireName::cut("Other shell");
+    let mut app = showing(ws);
+    click(&mut app, "Terminals");
+    let out = app.frame(FrameIn::idle());
+    text(&out, "Linked shell");
+    text(&out, "Source terminal");
+    assert_eq!(sidebar_title(&out, "Other shell"), Vec::<egui::Pos2>::new());
+}
+
+#[test]
+fn inspecting_a_branch_exits_hosting() {
+    let mut app = review();
+    let v = app.git.views.get_mut(&TabId(9)).unwrap();
+    v.sidebar.hosting = true;
+    v.inspect(0);
+    assert!(!v.sidebar.hosting);
 }

@@ -18,8 +18,7 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 use witty_core::git::write as domain;
 
-/// Client controls for one tab. Every command except Prepare, Watch, Tick and Recover
-/// refers to a server-issued operation ID or the current subscription.
+/// Client controls for a reviewed Git action.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Command {
     /// Read details or prepare an action, without executing it.
@@ -39,12 +38,6 @@ pub enum Command {
     },
     /// Reattach to the current operation or its last outcome.
     Recover,
-    /// Request a reviewed subscription to tracking updates for one peer.
-    Watch(remote::Name),
-    /// Fetch a previously approved peer, with interactive helpers disabled.
-    Tick,
-    /// Disable the subscription.
-    Stop,
 }
 
 /// Private data must be invisible even if the outer message is debug-printed.
@@ -206,8 +199,6 @@ pub struct Review {
     pub confirm: WireText<64>,
     /// Highlight irreversible effects.
     pub destructive: bool,
-    /// The user is opting in to regular unattended fetches for this peer.
-    pub watch: Option<remote::Name>,
 }
 
 /// The status to show after an operation. Re-read the repository on all attempted changes.
@@ -228,8 +219,6 @@ pub struct Outcome {
     pub open: Option<WirePath>,
     /// Resulting commit.
     pub commit: Option<Oid>,
-    /// New background fetch setting, only sent after successful consent.
-    pub watch: Option<remote::Name>,
 }
 
 impl Outcome {

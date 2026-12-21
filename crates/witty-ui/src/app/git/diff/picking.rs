@@ -67,7 +67,6 @@ impl Pane {
                     commit: None,
                     patch: self.review,
                     home: None,
-                    background: None,
                 };
                 if let Some(Intent::Stage(request)) = self.viewer.staging(ui, &self.patch, &cx) {
                     self.request = Some(request);

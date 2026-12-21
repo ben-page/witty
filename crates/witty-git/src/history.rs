@@ -25,6 +25,7 @@ impl Run<'_> {
             s.incomplete = true;
             tips.head.clone_from(&s.head);
         }
+        tips.worktrees.clone_from(&s.worktrees);
         tips.references = commits_only(&s.references).cloned().collect();
         tips.incomplete = s.references.len() == MAX_REFS;
         let page = self.read_history(&Request {
@@ -55,7 +56,15 @@ impl Run<'_> {
         }
         let mut s = Snapshot::default();
         self.references(&mut s)?;
-        Ok(!commits_only(&s.references).eq(&original.references))
+        parse::worktrees(
+            &mut s,
+            &self.run(
+                &["worktree", "list", "--porcelain", "-z"],
+                crate::read::RECORD_BYTES,
+            )?,
+        );
+        Ok(s.worktrees != original.worktrees
+            || !commits_only(&s.references).eq(&original.references))
     }
 
     /// HEAD can be unborn or detached. Exit 1 is expected for those two queries.
@@ -95,6 +104,7 @@ impl Run<'_> {
         Ok(Tips {
             head,
             branch,
+            worktrees: Vec::new(),
             shallow,
             ..Tips::default()
         })

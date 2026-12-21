@@ -47,9 +47,10 @@ impl TerminalsState {
     }
 }
 
-/// One live terminal session associated with the current worktree.
+/// One live terminal session associated with a listed checkout.
 pub(super) struct TerminalEntry<'a> {
     pub(super) term: &'a TerminalView,
+    pub(super) root: &'a WirePath,
     pub(super) title: &'a str,
     pub(super) tab_index: Option<usize>,
     pub(super) pane: Option<(usize, usize)>,
@@ -127,7 +128,8 @@ impl TerminalEntry<'_> {
             return true;
         }
         let contains = |s: &str| s.to_lowercase().contains(&query);
-        if contains(self.title)
+        if contains(self.root)
+            || contains(self.title)
             || contains(status_label(self.term.status, self.busy))
             || self.term.status_msg.as_deref().is_some_and(contains)
             || self.term.profile.as_deref().is_some_and(contains)
@@ -155,12 +157,20 @@ impl TerminalEntry<'_> {
     }
 }
 
-/// Count terminals in `data`'s worktree for the sidebar navigation badge.
+/// Count matching workspace terminals for the sidebar navigation badge.
 pub(super) fn count(mirror: &Mirror, data: &GitSnapshot) -> usize {
     collect(mirror, data).len()
 }
 
-/// Collect every workspace terminal whose Git worktree matches `data.root`.
+fn listed(data: &GitSnapshot, root: &WirePath) -> bool {
+    data.root == *root
+        || data
+            .worktrees
+            .iter()
+            .any(|w| !w.prunable && w.path == *root)
+}
+
+/// Group the current checkout first and preserve tab order within each group.
 pub(super) fn collect<'a>(mirror: &'a Mirror, data: &'a GitSnapshot) -> Vec<TerminalEntry<'a>> {
     let Some(ws) = mirror.workspace() else {
         return Vec::new();
@@ -183,7 +193,8 @@ pub(super) fn collect<'a>(mirror: &'a Mirror, data: &'a GitSnapshot) -> Vec<Term
             let Some(ctx) = term.context.as_ref() else {
                 continue;
             };
-            if ctx.worktree.as_ref().unwrap_or(&ctx.repo) != &data.root {
+            let root = ctx.worktree.as_ref().unwrap_or(&ctx.repo);
+            if !listed(data, root) {
                 continue;
             }
             let focused_in_tab = focused == Some(id);
@@ -198,6 +209,7 @@ pub(super) fn collect<'a>(mirror: &'a Mirror, data: &'a GitSnapshot) -> Vec<Term
                 tab_index: Some(tab_pos + 1),
                 pane: (leaf_count > 1).then_some((index + 1, leaf_count)),
                 focused_in_tab,
+                root,
                 cwd: focused_in_tab.then_some(tab.cwd.as_deref()).flatten(),
                 scratch_shown: None,
                 is_source: Some(id) == source,
@@ -212,7 +224,7 @@ pub(super) fn collect<'a>(mirror: &'a Mirror, data: &'a GitSnapshot) -> Vec<Term
     if let Some(scratch) = &ws.scratch
         && let Some(term) = mirror.statuses().get(&scratch.term)
         && let Some(ctx) = term.context.as_ref()
-        && ctx.worktree.as_ref().unwrap_or(&ctx.repo) == &data.root
+        && listed(data, ctx.worktree.as_ref().unwrap_or(&ctx.repo))
     {
         out.push(TerminalEntry {
             term,
@@ -221,6 +233,7 @@ pub(super) fn collect<'a>(mirror: &'a Mirror, data: &'a GitSnapshot) -> Vec<Term
             pane: None,
             focused_in_tab: scratch.shown,
             cwd: None,
+            root: ctx.worktree.as_ref().unwrap_or(&ctx.repo),
             scratch_shown: Some(scratch.shown),
             is_source: Some(scratch.term) == source,
             busy: mirror.is_busy(scratch.term),
@@ -230,6 +243,7 @@ pub(super) fn collect<'a>(mirror: &'a Mirror, data: &'a GitSnapshot) -> Vec<Term
                 .map_or(0, |p| p.entries().len()),
         });
     }
+    out.sort_by_key(|e| (e.root != &data.root, e.root.as_str()));
     out
 }
 
@@ -261,11 +275,11 @@ pub(super) fn status_badge_style(
 }
 
 /// Launch directory for "New Terminal Here" scoped to a terminal entry when valid.
-pub(super) fn launch_dir(entry: &TerminalEntry<'_>, data: &GitSnapshot) -> WirePath {
+pub(super) fn launch_dir(entry: &TerminalEntry<'_>) -> WirePath {
     entry
         .cwd
         .and_then(WirePath::new)
-        .unwrap_or_else(|| data.root.clone())
+        .unwrap_or_else(|| entry.root.clone())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -282,7 +296,7 @@ pub(super) fn draw(
     let all = collect(mirror, data);
     let filtered: Vec<&TerminalEntry<'_>> = all
         .iter()
-        .filter(|e| e.matches(state, data.root.as_str(), home))
+        .filter(|e| e.matches(state, e.root.as_str(), home))
         .collect();
 
     // Keep the selection valid; default to the source terminal or first visible row.
@@ -321,7 +335,7 @@ pub(super) fn draw(
             egui::CentralPanel::default()
                 .frame(Frame::new().fill(c.field))
                 .show(ui, |ui| {
-                    detail::draw(ui, tab, state, selected_entry, mirror, data, c, true, home)
+                    detail::draw(ui, tab, state, selected_entry, mirror, c, true, home)
                 })
                 .inner
         } else {
@@ -348,7 +362,7 @@ pub(super) fn draw(
     let detail_action = egui::CentralPanel::default()
         .frame(Frame::new().fill(c.field))
         .show(ui, |ui| {
-            detail::draw(ui, tab, state, selected_entry, mirror, data, c, false, home)
+            detail::draw(ui, tab, state, selected_entry, mirror, c, false, home)
         })
         .inner;
     action = detail_action.or(list_action).or(action);
@@ -473,7 +487,7 @@ fn draw_empty_worktree(ui: &mut Ui, data: &GitSnapshot, c: &ChromeColors) -> Opt
                     ui.painter().rect_filled(badge, 7.0, c.card_header);
                     Icon::Terminal.paint(ui, badge.center(), c.strong);
                     ui.label(
-                        RichText::new("No terminals in this worktree")
+                        RichText::new("No terminals in this repository")
                             .font(crate::chrome::medium(15.0))
                             .color(c.strong),
                     );

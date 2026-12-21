@@ -16,7 +16,9 @@ impl List<'_, '_> {
         let cx = self.cx;
         let path = cx.data.files[row as usize].path.as_str();
         let multiple = self.selection.multiple(staged, path);
-        if !cx.data.files[row as usize].is_untracked_directory() {
+        if cx.data.files[row as usize].is_untracked_directory() {
+            ui.weak("Git reports a directory. Open it separately to inspect its contents.");
+        } else {
             if let Some(action) = self.file_commands(ui, row, staged, multiple) {
                 return Some(action);
             }

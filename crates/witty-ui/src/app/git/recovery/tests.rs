@@ -44,7 +44,6 @@ impl Window {
             commit: None,
             patch: None,
             home: None,
-            background: None,
         };
         let input = egui::RawInput {
             screen_rect: Some(window(395.0, 690.0)),

@@ -65,7 +65,6 @@ impl GitUi {
         else {
             return;
         };
-        let started_watch = matches!(&event, Event::Finished(out) if out.watch.is_some());
         if let Event::Details(witty_protocol::write::Details::Local(reply)) = &event
             && (state.operation == 0 || state.operation == operation)
             && let witty_protocol::write::local::Details::Folder(Some(path)) = reply.as_ref()
@@ -93,16 +92,6 @@ impl GitUi {
             view.pending = None;
             view.queued = Some(review::Intent::Refresh);
             view.error = None;
-        }
-        if started_watch && state.request.is_none() {
-            // The server permits only one subscription per tab, even when the
-            // user switches between linked checkouts in place.
-            let watching = folder.clone();
-            for ((w, t, f), other) in &mut self.edits {
-                if *w == ws && *t == tab && *f != watching {
-                    other.background = None;
-                }
-            }
         }
     }
 }

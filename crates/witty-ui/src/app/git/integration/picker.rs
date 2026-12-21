@@ -69,7 +69,7 @@ impl Picker {
             .iter()
             .find(|(m, _)| *m == self.mode)
             .map_or("Integrate", |(_, name)| *name);
-        ui.heading(name);
+        cx.heading(ui, name);
         if self.mode == Mode::Rebase {
             ui.label("Replay the current branch onto the selected revision.");
         } else if self.multiple() {

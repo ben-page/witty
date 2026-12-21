@@ -41,14 +41,13 @@ fn header(s: &mut Snapshot, line: &[u8]) {
             label(value)
         };
     } else if let Some(value) = line.strip_prefix(b"branch.upstream ") {
-        s.upstream = Some((label(value), 0, 0));
+        s.gone = Some(label(value));
     } else if let Some(value) = line.strip_prefix(b"branch.ab +")
         && let Some((a, b)) = label(value).split_once(" -")
         && let (Ok(plus), Ok(minus)) = (a.parse(), b.parse())
-        && let Some((_, ahead, behind)) = s.upstream.as_mut()
+        && let Some(name) = s.gone.take()
     {
-        *ahead = plus;
-        *behind = minus;
+        s.upstream = Some((name, plus, minus));
     }
 }
 

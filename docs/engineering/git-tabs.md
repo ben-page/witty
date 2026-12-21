@@ -33,7 +33,13 @@ Use the [workspace guide](../user/workspaces.md#git-tabs) for the available comm
 - Use the app's context menus for actions on groups, refs, files and commits. Identify the
   source and destination for merge and rebase. Distinguish local and remote deletion.
   Stage and Unstage apply immediately after validation. Confirm Discard and Delete separately
-  and list the paths at risk. Keep successful command details under More → Last Git result.
+  and list the paths at risk. Folder actions always review the matching status rows.
+  Keep successful command details under More → Last Git result. Show failures in a dialog
+  and put transient refresh warnings in the toolbar tooltip.
+- Put source and destination side by side in transport dialogs, stacking them on narrow
+  windows. Keep force and deletion under Advanced. Reset the lease on target changes.
+- Group workspace terminals by listed worktree and resolve actions against the row's checkout.
+  Worktree selection only changes the view. Show why removal is unavailable on protected rows.
 
 ## Operational limits
 

@@ -51,7 +51,9 @@ impl Index {
         list.upstream = data
             .upstream
             .as_ref()
-            .and_then(|(name, _, _)| list.split(name));
+            .map(|(name, _, _)| name)
+            .or(data.gone.as_ref())
+            .and_then(|name| list.split(name));
         list
     }
 

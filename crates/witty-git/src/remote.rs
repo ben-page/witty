@@ -59,6 +59,35 @@ fn plan(title: &str, description: String, confirm: &str, destructive: bool) -> P
 
 pub(super) fn prepare(task: &Task<'_>, request: &Request) -> Result<Prepared, Problem> {
     let remote = match request {
+        Request::Preferences(settings) => {
+            let current = task.read.git.settings.fetch(&task.id.common, None)?;
+            if !settings.valid() || Some(current) != task.basis.board.fetch {
+                return Err(Problem::stale());
+            }
+            let explain = |p: witty_core::git::remote::Fetch| {
+                format!(
+                    "Periodic fetch {} · {} min · fetch on open {} · prune branches {}",
+                    if p.enabled { "on" } else { "off" },
+                    p.minutes,
+                    if p.on_open { "on" } else { "off" },
+                    if p.prune { "on" } else { "off" }
+                )
+            };
+            let local = if settings.custom {
+                explain(settings.local)
+            } else {
+                "Use defaults".into()
+            };
+            return Ok(Prepared::Confirm(plan(
+                "Save fetch preferences",
+                format!(
+                    "All repositories\n{}\n\nThis repository and linked worktrees\n{local}",
+                    explain(settings.global)
+                ),
+                "Save",
+                false,
+            )));
+        }
         Request::New { .. } => return Err(Problem::invalid()),
         Request::Inspect => return config::inspect(task),
         Request::Add { name, .. }
@@ -101,7 +130,9 @@ pub(super) fn prepare(task: &Task<'_>, request: &Request) -> Result<Prepared, Pr
             worktree_path,
             ..
         } => checkout_pr::prepare(task, remote, remote_ref, branch, worktree_path.as_deref())?,
-        Request::New { .. } | Request::Inspect => return Err(Problem::invalid()),
+        Request::New { .. } | Request::Preferences(_) | Request::Inspect => {
+            return Err(Problem::invalid());
+        }
     };
     p.proof.extend(config);
     Ok(Prepared::Confirm(p))
@@ -109,6 +140,14 @@ pub(super) fn prepare(task: &Task<'_>, request: &Request) -> Result<Prepared, Pr
 
 pub(super) fn apply(task: &Task<'_>, request: &Request, p: &Preview) -> Result<Success, Problem> {
     match request {
+        Request::Preferences(after) => {
+            let before = task.basis.board.fetch.ok_or_else(Problem::stale)?;
+            task.read
+                .git
+                .settings
+                .fetch(&task.id.common, Some((before, *after)))?;
+            Ok(Success::new("Saved fetch preferences"))
+        }
         Request::New { .. } | Request::Inspect => Err(Problem::invalid()),
         Request::Add { name, url } => {
             task.run(&["remote", "add", "--", name, url])?;

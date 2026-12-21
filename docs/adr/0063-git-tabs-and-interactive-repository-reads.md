@@ -182,8 +182,21 @@ Witty refreshes after execution, including after failures. It never removes an i
 Foreground actions can use a private, single-command askpass channel. A supported Git or OpenSSH
 question goes to the initiating window with a one-use challenge. A lost window, unsupported
 question or expired two-minute prompt fails closed. Git helpers and signing tools retain their
-own configuration. A reviewed subscription allows a noninteractive fetch of one checked peer
-per tab while active, at most every five minutes, without pruning. It ends on detach.
+own configuration.
+
+Wire version 54 replaces the per-tab subscription with server scheduling for approved
+repositories. The first snapshot registers each supported remote by common directory identity
+and name. The default is to fetch on open, then every five minutes. The private settings
+store supports global defaults and a common-directory override. Attached tabs share timers,
+even while viewing a terminal. The last departure or revocation stops automatic work.
+Workers recheck identity, endpoint and policy, never prompt, and back off after errors.
+Only the checked branch mapping can be pruned. Explicit refmaps and disabled tag following
+keep local branches and tags out of this operation. No fetch integrates the changes.
+
+Folder commands send a set of status handles. For deletion the server derives the selected
+ancestor from the component count and raw paths, unlinks only reviewed files and uses
+nonrecursive directory removal up to that ancestor.
+
 Push binds one source object and one destination to the advertised old tip using an
 [explicit lease](https://git-scm.com/docs/git-push). Ordinary branch updates also check ancestry.
 The adapter verifies the destination after a push and reports uncertainty when verification fails.

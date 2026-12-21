@@ -11,6 +11,10 @@ use witty_protocol::{
 };
 
 impl<'a> Context<'a> {
+    pub(in crate::app::git) fn heading(&self, ui: &mut Ui, title: &str) {
+        ui.heading(RichText::new(title).color(self.c.link_text));
+    }
+
     pub(in crate::app::git) fn show_root(&self, ui: &mut Ui) {
         ui.weak(crate::home_path::shorten(&self.data.root, self.home))
             .on_hover_text(self.data.root.as_str());
@@ -21,7 +25,6 @@ impl<'a> Context<'a> {
         view: &View,
         data: &'a GitSnapshot,
         commit: Option<&'a Oid>,
-        background: Option<&'a str>,
         c: &'a ChromeColors,
     ) -> Self {
         Self {
@@ -32,7 +35,6 @@ impl<'a> Context<'a> {
             selected: view.selected(),
             commit,
             patch: view.patch_id,
-            background,
             home: None,
         }
     }
@@ -91,19 +93,13 @@ impl State {
         .inner
     }
 
-    fn quiet_result(&self) -> bool {
-        self.outcome
-            .as_ref()
-            .is_some_and(|out| out.success && !out.uncertain && out.open.is_none())
-    }
-
     pub(in crate::app::git) fn tools(
         &mut self,
         ui: &mut Ui,
         cx: &Context<'_>,
         busy: bool,
     ) -> Option<Action> {
-        if self.quiet_result() && ui.button("Last Git result…").clicked() {
+        if self.outcome.is_some() && ui.button("Last Git result…").clicked() {
             self.show_details = true;
             ui.close();
         }
@@ -125,9 +121,6 @@ impl State {
         busy: bool,
     ) -> Option<Action> {
         let mut action = None;
-        if let Some(name) = cx.background {
-            ui.weak(format!("Fetching {name} every 5 min"));
-        }
         if self.integration.dirty() || cx.data.ongoing.is_some() {
             ui.separator();
             action = ui
@@ -138,10 +131,10 @@ impl State {
                 .map(Action::from)
                 .or(action);
         }
-        self.status(ui, cx.c).or(action)
+        self.status(ui).or(action)
     }
 
-    pub(in crate::app::git) fn status(&mut self, ui: &mut Ui, c: &ChromeColors) -> Option<Action> {
+    pub(in crate::app::git) fn status(&mut self, ui: &mut Ui) -> Option<Action> {
         if self.review.is_some() || self.prompt.is_some() {
             return None;
         }
@@ -158,46 +151,7 @@ impl State {
                 })
                 .inner;
         }
-        if self.quiet_result() {
-            return None;
-        }
-        let outcome = self.outcome.as_ref()?;
-        let mut close = false;
-        let mut action = None;
-        ui.horizontal_wrapped(|ui| {
-            let color = if outcome.uncertain {
-                c.warn_text
-            } else if outcome.success {
-                c.status_text.done
-            } else {
-                c.error_text
-            };
-            let first = outcome.message.lines().next().unwrap_or_default();
-            let end = first.floor_char_boundary(first.len().min(140));
-            ui.colored_label(color, &first[..end])
-                .on_hover_text(outcome.message.as_str());
-            if let Some(path) = &outcome.open {
-                if ui.button("Open in Next Tab").clicked() {
-                    action = Some(Intent::Open(path.clone()).into());
-                }
-                if ui.button("New Terminal Here").clicked() {
-                    action = Some(Intent::Shell(path.clone()).into());
-                }
-            }
-            if (outcome.uncertain
-                || end < outcome.message.len()
-                || !outcome.detail.is_empty()
-                || outcome.commit.is_some())
-                && ui.button("Details…").clicked()
-            {
-                self.show_details = true;
-            }
-            close = ui.small_button("Dismiss").clicked();
-        });
-        if close {
-            self.outcome = None;
-        }
-        action
+        None
     }
 
     pub(in crate::app::git) fn overlay(
@@ -214,7 +168,7 @@ impl State {
             }
             if let Some(review) = &self.review {
                 // Keep the server's prepared operation, generation checks and cancellation path.
-                if self.direct_index && !review.destructive && review.watch.is_none() {
+                if self.direct_index && !review.destructive {
                     return Some(Intent::Control(Command::Confirm(self.operation)).into());
                 }
                 return decision(ui, review, self.operation, &mut self.review_page, c, home)
@@ -225,18 +179,12 @@ impl State {
             return None;
         }
         if self.show_details {
-            self.details(ui, c);
-            return None;
+            return self
+                .details(ui, c, view.pending.is_none() && view.board.is_some())
+                .map(Action::from);
         }
         let data = &view.board.as_ref()?.data;
-        let mut cx = Context::new(
-            tab,
-            view,
-            data,
-            view.review.here.commit.as_ref(),
-            self.background.as_deref(),
-            c,
-        );
+        let mut cx = Context::new(tab, view, data, view.review.here.commit.as_ref(), c);
         cx.home = home;
         ui.scope(|ui| {
             if self.rewrite.active() {
@@ -265,16 +213,16 @@ impl State {
         .map(Action::from)
     }
 
-    fn details(&mut self, ui: &Ui, c: &ChromeColors) {
+    fn details(&mut self, ui: &Ui, c: &ChromeColors, ready: bool) -> Option<Intent> {
         let Some(outcome) = &self.outcome else {
             self.show_details = false;
-            return;
+            return None;
         };
-        let (_, dismiss) = modal::<()>(ui, "git-outcome", c, 720., |ui, _| {
+        let (action, dismiss) = modal(ui, "git-outcome", c, 720., |ui, _| {
             ui.heading(if outcome.success {
-                "Git completed"
+                RichText::new("Git completed").color(c.status_text.done)
             } else {
-                "Git could not finish"
+                RichText::new("Git could not finish").color(c.error_text)
             });
             ui.label(outcome.message.as_str());
             if outcome.uncertain {
@@ -284,11 +232,39 @@ impl State {
                 ui.monospace(id.as_str());
             }
             paged(ui, &outcome.detail, &mut self.review_page);
+            if let Some(path) = &outcome.open {
+                if ui.button("Open in Next Tab").clicked() {
+                    return Some(Intent::Open(path.clone()));
+                }
+                if ui.button("New Terminal Here").clicked() {
+                    return Some(Intent::Shell(path.clone()));
+                }
+            }
+            if let Some(push) = &self.failed_push {
+                ui.weak(format!(
+                    "Compare {} with {}/{} after fetching.",
+                    push.source, push.peer, push.destination
+                ));
+                if ui
+                    .add_enabled(ready, Button::new("Fetch and compare"))
+                    .clicked()
+                {
+                    return Some(Intent::Remote(super::remote::Request::Fetch {
+                        name: push.peer.clone(),
+                        prune: false,
+                    }));
+                }
+            }
             None
         });
-        if dismiss {
+        if dismiss || action.is_some() {
             self.show_details = false;
         }
+        if matches!(action, Some(Intent::Remote(_))) {
+            self.comparing = self.failed_push.take();
+            self.remote.reset();
+        }
+        action
     }
 }
 
@@ -301,12 +277,15 @@ fn decision(
     home: Option<&str>,
 ) -> Option<Intent> {
     let (choice, dismiss) = modal(ui, "git-review", c, 740., |ui, footer| {
-        ui.heading(review.title.as_str());
+        ui.heading(
+            RichText::new(review.title.as_str()).color(if review.destructive {
+                c.warn_text
+            } else {
+                c.link_text
+            }),
+        );
         ui.weak(crate::home_path::shorten(&review.folder, home))
             .on_hover_text(review.folder.as_str());
-        if let Some(peer) = &review.watch {
-            ui.colored_label(c.warn_text,format!("Also fetch {peer} every five minutes while this tab is active. Background fetches cannot ask for credentials."));
-        }
         crate::app::dialog_frame::inset(ui).show(ui, |ui| paged(ui, &review.description, page));
         footer.close = "Cancel";
         footer.destructive = review.destructive;
@@ -346,9 +325,15 @@ fn paged(ui: &mut Ui, body: &str, page: &mut usize) {
     let end = body.floor_char_boundary(((*page + 1) * BYTES).min(body.len()));
     if start < end {
         ui.add(
-            Label::new(RichText::new(&body[start..end]).monospace())
-                .wrap()
-                .selectable(true),
+            Label::new(
+                if body[start..end].contains("@@ ") || body[start..end].contains("diff --git") {
+                    RichText::new(&body[start..end]).monospace()
+                } else {
+                    RichText::new(&body[start..end])
+                },
+            )
+            .wrap()
+            .selectable(true),
         );
     }
 }

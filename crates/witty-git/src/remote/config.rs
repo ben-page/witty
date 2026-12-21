@@ -182,7 +182,19 @@ pub(super) fn change(
         if adding {
             return Ok(plan(
                 "Add remote",
-                format!("Add {name} at {new}.\nNo changes will be fetched."),
+                format!(
+                    "Add {name} at {new}.\n{}",
+                    if task
+                        .basis
+                        .board
+                        .fetch
+                        .is_some_and(|p| p.effective().enabled)
+                    {
+                        "Automatic fetch is enabled for this repository."
+                    } else {
+                        "Automatic fetch is off."
+                    }
+                ),
                 "Add remote",
                 false,
             ));

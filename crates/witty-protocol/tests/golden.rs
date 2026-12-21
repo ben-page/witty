@@ -42,8 +42,8 @@ fn assert_bytes<T: serde::Serialize>(msg: &T, want: &str) {
 }
 
 #[test]
-fn proto_version_is_53() {
-    assert_eq!(PROTO_VERSION, 53);
+fn proto_version_is_54() {
+    assert_eq!(PROTO_VERSION, 54);
     assert_bytes(
         &witty_protocol::AgentView {
             icon: Some([[1, 2, 3, 4]; 8]),
@@ -250,7 +250,7 @@ fn client_messages_are_pinned() {
             proto: PROTO_VERSION,
             client_version: "witty".into(),
         },
-        "08 00 00 00 00 35 05 77 69 74 74 79",
+        "08 00 00 00 00 36 05 77 69 74 74 79",
     );
     // Appended in PROTO_VERSION 3: Attach is ClientMsg variant 20 (0x14),
     // ClaimDroppedTab variant 23 (0x17).
@@ -1244,7 +1244,7 @@ fn git_reads_use_a_separate_request_and_result() {
             remote_heads: [(WireText::cut("r"), WireText::cut("b"))].into(),
             ..Default::default()
         })),
-        "19 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 01 72 01 62",
+        "26 00 00 00 00 01 01 01 05 01 01 01 05 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 01 72 01 62",
     );
     assert_bytes(&GitAnswer::Moved(true), "02 00 00 00 05 01");
     assert_bytes(
@@ -1296,6 +1296,14 @@ fn git_writes_confirm_server_ids_and_secrets_have_no_debug_representation() {
             remote::Request::Inspect,
         )))),
         "08 00 00 00 43 02 03 07 06 00 03 01",
+    );
+    assert_bytes(
+        &remote::Request::Preferences(remote::Preferences::default()),
+        "0a 00 00 00 08 01 01 01 05 01 01 01 05 00",
+    );
+    assert_bytes(
+        &witty_protocol::write::stage::Action::DeleteFolder(2),
+        "02 00 00 00 04 02",
     );
     for (request, bytes) in [
         (

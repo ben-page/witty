@@ -111,7 +111,7 @@ impl State {
                     cx.c,
                     if page == Page::Signature { 500. } else { 720. },
                     |ui, _footer| {
-                        ui.heading(page.title());
+                        cx.heading(ui, page.title());
                         cx.show_root(ui);
                         ui.add_space(8.);
                         if self.generation != cx.generation {
