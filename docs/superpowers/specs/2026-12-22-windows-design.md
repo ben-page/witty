@@ -1,7 +1,7 @@
 # Windows support, with agents in WSL2: design
 
 Date: 2026-12-22
-Status: Draft for owner review
+Status: Approved 2026-12-22
 Issue: #21 (and #435 for opening links)
 
 Items marked **(call)** were settled by the writing session, not by the owner. Everything else the owner said or
@@ -32,8 +32,8 @@ it decides the largest piece of new design (§6).
   The owner accepted it: layouts restore, programs do not.
 - WSL1. Its distributions are not offered as profiles.
 - Agent status in a distribution entered by typing `wsl` in a PowerShell or `cmd` tab. Nothing of Witty's runs inside
-  it, so it is an ordinary program there. The user guide says to open a WSL profile instead. An issue keeps the idea,
-  filed when this design lands. **(call)**
+  it, so it is an ordinary program there. The user guide says to open a WSL profile instead. #788 keeps the
+  idea. **(call)**
 - ARM64, the Microsoft Store and an automatic updater.
 - macOS (#22).
 
@@ -213,7 +213,7 @@ On Windows the same window can hold `C:\src\app` and `/home/me/app` in a distrib
 - When the permission prompt is answered with another account, the window belongs to that account and has that account's
   settings and server.
 - An account whose every program is elevated (User Account Control off) has one server, and no Administrator marking.
-- A profile that always opens elevated is not included; an issue keeps it, filed when this design lands. **(call)**
+- A profile that always opens elevated is not included; #789 keeps it. **(call)**
 
 ## 6. WSL2
 
