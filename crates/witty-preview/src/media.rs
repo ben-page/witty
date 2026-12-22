@@ -1,5 +1,7 @@
 //! Local media on the window's preview worker. Cache hits still check the open file's identity.
+mod audio;
 mod header;
+mod thumbnail;
 mod video;
 use header::dimensions;
 use std::collections::VecDeque;
@@ -7,7 +9,9 @@ use std::fs::File;
 use std::io::{self, Read, Seek};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
+
+const TIMEOUT: Duration = Duration::from_secs(2);
 
 use crate::{
     FileFacts, FileKind,
@@ -103,6 +107,7 @@ impl PreviewCache {
         path: &Path,
         mut file: File,
     ) -> io::Result<Option<Arc<MediaPreview>>> {
+        let started = Instant::now();
         let meta = file.metadata()?;
         let stamp = FileStamp::of(&meta);
         if let Some(e) = self
@@ -128,14 +133,25 @@ impl PreviewCache {
         if let Some(mime) = preview.facts.mime.as_deref() {
             preview.dimensions = dimensions(mime, &head);
         }
-        if matches!(
-            preview.facts.mime.as_deref(),
-            Some("video/mp4" | "video/x-m4v" | "video/quicktime")
-        ) {
-            video::read(&mut file, &mut preview);
+        if started.elapsed() < TIMEOUT {
+            match preview.facts.mime.as_deref() {
+                Some("image/png" | "image/jpeg") => {
+                    preview.thumbnail = thumbnail::file(&mut file, &mut preview.dimensions);
+                }
+                Some("video/mp4" | "video/x-m4v" | "video/quicktime") => {
+                    video::read(&mut file, &mut preview);
+                }
+                _ if preview.facts.kind == FileKind::Audio => {
+                    audio::read(&mut file, &mut preview, started);
+                }
+                _ => {}
+            }
         }
         if FileStamp::of(&file.metadata()?) != stamp {
             return Ok(None);
+        }
+        if started.elapsed() >= TIMEOUT {
+            preview.thumbnail = None;
         }
         let preview = Arc::new(preview);
         self.insert(Entry {

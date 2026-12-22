@@ -19,9 +19,18 @@ program holds a mouse button.
 ## Inspect local media
 
 Hold Ctrl over the path to an image, audio file or video. A card shows the path, file type, size and
-last modification time. Witty reads dimensions from PNG, GIF and JPEG headers when available. For MP4
-and MOV videos it also looks for the resolution, codec and duration. The card stays usable while Witty
-checks the file. An unreadable or unsupported header leaves the basic details in place.
+last modification time. It stays usable while Witty reads the file.
+
+- **Images** show a thumbnail for PNG and JPEG files. Witty also reads image dimensions when it can,
+  including from GIF headers.
+- **Audio** can show the title, artist, duration, codec, sample rate and bitrate. If the file contains
+  PNG or JPEG cover art, the card can show it above the title.
+- **Video** shows a play symbol. For MP4 and MOV files, Witty also looks for the resolution, codec
+  and duration. Other containers such as MKV and WebM show basic details.
+
+Witty never plays the media. Thumbnails fit within 240 by 180 pixels. Files over 64 MiB and images
+over 50 million pixels keep their details without a thumbnail. The same applies when the thumbnail
+takes two seconds or more. Damaged headers and unusually large tags can leave some details unavailable.
 
 Release Ctrl and move onto the card to click **Open**. You can also press Tab to focus the button and
 Enter or Space to open the file. Escape closes the card, as does moving away from both the link and the
@@ -101,9 +110,8 @@ The pill warns you before you click a text file the desktop won't take. For an i
 the card disables the button and says "Desktop opening unavailable". Ctrl+click on a refused link does
 nothing. Witty checks again on opening, so it can still refuse a file that changed since you pointed
 at it or that it could not read then. A notice explains why. An editor still opens scripts and other text files.
-Text files on FAT or NTFS mounts have every execute
-bit set, so they open only through an editor. Set `[links] editor` (or `$VISUAL`) if your desktop has no text editor
-Witty knows.
+Text files on FAT or NTFS mounts have every execute bit set, so they open only through an editor.
+Set `[links] editor` (or `$VISUAL`) if your desktop has no text editor Witty knows.
 
 ## Programs see Witty
 

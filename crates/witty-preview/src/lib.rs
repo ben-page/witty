@@ -3,8 +3,21 @@
 //! Read on a worker thread. A FIFO or a device is never opened for its content and is never a link. The reader
 //! is a trait so a remote client (#137) can answer for files on another machine.
 //!
-//! This crate depends on `witty-platform` only (its no-follow opens). It must not depend on `witty-core` directly,
-//! nor on the protocol, the GUI or the server.
+//! A plain hover uses [`FileReader::facts`]. The window first requests [`FileReader::preview`] for an
+//! armed media path on a separate worker. [`LocalFiles`] uses one verified regular file for metadata,
+//! sniffing and content. [`PreviewCache`] rechecks its identity, size, change time and modification
+//! time on each hit. A changed file cannot contribute a new entry during a read. Each worker keeps
+//! at most 16 entries and 2 MiB of variable-sized data.
+//!
+//! `image` decodes only PNG and JPEG, including embedded covers. Thumbnails fit 240 by 180 pixels.
+//! Sources over 64 MiB, images over 50 million pixels and reads taking two seconds or more yield no
+//! thumbnail. Lofty reads local audio metadata with a 4 MiB per-allocation limit, 8 MiB of total
+//! input and 65,536 I/O operations. The MP4/MOV reader visits up to 1,024 atom headers and skips
+//! media data. A decoder or mount can still stall the worker. The window keeps a single pending
+//! card, checks the deadline and hover generation itself and handles opens independently.
+//!
+//! The only workspace dependency is `witty-platform` for file access and identity. Keep this crate
+//! independent of `witty-core`, the protocol, the GUI and the server.
 
 mod desktop;
 mod local;

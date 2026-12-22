@@ -210,8 +210,15 @@ fn preview_must_match_hover_and_be_in_budget() {
             Some(Arc::new(info)),
             next(&app) - 1.,
         );
-        app.frame(FrameIn::idle());
+        let output = app.frame(FrameIn::idle());
         assert_eq!(app.media.thumbnail_size(), expected.then_some([w, 1]));
+        if expected {
+            let actual = shapes(&output).into_iter().find_map(|shape| match shape {
+                egui::Shape::Rect(m) if m.brush.is_some() => Some(m.rect.size()),
+                _ => None,
+            });
+            assert_eq!(actual, Some(vec2(240., 1.)));
+        }
     }
 }
 

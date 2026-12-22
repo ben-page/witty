@@ -52,6 +52,7 @@ witty-tray = { version = "0.1.0", path = "crates/witty-tray" }
 anyhow = "1"
 # File-type sniffing by magic number (witty-preview); no default features: `cfb` (OLE) is not needed.
 infer = { version = "0.22", default-features = false }
+lofty = { version = "0.26", default-features = false }
 nix = { version = "0.32", default-features = false, features = ["user"] }
 rustix = { version = "1", default-features = false, features = ["std", "event", "process", "pipe", "fs", "net", "rand", "stdio", "system", "termios", "time"] }
 serde_json = "1"

@@ -72,7 +72,7 @@ crates/
   server/      # server orchestration (lib): event loop, client registry, flow control
   render/      # wgpu terminal grid renderer, glyph atlas, shaping
   tray/        # the tray helper's decisions and service loop (notification policy, tray menu, badge); depends on dbus; the server never links it
-  preview/     # what a path is, for links (folder, text, image, audio, video), behind a reader trait
+  preview/     # link file checks, bounded media metadata and thumbnails behind FileReader
   ui/          # the client window (egui): tabs, panes, menus, palette, Overview, activity panel; its connection to the server
   platform/    # OS integration by capability: src/unix/ (IPC, files, processes, paths, time; PTY plumbing, feature pty), Wayland session (feature wayland), desktop settings (feature desktop-settings); checked for Windows and macOS
 apps/

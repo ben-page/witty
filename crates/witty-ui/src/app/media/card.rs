@@ -90,8 +90,8 @@ impl Card {
             if let Some(t) = &self.thumbnail {
                 ui.add(
                     egui::Image::from_texture(t)
-                        .max_size(vec2(width, 180.))
-                        .shrink_to_fit(),
+                        .max_size(vec2(width.min(240.).min(ui.available_width()), 180.))
+                        .fit_to_original_size(1.0),
                 );
             } else if self.facts.kind == witty_preview::FileKind::Video {
                 ui.label(crate::kept_text::text(

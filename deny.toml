@@ -15,6 +15,7 @@ all-features = true
 unmaintained = "all"
 unsound = "all"
 ignore = [
+    { id = "RUSTSEC-2024-0436", reason = "Unmaintained paste is a required build-time macro of Lofty 0.26 for audio tags. Remove when Lofty switches." },
     { id = "RUSTSEC-2026-0192", reason = "ttf-parser unmaintained (not a vulnerability); required by cosmic-text 0.19 (ADR-0009 text stack) via fontdb; no upgrade path yet - revisit when cosmic-text moves off ttf-parser" },
 ]
 

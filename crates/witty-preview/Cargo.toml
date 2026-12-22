@@ -8,6 +8,8 @@ publish.workspace = true
 
 [dependencies]
 infer.workspace = true
+image.workspace = true
+lofty.workspace = true
 witty-platform.workspace = true
 thiserror.workspace = true
 
