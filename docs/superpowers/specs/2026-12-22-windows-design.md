@@ -115,10 +115,9 @@ On Windows the same window can hold `C:\src\app` and `/home/me/app` in a distrib
 - A pipe leaves no file behind, so the window cannot tell "the server exited" from "the server is being replaced". The
   server writes a marker file in the runtime folder when it starts listening and removes it on a clean exit.
   `ServerStart::IfSocketGone` reads the marker on Windows. **(call)**
-- **Administrator rights.** A server started from an elevated window would run every terminal elevated, and any normal
-  program of that user could type into it. Witty therefore refuses to start elevated when the account also has a normal
-  token, and says to start it normally and use `sudo` or an elevated console for administrator work. An account whose
-  every program is elevated is unaffected. **(call)**
+- **Administrator windows** (owner: Witty must offer them, as other Windows terminals do). They have a server of their
+  own, described in §5.9. The two never share a pipe, so no normal program can reach an administrator shell through
+  Witty.
 - Stopping an incompatible server (ADR-0015): the client opens the pipe server's process, checks that it is
   `witty-server.exe`, asks it to quit through a per-user named event, and ends it if it has not exited within the
   existing grace period.
@@ -197,6 +196,25 @@ On Windows the same window can hold `C:\src\app` and `/home/me/app` in a distrib
 - Links open through a Windows `Desktop`, with ADR-0036's guards mapped as #435 lists. An executable type, by its
   extension or `PATHEXT`, never reaches the opener.
 
+### 5.9 Administrator windows
+
+- **Opening one:** "Run as administrator" on Witty's shortcut, or **New Administrator Window** in the File menu and the
+  command palette, which shows the Windows permission prompt. Declining the prompt changes nothing. **(call)**
+- **A second server.** An elevated window uses an elevated server, started on first use, beside the normal one. Each has
+  its own pipes, runtime folder, locks, layouts and other state. Both read the same settings file. **(call)**
+- **Who may connect.** The elevated server's pipes and its hook pipe refuse any program that is not elevated, by their
+  integrity label as well as their access list, and its state folder is writable only by administrators. An elevated
+  window also checks that the server it reached is elevated, so a normal program cannot pose as it.
+- **What it looks like.** The window title and the tab bar say Administrator. The elevated server has its own tray icon,
+  marked the same way. Tabs do not move between administrator and normal windows. **(call)**
+- **Known limit.** The settings file can be changed by the user's normal programs, and it can name the shell an
+  administrator window starts. Keeping a second settings file for administrators would close that and surprise people
+  whose settings then differ. The user guide states the limit. **(call)**
+- When the permission prompt is answered with another account, the window belongs to that account and has that account's
+  settings and server.
+- An account whose every program is elevated (User Account Control off) has one server, and no Administrator marking.
+- A profile that always opens elevated is not included; an issue keeps it, filed when this design lands. **(call)**
+
 ## 6. WSL2
 
 ### 6.1 The helper
@@ -247,7 +265,7 @@ on Linux.
   of its place.
 - Hooks inside a distribution use today's `sh` form, with the helper as the program and a private socket in the
   distribution. A distribution may have no `XDG_RUNTIME_DIR`; the helper then makes a private folder of its own, with
-  the same ownership checks.
+  the same ownership checks. A normal and an elevated server each have their own helper and socket there.
 - Launch plans and resume commands must be answered on the router thread without waiting. The helper sends the facts
   they need (its own path, the agents' folders) when it connects, and the server builds them from those.
 - Agent profiles for a distribution (Claude Code in Ubuntu, say) are found by its helper once it runs, and remembered,
@@ -266,7 +284,9 @@ on Linux.
 - An installer for the current user under `%LOCALAPPDATA%\Programs\Witty\`, with Start menu entry, optional `PATH`
   entry and uninstaller. Uninstalling keeps settings and sessions. Inno Setup builds it. **(call)**
 - A running `.exe` cannot be replaced. If the server is running, the installer says how many terminals will end and
-  asks. A silent install with a running server stops with an error instead of ending work.
+  asks. A silent install with a running server stops with an error instead of ending work. The installer is not
+  elevated, so it cannot end an administrator server: it asks the user to choose Quit and End Everything in an
+  administrator window, and waits.
 - The build uses the MSVC target with the C runtime linked in. The Linux helper is built by the existing Linux
   packaging, pinned to the same commit.
 - Signing is one separate step between building and publishing, over the programs and the installer. It is skipped
@@ -286,7 +306,8 @@ Each phase gets its own plan and session, and lands before the next starts.
 1. **Platform base.** §5.1 to §5.3. `witty-config`, `witty-persist`, `witty-preview`, `witty-git`, `witty-hosting` and
    `witty-context` compile and their tests pass on Windows; they join `check.sh`'s Windows lint. Windows CI starts.
 2. **Terminals.** §5.4.
-3. **First usable window.** §5.5: server, client and one shell. The owner can use it from here.
+3. **First usable window.** §5.5 and §5.9: server, client and one shell, normal and administrator. The owner can use it
+   from here.
 4. **Shells.** §5.6 for the native shells, and drive-letter links.
 5. **Native agents.** §5.7.
 6. **WSL2 terminals and agents.** §6.1 to §6.3, the WSL2 profiles and new-tab rules of §5.6, and branch names from
@@ -311,9 +332,9 @@ Windows; the WSL2 helper; the Windows download. Each phase also removes what it 
 - After the owner pushes, Windows CI runs the tests of every ported crate. CI has no desktop to look at and may lack
   WSL2, so window, tray, notification and WSL2 checks stay on the owner's machine.
 - Tests that must exist and be seen failing once: a new tab or split from a distribution's tab stays in it; a second
-  user, or a pipe squatted by another process, is refused; an elevated start is refused; a folder in one place never
-  matches the same path in another; a killed helper leaves its terminals running; an old store and an old layout load
-  unchanged.
+  user, or a pipe squatted by another process, is refused; a normal program cannot connect to the elevated server or
+  pose as it; a folder in one place never matches the same path in another; a killed helper leaves its terminals
+  running; an old store and an old layout load unchanged.
 - Speed on Windows is NOT MEASURED until a performance plan covers it, and no page claims it.
 
 ## 10. Left to the builder
