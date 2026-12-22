@@ -45,6 +45,18 @@ pub(crate) fn secondary_attributes(ctx: &mut Ctx<'_>) {
     ctx.reply(ReplyKind::SecondaryAttributes, text.as_bytes());
 }
 
+/// XTVERSION reports the workspace version the host uses in `TERM_PROGRAM_VERSION`.
+pub(crate) fn version(ctx: &mut Ctx<'_>) {
+    let version = ctx.state.config.identity.version;
+    if ctx.state.config.replies.contains(ReplyKind::Version)
+        && version.len() <= 64
+        && version.bytes().all(|b| b.is_ascii_graphic())
+    {
+        let text = format!("\x1bP>|Witty({version})\x1b\\");
+        ctx.reply(ReplyKind::Version, text.as_bytes());
+    }
+}
+
 /// Answers DSR 5 (`CSI 5 n`): the terminal is OK.
 pub(crate) fn status(ctx: &mut Ctx<'_>) {
     ctx.reply(ReplyKind::Status, b"\x1b[0n");
@@ -56,6 +68,61 @@ pub(crate) fn cursor_position(ctx: &mut Ctx<'_>) {
     let (row, col) = cursor_report(ctx.screen(), origin);
     let text = format!("\x1b[{row};{col}R");
     ctx.reply(ReplyKind::CursorPosition, text.as_bytes());
+}
+
+/// DECXCPR uses the same coordinates as DSR 6, with an explicit page number.
+pub(crate) fn extended_cursor_position(ctx: &mut Ctx<'_>) {
+    let origin = ctx.state.modes.dec(DecMode::Origin);
+    let (row, col) = cursor_report(ctx.screen(), origin);
+    let text = format!("\x1b[?{row};{col};1R");
+    ctx.reply(ReplyKind::CursorPosition, text.as_bytes());
+}
+
+/// XTQMODKEYS returns the control that would restore the current modifyOtherKeys level.
+pub(crate) fn modify_other_keys(ctx: &mut Ctx<'_>) {
+    let level = ctx.state.modes.modify_other_keys().level();
+    let text = format!("\x1b[>4;{level}m");
+    ctx.reply(ReplyKind::ModeReport, text.as_bytes());
+}
+
+/// DECRQSS reports the active setting, or a negative reply without any echoed request bytes.
+pub(crate) fn status_string(ctx: &mut Ctx<'_>, query: &[u8]) {
+    use crate::encode::{push_decimal, write_sgr};
+    let state = &ctx.state;
+    let screen = state.screens.active();
+    let mut out = b"\x1bP1$r".to_vec();
+    match query {
+        b"m" => write_sgr(&mut out, state.styles.get(screen.cursor.pen())),
+        b" q" => {
+            push_decimal(&mut out, state.cursor_style.code().unwrap_or(0));
+            out.extend_from_slice(b" q");
+        }
+        b"s" => {
+            push_decimal(&mut out, u32::from(screen.margins.left) + 1);
+            out.push(b';');
+            push_decimal(&mut out, u32::from(screen.margins.right) + 1);
+            out.push(b's');
+        }
+        b"r" => {
+            let margins = &screen.margins;
+            push_decimal(&mut out, u32::from(margins.top) + 1);
+            out.push(b';');
+            push_decimal(&mut out, u32::from(margins.bottom) + 1);
+            out.push(b'r');
+        }
+        b"*|" => {
+            push_decimal(&mut out, u32::from(screen.grid.size().rows()));
+            out.extend_from_slice(b"*|");
+        }
+        b">4m" => {
+            out.extend_from_slice(b">4;");
+            out.push(b'0' + state.modes.modify_other_keys().level());
+            out.push(b'm');
+        }
+        _ => out[2] = b'0',
+    }
+    out.extend_from_slice(b"\x1b\\");
+    ctx.reply(ReplyKind::ModeReport, &out);
 }
 
 /// Reports ANSI mode number `mode` (DECRQM, `CSI Pm $ p`).
@@ -119,7 +186,11 @@ fn cursor_report(screen: &Screen, origin: bool) -> (u16, u16) {
     let top = if origin { screen.margins.top } else { 0 };
     (
         (screen.cursor.row() + 1).saturating_sub(top),
-        screen.cursor.col() + 1,
+        screen
+            .cursor
+            .col()
+            .saturating_sub(if origin { screen.margins.left } else { 0 })
+            + 1,
     )
 }
 

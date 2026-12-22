@@ -6,7 +6,7 @@
 //! the saved cursor; the alternate-screen modes with the screens.
 
 use crate::encode::{push_csi, push_decimal};
-use crate::state::{AnsiMode, CursorShape, CursorStyle, DecMode, Keypad, Modes, ModifyOtherKeys};
+use crate::state::{AnsiMode, CursorStyle, DecMode, Keypad, Modes};
 
 /// Whether [`write_modes`] writes `mode`: a mode with no effect on the bytes written after it. The match names every
 /// mode, so a mode added later must be placed.
@@ -28,12 +28,16 @@ fn is_plain(mode: DecMode) -> bool {
         | DecMode::SixelPrivatePalette
         | DecMode::SixelCursorRight
         | DecMode::BracketedPaste
+        | DecMode::ReverseVideo
+        | DecMode::ThemeReports
         | DecMode::SyncOutput => true,
         // Origin homes the cursor and autowrap changes how text prints (`write_origin`, `write_printing_modes`);
         // `?12` is one blink state with the cursor style's (`write_cursor_style`); setting `?1048` saves the cursor,
         // so it is written in its place, with the saved cursor; the alternate-screen modes switch screens and are
         // written with the screens.
         DecMode::Origin
+        | DecMode::LeftRightMargins
+        | DecMode::Graphemes
         | DecMode::AutoWrap
         | DecMode::CursorBlink
         | DecMode::SaveCursor1048
@@ -59,15 +63,11 @@ pub(super) fn write_modes(out: &mut Vec<u8>, modes: &Modes) {
         Keypad::Numeric => {}
         Keypad::Application => out.extend_from_slice(b"\x1b="),
     }
-    let level = match modes.modify_other_keys() {
-        ModifyOtherKeys::Off => None,
-        ModifyOtherKeys::Level1 => Some(b'1'),
-        ModifyOtherKeys::Level2 => Some(b'2'),
-    };
-    if let Some(level) = level {
+    let level = modes.modify_other_keys().level();
+    if level != 0 {
         push_csi(out);
         out.extend_from_slice(b">4;");
-        out.push(level);
+        out.push(b'0' + level);
         out.push(b'm');
     }
 }
@@ -82,6 +82,9 @@ pub(super) fn write_origin(out: &mut Vec<u8>, modes: &Modes) {
 /// Resets autowrap and sets IRM and LNM as `modes` has them: after all text, since each changes how bytes print. None
 /// clears a pending wrap.
 pub(super) fn write_printing_modes(out: &mut Vec<u8>, modes: &Modes) {
+    if modes.dec(DecMode::Graphemes) {
+        write_dec(out, DecMode::Graphemes, true);
+    }
     if !modes.dec(DecMode::AutoWrap) {
         write_dec(out, DecMode::AutoWrap, false);
     }
@@ -97,21 +100,13 @@ pub(super) fn write_printing_modes(out: &mut Vec<u8>, modes: &Modes) {
 /// Writes the cursor style (DECSCUSR), then `?12` when `blink_mode` differs from the blink DECSCUSR left. DECSCUSR
 /// and `?12` set one blink state (`ops/modes.rs`); a shape left unset is not written, which leaves the blink reset.
 pub(super) fn write_cursor_style(out: &mut Vec<u8>, style: CursorStyle, blink_mode: bool) {
-    let CursorStyle { shape, blink } = style;
-    let ps = match shape {
-        CursorShape::Unset => None,
-        CursorShape::Block => Some(1),
-        CursorShape::Underline => Some(3),
-        CursorShape::Bar => Some(5),
-    };
-    // Each shape's blinking code is odd, its steady one the next.
-    let ps = ps.map(|ps| if blink { ps } else { ps + 1 });
+    let ps = style.code();
     if let Some(ps) = ps {
         push_csi(out);
         push_decimal(out, ps);
         out.extend_from_slice(b" q");
     }
-    let left = ps.is_some() && blink;
+    let left = ps.is_some() && style.blink;
     if blink_mode != left {
         write_dec(out, DecMode::CursorBlink, blink_mode);
     }

@@ -279,6 +279,7 @@ impl ClientApp {
             upgrader: opts.upgrade,
             ctx,
         };
+        app.raise.follow_theme(&app.ctx, app.settings.get());
         app.take_startup_errors(opts.settings_errors);
         if let Some(refusal) = app.pending_refusal.clone() {
             app.note_refused_launch(Some(&refusal.error));

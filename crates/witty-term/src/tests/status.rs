@@ -1,5 +1,7 @@
 //! OSC 7501 program status and OSC 9/99/777 notifications.
 
+mod support;
+
 use std::time::Instant;
 
 use base64::Engine as _;
@@ -356,7 +358,7 @@ fn osc99_single_chunk_urgency_and_base64() {
 }
 
 #[test]
-fn osc99_queries_and_other_payloads_are_ignored() {
+fn osc99_queries_and_unused_payloads_do_not_raise_notifications() {
     let mut t = term();
     for payload in [
         "99;p=?;",

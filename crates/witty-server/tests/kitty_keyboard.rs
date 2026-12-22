@@ -24,3 +24,34 @@ fn kitty_off_gives_legacy_keys_and_no_query_reply() {
     let screen = run_kitty_child(&mut c, t, 11 + 1);
     assert!(screen.contains(r"got:033[?62;4;22c\r"), "{screen}");
 }
+
+/// Read the bytes from a real raw PTY. A short read or any extra reply
+/// in the middle changes the hex string the child sees.
+#[test]
+fn version_term_and_status_reach_the_child_in_query_order() {
+    use std::fmt::Write as _;
+    let expected = concat!(
+        "\x1bP>|Witty(",
+        env!("CARGO_PKG_VERSION"),
+        ")\x1b\\",
+        "\x1bP1+r544e=787465726D2D323536636F6C6F72\x1b\\",
+        "\x1b[0n"
+    );
+    let mut hex = String::new();
+    for byte in expected.bytes() {
+        let _ = write!(hex, "{byte:02x}");
+    }
+    let server = TestServer::start();
+    let (mut client, term) = attach(&server);
+    client.type_str(
+        term,
+        &format!(
+            "stty raw -echo; printf '\\033[>q\\033P+q544e\\033\\\\\\033[5n'; \
+        got=$(dd bs=1 count={} 2>/dev/null | od -An -v -tx1 | tr -d ' \\n'); \
+        if test \"$got\" = '{hex}'; then printf 'ordered%s' 1; fi; printf 'finished%s' 1\n",
+            expected.len()
+        ),
+    );
+    client.wait_screen(term, "finished1");
+    assert!(client.screen_text(term).contains("ordered1"));
+}

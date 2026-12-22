@@ -51,6 +51,7 @@ pub(crate) struct State {
     /// Cell size of the most recent host resize in physical pixels.
     pub(crate) cell_pixels: Option<(u16, u16)>,
     pub(crate) graphics: crate::ops::graphics::Graphics,
+    pub(crate) colors: crate::colors::Colors,
     pub(crate) screens: Screens,
     /// Terminal-wide: both screens share one set of modes.
     pub(crate) modes: Modes,
@@ -71,10 +72,20 @@ pub(crate) struct State {
 }
 
 impl State {
+    /// The active keyboard flags, accounting for host policy.
+    pub(crate) fn kitty_flags(&self) -> KittyFlags {
+        if self.config.features.kitty_keyboard {
+            self.screens.active().kitty.current()
+        } else {
+            KittyFlags::empty()
+        }
+    }
+
     pub(crate) fn new(config: Config) -> Self {
         Self {
             cell_pixels: None,
             graphics: crate::ops::graphics::Graphics::default(),
+            colors: crate::colors::Colors::default(),
             screens: Screens::new(&config),
             modes: Modes::default(),
             styles: Styles::new(),
@@ -112,6 +123,7 @@ impl State {
             config: _,
             cell_pixels: _,
             graphics,
+            colors,
             screens,
             modes,
             styles,
@@ -124,6 +136,7 @@ impl State {
             viewport,
             cwd,
         } = self;
+        colors.overrides = crate::ColorOverrides::default();
         screens.reset();
         graphics.reset();
         let kept = KEPT_BY_RIS.map(|mode| (mode, modes.dec(mode)));

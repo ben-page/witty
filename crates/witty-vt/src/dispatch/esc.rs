@@ -8,6 +8,8 @@ use crate::state::{Charset, Keypad};
 /// control invokes them) do nothing on purpose; the unused `Fe` forms and everything unknown are consumed.
 pub(super) fn dispatch(ctx: &mut Ctx<'_>, intermediates: &[u8], byte: u8) {
     match (intermediates, byte) {
+        ([], b'6') => scroll::column_index(ctx, false),
+        ([], b'9') => scroll::column_index(ctx, true),
         ([], b'7') => cursor::save_cursor(ctx),
         ([], b'8') => cursor::restore_cursor(ctx),
         ([b'#'], b'8') => edit::alignment_test(ctx),

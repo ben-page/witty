@@ -34,6 +34,8 @@ pub(super) enum Confirmed {
 
 /// A modal dialog.
 pub(super) enum Dialog {
+    /// Approval requested by the focused terminal for one OSC 52 write.
+    Clipboard(super::clipboard_request::Question),
     /// Asks before doing something that ends programs.
     Confirm {
         /// The question.

@@ -12,7 +12,7 @@ use utf8::{Utf8, Utf8Step};
 #[cfg(test)]
 mod tests;
 
-/// The ordinary OSC limit in bytes. Inline File has a separate source limit.
+/// Ordinary OSC byte cap. Inline files and regular clipboard writes have distinct encoded limits.
 pub(crate) const MAX_OSC_BYTES: usize = 1 << 20;
 
 /// One kitty chunk carries up to 4096 base64 bytes. Allow that much again for controls.
@@ -57,8 +57,8 @@ pub(crate) trait Perform {
     fn execute(&mut self, byte: u8);
     fn esc_dispatch(&mut self, intermediates: &[u8], byte: u8);
     fn csi_dispatch(&mut self, seq: &Sequence<'_>);
-    /// `data` includes the number. `truncated` signals a cap or a cancelled image transfer.
-    fn osc_dispatch(&mut self, data: &[u8], truncated: bool);
+    /// `data` is the whole string, number included; `truncated` when the string exceeded its cap or was invalidated.
+    fn osc_dispatch(&mut self, data: &[u8], truncated: bool, bel: bool);
     fn graphics(&mut self, data: &[u8]);
     fn cancel_graphics(&mut self) {}
     fn dcs_hook(&mut self, header: &Sequence<'_>);
@@ -207,7 +207,11 @@ impl Parser {
                 table::Action::Ignore if self.apc == Apc::Graphics && byte == 0x7f => {
                     self.apc = Apc::Discard;
                 }
-                table::Action::Ignore => {}
+                table::Action::Ignore => {
+                    if self.state == table::State::OscString && next == self.state {
+                        self.osc.ignored_control();
+                    }
+                }
                 table::Action::Execute => performer.execute(byte),
                 table::Action::Utf8 => self.utf8_byte(byte, performer),
                 table::Action::Collect => self.intermediates.push(byte),
@@ -305,10 +309,14 @@ impl Parser {
         match self.state {
             table::State::OscString | table::State::OscEsc => {
                 if end == StringEnd::St {
-                    performer.osc_dispatch(self.osc.data(), self.osc.is_truncated());
+                    performer.osc_dispatch(
+                        self.osc.data(),
+                        self.osc.is_truncated(),
+                        self.state == table::State::OscString,
+                    );
                 } else if self.osc.is_transfer() {
                     // Discard a pending multipart transfer on CAN, SUB or an interrupted ST.
-                    performer.osc_dispatch(self.osc.data(), true);
+                    performer.osc_dispatch(self.osc.data(), true, false);
                 }
                 self.osc.finish();
             }
@@ -367,7 +375,7 @@ impl Parser {
     /// Ignored strings need only a way back into their state. Recreate a hooked DCS by replaying
     /// its header and any retained data before the next byte arrives. An OSC cut at
     /// [`MAX_OSC_BYTES`] writes the bytes kept and one more, which is dropped and cuts the target's too.
-    pub(crate) fn pending_bytes(&self, out: &mut Vec<u8>) {
+    pub(crate) fn pending_bytes(&self, out: &mut Vec<u8>, dcs: &[u8]) {
         use table::State as S;
         match self.state {
             S::Ground => self.utf8.pending_bytes(out),
@@ -389,6 +397,7 @@ impl Parser {
             S::DcsPassthrough | S::DcsEsc => {
                 self.header_bytes(b'P', out);
                 out.push(self.dcs_final);
+                out.extend_from_slice(dcs);
             }
             S::DcsIgnore => out.extend_from_slice(b"\x1bP0?"),
             S::OscString | S::OscEsc if self.osc.is_transfer() => {
@@ -397,10 +406,7 @@ impl Parser {
             }
             S::OscString | S::OscEsc => {
                 out.extend_from_slice(b"\x1b]");
-                out.extend_from_slice(self.osc.data());
-                if self.osc.is_truncated() {
-                    out.push(b' ');
-                }
+                self.osc.write_pending(out);
             }
             S::SosPmApcString if self.apc == Apc::AwaitingKind => out.extend_from_slice(b"\x1b_"),
             S::SosPmApcString => out.extend_from_slice(b"\x1b^"),
@@ -411,7 +417,7 @@ impl Parser {
     }
 
     /// Images are not part of takeover state. Drain any in-flight image to ST on the new server.
-    pub(crate) fn handoff(&self, out: &mut Vec<u8>) {
+    pub(crate) fn handoff(&self, out: &mut Vec<u8>, dcs: &[u8]) {
         use table::State as S;
         if matches!(self.state, S::DcsPassthrough | S::DcsEsc)
             && (self.apc == Apc::Graphics
@@ -425,7 +431,7 @@ impl Parser {
                 out.push(0x1b);
             }
         } else {
-            self.pending_bytes(out);
+            self.pending_bytes(out, dcs);
         }
     }
 
@@ -460,7 +466,7 @@ impl Parser {
             dcs_final: _,
         } = self;
         let mut out = Vec::new();
-        self.handoff(&mut out);
+        self.handoff(&mut out, &[]);
         out
     }
 }

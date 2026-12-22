@@ -8,7 +8,12 @@ use witty_protocol::{Color, DecodedCell, Style, flags};
 pub(crate) fn styled(text: &str, fg: Color, bg: Color, flags: u16) -> DecodedCell {
     DecodedCell {
         text: text.to_owned(),
-        style: Style { fg, bg, flags },
+        style: Style {
+            fg,
+            bg,
+            flags,
+            ..Style::default()
+        },
         wide_spacer: false,
     }
 }

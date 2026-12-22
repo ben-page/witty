@@ -130,7 +130,11 @@ fn decrqm_reports_permanent_and_unknown_modes() {
     assert_eq!(feed(&mut t, b"\x1b[2$p"), [reply("\x1b[2;0$y")]);
     assert_eq!(feed(&mut t, b"\x1b[9999$p"), [reply("\x1b[9999;0$y")]);
     assert_eq!(feed(&mut t, b"\x1b[?9999$p"), [reply("\x1b[?9999;0$y")]);
-    assert_eq!(feed(&mut t, b"\x1b[?2027$p"), [reply("\x1b[?2027;0$y")]);
+    assert_eq!(feed(&mut t, b"\x1b[?2027$p"), [reply("\x1b[?2027;2$y")]);
+    assert_eq!(
+        feed(&mut t, b"\x1b[?2027h\x1b[?2027$p"),
+        [reply("\x1b[?2027;1$y")]
+    );
     assert_eq!(feed(&mut t, b"\x1b[$p"), [reply("\x1b[0;0$y")]);
 }
 
@@ -183,4 +187,62 @@ fn replies_respect_the_reply_policy() {
     config.replies = ReplyKinds::V1_DEFAULT.without(ReplyKind::Status);
     let mut t = terminal_with(config);
     assert_eq!(feed(&mut t, b"\x1b[5n\x1b[6n"), [reply("\x1b[1;1R")]);
+}
+
+#[test]
+fn decxcpr_reports_page_one_relative_to_origin_with_pending_wrap() {
+    let mut t = terminal(5, 5);
+    feed(&mut t, b"\x1b[2;5r\x1b[?6h\x1b[2;1Habcde\x1b[?");
+    assert_eq!(
+        feed(&mut t, b"6n\x1b[6n\x1b[?6;1n\x1b[?6:1n\x1b[?7n"),
+        [reply("\x1b[?2;5;1R"), reply("\x1b[2;5R")]
+    );
+    assert_eq!(feed(&mut t, b"X\x1b[?6n"), [reply("\x1b[?3;2;1R")]);
+}
+
+#[test]
+fn xtqmodkeys_reports_live_modify_other_keys_only() {
+    let mut t = terminal(10, 1);
+    assert_eq!(
+        feed(&mut t, b"\x1b[?4m\x1b[>4;1m\x1b[?4m\x1b[>4;2m\x1b[?4"),
+        [reply("\x1b[>4;0m"), reply("\x1b[>4;1m")]
+    );
+    assert_eq!(
+        feed(
+            &mut t,
+            b"m\x1b[?m\x1b[?1m\x1b[?4;0m\x1b[?4:1m\x1b[?999m\x1b[5n"
+        ),
+        [reply("\x1b[>4;2m"), reply("\x1b[0n")]
+    );
+}
+
+#[test]
+fn private_reports_use_the_cursor_and_mode_reply_policies_independently() {
+    let mut config = Config::new(Size::new(10, 1));
+    let query = b"\x1b[?6n\x1b[?4m";
+    config.replies = ReplyKinds::NONE;
+    assert_eq!(feed(&mut terminal_with(config.clone()), query), []);
+    for (kind, response) in [
+        (ReplyKind::CursorPosition, "\x1b[?1;1;1R"),
+        (ReplyKind::ModeReport, "\x1b[>4;0m"),
+    ] {
+        config.replies = ReplyKinds::NONE.with(kind);
+        assert_eq!(
+            feed(&mut terminal_with(config.clone()), query),
+            [reply(response)]
+        );
+    }
+}
+
+#[test]
+fn xtversion_is_opt_in_and_answers_only_zero_or_omitted() {
+    let mut config = Config::new(Size::new(10, 1));
+    let queries = b"\x1b[>q\x1b[>0q\x1b[>1q\x1b[>0;1q\x1b[>0:1q";
+    assert_eq!(feed(&mut terminal_with(config.clone()), queries), []);
+    config.replies = ReplyKinds::NONE.with(ReplyKind::Version);
+    let mut t = terminal_with(config);
+    let version = concat!("\x1bP>|Witty(", env!("CARGO_PKG_VERSION"), ")\x1b\\");
+    assert_eq!(feed(&mut t, queries), [reply(version), reply(version)]);
+    assert_eq!(feed(&mut t, b"\x1b[5n\x1b[>"), []);
+    assert_eq!(feed(&mut t, b"q"), [reply(version)]);
 }

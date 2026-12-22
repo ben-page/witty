@@ -73,7 +73,7 @@ impl Perform for Log {
     fn csi_dispatch(&mut self, seq: &Sequence<'_>) {
         self.0.push(Event::Csi(Header::of(seq)));
     }
-    fn osc_dispatch(&mut self, data: &[u8], truncated: bool) {
+    fn osc_dispatch(&mut self, data: &[u8], truncated: bool, _: bool) {
         self.0.push(Event::Osc(data.to_vec(), truncated));
     }
     fn graphics(&mut self, data: &[u8]) {
@@ -120,7 +120,7 @@ impl Perform for Count<'_> {
     fn execute(&mut self, _: u8) {}
     fn esc_dispatch(&mut self, _: &[u8], _: u8) {}
     fn csi_dispatch(&mut self, _: &Sequence<'_>) {}
-    fn osc_dispatch(&mut self, _: &[u8], _: bool) {}
+    fn osc_dispatch(&mut self, _: &[u8], _: bool, _: bool) {}
     fn graphics(&mut self, _: &[u8]) {}
     fn dcs_hook(&mut self, _: &Sequence<'_>) {}
     fn dcs_put(&mut self, _: u8) {}
@@ -540,6 +540,8 @@ fn unfinished() -> Vec<(Vec<u8>, table::State)> {
         (b"\x1b]2;par", S::OscString),
         (b"\x1b]2;t\xc3\x7f", S::OscString),
         (b"\x1b]2;title\x1b", S::OscEsc),
+        (b"\x1b]52;c;\x01", S::OscString),
+        (b"\x1b]05\x012;c;\x1b", S::OscEsc),
         (b"\x1bP=1sdata\x1b", S::DcsEsc),
         (b"\x1bPq\x1b", S::DcsEsc),
         (b"\x1bX", S::SosPmApcString),
@@ -573,9 +575,16 @@ fn parsed(bytes: &[u8]) -> Parser {
     parser
 }
 
+#[test]
+fn filtered_controls_cannot_form_a_clipboard_clear() {
+    for input in [b"\x1b]52;c;\x01".as_slice(), b"\x1b]05\x012;c;"] {
+        assert!(parsed(input).osc.is_truncated());
+    }
+}
+
 fn pending(parser: &Parser) -> Vec<u8> {
     let mut out = Vec::new();
-    parser.pending_bytes(&mut out);
+    parser.pending_bytes(&mut out, &[]);
     out
 }
 
@@ -740,6 +749,64 @@ fn pending_graphics_esc_survives_handoff() {
             parser.advance(suffix.as_bytes(), &mut original);
             handed.advance(suffix.as_bytes(), &mut target);
             assert_eq!(original.0, target.0, "{prefix:?} + {suffix:?}");
+        }
+    }
+}
+
+#[test]
+fn clipboard_and_inline_file_budgets_do_not_overlap() {
+    let max = MAX_OSC_BYTES.div_ceil(3) * 4;
+    for (prefix, limit) in [
+        ("52;c;", max + 5),
+        ("52;;", max + 4),
+        ("52;p;", MAX_OSC_BYTES),
+        ("1337;FilePart=", MAX_OSC_BYTES),
+        ("1337;File=inline=0:", MAX_OSC_BYTES),
+        ("1337;File=inline=1:", max + 6),
+    ] {
+        let mut osc = osc::OscBuffer::new();
+        for &byte in prefix.as_bytes() {
+            osc.push(byte);
+        }
+        for _ in prefix.len()..limit {
+            osc.push(b'A');
+        }
+        assert!(!osc.is_truncated(), "{prefix}");
+        osc.push(b'A');
+        assert_eq!(
+            osc.is_truncated(),
+            prefix != "1337;File=inline=1:",
+            "{prefix}"
+        );
+    }
+}
+
+#[test]
+fn st_ends_a_valid_clipboard_value_and_filtered_controls_invalidate_images() {
+    assert_eq!(log(b"\x1b]52;c;YQ==\x1b\\"), [osc("52;c;YQ==")]);
+    assert!(parsed(b"\x1b]1337;FilePart=A\x01A").osc.is_truncated());
+}
+
+#[test]
+fn handoff_keeps_dcs_queries_but_drops_graphics_before_a_pending_escape() {
+    for (input, dcs) in [
+        (b"\x1bP$qm\x1b".as_slice(), b"m".as_slice()),
+        (b"\x1bP+q436f\x1b", b"436f"),
+    ] {
+        let mut bytes = Vec::new();
+        parsed(input).handoff(&mut bytes, dcs);
+        assert_eq!(bytes, input);
+    }
+    for head in [b"\x1bPq".as_slice(), b"\x1b_G", b"\x1b]1337;FilePart="] {
+        let mut bytes = Vec::new();
+        parsed(&[head, b"ABC\x1b"].concat()).handoff(&mut bytes, &[]);
+        assert!(!bytes.windows(3).any(|part| part == b"ABC"));
+        let mut log = Log::default();
+        parsed(&bytes).advance(b"\\X", &mut log);
+        if head.starts_with(b"\x1b]") {
+            assert_eq!(log.0, [osc("?"), ascii("X")]);
+        } else {
+            assert_eq!(log.0, [ascii("X")]);
         }
     }
 }

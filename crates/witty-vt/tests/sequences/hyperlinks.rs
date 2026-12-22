@@ -276,3 +276,16 @@ fn a_long_wrapped_link_is_capped_around_the_query() {
     );
     assert_eq!(link(&t, 5, 0), Some(linked("u", &[((0, 0), (21, 9))])));
 }
+
+#[test]
+fn osc8_link_is_retained_in_scrollback_until_history_is_cleared() {
+    let mut t = with_scrollback(10, 1, 10);
+    feed(&mut t, b"\x1b]8;;https://a\x1b\\abc\x1b]8;;\x1b\\\r\nnext");
+    assert_eq!(
+        link(&t, -1, 1),
+        Some(linked("https://a", &[((-1, 0), (-1, 2))]))
+    );
+    assert_eq!(link(&t, 0, 1), None);
+    feed(&mut t, b"\x1b[3J");
+    assert_eq!(t.position_at(Point { row: -1, col: 1 }), None);
+}

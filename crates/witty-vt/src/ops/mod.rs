@@ -6,6 +6,7 @@
 
 pub(crate) mod altscreen;
 pub(crate) mod charset;
+pub(crate) mod colors;
 pub(crate) mod control;
 pub(crate) mod cursor;
 pub(crate) mod edit;
@@ -24,6 +25,7 @@ pub(crate) mod scrollback;
 pub(crate) mod sgr;
 pub(crate) mod sync;
 pub(crate) mod tabs;
+pub(crate) mod termcap;
 pub(crate) mod title;
 
 use std::time::Instant;

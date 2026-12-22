@@ -36,6 +36,7 @@ fn spawn_old(script: &str) -> (Box<dyn TerminalIo>, Receiver<Option<i32>>) {
         cols: 80,
         rows: 24,
         emulator: EmulatorSettings {
+            colors: None,
             scrollback: 100,
             kitty_keyboard: false,
         },

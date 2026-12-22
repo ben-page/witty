@@ -76,6 +76,7 @@ fn server_builds_a_term_update() {
         fg: Color::Indexed(3),
         bg: Color::Rgb(1, 2, 3),
         flags: flags::BOLD,
+        underline_color: Color::Default,
     };
     let row = EncodedRow {
         index: 0,
@@ -112,6 +113,7 @@ fn server_builds_a_term_update() {
         row_starts: Some(vec![pos(4, 0)]),
         oldest: pos(0, 0),
         images: None,
+        colors: None,
     };
     let msg = ServerMsg::TermUpdate(update);
     assert!(witty_protocol::validate_server_msg(&msg).is_ok());

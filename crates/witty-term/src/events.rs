@@ -11,7 +11,7 @@ use witty_vt::{Event, Notification, NotifySource, Sink};
 use crate::batch::EventBatch;
 use crate::decode::percent_decode;
 use crate::marks::push_shell_marks;
-use crate::notify::{Osc99, osc9, osc777};
+use crate::notify::{Osc99, osc9, osc777, support_reply};
 use crate::program_status::{CAPABILITY_REPLY, parse_program_status};
 use crate::term::TermEvent;
 
@@ -59,6 +59,11 @@ impl Sink for Events<'_> {
                     self.out.push(TermEvent::ProgramStatus(report));
                 }
             }
+            Event::ClipboardWrite(data) => {
+                if let Some(text) = clipboard_text(&data) {
+                    self.out.push(TermEvent::ClipboardWrite(text));
+                }
+            }
             Event::Notification(Notification {
                 source,
                 title,
@@ -73,7 +78,11 @@ impl Sink for Events<'_> {
                 }
             }
             Event::KittyNotification { metadata, payload } => {
-                if let Some(n) = self.osc99.feed(&metadata, &payload) {
+                if payload.is_empty()
+                    && let Some(reply) = support_reply(&metadata)
+                {
+                    self.out.reply(&reply);
+                } else if let Some(n) = self.osc99.feed(&metadata, &payload) {
                     self.out.push(TermEvent::Notification(n));
                 }
             }
@@ -92,6 +101,25 @@ impl Sink for Events<'_> {
             _ => {}
         }
     }
+}
+
+/// Decode one complete OSC 52 value. Never truncate or repair a malformed
+/// request, especially into a clear.
+fn clipboard_text(data: &[u8]) -> Option<String> {
+    use base64::{
+        Engine as _,
+        engine::general_purpose::{STANDARD, STANDARD_NO_PAD},
+    };
+    let decoder = if data.ends_with(b"=") {
+        STANDARD
+    } else {
+        STANDARD_NO_PAD
+    };
+    let bytes = decoder.decode(data).ok()?;
+    if bytes.len() > witty_protocol::MAX_CLIPBOARD_BYTES || bytes.contains(&0) {
+        return None;
+    }
+    String::from_utf8(bytes).ok()
 }
 
 /// Accepts `file://<host>/<percent-encoded absolute path>`, returning the host and the path.

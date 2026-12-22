@@ -249,9 +249,7 @@ fn cursor_on_a_wide_spacer_reports_the_wide_cell() {
 }
 
 #[test]
-fn mode_2027_is_not_honored() {
-    // Grapheme clustering (mode 2027) is v2: every emoji takes its own wcwidth cells whether or
-    // not a program asks for the mode.
+fn mode_2027_clusters_only_after_a_program_requests_it() {
     const FAMILY: &str = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
     let mut t = TermState::new(20, 3, 100);
     // Each ZWJ joins the cell before.
@@ -262,8 +260,8 @@ fn mode_2027_is_not_honored() {
     assert_eq!(cells[2].text, "\u{1f469}\u{200d}");
     assert_eq!(cells[4].text, "\u{1f467}");
     feed(&mut t, &format!("\r\n\x1b[?2027h{FAMILY}"));
-    assert_eq!(t.cursor().col, 6);
-    assert_eq!(decoded_row(&t, 1, 20), cells);
+    assert_eq!(t.cursor().col, 2);
+    assert_eq!(decoded_row(&t, 1, 20)[0].text, FAMILY);
 }
 
 #[test]

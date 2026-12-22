@@ -331,6 +331,7 @@ impl Terminal {
             cols: SIZE.0,
             rows: SIZE.1,
             emulator: EmulatorSettings {
+                colors: None,
                 scrollback: 100,
                 kitty_keyboard: false,
             },

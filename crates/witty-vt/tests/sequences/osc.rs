@@ -244,3 +244,42 @@ fn events_and_replies_keep_byte_order() {
         ]
     );
 }
+
+#[test]
+fn osc99_queries_require_framing_and_enabled_status_replies() {
+    use witty_vt::{Config, ReplyKinds, Size};
+    let mut config = Config::new(Size::new(10, 1));
+    config.replies = ReplyKinds::NONE;
+    let mut t = crate::support::terminal_with(config);
+    assert_eq!(feed(&mut t, b"\x1b]99;i=q:p=?;\x07"), []);
+    assert_eq!(
+        feed(&mut t, b"\x1b]99;i=x;hello\x07"),
+        [kitty(b"i=x", b"hello")]
+    );
+    let mut t = terminal(10, 1);
+    assert_eq!(feed(&mut t, b"\x1b]99;i=q:p=?\x07"), []);
+    assert_eq!(
+        feed(&mut t, b"\x1b]99;i=q:p=?;\x07"),
+        [kitty(b"i=q:p=?", b"")]
+    );
+}
+
+#[test]
+fn osc52_only_forwards_regular_clipboard_write_and_clear() {
+    let mut t = terminal(10, 1);
+    for payload in ["52;c;?", "52;p;eA==", "52;cp;", "52;c", "52;;?"] {
+        assert_eq!(feed(&mut t, &osc(payload)), [], "{payload}");
+    }
+    assert_eq!(feed(&mut t, b"\x1b]52;c;eA==\x1b"), []);
+    assert_eq!(
+        feed(&mut t, b"\\"),
+        [Event::ClipboardWrite(b"eA==".to_vec())]
+    );
+    assert_eq!(
+        feed(&mut t, b"\x1b]52;c;eA==\x07\x1b]52;;\x1b\\"),
+        [
+            Event::ClipboardWrite(b"eA==".to_vec()),
+            Event::ClipboardWrite(Vec::new())
+        ]
+    );
+}

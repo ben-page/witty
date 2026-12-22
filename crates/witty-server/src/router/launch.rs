@@ -95,7 +95,13 @@ impl Router {
     /// be taken over it is closed in the keeper (see `Terminals::adopt`), and
     /// the caller ends it in the model.
     pub(super) fn adopt(&mut self, id: TerminalId) -> Result<(), PtyError> {
-        self.terminals.adopt(id, self.now.at)
+        self.terminals.adopt(id, self.now.at)?;
+        if let Some(colors) = self.colors_for(id) {
+            let _ = self.guarded_term(id, "set adopted terminal colors", |io| {
+                io.set_colors(colors);
+            });
+        }
+        Ok(())
     }
 
     /// `ClientMsg::Launch` from client `w` (showing `ws`): a new tab (with

@@ -42,4 +42,4 @@ pub use events::{is_local_host, sanitize_title};
 pub use input::InputModes;
 pub use query::{Chunk, LinkOrigins, QueryError, RawHit, Search, SearchError, SpanStep, WordWalk};
 pub use term::{DamageKind, TermEvent, TermState};
-pub use witty_vt::LineText;
+pub use witty_vt::{LineText, TerminalColors};

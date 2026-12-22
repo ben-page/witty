@@ -171,7 +171,7 @@ fn take_reports_rows_and_cursor_or_modes() {
 #[test]
 fn unknown_sequences_produce_nothing() {
     for bytes in [
-        &b"\x1b[?996n"[..],
+        &b"\x1b[?998n"[..],
         b"\x1b[>q",
         b"\x1bP+q544e\x1b\\",
         b"\x1b_Gf=1\x1b\\",

@@ -1,5 +1,6 @@
 //! The print path: characters into cells, with wide characters, autowrap and zero-width marks.
 
+mod cluster;
 use super::edit::make_room;
 use crate::grid::{Cell, CellKind};
 use crate::state::{AnsiMode, DecMode, Screen, State};
@@ -36,6 +37,10 @@ pub(crate) fn print(state: &mut State, c: char) {
         screen.charsets.translate(c)
     };
     if let Some(width) = width(c) {
+        if state.modes.dec(DecMode::Graphemes) && cluster::extend(state, c, opts) {
+            state.last_printed = Some(c);
+            return;
+        }
         if state.graphics.has_placements() {
             match width {
                 Width::Wide => {
@@ -86,7 +91,7 @@ pub(crate) fn print_ascii(state: &mut State, run: &[u8]) {
 /// handled by the grid itself. Resolve the target before wrapping changes line numbers.
 fn before_write(state: &mut State, len: u16, wide: bool, opts: PrintOpts) -> u16 {
     let screen = state.screens.active();
-    let cols = screen.grid.size().cols();
+    let mut cols = screen.last_col() + 1;
     let mut row = screen.cursor.row();
     let mut col = screen.cursor.col();
     let crosses = wide && col + 1 == cols;
@@ -99,7 +104,8 @@ fn before_write(state: &mut State, len: u16, wide: bool, opts: PrintOpts) -> u16
         }
         super::graphics::motion::wrap(state);
         row = state.screens.active().cursor.row();
-        col = 0;
+        col = state.screens.active().cursor.col();
+        cols = state.screens.active().last_col() + 1;
     }
     let take = len.min(cols - col);
     super::graphics::erase_region(state, (row, col), (row, col + take - 1));
@@ -114,7 +120,7 @@ fn write_char(screen: &mut Screen, c: char, width: Width, opts: PrintOpts) {
         Width::Narrow => 1,
         Width::Wide => 2,
     };
-    let cols = screen.grid.size().cols();
+    let cols = screen.last_col() + 1;
     if span > cols {
         return;
     }
@@ -148,12 +154,11 @@ fn write_char(screen: &mut Screen, c: char, width: Width, opts: PrintOpts) {
 /// Writes a run of printable ASCII, with the result of calling [`write_char`] for each byte. The caller
 /// guarantees GL is ASCII and insert mode is off.
 fn write_ascii(screen: &mut Screen, run: &[u8], opts: PrintOpts) {
-    let cols = screen.grid.size().cols();
     let mut rest = run;
     while !rest.is_empty() {
         settle_pending_wrap(screen, opts);
         let (row, col) = (screen.cursor.row(), screen.cursor.col());
-        let room = cols - col;
+        let room = screen.last_col() + 1 - col;
         let take = u16::try_from(rest.len()).map_or(room, |len| len.min(room));
         let (chunk, tail) = rest.split_at(usize::from(take));
         // Without autowrap only the last byte survives past the right edge.
@@ -218,14 +223,20 @@ fn settle_pending_wrap(screen: &mut Screen, opts: PrintOpts) {
 fn leave_leading_spacer(screen: &mut Screen) {
     let (row, col) = (screen.cursor.row(), screen.cursor.col());
     screen.grid.clear_wide_pair(row, col);
-    let spacer = Cell::new(' ', screen.cursor.erase()).with_kind(CellKind::LeadingSpacer);
+    // A partial rectangle does not join rows on reflow. Only the
+    // physical end of a soft-wrapped line may carry a leading spacer.
+    let spacer = if screen.partial_width() {
+        screen.blank()
+    } else {
+        Cell::new(' ', screen.cursor.erase()).with_kind(CellKind::LeadingSpacer)
+    };
     let col = usize::from(col);
     screen.grid.row_mut(row).fill(col..col + 1, spacer);
 }
 
 /// Moves the cursor past `span` written columns; past the last column it stays there, wrap pending if autowrap.
 fn advance(screen: &mut Screen, span: u16, opts: PrintOpts) {
-    let last = screen.grid.size().cols() - 1;
+    let last = screen.last_col();
     screen.cursor.advance(span, last, opts.autowrap);
 }
 

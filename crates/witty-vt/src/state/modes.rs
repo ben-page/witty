@@ -57,11 +57,19 @@ pub enum DecMode {
     SixelCursorRight,
     /// 1070: sixel images start with their own palette.
     SixelPrivatePalette,
+    /// 2027: cluster extended graphemes in a single cell or wide pair.
+    Graphemes,
+    /// DECLRMM, 69: CSI s sets the horizontal scroll region.
+    LeftRightMargins,
+    /// DECSCNM, 5: reverse video.
+    ReverseVideo,
+    /// 2031: report changes to the color scheme.
+    ThemeReports,
 }
 
 impl DecMode {
     /// Every mode, in declaration order.
-    pub const ALL: [DecMode; 24] = [
+    pub const ALL: [DecMode; 28] = [
         Self::CursorKeys,
         Self::Columns132,
         Self::Origin,
@@ -86,6 +94,10 @@ impl DecMode {
         Self::SixelDisplay,
         Self::SixelCursorRight,
         Self::SixelPrivatePalette,
+        Self::Graphemes,
+        Self::LeftRightMargins,
+        Self::ReverseVideo,
+        Self::ThemeReports,
     ];
 
     /// The mode with parameter number `n`, if the terminal knows it.
@@ -122,6 +134,10 @@ impl DecMode {
             Self::SixelDisplay => 80,
             Self::SixelCursorRight => 8452,
             Self::SixelPrivatePalette => 1070,
+            Self::Graphemes => 2027,
+            Self::LeftRightMargins => 69,
+            Self::ReverseVideo => 5,
+            Self::ThemeReports => 2031,
         }
     }
 
@@ -222,6 +238,17 @@ pub enum ModifyOtherKeys {
     Level1,
     /// Level 2.
     Level2,
+}
+
+impl ModifyOtherKeys {
+    /// The parameter that restores this level.
+    pub(crate) const fn level(self) -> u8 {
+        match self {
+            Self::Off => 0,
+            Self::Level1 => 1,
+            Self::Level2 => 2,
+        }
+    }
 }
 
 /// The keypad mode (DECKPNM / DECKPAM).
@@ -484,6 +511,19 @@ impl Modes {
     }
 }
 
+impl CursorStyle {
+    /// The DECSCUSR parameter. The host's unset shape has no explicit code.
+    pub(crate) fn code(self) -> Option<u32> {
+        let blinking = match self.shape {
+            CursorShape::Unset => return None,
+            CursorShape::Block => 1,
+            CursorShape::Underline => 3,
+            CursorShape::Bar => 5,
+        };
+        Some(if self.blink { blinking } else { blinking + 1 })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -499,10 +539,10 @@ mod tests {
             numbers,
             [
                 1, 3, 6, 7, 9, 12, 25, 47, 1000, 1002, 1003, 1004, 1005, 1006, 1007, 1042, 1047,
-                1048, 1049, 2004, 2026, 80, 8452, 1070
+                1048, 1049, 2004, 2026, 80, 8452, 1070, 2027, 69, 5, 2031
             ]
         );
-        for unknown in [0, 2, 4, 5, 1001, 1034, 2027, 9999] {
+        for unknown in [0, 2, 4, 1001, 1034, 2028, 9999] {
             assert_eq!(DecMode::from_number(unknown), None, "{unknown}");
         }
     }

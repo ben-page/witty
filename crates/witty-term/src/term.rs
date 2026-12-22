@@ -40,6 +40,9 @@ pub enum TermEvent {
     Shell(ShellMark),
     /// OSC 7501 program status report (validated).
     ProgramStatus(StatusReport),
+    /// Validated OSC 52 request, subject to foreground user consent.
+    /// Empty text requests a clear. Never a clipboard read.
+    ClipboardWrite(String),
     /// A complete OSC 9, 99 or 777 notification; one event per notification.
     Notification(TerminalNotification),
 }
@@ -69,6 +72,49 @@ pub struct TermState {
 }
 
 impl TermState {
+    /// A palette for a new view or a change since the last successful push.
+    /// Compare the borrowed indexed overrides before allocating a wire snapshot.
+    #[must_use]
+    pub fn screen_colors(
+        &self,
+        sent: Option<&witty_protocol::ScreenColors>,
+    ) -> Option<Box<witty_protocol::ScreenColors>> {
+        let (base, overrides) = self.term.colors();
+        let reverse = self.term.modes().dec(witty_vt::DecMode::ReverseVideo);
+        let [foreground, background, cursor] = overrides.dynamic;
+        let foreground = foreground.or_else(|| base.map(|b| b.foreground));
+        let background = background.or_else(|| base.map(|b| b.background));
+        let cursor = cursor.or_else(|| base.map(|b| b.cursor));
+        let selection = base.map(|b| b.selection);
+        let ansi = base.map(|b| b.palette);
+        let indexed = overrides.indexed.iter().map(|(&i, &c)| (i, c));
+        if sent.is_some_and(|prev| {
+            prev.reverse == reverse
+                && prev.foreground == foreground
+                && prev.background == background
+                && prev.cursor == cursor
+                && prev.selection == selection
+                && prev.ansi == ansi
+                && prev.indexed.iter().copied().eq(indexed.clone())
+        }) {
+            return None;
+        }
+        Some(Box::new(witty_protocol::ScreenColors {
+            foreground,
+            background,
+            cursor,
+            selection,
+            ansi,
+            reverse,
+            indexed: witty_protocol::WireVec::cut(indexed.collect()),
+        }))
+    }
+
+    /// Applies the resolved host palette. Write any returned theme report to the PTY once.
+    pub fn set_colors(&mut self, colors: crate::TerminalColors) -> Option<Vec<u8>> {
+        self.term.set_colors(colors)
+    }
+
     /// A blank terminal of `cols` x `rows` (each at least 1) keeping `scrollback` history lines.
     ///
     /// The kitty keyboard protocol is off, as in [`with_kitty_keyboard`](Self::with_kitty_keyboard)

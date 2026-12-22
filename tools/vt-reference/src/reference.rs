@@ -90,6 +90,9 @@ impl EngineUnderTest for EngineKind {
 
 fn basic_engine_supports(case: &SpecCase) -> Result<(), String> {
     let config = &case.config;
+    if !config.replies_on.is_empty() {
+        return Err("config replies_on".to_owned());
+    }
     if !config.replies_off.is_empty() {
         return Err("config replies_off".to_owned());
     }

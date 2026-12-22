@@ -141,7 +141,14 @@ fn style_of(style: &VtStyle, wide: bool) -> Style {
         }
     }
     if style.underline != Underline::None {
-        bits |= flags::UNDERLINE;
+        bits |= flags::UNDERLINE
+            | match style.underline {
+                Underline::Single | Underline::None => 0,
+                Underline::Double => flags::DOUBLE,
+                Underline::Curly => flags::CURLY,
+                Underline::Dotted => flags::DOTTED,
+                Underline::Dashed => flags::DASHED,
+            };
     }
     if wide {
         bits |= flags::WIDE;
@@ -149,6 +156,7 @@ fn style_of(style: &VtStyle, wide: bool) -> Style {
     Style {
         fg: color_of(style.fg),
         bg: color_of(style.bg),
+        underline_color: color_of(style.underline_color),
         flags: bits,
     }
 }

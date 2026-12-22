@@ -80,6 +80,7 @@ pub(super) fn small_with_lines(n: usize) -> TermState {
     t
 }
 
+mod clipboard;
 mod damage;
 mod events;
 mod input;

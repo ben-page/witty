@@ -11,6 +11,7 @@ publish.workspace = true
 base64.workspace = true
 regex-automata.workspace = true
 thiserror.workspace = true
+unicode-segmentation.workspace = true
 unicode-width.workspace = true
 
 [dev-dependencies]

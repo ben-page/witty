@@ -142,6 +142,8 @@ impl Router {
             | ClientMsg::GitAction { .. }
             | ClientMsg::GitRead { .. }
             | ClientMsg::Hosting { .. }
+            | ClientMsg::DesktopTheme { .. }
+            | ClientMsg::ClipboardAnswer { .. }
             | ClientMsg::SelectTab { .. }
             | ClientMsg::MoveTab { .. }
             | ClientMsg::RenameTab { .. }
@@ -191,6 +193,13 @@ impl Router {
         }
     }
 
+    /// A tray request can use an empty window for confirmation.
+    fn quit_from_empty_window(&mut self, w: WindowId) {
+        tracing::info!(window = w.get(), "quit all requested from an empty window");
+        let fx = self.quit_all_clearing();
+        self.apply(fx);
+    }
+
     /// What only an empty window may do.
     fn empty_window_command(&mut self, w: WindowId, msg: ClientMsg) {
         match msg {
@@ -214,13 +223,7 @@ impl Router {
                     c.set_prefs(p);
                 }
             }
-            // "Close All…" from the tray confirms in an empty window when no
-            // window is open.
-            ClientMsg::QuitAll => {
-                tracing::info!(window = w.get(), "quit all requested from an empty window");
-                let fx = self.quit_all_clearing();
-                self.apply(fx);
-            }
+            ClientMsg::QuitAll => self.quit_from_empty_window(w),
             // Limited to its preview there, except Clear all.
             msg @ (ClientMsg::Paste { .. }
             | ClientMsg::PasteRaw { .. }
@@ -252,6 +255,8 @@ impl Router {
             | ClientMsg::GitAction { .. }
             | ClientMsg::GitRead { .. }
             | ClientMsg::Hosting { .. }
+            | ClientMsg::DesktopTheme { .. }
+            | ClientMsg::ClipboardAnswer { .. }
             | ClientMsg::SelectTab { .. }
             | ClientMsg::MoveTab { .. }
             | ClientMsg::RenameTab { .. }

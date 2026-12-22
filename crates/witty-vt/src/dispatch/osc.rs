@@ -11,8 +11,8 @@ const TITLE_NUMBERS: std::ops::RangeInclusive<u32> = 0..=2;
 const HYPERLINK: u32 = 8;
 
 /// Routes an OSC string. `data` is the whole string, number included.
-pub(super) fn dispatch(ctx: &mut Ctx<'_>, data: &[u8], truncated: bool) {
-    if truncated && data.starts_with(b"1337;") {
+pub(super) fn dispatch(ctx: &mut Ctx<'_>, data: &[u8], truncated: bool, bel: bool) {
+    if truncated && matches!(split(data, false), Some((1337, _))) {
         // Never dispatch a partial image. A missing part invalidates the whole transfer.
         crate::ops::graphics::iterm(ctx, b"");
         return;
@@ -24,11 +24,13 @@ pub(super) fn dispatch(ctx: &mut Ctx<'_>, data: &[u8], truncated: bool) {
         0 => title::set_icon_and_title(ctx, payload),
         1 => title::set_icon_name(ctx, payload),
         2 => title::set_title(ctx, payload),
+        4 | 10..=12 | 104 | 110..=112 => crate::ops::colors::dispatch(ctx, number, payload, bel),
         7 => osc::cwd(ctx, payload),
         HYPERLINK if truncated => osc::truncated_hyperlink(ctx),
         HYPERLINK => osc::hyperlink(ctx, payload),
         9 => osc::osc9(ctx, payload),
         50 => osc::osc50(ctx, payload),
+        52 => osc::clipboard_write(ctx, payload),
         99 => osc::kitty_notification(ctx, payload),
         133 => shell_mark(ctx, MarkProtocol::Osc133, payload),
         633 => shell_mark(ctx, MarkProtocol::Osc633, payload),

@@ -43,6 +43,7 @@ fn visible(state: &SharedTerm) -> Visible {
         seen_releases: None,
         sent_starts: Vec::new(),
         sent_images: None,
+        sent_colors: None,
     }
 }
 
@@ -63,6 +64,7 @@ fn push_view(
             &mut v.seen_releases,
             v.primary,
             &v.sent_starts,
+            v.sent_colors.as_deref(),
         ),
         seq,
         Instant::now(),

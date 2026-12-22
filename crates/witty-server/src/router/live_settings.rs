@@ -10,6 +10,40 @@ use super::Router;
 use crate::LiveSettings;
 
 impl Router {
+    /// One focused window supplies the desktop preference. Repeated
+    /// reports, including reattach, do not produce additional notices.
+    pub(super) fn set_desktop_theme(&mut self, w: witty_core::WindowId, light: Option<bool>) {
+        if self.connections.get(w).is_some_and(|c| c.focus.focused) && self.terminals.light != light
+        {
+            self.terminals.light = light;
+            self.refresh_colors();
+        }
+    }
+
+    pub(super) fn colors_for(
+        &self,
+        t: witty_core::TerminalId,
+    ) -> Option<witty_term::TerminalColors> {
+        let selected = self
+            .model
+            .terminal(t)
+            .and_then(|info| info.profile.as_deref())
+            .and_then(|name| self.terminals.schemes.get(name));
+        match (selected, self.terminals.light) {
+            (Some(pair), Some(light)) => Some(pair[usize::from(!light)]),
+            _ => self.terminals.base_colors,
+        }
+    }
+
+    pub(super) fn refresh_colors(&mut self) {
+        let ids: Vec<_> = self.terminals.ids().collect();
+        for id in ids {
+            if let Some(colors) = self.colors_for(id) {
+                let _ = self.guarded_term(id, "set terminal colors", |io| io.set_colors(colors));
+            }
+        }
+    }
+
     /// A reload: applies `first`, or a newer value already pending behind it.
     pub(super) fn apply_live(&mut self, first: LiveSettings) {
         let s = self.live.try_iter().last().unwrap_or(first);
@@ -33,10 +67,16 @@ impl Router {
             shell_integration,
             status,
             helper_wanted,
+            schemes,
         } = s;
         let shell_changed = self.terminals.shell_program() != shell.first().map(String::as_str);
         self.terminals
             .set_shells(shell, fallback_shells, emulator, shell_integration);
+        if self.terminals.schemes != schemes || self.terminals.base_colors != emulator.colors {
+            self.terminals.schemes = schemes;
+            self.terminals.base_colors = emulator.colors;
+            self.refresh_colors();
+        }
         if shell_changed {
             self.shell_changed();
         }
@@ -67,6 +107,7 @@ mod tests {
             shell: vec!["bash".into(), "-l".into()],
             fallback_shells: vec![vec!["zsh".into()]],
             emulator: EmulatorSettings {
+                colors: None,
                 scrollback: 77,
                 kitty_keyboard: false,
             },
@@ -76,6 +117,7 @@ mod tests {
                 ..StatusThresholds::default()
             },
             helper_wanted: true,
+            schemes: std::collections::HashMap::new(),
         }
     }
 

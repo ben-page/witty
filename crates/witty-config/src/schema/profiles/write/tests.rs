@@ -259,6 +259,7 @@ fn tables_with_another_table_between_them_stay_where_the_first_was() {
 /// A profile with every key set, `env` holding a quoted and a dotted name.
 fn full() -> Profile {
     Profile {
+        schemes: Some(["crisp-light".into(), "crisp-dark".into()]),
         name: "Box".into(),
         command: Some(vec!["ssh".into(), "my box".into(), String::new()]),
         cwd: ProfileCwd::Fixed("~".into()),
@@ -371,4 +372,17 @@ fn a_profiles_value_that_is_not_a_list_is_replaced() {
         done(table, &[save(&writes)]),
         "[[profiles]]\nname = \"A\"\n\n[font]\nsize_px = 15.0\n"
     );
+}
+
+#[test]
+fn profile_desktop_scheme_pairs_survive_rewrite_and_are_optional() {
+    let input = TWO.replace(
+        "# shell",
+        "# shell\nschemes = [\"crisp-light\", \"crisp-dark\"]",
+    );
+    let was = loaded(&input).profiles;
+    let writes = [kept(&was[1]), kept(&was[0])];
+    let out = done(&input, &[save(&writes)]);
+    assert_eq!(loaded(&out).profiles, nows(&writes));
+    assert_eq!(out.matches("schemes").count(), 1);
 }

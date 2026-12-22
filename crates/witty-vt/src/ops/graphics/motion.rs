@@ -8,7 +8,10 @@ use std::ops::RangeInclusive;
 
 pub(in crate::ops) fn linefeed(ctx: &mut Ctx<'_>) {
     let screen = ctx.state.screens.active();
-    if !ctx.state.graphics.has_placements() || screen.cursor.row() != screen.margins.bottom {
+    if !screen.in_columns()
+        || !ctx.state.graphics.has_placements()
+        || screen.cursor.row() != screen.margins.bottom
+    {
         ctx.screen().linefeed();
         return;
     }
@@ -19,7 +22,7 @@ pub(in crate::ops) fn linefeed(ctx: &mut Ctx<'_>) {
 /// lines, changing positions even for surviving rows below the cursor.
 pub(in crate::ops) fn wrap(state: &mut State) {
     let screen = state.screens.active();
-    let delta = if screen.cursor.row() == screen.margins.bottom {
+    let delta = if screen.in_columns() && screen.cursor.row() == screen.margins.bottom {
         -1
     } else {
         0
@@ -35,7 +38,9 @@ pub(in crate::ops) fn rotate(
 ) {
     let g = &mut state.graphics;
     let screens = &mut state.screens;
-    let full_up = delta < 0
+    let margins = screens.active().margins;
+    let full_up = !screens.active().partial_width()
+        && delta < 0
         && *region.start() == 0
         && *region.end() + 1 == screens.active().grid.size().rows();
     if full_up || !g.has_placements() {
@@ -52,7 +57,9 @@ pub(in crate::ops) fn rotate(
         if point.row < 0 {
             return true;
         }
-        if (first..=last).contains(&point.row) {
+        if (first..=last).contains(&point.row)
+            && (margins.left..=margins.right).contains(&point.col)
+        {
             point.row += i64::from(delta);
             if !(first..=last).contains(&point.row) {
                 return false;

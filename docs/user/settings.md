@@ -210,7 +210,11 @@ Font Bigger, Font Smaller and Font Reset change one window only. Edit > Save Fon
 |---|---|---|
 | `scheme` | `"crisp-dark"` | `crisp-dark`, `crisp-light`, `witty-dark`, `solarized-dark`, `solarized-light`, `gruvbox-dark` |
 
-Colour overrides were removed: a file that still sets `foreground`, `background`, `cursor`, `selection` or `palette` is rejected with a message naming the key.
+The settings file rejects individual `foreground`, `background`, `cursor`, `selection` and `palette` keys.
+
+Programs can change the palette, text, background and cursor colors in their own terminal.
+A reset restores the current scheme. Witty also displays single, double, curly, dotted
+and dashed underlines in the color the program requests.
 
 ## `[tabs]`
 
@@ -336,6 +340,18 @@ The window asks before it pastes when the text has a line break and the program 
 (each line could run as a command), or when the text is over `confirm_over_kib`. Paste Raw also asks when the text
 holds control characters, and says which. The questions are only asked of what you paste, never of what a program
 does.
+
+### Clipboard requests from a program
+
+A program can ask Witty to replace or clear the clipboard with OSC 52. Only a focused terminal
+can ask. The dialog shows the terminal name and byte count. Choose **Allow once** for that one
+request or **Deny** to keep your clipboard unchanged. Changing focus or waiting 15 seconds denies
+the request. A program can set its own title, so check which terminal is asking.
+
+Witty accepts up to 1 MiB of UTF-8 text. An empty value asks to clear the clipboard. Invalid
+base64, embedded NULs, larger values and requests for the primary selection are ignored.
+Witty never sends your clipboard contents to a program in response to OSC 52. The paste
+confirmation settings above apply only when you paste into the terminal.
 
 ## `[shell_integration]`
 
@@ -483,8 +499,16 @@ A configured list must contain at least one profile. Each profile accepts these 
 | `env` | `{}` | up to 256 variables; names non-empty with no `=` |
 | `icon` | none | at most 4 characters |
 | `shortcut` | Ctrl+Shift+N for the Nth of the first nine profiles | a chord; must not clash with another profile, an action or a menu chord |
+| `schemes` | none | two named color schemes in light, dark order |
 | `agent` | none | `[a-z0-9_-]`, 1 to 64 characters |
 | `split` | none: `"duplicate"` for a shell profile (no `command`, no `agent`), else `"default"` | `"duplicate"` (this profile again) or `"default"` (the default profile); not `"duplicate"` with an `agent` |
+
+To follow the desktop for one profile, add `schemes = ["crisp-light", "crisp-dark"]` to its
+`[[profiles]]` table in `config.toml`. Use any two names from the Colors table above. Witty uses
+the first for a light desktop and the second for dark. On Linux the focused window reports
+the desktop preference from the settings portal. If no preference is available, or you leave
+out `schemes`, the terminal uses your usual `[colors]` scheme. All windows share the same
+terminal colors. A program can override colors in its terminal until it resets them.
 
 ```toml
 [[profiles]]

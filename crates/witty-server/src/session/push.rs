@@ -75,6 +75,9 @@ impl Visible {
         if let Some(placements) = out.images.take() {
             self.sent_images = Some(placements);
         }
+        if let Some(colors) = out.colors.take() {
+            self.sent_colors = Some(colors);
+        }
         if out.dropped {
             self.needs_full = true;
         }
@@ -158,6 +161,7 @@ impl Session {
             &mut v.seen_releases,
             primary,
             v.sent_starts.as_slice(),
+            v.sent_colors.as_deref(),
         );
         // Under the terminal's lock, before its state is read.
         let queued = self.latency.on().then(witty_platform::monotonic_ns);
@@ -253,6 +257,7 @@ struct WriteOutcome {
     /// handed back for reuse.
     row_starts: Option<Vec<Pos>>,
     images: Option<Vec<witty_protocol::ImagePlacement>>,
+    colors: Option<Box<witty_protocol::ScreenColors>>,
 }
 
 /// Writes `update`, splitting it in halves while a frame is too large
@@ -276,6 +281,9 @@ fn write_update<W>(
             out.written += 1;
             if let Some(images) = u.images.take() {
                 out.images = Some(images.placements.into_vec());
+            }
+            if let Some(colors) = u.colors.take() {
+                out.colors = Some(colors);
             }
             out.row_starts = std::mem::take(&mut u.row_starts);
             Ok(u.changed)
@@ -314,12 +322,21 @@ enum Pushed {
     Retry,
 }
 
+/// State of the view making a snapshot, including the last successful palette.
+pub(super) type SnapshotState<'a> = (
+    &'a mut bool,
+    &'a mut Option<u64>,
+    bool,
+    &'a [Pos],
+    Option<&'a witty_protocol::ScreenColors>,
+);
+
 /// One terminal's snapshot, as [`snapshot`] takes it.
 pub(super) trait Snapshot:
     FnMut(
     TermGuard<'_>,
     TerminalId,
-    (&mut bool, &mut Option<u64>, bool, &[Pos]),
+    SnapshotState<'_>,
     u64,
     Instant,
     &mut Scratch,
@@ -331,7 +348,7 @@ impl<F> Snapshot for F where
     F: FnMut(
         TermGuard<'_>,
         TerminalId,
-        (&mut bool, &mut Option<u64>, bool, &[Pos]),
+        SnapshotState<'_>,
         u64,
         Instant,
         &mut Scratch,
@@ -353,7 +370,7 @@ impl<F> Snapshot for F where
 fn snapshot(
     mut st: TermGuard<'_>,
     id: TerminalId,
-    (needs_full, seen_releases, primary, sent_starts): (&mut bool, &mut Option<u64>, bool, &[Pos]),
+    (needs_full, seen_releases, primary, sent_starts, sent_colors): SnapshotState<'_>,
     seq: u64,
     now: Instant,
     s: &mut Scratch,
@@ -400,6 +417,11 @@ fn snapshot(
     st.row_starts(&mut s.row_starts);
     let oldest = st.oldest();
     let images = st.visible_images();
+    let colors = if full {
+        st.screen_colors(sent_colors)
+    } else {
+        None
+    };
     drop(st);
     *needs_full = false;
     // Compared outside the lock. Left in the scratch when unchanged.
@@ -421,6 +443,7 @@ fn snapshot(
         row_starts,
         oldest,
         images,
+        colors,
     })
 }
 

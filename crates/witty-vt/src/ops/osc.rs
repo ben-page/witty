@@ -92,10 +92,18 @@ pub(crate) fn osc50(ctx: &mut Ctx<'_>, payload: &[u8]) {
 
 /// One chunk of a kitty notification (`OSC 99`): the metadata before the first `;` and the payload after it.
 pub(crate) fn kitty_notification(ctx: &mut Ctx<'_>, payload: &[u8]) {
-    let (metadata, payload) = split_once(payload, b';');
+    let (metadata, body) = split_once(payload, b';');
+    // A support query asks the host for an in-band status reply. Require the
+    // payload separator even for the empty body, and respect disabled replies.
+    if metadata.split(|&b| b == b':').any(|kv| kv == b"p=?")
+        && (metadata.len() == payload.len()
+            || !ctx.state.config.replies.contains(crate::ReplyKind::Status))
+    {
+        return;
+    }
     ctx.emit(Event::KittyNotification {
         metadata: metadata.to_vec(),
-        payload: payload.to_vec(),
+        payload: body.to_vec(),
     });
 }
 
@@ -183,6 +191,20 @@ fn konsole_cursor_shape(payload: &[u8]) -> Option<CursorShape> {
         b"1" => Some(CursorShape::Bar),
         b"2" => Some(CursorShape::Underline),
         _ => None,
+    }
+}
+
+/// Only the regular clipboard. No reads, primary selection, cut buffers
+/// or multiple selections. The adapter validates the encoded bytes.
+pub(crate) fn clipboard_write(ctx: &mut Ctx<'_>, payload: &[u8]) {
+    let Some(text) = payload
+        .strip_prefix(b"c;")
+        .or_else(|| payload.strip_prefix(b";"))
+    else {
+        return;
+    };
+    if text != b"?" {
+        ctx.emit(Event::ClipboardWrite(text.to_vec()));
     }
 }
 

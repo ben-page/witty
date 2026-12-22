@@ -7,7 +7,7 @@ use crate::state::Screen;
 
 /// The last column of the screen.
 fn last_column(screen: &Screen) -> u16 {
-    screen.grid.size().cols() - 1
+    screen.last_col()
 }
 
 /// Moves to the next tab stop, or the last column. A pending wrap stays (xterm's `TabToNextStop`).
@@ -58,7 +58,9 @@ pub(crate) fn backward_tab(ctx: &mut Ctx<'_>, n: NonZeroU16) {
     let screen = ctx.screen();
     for _ in 0..n {
         let before = screen.cursor.col();
-        screen.cursor.tab_to(screen.tabs.previous(before));
+        screen
+            .cursor
+            .tab_to(screen.tabs.previous(before).max(screen.first_col()));
         if screen.cursor.col() == before {
             break;
         }
@@ -70,6 +72,12 @@ pub(crate) fn backward_tab(ctx: &mut Ctx<'_>, n: NonZeroU16) {
 pub(crate) fn clear_tab_stop(ctx: &mut Ctx<'_>) {
     let screen = ctx.screen();
     screen.tabs.clear(screen.cursor.col());
+}
+
+/// DECST8C clears even hidden stops and sets new stops within the current width.
+pub(crate) fn reset_tab_stops(ctx: &mut Ctx<'_>) {
+    let screen = ctx.screen();
+    screen.tabs.reset_visible(screen.grid.size().cols());
 }
 
 /// Clears every tab stop (`TBC 3`).

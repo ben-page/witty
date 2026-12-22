@@ -1,5 +1,8 @@
 //! VT byte writers shared by the parser, the input encoders and the state writer.
 
+mod sgr;
+pub(crate) use sgr::write_sgr;
+
 /// The escape byte.
 pub(crate) const ESC: u8 = 0x1b;
 

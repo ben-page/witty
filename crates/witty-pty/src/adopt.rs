@@ -69,6 +69,7 @@ impl TerminalHandle {
             cols,
             rows,
             emulator: EmulatorSettings {
+                colors: None,
                 scrollback,
                 kitty_keyboard,
             },

@@ -342,6 +342,7 @@ fn reply_flood_is_bounded() {
         cols: 80,
         rows: 24,
         emulator: EmulatorSettings {
+            colors: None,
             scrollback: 100,
             ..EmulatorSettings::default()
         },
@@ -451,6 +452,7 @@ fn blocked_writer(
         cols: 80,
         rows: 24,
         emulator: EmulatorSettings {
+            colors: None,
             scrollback: 100,
             ..EmulatorSettings::default()
         },
@@ -546,6 +548,7 @@ fn reader_panic_kills_child_and_reports_exit_once() {
         cols: 80,
         rows: 24,
         emulator: EmulatorSettings {
+            colors: None,
             scrollback: 100,
             ..EmulatorSettings::default()
         },
@@ -600,6 +603,7 @@ fn spec_in(shell: &[&str], cwd: Option<String>) -> SpawnSpec {
         cols: 80,
         rows: 24,
         emulator: EmulatorSettings {
+            colors: None,
             scrollback: 100,
             ..EmulatorSettings::default()
         },

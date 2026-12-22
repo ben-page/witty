@@ -84,6 +84,7 @@ pub fn launch_args(
         cols: 80,
         rows: 24,
         emulator: EmulatorSettings {
+            colors: None,
             scrollback: 1000,
             kitty_keyboard: false,
         },

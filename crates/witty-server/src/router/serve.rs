@@ -178,6 +178,7 @@ impl Router {
             return Turn::Aborted;
         }
         self.expire_drop();
+        self.expire_clipboard();
         self.settle_reattach();
         // A tab waiting for its placement waits out an upgrade too, and an abort's replay (see `takeover`).
         let serving = !self.takeover.is_active() && !self.takeover.replaying();

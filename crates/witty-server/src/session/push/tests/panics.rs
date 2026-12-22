@@ -46,7 +46,7 @@ fn a_panicking_snapshot_skips_that_terminal_and_reports_it() {
     let reads = std::cell::Cell::new(0_u32);
     let mut snap = |g: TermGuard<'_>,
                     id: TerminalId,
-                    full: (&mut bool, &mut Option<u64>, bool, &[Pos]),
+                    full: SnapshotState<'_>,
                     seq: u64,
                     now: Instant,
                     s: &mut Scratch| {

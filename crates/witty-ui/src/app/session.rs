@@ -262,6 +262,20 @@ impl ClientApp {
                     self.mirror.apply_layout_panels(&choices);
                 }
             }
+            ServerMsg::ClipboardQuestion {
+                term,
+                request,
+                bytes,
+            } => {
+                self.ask_clipboard(term, request, bytes);
+            }
+            ServerMsg::ClipboardWrite {
+                term,
+                request,
+                text,
+            } => {
+                self.apply_clipboard(term, request, text.into_string());
+            }
             ServerMsg::HostingResult {
                 workspace,
                 tab,

@@ -373,3 +373,33 @@ cells = [
   { row = 0, col = 0, link = { uri = "https://a", id = "x" } },
   { row = 0, col = 1, link = "none" },
 ]
+
+[[case]]
+name = "osc99_support_needs_a_payload_separator"
+covers = ["`OSC 99`"]
+size = [10, 1]
+steps = [ { bytes = '\e]99;i=x:p=?\x07\e]99;i=q:p=?;\e\\' } ]
+principle = 4
+sources = [
+  "kitty desktop notifications (https://sw.kovidgoyal.net/kitty/desktop-notifications/#querying-for-support): \"<OSC> 99 ; i=<some identifier> : p=? ; <terminator>\"",
+  "witty-vt inventory (docs/engineering/vt-inventory.md), OSC 99: \"Witty's scanner parses it today. The `p=?` capability query: v2.\"",
+]
+[case.expect]
+output = [ { event = 'notify-99 i=q:p=?;' } ]
+
+[[case]]
+name = "osc52_requests_only_the_regular_clipboard_and_never_replies"
+covers = ["`OSC 52 ; Pc ; base64`", "`OSC 52 ; Pc ; ?`", "`OSC 52 ; Pc ; base64 ST`"]
+size = [10, 1]
+steps = [
+  { bytes = '\e]52;c;?\x07\e]52;p;cA==\x07\e]52;c;e' },
+  { bytes = 'A==\x07\e]52;;\e\\' },
+]
+principle = 5
+sources = [
+  "xterm ctlseqs (https://invisible-island.net/xterm/ctlseqs/ctlseqs.html), OSC 52: \"Normally this is a string encoded in base64 (RFC-4648).\"",
+  "witty-vt inventory (docs/engineering/vt-inventory.md), OSC 52: \"Only c or the empty selector requests a clipboard write. An empty payload requests a clear.\"",
+  "witty-vt ruling principles (docs/engineering/witty-vt/principles.md): \"**Security beats compatibility** (no title reports; clipboard reads off by default; paste sanitizing).\"",
+]
+[case.expect]
+output = [ { event = 'clipboard-write eA==' }, { event = 'clipboard-clear' } ]

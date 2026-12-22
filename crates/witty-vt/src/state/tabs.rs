@@ -81,6 +81,14 @@ impl TabStops {
         }
     }
 
+    /// Replaces custom stops with the default stops in the visible columns only (DECST8C).
+    pub(crate) fn reset_visible(&mut self, cols: u16) {
+        self.clear_all();
+        for col in (INTERVAL..cols).step_by(usize::from(INTERVAL)) {
+            self.set(col);
+        }
+    }
+
     /// Clears every stop, including those of columns a later grow adds.
     pub(crate) fn clear_all(&mut self) {
         self.stops.fill(0);

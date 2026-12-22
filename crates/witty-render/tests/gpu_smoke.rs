@@ -675,3 +675,50 @@ fn a_view_the_frame_did_not_prepare_gives_its_buffer_back() {
         .poll(wgpu::PollType::wait_indefinitely())
         .expect("the device finishes the uploads");
 }
+
+#[test]
+#[ignore = "needs a GPU"]
+fn terminal_palette_and_underline_styles_repaint_existing_cells() {
+    use witty_protocol::ScreenColors;
+    let (device, queue) = headless_device();
+    let shared = test_shared(&device, &FontSettings::default(), &ColorScheme::default());
+    let (cw, ch) = shared.cell_size();
+    let mut res = RenderResources::new(shared);
+    let mut grid = GridView::new(6, 1);
+    for (i, kind) in [0, flags::DOUBLE, flags::CURLY, flags::DOTTED, flags::DASHED]
+        .iter()
+        .enumerate()
+    {
+        let mut s = style(Color::Default, Color::Default, flags::UNDERLINE | kind);
+        s.underline_color = Color::Indexed(200);
+        *cell_mut(&mut grid, i) = cell(" ", s);
+    }
+    let size = ((cw * 6.0) as u32, ch as u32);
+    let draw = |res: &mut RenderResources, grid: &mut GridView| {
+        draw_offscreen(&device, &queue, res, grid, size)
+    };
+    let (before, _) = draw(&mut res, &mut grid);
+    let mut colors = ScreenColors::default();
+    colors.indexed = [(200, [31, 62, 93])].into();
+    colors.background = Some([3, 5, 7]);
+    colors.foreground = Some([11, 13, 17]);
+    grid.colors = Some(colors);
+    let (pixels, stride) = draw(&mut res, &mut grid);
+    assert_eq!(pixels[..3], [3, 5, 7]);
+    let mut patterns = std::collections::HashSet::new();
+    for col in 0..5 {
+        let mut mask = Vec::new();
+        for y in 0..ch as u32 {
+            for x in 0..cw as u32 {
+                let i = (y * stride + (x + col * cw as u32) * 4) as usize;
+                mask.push(pixels[i..i + 3] == [31, 62, 93]);
+            }
+        }
+        assert!(mask.contains(&true), "no underline on cell {col}");
+        assert!(patterns.insert(mask), "duplicate pattern on cell {col}");
+    }
+    grid.colors.as_mut().unwrap().reverse = true;
+    assert_eq!(draw(&mut res, &mut grid).0[..3], [11, 13, 17]);
+    grid.colors = None;
+    assert_eq!(draw(&mut res, &mut grid).0, before);
+}

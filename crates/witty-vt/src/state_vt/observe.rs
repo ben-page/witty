@@ -61,6 +61,7 @@ pub(crate) struct ObservedScreen {
 pub(crate) struct Observed {
     /// The writer's precondition: the target is built from the same configuration, size included.
     pub(crate) config: Config,
+    pub(crate) overrides: crate::ColorOverrides,
     pub(crate) primary: ObservedScreen,
     pub(crate) alternate: ObservedScreen,
     pub(crate) active: ScreenKind,
@@ -92,6 +93,7 @@ pub(crate) fn observe(t: &Terminal) -> Observed {
     // because recreating it prints a character; `sync`, a synchronized update's deadline and counts, and `viewport`,
     // the host's scroll position, which a new server starts fresh. Mode `?2026` itself is in `modes`.
     let State {
+        colors: crate::colors::Colors { overrides, base: _ }, // The host supplies the current base palette.
         config,
         cell_pixels: _, // Supplied by the next window resize.
         graphics: _,    // Encoded images and pending transfers expire at server upgrade.
@@ -144,6 +146,7 @@ pub(crate) fn observe(t: &Terminal) -> Observed {
     };
     Observed {
         config: config.clone(),
+        overrides: overrides.clone(),
         primary,
         alternate,
         active,

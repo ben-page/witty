@@ -48,7 +48,7 @@ impl Seen {
         Self {
             cursor: cursor_state(state),
             modes: state.modes,
-            kitty: kitty_flags(state),
+            kitty: state.kitty_flags(),
         }
     }
 }
@@ -66,6 +66,26 @@ pub struct Terminal {
 }
 
 impl Terminal {
+    /// Host base colors, if installed, and terminal-local program overrides.
+    #[must_use]
+    pub fn colors(&self) -> (Option<crate::TerminalColors>, &crate::ColorOverrides) {
+        (self.state.colors.base, &self.state.colors.overrides)
+    }
+
+    /// Installs the host palette, preserving program overrides. Returns a subscribed
+    /// theme notification for a change of light/dark preference.
+    pub fn set_colors(&mut self, colors: crate::TerminalColors) -> Option<Vec<u8>> {
+        let old = self.state.colors.base.replace(colors);
+        if old == Some(colors) {
+            return None;
+        }
+        self.state.screens.active_mut().grid.mark_all();
+        (old.is_some_and(|previous| previous.light != colors.light)
+            && self.state.modes.dec(crate::DecMode::ThemeReports)
+            && self.state.config.replies.contains(crate::ReplyKind::Status))
+        .then(|| self.state.colors.report().to_vec())
+    }
+
     /// A blank terminal configured by `config`.
     #[must_use]
     pub fn new(config: Config) -> Self {
@@ -109,7 +129,7 @@ impl Terminal {
     #[must_use]
     pub fn state_as_vt(&self) -> Vec<u8> {
         let mut out = Vec::new();
-        state_vt::write(&self.state, &self.parser, &mut out);
+        state_vt::write(&self.state, &self.parser, self.hooked.pending(), &mut out);
         out
     }
 
@@ -172,7 +192,7 @@ impl Terminal {
     /// The kitty keyboard flags of the active screen; empty when the feature is off.
     #[must_use]
     pub fn kitty_flags(&self) -> KittyFlags {
-        kitty_flags(&self.state)
+        self.state.kitty_flags()
     }
 
     /// The cursor of the active screen.
@@ -504,15 +524,7 @@ impl Terminal {
             state,
             seen: _,
         } = self;
-        (parser, *hooked, state)
-    }
-}
-
-fn kitty_flags(state: &State) -> KittyFlags {
-    if state.config.features.kitty_keyboard {
-        state.screens.active().kitty.current()
-    } else {
-        KittyFlags::empty()
+        (parser, hooked.clone(), state)
     }
 }
 

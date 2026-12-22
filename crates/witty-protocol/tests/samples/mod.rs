@@ -173,7 +173,11 @@ fn term_update() -> TermUpdate {
     let mut style = Style::default();
     style.fg = Color::Rgb(1, 2, 3);
     style.bg = Color::Indexed(4);
-    style.flags = 33;
+    style.flags = witty_protocol::flags::BOLD
+        | witty_protocol::flags::WIDE
+        | witty_protocol::flags::UNDERLINE
+        | witty_protocol::flags::CURLY;
+    style.underline_color = Color::Indexed(197);
     let mut run = Run::default();
     run.style = style;
     run.text = "日e".into();
@@ -196,6 +200,11 @@ fn term_update() -> TermUpdate {
     update.rows = 24;
     update.changed = vec![row];
     update.full = true;
+    let mut colors = witty_protocol::ScreenColors::default();
+    colors.background = Some([14, 15, 16]);
+    colors.indexed = [(197, [13, 128, 240])].into();
+    colors.reverse = true;
+    update.colors = Some(Box::new(colors));
     update.cursor.row = 1;
     update.cursor.col = 2;
     update.cursor.visible = true;
@@ -833,6 +842,17 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
                 query: Box::new(witty_protocol::hosting::HostingQuery::Discover),
             },
         ),
+        m(
+            "DesktopTheme",
+            ClientMsg::DesktopTheme { light: Some(true) },
+        ),
+        m(
+            "ClipboardAnswer",
+            ClientMsg::ClipboardAnswer {
+                request: 3,
+                allow: true,
+            },
+        ),
     ];
     WireEnum {
         name: "ClientMsg",
@@ -911,6 +931,8 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
             ("Broadcast", 71),
             ("OpenLayout", 72),
             ("ArrangePane", 73),
+            ("ClipboardAnswer", 74),
+            ("DesktopTheme", 75),
         ],
         samples,
         labels: labels!(
@@ -990,6 +1012,8 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
                 ClientMsg::Broadcast { .. } => "Broadcast",
                 ClientMsg::OpenLayout { .. } => "OpenLayout",
                 ClientMsg::ArrangePane { .. } => "ArrangePane",
+                ClientMsg::ClipboardAnswer { .. } => "ClipboardAnswer",
+                ClientMsg::DesktopTheme { .. } => "DesktopTheme",
             ]
         ),
     }
@@ -1303,6 +1327,22 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
                 answer: Box::new(witty_protocol::hosting::HostingAnswer::DeleteCancelled),
             },
         ),
+        m(
+            "ClipboardQuestion",
+            ServerMsg::ClipboardQuestion {
+                term: term(1),
+                request: 3,
+                bytes: 2,
+            },
+        ),
+        m(
+            "ClipboardWrite",
+            ServerMsg::ClipboardWrite {
+                term: term(1),
+                request: 3,
+                text: WireText::cut("hi"),
+            },
+        ),
     ];
     WireEnum {
         name: "ServerMsg",
@@ -1349,6 +1389,8 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
             ("Installed", 39),
             ("HostingResult", 40),
             ("LayoutPanels", 41),
+            ("ClipboardQuestion", 42),
+            ("ClipboardWrite", 43),
         ],
         samples,
         labels: labels!(
@@ -1396,6 +1438,8 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
                 ServerMsg::Installed {..} => "Installed",
                 ServerMsg::HostingResult { .. } => "HostingResult",
                 ServerMsg::LayoutPanels { .. } => "LayoutPanels",
+                ServerMsg::ClipboardQuestion { .. } => "ClipboardQuestion",
+                ServerMsg::ClipboardWrite { .. } => "ClipboardWrite",
             ]
         ),
     }

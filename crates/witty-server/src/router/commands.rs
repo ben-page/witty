@@ -175,6 +175,14 @@ impl Router {
                 }
                 return;
             }
+            ClientMsg::DesktopTheme { light } => {
+                self.set_desktop_theme(w, light);
+                return;
+            }
+            ClientMsg::ClipboardAnswer { request, allow } => {
+                self.answer_clipboard(w, request, allow);
+                return;
+            }
             ClientMsg::Hosting {
                 workspace,
                 tab,
@@ -458,6 +466,8 @@ impl Router {
             | ClientMsg::GitAction { .. }
             | ClientMsg::GitRead { .. }
             | ClientMsg::Hosting { .. }
+            | ClientMsg::DesktopTheme { .. }
+            | ClientMsg::ClipboardAnswer { .. }
             | ClientMsg::SelectTab { .. }
             | ClientMsg::MoveTab { .. }
             | ClientMsg::RenameTab { .. }
@@ -530,10 +540,15 @@ impl Router {
                 }
                 TermEvent::Shell(mark) => restatused |= self.shell_mark(t, mark),
                 TermEvent::ProgramStatus(r) => {
+                    // A full terminal reset clears the root program status.
+                    if r.state == witty_core::ReportState::Clear && r.id.is_none() {
+                        self.clipboard.cancel(t);
+                    }
                     restatused |= self.status.apply(t, StatusInput::Report(r), now);
                     reported = true;
                 }
                 TermEvent::Bell => restatused |= self.status.apply(t, StatusInput::Bell, now),
+                TermEvent::ClipboardWrite(text) => self.ask_clipboard(t, text),
                 TermEvent::Notification(n) => {
                     restatused |= self.program_notification(t, &n, now);
                 }

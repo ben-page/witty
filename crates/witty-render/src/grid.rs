@@ -38,8 +38,14 @@ pub(crate) const KIND_FILL: u32 = 0;
 pub(crate) const KIND_MASK: u32 = 1;
 pub(crate) const KIND_COLOR: u32 = 2;
 
-/// One GPU quad. UVs are in texels of the atlas (the shader normalizes them), color is
-/// premultiplied RGBA8.
+// Pattern kinds share one fixed underline slot with single underline.
+const KIND_DOUBLE: u32 = 3;
+const KIND_CURLY: u32 = 4;
+const KIND_DOTTED: u32 = 5;
+const KIND_DASHED: u32 = 6;
+
+/// One GPU quad. Glyph UVs are atlas texels. Pattern UVs are in line thicknesses.
+/// Color is premultiplied RGBA8.
 #[repr(C)]
 #[derive(Clone, Copy, Default, Pod, Zeroable, Debug, PartialEq)]
 pub(crate) struct Instance {
@@ -127,6 +133,8 @@ pub struct GridView {
     rows: u16,
     /// `rows * cols` cells, row-major, wide spacers included.
     cells: Vec<DecodedCell>,
+    /// Host colors and application overrides for this grid.
+    pub colors: Option<witty_protocol::ScreenColors>,
     /// Cursor.
     pub cursor: CursorView,
     /// Rows changed since the last `prepare`, each once.
@@ -273,6 +281,31 @@ fn fill(x: f32, y: f32, w: f32, h: f32, color: [u8; 4]) -> Instance {
         uv: [0.0; 4],
         color,
         kind: KIND_FILL,
+    }
+}
+
+/// Keep phase aligned across adjacent cells, including wide characters.
+fn underline(x: f32, y: f32, width: f32, m: &CellMetrics, flags: u16, color: Rgb) -> Instance {
+    let kind = match flags & flags::UNDERLINE_KIND {
+        flags::DOUBLE => KIND_DOUBLE,
+        flags::CURLY => KIND_CURLY,
+        flags::DOTTED => KIND_DOTTED,
+        flags::DASHED => KIND_DASHED,
+        _ => return fill(x, y + m.underline_y, width, m.line_th, premul(color, 1.0)),
+    };
+    let th = m.line_th.max(1.);
+    let (top, h) = if matches!(kind, KIND_DOUBLE | KIND_CURLY) {
+        (
+            (m.underline_y - th).clamp(0., (m.h - 3. * th).max(0.)),
+            3. * th,
+        )
+    } else {
+        (m.underline_y, th)
+    };
+    Instance {
+        kind,
+        uv: [x / th, 0., (x + width) / th, h / th],
+        ..fill(x, y + top, width, h, premul(color, 1.))
     }
 }
 
@@ -688,7 +721,11 @@ fn build_cells<P: GlyphPlan>(
             slots[UNDERLINE_SLOT] =
                 fill(x, y + m.underline_y, width, m.line_th, premul(color, 1.0));
         } else if cell.style.flags & flags::UNDERLINE != 0 {
-            slots[UNDERLINE_SLOT] = fill(x, y + m.underline_y, width, m.line_th, fg_px);
+            let ink = match cell.style.underline_color {
+                witty_protocol::Color::Default => fg,
+                color => palette.color(color, true),
+            };
+            slots[UNDERLINE_SLOT] = underline(x, y, width, &m, cell.style.flags, ink);
         }
         if cell.style.flags & flags::STRIKE != 0 {
             slots[STRIKE_SLOT] = fill(x, y + m.strike_y, width, m.line_th, fg_px);

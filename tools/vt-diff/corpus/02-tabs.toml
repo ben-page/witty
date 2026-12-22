@@ -173,3 +173,17 @@ sources = [
 screen = ["                   X"]
 cursor = [0, 19]
 pending_wrap = true
+
+[[case]]
+name = "decst8c_replaces_custom_stops"
+covers = ["`CSI ? 5 W`", "Tab stops"]
+size = [19, 1]
+steps = [ { bytes = '\e[3g\e[5G\eH\e[?5W\r\tX\tY' } ]
+principle = 1
+sources = [
+  "xterm ctlseqs (https://invisible-island.net/xterm/ctlseqs/ctlseqs.html), DECST8C: \"Reset tab stops to start with column 9, every 8 columns\"",
+  "xterm charproc.c, CASE_DECST8C (fe8ad11, line 5947): 'TabZonk(xw->tabs); ... item = (count + 1) * 8; if (item > screen->max_col) break; TabSet(xw->tabs, item);'",
+]
+[case.expect]
+screen = ["        X       Y"]
+cursor = [0, 17]

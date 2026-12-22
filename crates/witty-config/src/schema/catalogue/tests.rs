@@ -486,7 +486,7 @@ fn every_documented_key_has_an_entry() {
         "profiles.shortcut",
         "profiles.agent",
         "profiles.split",
-        "profiles.split",
+        "profiles.schemes",
     ];
     for e in entries() {
         assert!(

@@ -154,6 +154,8 @@ fn command_terminal(msg: &ClientMsg) -> Option<TerminalId> {
             | ClientMsg::GitRead { .. }
         | ClientMsg::GitAction { .. }
         | ClientMsg::Hosting { .. }
+        | ClientMsg::DesktopTheme { .. }
+            | ClientMsg::ClipboardAnswer { .. }
         | ClientMsg::SelectTab { .. }
         | ClientMsg::MoveTab { .. }
         | ClientMsg::RenameTab { .. }
@@ -235,6 +237,8 @@ fn command_window(msg: &ClientMsg, w: WindowId) -> Option<WindowId> {
         | ClientMsg::GitAction { .. }
         | ClientMsg::GitRead { .. }
         | ClientMsg::Hosting { .. }
+        | ClientMsg::DesktopTheme { .. }
+        | ClientMsg::ClipboardAnswer { .. }
         | ClientMsg::SelectTab { .. }
         | ClientMsg::MoveTab { .. }
         | ClientMsg::RenameTab { .. }

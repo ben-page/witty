@@ -349,6 +349,8 @@ impl Outbox {
             | ServerMsg::GitExpired { .. }
             | ServerMsg::LayoutPanels { .. }
             | ServerMsg::HostingResult { .. }
+            | ServerMsg::ClipboardQuestion { .. }
+            | ServerMsg::ClipboardWrite { .. }
             | ServerMsg::Placed { .. }) => {
                 drop(slot);
                 return self.latest.count(|| queued_size(&other))

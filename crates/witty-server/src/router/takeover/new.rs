@@ -221,6 +221,7 @@ impl Router {
             Ok(kept) => kept,
             Err(why) => return self.abort_incoming(&why),
         };
+        self.refresh_colors();
         // `Ready` is the takeover thread's stage: it says `Abort` in `Ready`'s place.
         if self.injected(TakeoverStage::Restore) {
             return;

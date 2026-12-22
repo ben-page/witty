@@ -15,15 +15,41 @@ a corpus case in `tools/vt-diff/corpus/01-*.toml` with the quotes.
 - **A zero-width mark at column 0 is dropped**, also right after a soft wrap.
 - **Combining marks are stored decomposed** in the cell's extras; xterm precomposes them (`normalizedChars`).
 
+### Grapheme clusters and margins
+
+Mode 2027 opts into extended grapheme clusters. Witty checks the preceding cell and its
+stored scalars with the new character across feed boundaries. It uses the locked Unicode 17
+segmenter with the Unicode 18 width table. Newly assigned sequences may split differently.
+Legacy width remains the default. A selector or second regional indicator can promote a
+narrow cell to wide and wrap it at the right edge. The engine keeps at most 32 additional
+scalars in a cell. The wire carries up to 16. Copy reads the engine's text.
+
+Mode 69 (DECLRMM) enables DECSLRM (`CSI left ; right s`). With mode 69 off, `CSI s`
+saves the cursor. Origin mode makes the top left of the rectangle the origin. Backward
+and forward index (`ESC 6` and `ESC 9`) shift the region at its edges. Scrolling a
+partial-width rectangle leaves the side columns in place and adds no scrollback.
+Resize resets the margins. The state writer restores margins on handoff.
+
 ## Modes, replies, events and synchronized updates
 
 Case rulings: `tools/vt-diff/corpus/03-*.toml`.
 
-- **Replies** are built in `ops::reply` (device attributes, status and mode reports, text-area size) and, for the
-  kitty query, in `ops::keyboard`. All go through `Ctx::reply`, which applies the `Config::replies` policy.
-- **OSC payloads are reported raw** and the host validates them ([principles](principles.md) § Scope). The engine
-  parses two: OSC 9;4 progress and OSC 50 cursor shape. It bounds one: titles (`MAX_TITLE_BYTES`,
-  `TITLE_STACK_DEPTH`).
+- **Replies** go through `Ctx::reply`, which applies `Config::replies`. The kitty keyboard query lives in
+  `ops::keyboard`, XTGETTCAP in `ops::termcap` and other device and mode queries in `ops::reply`.
+- **Cursor position.** DECXCPR uses DSR 6's policy and coordinates and includes page 1. The inventory selects the
+  three-field response that xterm uses for a VT330 or VT420 even though Witty's primary attributes say VT220.
+- **Mode reports.** XTQMODKEYS answers resource 4 with the live `modifyOtherKeys` setting. DECRQSS reports SGR
+  without a hyperlink, cursor shape and blink (0 for the host's shape), vertical and horizontal margins, rows (`*|`) and
+  `>4m`. Unimplemented selectors get a negative reply. SGR and cursor codes share the state writer's encoders.
+- **Opt-in identity and capability reports.** XTVERSION identifies Witty with the configured package version.
+  XTGETTCAP reports `TN`/`name` as the child's `TERM`, `Co`/`colors` as 256 and `RGB` as 8. It uses the live
+  key encoder for arrows, Home, End, Page Up and Down, Insert, Delete, Backspace and function keys. Each response
+  ends at the first unknown name, which is echoed in hex without a value. The success flag describes the first
+  name, as in xterm. A malformed request yields a negative reply with no reflected bytes. These two reply kinds
+  are off in `V1_DEFAULT`. Witty enables both in the adapter. Conformance cases enable them with `config.replies_on` and use a fixed sample version.
+- **OSC payloads** sent to the host for validation include raw clipboard data and notification fields.
+  The engine handles progress, cursor shape, [colors](#color-operations) and the bounded title stack
+  (`MAX_TITLE_BYTES`, `TITLE_STACK_DEPTH`).
 - **Synchronized updates.** The `?2026` flag records the program's request; `SyncState` holds presentation until the
   program ends the update, the host calls `flush_sync`, or a `feed` or `take_damage` whose `now` is at or past the
   deadline ends it. Each begin re-arms the deadline 1 s from its `now`, never past a cap 2 s after the first begin
@@ -77,6 +103,26 @@ Case rulings: `tools/vt-diff/corpus/03-*.toml`.
   erase style and saved cursor of both screens, and frees the rest for reuse. Any new holder of a `StyleId` outside
   those must join the roots, and an embedder must not keep an id across feeds.
 - `TabStops` mirrors xterm's fixed array: column 0 never holds a stop, shrinking forgets nothing, TBC 3 also covers
-  columns a later grow adds, and untracked columns get a stop every eighth column.
+  columns a later grow adds, and untracked columns ordinarily get a stop every eighth column. DECST8C (5, zero
+  or omitted) clears every stop, then sets stops at columns 9, 17 and so on within the current width. A later
+  grow adds no stops beyond that width (xterm-snapshots fe8ad11, `CASE_DECST8C`).
 - `note_control` runs before every control, ESC, CSI other than REP, OSC and DCS and forgets `last_printed`, so REP
   repeats the last graphic character only if nothing but printing came between.
+
+## Color operations
+
+The host supplies the current profile palette with `Terminal::set_colors`. See [Terminal palette](storage.md#terminal-palette) for the initial state.
+CSI ? 996 n requests the light or dark preference. A subscriber (mode 2031) also gets a
+report when that preference changes. Status reply policy controls both reports and color queries.
+
+OSC 4, 10, 11 and 12 accept hexadecimal #RGB through #RRRRGGGGBBBB and rgb:r/g/b with
+one to four hexadecimal digits per channel. A single OSC 4 processes up to 256 pairs,
+even if a query repeats the same index. OSC 104 clears specific indexed overrides, or all
+of them without parameters. OSC 110–112 reset the foreground, background and cursor
+respectively. Resets reveal the latest host palette. Both screens share the overrides.
+The state writer preserves overrides and subscriptions on handoff. RIS clears them.
+
+Mode 5 exchanges the default foreground and background, ANSI black and white and their
+bright counterparts when drawing. Indexed and explicit RGB values in cells stay intact.
+The renderer resolves SGR 58 independently of the text foreground for each of the five
+underline styles. Hover and armed link colors still take precedence.

@@ -72,11 +72,12 @@ enum Key {
     Shortcut,
     Agent,
     Split,
+    Schemes,
 }
 
 impl Key {
     /// Every key, in the docs' order: a rewritten table's order.
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::Name,
         Self::Icon,
         Self::Command,
@@ -85,6 +86,7 @@ impl Key {
         Self::Shortcut,
         Self::Agent,
         Self::Split,
+        Self::Schemes,
     ];
 
     /// The key's name in a `[[profiles]]` table.
@@ -98,6 +100,7 @@ impl Key {
             Self::Shortcut => "shortcut",
             Self::Agent => "agent",
             Self::Split => "split",
+            Self::Schemes => "schemes",
         }
     }
 }
@@ -128,6 +131,10 @@ fn key_value(p: &Profile, key: Key) -> Option<Value> {
         }),
         Key::Shortcut => text(&p.shortcut),
         Key::Agent => text(&p.agent),
+        Key::Schemes => p
+            .schemes
+            .as_ref()
+            .map(|pair| Value::Array(pair.iter().map(String::as_str).collect())),
         Key::Split => p.split.map(|s| {
             Value::from(match s {
                 ProfileSplit::Duplicate => "duplicate",

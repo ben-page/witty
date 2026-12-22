@@ -71,6 +71,8 @@ pub struct Identity {
     pub da2_kind: u16,
     /// The firmware version in the secondary device attributes reply.
     pub da2_version: u32,
+    /// Package version for XTVERSION. The host supplies a printable version string.
+    pub version: &'static str,
 }
 
 impl Default for Identity {
@@ -79,6 +81,7 @@ impl Default for Identity {
             da1: vec![62, 4, 22],
             da2_kind: 1,
             da2_version: 0,
+            version: env!("CARGO_PKG_VERSION"),
         }
     }
 }
@@ -101,11 +104,15 @@ pub enum ReplyKind {
     TextAreaSize,
     /// The kitty keyboard flags (`CSI ? u`).
     KittyKeyboard,
+    /// Name and version (XTVERSION).
+    Version,
+    /// Hex-encoded terminal capabilities (XTGETTCAP).
+    Capabilities,
 }
 
 impl ReplyKind {
     /// Every kind, in declaration order.
-    pub const ALL: [ReplyKind; 7] = [
+    pub const ALL: [ReplyKind; 9] = [
         Self::PrimaryAttributes,
         Self::SecondaryAttributes,
         Self::Status,
@@ -113,6 +120,8 @@ impl ReplyKind {
         Self::ModeReport,
         Self::TextAreaSize,
         Self::KittyKeyboard,
+        Self::Version,
+        Self::Capabilities,
     ];
 
     /// The kebab-case name of the kind, as the conformance case format spells it.
@@ -126,6 +135,8 @@ impl ReplyKind {
             Self::ModeReport => "mode-report",
             Self::TextAreaSize => "text-area-size",
             Self::KittyKeyboard => "kitty-keyboard",
+            Self::Version => "version",
+            Self::Capabilities => "capabilities",
         }
     }
 
@@ -220,13 +231,10 @@ mod tests {
                 .without(ReplyKind::Status)
                 .contains(ReplyKind::Status)
         );
-        assert!(
-            ReplyKind::ALL
-                .iter()
-                .all(|kind| ReplyKinds::V1_DEFAULT.contains(*kind)),
-            "V1_DEFAULT is every kind there is today; a new kind needs a decision and a line here"
-        );
-        assert_eq!(ReplyKinds::V1_DEFAULT.0, (1 << ReplyKind::ALL.len()) - 1);
+        for kind in ReplyKind::ALL {
+            let opt_in = matches!(kind, ReplyKind::Version | ReplyKind::Capabilities);
+            assert_eq!(ReplyKinds::V1_DEFAULT.contains(kind), !opt_in, "{kind:?}");
+        }
     }
 
     #[test]
@@ -241,6 +249,8 @@ mod tests {
                 "mode-report",
                 "text-area-size",
                 "kitty-keyboard",
+                "version",
+                "capabilities",
             ]
         );
     }

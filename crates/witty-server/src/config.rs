@@ -193,6 +193,8 @@ pub struct LiveSettings {
     pub status: StatusThresholds,
     /// `[notifications] enabled || [tray] enabled`.
     pub helper_wanted: bool,
+    /// Opt-in per-profile terminal palettes in light, dark order.
+    pub schemes: std::collections::HashMap<String, [witty_term::TerminalColors; 2]>,
 }
 
 impl LiveSettings {
@@ -204,12 +206,14 @@ impl LiveSettings {
             shell,
             fallback_shells: Vec::new(),
             emulator: EmulatorSettings {
+                colors: None,
                 scrollback: DEFAULT_SCROLLBACK,
                 kitty_keyboard: true,
             },
             shell_integration: true,
             status: StatusThresholds::default(),
             helper_wanted: false,
+            schemes: std::collections::HashMap::new(),
         }
     }
 }

@@ -18,12 +18,14 @@ fn base() -> LiveSettings {
         shell: vec!["/bin/sh".into()],
         fallback_shells: Vec::new(),
         emulator: EmulatorSettings {
+            colors: None,
             scrollback: 1000,
             kitty_keyboard: true,
         },
         shell_integration: true,
         status: StatusThresholds::default(),
         helper_wanted: true,
+        schemes: std::collections::HashMap::new(),
     }
 }
 
@@ -124,6 +126,7 @@ fn scrollback_and_shell_apply_to_new_terminals() {
     live.send(LiveSettings {
         shell: new_shell.clone(),
         emulator: EmulatorSettings {
+            colors: None,
             scrollback: 77,
             ..base().emulator
         },
@@ -140,4 +143,76 @@ fn scrollback_and_shell_apply_to_new_terminals() {
     assert_eq!(spec_of(&spawner, first).emulator.scrollback, 1000);
     assert_eq!(spec_of(&spawner, second).emulator.scrollback, 77);
     assert_eq!(spec_of(&spawner, first).shell, vec!["/bin/sh".to_owned()]);
+}
+
+#[test]
+fn changing_the_base_scheme_notifies_a_subscriber_only_on_transition() {
+    let colors = |light| witty_term::TerminalColors {
+        foreground: [100; 3],
+        background: [0; 3],
+        cursor: [200; 3],
+        selection: [100; 3],
+        palette: [[0; 3]; 16],
+        light,
+    };
+    let mut initial = base();
+    initial.emulator.colors = Some(colors(false));
+    let (server, spawner, live) = TestServer::scripted_live(|cfg| cfg.settings = initial.clone());
+    let (mut c, t) = attach(&server);
+    let terminal = script(&spawner, t);
+    terminal.output(b"\x1b[?2031h\x1b[?996n");
+    c.sync();
+    assert_eq!(terminal.take_replies(), b"\x1b[?997;1n");
+    initial.emulator.colors = Some(colors(true));
+    live.send(initial.clone()).expect("light");
+    c.sync();
+    assert_eq!(terminal.take_replies(), b"\x1b[?997;2n");
+    live.send(initial).expect("repeated light");
+    c.sync();
+    assert_eq!(terminal.take_replies(), b"");
+}
+
+#[test]
+fn desktop_theme_applies_only_to_paired_profiles_from_a_focused_window() {
+    let colors = |light| witty_term::TerminalColors {
+        foreground: [100; 3],
+        background: [0; 3],
+        cursor: [200; 3],
+        selection: [100; 3],
+        palette: [[0; 3]; 16],
+        light,
+    };
+    let (server, spawner, _live) = TestServer::scripted_live(|cfg| {
+        cfg.settings = base();
+        cfg.settings.emulator.colors = Some(colors(false));
+        cfg.settings
+            .schemes
+            .insert("Follow".into(), [colors(true), colors(false)]);
+    });
+    let (mut c, first) = attach(&server);
+    let unpaired = script(&spawner, first);
+    unpaired.output(b"\x1b[?2031h");
+    c.send(&ClientMsg::Launch {
+        spec: witty_protocol::LaunchSpec {
+            profile: witty_protocol::WireName::cut("Follow"),
+            ..Default::default()
+        },
+        place: witty_protocol::LaunchPlace::NewTab,
+    });
+    let ws = c.wait_workspace(|w| w.tabs.len() == 2);
+    let paired = script(&spawner, active_terms(&ws)[0]);
+    paired.output(b"\x1b[?2031h");
+    c.send(&ClientMsg::WindowFocused { focused: false });
+    c.send(&ClientMsg::DesktopTheme { light: Some(true) });
+    c.sync();
+    assert_eq!(paired.take_replies(), b"");
+    c.send(&ClientMsg::WindowFocused { focused: true });
+    c.send(&ClientMsg::DesktopTheme { light: Some(true) });
+    c.sync();
+    assert_eq!(paired.take_replies(), b"\x1b[?997;2n");
+    assert_eq!(unpaired.take_replies(), b"");
+    c.send(&ClientMsg::DesktopTheme { light: Some(true) });
+    c.send(&ClientMsg::DesktopTheme { light: None });
+    c.sync();
+    assert_eq!(paired.take_replies(), b"\x1b[?997;1n");
 }

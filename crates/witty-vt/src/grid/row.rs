@@ -312,16 +312,15 @@ impl Row {
 
     /// Inserts `n` copies of `blank` at `col`; the cells to its right move right with their zero-width
     /// characters, and the ones pushed off the end are dropped.
-    pub(crate) fn insert_cells(&mut self, col: usize, n: usize, blank: Cell) {
-        let len = self.cells.len();
+    pub(crate) fn insert_cells(&mut self, col: usize, n: usize, len: usize, blank: Cell) {
         if col >= len {
             return;
         }
         let shift = n.min(len - col);
-        self.cells[col..].rotate_right(shift);
+        self.cells[col..len].rotate_right(shift);
         self.cells[col..col + shift].fill(plain(blank));
         self.remap_zero_width(|c| {
-            if c < col {
+            if c < col || c >= len {
                 Some(c)
             } else {
                 c.checked_add(n).filter(|&moved| moved < len)
@@ -331,22 +330,40 @@ impl Row {
 
     /// Removes `n` cells at `col`; the cells to its right move left with their zero-width characters and
     /// `blank` fills the end. A leading spacer in the last column becomes a blank before it moves.
-    pub(crate) fn delete_cells(&mut self, col: usize, n: usize, blank: Cell) {
-        let len = self.cells.len();
+    pub(crate) fn delete_cells(&mut self, col: usize, n: usize, len: usize, blank: Cell) {
         if col >= len {
             return;
         }
-        self.blank_leading_spacer();
+        if len == self.len() {
+            self.blank_leading_spacer();
+        }
         let shift = n.min(len - col);
-        self.cells[col..].rotate_left(shift);
-        self.cells[len - shift..].fill(plain(blank));
+        self.cells[col..len].rotate_left(shift);
+        self.cells[len - shift..len].fill(plain(blank));
         self.remap_zero_width(|c| {
-            if c < col {
+            if c < col || c >= len {
                 Some(c)
             } else {
                 c.checked_sub(n).filter(|&moved| moved >= col)
             }
         });
+    }
+
+    /// Copy the cells in a rectangular scroll, leaving row metadata in
+    /// place. Keep remote origin conservative when mixing two rows.
+    pub(super) fn copy_columns(&mut self, src: &Self, range: Range<usize>) {
+        self.clear_zero_width(range.clone());
+        self.cells[range.clone()].copy_from_slice(&src.cells[range.clone()]);
+        if let Some(extras) = &src.extras {
+            for (col, marks) in &extras.zero_width {
+                if range.contains(col) {
+                    for c in marks.chars() {
+                        self.push_zero_width(*col, c);
+                    }
+                }
+            }
+        }
+        self.record_origin(src.is_elsewhere());
     }
 
     /// Makes the row `cols` blank cells with no metadata, reusing the cell buffer.
@@ -697,13 +714,13 @@ mod tests {
     fn insert_and_delete_cells_move_marks() {
         let mut row = row_of("abcde");
         row.push_zero_width(2, '\u{301}');
-        row.insert_cells(1, 2, Cell::BLANK);
+        row.insert_cells(1, 2, row.len(), Cell::BLANK);
         assert_eq!(text(&row), "a  bc");
         assert_eq!(row.zero_width(4), "\u{301}");
         assert!(row.cells()[4].has_extras());
         assert_eq!(row.zero_width(2), "");
 
-        row.delete_cells(0, 3, Cell::BLANK);
+        row.delete_cells(0, 3, row.len(), Cell::BLANK);
         assert_eq!(text(&row), "bc   ");
         assert_eq!(row.zero_width(1), "\u{301}");
         assert!(row.cells()[1].has_extras());
@@ -714,7 +731,7 @@ mod tests {
         let mut row = row_of("abcd ");
         row.put(4, Cell::BLANK.with_kind(CellKind::LeadingSpacer));
         row.set_wraps(true);
-        row.delete_cells(0, 1, Cell::BLANK);
+        row.delete_cells(0, 1, row.len(), Cell::BLANK);
         let kinds: Vec<_> = row.cells().iter().map(|cell| cell.kind()).collect();
         assert_eq!(kinds, [CellKind::Narrow; 5]);
         assert_eq!(text(&row), "bcd  ");
@@ -725,7 +742,7 @@ mod tests {
     fn cells_pushed_off_the_end_drop_their_marks() {
         let mut row = row_of("abc");
         row.push_zero_width(2, '\u{301}');
-        row.insert_cells(0, 1, Cell::BLANK);
+        row.insert_cells(0, 1, row.len(), Cell::BLANK);
         assert_eq!(text(&row), " ab");
         assert!((0..3).all(|col| row.zero_width(col).is_empty()));
         assert!(row.extras.is_none());

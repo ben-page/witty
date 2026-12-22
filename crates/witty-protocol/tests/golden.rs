@@ -42,8 +42,8 @@ fn assert_bytes<T: serde::Serialize>(msg: &T, want: &str) {
 }
 
 #[test]
-fn proto_version_is_57() {
-    assert_eq!(PROTO_VERSION, 57);
+fn proto_version_is_58() {
+    assert_eq!(PROTO_VERSION, 58);
     assert_bytes(
         &ClientMsg::ArrangePane {
             tab: TabId(2),
@@ -301,7 +301,7 @@ fn client_messages_are_pinned() {
             proto: PROTO_VERSION,
             client_version: "witty".into(),
         },
-        "08 00 00 00 00 39 05 77 69 74 74 79",
+        "08 00 00 00 00 3a 05 77 69 74 74 79",
     );
     // Appended in PROTO_VERSION 3: Attach is ClientMsg variant 20 (0x14),
     // ClaimDroppedTab variant 23 (0x17).
@@ -454,12 +454,12 @@ fn optional_row_starts_are_pinned() {
     u.row_starts = Some(vec![Pos::new(ScreenView::Primary, 300, 0)]);
     assert_bytes(
         &ServerMsg::TermUpdate(u.clone()),
-        "1e 00 00 00 03 07 00 04 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 01 00 ac 02 00 00 00 00 00",
+        "1f 00 00 00 03 07 00 04 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 01 00 ac 02 00 00 00 00 00 00",
     );
     u.row_starts = None;
     assert_bytes(
         &ServerMsg::TermUpdate(u),
-        "19 00 00 00 03 07 00 04 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00",
+        "1a 00 00 00 03 07 00 04 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00",
     );
 }
 
@@ -497,14 +497,14 @@ fn server_messages_are_pinned() {
     let mut unset = u.clone();
     assert_bytes(
         &ServerMsg::TermUpdate(u),
-        "34 00 00 00 03 07 ac 02 04 02 01 01 01 01 01 02 01 02 03 01 02 68 69 01 01 02 cc 81 00 01 02 01 00 00 00 01 00 00 00 00 00 05 01 02 00 ac 02 00 00 ac 02 50 00 0c 00 00",
+        "36 00 00 00 03 07 ac 02 04 02 01 01 01 01 01 02 01 02 03 00 01 02 68 69 01 01 02 cc 81 00 01 02 01 00 00 00 01 00 00 00 00 00 05 01 02 00 ac 02 00 00 ac 02 50 00 0c 00 00 00",
     );
     // Appended in PROTO_VERSION 6: `CursorShape::Unset` is variant 3, the
     // cursor's last byte (after row 1, col 2, visible).
     unset.cursor.shape = CursorShape::Unset;
     assert_bytes(
         &ServerMsg::TermUpdate(unset),
-        "34 00 00 00 03 07 ac 02 04 02 01 01 01 01 01 02 01 02 03 01 02 68 69 01 01 02 cc 81 00 01 02 01 03 00 00 01 00 00 00 00 00 05 01 02 00 ac 02 00 00 ac 02 50 00 0c 00 00",
+        "36 00 00 00 03 07 ac 02 04 02 01 01 01 01 01 02 01 02 03 00 01 02 68 69 01 01 02 cc 81 00 01 02 01 03 00 00 01 00 00 00 00 00 05 01 02 00 ac 02 00 00 ac 02 50 00 0c 00 00 00",
     );
     assert_bytes(&CursorShape::Unset, "01 00 00 00 03");
     assert_bytes(&ServerMsg::WindowClosed, "01 00 00 00 08");
@@ -1446,6 +1446,14 @@ fn resize_includes_the_windows_physical_cell_size() {
 }
 
 #[test]
+fn window_theme_preference_is_pinned() {
+    assert_bytes(
+        &ClientMsg::DesktopTheme { light: Some(true) },
+        "03 00 00 00 4b 01 01",
+    );
+}
+
+#[test]
 fn visible_images_are_pinned() {
     use witty_protocol::{ImageBytes, ImageFormat, ImagePlacement, ImageSnapshot, ImageSource};
     let image = ImageSource {
@@ -1493,4 +1501,45 @@ fn visible_images_are_pinned() {
             "byte {i}"
         );
     }
+}
+
+#[test]
+fn clipboard_write_needs_a_question_and_an_explicit_answer() {
+    let term = TerminalId::from(7);
+    assert_bytes(
+        &ServerMsg::ClipboardQuestion {
+            term,
+            request: 3,
+            bytes: 2,
+        },
+        "04 00 00 00 2a 07 03 02",
+    );
+    assert_bytes(
+        &ClientMsg::ClipboardAnswer {
+            request: 3,
+            allow: true,
+        },
+        "03 00 00 00 4a 03 01",
+    );
+    assert_bytes(
+        &ServerMsg::ClipboardWrite {
+            term,
+            request: 3,
+            text: WireText::cut("hi"),
+        },
+        "06 00 00 00 2b 07 03 02 68 69",
+    );
+}
+
+#[test]
+fn terminal_colors_and_colored_curly_underlines_are_pinned() {
+    let mut c = witty_protocol::ScreenColors::default();
+    c.background = Some([3, 5, 7]);
+    c.indexed = [(200, [10, 20, 30])].into();
+    c.reverse = true;
+    assert_bytes(&c, "0e 00 00 00 00 01 03 05 07 00 00 00 01 c8 0a 14 1e 01");
+    let mut s = Style::default();
+    s.flags = flags::UNDERLINE | flags::CURLY;
+    s.underline_color = Color::Indexed(200);
+    assert_bytes(&s, "06 00 00 00 00 00 01 c8 84 04");
 }

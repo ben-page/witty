@@ -70,12 +70,6 @@ fn bad_names_are_errors() {
             cursor.to_owned(),
             "thumb",
         ),
-        (
-            "config = { replies_off = [\"da1\"] }",
-            String::new(),
-            cursor.to_owned(),
-            "da1",
-        ),
         ("", String::new(), cell("fg = \"#12\""), "#12"),
         ("", String::new(), cell("bg = \"256\""), "256"),
         ("", String::new(), cell("kind = \"half\""), "half"),
@@ -95,5 +89,20 @@ fn bad_names_are_errors() {
         let message = err_message(parse_file("t.toml", &doc(header, &steps, &expect)));
         assert!(message.contains(word), "{expect}{steps}: {message}");
         assert!(message.contains("\"c\""), "{message}");
+    }
+}
+
+#[test]
+fn rejects_unknown_or_conflicting_reply_names() {
+    for (header, word) in [
+        (r#"config = { replies_off = ["da1"] }"#, "da1"),
+        (r#"config = { replies_on = ["da1"] }"#, "da1"),
+        (
+            r#"config = { replies_on = ["status"], replies_off = ["status"] }"#,
+            "both",
+        ),
+    ] {
+        let message = err_message(parse_file("t.toml", &doc(header, "", "cursor = [0, 0]")));
+        assert!(message.contains(word), "{message}");
     }
 }

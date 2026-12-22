@@ -1055,3 +1055,27 @@ fn a_take_back_held_at_the_previews_size_is_sent_again_when_in_use_anew() {
     assert_eq!(r.to_send(two, (100, 30), Some((80, 24)), true), None);
     assert!(!r.sized_elsewhere(two));
 }
+
+#[test]
+fn colors_are_retained_across_deltas_replaced_on_split_and_cleared_on_reset() {
+    let mut v = TermView::default();
+    let mut u = update(2, 1, true, vec![row(0, "xy")]);
+    let mut c = witty_protocol::ScreenColors::default();
+    c.background = Some([1, 2, 3]);
+    u.colors = Some(Box::new(c.clone()));
+    v.apply(&u);
+    assert_eq!(v.grid.colors.as_ref(), u.colors.as_deref());
+    let mut delta = update(2, 1, false, Vec::new());
+    v.apply(&delta);
+    assert_eq!(v.grid.colors.as_ref(), u.colors.as_deref());
+    c.reverse = true;
+    delta.colors = Some(Box::new(c));
+    v.apply(&delta);
+    assert_eq!(v.grid.colors.as_ref(), delta.colors.as_deref());
+    u.colors = None;
+    v.apply(&u);
+    assert_eq!(v.grid.colors.as_ref(), delta.colors.as_deref());
+    u.colors = Some(Box::default());
+    v.apply(&u);
+    assert_eq!(v.grid.colors, Some(witty_protocol::ScreenColors::default()));
+}

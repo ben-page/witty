@@ -405,6 +405,9 @@ fn profile_validation_rejects() {
                 .to_owned(),
             "second agent",
         ),
+        (profile_a("schemes = ['unknown', 'crisp-dark']"), "unknown color scheme"),
+        (profile_a("schemes = ['crisp-light', 'unknown']"), "unknown color scheme"),
+        (profile_a("schemes = ['crisp-dark']"), "length 2"),
         ("profiles = []\n".to_owned(), "at least one"),
         ("[[profiles]]\nname = \"A\"\nbogus = 1\n".to_owned(), "bogus"),
     ] {

@@ -402,7 +402,7 @@ intermediates, and drop a sequence that overflows (engine behaviors table).
 | `OSC 0` · `OSC 2` | Set title | P | Y | yes | v1 | rio drops titles over 255 bytes or with invalid UTF-8 (#109). Engine: truncate, replace invalid bytes. Empty: reset to the default title. |
 | `OSC 1` | Set icon name | N | N | yes | v1 | Decision 13. |
 | `OSC 3` | Set X property | N | N | obsolete | won't | |
-| `OSC 4 ; c ; spec` | Set palette entry | Y | Y | yes | v2 | Witty ignores palette changes today. Specs: `#rgb`…, `rgb:h/h/h`; X11 names: v3. |
+| `OSC 4 ; c ; spec` | Set palette entry | Y | Y | yes | v2 | Terminal overrides last until reset. Specs: `#rgb`…, `rgb:h/h/h`; X11 names: v3. |
 | `OSC 4 ; c ; ?` | Query palette entry | Y | Y | yes | v2 | Reply uses the query's terminator. |
 | `OSC 4 ; -1` · `-2` | iTerm2 fg/bg through OSC 4 | N | N | rare | v3 | |
 | `OSC 5` · `OSC 6` · `OSC 105` · `OSC 106` | Special colors | N | N | rare | v3 | iTerm2's tab-color OSC 6: won't. |
@@ -422,9 +422,9 @@ intermediates, and drop a sequence that overflows (engine behaviors table).
 | `OSC 46` · `OSC 51` | Log file, Emacs | N | N | obsolete | won't | |
 | `OSC 50 ; font` | Set font | N | N | rare | won't | |
 | `OSC 50 ; CursorShape=N` | Konsole cursor shape | Y | Y | obsolete | v1 | |
-| `OSC 52 ; Pc ; base64` | Clipboard write | Y | Y | yes | v2 | Needs a consent policy. ala allows writes by default. |
-| `OSC 52 ; Pc ; ?` | Clipboard read | Y | Y | rare | v2 | Off unless the user allows it. |
-| `OSC 52 ; Pc ; invalid` | Clear selection | N | N | rare | v2 | Both drop it. |
+| `OSC 52 ; Pc ; base64` | Clipboard write | Y | Y | yes | v2 | Only c or the empty selector requests a clipboard write. An empty payload requests a clear. Both require consent. |
+| `OSC 52 ; Pc ; ?` | Clipboard read | Y | Y | rare | v2 | Witty never answers clipboard reads. |
+| `OSC 52 ; Pc ; invalid` | Clear selection | N | N | rare | v2 | Witty drops invalid base64. Only an empty payload requests a clear. |
 | `OSC 60` · `61` · `62` | xterm allowed-feature queries (60 is also contour fonts) | N | N | rare | v3 | |
 | `OSC 66` | kitty text sizing | N | N | rare | v3 | |
 | `OSC 72` | kitty drag and drop | N | N | rare | v3 | |
@@ -512,7 +512,7 @@ intermediates, and drop a sequence that overflows (engine behaviors table).
 | `OSC 4 ; c ; rgb:… ST` | Palette report | Y | Y | yes | v2 | Each 8-bit channel doubled to 4 hex digits. |
 | `OSC 10` · `11` · `12 ; rgb:… ST` | Dynamic color reports | Y | Y | yes | v2 | neovim reads OSC 11 for dark/light. |
 | `OSC 5` · `13`-`19 ; rgb:… ST` | Special, pointer, highlight color reports | N | N | rare | v3 | |
-| `OSC 52 ; Pc ; base64 ST` | Clipboard report | Y | Y | rare | v2 | Off unless the user allows it. |
+| `OSC 52 ; Pc ; base64 ST` | Clipboard report | Y | Y | rare | v2 | Witty never answers clipboard reads. |
 | `OSC 99 ; … p=? …` | kitty notification capabilities | N | N | rare | v2 | |
 | `OSC 21` · `22` · `50` · `60`-`62` · `5113` · `5522` · `72` · `1337` reports | | N | N | rare | v3 | |
 

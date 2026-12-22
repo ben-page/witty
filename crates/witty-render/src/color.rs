@@ -32,7 +32,7 @@ pub(crate) struct Palette {
     pub link_hover: Rgb,
     /// The text and underline of an armed link (an accent; the window sets the chrome's).
     pub link_armed: Rgb,
-    ansi: [Rgb; 16],
+    indexed: [Rgb; 256],
 }
 
 /// Linear blend `a + (b - a) * num / den` per channel.
@@ -143,30 +143,55 @@ impl Palette {
             selection: s.selection,
             link_hover: mix(s.background, s.foreground, 1, 2),
             link_armed: s.palette[12],
-            ansi: s.palette,
+            indexed: std::array::from_fn(|i| Self::index_color(s, i as u8)),
         }
     }
 
-    /// The search highlights' tint: the scheme's bright yellow (`ansi[11]`).
+    /// Resolve a pane's defaults and program overrides against the window palette.
+    pub(crate) fn for_pane(&self, colors: &witty_protocol::ScreenColors) -> Self {
+        let mut p = self.clone();
+        let rgb = |[r, g, b]: [u8; 3]| Rgb(r, g, b);
+        p.foreground = colors.foreground.map_or(p.foreground, rgb);
+        p.background = colors.background.map_or(p.background, rgb);
+        p.cursor = colors.cursor.map_or(p.cursor, rgb);
+        p.selection = colors.selection.map_or(p.selection, rgb);
+        if let Some(ansi) = colors.ansi {
+            p.indexed[..16].copy_from_slice(&ansi.map(rgb));
+        }
+        for &(i, c) in &colors.indexed {
+            p.indexed[usize::from(i)] = rgb(c);
+        }
+        if colors.reverse {
+            if p.cursor == p.foreground {
+                p.cursor = p.background;
+            }
+            std::mem::swap(&mut p.foreground, &mut p.background);
+            p.indexed.swap(0, 7);
+            p.indexed.swap(8, 15);
+        }
+        p
+    }
+
+    /// The search highlights' tint: the scheme's bright yellow (`indexed[11]`).
     #[must_use]
     pub(crate) fn search_tint(&self) -> Rgb {
-        self.ansi[11]
+        self.indexed[11]
     }
 
     /// Resolves one color; `fg` selects which default `Color::Default` means.
     #[must_use]
     pub(crate) fn color(&self, c: Color, fg: bool) -> Rgb {
         match c {
-            Color::Indexed(i) => self.indexed(i),
+            Color::Indexed(i) => self.indexed[usize::from(i)],
             Color::Rgb(r, g, b) => Rgb(r, g, b),
             Color::Default if fg => self.foreground,
             Color::Default => self.background,
         }
     }
 
-    fn indexed(&self, i: u8) -> Rgb {
+    fn index_color(s: &ColorScheme, i: u8) -> Rgb {
         match i {
-            0..=15 => self.ansi[usize::from(i)],
+            0..=15 => s.palette[usize::from(i)],
             16..=231 => {
                 let n = i - 16;
                 let level = |v: u8| if v == 0 { 0 } else { 55 + 40 * v };
@@ -241,7 +266,12 @@ mod tests {
         sc.background = Rgb(1, 2, 3);
         sc.palette[0] = Rgb(1, 2, 3);
         let p = Palette::new(&sc);
-        let style = |fg, bg, flags| Style { fg, bg, flags };
+        let style = |fg, bg, flags| Style {
+            fg,
+            bg,
+            flags,
+            ..Style::default()
+        };
         let d = Color::Default;
         let bg_of = |st: Style| p.resolve(&st).1;
         assert_eq!(bg_of(style(d, d, 0)), CellBg::Default(Rgb(1, 2, 3)));

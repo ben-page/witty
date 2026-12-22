@@ -326,6 +326,9 @@ impl ClientApp {
             font_px,
         } = shown;
         let (old, new) = (&old, self.settings.get());
+        if old.profiles != new.profiles {
+            self.raise.follow_theme(&self.ctx, new);
+        }
         let colors = new.colors != old.colors;
         if colors || new.tabs.show_agent_branches != old.tabs.show_agent_branches {
             self.mirror.refresh_tab_decos(new);

@@ -18,6 +18,31 @@ const MAX_PENDING: usize = 4;
 /// The longest OSC 99 id.
 const MAX_OSC99_ID_BYTES: usize = 64;
 
+/// Return only capabilities the tray implements. In particular it treats
+/// unfocused and invisible alike. Never reflect arbitrary metadata into a PTY.
+/// See <https://sw.kovidgoyal.net/kitty/desktop-notifications/#querying-for-support>.
+pub(crate) fn support_reply(meta: &[u8]) -> Option<Vec<u8>> {
+    let id = meta
+        .strip_prefix(b"p=?:i=")
+        .or_else(|| meta.strip_prefix(b"i=")?.strip_suffix(b":p=?"))?;
+    if id.is_empty()
+        || id.len() > MAX_OSC99_ID_BYTES
+        || !id
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || b"_-+.".contains(b))
+    {
+        return None;
+    }
+    Some(
+        [
+            b"\x1b]99;i=".as_slice(),
+            id,
+            b":p=?;p=title,body:o=always:u=0,1,2\x1b\\",
+        ]
+        .concat(),
+    )
+}
+
 /// An OSC 9 notification with `body`. The engine has already split off `ConEmu` commands.
 pub(crate) fn osc9(body: &[u8]) -> Option<TerminalNotification> {
     TerminalNotification::new(NotifySource::Osc9, None, &lossy(body), None, None)

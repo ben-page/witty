@@ -157,7 +157,11 @@ mod tests {
         let mut screens = screens();
         let primary = screens.get_mut(ScreenKind::Primary);
         primary.cursor = Cursor::at(1, 2, true);
-        primary.margins = Margins { top: 0, bottom: 1 };
+        primary.margins = Margins {
+            top: 0,
+            bottom: 1,
+            ..primary.margins
+        };
         primary.tabs = TabStops::new(10);
         primary.charsets.g[0] = Charset::DecSpecialGraphics;
         let expected = (

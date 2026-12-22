@@ -458,3 +458,17 @@ cells = [
   { row = 2, col = 0, attrs = [], bg = "3" },
   { row = 2, col = 4, attrs = [], bg = "3" },
 ]
+
+[[case]]
+name = "declrmm_confines_the_two_column_indexes"
+covers = ["`DECSET 69`", "`CSI Pl ; Pr s`", "`ESC 6` · `ESC 9`", "Left/right margins"]
+size = [6, 2]
+steps = [ { bytes = 'abcdef\r\nghijkl\e[?69h\e[2;5s\e[?6h\e6\e[4G\e9' } ]
+principle = 2
+sources = [
+  "Xterm controls (https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) assigns DECSLRM to CSI s under DECLRMM. ESC 6 is DECBI and ESC 9 is DECFI.",
+  "Witty inventory, Left/right margins and DECBI / DECFI. At the margin shift only the rectangle. A backward then forward index loses the former rightmost character and leaves a blank at that edge.",
+]
+[case.expect]
+screen = ["abcd f", "ghij l"]
+cursor = [0, 4]

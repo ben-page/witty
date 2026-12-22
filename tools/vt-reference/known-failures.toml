@@ -175,6 +175,11 @@ reason = "answers 2 for ?2026 while a synchronized update is pending"
 
 [[failure]]
 engine = "alacritty"
+case = "decrqss_margin_and_unknown_setting"
+reason = "does not answer status string requests for the active margins or unknown settings"
+
+[[failure]]
+engine = "alacritty"
 case = "decsc_on_the_alternate_screen_has_its_own_slot"
 reason = "has no mode 47, so DECSC on the \"alternate\" screen overwrites the one slot and DECRC restores (2, 2): X lands on row 2"
 
@@ -190,6 +195,11 @@ reason = "does not save origin mode in DECSC: DECRC restores with origin mode of
 
 [[failure]]
 engine = "alacritty"
+case = "decst8c_replaces_custom_stops"
+reason = "keeps the custom stop at column 5 and stores tabs in the text, placing X at column 5 and Y at column 19"
+
+[[failure]]
+engine = "alacritty"
 case = "decstr_homes_the_saved_cursor"
 reason = "has no DECSTR: the saved cursor keeps row 2, column 3 and ESC 8 restores it"
 
@@ -197,6 +207,11 @@ reason = "has no DECSTR: the saved cursor keeps row 2, column 3 and ESC 8 restor
 engine = "alacritty"
 case = "decstr_resets_sgr"
 reason = "has no DECSTR: the cell stays bold"
+
+[[failure]]
+engine = "alacritty"
+case = "decxcpr_reports_page_one"
+reason = "does not answer the private cursor position query"
 
 [[failure]]
 engine = "alacritty"
@@ -352,6 +367,11 @@ reason = "stores LNM but LF ignores it: LF keeps the column, so cd starts at col
 engine = "alacritty"
 case = "mode_1048_saves_and_restores_the_cursor"
 reason = "ignores mode 1048: nothing is saved, so the restore does not move the cursor and X lands at (2, 4)"
+
+[[failure]]
+engine = "alacritty"
+case = "mode_2027_joins_an_emoji_across_feeds"
+reason = "keeps the two emoji in separate wide pairs after DECSET 2027, so the cursor advances to column 5"
 
 [[failure]]
 engine = "alacritty"
@@ -561,6 +581,11 @@ case = "xthimouse_form_is_consumed"
 reason = "scrolls down by the first parameter instead of consuming the XTHIMOUSE form"
 
 [[failure]]
+engine = "alacritty"
+case = "xtqmodkeys_reports_modify_other_keys"
+reason = "does not answer the modifyOtherKeys query"
+
+[[failure]]
 engine = "rio"
 case = "alt_1047_clears_on_exit"
 reason = "ignores mode 1047 (and 47, 1048): it stays on one screen, so the X written under 1047 is still there when 47 is set"
@@ -702,6 +727,11 @@ reason = "answers 0 for the permanently reset modes (ANSI 1 and 13, DEC ?8)"
 
 [[failure]]
 engine = "rio"
+case = "decrqss_margin_and_unknown_setting"
+reason = "does not answer status string requests for the active margins or unknown settings"
+
+[[failure]]
+engine = "rio"
 case = "decsc_on_the_alternate_screen_has_its_own_slot"
 reason = "has no mode 47, so DECSC on the \"alternate\" screen overwrites the one slot and DECRC restores (2, 2): X lands on row 2"
 
@@ -717,6 +747,11 @@ reason = "does not save origin mode in DECSC: DECRC restores with origin mode of
 
 [[failure]]
 engine = "rio"
+case = "decst8c_replaces_custom_stops"
+reason = "keeps the custom stop at column 5 and stores tabs in the text, placing X at column 5 and Y at column 19"
+
+[[failure]]
+engine = "rio"
 case = "decstr_homes_the_saved_cursor"
 reason = "has no DECSTR: the saved cursor keeps row 2, column 3 and ESC 8 restores it"
 
@@ -724,6 +759,11 @@ reason = "has no DECSTR: the saved cursor keeps row 2, column 3 and ESC 8 restor
 engine = "rio"
 case = "decstr_resets_sgr"
 reason = "has no DECSTR: the cell stays bold"
+
+[[failure]]
+engine = "rio"
+case = "decxcpr_reports_page_one"
+reason = "does not answer the private cursor position query"
 
 [[failure]]
 engine = "rio"
@@ -1046,3 +1086,58 @@ reason = "answers CSI 6 t with a 0x0 cell size report"
 engine = "rio"
 case = "xthimouse_form_is_consumed"
 reason = "scrolls down by the first parameter instead of consuming the XTHIMOUSE form"
+
+[[failure]]
+engine = "rio"
+case = "xtqmodkeys_reports_modify_other_keys"
+reason = "does not answer the modifyOtherKeys query"
+
+[[failure]]
+engine = "alacritty"
+case = "declrmm_confines_the_two_column_indexes"
+reason = "leaves both rows unchanged and moves to absolute column 3 instead of indexing at the right margin"
+
+[[failure]]
+engine = "rio"
+case = "declrmm_confines_the_two_column_indexes"
+reason = "leaves both rows unchanged and moves to absolute column 3 instead of indexing at the right margin"
+
+[[failure]]
+engine = "alacritty"
+case = "palette_changes_queries_and_index_reset"
+reason = "the comparison adapter emits no OSC 4 color reply"
+
+[[failure]]
+engine = "alacritty"
+case = "osc_dynamic_colors_advance_through_cursor"
+reason = "the comparison adapter emits no OSC 10, 11 or 12 color replies"
+
+[[failure]]
+engine = "alacritty"
+case = "decscnm_report_tracks_both_transitions"
+reason = "reports mode 5 as unrecognized on both queries"
+
+[[failure]]
+engine = "alacritty"
+case = "theme_report_without_a_host_and_subscription"
+reason = "does not answer CSI ? 996 n and reports mode 2031 as unrecognized"
+
+[[failure]]
+engine = "rio"
+case = "palette_changes_queries_and_index_reset"
+reason = "the comparison adapter emits no OSC 4 color reply"
+
+[[failure]]
+engine = "rio"
+case = "osc_dynamic_colors_advance_through_cursor"
+reason = "the comparison adapter emits no OSC 10, 11 or 12 color replies"
+
+[[failure]]
+engine = "rio"
+case = "decscnm_report_tracks_both_transitions"
+reason = "reports mode 5 as unrecognized on both queries"
+
+[[failure]]
+engine = "rio"
+case = "theme_report_without_a_host_and_subscription"
+reason = "does not answer CSI ? 996 n and reports mode 2031 as unrecognized"

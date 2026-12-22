@@ -29,6 +29,16 @@ pub mod flags {
     pub const STRIKE: u16 = 64;
     /// Hidden text.
     pub const HIDDEN: u16 = 128;
+    /// Underline style, meaningful when UNDERLINE is present. Zero selects single.
+    pub const UNDERLINE_KIND: u16 = 7 << 8;
+    /// SGR 4:2.
+    pub const DOUBLE: u16 = 1 << 8;
+    /// SGR 4:3.
+    pub const CURLY: u16 = 2 << 8;
+    /// SGR 4:4.
+    pub const DOTTED: u16 = 3 << 8;
+    /// SGR 4:5.
+    pub const DASHED: u16 = 4 << 8;
 }
 
 /// A cell colour.
@@ -50,6 +60,8 @@ pub struct Style {
     pub fg: Color,
     /// Background colour.
     pub bg: Color,
+    /// SGR 58, defaulting to the text foreground.
+    pub underline_color: Color,
     /// Attribute bits from [`flags`].
     pub flags: u16,
 }

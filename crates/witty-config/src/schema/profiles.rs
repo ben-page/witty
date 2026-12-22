@@ -108,6 +108,9 @@ pub struct Profile {
     /// What a split of its terminal starts; `None` duplicates a profile that runs a shell (no
     /// `command`, no `agent`) and starts the default profile for any other.
     pub split: Option<ProfileSplit>,
+    /// Optional named terminal color schemes in light, dark order.
+    /// Without a desktop preference the global scheme still applies.
+    pub schemes: Option<[String; 2]>,
 }
 
 /// How many of the first profiles get a shortcut by place: Ctrl+Shift+1 to Ctrl+Shift+9.
@@ -324,6 +327,13 @@ pub(crate) fn problems(profiles: &[Profile]) -> Vec<Problem> {
                 "agent",
                 format!("{what}: agent {agent:?} must match [a-z0-9_-]{{1,64}}"),
             );
+        }
+        if let Some(pair) = &p.schemes {
+            for name in pair {
+                if crate::scheme(name).is_none() {
+                    bad("schemes", format!("{what}: unknown color scheme {name:?}"));
+                }
+            }
         }
         if p.agent.is_some() && p.split == Some(ProfileSplit::Duplicate) {
             bad(

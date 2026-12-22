@@ -11,7 +11,7 @@ fn only_the_primary_takes_the_damage() {
     let _ = snapshot(
         lock(&state),
         t,
-        (&mut full, &mut seen, true, &[]),
+        (&mut full, &mut seen, true, &[], None),
         1,
         now,
         &mut s,
@@ -22,7 +22,7 @@ fn only_the_primary_takes_the_damage() {
     let u = snapshot(
         lock(&state),
         t,
-        (&mut full, &mut seen, false, &[]),
+        (&mut full, &mut seen, false, &[], None),
         2,
         now,
         &mut s,
@@ -34,7 +34,7 @@ fn only_the_primary_takes_the_damage() {
     let u = snapshot(
         lock(&state),
         t,
-        (&mut full, &mut seen, true, &[]),
+        (&mut full, &mut seen, true, &[], None),
         3,
         now,
         &mut s,
@@ -45,7 +45,7 @@ fn only_the_primary_takes_the_damage() {
         snapshot(
             lock(&state),
             t,
-            (&mut full, &mut seen, true, &[]),
+            (&mut full, &mut seen, true, &[], None),
             4,
             now,
             &mut s
@@ -67,7 +67,7 @@ fn a_second_session_sees_an_expired_update_that_began_another() {
     let _ = snapshot(
         lock(&state),
         t,
-        (&mut consumer_full, &mut consumer_seen, true, &[]),
+        (&mut consumer_full, &mut consumer_seen, true, &[], None),
         1,
         at(0),
         &mut s,
@@ -77,7 +77,7 @@ fn a_second_session_sees_an_expired_update_that_began_another() {
         snapshot(
             lock(&state),
             t,
-            (&mut full, &mut seen, false, &[]),
+            (&mut full, &mut seen, false, &[], None),
             2,
             at(3000),
             &mut s
@@ -97,7 +97,7 @@ fn a_second_session_sees_an_expired_update_that_began_another() {
         snapshot(
             lock(&state),
             t,
-            (&mut consumer_full, &mut consumer_seen, true, &[]),
+            (&mut consumer_full, &mut consumer_seen, true, &[], None),
             3,
             at(4500),
             &mut s
@@ -107,7 +107,7 @@ fn a_second_session_sees_an_expired_update_that_began_another() {
     let u = snapshot(
         lock(&state),
         t,
-        (&mut full, &mut seen, false, &[]),
+        (&mut full, &mut seen, false, &[], None),
         4,
         at(4500),
         &mut s,
@@ -118,12 +118,70 @@ fn a_second_session_sees_an_expired_update_that_began_another() {
         snapshot(
             lock(&state),
             t,
-            (&mut full, &mut seen, false, &[]),
+            (&mut full, &mut seen, false, &[], None),
             5,
             at(4500),
             &mut s
         )
         .is_none(),
         "no further release: the new update keeps the frame"
+    );
+}
+
+#[test]
+fn terminal_colors_reach_existing_and_new_views_independently() {
+    let first = SharedTerm::new(TermState::new(10, 3, 0));
+    let second = SharedTerm::new(TermState::new(10, 3, 0));
+    let mut s = scratch();
+    let mut v = visible(&first);
+    feed(&first, b"existing");
+    let before = only(push_view(&mut v, &mut s, 1, &mut record));
+    assert_eq!(before.colors, Some(Box::default()));
+    feed(&first, b"\x1b]4;2;#abc123\x07\x1b]11;#112233\x07");
+    let changed = only(push_view(&mut v, &mut s, 2, &mut record));
+    assert!(changed.full);
+    let colors = changed.colors.as_ref().expect("active palette");
+    assert_eq!(colors.background, Some([17, 34, 51]));
+    assert_eq!(colors.indexed.as_slice(), &[(2, [0xab, 0xc1, 0x23])]);
+    feed(&second, b"\x1b]11;#abcdef\x07");
+    let other = only(push_view(&mut visible(&second), &mut s, 3, &mut record));
+    assert_eq!(
+        other.colors.expect("second terminal").background,
+        Some([0xab, 0xcd, 0xef])
+    );
+    let reshown = only(push_view(&mut visible(&first), &mut s, 4, &mut record));
+    assert_eq!(reshown.colors, changed.colors);
+    feed(&first, b"!");
+    let delta = only(push_view(&mut v, &mut s, 5, &mut record));
+    assert!(!delta.full);
+    assert_eq!(delta.colors, None);
+    feed(&first, b"\x1b]104\x07\x1b]111\x07");
+    let reset = only(push_view(&mut v, &mut s, 6, &mut record));
+    assert!(reset.full);
+    assert_eq!(reset.colors, Some(Box::default()));
+}
+
+#[test]
+fn scrolling_keeps_the_last_sent_colors_and_a_failed_send_retries() {
+    let state = SharedTerm::new(TermState::new(10, 3, 0));
+    let (mut v, mut s) = (visible(&state), scratch());
+    feed(&state, b"\x1b]4;8;#aabbcc\x07");
+    let initial = only(push_view(&mut v, &mut s, 1, &mut record));
+    assert!(initial.colors.is_some());
+    v.primary = false; // A secondary view receives every row on every push.
+    feed(&state, b"a\r\nb\r\nc\r\nd");
+    let scroll = only(push_view(&mut v, &mut s, 2, &mut record));
+    assert!(scroll.full);
+    assert_eq!(scroll.colors, None);
+    v.primary = true;
+    feed(&state, b"\x1b]4;8;#112233\x07");
+    let dropped = push_view(&mut v, &mut s, 3, &mut |_, _| {
+        Err(io::ErrorKind::InvalidData.into())
+    });
+    assert_eq!(dropped, Vec::new());
+    let retry = only(push_view(&mut v, &mut s, 4, &mut record));
+    assert_eq!(
+        retry.colors.expect("retried").indexed.as_slice(),
+        &[(8, [17, 34, 51])]
     );
 }

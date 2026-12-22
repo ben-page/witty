@@ -143,6 +143,17 @@ fn after_exit(pty_ready: bool, drained: usize, recheck: impl FnOnce() -> bool) -
 }
 
 impl Feeder {
+    /// A scheme change follows any replies for the preceding batch and
+    /// uses the same bounded queue as a query from the program.
+    pub(crate) fn apply_colors(&self) {
+        if let Some(colors) = self.state.take_colors() {
+            if let Some(reply) = self.state.with(|s| s.set_colors(colors)) {
+                self.queue_replies(&reply);
+            }
+            self.sink.damaged(self.id);
+        }
+    }
+
     /// The reader's loop: reads batches until the stream ends, the child has
     /// exited and its output is drained, or a wait fails. Never writes to the
     /// PTY itself.
@@ -174,6 +185,7 @@ impl Feeder {
                 gate.pass();
                 self.state.with(|s| s.set_pending_elsewhere(false));
             }
+            self.apply_colors();
             let timeout = deadline
                 .into_iter()
                 .chain(elsewhere.next_look())

@@ -173,3 +173,6 @@ const _: () = assert!(witty_core::MAX_WORKSPACE_NAME <= MAX_TITLE);
 pub fn valid_activation_token(token: &str) -> bool {
     crate::capped::token_fault(token).is_none()
 }
+
+/// Maximum decoded bytes in one approved OSC 52 write.
+pub const MAX_CLIPBOARD_BYTES: usize = 1 << 20;

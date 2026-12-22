@@ -48,6 +48,8 @@ fn resize_screen(screen: &mut Screen, styles: &mut Styles, size: Size, how: Colu
     if let (Some(saved), Some(place)) = (screen.saved.as_mut(), saved_place) {
         saved.cursor.follow_grid(place.on_screen(size.rows()));
     }
+    screen.margins.left = 0;
+    screen.margins.right = size.cols() - 1;
     screen.margins.top = 0;
     screen.margins.bottom = size.rows() - 1;
     screen.tabs.resize(size.cols());

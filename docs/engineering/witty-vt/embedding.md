@@ -11,7 +11,7 @@ reach the wire.
 
 | Module | Responsibility |
 |---|---|
-| `policy` | `engine_config`: identity (DA1 `62;22`), `V1_DEFAULT` reply kinds, the kitty keyboard switch |
+| `policy` | `engine_config`: identity (DA1 `62;22`), `V1_DEFAULT` plus Version and Capabilities, the kitty keyboard switch |
 | `events` | a `witty_vt::Sink` turning engine events into `TermEvent`s in byte order |
 | `marks` | OSC 133/633 raw marks as `ShellMark`s |
 | `notify` | OSC 9 and 777 notifications, and OSC 99 chunk assembly |
@@ -29,6 +29,13 @@ that breaks a limit, fails to decode or holds a control character is discarded w
 `notify` (at most four pending, ids up to 64 bytes). Witty's caps (title, command line, notification title and body,
 mark and URL bytes) apply after the engine's own, so a long title is truncated, not dropped. Progress and icon-name
 events have no consumer and are dropped.
+
+**Notification queries.** A [kitty support query](https://sw.kovidgoyal.net/kitty/desktop-notifications/#querying-for-support)
+with an empty payload, `p=?` and one identifier of 1 to 64 ASCII letters, digits or `_+-.` gets
+a reply in PTY order when status replies are enabled. Witty advertises title, body, all three
+urgency levels and the always occasion. The tray treats unfocused and invisible alike. It can
+still suppress notifications according to local settings. A query never completes a pending
+notification. The reply shares the batch byte limit with other replies.
 
 **Feed and locking.** One `feed` per PTY read, stamped with `Instant::now()`. Viewport rows are copied under the
 terminal lock into `RawRows` and encoded outside it, so encoding never blocks the read loop.

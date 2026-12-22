@@ -115,3 +115,69 @@ fn a_region_scroll_by_its_height_or_more_blanks_the_region_and_nothing_else() {
         }
     }
 }
+
+const BOX: &[u8] = b"abcdef\r\nghijkl\r\nmnopqr\x1b[?69h\x1b[2;5s\x1b[?6h";
+
+#[test]
+fn horizontal_margins_move_origin_and_wrap_only_the_middle_columns() {
+    let mut t = run(6, 3, BOX);
+    assert_eq!(at(&t), (0, 1, false));
+    feed(&mut t, b"12345\r6");
+    assert_eq!(rows(&t), ["a1234f", "g6ijkl", "mnopqr"]);
+    feed(&mut t, b"\x1b[3;1H\n");
+    assert_eq!(rows(&t), ["a6ijkf", "gnopql", "m    r"]);
+    assert_eq!(history_text(&t), Vec::<String>::new());
+    feed(&mut t, b"\x1b[H\x1bM");
+    assert_eq!(rows(&t), ["a    f", "g6ijkl", "mnopqr"]);
+}
+
+#[test]
+fn horizontal_edits_and_indexes_leave_the_side_columns_intact() {
+    let mut t = run(6, 3, BOX);
+    feed(&mut t, b"\x1b6");
+    assert_eq!(rows(&t), ["a bcdf", "g hijl", "m nopr"]);
+    feed(&mut t, b"\x1b[4G\x1b9");
+    assert_eq!(rows(&t), ["abcd f", "ghij l", "mnop r"]);
+    feed(&mut t, b"\r\x1b[@Z\x1b[P");
+    assert_eq!(text(&t, 0), "aZcd f");
+    feed(&mut t, b"\x1b[L");
+    assert_eq!(rows(&t), ["a    f", "gZcd l", "mhij r"]);
+    feed(&mut t, b"\x1b[M");
+    assert_eq!(rows(&t), ["aZcd f", "ghij l", "m    r"]);
+}
+
+#[test]
+fn horizontal_margins_survive_handoff_and_reset_on_resize() {
+    let mut t = run(6, 3, BOX);
+    feed(&mut t, b"1234");
+    let mut other = run(6, 3, &t.state_as_vt());
+    feed(&mut other, b"5");
+    assert_eq!(rows(&other), ["a1234f", "g5ijkl", "mnopqr"]);
+    other.resize(witty_vt::Size::new(8, 4));
+    feed(&mut other, b"\x1b[Habcdefgh");
+    assert_eq!(text(&other, 0), "abcdefgh");
+}
+
+#[test]
+fn horizontal_mode_disambiguates_save_cursor_and_set_margins() {
+    let mut t = run(
+        6,
+        3,
+        b"\x1b[2;3H\x1b[s\x1b[?69h\x1b[2;5s\x1b[s\x1b[?69l\x1b[u",
+    );
+    assert_eq!(at(&t), (1, 2, false));
+    feed(&mut t, b"\rabcdef");
+    assert_eq!(text(&t, 1), "abcdef");
+}
+
+#[test]
+fn horizontal_wrap_of_promoted_cluster_preserves_both_sides() {
+    let mut t = run(6, 3, BOX);
+    feed(&mut t, "\x1b[?2027h123❤\u{fe0f}".as_bytes());
+    assert_eq!(
+        crate::common::cell(&t, 0, 4).kind(),
+        witty_vt::CellKind::Narrow
+    );
+    assert_eq!(text(&t, 0), "a123 f");
+    assert_eq!(at(&t), (1, 3, false));
+}

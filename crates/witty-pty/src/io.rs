@@ -313,6 +313,9 @@ impl TerminalHandle {
             Some((vt, now)) => TermState::from_vt(cols, rows, scrollback, kitty_keyboard, &vt, now),
             None => TermState::with_kitty_keyboard(cols, rows, scrollback, kitty_keyboard),
         });
+        if let Some(colors) = emulator.colors {
+            state.with(|s| s.set_colors(colors));
+        }
         let (writer_tx, writer_rx) = unbounded::<WriterMsg>();
         let pending_reply = Arc::new(AtomicUsize::new(0));
         let unwritten = Arc::new(Unwritten::default());
@@ -405,6 +408,11 @@ impl TerminalHandle {
 }
 
 impl TerminalIo for TerminalHandle {
+    fn set_colors(&self, colors: witty_term::TerminalColors) {
+        self.state.offer_colors(colors);
+        self.reader_waker.wake();
+    }
+
     fn shared(&self) -> &SharedTerm {
         &self.state
     }

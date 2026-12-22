@@ -18,6 +18,18 @@ fn status_thresholds(s: &StatusSettings) -> StatusThresholds {
     }
 }
 
+fn terminal_colors(s: &witty_config::ColorScheme) -> witty_term::TerminalColors {
+    let rgb = |witty_config::Rgb(r, g, b)| [r, g, b];
+    witty_term::TerminalColors {
+        foreground: rgb(s.foreground),
+        background: rgb(s.background),
+        cursor: rgb(s.cursor),
+        selection: rgb(s.selection),
+        palette: s.palette.map(rgb),
+        light: s.name().ends_with("-light"),
+    }
+}
+
 /// What the router applies of `s`, at start and on each reload.
 pub(crate) fn live_settings(s: &witty_config::Settings) -> LiveSettings {
     let (shell, fallback_shells) = shell_choice(
@@ -29,12 +41,27 @@ pub(crate) fn live_settings(s: &witty_config::Settings) -> LiveSettings {
         shell,
         fallback_shells,
         emulator: EmulatorSettings {
+            colors: Some(terminal_colors(&s.colors)),
             scrollback: s.scrollback_lines,
             kitty_keyboard: s.keyboard.kitty_protocol,
         },
         shell_integration: s.shell_integration.enabled,
         status: status_thresholds(&s.status),
         helper_wanted: s.notifications.enabled || s.tray.enabled,
+        schemes: s
+            .profiles
+            .iter()
+            .filter_map(|p| {
+                let [light, dark] = p.schemes.as_ref()?;
+                Some((
+                    p.name.clone(),
+                    [
+                        terminal_colors(&witty_config::scheme(light)?),
+                        terminal_colors(&witty_config::scheme(dark)?),
+                    ],
+                ))
+            })
+            .collect(),
     }
 }
 

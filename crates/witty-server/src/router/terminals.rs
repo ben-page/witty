@@ -83,6 +83,9 @@ pub(super) struct Terminals {
     taken: Vec<TermEvent>,
     /// Output counters the readers bump, sampled by the status poll.
     activity: Arc<OutputActivity>,
+    pub(super) schemes: std::collections::HashMap<String, [witty_term::TerminalColors; 2]>,
+    pub(super) base_colors: Option<witty_term::TerminalColors>,
+    pub(super) light: Option<bool>,
     shells: Shells,
     /// Launched commands (not shells): when they started and how a notice
     /// names them, for the notice when one fails at once.
@@ -128,6 +131,9 @@ impl Terminals {
             pending,
             taken: Vec::new(),
             activity,
+            schemes: std::collections::HashMap::new(),
+            base_colors: None,
+            light: None,
             shells,
             started: HashMap::new(),
             reruns: HashMap::new(),
@@ -254,6 +260,8 @@ impl Router {
         spec: SpawnSpec,
         folder: StartFolder,
     ) -> Result<Box<dyn TerminalIo>, PtyError> {
+        let mut spec = spec;
+        spec.emulator.colors = self.colors_for(id);
         let may_retry = folder == StartFolder::OrHome && spec.cwd.is_some();
         let retry = may_retry.then(|| SpawnSpec {
             cwd: None,

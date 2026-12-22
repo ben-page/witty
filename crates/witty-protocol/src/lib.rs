@@ -30,14 +30,14 @@ pub use capped::{
 };
 pub use caps::{
     CapError, MAX_ACTIVATION_TOKEN, MAX_ACTIVITY_ENTRIES, MAX_ACTIVITY_OUTPUT, MAX_AGENT_ID,
-    MAX_AGENT_SESSION_ID, MAX_ARG, MAX_ARGS, MAX_CLIENT_FRAME, MAX_CLOSED_SESSIONS, MAX_COMMAND,
-    MAX_CONSENT_SUMMARY, MAX_CONSENT_TEXT, MAX_DESKTOP_HINT, MAX_DIM, MAX_ENV, MAX_HANDSHAKE_FRAME,
-    MAX_INPUT, MAX_KEY_TEXT, MAX_LAYOUT_NODES, MAX_LINK_BYTES, MAX_LINK_RANGES, MAX_NOTICE,
-    MAX_NOTIFY_BODY, MAX_NOTIFY_TITLE, MAX_OVERVIEW_TERMINALS, MAX_PASTE, MAX_SEARCH_ERROR,
-    MAX_SEARCH_PATTERN, MAX_SELECTED_TEXT, MAX_SERVER_FRAME, MAX_STATUS_MSG, MAX_TITLE,
-    MAX_VERSION, MAX_VISIBLE_MATCHES, MAX_WORD_CHARS, MAX_WORKSPACE_TABS, MAX_WORKSPACE_TERMINALS,
-    MAX_WORKSPACES, MAX_ZEROWIDTH_PER_CELL, valid_activation_token, valid_client_env_value,
-    validate_client_msg, validate_server_msg,
+    MAX_AGENT_SESSION_ID, MAX_ARG, MAX_ARGS, MAX_CLIENT_FRAME, MAX_CLIPBOARD_BYTES,
+    MAX_CLOSED_SESSIONS, MAX_COMMAND, MAX_CONSENT_SUMMARY, MAX_CONSENT_TEXT, MAX_DESKTOP_HINT,
+    MAX_DIM, MAX_ENV, MAX_HANDSHAKE_FRAME, MAX_INPUT, MAX_KEY_TEXT, MAX_LAYOUT_NODES,
+    MAX_LINK_BYTES, MAX_LINK_RANGES, MAX_NOTICE, MAX_NOTIFY_BODY, MAX_NOTIFY_TITLE,
+    MAX_OVERVIEW_TERMINALS, MAX_PASTE, MAX_SEARCH_ERROR, MAX_SEARCH_PATTERN, MAX_SELECTED_TEXT,
+    MAX_SERVER_FRAME, MAX_STATUS_MSG, MAX_TITLE, MAX_VERSION, MAX_VISIBLE_MATCHES, MAX_WORD_CHARS,
+    MAX_WORKSPACE_TABS, MAX_WORKSPACE_TERMINALS, MAX_WORKSPACES, MAX_ZEROWIDTH_PER_CELL,
+    valid_activation_token, valid_client_env_value, validate_client_msg, validate_server_msg,
 };
 pub use framing::{FrameReader, cap_refusal, encoded_len, write_client_msg, write_msg};
 pub use keys::{KeyCode, KeyEvent, KeyKind, KeyName};
@@ -51,9 +51,10 @@ pub use messages::{
     LayoutLaunch, LayoutNode, LayoutView, LinkTargetView, LinkView, MAX_INSTALLED,
     MAX_LAYOUT_DEPTH, Modes, MouseEvent, MouseKind, MouseMode, NotificationView, NotifySourceView,
     OccasionView, OverviewRequest, OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace,
-    PaneAction, PaneLayer, PlacedView, ScratchView, ServerMsg, SessionId, SessionView, SplitDir,
-    StatusView, TabContentView, TabId, TabView, TermUpdate, TerminalId, TerminalView, UrgencyView,
-    WindowId, WindowModeView, WorkspaceId, WorkspaceSummary, WorkspaceTarget, WorkspaceView,
+    PaneAction, PaneLayer, PlacedView, ScratchView, ScreenColors, ServerMsg, SessionId,
+    SessionView, SplitDir, StatusView, TabContentView, TabId, TabView, TermUpdate, TerminalId,
+    TerminalView, UrgencyView, WindowId, WindowModeView, WorkspaceId, WorkspaceSummary,
+    WorkspaceTarget, WorkspaceView,
 };
 pub use positions::{Pos, PosRange, ScreenView, SpanKind};
 pub use row::{Color, DecodedCell, EncodedRow, RowBuilder, Run, Style, decode_row, flags};
@@ -155,4 +156,5 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 /// - 56: `ClientMsg::Resize` includes the measured physical cell size. `TermUpdate` can carry visible images.
 /// - 57: pane layers, swaps, broadcasts and reviewed layout launches. The terminal view now carries the
 ///   folder in both the workspace and Overview.
-pub const PROTO_VERSION: u32 = 57;
+/// - 58: palette snapshots, styled underlines, desktop theme and clipboard questions, writes and answers.
+pub const PROTO_VERSION: u32 = 58;

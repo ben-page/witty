@@ -316,8 +316,22 @@ impl Writer<'_> {
             write_tab_start(out, at);
         }
         if cell.has_extras() {
-            for mark in row.zero_width(col).chars() {
+            // A cluster can outlive mode 2027. Replay only the tail with
+            // clustering enabled, keeping adjacent legacy glyphs separate.
+            let marks = row.zero_width(col);
+            let clustered = marks
+                .chars()
+                .any(|ch| crate::width::width(ch) != Some(crate::width::Width::Zero))
+                || (cell.kind() == CellKind::Wide)
+                    != (crate::width::width(cell.ch()) == Some(crate::width::Width::Wide));
+            if clustered {
+                out.extend_from_slice(b"\x1b[?2027h");
+            }
+            for mark in marks.chars() {
                 write_char(out, mark);
+            }
+            if clustered {
+                out.extend_from_slice(b"\x1b[?2027l");
             }
         }
     }

@@ -59,3 +59,29 @@ fn huge_counts_of_tabs() {
     assert_eq!(at(&run(1, 1, b"\x1b[65535I")), (0, 0, false));
     assert_eq!(at(&run(1, 1, b"\x1b[65535Z")), (0, 0, false));
 }
+
+#[test]
+fn decst8c_replaces_custom_stops_only_within_the_current_width() {
+    use crate::common::feed;
+    use witty_vt::Size;
+
+    for reset in ["\x1b[?5W", "\x1b[?0W", "\x1b[?W"] {
+        let mut t = run(30, 2, b"\x1b[3g\x1b[5G\x1bH\x1b[26G\x1bH\r");
+        t.resize(Size::new(18, 2));
+        feed(&mut t, reset.as_bytes());
+        feed(&mut t, b"\t");
+        assert_eq!(at(&t), (0, 8, false));
+        feed(&mut t, b"\t");
+        assert_eq!(at(&t), (0, 16, false));
+        t.resize(Size::new(30, 2));
+        feed(&mut t, b"\t");
+        assert_eq!(at(&t), (0, 29, false));
+    }
+    let ignored = run(
+        20,
+        1,
+        b"\x1b[3g\x1b[5G\x1bH\r\x1b[?4W\x1b[?5;0W\x1b[?5:0W\t",
+    );
+    assert_eq!(at(&ignored), (0, 4, false));
+    assert_eq!(at(&run(1, 2, b"X\x1b[?5W")), (0, 0, true));
+}

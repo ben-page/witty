@@ -540,6 +540,8 @@ pub fn validate_client_msg(msg: &ClientMsg) -> Result<(), CapError> {
         | ClientMsg::ToggleScratch
         | ClientMsg::PromoteScratch
         | ClientMsg::SetPrefs(_)
+        | ClientMsg::DesktopTheme { .. }
+        | ClientMsg::ClipboardAnswer { .. }
         | ClientMsg::RescanInstalled
         | ClientMsg::SetWittyMode { .. }
         | ClientMsg::CreateWorkspaceIn { launch: None, .. }

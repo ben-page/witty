@@ -3,6 +3,8 @@
 #[path = "../support/common.rs"]
 mod shared;
 
+mod capabilities;
+mod colors;
 mod hyperlinks;
 mod keyboard;
 mod marks_cwd;

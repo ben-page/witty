@@ -105,6 +105,9 @@ impl TerminalScript {
             spec.emulator.scrollback,
             spec.emulator.kitty_keyboard,
         ));
+        if let Some(colors) = spec.emulator.colors {
+            state.with(|s| s.set_colors(colors));
+        }
         let (writer_tx, queue) = unbounded();
         let shell_pid = PID_BASE + u32::try_from(id.get() % u64::from(PID_BASE)).unwrap_or(0);
         Self(Arc::new(Inner {
@@ -156,6 +159,7 @@ impl TerminalScript {
             cols: 80,
             rows: 24,
             emulator: EmulatorSettings {
+                colors: None,
                 scrollback: spec.scrollback,
                 kitty_keyboard: spec.kitty_keyboard,
             },
@@ -167,6 +171,7 @@ impl TerminalScript {
             let EmulatorSettings {
                 scrollback,
                 kitty_keyboard,
+                ..
             } = started.emulator;
             let screen = TermState::from_vt(
                 started.cols,
@@ -418,6 +423,11 @@ impl TerminalScript {
 pub struct ScriptedTerminal(pub(super) TerminalScript);
 
 impl TerminalIo for ScriptedTerminal {
+    fn set_colors(&self, colors: witty_term::TerminalColors) {
+        self.shared().offer_colors(colors);
+        self.0.0.feeder.apply_colors();
+    }
+
     fn shared(&self) -> &SharedTerm {
         &self.0.0.feeder.state
     }

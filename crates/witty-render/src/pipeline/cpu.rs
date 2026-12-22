@@ -14,6 +14,8 @@ use witty_protocol::DecodedCell;
 pub(crate) struct CpuState {
     atlas: Atlas,
     palette: Palette,
+    /// Derived afresh from the window defaults for each grid being prepared.
+    pane_palette: Option<Palette>,
     /// The configured shape, drawn for a cursor the program left unset.
     cursor_shape: DrawnShape,
     /// How opaque the default background is, 0.0 to 1.0.
@@ -36,6 +38,7 @@ impl CpuState {
         Self {
             atlas,
             palette: Palette::new(colors),
+            pane_palette: None,
             cursor_shape: DrawnShape::Block,
             opacity: 1.0,
             unfocused_dim: 0.0,
@@ -141,8 +144,12 @@ impl CpuState {
         &self.atlas.metrics
     }
 
+    pub(super) fn select_palette(&mut self, colors: Option<&witty_protocol::ScreenColors>) {
+        self.pane_palette = colors.map(|c| self.palette.for_pane(c));
+    }
+
     pub(crate) fn palette(&self) -> &Palette {
-        &self.palette
+        self.pane_palette.as_ref().unwrap_or(&self.palette)
     }
 
     pub(crate) fn cursor_shape(&self) -> DrawnShape {
@@ -165,7 +172,7 @@ impl CpuState {
     pub(crate) fn row_ctx(&mut self) -> RowCtx<'_> {
         RowCtx {
             atlas: &mut self.atlas,
-            palette: &self.palette,
+            palette: self.pane_palette.as_ref().unwrap_or(&self.palette),
             ligatures: self.ligatures.as_mut(),
         }
     }

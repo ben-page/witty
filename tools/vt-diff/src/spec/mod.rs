@@ -54,7 +54,7 @@ pub const ATTR_NAMES: [(&str, u16); 13] = [
 ];
 
 /// The first word of each event's canonical text in an `output` expectation.
-pub const EVENT_KINDS: [&str; 14] = [
+pub const EVENT_KINDS: [&str; 16] = [
     "bell",
     "title",
     "title-reset",
@@ -64,6 +64,8 @@ pub const EVENT_KINDS: [&str; 14] = [
     "shell-mark",
     "program-status",
     "program-status-query",
+    "clipboard-write",
+    "clipboard-clear",
     "notify-9",
     "notify-777",
     "notify-99",
@@ -116,6 +118,8 @@ pub struct CaseConfig {
     pub scrollback: Option<usize>,
     /// Reply kinds the engine must not send.
     pub replies_off: Vec<ReplyKind>,
+    /// Reply kinds the engine must send, including kinds off by default.
+    pub replies_on: Vec<ReplyKind>,
     /// Whether the kitty keyboard protocol is available.
     pub kitty_keyboard: Option<bool>,
     /// Physical cell width and height in pixels.
@@ -148,6 +152,8 @@ struct RawConfig {
     scrollback: Option<usize>,
     #[serde(default)]
     replies_off: Vec<String>,
+    #[serde(default)]
+    replies_on: Vec<String>,
     kitty_keyboard: Option<bool>,
     cell_pixels: Option<[u16; 2]>,
 }
@@ -160,7 +166,7 @@ struct RawConfig {
 ///
 /// - malformed TOML, an unknown field or a bad escape;
 /// - a zero-sized `size`, an empty `covers` or `sources`, or a `principle` outside 1..=5;
-/// - an unknown reply kind in `config.replies_off`;
+/// - an unknown or conflicting reply kind in `config.replies_off` or `config.replies_on`;
 /// - a step that does not have exactly one action, a `repeat` outside a `bytes` step, an `at` without a `mark` (or
 ///   the reverse), a `result` without a query (or the reverse), an unknown key, modifier or mouse name, a zero-sized
 ///   `resize`, or `bytes` that expand past [`MAX_CASE_BYTES`] with `repeat`;
@@ -231,19 +237,29 @@ fn convert(file: &str, c: RawCase) -> Result<SpecCase, Error> {
 }
 
 fn case_config(raw: &RawConfig) -> Result<CaseConfig, String> {
-    let replies_off = raw
-        .replies_off
-        .iter()
-        .map(|name| {
-            ReplyKind::ALL
-                .into_iter()
-                .find(|kind| kind.name() == name)
-                .ok_or_else(|| format!("unknown reply kind {name:?} in replies_off"))
-        })
-        .collect::<Result<_, _>>()?;
+    let parse = |names: &[String], field: &str| {
+        names
+            .iter()
+            .map(|name| {
+                ReplyKind::ALL
+                    .into_iter()
+                    .find(|kind| kind.name() == name)
+                    .ok_or_else(|| format!("unknown reply kind {name:?} in {field}"))
+            })
+            .collect::<Result<Vec<_>, _>>()
+    };
+    let replies_off = parse(&raw.replies_off, "replies_off")?;
+    let replies_on = parse(&raw.replies_on, "replies_on")?;
+    if let Some(kind) = replies_on.iter().find(|kind| replies_off.contains(kind)) {
+        return Err(format!(
+            "{} in both replies_on and replies_off",
+            kind.name()
+        ));
+    }
     Ok(CaseConfig {
         scrollback: raw.scrollback,
         replies_off,
+        replies_on,
         kitty_keyboard: raw.kitty_keyboard,
         cell_pixels: raw.cell_pixels,
     })

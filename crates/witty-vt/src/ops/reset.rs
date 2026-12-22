@@ -27,6 +27,7 @@ fn soft_reset_state(state: &mut State) {
     let modes = &mut state.modes;
     modes.set_dec(DecMode::ShowCursor, true);
     modes.set_dec(DecMode::Origin, false);
+    modes.set_dec(DecMode::LeftRightMargins, false);
     // xterm keeps its initial autowrap; VT510 resets it (`docs/engineering/witty-vt/principles.md`, principle 2).
     modes.set_dec(DecMode::AutoWrap, true);
     modes.set_dec(DecMode::CursorKeys, false);
@@ -40,6 +41,8 @@ fn soft_reset_state(state: &mut State) {
     screen.margins = Margins {
         top: 0,
         bottom: screen.grid.size().rows() - 1,
+        left: 0,
+        right: screen.grid.size().cols() - 1,
     };
     screen.charsets = Charsets::default();
     screen.cursor.set_pens(StyleId::DEFAULT, StyleId::DEFAULT);
@@ -67,14 +70,26 @@ mod tests {
         let pen = state.styles.intern(&style);
         assert_ne!(pen, StyleId::DEFAULT);
         let screen = state.screens.active_mut();
-        screen.margins = Margins { top: 1, bottom: 3 };
+        screen.margins = Margins {
+            top: 1,
+            bottom: 3,
+            ..screen.margins
+        };
         screen.cursor = Cursor::at(2, 4, false);
         screen.cursor.set_pens(pen, pen);
         screen.charsets.gl = 1;
         screen.charsets.g[1] = Charset::DecSpecialGraphics;
         soft_reset_state(&mut state);
         let screen = state.screens.active();
-        assert_eq!(screen.margins, Margins { top: 0, bottom: 4 });
+        assert_eq!(
+            screen.margins,
+            Margins {
+                top: 0,
+                bottom: 4,
+                left: 0,
+                right: screen.grid.size().cols() - 1
+            }
+        );
         assert_eq!(screen.cursor, Cursor::at(2, 4, false));
         assert_eq!(screen.charsets, Charsets::default());
         assert_eq!(

@@ -124,7 +124,7 @@ fn expected_steps() -> Vec<SpecStep> {
 #[test]
 fn parses_every_step_kind() {
     let case = parse_one(&doc(
-        "config = { scrollback = 100, replies_off = [\"status\"], kitty_keyboard = false }",
+        "config = { scrollback = 100, replies_off = [\"status\"], replies_on = [\"version\"], kitty_keyboard = false }",
         EVERY_STEP,
         "cursor = [0, 0]",
     ));
@@ -133,6 +133,7 @@ fn parses_every_step_kind() {
         CaseConfig {
             scrollback: Some(100),
             replies_off: vec![ReplyKind::Status],
+            replies_on: vec![ReplyKind::Version],
             kitty_keyboard: Some(false),
             cell_pixels: None,
         }

@@ -57,6 +57,7 @@ fn uniforms(
 /// drawn in buffer order, so every background is below every glyph.
 pub(crate) struct GridRenderer {
     pub(super) frame: FrameMemory,
+    colors: Option<witty_protocol::ScreenColors>,
     buffers: GridBuffers,
     rows: RowWriter,
     /// Instances drawn; 0 draws nothing.
@@ -272,6 +273,7 @@ impl GridRenderer {
     pub(super) fn new(device: &wgpu::Device) -> Self {
         Self {
             frame: FrameMemory::with_limit(GridLimit::of_device(device)),
+            colors: None,
             buffers: GridBuffers::new(device),
             rows: RowWriter::default(),
             count: 0,
@@ -292,6 +294,11 @@ impl GridRenderer {
     ) -> PrepareStats {
         let start = Instant::now();
         let mut stats = PrepareStats::default();
+        if self.colors != grid.colors {
+            self.colors.clone_from(&grid.colors);
+            self.frame.settle(None);
+        }
+        shared.cpu.select_palette(self.colors.as_ref());
         let epoch = shared.cpu.epoch();
         let Some(plan) = self
             .frame

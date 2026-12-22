@@ -27,7 +27,7 @@ use crate::state::{Charsets, DecMode, State, TitleState};
 ///
 /// Of each screen's history only the newest `cap` rows are written ([`held_rows`]): a reflow may leave more, but the
 /// target reads the rows into a history held to the same cap, so it would drop the rest.
-pub(crate) fn write(state: &State, parser: &Parser, out: &mut Vec<u8>) {
+pub(crate) fn write(state: &State, parser: &Parser, dcs: &[u8], out: &mut Vec<u8>) {
     let primary = state.screens.get(ScreenKind::Primary);
     let grid = &primary.grid;
     let mut writer = rows::Writer {
@@ -42,7 +42,8 @@ pub(crate) fn write(state: &State, parser: &Parser, out: &mut Vec<u8>) {
     rows::write_rows(out, held_rows(grid), &mut writer);
     write_alternate(state, out, &mut writer, with_1048);
     write_shared(state, out, &mut writer);
-    pending::write_pending(parser, out);
+    state.colors.overrides.write(out);
+    pending::write_pending(parser, dcs, out);
 }
 
 /// The rows a target built from the same configuration holds once it has read them: the newest `cap` history rows,
@@ -107,6 +108,16 @@ fn write_shared(state: &State, out: &mut Vec<u8>, writer: &mut rows::Writer<'_>)
     let size = active.grid.size();
     screen::write_tabs(out, &active.tabs, size.cols());
     screen::write_margins(out, active.margins, size);
+    if state.modes.dec(DecMode::LeftRightMargins) {
+        modes::write_dec(out, DecMode::LeftRightMargins, true);
+        if active.partial_width() {
+            crate::encode::push_csi(out);
+            crate::encode::push_decimal(out, u32::from(active.margins.left) + 1);
+            out.push(b';');
+            crate::encode::push_decimal(out, u32::from(active.margins.right) + 1);
+            out.push(b's');
+        }
+    }
     let blink_mode = state.modes.dec(DecMode::CursorBlink);
     modes::write_cursor_style(out, state.cursor_style, blink_mode);
     write_titles(&state.title, out);
@@ -128,7 +139,15 @@ fn write_shared(state: &State, out: &mut Vec<u8>, writer: &mut rows::Writer<'_>)
         writer.pen = *writer.styles.get(active.cursor.pen());
         active.charsets
     } else {
-        screen::write_place(out, writer, &active.grid, active.cursor, top);
+        let left = if origin { active.margins.left } else { 0 };
+        screen::write_place(
+            out,
+            writer,
+            &active.grid,
+            active.cursor,
+            (top, left),
+            active.last_col(),
+        );
         Charsets::default()
     };
     screen::write_charsets(out, charsets, active.charsets);

@@ -168,3 +168,17 @@ fn a_pending_wrap_a_scroll_puts_on_a_leading_spacer_is_not_compared() {
     assert!(pending.cursor.pending_wrap);
     assert_ne!(pending.cursor, placed.cursor);
 }
+
+#[test]
+fn decst8c_round_trip_carries_only_stops_in_the_current_width() {
+    let config = Config::new(Size::new(20, 2));
+    let bytes = b"\x1b[3g\x1b[5G\x1bH\x1b[?5W";
+    let tabs = fed(&config, bytes).tabs;
+    assert_eq!((tabs.stops, tabs.defaults_beyond), (vec![8, 16], false));
+    assert_round_trips(&config, bytes);
+}
+
+#[test]
+fn overrides_reverse_video_and_theme_subscription_round_trip() {
+    assert_round_trips(&small(), b"\x1b[?5;2031h\x1b]4;12;#ddeeff;231;rgb:f/0/1\x07\x1b]10;#123456;#abcdef;#8899ff\x07\x1b[4:4;58:5:12mX");
+}

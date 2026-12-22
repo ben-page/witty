@@ -58,11 +58,18 @@ impl WittyVt {
     pub fn for_case(case: &SpecCase) -> Self {
         let mut config = Config::new(size(case.cols, case.rows));
         config.scrollback = case.config.scrollback.unwrap_or(SCROLLBACK);
+        // Fix the sample version so new Witty releases keep replaying the same corpus.
+        config.identity.version = "0.1.0";
+        let enabled = case
+            .config
+            .replies_on
+            .iter()
+            .fold(ReplyKinds::V1_DEFAULT, |kinds, kind| kinds.with(*kind));
         config.replies = case
             .config
             .replies_off
             .iter()
-            .fold(ReplyKinds::V1_DEFAULT, |kinds, kind| kinds.without(*kind));
+            .fold(enabled, |kinds, kind| kinds.without(*kind));
         if let Some(on) = case.config.kitty_keyboard {
             config.features.kitty_keyboard = on;
         }

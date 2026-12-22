@@ -16,10 +16,13 @@ pub(crate) fn engine_config(
     let mut config = Config::new(Size::new(cols, rows));
     config.scrollback = scrollback;
     config.identity = Identity::default();
+    let replies = ReplyKinds::V1_DEFAULT
+        .with(ReplyKind::Version)
+        .with(ReplyKind::Capabilities);
     config.replies = if kitty_keyboard {
-        ReplyKinds::V1_DEFAULT
+        replies
     } else {
-        ReplyKinds::V1_DEFAULT.without(ReplyKind::KittyKeyboard)
+        replies.without(ReplyKind::KittyKeyboard)
     };
     config.features.kitty_keyboard = kitty_keyboard;
     config
@@ -36,13 +39,13 @@ mod tests {
         let c = engine_config(80, 24, 100, false);
         assert_eq!((c.size.cols(), c.size.rows(), c.scrollback), (80, 24, 100));
         assert_eq!(c.identity.da1, vec![62, 4, 22]);
-        assert_eq!(
-            c.replies,
-            ReplyKinds::V1_DEFAULT.without(ReplyKind::KittyKeyboard)
-        );
+        let enabled = ReplyKinds::V1_DEFAULT
+            .with(ReplyKind::Version)
+            .with(ReplyKind::Capabilities);
+        assert_eq!(c.replies, enabled.without(ReplyKind::KittyKeyboard));
         assert!(!c.features.kitty_keyboard);
         let k = engine_config(80, 24, 100, true);
-        assert_eq!(k.replies, ReplyKinds::V1_DEFAULT);
+        assert_eq!(k.replies, enabled);
         assert!(k.features.kitty_keyboard);
     }
 }

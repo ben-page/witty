@@ -33,9 +33,11 @@ and the parser only when called and writes only sequences the engine already par
 4. The active screen's shared state, after all text: tab stops, margins, cursor style, the title stack and titles, the
    working directory, the modes that change nothing printed, origin mode, the cursor's place and pending wrap (`ESC 8`
    when the screen's save holds the cursor, else the cell under it printed again), then what that print needs set
-   after it: the character sets, autowrap, IRM and LNM, and the pen.
-5. The unfinished sequence, rebuilt from the parser's state: CSI parameters and intermediates, an OSC buffer, a DCS
-   header, a partial UTF-8 character. The engine discards DCS data, so a header is all a DCS carries.
+   after it: the character sets, autowrap, IRM and LNM, and the pen. The writer then restores indexed and dynamic color overrides.
+5. The unfinished sequence, rebuilt from the parser's state: CSI parameters and intermediates, an OSC buffer, a partial
+   UTF-8 character or a DCS header. For enabled DECRQSS and XTGETTCAP queries the dispatcher also supplies the
+   bounded payload, including an invalid marker for a rejected request. It goes before any pending ESC. This keeps
+   the eventual reply in order without replaying an embedded bell. Other DCS strings carry only their header.
 
 Tab stops round trip by behaviour within the width (the stop at each column, and whether the defaults continue past
 the width), not by their representation.
@@ -47,6 +49,7 @@ the width), not by their representation.
 - The inactive screen's cursor, margins, tab stops and character sets: a switch overwrites them with the active
   screen's, so nothing observes them. The exception is the primary's row and column while the alternate screen is
   active, which a resize's reflow is anchored to; its pending wrap, pen and the rest are not carried.
+- The base palette comes from the current host profile. Mode 5 and theme subscriptions are carried with the modes.
 - Host state a new server starts fresh: the viewport (at the bottom), damage (full), what the host last saw (`Seen`),
   a synchronized update's deadline (mode `?2026` itself is carried, so the receiver starts a fresh hold: a frozen
   frame for up to the hold limit after an upgrade), the interning tables' bookkeeping (styles and

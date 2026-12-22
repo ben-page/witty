@@ -464,3 +464,40 @@ fn a_megabyte_line_is_chunked_linearly() {
     assert_eq!(calls, 157);
     assert_eq!(out, "a".repeat(1_000_000));
 }
+
+#[test]
+fn grapheme_mode_joins_across_every_feed_boundary_and_preserves_copy() {
+    for (cluster, span) in [("👨‍👩‍👧‍👦", 2), ("🇺🇸", 2), ("👍🏽", 2), ("e\u{301}", 1), ("♥️", 2)]
+    {
+        let input = format!("\x1b[?2027h{cluster}!");
+        for split in 0..=input.len() {
+            let mut t = fed(10, 3, 20, &input.as_bytes()[..split]);
+            feed(&mut t, &input.as_bytes()[split..]);
+            assert_eq!(extract(&t, (0, 0), (0, 0), S).unwrap(), cluster, "{split}");
+            assert_eq!(
+                extract(&t, (0, span), (0, span), S).unwrap(),
+                "!",
+                "{split}"
+            );
+        }
+    }
+}
+
+#[test]
+fn grapheme_width_at_a_margin_survives_mode_reset_handoff_and_resize() {
+    let t = fed(4, 4, 10, "\x1b[?2027habc♥️👩‍💻\x1b[?2027l!");
+    let expected = "abc♥️👩‍💻!";
+    assert_eq!(extract(&t, (0, 0), (2, 0), S).unwrap(), expected);
+    let mut target = fed(4, 4, 10, t.state_as_vt());
+    assert_eq!(extract(&target, (0, 0), (2, 0), S).unwrap(), expected);
+    target.resize(Size::new(3, 4));
+    assert_eq!(extract(&target, (0, 0), (2, 2), S).unwrap(), expected);
+}
+
+#[test]
+fn grapheme_mode_keeps_legacy_widths_by_default_and_after_reset() {
+    for prefix in ["", "\x1b[?2027h\x1b[?2027l", "\x1b[?2027h\x1bc"] {
+        let t = fed(8, 2, 0, format!("{prefix}👩‍💻!"));
+        assert_eq!(extract(&t, (0, 4), (0, 4), S).unwrap(), "!");
+    }
+}

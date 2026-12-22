@@ -35,14 +35,21 @@ pub(crate) fn delete_chars(ctx: &mut Ctx<'_>, n: NonZeroU16) {
     let n = n.get();
     let screen = ctx.screen();
     let (row, col) = (screen.cursor.row(), screen.cursor.col());
-    let n = n.min(screen.grid.size().cols() - col);
+    if !screen.in_columns() {
+        return;
+    }
+    let cols = screen.margins.right + 1;
+    let n = n.min(cols - col);
+    screen.grid.split_pair(row, cols, screen.blank());
     screen.grid.clear_wide_pair(row, col);
     screen.grid.clear_wide_pair(row, col + n - 1);
     let blank = screen.blank();
-    screen
-        .grid
-        .row_mut(row)
-        .delete_cells(usize::from(col), usize::from(n), blank);
+    screen.grid.row_mut(row).delete_cells(
+        usize::from(col),
+        usize::from(n),
+        usize::from(cols),
+        blank,
+    );
     screen.cursor.clear_pending_wrap();
 }
 
@@ -80,6 +87,8 @@ pub(crate) fn alignment_test(ctx: &mut Ctx<'_>) {
     let screen = ctx.screen();
     let size = screen.grid.size();
     screen.cursor.set_pens(StyleId::DEFAULT, StyleId::DEFAULT);
+    screen.margins.left = 0;
+    screen.margins.right = size.cols() - 1;
     screen.margins.top = 0;
     screen.margins.bottom = size.rows() - 1;
     let fill = Cell::new('E', StyleId::DEFAULT);
@@ -95,7 +104,11 @@ pub(crate) fn alignment_test(ctx: &mut Ctx<'_>) {
 /// Opens `n` blank cells at the cursor, clamped to the line; what is pushed past the last column is lost.
 fn insert_blanks(screen: &mut Screen, n: u16) {
     let (row, col) = (screen.cursor.row(), screen.cursor.col());
-    let cols = screen.grid.size().cols();
+    if !screen.in_columns() {
+        return;
+    }
+    let cols = screen.margins.right + 1;
+    screen.grid.split_pair(row, cols, screen.blank());
     let n = n.min(cols - col);
     let blank = screen.blank();
     if screen.grid.rows()[usize::from(row)].cells()[usize::from(col)].kind() == CellKind::Spacer {
@@ -106,7 +119,7 @@ fn insert_blanks(screen: &mut Screen, n: u16) {
             .fill(usize::from(col)..usize::from(col) + 1, blank);
     }
     let line = screen.grid.row_mut(row);
-    line.insert_cells(usize::from(col), usize::from(n), blank);
+    line.insert_cells(usize::from(col), usize::from(n), usize::from(cols), blank);
     // A wide character whose spacer was pushed off the line is left as its head alone.
     let last = usize::from(cols) - 1;
     if line.cells()[last].kind() == CellKind::Wide {
@@ -123,7 +136,7 @@ enum Direction {
 fn edit_lines(ctx: &mut Ctx<'_>, n: u16, direction: Direction) {
     let screen = ctx.screen();
     let row = screen.cursor.row();
-    if !screen.margins.region().contains(&row) {
+    if !screen.in_columns() || !screen.margins.region().contains(&row) {
         return;
     }
     let region = row..=screen.margins.bottom;
@@ -134,8 +147,8 @@ fn edit_lines(ctx: &mut Ctx<'_>, n: u16, direction: Direction) {
         -i32::from(n)
     };
     super::graphics::motion::rotate(ctx.state, region.clone(), shift, |s| match direction {
-        Direction::Insert => s.grid.scroll_down(region, n, blank),
-        Direction::Delete => s.grid.scroll_up(region, n, blank),
+        Direction::Insert => s.scroll_region(region, n, blank, false),
+        Direction::Delete => s.scroll_region(region, n, blank, true),
     });
     ctx.screen().carriage_return();
 }

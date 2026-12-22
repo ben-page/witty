@@ -42,17 +42,29 @@ pub struct SharedTerm(Arc<Shared>);
 
 struct Shared {
     state: Mutex<TermState>,
+    // Never held with state. A slow reader needs only the latest choice.
+    colors: Mutex<Option<crate::TerminalColors>>,
     /// The state's input modes as of the last release of its lock.
     input_modes: Mutex<InputModes>,
 }
 
 impl SharedTerm {
+    /// Replace a pending scheme without taking the terminal lock.
+    pub fn offer_colors(&self, colors: crate::TerminalColors) {
+        *self.0.colors.lock() = Some(colors);
+    }
+    /// The reader takes any pending change between batches.
+    pub fn take_colors(&self) -> Option<crate::TerminalColors> {
+        self.0.colors.lock().take()
+    }
+
     /// Wraps `state` for sharing.
     #[must_use]
     pub fn new(state: TermState) -> Self {
         Self(Arc::new(Shared {
             input_modes: Mutex::new(state.input_modes()),
             state: Mutex::new(state),
+            colors: Mutex::new(None),
         }))
     }
 

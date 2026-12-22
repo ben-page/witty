@@ -35,6 +35,7 @@ fn flood(n: usize) -> Vec<Event> {
     for i in 0..n {
         events.extend([
             Event::Bell,
+            Event::ClipboardWrite(b"eA==".to_vec()),
             Event::Title(format!("t{i}")),
             Event::TitleReset,
             Event::Cwd(format!("file:///d{i}").into_bytes()),
@@ -54,7 +55,7 @@ fn flood(n: usize) -> Vec<Event> {
 
 #[test]
 fn the_capacity_never_grows_past_the_bounds() {
-    assert_eq!(MAX_BATCH_EVENTS, 2 + 16 + 64 + 64 + 16);
+    assert_eq!(MAX_BATCH_EVENTS, 3 + 16 + 64 + 64 + 16);
     let mut b = EventBatch::new();
     let mut osc99 = Osc99::default();
     // `reserve_exact` promises at least the bound; what matters is that a flood never grows it.

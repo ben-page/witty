@@ -16,7 +16,15 @@ pub(crate) fn go_to(screen: &mut Screen, origin: bool, row: u16, col: u16) {
         (0, screen.grid.size().rows() - 1)
     };
     let row = top.saturating_add(row).min(bottom);
-    let col = col.min(screen.grid.size().cols() - 1);
+    let col = if origin {
+        screen
+            .margins
+            .left
+            .saturating_add(col)
+            .min(screen.margins.right)
+    } else {
+        col.min(screen.grid.size().cols() - 1)
+    };
     screen.cursor.move_to(row, col);
 }
 
@@ -71,7 +79,12 @@ pub(crate) fn restore_cursor(ctx: &mut Ctx<'_>) {
     } else {
         saved.cursor.row()
     };
-    go_to(screen, saved.origin, row, saved.cursor.col());
+    let col = if saved.origin {
+        saved.cursor.col().saturating_sub(screen.margins.left)
+    } else {
+        saved.cursor.col()
+    };
+    go_to(screen, saved.origin, row, col);
     screen.cursor.restore_wrap_and_pens(&saved.cursor);
 }
 
@@ -97,7 +110,10 @@ pub(crate) fn row_relative(ctx: &mut Ctx<'_>, n: NonZeroU16) {
     } else {
         screen.cursor.row()
     };
-    let col = screen.cursor.col();
+    let col = screen
+        .cursor
+        .col()
+        .saturating_sub(if origin { screen.margins.left } else { 0 });
     go_to(screen, origin, relative.saturating_add(n), col);
 }
 
@@ -111,7 +127,7 @@ fn set_col(screen: &mut Screen, col: u16) {
 pub(crate) fn forward(ctx: &mut Ctx<'_>, n: NonZeroU16) {
     let n = n.get();
     let screen = ctx.screen();
-    let col = screen.cursor.col().saturating_add(n);
+    let col = screen.cursor.col().saturating_add(n).min(screen.last_col());
     set_col(screen, col);
 }
 
@@ -119,7 +135,11 @@ pub(crate) fn forward(ctx: &mut Ctx<'_>, n: NonZeroU16) {
 pub(crate) fn backward(ctx: &mut Ctx<'_>, n: NonZeroU16) {
     let n = n.get();
     let screen = ctx.screen();
-    let col = screen.cursor.col().saturating_sub(n);
+    let col = screen
+        .cursor
+        .col()
+        .saturating_sub(n)
+        .max(screen.first_col());
     set_col(screen, col);
 }
 
@@ -128,7 +148,7 @@ pub(crate) fn next_line(ctx: &mut Ctx<'_>, n: NonZeroU16) {
     let n = n.get();
     let screen = ctx.screen();
     move_down(screen, n);
-    screen.cursor.move_to_col(0);
+    screen.carriage_return();
 }
 
 /// Moves up `n` rows as [`up`] does, then to column 0 (CPL).
@@ -136,12 +156,23 @@ pub(crate) fn previous_line(ctx: &mut Ctx<'_>, n: NonZeroU16) {
     let n = n.get();
     let screen = ctx.screen();
     move_up(screen, n);
-    screen.cursor.move_to_col(0);
+    screen.carriage_return();
 }
 
 /// Moves to column `col` (0-based), clamped to the last column (CHA, HPA).
 pub(crate) fn column(ctx: &mut Ctx<'_>, col: u16) {
-    set_col(ctx.screen(), col);
+    let relative = origin(ctx);
+    let screen = ctx.screen();
+    let col = if relative {
+        screen
+            .margins
+            .left
+            .saturating_add(col)
+            .min(screen.margins.right)
+    } else {
+        col
+    };
+    set_col(screen, col);
 }
 
 /// Moves to row `row` (0-based, from the top margin in origin mode), keeping the column (VPA). The row is clamped
@@ -149,7 +180,10 @@ pub(crate) fn column(ctx: &mut Ctx<'_>, col: u16) {
 pub(crate) fn row(ctx: &mut Ctx<'_>, row: u16) {
     let origin = origin(ctx);
     let screen = ctx.screen();
-    let col = screen.cursor.col();
+    let col = screen
+        .cursor
+        .col()
+        .saturating_sub(if origin { screen.margins.left } else { 0 });
     go_to(screen, origin, row, col);
 }
 

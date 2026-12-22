@@ -321,6 +321,8 @@ fn read_loop(
             | ClientMsg::GitAction { .. }
             | ClientMsg::GitRead { .. }
             | ClientMsg::Hosting { .. }
+            | ClientMsg::DesktopTheme { .. }
+            | ClientMsg::ClipboardAnswer { .. }
             | ClientMsg::SelectTab { .. }
             | ClientMsg::MoveTab { .. }
             | ClientMsg::RenameTab { .. }

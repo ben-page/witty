@@ -21,6 +21,8 @@ pub struct EmulatorSettings {
     /// setting). `Default` is on, like the setting; the server's specs set it
     /// from its config.
     pub kitty_keyboard: bool,
+    /// The server-selected color scheme before the first byte is parsed.
+    pub colors: Option<crate::TerminalColors>,
 }
 
 impl Default for EmulatorSettings {
@@ -28,6 +30,7 @@ impl Default for EmulatorSettings {
         Self {
             scrollback: 0,
             kitty_keyboard: true,
+            colors: None,
         }
     }
 }
@@ -166,6 +169,10 @@ pub trait TerminalSink: Send + Sync {
 ///
 /// All methods may be called from any thread.
 pub trait TerminalIo: Send + Sync {
+    /// Hand the latest base scheme to the reader without waiting for the
+    /// emulator lock. A terminal without a reader may ignore it.
+    fn set_colors(&self, _colors: crate::TerminalColors) {}
+
     /// The emulator state, locked by the reader thread while it feeds output.
     /// Read the rules on [`SharedTerm`] before locking it.
     fn shared(&self) -> &SharedTerm;

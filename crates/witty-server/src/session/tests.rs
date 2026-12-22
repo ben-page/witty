@@ -169,12 +169,7 @@ fn an_exit_before_the_panic_report_leaves_nothing_to_read() {
     session
         .push_with(Duration::ZERO, &mut |_: TermGuard<'_>,
                                          _: TerminalId,
-                                         _: (
-            &mut bool,
-            &mut Option<u64>,
-            bool,
-            &[Pos],
-        ),
+                                         _: super::push::SnapshotState<'_>,
                                          _: u64,
                                          _: Instant,
                                          _: &mut Scratch|

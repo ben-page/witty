@@ -147,6 +147,9 @@ impl PreviewGrid {
             range.end - range.start
         };
         let g = &mut self.grid;
+        if g.colors != src.colors {
+            g.colors.clone_from(&src.colors);
+        }
         if (g.cols(), g.rows()) != (cols, rows) || !g.is_consistent() {
             g.resize(cols, rows);
         }

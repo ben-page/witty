@@ -124,3 +124,13 @@ fn broadcast_paste_uses_the_strictest_mode_and_cannot_leak_after_stop() {
     assert!(!app.dialog.is_open());
     assert_eq!(app.take_sent(), []);
 }
+
+#[test]
+fn a_clipboard_question_stops_the_group_before_any_answer() {
+    let mut app = active();
+    app.frame(FrameIn::idle());
+    assert!(app.broadcast.is_some());
+    app.ask_clipboard(TerminalId(1), 64, 3);
+    assert!(matches!(app.dialog.as_ref(), Some(Dialog::Clipboard(_))));
+    assert!(app.broadcast.is_none());
+}

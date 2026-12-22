@@ -49,7 +49,7 @@ fn other_write_errors_end_the_push() {
 fn oversized_first(
     guard: TermGuard<'_>,
     id: TerminalId,
-    full: (&mut bool, &mut Option<u64>, bool, &[Pos]),
+    full: SnapshotState<'_>,
     seq: u64,
     now: Instant,
     s: &mut Scratch,
@@ -117,4 +117,19 @@ fn a_push_that_wrote_nothing_is_not_counted() {
     };
     f.session.handle(Event::Ctl(Ok(done))).unwrap();
     assert!(f.session.pacer.ready_at(next).is_some());
+}
+
+#[test]
+fn a_split_full_palette_reset_stays_explicit() {
+    let mut u = fake_update(10);
+    u.full = true;
+    u.colors = Some(Box::default());
+    let mut sent = Vec::new();
+    write_update(&mut sent, u, &mut WriteOutcome::default(), &mut limited).expect("split");
+    assert!(sent.len() > 1);
+    assert!(
+        sent.iter()
+            .all(|u| !u.full
+                && u.colors.as_deref() == Some(&witty_protocol::ScreenColors::default()))
+    );
 }

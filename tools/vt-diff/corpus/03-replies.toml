@@ -271,3 +271,75 @@ sources = [
 ]
 [case.expect]
 output = [ { reply = '\e[?2;0;90;51S' } ]
+
+[[case]]
+name = "decxcpr_reports_page_one"
+covers = ["`CSI ? 6 n`", "`CSI ? r ; c ; p R`"]
+size = [10, 3]
+steps = [ { bytes = 'ab\r\ncde\e[?6n' } ]
+principle = 1
+sources = [
+  "xterm charproc.c, CASE_DSR (fe8ad11, line 4673): '/* DECXCPR (with page=1) */'",
+  "xterm charproc.c, CASE_DSR (fe8ad11, line 4693): '/* VT330 (not VT320) and VT420 */ reply.a_param[count++] = 1;'",
+  "witty-vt inventory (docs/engineering/vt-inventory.md), DECXCPR: \"`CSI ? r ; c ; p R`\"",
+]
+[case.expect]
+output = [ { reply = '\e[?2;4;1R' } ]
+
+[[case]]
+name = "xtqmodkeys_reports_modify_other_keys"
+covers = ["`CSI ? Pp m`", "`CSI > Pp ; Pv m`"]
+size = [10, 1]
+steps = [ { bytes = '\e[>4;2m\e[?4m' } ]
+principle = 1
+sources = [
+  "xterm charproc.c, report_mod_fkeys (fe8ad11, line 2507): 'reply.a_pintro = '>'; /* replies look like a set-mode */ reply.a_nparam = 2; reply.a_final = 'm';'",
+  "xterm charproc.c, report_mod_fkeys (fe8ad11, line 2528): 'case modifyOtherKeys: GET_MOD_FKEYS(other_keys);'",
+]
+[case.expect]
+output = [ { reply = '\e[>4;2m' } ]
+
+[[case]]
+name = "xtversion_reports_witty"
+covers = ["`CSI > q` · `CSI > 0 q`", "XTVERSION reply `DCS > \\| text ST`"]
+size = [10, 1]
+config = { replies_on = ["version"] }
+steps = [ { bytes = '\e[>q\e[>0q\e[>1q' } ]
+principle = 1
+sources = [
+  "xterm charproc.c, CASE_REPORT_VERSION (fe8ad11, line 5517): 'if (GetParam(0) <= 0) { unparseputc1(xw, ANSI_DCS); ... unparseputs(xw, xtermVersion()); unparseputc1(xw, ANSI_ST);'",
+  "Witty terminal identity (crates/witty-pty/src/env.rs): \"The workspace version: every crate and app inherits it, so this is the app's version.\"",
+]
+[case.expect]
+output = [ { reply = '\eP>|Witty(0.1.0)\e\\' }, { reply = '\eP>|Witty(0.1.0)\e\\' } ]
+
+[[case]]
+name = "decrqss_margin_and_unknown_setting"
+covers = [
+  '`DCS $ q` for `m`, `SP q`, `r`, `s`, `" q`, `" p`, `t`, `$ \|`, `* x`, `* \|`, `> Pm m`, `> Pm f`, `> Pm t`',
+  "`DCS 1 $ r … ST` · `DCS 0 $ r ST`",
+]
+size = [10, 5]
+steps = [ { bytes = '\e[2;4r\eP$qr\e\\\eP$qx\e\\' } ]
+principle = 1
+sources = [
+  "xterm misc.c, DECRQSS (fe8ad11, line 4957): 'sprintf(reply, \"%d;%dr\", screen->top_marg + 1, screen->bot_marg + 1);'",
+  "xterm misc.c, DECRQSS (fe8ad11, line 5194): 'unparseputc(xw, okay ? '1' : '0');'",
+]
+[case.expect]
+output = [ { reply = '\eP1$r2;4r\e\\' }, { reply = '\eP0$r\e\\' } ]
+
+[[case]]
+name = "xtgettcap_colors_and_unknown"
+covers = ["`DCS + q`", "`DCS 1 + r … ST` · `DCS 0 + r … ST`"]
+size = [10, 1]
+config = { replies_on = ["capabilities"] }
+steps = [ { bytes = '\eP+q436F\e\\\eP+q7A7A\e\\' } ]
+principle = 1
+sources = [
+  "xterm misc.c, XTGETTCAP (fe8ad11, line 5244): 'if (code == XK_COLORS) { unparseputn(xw, (unsigned) NUM_ANSI_COLORS);'",
+  "xterm misc.c, XTGETTCAP (fe8ad11, line 5225): 'unparseputc(xw, code >= 0 ? '1' : '0');'",
+  "xterm misc.c, XTGETTCAP (fe8ad11, line 5234): 'for (tmp = cp; tmp != parsed; ++tmp) unparseputc(xw, *tmp);'",
+]
+[case.expect]
+output = [ { reply = '\eP1+r436F=323536\e\\' }, { reply = '\eP0+r7A7A\e\\' } ]

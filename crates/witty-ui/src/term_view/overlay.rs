@@ -125,6 +125,7 @@ impl Overlay {
             let style = Style {
                 fg: Color::Default,
                 bg: Color::Default,
+                underline_color: Color::Default,
                 flags: flags::UNDERLINE
                     | if c.active { flags::INVERSE } else { 0 }
                     | if c.wide { flags::WIDE } else { 0 },

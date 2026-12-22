@@ -77,6 +77,8 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
             | ServerMsg::GitEvent { .. }
             | ServerMsg::LayoutPanels { .. }
             | ServerMsg::HostingResult { .. }
+        | ServerMsg::ClipboardQuestion { .. }
+        | ServerMsg::ClipboardWrite { .. }
         | ServerMsg::Placed { .. }
             // Nothing in the tray sends `Sync`.
             | ServerMsg::Synced { .. } => {}

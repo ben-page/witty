@@ -96,6 +96,7 @@ pub fn spec_sized(shell: &[&str], cols: u16, rows: u16) -> SpawnSpec {
         cols,
         rows,
         emulator: EmulatorSettings {
+            colors: None,
             scrollback: 1000,
             ..EmulatorSettings::default()
         },

@@ -24,6 +24,9 @@ pub enum Event {
     ProgramStatus(Vec<u8>),
     /// A program status query (`OSC 7501;?`); the host answers with a reply of its own, in order.
     ProgramStatusQuery,
+    /// OSC 52 regular clipboard write. Raw base64 for the host to validate.
+    /// Empty requests a clear. Read requests never reach the host.
+    ClipboardWrite(Vec<u8>),
     /// A desktop notification (OSC 9 or OSC 777).
     Notification(Notification),
     /// One chunk of a kitty notification (OSC 99), raw.

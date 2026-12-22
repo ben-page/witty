@@ -297,3 +297,20 @@ sources = [
 ]
 [case.expect]
 damage = { rows = [], full = false, cursor_or_modes = true }
+
+[[case]]
+name = "mode_2027_joins_an_emoji_across_feeds"
+covers = ["`DECSET 2027`", "Grapheme clustering (2027 on)"]
+size = [6, 1]
+steps = [ { bytes = '\e[?2027h👩' }, { bytes = '‍💻x' } ]
+principle = 2
+sources = [
+  "Unicode 17 UAX #29 GB11 (https://www.unicode.org/reports/tr29/tr29-47.html#GB11) keeps extended pictographs joined through ZWJ.",
+  "Mode 2027 (https://vtdn.dev/docs/decset/mode2027-grapheme/) selects grapheme segmentation. Witty uses the locked Unicode width table for the cluster and defaults to legacy widths.",
+]
+[case.expect]
+cells = [
+  { row = 0, col = 0, text = "👩‍💻", kind = "wide" },
+  { row = 0, col = 2, text = "x", kind = "narrow" },
+]
+cursor = [0, 3]

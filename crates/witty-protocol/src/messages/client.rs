@@ -572,6 +572,19 @@ pub enum ClientMsg {
         /// Explicit action.
         action: PaneAction,
     },
+    /// Consent for a single foreground OSC 52 write. No clipboard contents travel back.
+    ClipboardAnswer {
+        /// Server-issued question number.
+        request: u64,
+        /// True only for Allow once.
+        allow: bool,
+    },
+    /// Desktop appearance reported by a window. The server selects the
+    /// profile colors and owns all theme replies.
+    DesktopTheme {
+        /// None for no preference or an unavailable desktop service.
+        light: Option<bool>,
+    },
 }
 
 /// A tab-scoped arrangement action.

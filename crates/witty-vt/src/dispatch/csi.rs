@@ -49,6 +49,9 @@ pub(super) fn dispatch(ctx: &mut Ctx<'_>, seq: &Sequence<'_>) {
         (None, [], b'S') => scroll::up(ctx, count(seq, 0)),
         // Five parameters make XTHIMOUSE, which is consumed.
         (None, [], b'T') if seq.params.len() <= 1 => scroll::down(ctx, count(seq, 0)),
+        (Some(b'?'), [], b'W') if matches!(single_value(seq), Some(0 | 5)) => {
+            tabs::reset_tab_stops(ctx);
+        }
         (None, [], b'X') => erase::erase_chars(ctx, count(seq, 0)),
         (None, [], b'b') => edit::repeat(ctx, count(seq, 0)),
         (None, [], b'g') => clear_tab_stops(ctx, seq),
@@ -58,17 +61,31 @@ pub(super) fn dispatch(ctx: &mut Ctx<'_>, seq: &Sequence<'_>) {
         (Some(b'?'), [], b'l') => modes::set_dec(ctx, seq, false),
         (None, [], b'm') => sgr::sgr(ctx, sgr_changes(seq.params.iter())),
         (Some(b'>'), [], b'm') => modify_other_keys(ctx, seq),
+        (Some(b'?'), [], b'm') if single_value(seq) == Some(4) => reply::modify_other_keys(ctx),
         // DA1 and DA2 answer only `Ps` 0 or none; any other `Ps` is consumed.
         (None, [], b'c') if seq.params.value(0) == 0 => reply::primary_attributes(ctx),
         (Some(b'>'), [], b'c') if seq.params.value(0) == 0 => reply::secondary_attributes(ctx),
         (None, [], b'n') => device_status(ctx, seq),
+        (Some(b'?'), [], b'n') if single_value(seq) == Some(996) => {
+            ctx.reply(crate::ReplyKind::Status, ctx.state.colors.report());
+        }
+        (Some(b'?'), [], b'n') if single_value(seq) == Some(6) => {
+            reply::extended_cursor_position(ctx);
+        }
         (None, [b'$'], b'p') => reply::request_ansi_mode(ctx, seq.params.value(0)),
         (Some(b'?'), [b'$'], b'p') => reply::request_dec_mode(ctx, seq.params.value(0)),
         (None, [b'!'], b'p') => reset::soft_reset(ctx),
+        (Some(b'>'), [], b'q') if single_value(seq) == Some(0) => reply::version(ctx),
         (None, [b' '], b'q') => cursor_style(ctx, seq),
         (None, [], b'r') => set_margins(ctx, seq),
-        // SCOSC and SCORC, the same slot as DECSC and DECRC. Any parameter makes them do nothing, as in xterm
-        // (`CSI Pl;Pr s` is DECSLRM there, which the engine does not support).
+        // DECLRMM changes even parameterless CSI s from SCOSC to DECSLRM.
+        (None, [], b's') if ctx.state.modes.dec(crate::state::DecMode::LeftRightMargins) => {
+            if seq.params.len() <= 2 {
+                let left = coordinate(seq, 0);
+                let right = seq.params.value(1).checked_sub(1);
+                scroll::set_columns(ctx, left, right);
+            }
+        }
         (None, [], b's') if seq.params.is_empty() => cursor::save_cursor(ctx),
         (None, [], b'u') if seq.params.is_empty() => cursor::restore_cursor(ctx),
         (Some(b'?'), [], b'u') => keyboard::kitty_query(ctx),
@@ -77,6 +94,15 @@ pub(super) fn dispatch(ctx: &mut Ctx<'_>, seq: &Sequence<'_>) {
         (Some(b'<'), [], b'u') => keyboard::kitty_pop(ctx, count(seq, 0)),
         (None, [], b't') => window_op(ctx, seq),
         _ => {}
+    }
+}
+
+/// A single scalar parameter with a default of zero. Reject extra values and subparameters.
+fn single_value(seq: &Sequence<'_>) -> Option<u16> {
+    match seq.params.get(0) {
+        None => Some(0),
+        Some([value]) if seq.params.len() == 1 => Some(*value),
+        _ => None,
     }
 }
 

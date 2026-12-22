@@ -58,11 +58,27 @@ pub(super) struct RaiseUi {
     claim: Option<Claim>,
     /// What was last reported with `WindowFocused`.
     window_focus: WindowFocusReport,
+    appearance: Option<witty_platform::DesktopAppearance>,
+    sent_theme: Option<witty_platform::DesktopPreference>,
     /// The wait for window focus after an activation.
     focus_wait: FocusWait,
 }
 
 impl RaiseUi {
+    /// Start the portal monitor only for a configured pair. Called when
+    /// profiles change, never as a per-frame walk of the profile list.
+    pub(super) fn follow_theme(&mut self, ctx: &egui::Context, settings: &witty_config::Settings) {
+        if settings.profiles.iter().any(|p| p.schemes.is_some()) {
+            self.appearance.get_or_insert_with(|| {
+                let ctx = ctx.clone();
+                witty_platform::DesktopAppearance::watch(move || ctx.request_repaint())
+            });
+        } else {
+            self.appearance = None;
+        }
+        self.sent_theme = None;
+    }
+
     /// Forgets what belongs to a server that is gone (its terminal ids and
     /// raises); the next connection gets this window's focus again. The claim
     /// ends: a token asked for or arrived is no one's now, and an answer to it
@@ -73,6 +89,7 @@ impl RaiseUi {
         self.self_raise = SelfRaiseWait::default();
         self.claim = None;
         self.toolkit.forget();
+        self.sent_theme = None;
         self.window_focus = WindowFocusReport::default();
         self.focus_wait.clear();
     }
@@ -375,6 +392,17 @@ impl ClientApp {
         let ready = self.conn_state() == Some(ConnState::Ready);
         if let Some(m) = self.raise.window_focus.update(focused, ready) {
             self.send(m);
+        }
+        if !focused || !ready || self.mirror.workspace().is_none() {
+            self.raise.sent_theme = None;
+        } else if let Some(watch) = &self.raise.appearance
+            && let Some(preference) = watch.sample()
+            && self.raise.sent_theme != Some(preference)
+        {
+            self.send(ClientMsg::DesktopTheme {
+                light: preference.light,
+            });
+            self.raise.sent_theme = Some(preference);
         }
     }
 

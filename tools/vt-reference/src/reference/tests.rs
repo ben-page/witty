@@ -99,6 +99,8 @@ fn what_rio_and_alacritty_cannot_express_is_not_supported() {
         }],
         ..Expect::default()
     };
+    let mut replies_on = case(b"x", plain(&["x", "", ""]));
+    replies_on.config.replies_on = vec![witty_vt::ReplyKind::Version];
     let mut replies_off = case(b"x", plain(&["x", "", ""]));
     replies_off.config.replies_off = vec![witty_vt::ReplyKind::Status];
     let mut kitty_config = case(b"x", plain(&["x", "", ""]));
@@ -144,6 +146,7 @@ fn what_rio_and_alacritty_cannot_express_is_not_supported() {
                 ..Expect::default()
             }),
         ),
+        ("config replies_on", replies_on),
         ("config replies_off", replies_off),
     ];
     for (why, c) in cases {

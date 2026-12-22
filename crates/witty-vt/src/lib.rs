@@ -9,6 +9,7 @@
 
 #[macro_use]
 mod flags;
+mod colors;
 mod config;
 mod dispatch;
 mod encode;
@@ -23,6 +24,7 @@ mod state_vt;
 mod terminal;
 mod width;
 
+pub use colors::{ColorOverrides, TerminalColors};
 pub use config::{Config, Features, Identity, ReplyKind, ReplyKinds, Size};
 pub use event::{
     Discard, Event, MarkProtocol, Notification, NotifySource, ProgressReport, ProgressState,

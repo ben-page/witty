@@ -50,6 +50,7 @@
 //!   the X11 session with feature `x11` (`X11Session`, on pure-Rust `x11rb` connections of its own: one raises the
 //!   window and also serves the tray's `server_time` and `click_token`; the key tap's reads core key events and
 //!   XKB's keymap, set up on a helper thread), none elsewhere.
+//! - `appearance` follows the optional portal color preference.
 //! - Desktop modules (the font, opening files and URLs, the XDG settings portal, the Wayland session and its key
 //!   tap, the X11 session) name the desktop's interfaces and may use `std::os::unix` for what they speak.
 //!
@@ -87,6 +88,7 @@
 
 #[cfg(any(test, feature = "conformance"))]
 mod alloc_count;
+mod appearance;
 #[cfg(all(target_os = "linux", feature = "desktop-settings"))]
 mod desktop;
 mod editors;
@@ -111,6 +113,7 @@ mod x11;
 #[cfg(feature = "wayland")]
 mod xkb;
 
+pub use appearance::{DesktopAppearance, DesktopPreference};
 pub use editors::{EditorEnv, EditorSetting, OpenPlan, plan_open};
 pub use error::PlatformError;
 pub use font::MonospaceFamilies;

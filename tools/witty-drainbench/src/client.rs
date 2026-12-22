@@ -177,6 +177,8 @@ fn read_loop(
             | ServerMsg::GitEvent { .. }
             | ServerMsg::LayoutPanels { .. }
             | ServerMsg::HostingResult { .. }
+        | ServerMsg::ClipboardQuestion { .. }
+        | ServerMsg::ClipboardWrite { .. }
             | ServerMsg::Placed { .. }
             // Nothing in the bench sends `Sync`.
             | ServerMsg::Synced { .. } => continue,

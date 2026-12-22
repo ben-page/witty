@@ -337,6 +337,24 @@ pub enum ServerMsg {
         /// Launch order and per-terminal activity panel setting.
         choices: crate::WireVec<(TerminalId, bool), { crate::MAX_WORKSPACE_TERMINALS }>,
     },
+    /// Ask the focused window before releasing the program's clipboard text.
+    ClipboardQuestion {
+        /// Requesting terminal.
+        term: TerminalId,
+        /// Server-issued question number.
+        request: u64,
+        /// Decoded UTF-8 bytes. Zero asks to clear.
+        bytes: u32,
+    },
+    /// A write the window approved and the server rechecked.
+    ClipboardWrite {
+        /// Requesting terminal.
+        term: TerminalId,
+        /// The answered question.
+        request: u64,
+        /// Approved text. An empty string clears the clipboard.
+        text: WireText<{ crate::MAX_CLIPBOARD_BYTES }>,
+    },
 }
 
 impl ServerMsg {

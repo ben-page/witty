@@ -20,7 +20,7 @@ extras, links, image references) may have a fixed cap that drops entries when it
 interned style, with a link table that is collected as rows leave and capped in bytes
 ([ADR-0036](../../adr/0036-links-window-asks-server.md)).
 
-`witty-vt` depends on `thiserror`, `regex-automata`, `base64` for direct graphics transfers and `unicode-width` (pinned exactly, so the Unicode version
+`witty-vt` depends on `thiserror`, `regex-automata`, `base64` for direct graphics transfers, `unicode-segmentation` and `unicode-width` (pinned exactly, so the Unicode version
 changes only on purpose) and on nothing else without the owner's approval. It is written from scratch: rio-vt and
 alacritty may be read to find what to cover, never copied; a passage ever adapted keeps its source's license notice in
 the file.

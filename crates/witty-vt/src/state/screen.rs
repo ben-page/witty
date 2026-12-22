@@ -145,6 +145,8 @@ impl Cursor {
 /// The scroll region, as inclusive rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Margins {
+    pub(crate) left: u16,
+    pub(crate) right: u16,
     pub(crate) top: u16,
     pub(crate) bottom: u16,
 }
@@ -185,6 +187,8 @@ impl Screen {
             margins: Margins {
                 top: 0,
                 bottom: size.rows() - 1,
+                left: 0,
+                right: size.cols() - 1,
             },
             tabs: TabStops::new(size.cols()),
             charsets: Charsets::default(),
@@ -211,6 +215,8 @@ impl Screen {
         *margins = Margins {
             top: 0,
             bottom: size.rows() - 1,
+            left: 0,
+            right: size.cols() - 1,
         };
         *tabs = TabStops::new(size.cols());
         *charsets = Charsets::default();
@@ -222,9 +228,52 @@ impl Screen {
         Cell::new(' ', self.cursor.erase())
     }
 
-    /// Moves to column 0.
+    /// Last printable column. Addressing beyond the margin without
+    /// origin mode leaves the cursor in the right side strip.
+    pub(crate) fn last_col(&self) -> u16 {
+        if self.cursor.col() > self.margins.right {
+            self.grid.size().cols() - 1
+        } else {
+            self.margins.right
+        }
+    }
+
+    pub(crate) fn first_col(&self) -> u16 {
+        if self.cursor.col() < self.margins.left {
+            0
+        } else {
+            self.margins.left
+        }
+    }
+
+    pub(crate) fn in_columns(&self) -> bool {
+        (self.margins.left..=self.margins.right).contains(&self.cursor.col())
+    }
+
+    pub(crate) fn partial_width(&self) -> bool {
+        self.margins.left != 0 || self.margins.right + 1 != self.grid.size().cols()
+    }
+
+    /// Moves to the left margin or to column zero when left of it.
     pub(crate) fn carriage_return(&mut self) {
-        self.cursor.move_to_col(0);
+        self.cursor.move_to_col(self.first_col());
+    }
+
+    pub(crate) fn scroll_region(
+        &mut self,
+        rows: RangeInclusive<u16>,
+        n: u16,
+        blank: Cell,
+        up: bool,
+    ) {
+        if self.partial_width() {
+            self.grid
+                .scroll_columns(rows, self.margins.left..=self.margins.right, n, blank, up);
+        } else if up {
+            self.grid.scroll_up(rows, n, blank);
+        } else {
+            self.grid.scroll_down(rows, n, blank);
+        }
     }
 
     /// Moves down one row, scrolling the region when the cursor is on its bottom margin. The column is kept.
@@ -233,7 +282,9 @@ impl Screen {
         let row = self.cursor.row();
         if row == self.margins.bottom {
             let blank = self.blank();
-            self.grid.scroll_up(self.margins.region(), 1, blank);
+            if self.in_columns() {
+                self.scroll_region(self.margins.region(), 1, blank, true);
+            }
         } else if row + 1 < self.grid.size().rows() {
             self.cursor.move_to_row(row + 1);
         }
@@ -241,7 +292,8 @@ impl Screen {
 
     /// Moves one column left unless at column 0.
     pub(crate) fn backspace(&mut self) {
-        self.cursor.move_to_col(self.cursor.col().saturating_sub(1));
+        self.cursor
+            .move_to_col(self.cursor.col().saturating_sub(1).max(self.first_col()));
     }
 
     /// Soft-wraps: the cursor's row continues on the next, where the cursor goes to column 0. On the last row
@@ -249,6 +301,11 @@ impl Screen {
     /// does not wrap.
     pub(crate) fn wrap_line(&mut self) {
         let row = self.cursor.row();
+        if self.partial_width() {
+            self.linefeed();
+            self.carriage_return();
+            return;
+        }
         let scrolls = row == self.margins.bottom;
         if !scrolls && row + 1 >= self.grid.size().rows() {
             self.grid.row_mut(row).end_line();
@@ -337,7 +394,11 @@ mod tests {
     #[test]
     fn linefeed_inside_the_region_and_on_the_last_row_below_it() {
         let mut screen = screen(5, 4);
-        screen.margins = Margins { top: 0, bottom: 1 };
+        screen.margins = Margins {
+            top: 0,
+            bottom: 1,
+            ..screen.margins
+        };
         screen.cursor = Cursor::at(0, 0, false);
         screen.linefeed();
         assert_eq!(screen.cursor.row(), 1);
@@ -391,7 +452,11 @@ mod tests {
     #[test]
     fn wrap_line_on_the_last_row_below_the_region_does_not_wrap() {
         let mut screen = screen(5, 4);
-        screen.margins = Margins { top: 0, bottom: 1 };
+        screen.margins = Margins {
+            top: 0,
+            bottom: 1,
+            ..screen.margins
+        };
         screen.cursor = Cursor::at(3, 4, true);
         screen.wrap_line();
         assert!(!screen.grid.rows()[3].wraps());

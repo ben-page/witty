@@ -180,6 +180,8 @@ pub fn validate_server_msg(msg: &ServerMsg) -> Result<(), CapError> {
         | ServerMsg::GitExpired { .. }
         | ServerMsg::LayoutPanels { .. }
         | ServerMsg::HostingResult { .. }
+        | ServerMsg::ClipboardQuestion { .. }
+        | ServerMsg::ClipboardWrite { .. }
         | ServerMsg::Placed { .. } => Ok(()),
     }
 }

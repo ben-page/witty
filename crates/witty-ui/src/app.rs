@@ -43,7 +43,9 @@
 //! window's facts for them), `close` (closing tabs, panes and an Overview row's
 //! terminal, and the question the server's answer asks), `profiles` (starting a launch), `requests`
 //! (asking the server for the selected text and the word at a click),
-//! `layers` (stack and float controls), `layouts` (workspace templates), `broadcast` (current-tab input review and delivery), `dialog` (the modal dialogs' type), `dialogs` (their dispatcher),
+//! `layers` (stack and float controls), `layouts` (workspace templates), `broadcast` (current-tab input review and delivery),
+//! `clipboard_request` (consent for writes from terminal programs),
+//! `dialog` (the modal dialogs' type), `dialogs` (their dispatcher),
 //! `dialog_slot` (the one owner of opening and closing them), `dialog_frame`
 //! (the frame they share), `help` (the Help menu's dialogs), `tab_markers`
 //! (the Tab markers legend), `consent`, `held_dialog`, `name_dialog`,
@@ -110,6 +112,7 @@ mod bindings;
 mod broadcast;
 mod chrome;
 mod client_state;
+mod clipboard_request;
 mod close;
 mod command;
 mod connection;

@@ -181,6 +181,7 @@ fn every_kind_indexes_its_own_slot() {
         (mark(0), Kind::Mark),
         (report(0), Kind::Report),
         (note(0), Kind::Notification),
+        (TermEvent::ClipboardWrite(String::new()), Kind::Clipboard),
     ];
     for (ev, k) in &evs {
         assert_eq!(Kind::of(ev), *k, "{ev:?}");

@@ -186,7 +186,7 @@ impl ClientApp {
     }
 
     /// Shows the open dialog if it draws its own frame and carries out its own outcome (the palette, the settings
-    /// dialog, a held command's question, the paste dialog); `false` for any other.
+    /// dialog, a held command's question, paste and clipboard questions). Returns `false` for any other.
     fn show_own_frame_dialog(&mut self, armed: bool, focus_safe: bool) -> bool {
         match self.dialog.as_ref() {
             Some(Dialog::WorkspaceManager(_)) => self.show_workspace_manager(),
@@ -196,6 +196,7 @@ impl ClientApp {
             Some(Dialog::Palette(_)) => self.show_palette(),
             Some(Dialog::Settings(_)) => self.show_settings_dialog(),
             Some(Dialog::Held { .. }) => self.show_held_dialog(armed, focus_safe),
+            Some(Dialog::Clipboard(_)) => self.show_clipboard(armed, focus_safe),
             Some(Dialog::Paste { .. }) => self.show_paste_dialog(focus_safe),
             _ => return false,
         }
@@ -257,6 +258,7 @@ impl ClientApp {
             | Dialog::WorkspaceManager(_)
             | Dialog::Settings(_)
             | Dialog::Held { .. }
+            | Dialog::Clipboard(_)
             | Dialog::Paste { .. } => {}
             Dialog::Shortcuts(rows) => close = help::show_shortcuts(&ctx, rows),
             Dialog::TabMarkers => close = tab_markers::show_for(self),

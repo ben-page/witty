@@ -17,13 +17,17 @@ use crate::ops::{self, Ctx};
 use crate::parser::{Perform, Sequence, StringEnd};
 
 /// The DCS in progress, if a table row matched its header. It outlives a feed, so a DCS may span feeds.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Hooked {
     /// No DCS, or one no row matches: its data is discarded.
     #[default]
     None,
     /// Sixel DCS, with bounded data kept on the terminal until ST.
     Sixel,
+    /// A status string query, kept until ST.
+    StatusString(Vec<u8>),
+    /// An XTGETTCAP request, kept until ST.
+    Capabilities(Vec<u8>),
     /// `DCS = 1 s` (begin) or `DCS = 2 s` (end) of a synchronized update.
     Iterm2Sync {
         /// Whether the update begins.
@@ -63,9 +67,9 @@ impl Perform for Dispatcher<'_> {
         csi::dispatch(&mut self.ctx, seq);
     }
 
-    fn osc_dispatch(&mut self, data: &[u8], truncated: bool) {
+    fn osc_dispatch(&mut self, data: &[u8], truncated: bool, bel: bool) {
         ops::edit::note_control(self.ctx.state);
-        osc::dispatch(&mut self.ctx, data, truncated);
+        osc::dispatch(&mut self.ctx, data, truncated, bel);
     }
 
     fn graphics(&mut self, data: &[u8]) {
@@ -79,7 +83,7 @@ impl Perform for Dispatcher<'_> {
 
     fn dcs_hook(&mut self, header: &Sequence<'_>) {
         ops::edit::note_control(self.ctx.state);
-        *self.hooked = dcs::hook(header);
+        *self.hooked = dcs::hook(&self.ctx, header);
         if *self.hooked == Hooked::Sixel {
             ops::graphics::start_sixel(&mut self.ctx, header.params.value(1) == 1);
         }
@@ -88,6 +92,8 @@ impl Perform for Dispatcher<'_> {
     fn dcs_put(&mut self, byte: u8) {
         if *self.hooked == Hooked::Sixel {
             ops::graphics::sixel_byte(&mut self.ctx, byte);
+        } else {
+            self.hooked.put(byte);
         }
     }
 

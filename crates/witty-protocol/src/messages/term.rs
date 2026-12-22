@@ -98,6 +98,25 @@ pub struct MouseEvent {
     pub mods: u8,
 }
 
+/// The host palette and OSC colors of one terminal. Missing slots use window defaults.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+pub struct ScreenColors {
+    /// Default foreground after OSC 10.
+    pub foreground: Option<[u8; 3]>,
+    /// Default background after OSC 11.
+    pub background: Option<[u8; 3]>,
+    /// Cursor after OSC 12.
+    pub cursor: Option<[u8; 3]>,
+    /// Selection background.
+    pub selection: Option<[u8; 3]>,
+    /// Host palette, indexed in ANSI order.
+    pub ansi: Option<[[u8; 3]; 16]>,
+    /// OSC 4 colors that supersede the host palette and extended colors.
+    pub indexed: crate::WireVec<(u8, [u8; 3]), 256>,
+    /// DEC reverse video.
+    pub reverse: bool,
+}
+
 /// A screen update for one terminal.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct TermUpdate {
@@ -130,4 +149,6 @@ pub struct TermUpdate {
     pub oldest: Pos,
     /// Replacement visible image snapshot. None retains the preceding snapshot even on a full text update.
     pub images: Option<Box<crate::ImageSnapshot>>,
+    /// Replacement palette, including a reset to defaults. None keeps the last palette even on a full update.
+    pub colors: Option<Box<ScreenColors>>,
 }

@@ -37,6 +37,8 @@ fn text(event: &Event) -> String {
         }
         Event::ProgramStatus(payload) => format!("program-status {}", text(payload)),
         Event::ProgramStatusQuery => "program-status-query".into(),
+        Event::ClipboardWrite(payload) if payload.is_empty() => "clipboard-clear".into(),
+        Event::ClipboardWrite(payload) => format!("clipboard-write {}", text(payload)),
         Event::Notification(note) => match note.source {
             NotifySource::Osc9 => format!("notify-9 {}", text(&note.body)),
             NotifySource::Osc777 => {

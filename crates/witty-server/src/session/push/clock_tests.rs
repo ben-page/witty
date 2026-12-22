@@ -3,7 +3,6 @@
 use std::time::{Duration, Instant};
 
 use witty_core::TerminalId;
-use witty_protocol::Pos;
 use witty_term::TermState;
 use witty_term::ports::{SharedTerm, TermGuard};
 
@@ -26,7 +25,7 @@ fn every_terminal_of_a_push_gets_one_now() {
             Duration::from_secs(3),
             &mut |g: TermGuard<'_>,
                   id: TerminalId,
-                  full: (&mut bool, &mut Option<u64>, bool, &[Pos]),
+                  full: SnapshotState<'_>,
                   seq: u64,
                   now: Instant,
                   s: &mut Scratch| {

@@ -94,6 +94,8 @@ struct Visible {
     sent_starts: Vec<Pos>,
     /// Placements last written. The session never holds on to source bytes after a push.
     sent_images: Option<Vec<witty_protocol::ImagePlacement>>,
+    /// Last palette written, kept until this view disappears.
+    sent_colors: Option<Box<witty_protocol::ScreenColors>>,
 }
 
 enum Event {
@@ -351,16 +353,18 @@ impl Session {
                 self.pending.push(s.id);
             }
             // A terminal still shown keeps what this session sent of it.
-            let (needs_full, primary, seen_releases, sent_starts, sent_images) = match before {
-                Some(v) => (
-                    v.needs_full,
-                    v.primary,
-                    v.seen_releases,
-                    std::mem::take(&mut v.sent_starts),
-                    v.sent_images.take(),
-                ),
-                None => (true, false, None, Vec::new(), None),
-            };
+            let (needs_full, primary, seen_releases, sent_starts, sent_images, sent_colors) =
+                match before {
+                    Some(v) => (
+                        v.needs_full,
+                        v.primary,
+                        v.seen_releases,
+                        std::mem::take(&mut v.sent_starts),
+                        v.sent_images.take(),
+                        v.sent_colors.take(),
+                    ),
+                    None => (true, false, None, Vec::new(), None, None),
+                };
             self.visible.push(Visible {
                 id: s.id,
                 state: s.state,
@@ -369,6 +373,7 @@ impl Session {
                 seen_releases,
                 sent_starts,
                 sent_images,
+                sent_colors,
             });
         }
         let visible = &self.visible;

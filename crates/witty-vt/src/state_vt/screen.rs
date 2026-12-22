@@ -197,11 +197,12 @@ pub(super) fn write_place(
     writer: &mut Writer<'_>,
     grid: &Grid,
     cursor: Cursor,
-    top: u16,
+    (top, left): (u16, u16),
+    last: u16,
 ) {
     let row = &grid.rows()[usize::from(cursor.row())];
     let cells = row.cells();
-    let last = cells.len() - 1;
+    let last = usize::from(last);
     let reprint = if cursor.pending_wrap() && usize::from(cursor.col()) == last {
         match cells[last].kind() {
             CellKind::Narrow => Some(last),
@@ -212,7 +213,11 @@ pub(super) fn write_place(
         None
     };
     let col = reprint.map_or(cursor.col(), |col| u16::try_from(col).unwrap_or(u16::MAX));
-    write_cup(out, cursor.row().saturating_sub(top), col);
+    write_cup(
+        out,
+        cursor.row().saturating_sub(top),
+        col.saturating_sub(left),
+    );
     if let Some(col) = reprint {
         writer.write_cell(out, row, col, cells[col]);
     }

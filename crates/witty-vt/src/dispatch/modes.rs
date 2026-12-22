@@ -46,7 +46,24 @@ fn set_dec_mode(ctx: &mut Ctx<'_>, mode: DecMode, on: bool) {
         DecMode::SaveCursor1048 => altscreen::mode_1048(ctx, on),
         DecMode::AltScreen1049 => altscreen::mode_1049(ctx, on),
         DecMode::SyncOutput => sync::set_sync_mode(ctx, on),
+        DecMode::LeftRightMargins => {
+            ctx.state.modes.set_dec(mode, on);
+            if !on {
+                let screen = ctx.screen();
+                screen.margins.left = 0;
+                screen.margins.right = screen.grid.size().cols() - 1;
+                screen.cursor.clear_pending_wrap();
+            }
+        }
+        DecMode::ReverseVideo => {
+            if ctx.state.modes.dec(mode) != on {
+                ctx.state.modes.set_dec(mode, on);
+                ctx.screen().grid.mark_all();
+            }
+        }
         DecMode::CursorKeys
+        | DecMode::ThemeReports
+        | DecMode::Graphemes
         | DecMode::AutoWrap
         | DecMode::MouseX10
         | DecMode::ShowCursor

@@ -19,8 +19,8 @@ pub const MAX_BATCH_STATUS_REPORTS: usize = 64;
 /// batch still reaches that cap.
 pub const MAX_BATCH_NOTIFICATIONS: usize = 16;
 /// The most events one [`EventBatch`] holds: the latest title (or title reset), the latest
-/// working directory, and the bells, shell marks, status reports and notifications it keeps.
-pub const MAX_BATCH_EVENTS: usize = 2
+/// working directory, the latest clipboard request, and the bells, shell marks, status reports and notifications it keeps.
+pub const MAX_BATCH_EVENTS: usize = 3
     + MAX_BATCH_BELLS
     + MAX_BATCH_SHELL_MARKS
     + MAX_BATCH_STATUS_REPORTS
@@ -72,6 +72,7 @@ enum Kind {
     Cwd,
     ShellMark,
     StatusReport,
+    Clipboard,
     Notification,
 }
 
@@ -87,13 +88,14 @@ impl Kind {
             TermEvent::Shell(_) => Self::ShellMark,
             TermEvent::ProgramStatus(_) => Self::StatusReport,
             TermEvent::Notification(_) => Self::Notification,
+            TermEvent::ClipboardWrite(_) => Self::Clipboard,
         }
     }
 
     /// How many events of this kind one batch keeps.
     const fn bound(self) -> usize {
         match self {
-            Self::Title | Self::Cwd => 1,
+            Self::Title | Self::Cwd | Self::Clipboard => 1,
             Self::Bell => MAX_BATCH_BELLS,
             Self::ShellMark => MAX_BATCH_SHELL_MARKS,
             Self::StatusReport => MAX_BATCH_STATUS_REPORTS,

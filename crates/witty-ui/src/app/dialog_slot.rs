@@ -7,7 +7,7 @@
 //! [`ClientApp::close_dialog`], for a dialog left without an answer (Cancel,
 //! Escape, the window closing), puts back the settings a settings dialog
 //! previewed (unless its Save is pending: the reply applies what it sent)
-//! and answers a consent dialog Not now on a live connection;
+//! and refuses a pending clipboard or agent consent request on a live connection,
 //! [`ClientApp::close_answered_dialog`], for a dialog whose own choice was
 //! carried out (Save, a confirmation's OK, Rename, a re-run pick, a palette
 //! entry, a consent answer), runs none;
@@ -16,8 +16,8 @@
 //! also lets presses through the closed dialog's layer, which egui still
 //! finds for one pass ([`let_presses_through`]).
 //!
-//! A dialog the user did not open (the consent dialog, which only the
-//! server's request opens, and a restored terminal's held-command dialog)
+//! A dialog the user did not open (an agent or clipboard consent request
+//! or a restored terminal's held-command dialog)
 //! comes up while the user is typing for a terminal,
 //! so it arms before it takes an answer ([`ClientApp::arm_dialog`]): it
 //! takes no key or pointer answer, Escape included, until [`ARMING_TIME`]
@@ -152,8 +152,11 @@ enum Step {
 impl Arming {
     /// How a newly opened `d` starts: unarmed unless the user opened it.
     fn for_dialog(d: &Dialog) -> Self {
-        // Only the server's request opens a consent dialog, and only a restored workspace's view a held command's.
-        if matches!(d, Dialog::Consent(_) | Dialog::Held { .. }) {
+        // These can arrive while the user is typing or clicking in the terminal.
+        if matches!(
+            d,
+            Dialog::Consent(_) | Dialog::Held { .. } | Dialog::Clipboard(_)
+        ) {
             Self::NotShown
         } else {
             Self::Armed
@@ -317,12 +320,15 @@ impl ClientApp {
     /// settings dialog puts back the settings it previewed, unless its Save
     /// is pending (its draft is what was sent and its preview stays, and the
     /// answer applies it or the file as read after a failure,
-    /// `apply_file_reads`); a consent dialog answers Not now on a live
-    /// connection.
+    /// `apply_file_reads`). A live connection gets Deny for a clipboard request
+    /// or Not now for an agent consent request.
     pub(super) fn close_dialog(&mut self) {
         match self.dialog.as_ref() {
             Some(Dialog::Settings(d)) if !d.saving => self.restore_settings(),
             Some(Dialog::Settings(_)) => self.settings.keep_preview(),
+            Some(Dialog::Clipboard(q)) if self.conn_state() == Some(ConnState::Ready) => {
+                self.send(q.answer(false));
+            }
             Some(Dialog::Consent(c)) if self.conn_state() == Some(ConnState::Ready) => {
                 self.send(crate::consent::close_reply(&c.view.adapter));
             }

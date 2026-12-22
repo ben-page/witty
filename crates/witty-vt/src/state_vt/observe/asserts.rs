@@ -156,6 +156,7 @@ impl Walk<'_> {
     fn observed(&mut self, source: &Observed, target: &Observed) {
         let Observed {
             config,
+            overrides,
             primary,
             alternate,
             active,
@@ -172,6 +173,7 @@ impl Walk<'_> {
             hooked,
         } = source;
         self.differs("config", config, &target.config);
+        self.differs("overrides", overrides, &target.overrides);
         self.screen("primary", primary, &target.primary);
         self.screen("alternate", alternate, &target.alternate);
         self.differs("active", active, &target.active);

@@ -1,5 +1,5 @@
 // Instanced quads: kind 0 = solid fill, 1 = mask glyph (tinted), 2 = color glyph.
-// Colors are premultiplied, gamma space (egui's framebuffer is non-sRGB). Instance UVs are in
+// Colors are premultiplied, gamma space (egui's framebuffer is non-sRGB). Glyph UVs are in
 // atlas texels and normalized here, so growing the atlas never invalidates instances.
 // The atlas has one mip level, so sampling is at an explicit level 0 (valid in non-uniform flow).
 // Glyphs are cut on the CPU one cell past their span (ADR-0032), not at their cells: backgrounds are an earlier layer of the instance buffer.
@@ -39,7 +39,10 @@ fn vs_main(@builtin(vertex_index) vi: u32, inst: Instance) -> VOut {
     var out: VOut;
     out.pos = vec4<f32>(p.x / u.viewport.x * 2.0 - 1.0, 1.0 - p.y / u.viewport.y * 2.0, 0.0, 1.0);
     let dims = vec2<f32>(textureDimensions(atlas));
-    out.uv = mix(inst.uv.xy, inst.uv.zw, corner) / dims;
+    out.uv = mix(inst.uv.xy, inst.uv.zw, corner);
+    if inst.kind < 3u {
+        out.uv /= dims;
+    }
     out.color = inst.color;
     out.kind = inst.kind;
     return out;
@@ -53,6 +56,20 @@ fn dimmed(c: vec4<f32>) -> vec4<f32> {
 fn fs_main(in: VOut) -> @location(0) vec4<f32> {
     if in.kind == 0u {
         return dimmed(in.color);
+    }
+    if in.kind >= 3u {
+        // Coordinates in line thicknesses. Keep the underline in its existing quad.
+        let x = in.uv.x;
+        let y = in.uv.y;
+        var ink = false;
+        switch in.kind {
+            case 3u: { ink = y < 1.0 || y >= 2.0; } // double
+            case 4u: { ink = abs(y - (1.5 + sin(x * 1.0471976))) <= 0.5; } // curly
+            case 5u: { ink = x % 2.0 < 1.0; } // dotted
+            case 6u: { ink = x % 6.0 < 4.0; } // dashed
+            default: {}
+        }
+        return dimmed(in.color) * select(0.0, 1.0, ink);
     }
     let t = textureSampleLevel(atlas, atlas_sampler, in.uv, 0.0);
     if in.kind == 1u {

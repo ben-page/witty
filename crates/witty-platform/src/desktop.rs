@@ -100,6 +100,62 @@ fn monospace_families(c: &Connection, timeout: Duration) -> Vec<String> {
     }
 }
 
+/// XDG Settings appearance preference. The portal's 0 means no preference.
+fn preference(c: &Connection) -> Option<bool> {
+    match read_setting(
+        c,
+        "org.freedesktop.appearance",
+        "color-scheme",
+        PORTAL_TIMEOUT,
+    ) {
+        Ok(Value::U32(1)) => Some(false),
+        Ok(Value::U32(2)) => Some(true),
+        _ => None,
+    }
+}
+
+/// Subscribe before reading. Only the current portal owner can trigger a
+/// reread. A periodic refresh also recovers a replaced portal or lost signal.
+pub(crate) fn watch_appearance(
+    stop: &crossbeam_channel::Receiver<()>,
+    publish: impl Fn(Option<bool>),
+) {
+    use witty_dbus::MatchRule;
+    let retry = Duration::from_secs(30);
+    loop {
+        if let Ok(c) = Connection::session(crate::own_euid()) {
+            let rule = MatchRule::new()
+                .sender("org.freedesktop.portal.Desktop")
+                .path("/org/freedesktop/portal/desktop")
+                .interface("org.freedesktop.portal.Settings")
+                .member("SettingChanged")
+                .arg0("org.freedesktop.appearance");
+            let signals = c
+                .signals(rule)
+                .unwrap_or_else(|_| crossbeam_channel::never());
+            loop {
+                publish(preference(&c));
+                crossbeam_channel::select! {
+                    recv(stop) -> _ => { c.close(); return; },
+                    recv(signals) -> signal => {
+                        if signal.is_err() { break; }
+                        for _ in signals.try_iter().take(signals.len()) {}
+                    },
+                    default(retry) => {}
+                }
+            }
+            c.close();
+        }
+        publish(None);
+        if !matches!(
+            stop.recv_timeout(retry),
+            Err(crossbeam_channel::RecvTimeoutError::Timeout)
+        ) {
+            return;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -256,5 +312,37 @@ mod tests {
             started.elapsed()
         );
         drop(release);
+    }
+}
+
+#[cfg(test)]
+mod appearance_tests {
+    use super::*;
+    use witty_dbus::{Reply, Signature, testing::FakeBus};
+
+    #[test]
+    fn only_the_portals_explicit_color_preference_selects_a_scheme() {
+        let bus = FakeBus::new();
+        let peer = bus.peer("org.freedesktop.portal.Desktop");
+        let mut values = [1, 2, 0, 3].into_iter();
+        peer.handle("/org/freedesktop/portal/desktop", move |m| {
+            assert_eq!(m.member.as_deref(), Some("ReadOne"));
+            assert_eq!(
+                m.body,
+                [
+                    Value::Str("org.freedesktop.appearance".into()),
+                    Value::Str("color-scheme".into())
+                ]
+            );
+            Reply::Ok(
+                Signature::parse("v").unwrap(),
+                vec![Value::Variant(Box::new(Value::U32(values.next().unwrap())))],
+            )
+        });
+        let c = bus.connect();
+        for want in [Some(false), Some(true), None, None] {
+            assert_eq!(preference(&c), want);
+        }
+        c.close();
     }
 }

@@ -46,9 +46,11 @@ fn xtsmgraphics_reports_color_registers_even_without_cell_metrics() {
 }
 
 #[test]
-fn xtgettcap_gets_no_reply() {
-    // Terminal capability queries are not answered.
-    assert_eq!(writes(&mut term(), "\x1bP+q544e\x1b\\"), b"");
+fn xtgettcap_reports_the_childs_terminal_and_color_support() {
+    assert_eq!(
+        writes(&mut term(), "\x1bP+q544e;436F;524742\x1b\\"),
+        b"\x1bP1+r544e=787465726D2D323536636F6C6F72;436F=323536;524742=38\x1b\\"
+    );
 }
 
 #[test]
@@ -72,12 +74,13 @@ fn kitty_graphics_query_is_answered_without_placement() {
 }
 
 #[test]
-fn xtversion_gets_no_reply() {
-    // XTVERSION is not answered; Witty will answer as itself later.
-    let mut t = term();
-    assert_eq!(writes(&mut t, "\x1b[>q"), b"");
-    // Control: other queries on the same terminal still get replies.
-    assert_eq!(writes(&mut t, "\x1b[6n"), b"\x1b[1;1R");
+fn xtversion_reports_witty_before_the_extended_cursor_position() {
+    let answer = concat!(
+        "\x1bP>|Witty(",
+        env!("CARGO_PKG_VERSION"),
+        ")\x1b\\\x1b[?1;1;1R"
+    );
+    assert_eq!(writes(&mut term(), "\x1b[>q\x1b[?6n"), answer.as_bytes());
 }
 
 #[test]
@@ -100,4 +103,24 @@ fn kitty_off_answers_only_da1() {
     let mut off = TermState::with_kitty_keyboard(20, 5, 1000, false);
     assert_eq!(writes(&mut off, "\x1b[?u\x1b[c"), da1);
     assert_eq!(writes(&mut term(), "\x1b[?u\x1b[c"), da1);
+}
+
+#[test]
+fn graphics_and_other_replies_preserve_input_order_at_every_split() {
+    let input = concat!(
+        "\x1b[5n\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\",
+        "\x1bP$qm\x1b\\\x1b[?996n\x1b[>q\x1b[?6n"
+    );
+    let expected = concat!(
+        "\x1b[0n\x1b_Gi=31;OK\x1b\\\x1bP1$r0m\x1b\\\x1b[?997;1n",
+        "\x1bP>|Witty(",
+        env!("CARGO_PKG_VERSION"),
+        ")\x1b\\\x1b[?1;1;1R"
+    );
+    for split in 0..=input.len() {
+        let mut t = term();
+        let mut reply = writes(&mut t, &input[..split]);
+        reply.extend(writes(&mut t, &input[split..]));
+        assert_eq!(reply, expected.as_bytes(), "split at {split}");
+    }
 }

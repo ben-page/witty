@@ -92,6 +92,11 @@ impl TermView {
         } else {
             self.overlay.lift(g, self.program_cursor);
         }
+        if let Some(colors) = u.colors.as_deref()
+            && g.colors.as_ref() != Some(colors)
+        {
+            g.colors = Some(colors.clone());
+        }
         // A same-size full update overwrites in place: the server reports
         // Full damage on every scroll, so this is the streaming-output path
         // and must not reallocate the cells.

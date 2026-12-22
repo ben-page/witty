@@ -110,3 +110,11 @@ bytes a row (the allocator's share left out) fit in 256 MiB; past that it become
 wrap) that `Cursor::grid_cursor` builds and `Cursor::follow_grid` unpacks. During a resize the saved cursor is a
 `SavedPlace`, whose row may be off the screen (negative in history); `SavedPlace::on_screen` clamps it into a
 `GridCursor` at the end.
+
+## Terminal palette
+
+The initial appearance without a host palette is dark. The host palette and current
+appearance belong to the terminal. Changing screens keeps them. The terminal stores up to
+256 indexed overrides and one each for the default text, background and cursor. Cells keep
+palette indices, so replacing a color needs a full repaint and no edits to stored text.
+See [Color operations](operations.md#color-operations) for queries and resets.

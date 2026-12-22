@@ -25,7 +25,9 @@ pub use launch::{
 };
 pub use layout::{LayoutError, LayoutNode, LayoutView, MAX_LAYOUT_DEPTH, SplitDir};
 pub use server::{InstalledAgent, InstalledShell, MAX_INSTALLED, ServerMsg};
-pub use term::{CursorShape, CursorView, Modes, MouseEvent, MouseKind, MouseMode, TermUpdate};
+pub use term::{
+    CursorShape, CursorView, Modes, MouseEvent, MouseKind, MouseMode, ScreenColors, TermUpdate,
+};
 pub use views::{
     ActivityEntryView, AgentView, AttentionView, BranchView, ClientPrefs, CloseTarget,
     ConsentChoice, ConsentView, ContextView, CrashProtectionOffView, DesktopServicesView,

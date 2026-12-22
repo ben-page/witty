@@ -35,14 +35,21 @@ The table follows Paul Williams' DEC parser (`vt100.net/emu/dec_ansi_parser`). I
   one state, and a special case keeps `Put` a single action.
 
 **Bounds.** CSI parameters keep 32 values, sub-parameters included, and drop the rest whole; values saturate at
-65,535 (xterm keeps 30 and folds later digits into the last, a defect: principle 3). An ordinary OSC keeps 1 MiB. Over that cap only titles dispatch truncated
-text. A truncated hyperlink closes the current link. An inline OSC 1337 File can carry up to 16 MiB
+65,535 (xterm keeps 30 and folds later digits into the last, a defect: principle 3). An OSC normally keeps 1 MiB.
+OSC 52 with the regular clipboard selector (`c` or empty) also allows for base64 overhead and the header,
+so 1 MiB of decoded text fits. Overlong titles dispatch truncated. Overlong OSC 8 closes the current link.
+An inline OSC 1337 File can carry up to 16 MiB
 of source data encoded as base64 plus 4 KiB of metadata. Multipart pieces keep the ordinary OSC cap.
 Kitty APC G accepts chunks of up to 8,192 printable bytes including up to 4,096 base64 bytes. A
 canceled chunk drops the pending transfer. A sixel DCS retains up to 16 MiB through ST. During
 server upgrade the new parser consumes incomplete image strings to their terminator. A cell holds at most 32 zero-width marks. Titles are
 truncated to 1,024 bytes at a char boundary, never dropped (xterm drops titles over 1,000 bytes). The title stack holds
 10, the kitty flag stack 8 beyond the current flags.
+
+The dispatcher keeps at most 512 printable ASCII bytes for an enabled DECRQSS or XTGETTCAP request. A control
+delivered as data or a byte beyond the cap invalidates the whole payload. CAN, SUB or an interrupted ST cancels
+the request. XTGETTCAP accepts up to 32 nonempty, even-length hex names in one request and limits its single
+reply to 4 KiB. No DCS query issues a reply before ST.
 
 Rejected: reusing `vte`. It would leave what bytes mean to alacritty's project, and the bulk print path and the C1,
 DCS and string-limit rules need control of the parser.

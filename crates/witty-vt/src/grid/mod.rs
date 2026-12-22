@@ -24,7 +24,6 @@ pub(crate) use link::{Link, Links, Refused};
 pub(crate) use position::LineOffset;
 pub use position::Position;
 pub(crate) use reflow::{ColumnResize, GridCursor, SavedPlace};
-#[cfg(test)]
 pub(crate) use row::MAX_ZERO_WIDTH_PER_CELL;
 #[cfg(test)]
 pub(crate) use row::ObservedRow;
@@ -133,6 +132,57 @@ impl Grid {
         };
         self.row_mut(row)
             .fill(other..other + 1, Cell::new(' ', cell.style()));
+    }
+
+    /// Clear both halves of a wide glyph crossing a rectangle edge.
+    pub(crate) fn split_pair(&mut self, row: u16, col: u16, blank: Cell) {
+        let col = usize::from(col);
+        if self.rows[usize::from(row)]
+            .cells()
+            .get(col)
+            .is_some_and(|c| c.kind() == CellKind::Spacer)
+        {
+            self.row_mut(row)
+                .fill(col.saturating_sub(1)..col + 1, blank);
+        }
+    }
+
+    /// Rotate the middle of each row without moving the outer columns,
+    /// saving lines to history, or joining unrelated text in a soft wrap.
+    pub(crate) fn scroll_columns(
+        &mut self,
+        rows: RangeInclusive<u16>,
+        cols: RangeInclusive<u16>,
+        n: u16,
+        blank: Cell,
+        up: bool,
+    ) {
+        let Some((top, len, shift)) = self.region_shift(&rows, n) else {
+            return;
+        };
+        for row in rows {
+            self.split_pair(row, *cols.start(), blank);
+            self.split_pair(row, *cols.end() + 1, blank);
+            self.row_mut(row).end_line();
+        }
+        let cols = usize::from(*cols.start())..usize::from(*cols.end()) + 1;
+        for offset in 0..len - shift {
+            let low = if up {
+                top + offset
+            } else {
+                top + len - shift - 1 - offset
+            };
+            let (a, b) = self.rows.split_at_mut(low + shift);
+            if up {
+                a[low].copy_columns(&b[0], cols.clone());
+            } else {
+                b[0].copy_columns(&a[low], cols.clone());
+            }
+        }
+        let start = if up { top + len - shift } else { top };
+        for row in &mut self.rows[start..start + shift] {
+            row.fill(cols.clone(), blank);
+        }
     }
 
     /// Scrolls `region` up by `n` rows, blanking the rows that open at the bottom with `blank`. The rows

@@ -1,0 +1,56 @@
+# Color operations. ctlseqs quotations refer to the xterm manual, OSC and DECSET sections.
+
+[[case]]
+name = "palette_changes_queries_and_index_reset"
+covers = ["`OSC 4 ; c ; spec`", "`OSC 4 ; c ; ?`", "`OSC 4 ; c ; rgb:… ST`", "`OSC 104` · `110` · `111` · `112`", "Palette overrides"]
+size = [4,1]
+steps = [{bytes = '\e]4;17;#123456;17;?\x07\e]104;17\e\\\e]4;17;?\e\\'}]
+principle = 1
+sources = [
+  "xterm ctlseqs (https://invisible-island.net/xterm/ctlseqs/ctlseqs.html), OSC 4: \"Any number of c/spec pairs may be given.\"",
+  "xterm ctlseqs (https://invisible-island.net/xterm/ctlseqs/ctlseqs.html), OSC 104: \"Reset Color Number c.\"",
+  "Inventory (docs/engineering/vt-inventory.md), OSC 4: \"Reply uses the query's terminator.\"",
+  "Inventory (docs/engineering/vt-inventory.md), Palette report: \"Each 8-bit channel doubled to 4 hex digits.\"",
+]
+[case.expect]
+output = [{reply = '\e]4;17;rgb:1212/3434/5656\x07'}, {reply = '\e]4;17;rgb:0000/0000/5f5f\e\\'}]
+
+[[case]]
+name = "osc_dynamic_colors_advance_through_cursor"
+covers = ["`OSC 10` · `OSC 11` · `OSC 12`", "`OSC 10` · `11` · `12 ; rgb:… ST`", "Palette overrides"]
+size = [4,1]
+steps = [{bytes = '\e]10;rgb:f/0/0;#001122;#334455\x07\e]10;?;?;?\x07'}]
+principle = 1
+sources = [
+  "xterm ctlseqs (https://invisible-island.net/xterm/ctlseqs/ctlseqs.html), OSC 10: \"xterm can make more than one reply.\"",
+  "Inventory (docs/engineering/vt-inventory.md), OSC 10: \"Chained parameters walk 10 → 11 → 12.\"",
+]
+[case.expect]
+output = [{reply = '\e]10;rgb:ffff/0000/0000\x07'}, {reply = '\e]11;rgb:0000/1111/2222\x07'}, {reply = '\e]12;rgb:3333/4444/5555\x07'}]
+
+[[case]]
+name = "decscnm_report_tracks_both_transitions"
+covers = ["`DECSET 5`"]
+size = [4,1]
+steps = [{bytes = '\e[?5h\e[?5$p\e[?5l\e[?5$p'}]
+principle = 1
+sources = [
+  "xterm ctlseqs (https://invisible-island.net/xterm/ctlseqs/ctlseqs.html), DECSET 5: \"Reverse Video (DECSCNM)\"",
+  "xterm ctlseqs (https://invisible-island.net/xterm/ctlseqs/ctlseqs.html), DECRST 5: \"Normal Video (DECSCNM)\"",
+]
+[case.expect]
+output = [{reply = '\e[?5;1$y'}, {reply = '\e[?5;2$y'}]
+
+[[case]]
+name = "theme_report_without_a_host_and_subscription"
+covers = ["`CSI ? 996 n`", "`CSI ? 997 ; 1\\|2 n`", "`DECSET 2031`"]
+size = [4,1]
+steps = [{bytes = '\e[?996n\e[?2031h\e[?2031$p\e[?2031l\e[?2031$p'}]
+principle = 4
+sources = [
+  "Contour (https://contour-terminal.org/vt-extensions/color-palette-update-notifications/): \"CSI ? 997 ; 1 n\"",
+  "Contour (https://contour-terminal.org/vt-extensions/color-palette-update-notifications/): \"Send `CSI ? 2031 h` to the terminal to enable unsolicited DSR (device status report) messages\"",
+  "Witty (docs/engineering/witty-vt/storage.md § Terminal palette): \"The initial appearance without a host palette is dark.\"",
+]
+[case.expect]
+output = [{reply = '\e[?997;1n'}, {reply = '\e[?2031;1$y'}, {reply = '\e[?2031;2$y'}]

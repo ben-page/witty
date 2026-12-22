@@ -674,7 +674,27 @@ fn unchanged_row_starts_cost_one_byte() {
     let mut none = Vec::new();
     write_msg(&mut none, &None::<Vec<Pos>>).expect("framed");
     assert_eq!(none.len(), 4 + 1);
-    // Measured once and pinned: the frame without the starts (before #468 the same update with them was 1,633
-    // bytes: 199 bytes of starts, 12.2%), and what `Some` with the 50 starts adds (its tag, then those 199 bytes).
-    assert_eq!((without, with - without), (1435, 200));
+    // Palette and image options add two bytes and the default underline color adds one
+    // per run (200 here). The 50 starts still add exactly 200 bytes.
+    assert_eq!((without, with - without), (1636, 200));
+}
+
+#[test]
+fn grapheme_cells_keep_their_text_in_selection_and_updates() {
+    let t = term(10, 3, 10, "\x1b[?2027h👩‍💻♥️!");
+    let start = row_starts(&t)[0];
+    assert_eq!(text(&t, PosRange::new(start, at(start, 3))), "👩‍💻♥️");
+    let mut raw = RawRows::new();
+    t.snapshot_rows(&[0], &mut raw);
+    let mut encoded = Vec::new();
+    encode_rows(&raw, &mut RowBuilder::new(), &mut encoded);
+    assert_eq!(encoded[0].runs[0].text, "👩♥");
+    assert_ne!(
+        encoded[0].runs[0].style.flags & witty_protocol::flags::WIDE,
+        0
+    );
+    assert_eq!(
+        encoded[0].zerowidth,
+        vec![(0, "\u{200d}💻".to_owned()), (2, "\u{fe0f}".to_owned())]
+    );
 }

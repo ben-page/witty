@@ -233,3 +233,16 @@ fn profile_command_bell_in_hidden_tab_needs_you() {
     });
     assert_eq!(ws.tabs[0].status, StatusView::Idle);
 }
+
+#[test]
+fn osc99_support_is_answered_on_the_requesting_pty() {
+    let (_scripts, _home, server) = shell_server("bash", &[], |c| {
+        c.settings.shell = vec!["bash".into(), "--norc".into()];
+    });
+    let (mut c, t) = attach(&server);
+    c.type_str(
+        t,
+        "printf '\\033]99;i=abc:p=?;\\033\\\\'; read -rs -t 2 -d '\\\\' r; printf '%q\\n' \"$r\"\r",
+    );
+    c.wait_screen(t, r"$'\E]99;i=abc:p=?;p=title,body:o=always:u=0,1,2\E'");
+}

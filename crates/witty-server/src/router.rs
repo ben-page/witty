@@ -12,6 +12,7 @@
 //! This file keeps the router's state and startup. `serve` runs the loop,
 //! `dispatch` routes each message and `effects` applies the model's effects.
 //! `attach` handles windows coming and going and `refresh` sends views.
+//! `clipboard` holds OSC 52 writes until consent or expiry.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -22,6 +23,7 @@ use witty_protocol::CrashProtectionOffView;
 
 mod agents;
 mod attach;
+mod clipboard;
 #[cfg(test)]
 mod clock_tests;
 mod closing;
@@ -186,6 +188,7 @@ pub(crate) struct Router {
     no_client_until: Option<Instant>,
     /// A tab dropped outside its window, offered to the others.
     tab_drop: TabDrop,
+    clipboard: clipboard::Clipboard,
     /// This machine's host name: an OSC 7 folder from any other host is
     /// not a local folder.
     host_name: Option<String>,
@@ -305,6 +308,7 @@ impl Router {
             live: cfg.live,
             no_client_until: now.at.checked_add(waits.no_client),
             tab_drop: TabDrop::new(cfg.intervals.drop_claim),
+            clipboard: clipboard::Clipboard::default(),
             host_name: cfg.host_name,
             intervals: cfg.intervals,
             selection_limit: cfg.selection_limit,
