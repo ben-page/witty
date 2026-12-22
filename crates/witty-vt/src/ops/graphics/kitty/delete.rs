@@ -88,7 +88,7 @@ impl Command {
             keep(
                 p.rect,
                 p.number,
-                screens.locate(p.at).is_some_and(|pt| {
+                p.anchor(screens).is_some_and(|pt| {
                     p.mask.any(p.rect, [pt.col.into(), pt.row], |at, rect| {
                         self.intersects(at, rect, size, cursor)
                     })

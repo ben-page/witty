@@ -432,7 +432,7 @@ Built ([ADR-0034](../../adr/0034-saved-workspace-layouts-and-restore.md); user g
   - Cursor trail animation, off by default (#73).
   - tmux control mode (`tmux -CC`): remote tmux windows as Witty tabs (#74). This is a client feature; §4.1 rejects tmux only as Witty's own server.
   - Command blocks: each command and its output as one unit, as in Warp (#115).
-  - [Inline images](../../user/inline-images.md) support direct static Kitty graphics, sixel and iTerm2
+  - [Inline images](../../user/inline-images.md) support direct Kitty graphics including animations, sixel and iTerm2
     OSC 1337 (#56). The terminal retains bounded image data on reconnect. Windows decode it independently.
     Server upgrades clear the images. Image commands cannot open local files, download data or use shared memory.
 

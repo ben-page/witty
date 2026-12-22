@@ -194,13 +194,21 @@ impl Transfer {
         if cols > u64::from(MAX_EDGE) || rows > u64::from(MAX_EDGE) {
             return None;
         }
-        let dest_px = match (self.width, self.height) {
-            (Unit::Auto, Unit::Auto) | (Unit::Pixels(_), _) | (_, Unit::Pixels(_)) => Some([
-                u16::try_from(width).ok()?.into(),
-                u16::try_from(height).ok()?.into(),
-            ]),
-            _ => None,
-        };
+        // Only cursor movement rounds up to whole cells. Retain the fitted
+        // pixels whenever filling the last cell would stretch the image.
+        let pixel_size = matches!(
+            (self.width, self.height),
+            (Unit::Auto, Unit::Auto) | (Unit::Pixels(_), _) | (_, Unit::Pixels(_))
+        );
+        let dest_px =
+            if pixel_size || width != cols * u64::from(cw) || height != rows * u64::from(ch) {
+                Some([
+                    u16::try_from(width).ok()?.into(),
+                    u16::try_from(height).ok()?.into(),
+                ])
+            } else {
+                None
+            };
         Some(ImagePlacement {
             dest_px,
             cols: u16::try_from(cols).ok()?,

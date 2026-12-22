@@ -22,14 +22,17 @@ asking the terminal to open a temporary file. Witty refuses that request.
   own palette unless the sender selects shared registers with mode 1070 reset. Programs can
   request up to 256 color registers. The window determines the reported geometry.
 - **iTerm2** accepts inline PNG and JPEG files, including multipart transfers. The sender must
-  request inline display. Witty does not advertise the file download capability.
+  request inline display. Sizes can use cells, pixels or percentages of the terminal. Witty
+  preserves the image proportions by default. If an image fills only part of the last cell,
+  the cursor still advances past that cell. Witty does not advertise the file download capability.
 
 ## Placing and clearing Kitty images
 
 Programs can query supported features, choose image IDs or let Witty assign IDs by image
 number. They can reuse a picture, crop it, place it relative to another placement or use
 Unicode placeholders. A relative placement can follow up to eight parent links. A placeholder
-parent must be visible to position its children.
+parent must be visible to position its children. An ordinary placement can sit beyond the
+right edge of a narrow window and still have a visible child to its left.
 
 A negative z value puts the image behind text. Below −1,073,741,824 it also goes behind cells
 with explicit backgrounds. At zero or higher the image covers text. Equal z values draw in

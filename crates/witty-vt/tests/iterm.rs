@@ -228,3 +228,24 @@ fn inline_type_hints_cannot_enable_downloads_or_override_the_raster() {
         assert_eq!(t.visible_images().sources.len(), count, "{args}");
     }
 }
+
+#[test]
+fn a_partial_cell_reserves_cursor_space_without_stretching_the_picture() {
+    for (args, pixels, cells) in [
+        ("width=1", [8, 8], (1, 1)),
+        ("width=3;height=2;preserveAspectRatio=1", [24, 24], (3, 2)),
+        ("width=10%", [12, 12], (2, 1)),
+        ("height=10%;width=3;preserveAspectRatio=0", [24, 20], (3, 2)),
+    ] {
+        let mut t = terminal(15, 12);
+        t.set_cell_pixels(8, 16);
+        feed(
+            &mut t,
+            format!("\x1b]1337;File=inline=1;{args}:{RED}\x07").as_bytes(),
+        );
+        let p = t.visible_images().placements[0];
+        assert_eq!((p.cols, p.rows), cells, "{args}");
+        assert_eq!((t.cursor().col, t.cursor().row + 1), cells, "{args}");
+        assert_eq!(p.dest_px, Some(pixels), "{args}");
+    }
+}

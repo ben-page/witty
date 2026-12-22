@@ -162,7 +162,7 @@ impl Graphics {
         origins: &mut Origins,
     ) {
         for p in &self.placements {
-            if let Some((pt, false)) = screens.locate_past(p.at) {
+            if let Some(pt) = p.anchor(screens) {
                 origins.insert(
                     (p.rect.source, p.number),
                     [pt.col.into(), pt.row.saturating_add(scroll)],

@@ -230,7 +230,7 @@ fn apply(state: &mut State, first: (u16, u16), last: (u16, u16), explicit: bool)
         if !explicit && p.rect.z < 0 {
             return true;
         }
-        let Some(pt) = screens.locate(p.at) else {
+        let Some(pt) = p.anchor(screens) else {
             return true;
         };
         p.mask
