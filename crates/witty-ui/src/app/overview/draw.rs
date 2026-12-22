@@ -84,6 +84,7 @@ impl ClientApp {
         };
         let rows = self.settings.get().overview.rows;
         let preedit = self.ime.preedit_in(ImeTarget::OverviewSearch);
+        let fit = self.preview_fit(grid);
         let Some(ov) = &mut self.overview else { return };
         ov.set_lines(rows, rects.list.width());
         // During upgrade, paint the Overview under the veil without changing
@@ -92,6 +93,9 @@ impl ClientApp {
         if !held {
             ov.set_preview_drawn(rects.shows_preview());
         }
+        if rects.shows_preview() && ov.screen(own).is_some_and(|v| v.images.is_some()) {
+            ov.sync_shown(own, fit);
+        }
         let f = frame::draw(
             &self.ctx,
             ov,
@@ -99,6 +103,17 @@ impl ClientApp {
             has_screen.then_some(grid),
             &look,
             preedit,
+            |painter| {
+                if let Some(layer) = ov.screen(own).and_then(|view| view.images.as_deref()) {
+                    let (col, row) = ov.preview().origin();
+                    let offset = egui::vec2(
+                        f32::from(col) * self.cell_px.0,
+                        f32::from(row) * self.cell_px.1,
+                    ) / self.ppp;
+                    self.graphics
+                        .paint(layer, painter, grid.min - offset, self.cell_px);
+                }
+            },
         );
         if held {
             return;

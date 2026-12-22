@@ -74,6 +74,7 @@ fn validate_rejects_oversized() {
         term: term(),
         cols: 2000,
         rows: 10,
+        cell_px: None,
     };
     assert!(validate_client_msg(&resize).is_err());
 }
@@ -157,6 +158,7 @@ fn validate_accepts_limits_and_rejects_the_rest() {
             term: term(),
             cols,
             rows,
+            cell_px: None,
         })
     };
     assert!(ok(1, 1).is_ok());
@@ -904,4 +906,20 @@ fn over_cap_client_fields_are_refused_while_decoding() {
     let body =
         postcard::to_allocvec(&(launch_index, "", vec!["a".repeat(MAX_ARG + 1)])).expect("encodes");
     assert_eq!(refusal(body).1, too_large("text", MAX_ARG, MAX_ARG + 1));
+}
+
+#[test]
+fn resize_metrics_need_two_nonzero_dimensions() {
+    let ok = |cell_px| {
+        validate_client_msg(&ClientMsg::Resize {
+            term: term(),
+            cols: 80,
+            rows: 24,
+            cell_px,
+        })
+    };
+    assert!(ok(None).is_ok());
+    assert!(ok(Some((1, u16::MAX))).is_ok());
+    assert!(ok(Some((0, 18))).is_err());
+    assert!(ok(Some((9, 0))).is_err());
 }

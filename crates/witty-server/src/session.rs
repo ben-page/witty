@@ -92,6 +92,8 @@ struct Visible {
     /// they differ, or when it is full. Its buffer is swapped with the
     /// scratch's, so keeping it allocates nothing.
     sent_starts: Vec<Pos>,
+    /// Placements last written. The session never holds on to source bytes after a push.
+    sent_images: Option<Vec<witty_protocol::ImagePlacement>>,
 }
 
 enum Event {
@@ -349,14 +351,15 @@ impl Session {
                 self.pending.push(s.id);
             }
             // A terminal still shown keeps what this session sent of it.
-            let (needs_full, primary, seen_releases, sent_starts) = match before {
+            let (needs_full, primary, seen_releases, sent_starts, sent_images) = match before {
                 Some(v) => (
                     v.needs_full,
                     v.primary,
                     v.seen_releases,
                     std::mem::take(&mut v.sent_starts),
+                    v.sent_images.take(),
                 ),
-                None => (true, false, None, Vec::new()),
+                None => (true, false, None, Vec::new(), None),
             };
             self.visible.push(Visible {
                 id: s.id,
@@ -365,6 +368,7 @@ impl Session {
                 primary,
                 seen_releases,
                 sent_starts,
+                sent_images,
             });
         }
         let visible = &self.visible;

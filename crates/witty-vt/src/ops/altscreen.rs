@@ -12,6 +12,7 @@ pub(crate) fn mode_47(ctx: &mut Ctx<'_>, on: bool) {
 /// Switches screens; leaving clears the alternate screen first (`?1047`).
 pub(crate) fn mode_1047(ctx: &mut Ctx<'_>, on: bool) {
     if !on && ctx.state.screens.kind() == ScreenKind::Alternate {
+        super::graphics::clear_alternate(ctx);
         scrollback::clear(ctx.screen());
     }
     switch(ctx, target(on));
@@ -33,6 +34,7 @@ pub(crate) fn mode_1049(ctx: &mut Ctx<'_>, on: bool) {
     if on {
         cursor::save_cursor(ctx);
         switch(ctx, ScreenKind::Alternate);
+        super::graphics::clear_alternate(ctx);
         scrollback::clear(ctx.screen());
     } else {
         switch(ctx, ScreenKind::Primary);

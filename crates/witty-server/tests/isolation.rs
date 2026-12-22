@@ -378,6 +378,7 @@ fn a_panicking_terminal_call_ends_that_terminal_not_the_server() {
         term: first.into(),
         cols: 100,
         rows: 30,
+        cell_px: None,
     });
     c.wait_until("a notice", |c| !c.notices.is_empty());
     assert!(c.notices[0].contains("internal error"), "{:?}", c.notices);

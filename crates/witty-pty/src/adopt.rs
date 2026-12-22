@@ -55,7 +55,7 @@ impl TerminalHandle {
             Ok((cols, rows)) if cols > 0 && rows > 0 => (cols, rows),
             Ok(_) => {
                 let (cols, rows) = UNSIZED;
-                set_pty_size(master.as_fd(), cols, rows)
+                set_pty_size(master.as_fd(), cols, rows, None)
                     .map_err(|e| io_err(id, "size the pty", e))?;
                 (cols, rows)
             }

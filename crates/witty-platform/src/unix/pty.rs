@@ -132,16 +132,25 @@ pub fn pty_size(master: BorrowedFd<'_>) -> io::Result<(u16, u16)> {
 }
 
 /// Sets the PTY's size in cells (`TIOCSWINSZ` on the master); the kernel sends `SIGWINCH` to the PTY's
-/// foreground group when the size changes. The pixel size is left at zero.
+/// foreground group when the size changes. The optional drawable size is in physical pixels,
+/// width first. Both fields stay zero when unknown or either dimension exceeds the kernel's 16 bits.
 ///
 /// # Errors
 /// The `ioctl` failed.
-pub fn set_pty_size(master: BorrowedFd<'_>, cols: u16, rows: u16) -> io::Result<()> {
+pub fn set_pty_size(
+    master: BorrowedFd<'_>,
+    cols: u16,
+    rows: u16,
+    pixels: Option<(u32, u32)>,
+) -> io::Result<()> {
+    let (width, height) = pixels
+        .and_then(|(w, h)| Some((u16::try_from(w).ok()?, u16::try_from(h).ok()?)))
+        .unwrap_or_default();
     let size = rustix::termios::Winsize {
         ws_row: rows,
         ws_col: cols,
-        ws_xpixel: 0,
-        ws_ypixel: 0,
+        ws_xpixel: width,
+        ws_ypixel: height,
     };
     Ok(rustix::termios::tcsetwinsize(master, size)?)
 }
@@ -402,8 +411,18 @@ mod tests {
     fn pty_size_round_trips() {
         let (_master, fd, mut shell) = pty_with_shell();
         assert_eq!(pty_size(fd.as_fd()).unwrap(), (80, 24));
-        set_pty_size(fd.as_fd(), 100, 30).unwrap();
-        assert_eq!(pty_size(fd.as_fd()).unwrap(), (100, 30));
+        for (pixels, expected) in [
+            (Some((900, 540)), (900, 540)),
+            (Some((65_535, 1)), (65_535, 1)),
+            (Some((65_536, 1)), (0, 0)),
+            (Some((1, 65_536)), (0, 0)),
+            (None, (0, 0)),
+        ] {
+            set_pty_size(fd.as_fd(), 100, 30, pixels).unwrap();
+            assert_eq!(pty_size(fd.as_fd()).unwrap(), (100, 30));
+            let size = rustix::termios::tcgetwinsize(fd.as_fd()).unwrap();
+            assert_eq!((size.ws_xpixel, size.ws_ypixel), expected);
+        }
         shell.kill().unwrap();
         shell.wait().unwrap();
     }

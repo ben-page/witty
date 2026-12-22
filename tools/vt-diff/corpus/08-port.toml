@@ -96,7 +96,7 @@ sources = [
   "witty-vt design (git show 68540ac:docs/superpowers/specs/2026-12-07-witty-vt-engine-design.md), 5.2 Output from the program: \"Everything the host must see goes to `sink` as one ordered stream of events, in the byte order of what caused them:\"",
 ]
 [case.expect]
-output = [ { event = 'program-status-query' }, { reply = '\e[?62;22c' } ]
+output = [ { event = 'program-status-query' }, { reply = '\e[?62;4;22c' } ]
 
 [[case]]
 name = "port_da1_answers_with_wittys_identity"
@@ -107,10 +107,10 @@ principle = 1
 sources = [
   "xterm ctlseqs (https://invisible-island.net/xterm/ctlseqs/ctlseqs.html), Send Device Attributes (Primary DA): \"⇒  CSI ? 6 2 ; Ps c (\"VT220\")\"",
   "xterm ctlseqs (https://invisible-island.net/xterm/ctlseqs/ctlseqs.html), Send Device Attributes (Primary DA): \"Ps = 2 2 ⇒  ANSI color, e.g., VT525.\"",
-  "witty-vt inventory (docs/engineering/vt-inventory.md), Decisions, 7: \"The DA1 answer: `CSI ? 62 ; 22 c` (VT220 with ANSI color).\"",
+  "witty-vt inventory (docs/engineering/vt-inventory.md), Decisions, 7: \"The DA1 answer: `CSI ? 62 ; 4 ; 22 c` (VT220 with sixel and ANSI color).\"",
 ]
 [case.expect]
-output = [ { reply = '\e[?62;22c' } ]
+output = [ { reply = '\e[?62;4;22c' } ]
 
 [[case]]
 name = "port_xtversion_stays_unanswered"

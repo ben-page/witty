@@ -36,7 +36,18 @@ pub(crate) fn print(state: &mut State, c: char) {
         screen.charsets.translate(c)
     };
     if let Some(width) = width(c) {
-        write_char(screen, c, width, opts);
+        if state.graphics.has_placements() {
+            match width {
+                Width::Wide => {
+                    before_write(state, 2, true, opts);
+                }
+                Width::Narrow => {
+                    before_write(state, 1, false, opts);
+                }
+                Width::Zero => {}
+            }
+        }
+        write_char(state.screens.active_mut(), c, width, opts);
         state.last_printed = Some(c);
     }
 }
@@ -46,13 +57,53 @@ pub(crate) fn print_ascii(state: &mut State, run: &[u8]) {
     let opts = PrintOpts::of(state);
     let screen = state.screens.active_mut();
     if screen.charsets.is_ascii() && !opts.insert {
-        write_ascii(screen, run, opts);
+        let mut rest = run;
+        // Keep the ordinary no-image fast path. With placements, check one run per row
+        // before a soft wrap can renumber live rows underneath it.
+        while !rest.is_empty() && state.graphics.has_placements() {
+            let len = u16::try_from(rest.len()).unwrap_or(u16::MAX);
+            let take = before_write(state, len, false, opts);
+            let (chunk, tail) = rest.split_at(if opts.autowrap {
+                usize::from(take)
+            } else {
+                rest.len()
+            });
+            write_ascii(state.screens.active_mut(), chunk, opts);
+            rest = tail;
+        }
+        if !rest.is_empty() {
+            write_ascii(state.screens.active_mut(), rest, opts);
+        }
         state.last_printed = run.last().copied().map(char::from);
     } else {
         for &byte in run {
             print(state, char::from(byte));
         }
     }
+}
+
+/// Invalidate only ordinary placements touched by this write. Placeholder cells are
+/// handled by the grid itself. Resolve the target before wrapping changes line numbers.
+fn before_write(state: &mut State, len: u16, wide: bool, opts: PrintOpts) -> u16 {
+    let screen = state.screens.active();
+    let cols = screen.grid.size().cols();
+    let mut row = screen.cursor.row();
+    let mut col = screen.cursor.col();
+    let crosses = wide && col + 1 == cols;
+    if wide && (cols < 2 || (crosses && !opts.autowrap)) {
+        return 0;
+    }
+    if opts.autowrap && (screen.cursor.pending_wrap() || crosses) {
+        if crosses && !screen.cursor.pending_wrap() {
+            leave_leading_spacer(state.screens.active_mut());
+        }
+        super::graphics::motion::wrap(state);
+        row = state.screens.active().cursor.row();
+        col = 0;
+    }
+    let take = len.min(cols - col);
+    super::graphics::erase_region(state, (row, col), (row, col + take - 1));
+    take
 }
 
 /// Writes `c` at the cursor, `width` columns wide, and advances. A zero-width `c` attaches to the previous cell

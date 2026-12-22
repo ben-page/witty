@@ -136,6 +136,7 @@ fn every_end_of_a_handoff_lets_the_ops_run_and_tells_the_window() {
             term: t.into(),
             cols: 100,
             rows: 40,
+            cell_px: None,
         };
         let now = h.r.now;
         h.from(1, resize, now);

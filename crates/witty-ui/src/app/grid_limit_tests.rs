@@ -110,3 +110,15 @@ fn a_buffer_too_small_for_one_row_asks_for_one_row() {
         "{sent:?}"
     );
 }
+
+#[test]
+fn resize_sends_new_cell_pixels_even_when_grid_dimensions_stay_fixed() {
+    let mut tracker = crate::term_view::ResizeTracker::default();
+    let send = |tracker: &mut crate::term_view::ResizeTracker, px| {
+        tracker.measured(term(1), (80, 24), Some((80, 24)), true, Some(px))
+    };
+    assert_eq!(send(&mut tracker, (8, 16)), Some((80, 24)));
+    assert_eq!(send(&mut tracker, (8, 16)), None);
+    assert_eq!(send(&mut tracker, (9, 18)), Some((80, 24)));
+    assert_eq!(send(&mut tracker, (9, 18)), None);
+}

@@ -58,6 +58,9 @@ fn set_dec_mode(ctx: &mut Ctx<'_>, mode: DecMode, on: bool) {
         | DecMode::MouseSgr
         | DecMode::AlternateScroll
         | DecMode::UrgencyOnBell
+        | DecMode::SixelDisplay
+        | DecMode::SixelPrivatePalette
+        | DecMode::SixelCursorRight
         | DecMode::BracketedPaste => ctx.state.modes.set_dec(mode, on),
     }
 }

@@ -77,6 +77,7 @@ impl Two {
                 term: self.t.into(),
                 cols: size.0,
                 rows: size.1,
+                cell_px: None,
             },
         )
     }

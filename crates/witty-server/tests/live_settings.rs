@@ -103,13 +103,13 @@ fn kitty_off_applies_to_new_terminals_only() {
     .expect("send");
     // The terminal started before the change keeps the protocol.
     let got = kitty_round_trip(&mut c, &spawner, first);
-    assert_eq!(got, r"\e[?1u\e[?62;22c\e[13;2u");
+    assert_eq!(got, r"\e[?1u\e[?62;4;22c\e[13;2u");
     // A terminal started after it gets legacy keys and no reply to `CSI ? u`.
     c.send(&ClientMsg::NewTab { cwd_from: None });
     let ws = c.wait_workspace(|w| w.tabs.len() == 2);
     let second = active_terms(&ws)[0];
     let got = kitty_round_trip(&mut c, &spawner, second);
-    assert_eq!(got, "\\e[?62;22c\r");
+    assert_eq!(got, "\\e[?62;4;22c\r");
 }
 
 #[test]

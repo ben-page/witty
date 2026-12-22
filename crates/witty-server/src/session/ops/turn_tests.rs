@@ -40,8 +40,16 @@ fn a_resize_runs_without_the_turn_unless_a_later_one_ran() {
     let mut f = fixture();
     let t = Terminal::new(1);
     t.turn.held_by(WindowId::from(2));
-    let earlier = t.op(TermAct::Resize { cols: 30, rows: 8 });
-    let later = t.op(TermAct::Resize { cols: 25, rows: 6 });
+    let earlier = t.op(TermAct::Resize {
+        cols: 30,
+        rows: 8,
+        cell_px: None,
+    });
+    let later = t.op(TermAct::Resize {
+        cols: 25,
+        rows: 6,
+        cell_px: None,
+    });
     f.hand_over_op(later);
     f.session.run_ops().expect("pass");
     assert_eq!(t.size(), (25, 6), "window 1 lacks the turn");
@@ -66,7 +74,11 @@ fn woken(w: &mut Running) -> ServerMsg {
     first
 }
 
-const RESIZE: TermAct = TermAct::Resize { cols: 30, rows: 8 };
+const RESIZE: TermAct = TermAct::Resize {
+    cols: 30,
+    rows: 8,
+    cell_px: None,
+};
 
 /// With the first op held the session does nothing until its next event: a round takes in one message, where a round
 /// that cannot sleep takes in all that came, and looks at the first op once, not once per op that waits. The message
@@ -205,7 +217,11 @@ fn an_op_held_on_a_terminal_that_ends_is_skipped() {
 fn a_resize_that_runs_is_logged() {
     let mut f = fixture();
     let t = Terminal::new(1);
-    f.hand_over_op(t.op(TermAct::Resize { cols: 30, rows: 8 }));
+    f.hand_over_op(t.op(TermAct::Resize {
+        cols: 30,
+        rows: 8,
+        cell_px: None,
+    }));
     let log = capture_logs(|| {
         f.session.run_ops().expect("pass");
     });

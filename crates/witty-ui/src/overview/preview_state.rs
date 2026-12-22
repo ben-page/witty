@@ -223,6 +223,11 @@ impl PreviewState {
         own.or_else(|| self.stream.as_ref()?.screen.as_ref())
     }
 
+    /// Source column and row at the preview's top left after sync.
+    pub(crate) fn origin(&self) -> (u16, u16) {
+        self.shown.origin()
+    }
+
     /// Copies the part of [`source`](Self::source)`(own)` that fits `fit`
     /// `(cols, rows)` into the preview's grid, and returns it to prepare
     /// (`has_keyboard`: the preview has the keys, so it follows the cursor's
@@ -459,7 +464,12 @@ impl PreviewState {
     /// to the box is overtaken.
     pub(super) fn give_back(&mut self) -> Option<ClientMsg> {
         let (term, (cols, rows)) = self.lent.take()?;
-        Some(ClientMsg::Resize { term, cols, rows })
+        Some(ClientMsg::Resize {
+            term,
+            cols,
+            rows,
+            cell_px: None,
+        })
     }
 
     /// [`give_back`](Self::give_back) as an effect.

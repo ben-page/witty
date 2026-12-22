@@ -694,6 +694,7 @@ fn the_window_wakes_when_the_previews_rest_ends() {
         term: t(3),
         cols: 2,
         rows: 1,
+        cell_px: None,
     };
     assert_eq!(s.rested(true, false, due), Some(resize));
     // Then the seen dwell's end.

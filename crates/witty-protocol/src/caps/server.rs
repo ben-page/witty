@@ -42,6 +42,9 @@ fn check_overview(view: &OverviewView) -> Result<(), CapError> {
 
 /// A screen update's dimensions and counts agree with each other.
 fn check_update(u: &TermUpdate) -> Result<(), CapError> {
+    if let Some(images) = &u.images {
+        images.validate()?;
+    }
     check_dim("cols", u.cols)?;
     check_dim("rows", u.rows)?;
     check_len("changed rows", u.changed.len(), usize::from(u.rows))?;

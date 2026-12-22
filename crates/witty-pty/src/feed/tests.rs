@@ -614,7 +614,7 @@ fn drain_limit_wins_without_recheck() {
     ));
 }
 
-const DA1: &[u8] = b"\x1b[?62;22c";
+const DA1: &[u8] = b"\x1b[?62;4;22c";
 
 /// The writer's queue, oldest first, without writing it.
 fn queued(f: &Fixture) -> Vec<WriterMsg> {
@@ -665,7 +665,7 @@ fn bounds_span_the_reads_of_one_batch() {
     assert_eq!(*f.sink.events.lock(), want);
     let msgs = queued(&f);
     assert_eq!(msgs.len(), 1, "one reply message per batch");
-    assert_eq!(reply_bytes(&msgs[0]), DA1.repeat(1820));
+    assert_eq!(reply_bytes(&msgs[0]), DA1.repeat(1489));
     // The next batch starts with its own bounds.
     src.chunks.push_back(b"\x07".to_vec());
     f.batch(&mut src);
@@ -673,7 +673,7 @@ fn bounds_span_the_reads_of_one_batch() {
     assert_eq!(f.sink.events.lock().len(), want.len() + 1);
 }
 
-/// One batch of 2000 DA1 queries: 1820 answers (16380 bytes) fit its budget.
+/// One batch of 2000 DA1 queries: 1489 answers (16379 bytes) fit its budget.
 fn query_flood(f: &mut Fixture) {
     let flood = b"\x1b[c".repeat(2000);
     let mut src = f.script(&[&flood], false);
@@ -693,9 +693,9 @@ fn a_query_flood_stays_under_the_pending_cap() {
         );
     }
     let msgs = queued(&f);
-    assert_eq!(msgs.len(), MAX_PENDING_REPLY_BYTES / (1820 * DA1.len()));
+    assert_eq!(msgs.len(), MAX_PENDING_REPLY_BYTES / (1489 * DA1.len()));
     for msg in &msgs {
-        assert_eq!(reply_bytes(msg), DA1.repeat(1820), "whole replies");
+        assert_eq!(reply_bytes(msg), DA1.repeat(1489), "whole replies");
     }
     assert_eq!(
         f.feeder.pending_reply.load(Ordering::Relaxed),

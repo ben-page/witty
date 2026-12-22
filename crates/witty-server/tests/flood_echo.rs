@@ -197,6 +197,7 @@ impl Resizer {
                 term: TerminalId::from(t),
                 cols,
                 rows: ROWS,
+                cell_px: None,
             });
             c.sync();
         };

@@ -26,6 +26,8 @@
 //! module-docs scan reads it) and the [`ClientApp`] struct (the field ratchet
 //! in `layering` reads its fields here).
 //!
+//! Inline graphics are decoded in the window by `graphics`.
+//!
 //! Submodules: `options` (what the composition root hands the app:
 //! [`AppOptions`], [`first_launch`], [`native_options`]), `new`
 //! ([`ClientApp::new`]), `bindings` (the configured key bindings and the
@@ -128,6 +130,7 @@ mod frame_alloc_tests;
 mod git;
 #[cfg(test)]
 mod gpu_tests;
+mod graphics;
 #[cfg(test)]
 mod grid_limit_tests;
 mod headless;
@@ -450,6 +453,7 @@ pub struct ClientApp {
     device_loss: DeviceLoss,
     debug_actions: Vec<Action>,
     palette_sources: Vec<Box<dyn PaletteSource>>,
+    graphics: graphics::Graphics,
     grid_fit: Option<GridFit>,
     /// Whether the window was in use (focused, its Overview closed) in the
     /// last pane pass: the edge into use lets a stuck take-back go out again
@@ -519,8 +523,20 @@ impl ClientApp {
         self.try_send(msg);
     }
 
+    /// The renderer supplies whole physical pixels. Never substitute a guessed size.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "whole u16 pixels checked below"
+    )]
+    fn cell_pixels(&self) -> Option<(u16, u16)> {
+        let (w, h) = self.cell_px;
+        let valid = |px: f32| (1.0..=f32::from(u16::MAX)).contains(&px) && px.fract() == 0.0;
+        (valid(w) && valid(h)).then_some((w as u16, h as u16))
+    }
+
     /// [`Self::send`], returning whether `msg` was queued for the server.
-    fn try_send(&self, msg: ClientMsg) -> bool {
+    fn try_send(&self, mut msg: ClientMsg) -> bool {
         if self.upgrade.holds_input() && !matches!(msg, ClientMsg::Detach) {
             return false;
         }
@@ -532,6 +548,10 @@ impl ClientApp {
             // `say_refused` runs in `logic`, which may be past for this frame.
             self.ctx.request_repaint();
             return false;
+        }
+        // Panes and Overview previews use this window's renderer, including a preview giving back its grid.
+        if let ClientMsg::Resize { cell_px, .. } = &mut msg {
+            *cell_px = self.cell_pixels();
         }
         match &self.server {
             Server::Live(c) => c.send(msg),

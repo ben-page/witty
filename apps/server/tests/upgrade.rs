@@ -114,6 +114,7 @@ fn start_counter(window: &Window) -> Screen {
         term,
         cols: 80,
         rows: TALL,
+        cell_px: None,
     });
     window.wait_screen(term, "the tall screen", |s| {
         s.rows.len() == usize::from(TALL)

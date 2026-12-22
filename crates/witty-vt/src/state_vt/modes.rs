@@ -24,6 +24,9 @@ fn is_plain(mode: DecMode) -> bool {
         | DecMode::MouseSgr
         | DecMode::AlternateScroll
         | DecMode::UrgencyOnBell
+        | DecMode::SixelDisplay
+        | DecMode::SixelPrivatePalette
+        | DecMode::SixelCursorRight
         | DecMode::BracketedPaste
         | DecMode::SyncOutput => true,
         // Origin homes the cursor and autowrap changes how text prints (`write_origin`, `write_printing_modes`);

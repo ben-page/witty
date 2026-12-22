@@ -22,6 +22,8 @@ pub(crate) enum Hooked {
     /// No DCS, or one no row matches: its data is discarded.
     #[default]
     None,
+    /// Sixel DCS, with bounded data kept on the terminal until ST.
+    Sixel,
     /// `DCS = 1 s` (begin) or `DCS = 2 s` (end) of a synchronized update.
     Iterm2Sync {
         /// Whether the update begins.
@@ -66,12 +68,28 @@ impl Perform for Dispatcher<'_> {
         osc::dispatch(&mut self.ctx, data, truncated);
     }
 
+    fn graphics(&mut self, data: &[u8]) {
+        ops::edit::note_control(self.ctx.state);
+        ops::graphics::kitty(&mut self.ctx, data);
+    }
+
+    fn cancel_graphics(&mut self) {
+        self.ctx.state.graphics.cancel_kitty();
+    }
+
     fn dcs_hook(&mut self, header: &Sequence<'_>) {
         ops::edit::note_control(self.ctx.state);
         *self.hooked = dcs::hook(header);
+        if *self.hooked == Hooked::Sixel {
+            ops::graphics::start_sixel(&mut self.ctx, header.params.value(1) == 1);
+        }
     }
 
-    fn dcs_put(&mut self, _byte: u8) {}
+    fn dcs_put(&mut self, byte: u8) {
+        if *self.hooked == Hooked::Sixel {
+            ops::graphics::sixel_byte(&mut self.ctx, byte);
+        }
+    }
 
     fn dcs_unhook(&mut self, end: StringEnd) {
         dcs::unhook(&mut self.ctx, std::mem::take(self.hooked), end);

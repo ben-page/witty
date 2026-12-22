@@ -20,8 +20,8 @@ fn kitty_keyboard_query_gets_no_reply() {
 #[test]
 fn da1_reply_is_wittys_identity() {
     let mut t = term();
-    assert_eq!(writes(&mut t, "\x1b[c"), b"\x1b[?62;22c");
-    assert_eq!(writes(&mut t, "\x1b[0c"), b"\x1b[?62;22c");
+    assert_eq!(writes(&mut t, "\x1b[c"), b"\x1b[?62;4;22c");
+    assert_eq!(writes(&mut t, "\x1b[0c"), b"\x1b[?62;4;22c");
 }
 
 #[test]
@@ -41,9 +41,8 @@ fn allowed_replies_follow_the_reply_policy() {
 }
 
 #[test]
-fn xtsmgraphics_gets_no_reply() {
-    // Witty shows no images until #56, so graphics attributes are not reported.
-    assert_eq!(writes(&mut term(), "\x1b[?1;1;0S"), b"");
+fn xtsmgraphics_reports_color_registers_even_without_cell_metrics() {
+    assert_eq!(writes(&mut term(), "\x1b[?1;1;0S"), b"\x1b[?1;0;256S");
 }
 
 #[test]
@@ -53,17 +52,22 @@ fn xtgettcap_gets_no_reply() {
 }
 
 #[test]
-fn cell_pixel_size_query_gets_no_reply() {
-    // The engine knows no pixel sizes, so `CSI 16 t` is not answered.
-    assert_eq!(writes(&mut term(), "\x1b[16t"), b"");
+fn pixel_reports_follow_the_measured_grid_across_resize() {
+    let mut t = term();
+    let query = "\x1b[16t\x1b[14t";
+    assert_eq!(writes(&mut t, query), b"");
+    t.set_cell_pixels(10, 20);
+    assert_eq!(writes(&mut t, query), b"\x1b[6;20;10t\x1b[4;100;200t");
+    t.resize(80, 24);
+    assert_eq!(t.text_pixels(), Some((800, 480)));
+    assert_eq!(writes(&mut t, query), b"\x1b[6;20;10t\x1b[4;480;800t");
 }
 
 #[test]
-fn kitty_graphics_query_gets_no_reply() {
-    // Witty shows no images until #56, so the kitty graphics query gets no reply.
+fn kitty_graphics_query_is_answered_without_placement() {
     assert_eq!(
         writes(&mut term(), "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\"),
-        b""
+        b"\x1b_Gi=31;OK\x1b\\"
     );
 }
 
@@ -87,12 +91,12 @@ fn kitty_flags_are_not_tracked_with_the_protocol_off() {
 fn kitty_on_answers_the_flags_query_before_da1() {
     let mut t = TermState::with_kitty_keyboard(20, 5, 1000, true);
     // A fresh terminal's flags are 0; the server end-to-end test sees `?1u` because the child pushed 1 first.
-    assert_eq!(writes(&mut t, "\x1b[?u\x1b[c"), b"\x1b[?0u\x1b[?62;22c");
+    assert_eq!(writes(&mut t, "\x1b[?u\x1b[c"), b"\x1b[?0u\x1b[?62;4;22c");
 }
 
 #[test]
 fn kitty_off_answers_only_da1() {
-    let da1 = b"\x1b[?62;22c";
+    let da1 = b"\x1b[?62;4;22c";
     let mut off = TermState::with_kitty_keyboard(20, 5, 1000, false);
     assert_eq!(writes(&mut off, "\x1b[?u\x1b[c"), da1);
     assert_eq!(writes(&mut term(), "\x1b[?u\x1b[c"), da1);

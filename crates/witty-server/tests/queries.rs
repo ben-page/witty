@@ -60,6 +60,7 @@ fn a_selection_survives_a_resize() {
         term: TerminalId::from(t),
         cols: 6,
         rows: 24,
+        cell_px: None,
     });
     c.wait_update(t, |u| u.cols == 6);
     assert_eq!(select_range(&mut c, t, range), "hello world");

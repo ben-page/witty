@@ -22,6 +22,7 @@ fn resize(t: u64) -> ClientMsg {
         term: TerminalId::from(t),
         cols: BIG.0,
         rows: BIG.1,
+        cell_px: None,
     }
 }
 
@@ -238,6 +239,7 @@ fn terminal_op_after_tab_moved_is_harmless() {
         term: TerminalId::from(t),
         cols,
         rows: 30,
+        cell_px: None,
     };
     for n in 0..MOVES {
         let (late, current) = (100 + 2 * n, 101 + 2 * n);

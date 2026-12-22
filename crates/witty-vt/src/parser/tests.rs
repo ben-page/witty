@@ -8,6 +8,7 @@ enum Event {
     Esc(String, char),
     Csi(Header),
     Osc(Vec<u8>, bool),
+    Graphics(Vec<u8>),
     Hook(Header),
     Put(u8),
     Unhook(StringEnd),
@@ -75,6 +76,9 @@ impl Perform for Log {
     fn osc_dispatch(&mut self, data: &[u8], truncated: bool) {
         self.0.push(Event::Osc(data.to_vec(), truncated));
     }
+    fn graphics(&mut self, data: &[u8]) {
+        self.0.push(Event::Graphics(data.to_vec()));
+    }
     fn dcs_hook(&mut self, seq: &Sequence<'_>) {
         self.0.push(Event::Hook(Header::of(seq)));
     }
@@ -117,6 +121,7 @@ impl Perform for Count<'_> {
     fn esc_dispatch(&mut self, _: &[u8], _: u8) {}
     fn csi_dispatch(&mut self, _: &Sequence<'_>) {}
     fn osc_dispatch(&mut self, _: &[u8], _: bool) {}
+    fn graphics(&mut self, _: &[u8]) {}
     fn dcs_hook(&mut self, _: &Sequence<'_>) {}
     fn dcs_put(&mut self, _: u8) {}
     fn dcs_unhook(&mut self, _: StringEnd) {}
@@ -666,6 +671,75 @@ fn the_rest_of_a_sequence_finishes_it_the_same_after_pending_bytes() {
                 "{shown} then {}",
                 rest.escape_ascii()
             );
+        }
+    }
+}
+
+#[test]
+fn graphics_apc_is_atomic_across_every_split() {
+    let body = "a=q,i=13,s=1,v=1,f=24;AQID";
+    let input = format!("\x1b_G{body}\x1b\\X");
+    for offset in 0..=input.len() {
+        let mut parser = Parser::new();
+        let mut log = Log::default();
+        let (head, tail) = input.as_bytes().split_at(offset);
+        parser.advance(head, &mut log);
+        parser.advance(tail, &mut log);
+        assert_eq!(
+            log.0,
+            [Event::Graphics(body.as_bytes().to_vec()), ascii("X")]
+        );
+    }
+}
+
+#[test]
+fn graphics_requires_the_apc_introducer_and_st() {
+    for head in ["\x1b^G", "\x1bXG", "\x1b_xG", "\x1b_Gbad\x1b_G"] {
+        let events = log(format!("{head}broken\x1b[5nX").as_bytes());
+        assert_eq!(
+            events,
+            [Event::Csi(header(None, &[&[5]], "", 'n')), ascii("X")]
+        );
+    }
+    for cancel in [0x18, 0x1a] {
+        assert_eq!(
+            log(&[ESC, b'_', b'G', b'a', cancel, b'X']),
+            [Event::Execute(cancel), ascii("X")]
+        );
+    }
+    let large = format!("\x1b_G{}\x1b\\X", "A".repeat(8193));
+    assert_eq!(log(large.as_bytes()), [ascii("X")]);
+}
+
+#[test]
+fn graphics_control_bytes_cannot_join_two_fragments() {
+    for control in [0x07, 0x7f] {
+        let input = [ESC, b'_', b'G', b'a', control, b'b', ESC, b'\\', b'Z'];
+        let mut expected = Vec::new();
+        if control == BEL {
+            expected.push(Event::Execute(BEL));
+        }
+        expected.push(ascii("Z"));
+        assert_eq!(log(&input), expected);
+    }
+}
+
+#[test]
+fn pending_graphics_esc_survives_handoff() {
+    for prefix in [
+        "\x1b_Gi=1;AQID",
+        "\x1b_Gi=1;AQID\x1b",
+        "\x1b_",
+        "\x1b_?",
+        "\x1b^",
+    ] {
+        for suffix in ["\\X", "Gq=1;AQID\x1b\\X", "\x1b[5nX", "\x18X", "\x1aX"] {
+            let mut parser = parsed(prefix.as_bytes());
+            let mut handed = parsed(&pending(&parser));
+            let (mut original, mut target) = (Log::default(), Log::default());
+            parser.advance(suffix.as_bytes(), &mut original);
+            handed.advance(suffix.as_bytes(), &mut target);
+            assert_eq!(original.0, target.0, "{prefix:?} + {suffix:?}");
         }
     }
 }

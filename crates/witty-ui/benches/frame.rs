@@ -249,7 +249,9 @@ impl Window {
     /// Keeps the size terminal 1's pane last asked for among `sent`.
     fn take_pane(&mut self, sent: Vec<ClientMsg>) {
         for m in sent {
-            if let ClientMsg::Resize { term, cols, rows } = m
+            if let ClientMsg::Resize {
+                term, cols, rows, ..
+            } = m
                 && term == TerminalId::from(1)
             {
                 self.pane = Some((cols, rows));

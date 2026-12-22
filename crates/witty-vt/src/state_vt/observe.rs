@@ -93,6 +93,8 @@ pub(crate) fn observe(t: &Terminal) -> Observed {
     // the host's scroll position, which a new server starts fresh. Mode `?2026` itself is in `modes`.
     let State {
         config,
+        cell_pixels: _, // Supplied by the next window resize.
+        graphics: _,    // Encoded images and pending transfers expire at server upgrade.
         screens,
         modes,
         styles,
@@ -155,7 +157,12 @@ pub(crate) fn observe(t: &Terminal) -> Observed {
         titles: title.observe(),
         cwd: cwd.clone(),
         parser_pending: parser.observe(),
-        hooked,
+        // An upgrade drains in-flight graphics to ST without replaying content.
+        hooked: if hooked == Hooked::Sixel {
+            Hooked::None
+        } else {
+            hooked
+        },
     }
 }
 

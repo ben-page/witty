@@ -118,6 +118,8 @@ pub struct CaseConfig {
     pub replies_off: Vec<ReplyKind>,
     /// Whether the kitty keyboard protocol is available.
     pub kitty_keyboard: Option<bool>,
+    /// Physical cell width and height in pixels.
+    pub cell_pixels: Option<[u16; 2]>,
 }
 
 #[derive(Deserialize)]
@@ -147,6 +149,7 @@ struct RawConfig {
     #[serde(default)]
     replies_off: Vec<String>,
     kitty_keyboard: Option<bool>,
+    cell_pixels: Option<[u16; 2]>,
 }
 
 /// Parses and validates one case file; `name` is the file name used in errors.
@@ -242,6 +245,7 @@ fn case_config(raw: &RawConfig) -> Result<CaseConfig, String> {
         scrollback: raw.scrollback,
         replies_off,
         kitty_keyboard: raw.kitty_keyboard,
+        cell_pixels: raw.cell_pixels,
     })
 }
 

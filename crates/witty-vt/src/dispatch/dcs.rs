@@ -13,17 +13,21 @@ pub(super) fn hook(header: &Sequence<'_>) -> Hooked {
         header.params.value(0),
     ) {
         (Some(b'='), [], b's', number @ (1 | 2)) => Hooked::Iterm2Sync { begin: number == 1 },
+        (None, [], b'q', _) => Hooked::Sixel,
         _ => Hooked::None,
     }
 }
 
 /// Acts on the DCS that ended. Only a string ended by ST acts; a cancelled one does nothing.
 pub(super) fn unhook(ctx: &mut Ctx<'_>, hooked: Hooked, end: StringEnd) {
+    if hooked == Hooked::Sixel {
+        crate::ops::graphics::end_sixel(ctx, end == StringEnd::St);
+    }
     if end != StringEnd::St {
         return;
     }
     match hooked {
         Hooked::Iterm2Sync { begin } => sync::iterm2_sync(ctx, begin),
-        Hooked::None => {}
+        Hooked::Sixel | Hooked::None => {}
     }
 }

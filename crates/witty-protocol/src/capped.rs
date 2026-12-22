@@ -29,6 +29,8 @@ use serde::de;
 
 use crate::CapError;
 
+mod images;
+pub use images::*;
 mod list;
 #[cfg(test)]
 mod tests;

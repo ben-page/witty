@@ -214,6 +214,7 @@ pub(crate) fn draw(
     grid: Option<Rect>,
     look: &Look,
     preedit: Option<&Preedit>,
+    images: impl FnOnce(&egui::Painter),
 ) -> Feedback {
     let mut f = Feedback::default();
     let whole = r.scrim.unwrap_or(r.sheet);
@@ -266,6 +267,9 @@ pub(crate) fn draw(
                 s.keyboard() == KeyboardAt::Preview,
                 (look.bg, look.chrome.preview_edge),
             );
+            if let Some(grid) = grid {
+                images(&ui.painter().with_clip_rect(grid));
+            }
         });
     f.menu = row_menu::menu(ctx, s, f.list.selected_rect, &look.chrome);
     f

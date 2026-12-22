@@ -5211,6 +5211,8 @@ dependencies = [
  "egui",
  "egui-wgpu",
  "egui_system_font_provider",
+ "flate2",
+ "image",
  "insta",
  "tempfile",
  "thiserror 2.0.21",
@@ -5229,6 +5231,7 @@ dependencies = [
 name = "witty-vt"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "criterion",
  "regex-automata",
  "thiserror 2.0.21",

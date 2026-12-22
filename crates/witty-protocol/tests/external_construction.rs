@@ -111,6 +111,7 @@ fn server_builds_a_term_update() {
         history: 10,
         row_starts: Some(vec![pos(4, 0)]),
         oldest: pos(0, 0),
+        images: None,
     };
     let msg = ServerMsg::TermUpdate(update);
     assert!(witty_protocol::validate_server_msg(&msg).is_ok());

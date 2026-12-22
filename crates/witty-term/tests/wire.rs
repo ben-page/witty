@@ -676,5 +676,5 @@ fn unchanged_row_starts_cost_one_byte() {
     assert_eq!(none.len(), 4 + 1);
     // Measured once and pinned: the frame without the starts (before #468 the same update with them was 1,633
     // bytes: 199 bytes of starts, 12.2%), and what `Some` with the 50 starts adds (its tag, then those 199 bytes).
-    assert_eq!((without, with - without), (1434, 200));
+    assert_eq!((without, with - without), (1435, 200));
 }

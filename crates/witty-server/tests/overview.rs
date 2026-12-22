@@ -274,6 +274,7 @@ fn empty_window_commands_for_workspaces_are_ignored() {
         term,
         cols: 100,
         rows: 40,
+        cell_px: None,
     });
     empty.send(&ClientMsg::Scroll { term, delta: 5 });
     // Answered after the commands above: the window is still connected.
@@ -428,6 +429,7 @@ fn resize(c: &TestClient, t: u64, (cols, rows): (u16, u16)) {
         term: TerminalId::from(t),
         cols,
         rows,
+        cell_px: None,
     });
 }
 /// `c` opens its Overview, previews `t` and has the preview's first update.
@@ -2003,4 +2005,79 @@ fn a_toggle_with_no_window_open_waits_for_the_next_window() {
     h.quiet(&mut [&mut e], "no window is open");
     let (_w2, _) = attach(&h.server);
     let _now = h.launched("the next window starts it");
+}
+
+#[test]
+fn the_last_measured_resize_owns_pixel_reports_even_when_only_dpi_changes() {
+    let (server, spawner) = TestServer::scripted();
+    let (mut owner, t) = attach(&server);
+    let program = script(&spawner, t);
+    let reports = || {
+        program.output(b"\x1b[14t\x1b[5n\x1b[16t");
+        program.take_replies()
+    };
+    assert_eq!(reports(), b"\x1b[0n");
+    let resize_with = |window: &mut TestClient, cell_px| {
+        window.send(&ClientMsg::Resize {
+            term: TerminalId::from(t),
+            cols: 80,
+            rows: 24,
+            cell_px,
+        });
+        flush(window);
+    };
+    resize_with(&mut owner, Some((9, 18)));
+    assert_eq!(reports(), b"\x1b[4;432;720t\x1b[0n\x1b[6;18;9t");
+    let (mut other, _) = attach(&server);
+    preview_shown(&mut other, t);
+    resize_with(&mut other, None);
+    assert_eq!(reports(), b"\x1b[4;432;720t\x1b[0n\x1b[6;18;9t");
+    resize_with(&mut other, Some((11, 22)));
+    assert_eq!(reports(), b"\x1b[4;528;880t\x1b[0n\x1b[6;22;11t");
+    resize_with(&mut owner, Some((12, 23)));
+    other.send(&ClientMsg::Detach);
+    other.wait_eof();
+    owner.send(&ClientMsg::Detach);
+    owner.wait_eof();
+    assert_eq!(reports(), b"\x1b[4;552;960t\x1b[0n\x1b[6;23;12t");
+}
+
+#[test]
+fn image_reaches_preview_and_reattach_without_a_second_reply() {
+    let (server, spawner) = TestServer::scripted();
+    let (mut owner, t) = attach(&server);
+    let program = script(&spawner, t);
+    let wait_for_image = |window: &mut TestClient| {
+        window.wait_for("the red pixel", |_, m| {
+            let ServerMsg::TermUpdate(update) = m else {
+                return false;
+            };
+            if update.term.0 != t {
+                return false;
+            }
+            let Some(snapshot) = &update.images else {
+                return false;
+            };
+            let Some(source) = snapshot.sources.first() else {
+                return false;
+            };
+            assert_eq!(source.data.as_ref(), [255, 0, 0]);
+            assert_eq!(snapshot.placements[0].source, source.id);
+            true
+        });
+    };
+    program.output(b"\x1b_Ga=T,i=32,p=2,t=d,f=24,s=1,v=1,c=1,r=1,C=1;/wAA\x1b\\");
+    wait_for_image(&mut owner);
+    assert_eq!(program.take_replies(), b"\x1b_Gi=32,p=2;OK\x1b\\");
+    let mut view = attach_with(&server, AttachTo::Overview);
+    preview(&view, Some(t));
+    wait_for_image(&mut view);
+    view.send(&ClientMsg::Detach);
+    view.wait_eof();
+    owner.send(&ClientMsg::Detach);
+    owner.wait_eof();
+    let mut attached = server.connect();
+    wait_for_image(&mut attached);
+    program.output(b"\x1b[5n");
+    assert_eq!(program.take_replies(), b"\x1b[0n");
 }

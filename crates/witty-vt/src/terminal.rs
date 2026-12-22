@@ -126,6 +126,25 @@ impl Terminal {
         self.grid().size()
     }
 
+    /// Records the physical size of a cell. A zero dimension means the host has no measurements.
+    pub fn set_cell_pixels(&mut self, width: u16, height: u16) {
+        self.state.cell_pixels = (width != 0 && height != 0).then_some((width, height));
+    }
+
+    /// Physical dimensions of the text area, absent until a window provides cell metrics.
+    #[must_use]
+    pub fn text_pixels(&self) -> Option<(u32, u32)> {
+        self.state.text_pixels()
+    }
+
+    /// Current visible images, with shared source buffers in creation order.
+    #[must_use]
+    pub fn visible_images(&self) -> crate::ImageSnapshot {
+        self.state
+            .graphics
+            .visible(&self.state, self.viewport_offset())
+    }
+
     /// The active screen's grid.
     #[must_use]
     pub fn grid(&self) -> &Grid {

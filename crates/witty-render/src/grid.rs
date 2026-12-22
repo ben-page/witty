@@ -645,7 +645,9 @@ fn build_cells<P: GlyphPlan>(
             CellBg::Explicit(c) => fill(x, y, width, m.h, premul(c, 1.0)),
         });
         let slots = &mut out.fg[start..start + FG_SLOTS_PER_CELL];
-        if cell.style.flags & flags::HIDDEN != 0 {
+        // Kitty uses this private character and its combining marks for placement.
+        // The image layer supplies the foreground, including for a selected cell.
+        if cell.style.flags & flags::HIDDEN != 0 || cell.text.starts_with('\u{10eeee}') {
             continue;
         }
         let link_color = link.color_at(col, palette);
@@ -994,6 +996,35 @@ mod tests {
     /// The scheme `MIXED_ROW_BEFORE_LIGATURES` was captured with.
     fn witty_dark() -> witty_config::ColorScheme {
         witty_config::scheme("witty-dark").expect("witty-dark is a built-in scheme")
+    }
+
+    #[test]
+    fn image_placeholder_keeps_only_the_cell_background() {
+        let mut atlas = test_atlas(TEST_FAMILY);
+        let palette = Palette::new(&witty_dark());
+        let cells = [styled(
+            "\u{10eeee}\u{305}\u{305}",
+            Color::Indexed(2),
+            Color::Indexed(1),
+            flags::UNDERLINE,
+        )];
+        let mut layers = RowLayers::default();
+        let mut ctx = RowCtx {
+            atlas: &mut atlas,
+            palette: &palette,
+            ligatures: None,
+        };
+        build_row(
+            &mut ctx,
+            &cells,
+            1,
+            None,
+            RowSearch::default(),
+            RowLink::default(),
+            &mut layers,
+        );
+        assert_ne!(layers.bg[0], Instance::default());
+        assert!(layers.fg.iter().all(|g| *g == Instance::default()));
     }
 
     #[test]

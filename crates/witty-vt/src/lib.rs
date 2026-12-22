@@ -35,6 +35,7 @@ pub use grid::{
 pub use input::{
     InputModes, Key, KeyEvent, KeyKind, Modifiers, MouseButton, MouseEvent, MouseKind, NamedKey,
 };
+pub use ops::graphics::{ImageFormat, ImagePlacement, ImageSnapshot, ImageSource};
 pub use query::{
     CaseMode, Direction, LineText, LinkAt, PatternKind, QueryError, RangeStep, Search, SearchError,
     SearchFrom, SearchStep, SpanKind, SpanStep, TextProgress, TextRange, TextShape, WordWalk,

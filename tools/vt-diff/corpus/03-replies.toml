@@ -11,11 +11,12 @@ principle = 1
 sources = [
   "xterm ctlseqs (https://invisible-island.net/xterm/ctlseqs/ctlseqs.html), CSI Ps c: \"Ps = 0 or omitted ⇒ request attributes from terminal.\"",
   "xterm ctlseqs (https://invisible-island.net/xterm/ctlseqs/ctlseqs.html), CSI Ps c: \"⇒ CSI ? 62 ; Ps c (\"VT220\")\"",
+  "xterm ctlseqs (https://invisible-island.net/xterm/ctlseqs/ctlseqs.html), DA1: \"Ps = 4  ⇒ Sixel graphics.\"",
   "xterm ctlseqs (https://invisible-island.net/xterm/ctlseqs/ctlseqs.html), CSI Ps c: \"Ps = 22 ⇒ ANSI color, e.g., VT525.\"",
-  "witty-vt inventory (docs/engineering/vt-inventory.md), Decisions, 7: \"The DA1 answer: `CSI ? 62 ; 22 c` (VT220 with ANSI color).\"",
+  "witty-vt inventory (docs/engineering/vt-inventory.md), Decisions, 7: \"The DA1 answer: `CSI ? 62 ; 4 ; 22 c` (VT220 with sixel and ANSI color).\"",
 ]
 [case.expect]
-output = [ { reply = '\e[?62;22c' }, { reply = '\e[?62;22c' } ]
+output = [ { reply = '\e[?62;4;22c' }, { reply = '\e[?62;4;22c' } ]
 
 [[case]]
 name = "da1_with_a_nonzero_parameter_is_ignored"
@@ -43,7 +44,7 @@ sources = [
   "witty-vt inventory (docs/engineering/vt-inventory.md), ESC Z: \"| `ESC Z` | DECID | Y | Y | obsolete | v1 | Same reply as DA1. |\"",
 ]
 [case.expect]
-output = [ { reply = '\e[?62;22c' } ]
+output = [ { reply = '\e[?62;4;22c' } ]
 
 [[case]]
 name = "da2_reports_kind_version_and_zero"
@@ -201,6 +202,20 @@ sources = [
 output = [ { reply = '\e[1;4$y' }, { reply = '\e[13;4$y' }, { reply = '\e[?8;4$y' }, { reply = '\e[?9999;0$y' }, { reply = '\e[9999;0$y' } ]
 
 [[case]]
+name = "window_pixel_reports"
+covers = ["`CSI 14 t` → `CSI 4 ; h ; w t`", "`CSI 16 t` → `CSI 6 ; h ; w t`"]
+size = [10, 3]
+config = { cell_pixels = [9, 17] }
+steps = [ { bytes = '\e[14t\e[16t' } ]
+principle = 1
+sources = [
+  "xterm ctlseqs (https://invisible-island.net/xterm/ctlseqs/ctlseqs.html), XTWINOPS Ps=14: \"Report xterm text area size in pixels.\" Result CSI 4; height; width t.",
+  "xterm ctlseqs (https://invisible-island.net/xterm/ctlseqs/ctlseqs.html), XTWINOPS Ps=16: \"Report xterm character cell size in pixels.\" Result CSI 6; height; width t.",
+]
+[case.expect]
+output = [ { reply = '\e[4;51;90t' }, { reply = '\e[6;17;9t' } ]
+
+[[case]]
 name = "text_area_size_report"
 covers = ["`CSI 18 t` → `CSI 8 ; rows ; cols t`"]
 size = [10, 3]
@@ -227,4 +242,32 @@ sources = [
   "witty-vt inventory (docs/engineering/vt-inventory.md), OSC 7501 ; ?: \"Witty answers it today; the reply goes out in byte order (workaround 2).\"",
 ]
 [case.expect]
-output = [ { reply = '\e[0n' }, { event = 'program-status-query' }, { reply = '\e[?62;22c' } ]
+output = [ { reply = '\e[0n' }, { event = 'program-status-query' }, { reply = '\e[?62;4;22c' } ]
+
+[[case]]
+name = "kitty_direct_graphics_query_precedes_attributes"
+covers = ['`APC G` (transmit, display, put, delete, query; media, compression, chunking, placement keys, Unicode placeholders)', '`APC G … ; OK\|ECODE ST`']
+size = [10, 3]
+steps = [ { bytes = '\e_Ga=q,i=31,t=d,f=24,s=1,v=1;/wAA\e\\\e[c' } ]
+principle = 4
+sources = [
+  "Kitty graphics protocol (https://sw.kovidgoyal.net/kitty/graphics-protocol/), Querying support: \"must reply to query actions immediately without processing other input.\"",
+  "Kitty graphics protocol (https://sw.kovidgoyal.net/kitty/graphics-protocol/), Querying support: \"<ESC>_Gi=31;error message or OK<ESC>\\\"",
+]
+[case.expect]
+output = [ { reply = '\e_Gi=31;OK\e\\' }, { reply = '\e[?62;4;22c' } ]
+
+[[case]]
+name = "sixel_current_geometry_is_measured_in_pixels"
+covers = ["`CSI ? Pi ; Pa ; Pv S`", "`CSI ? Pi ; Ps ; Pv S`"]
+size = [10, 3]
+config = { cell_pixels = [9, 17] }
+steps = [ { bytes = '\e[?2;1;0S' } ]
+principle = 1
+sources = [
+  "xterm ctlseqs (https://invisible-island.net/xterm/ctlseqs/ctlseqs.html), XTSMGRAPHICS: \"item is Sixel graphics geometry (in pixels).\"",
+  "xterm ctlseqs (https://invisible-island.net/xterm/ctlseqs/ctlseqs.html), XTSMGRAPHICS Pa=1: \"read attribute.\"",
+  "xterm ctlseqs (https://invisible-island.net/xterm/ctlseqs/ctlseqs.html), XTSMGRAPHICS: \"CSI ? Pi ; Ps ; Pv S\"",
+]
+[case.expect]
+output = [ { reply = '\e[?2;0;90;51S' } ]

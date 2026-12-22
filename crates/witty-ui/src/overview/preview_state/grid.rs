@@ -83,9 +83,14 @@ pub(crate) struct PreviewGrid {
     stale: bool,
     /// The first source column copied (see [`visible_cols`]).
     from: u16,
+    top: u16,
 }
 
 impl PreviewGrid {
+    pub(super) fn origin(&self) -> (u16, u16) {
+        (self.from, self.top)
+    }
+
     /// The previewed terminal's screen changed: copy it again at the next
     /// [`sync`](Self::sync).
     pub(crate) fn mark_stale(&mut self) {
@@ -135,6 +140,7 @@ impl PreviewGrid {
         };
         let from_col = usize::from(self.from);
         let range = visible_rows(src.rows(), fit.1, src.cursor.row);
+        self.top = range.start;
         let rows = if cols == 0 {
             0
         } else {

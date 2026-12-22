@@ -76,7 +76,7 @@ pub struct Identity {
 impl Default for Identity {
     fn default() -> Self {
         Self {
-            da1: vec![62, 22],
+            da1: vec![62, 4, 22],
             da2_kind: 1,
             da2_version: 0,
         }
@@ -97,7 +97,7 @@ pub enum ReplyKind {
     CursorPosition,
     /// The state of a mode (`DECRQM`).
     ModeReport,
-    /// The text area's size in cells (`CSI 18 t`).
+    /// Text area and cell dimensions (`CSI 14 t`, `CSI 16 t`, `CSI 18 t`).
     TextAreaSize,
     /// The kitty keyboard flags (`CSI ? u`).
     KittyKeyboard,
@@ -203,7 +203,7 @@ mod tests {
     fn config_new_has_the_documented_defaults() {
         let config = Config::new(Size::new(80, 24));
         assert_eq!(config.scrollback, 10_000);
-        assert_eq!(config.identity.da1, [62, 22]);
+        assert_eq!(config.identity.da1, [62, 4, 22]);
         assert!(config.replies.contains(ReplyKind::Status));
         assert_eq!(config.replies, ReplyKinds::V1_DEFAULT);
         assert!(config.features.kitty_keyboard);

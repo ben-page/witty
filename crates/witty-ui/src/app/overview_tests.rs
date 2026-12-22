@@ -44,6 +44,7 @@ pub(super) fn resize(t: TerminalId, (cols, rows): (u16, u16)) -> ClientMsg {
         term: t,
         cols,
         rows,
+        cell_px: Some((8, 16)),
     }
 }
 

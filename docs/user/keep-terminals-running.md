@@ -7,7 +7,7 @@ with the default window settings.
 |---|---|---|
 | Close a window | Keep running | The same terminals when you reattach the workspace |
 | Server crashes on Linux while its `witty-keeper` is still running | Keep running | The saved layout with live terminals on blank screens |
-| **Upgrade…** on Linux | Keep running | Windows reopen, normally with screens and scrollback intact |
+| **Upgrade…** on Linux | Keep running | Windows reopen, normally with text and scrollback intact. Inline images clear |
 | **Restart Now…** | End | Detached workspaces with fresh shells in the saved folders |
 | Log out or restart the computer | End | Detached workspaces with fresh shells in the saved folders |
 | **File › Quit and End Everything** | End | One new tab. Witty clears the saved layouts |

@@ -131,7 +131,7 @@ pub enum CapError {
         /// The count received.
         actual: usize,
     },
-    /// A float was NaN or infinite, or not positive where required.
+    /// A number was nonfinite, or not positive where required.
     #[error("{field} is not an acceptable number")]
     BadNumber {
         /// The offending field.

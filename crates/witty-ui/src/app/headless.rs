@@ -176,6 +176,7 @@ impl ClientApp {
             device_loss: crate::device_loss::DeviceLoss::new(crate::WindowFailure::default()),
             debug_actions: Vec::new(),
             palette_sources: Vec::new(),
+            graphics: super::graphics::Graphics::default(),
             grid_fit: None,
             was_in_use: false,
             workspaces: workspaces::WorkspacesUi::default(),

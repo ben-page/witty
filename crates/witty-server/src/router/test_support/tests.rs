@@ -262,14 +262,23 @@ fn the_harness_hands_over_the_ops_of_a_window_unrun() {
     let (term, at) = (t.into(), Pos::default());
     let (cols, rows, offset) = (100, 30, 7);
     let commands = [
-        ClientMsg::Resize { term, cols, rows },
+        ClientMsg::Resize {
+            term,
+            cols,
+            rows,
+            cell_px: None,
+        },
         ClientMsg::Scroll { term, delta: 3 },
         ClientMsg::ScrollToBottom { term },
         ClientMsg::ScrollTo { term, at },
         ClientMsg::ScrollToOffset { term, offset },
     ];
     let acts = [
-        TermAct::Resize { cols, rows },
+        TermAct::Resize {
+            cols,
+            rows,
+            cell_px: None,
+        },
         TermAct::Scroll(3),
         TermAct::ScrollToBottom,
         TermAct::ScrollTo(at),

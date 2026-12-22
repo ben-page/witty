@@ -93,6 +93,9 @@ fn basic_engine_supports(case: &SpecCase) -> Result<(), String> {
     if !config.replies_off.is_empty() {
         return Err("config replies_off".to_owned());
     }
+    if config.cell_pixels.is_some() {
+        return Err("config cell_pixels".to_owned());
+    }
     if config.kitty_keyboard.is_some() {
         return Err("config kitty_keyboard".to_owned());
     }

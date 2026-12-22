@@ -110,6 +110,11 @@ reason = "ignores the top margin with origin mode off: CUU 9 from row 3 stops at
 
 [[failure]]
 engine = "alacritty"
+case = "kitty_direct_graphics_query_precedes_attributes"
+reason = "ignores APC G and answers DA1 with CSI ? 6 c"
+
+[[failure]]
+engine = "alacritty"
 case = "da1_answers_vt220_with_ansi_color"
 reason = "answers CSI ? 6 c (VT102)"
 
@@ -378,7 +383,7 @@ reason = "cuts the title after the 16th parameter: it ends at \"o\""
 [[failure]]
 engine = "alacritty"
 case = "port_da1_answers_with_wittys_identity"
-reason = "answers `CSI ? 6 c` (VT102), not `CSI ? 62 ; 22 c`"
+reason = "answers `CSI ? 6 c` (VT102), not `CSI ? 62 ; 4 ; 22 c`"
 
 [[failure]]
 engine = "alacritty"
@@ -654,6 +659,11 @@ reason = "CUD passes the bottom margin: the cursor ends on the last row instead 
 engine = "rio"
 case = "cuu_stops_at_top_margin"
 reason = "ignores the top margin with origin mode off (move_up goes through goto, clamped to row 0): X lands on row 0"
+
+[[failure]]
+engine = "rio"
+case = "kitty_direct_graphics_query_precedes_attributes"
+reason = "acknowledges the Kitty query and answers DA1 with CSI ? 62;4;6;22;52 c"
 
 [[failure]]
 engine = "rio"

@@ -255,7 +255,11 @@ fn a_flood_of_messages_does_not_keep_a_session_from_a_free_lock() {
     };
     let mut w = fixture().start();
     let guard = lock(&t.state);
-    assert!(w.out.op(t.op(TermAct::Resize { cols: 30, rows: 8 })));
+    assert!(w.out.op(t.op(TermAct::Resize {
+        cols: 30,
+        rows: 8,
+        cell_px: None
+    })));
     w.reached();
     assert!(w.out.msg(long.clone()));
     assert!(w.out.msg(long.clone()));

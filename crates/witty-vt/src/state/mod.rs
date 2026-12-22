@@ -48,6 +48,9 @@ pub(crate) const MAX_CWD_BYTES: usize = 4096;
 #[derive(Debug)]
 pub(crate) struct State {
     pub(crate) config: Config,
+    /// Cell size of the most recent host resize in physical pixels.
+    pub(crate) cell_pixels: Option<(u16, u16)>,
+    pub(crate) graphics: crate::ops::graphics::Graphics,
     pub(crate) screens: Screens,
     /// Terminal-wide: both screens share one set of modes.
     pub(crate) modes: Modes,
@@ -70,6 +73,8 @@ pub(crate) struct State {
 impl State {
     pub(crate) fn new(config: Config) -> Self {
         Self {
+            cell_pixels: None,
+            graphics: crate::ops::graphics::Graphics::default(),
             screens: Screens::new(&config),
             modes: Modes::default(),
             styles: Styles::new(),
@@ -85,6 +90,15 @@ impl State {
         }
     }
 
+    pub(crate) fn text_pixels(&self) -> Option<(u32, u32)> {
+        let (width, height) = self.cell_pixels?;
+        let size = self.config.size;
+        Some((
+            u32::from(width) * u32::from(size.cols()),
+            u32::from(height) * u32::from(size.rows()),
+        ))
+    }
+
     /// Resets to the power-on state in place (RIS). Kept: the configuration, and with it the size; the titles and
     /// their stack; the resource-backed modes ([`KEPT_BY_RIS`]); line numbering, which keeps rising.
     /// The host's answer also stays, since the program sending RIS is still in front. Everything else
@@ -96,6 +110,8 @@ impl State {
     pub(crate) fn reset(&mut self) {
         let Self {
             config: _,
+            cell_pixels: _,
+            graphics,
             screens,
             modes,
             styles,
@@ -109,6 +125,7 @@ impl State {
             cwd,
         } = self;
         screens.reset();
+        graphics.reset();
         let kept = KEPT_BY_RIS.map(|mode| (mode, modes.dec(mode)));
         *modes = Modes::default();
         for (mode, on) in kept {

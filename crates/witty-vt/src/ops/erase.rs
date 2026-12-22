@@ -12,6 +12,7 @@ use crate::state::Screen;
 
 /// Erases from the cursor to the end of the display (`ED 0`).
 pub(crate) fn erase_below(ctx: &mut Ctx<'_>) {
+    super::graphics::erase(ctx, |row, col| ((row, col), (u16::MAX, u16::MAX)));
     let screen = ctx.screen();
     let (rows, cols) = dimensions(screen);
     let (row, col) = (screen.cursor.row(), screen.cursor.col());
@@ -24,6 +25,7 @@ pub(crate) fn erase_below(ctx: &mut Ctx<'_>) {
 
 /// Erases from the start of the display to the cursor, inclusive (`ED 1`).
 pub(crate) fn erase_above(ctx: &mut Ctx<'_>) {
+    super::graphics::erase(ctx, |row, col| ((0, 0), (row, col)));
     let screen = ctx.screen();
     let (_, cols) = dimensions(screen);
     let (row, col) = (screen.cursor.row(), screen.cursor.col());
@@ -35,6 +37,7 @@ pub(crate) fn erase_above(ctx: &mut Ctx<'_>) {
 
 /// Erases from the cursor to the end of the line (`EL 0`).
 pub(crate) fn erase_line_right(ctx: &mut Ctx<'_>) {
+    super::graphics::erase(ctx, |row, col| ((row, col), (row, u16::MAX)));
     let screen = ctx.screen();
     let (_, cols) = dimensions(screen);
     let (row, col) = (screen.cursor.row(), screen.cursor.col());
@@ -44,6 +47,7 @@ pub(crate) fn erase_line_right(ctx: &mut Ctx<'_>) {
 
 /// Erases from the start of the line to the cursor, inclusive (`EL 1`).
 pub(crate) fn erase_line_left(ctx: &mut Ctx<'_>) {
+    super::graphics::erase(ctx, |row, col| ((row, 0), (row, col)));
     let screen = ctx.screen();
     let (row, col) = (screen.cursor.row(), screen.cursor.col());
     erase_cells(screen, row, 0..col + 1);
@@ -51,6 +55,7 @@ pub(crate) fn erase_line_left(ctx: &mut Ctx<'_>) {
 
 /// Erases the whole line (`EL 2`).
 pub(crate) fn erase_line(ctx: &mut Ctx<'_>) {
+    super::graphics::erase(ctx, |row, _| ((row, 0), (row, u16::MAX)));
     let screen = ctx.screen();
     let (_, cols) = dimensions(screen);
     let row = screen.cursor.row();
@@ -59,6 +64,9 @@ pub(crate) fn erase_line(ctx: &mut Ctx<'_>) {
 
 /// Erases `count` characters from the cursor without moving it (ECH); a count past the line erases to its end.
 pub(crate) fn erase_chars(ctx: &mut Ctx<'_>, count: NonZeroU16) {
+    super::graphics::erase(ctx, |row, col| {
+        ((row, col), (row, col.saturating_add(count.get() - 1)))
+    });
     let count = count.get();
     let screen = ctx.screen();
     let (_, cols) = dimensions(screen);

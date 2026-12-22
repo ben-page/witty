@@ -44,6 +44,7 @@ fn a_command_blames_its_term_but_is_never_dropped() {
             term: WireId::from(4),
             cols: 80,
             rows: 24,
+            cell_px: None,
         },
     );
     let b = blamed(&msg).unwrap_or_else(|| panic!("a resize names a terminal"));
@@ -140,6 +141,7 @@ fn a_command_is_blamed_on_a_terminal_only_if_its_window_can_reach_it() {
                 term: WireId::from(term.get()),
                 cols: 80,
                 rows: 24,
+                cell_px: None,
             },
         )
     };

@@ -31,6 +31,7 @@ pub(crate) enum TermAct {
     Resize {
         cols: u16,
         rows: u16,
+        cell_px: Option<(u16, u16)>,
     },
     /// Scrolls by this many rows; positive is back into history.
     Scroll(i32),
@@ -257,7 +258,15 @@ impl TermOp {
     pub(crate) fn run(&self, io: &dyn TerminalIo, state: &mut TermState) -> bool {
         let before = state.viewport_offset();
         match self.act {
-            TermAct::Resize { cols, rows } => {
+            TermAct::Resize {
+                cols,
+                rows,
+                cell_px,
+            } => {
+                // The same ordering check and terminal lock cover both grid and physical dimensions.
+                if let Some((width, height)) = cell_px {
+                    state.set_cell_pixels(width, height);
+                }
                 if let Err(e) = io.resize(state, cols, rows) {
                     tracing::warn!(terminal = self.term.get(), error = %e, "resize failed");
                 } else {

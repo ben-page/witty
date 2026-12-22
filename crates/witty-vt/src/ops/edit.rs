@@ -49,13 +49,13 @@ pub(crate) fn delete_chars(ctx: &mut Ctx<'_>, n: NonZeroU16) {
 /// Inserts `n` blank lines at the cursor row (IL), pushing the rows below it toward the bottom margin.
 pub(crate) fn insert_lines(ctx: &mut Ctx<'_>, n: NonZeroU16) {
     let n = n.get();
-    edit_lines(ctx.screen(), n, Direction::Insert);
+    edit_lines(ctx, n, Direction::Insert);
 }
 
 /// Deletes `n` lines at the cursor row (DL), pulling the rows below it up from the bottom margin.
 pub(crate) fn delete_lines(ctx: &mut Ctx<'_>, n: NonZeroU16) {
     let n = n.get();
-    edit_lines(ctx.screen(), n, Direction::Delete);
+    edit_lines(ctx, n, Direction::Delete);
 }
 
 /// Prints the last printed character `n` more times (REP). It does nothing unless a character was printed right
@@ -120,16 +120,22 @@ enum Direction {
     Delete,
 }
 
-fn edit_lines(screen: &mut Screen, n: u16, direction: Direction) {
+fn edit_lines(ctx: &mut Ctx<'_>, n: u16, direction: Direction) {
+    let screen = ctx.screen();
     let row = screen.cursor.row();
     if !screen.margins.region().contains(&row) {
         return;
     }
     let region = row..=screen.margins.bottom;
     let blank = screen.blank();
-    match direction {
-        Direction::Insert => screen.grid.scroll_down(region, n, blank),
-        Direction::Delete => screen.grid.scroll_up(region, n, blank),
-    }
-    screen.carriage_return();
+    let shift = if matches!(direction, Direction::Insert) {
+        i32::from(n)
+    } else {
+        -i32::from(n)
+    };
+    super::graphics::motion::rotate(ctx.state, region.clone(), shift, |s| match direction {
+        Direction::Insert => s.grid.scroll_down(region, n, blank),
+        Direction::Delete => s.grid.scroll_up(region, n, blank),
+    });
+    ctx.screen().carriage_return();
 }

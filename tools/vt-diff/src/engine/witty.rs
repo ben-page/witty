@@ -66,7 +66,11 @@ impl WittyVt {
         if let Some(on) = case.config.kitty_keyboard {
             config.features.kitty_keyboard = on;
         }
-        Self::with_config(config)
+        let mut engine = Self::with_config(config);
+        if let Some([width, height]) = case.config.cell_pixels {
+            engine.term.set_cell_pixels(width, height);
+        }
+        engine
     }
 
     fn point(row: i64, col: usize) -> Point {

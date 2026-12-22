@@ -5,12 +5,14 @@ use crate::state::Screen;
 
 /// Clears the display, pushing its text into history (`ED 2`). The cursor stays where it is.
 pub(crate) fn erase_display(ctx: &mut Ctx<'_>) {
+    super::graphics::erase(ctx, |_, _| ((0, 0), (u16::MAX, u16::MAX)));
     clear(ctx.screen());
 }
 
 /// Clears history (`ED 3`) and returns the viewport to the live screen.
 pub(crate) fn erase_scrollback(ctx: &mut Ctx<'_>) {
     ctx.screen().grid.clear_history();
+    ctx.state.graphics.collect(&ctx.state.screens);
     ctx.state.viewport.scroll_to_bottom();
 }
 

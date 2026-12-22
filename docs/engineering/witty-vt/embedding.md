@@ -45,7 +45,19 @@ events, so the switch is policy only. The wire `Modes` carry no kitty field.
 **Bench.** `crates/witty-term/benches/pipeline.rs` measures the bare engine and `TermState` over the same bytes;
 rio-vt remains only inside `tools/vt-reference` as a comparison engine.
 
+**Inline images.** The window supplies physical cell dimensions with its resize. The last measured
+resize sets the dimensions used by the PTY, CSI 14 t, CSI 16 t, XTSMGRAPHICS and pixel-sized images.
+An unmeasured resize preserves that measurement. A fresh terminal with no measurement leaves pixel
+queries unanswered. The engine accepts direct Kitty data, sixel and inline OSC 1337. It exposes
+immutable, encoded sources and viewport placements through `Terminal::visible_images`. See the
+[image decision](../../adr/0067-inline-images.md) for caps and lifecycle.
+
 ### Over the wire
+
+**Images on the wire.** A newly visible terminal sends a full `TermUpdate::images` snapshot.
+An empty snapshot clears previous images. An absent snapshot means the previous one still applies,
+even in a full update of the text. The session compares source generations and placement metadata
+after releasing the terminal lock. Each snapshot includes each visible source once.
 
 **Host input is encoded by the server.** The client sends portable key events (`ClientMsg::Key`), committed text with
 no key (`Text`), raw paste text (`Paste`), focus changes (`FocusReport`) and mouse events (`Mouse`). The server's

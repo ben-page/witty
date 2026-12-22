@@ -128,4 +128,6 @@ pub struct TermUpdate {
     /// The oldest position the update's screen holds: its first history row, or its top row with no history. A
     /// selection starting before it has been evicted.
     pub oldest: Pos,
+    /// Replacement visible image snapshot. None retains the preceding snapshot even on a full text update.
+    pub images: Option<Box<crate::ImageSnapshot>>,
 }

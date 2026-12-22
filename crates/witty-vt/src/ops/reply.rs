@@ -79,6 +79,24 @@ pub(crate) fn text_area_size(ctx: &mut Ctx<'_>) {
     ctx.reply(ReplyKind::TextAreaSize, text.as_bytes());
 }
 
+/// XTWINOPS reports dimensions in height, width order. Keep detached terminals with
+/// no previous resize silent rather than answering probes with a fictitious size.
+pub(crate) fn pixel_size(ctx: &mut Ctx<'_>, cell: bool) {
+    let (code, width, height) = if cell {
+        let Some((w, h)) = ctx.state.cell_pixels else {
+            return;
+        };
+        (6, u32::from(w), u32::from(h))
+    } else {
+        let Some((w, h)) = ctx.state.text_pixels() else {
+            return;
+        };
+        (4, w, h)
+    };
+    let text = format!("\x1b[{code};{height};{width}t");
+    ctx.reply(ReplyKind::TextAreaSize, text.as_bytes());
+}
+
 fn ansi_mode_report(modes: &Modes, mode: u16) -> ModeReport {
     match AnsiMode::from_number(mode) {
         Some(known) => ModeReport::of(modes.ansi(known)),

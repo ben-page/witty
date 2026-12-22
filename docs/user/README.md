@@ -15,6 +15,7 @@
 - [Shell integration](shell-integration.md): how Witty learns a terminal's folder and running command.
 - [Keyboard](keyboard.md): Witty mode, menu chords, the mouse, scrolling, the default shortcuts and how to remap them.
 - [Links](links.md): Ctrl+click URLs and file paths in output; what opens where.
+- [Images in terminal output](inline-images.md) covers Kitty graphics, sixel and iTerm2 inline files.
 - [Settings](settings.md): every setting in `config.toml` with its default and range.
 - [The Overview, notifications and the tray](notifications-and-tray.md): the Overview, desktop notifications, the tray icon and what to install.
 - [Agents](agents.md): status markers, the activity panel and Claude Code's hooks.

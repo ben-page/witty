@@ -388,12 +388,13 @@ impl Mirror {
         term: TerminalId,
         pane: (u16, u16),
         in_use: bool,
+        cell_px: Option<(u16, u16)>,
     ) -> Option<(u16, u16)> {
         let now = self
             .terms
             .get(&term)
             .map(|v| (v.grid.cols(), v.grid.rows()));
-        self.resizes.to_send(term, pane, now, in_use)
+        self.resizes.measured(term, pane, now, in_use, cell_px)
     }
 
     /// The window started being in use: a terminal sized elsewhere is taken
@@ -553,7 +554,7 @@ mod tests {
             None,
             "no agent, or the scratch terminal"
         );
-        assert_eq!(m.size_to_send(t, (80, 24), false), Some((80, 24)));
+        assert_eq!(m.size_to_send(t, (80, 24), false, None), Some((80, 24)));
         m.scroll_fade(t, 0);
     }
 

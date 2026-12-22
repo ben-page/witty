@@ -46,7 +46,12 @@ impl PreviewState {
             self.lent = Some((term, size));
         }
         let (cols, rows) = fit;
-        Some(ClientMsg::Resize { term, cols, rows })
+        Some(ClientMsg::Resize {
+            term,
+            cols,
+            rows,
+            cell_px: None,
+        })
     }
 
     /// Types `text` into the previewed terminal as `ClientMsg::Text`, the

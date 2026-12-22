@@ -9,25 +9,25 @@ fn da1_reply_uses_the_identity() {
     let mut t = terminal(10, 1);
     assert_eq!(
         feed(&mut t, b"\x1b[c\x1b[0c"),
-        [reply("\x1b[?62;22c"), reply("\x1b[?62;22c")]
+        [reply("\x1b[?62;4;22c"), reply("\x1b[?62;4;22c")]
     );
 
     let mut config = Config::new(Size::new(10, 1));
-    config.identity.da1 = vec![62, 4, 22];
+    config.identity.da1 = vec![62, 22];
     let mut t = terminal_with(config);
-    assert_eq!(feed(&mut t, b"\x1b[c"), [reply("\x1b[?62;4;22c")]);
+    assert_eq!(feed(&mut t, b"\x1b[c"), [reply("\x1b[?62;22c")]);
 }
 
 #[test]
 fn da1_with_a_nonzero_parameter_is_ignored() {
     let mut t = terminal(10, 1);
-    assert_eq!(feed(&mut t, b"\x1b[c\x1b[1c"), [reply("\x1b[?62;22c")]);
+    assert_eq!(feed(&mut t, b"\x1b[c\x1b[1c"), [reply("\x1b[?62;4;22c")]);
 }
 
 #[test]
 fn decid_replies_like_da1() {
     let mut t = terminal(10, 1);
-    assert_eq!(feed(&mut t, b"\x1bZ"), [reply("\x1b[?62;22c")]);
+    assert_eq!(feed(&mut t, b"\x1bZ"), [reply("\x1b[?62;4;22c")]);
 }
 
 #[test]
@@ -73,7 +73,10 @@ fn decrqm_reports_the_default_of_every_v1_dec_mode() {
     for mode in DecMode::ALL {
         let n = mode.number();
         let value = match mode {
-            DecMode::AutoWrap | DecMode::ShowCursor | DecMode::AlternateScroll => 1,
+            DecMode::AutoWrap
+            | DecMode::ShowCursor
+            | DecMode::AlternateScroll
+            | DecMode::SixelPrivatePalette => 1,
             _ => 2,
         };
         assert_eq!(
@@ -129,6 +132,43 @@ fn decrqm_reports_permanent_and_unknown_modes() {
     assert_eq!(feed(&mut t, b"\x1b[?9999$p"), [reply("\x1b[?9999;0$y")]);
     assert_eq!(feed(&mut t, b"\x1b[?2027$p"), [reply("\x1b[?2027;0$y")]);
     assert_eq!(feed(&mut t, b"\x1b[$p"), [reply("\x1b[0;0$y")]);
+}
+
+#[test]
+fn pixel_queries_reflect_the_latest_cell_metrics_in_order() {
+    let mut t = terminal(80, 24);
+    assert_eq!(feed(&mut t, b"\x1b[14t\x1b[16t"), []);
+    t.set_cell_pixels(9, 17);
+    assert_eq!(
+        feed(&mut t, b"\x1b[14t\x1b[5n\x1b[16t\x1b[18t"),
+        [
+            reply("\x1b[4;408;720t"),
+            reply("\x1b[0n"),
+            reply("\x1b[6;17;9t"),
+            reply("\x1b[8;24;80t")
+        ]
+    );
+    t.resize(Size::new(42, 10));
+    t.set_cell_pixels(10, 20);
+    assert_eq!(
+        feed(&mut t, b"\x1bc\x1b[14;2t\x1b[16;1t\x1b[14t\x1b[16t"),
+        [
+            witty_vt::Event::Reset,
+            reply("\x1b[4;200;420t"),
+            reply("\x1b[6;20;10t")
+        ]
+    );
+    t.set_cell_pixels(0, 20);
+    assert_eq!(feed(&mut t, b"\x1b[14t\x1b[16t"), []);
+}
+
+#[test]
+fn pixel_queries_honor_reply_policy() {
+    let mut config = Config::new(Size::new(10, 1));
+    config.replies = ReplyKinds::NONE;
+    let mut t = terminal_with(config);
+    t.set_cell_pixels(9, 17);
+    assert_eq!(feed(&mut t, b"\x1b[14t\x1b[16t"), []);
 }
 
 #[test]

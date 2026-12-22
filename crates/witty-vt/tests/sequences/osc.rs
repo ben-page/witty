@@ -240,7 +240,7 @@ fn events_and_replies_keep_byte_order() {
             notification(NotifySource::Osc9, b"", b"n"),
             Event::Bell,
             Event::ProgramStatusQuery,
-            reply("\x1b[?62;22c"),
+            reply("\x1b[?62;4;22c"),
         ]
     );
 }

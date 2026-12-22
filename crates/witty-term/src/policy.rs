@@ -35,7 +35,7 @@ mod tests {
     fn engine_config_is_wittys_policy() {
         let c = engine_config(80, 24, 100, false);
         assert_eq!((c.size.cols(), c.size.rows(), c.scrollback), (80, 24, 100));
-        assert_eq!(c.identity.da1, vec![62, 22]);
+        assert_eq!(c.identity.da1, vec![62, 4, 22]);
         assert_eq!(
             c.replies,
             ReplyKinds::V1_DEFAULT.without(ReplyKind::KittyKeyboard)

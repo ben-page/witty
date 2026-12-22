@@ -12,6 +12,11 @@ const HYPERLINK: u32 = 8;
 
 /// Routes an OSC string. `data` is the whole string, number included.
 pub(super) fn dispatch(ctx: &mut Ctx<'_>, data: &[u8], truncated: bool) {
+    if truncated && data.starts_with(b"1337;") {
+        // Never dispatch a partial image. A missing part invalidates the whole transfer.
+        crate::ops::graphics::iterm(ctx, b"");
+        return;
+    }
     let Some((number, payload)) = split(data, truncated) else {
         return;
     };
@@ -28,6 +33,7 @@ pub(super) fn dispatch(ctx: &mut Ctx<'_>, data: &[u8], truncated: bool) {
         133 => shell_mark(ctx, MarkProtocol::Osc133, payload),
         633 => shell_mark(ctx, MarkProtocol::Osc633, payload),
         777 => osc::osc777(ctx, payload),
+        1337 => crate::ops::graphics::iterm(ctx, payload),
         7501 => osc::program_status(ctx, payload),
         _ => {}
     }

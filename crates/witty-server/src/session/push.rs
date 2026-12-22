@@ -45,6 +45,20 @@ impl Scratch {
 }
 
 impl Visible {
+    /// A newly shown terminal always replaces any cached images, including with an empty set.
+    /// On later pushes compare only cheap placement metadata. Changed content has a new source ID.
+    fn omit_unchanged_images(&self, update: &mut TermUpdate) {
+        let placements = update
+            .images
+            .as_deref()
+            .map_or(&[][..], |i| &i.placements[..]);
+        if Some(placements) == self.sent_images.as_deref() {
+            update.images = None;
+        } else if update.images.is_none() {
+            update.images = Some(Box::default());
+        }
+    }
+
     /// After an update of this terminal went to the writer (`out`): the row
     /// starts it carried become the last sent if any of its frames was
     /// written (every frame of a split update carries the same ones), and a
@@ -57,6 +71,9 @@ impl Visible {
             } else {
                 starts
             };
+        }
+        if let Some(placements) = out.images.take() {
+            self.sent_images = Some(placements);
         }
         if out.dropped {
             self.needs_full = true;
@@ -154,7 +171,7 @@ impl Session {
         let snapped = panic::catch_unwind(AssertUnwindSafe(|| {
             snap(guard, id, full, seq, now, &mut self.scratch)
         }));
-        let update = match snapped {
+        let mut update = match snapped {
             Ok(Some(update)) => update,
             Ok(None) => return Ok(Pushed::Done),
             Err(p) => {
@@ -162,6 +179,7 @@ impl Session {
                 return Ok(Pushed::Done);
             }
         };
+        v.omit_unchanged_images(&mut update);
         self.write_pushed(id, update, seq, queued, sent)?;
         Ok(Pushed::Done)
     }
@@ -234,6 +252,7 @@ struct WriteOutcome {
     /// The row starts the update carried (`None` when it carried none),
     /// handed back for reuse.
     row_starts: Option<Vec<Pos>>,
+    images: Option<Vec<witty_protocol::ImagePlacement>>,
 }
 
 /// Writes `update`, splitting it in halves while a frame is too large
@@ -255,6 +274,9 @@ fn write_update<W>(
     match written {
         Ok(()) => {
             out.written += 1;
+            if let Some(images) = u.images.take() {
+                out.images = Some(images.placements.into_vec());
+            }
             out.row_starts = std::mem::take(&mut u.row_starts);
             Ok(u.changed)
         }
@@ -269,7 +291,9 @@ fn write_update<W>(
             let tail = u.changed.split_off(u.changed.len() / 2);
             // `TermUpdate` is non-exhaustive: copy the header, then swap rows.
             let head = std::mem::take(&mut u.changed);
+            let images = u.images.take();
             let mut second = u.clone();
+            u.images = images;
             second.changed = tail;
             second.full = false;
             u.changed = head;
@@ -375,6 +399,7 @@ fn snapshot(
     let history = st.history();
     st.row_starts(&mut s.row_starts);
     let oldest = st.oldest();
+    let images = st.visible_images();
     drop(st);
     *needs_full = false;
     // Compared outside the lock. Left in the scratch when unchanged.
@@ -395,6 +420,7 @@ fn snapshot(
         history,
         row_starts,
         oldest,
+        images,
     })
 }
 

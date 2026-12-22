@@ -79,6 +79,7 @@ impl World {
                     let act = TermAct::Resize {
                         cols: size.0,
                         rows: size.1,
+                        cell_px: None,
                     };
                     (usize::from(rng.below(2) == 1), act, self.resizes)
                 } else {
@@ -140,7 +141,7 @@ impl World {
         assert_eq!(left, w.waiting.len(), "{next:?} is not done");
         let done = match next {
             TermAct::Resize { .. } if seq < self.resize_ran => before,
-            TermAct::Resize { cols, rows } => {
+            TermAct::Resize { cols, rows, .. } => {
                 self.resize_ran = seq;
                 ((cols, rows), 0)
             }

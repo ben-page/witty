@@ -253,6 +253,7 @@ impl ClientApp {
             device_loss,
             debug_actions: opts.debug_actions,
             palette_sources: opts.palette_sources,
+            graphics: super::graphics::Graphics::default(),
             grid_fit: opts.grid.map(|target| GridFit {
                 target,
                 asked_at: None,

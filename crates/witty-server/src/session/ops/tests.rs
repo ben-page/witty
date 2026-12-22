@@ -13,7 +13,11 @@ use crate::router::RouterMsg;
 use crate::router::test_support::capture_logs;
 use crate::term_op::TermAct;
 
-const RESIZE: TermAct = TermAct::Resize { cols: 30, rows: 8 };
+const RESIZE: TermAct = TermAct::Resize {
+    cols: 30,
+    rows: 8,
+    cell_px: None,
+};
 
 /// How many times a hook ran.
 fn counter() -> (Arc<AtomicUsize>, impl Fn() -> usize) {
@@ -367,7 +371,14 @@ fn a_close_drops_the_ops_that_wait() {
 fn an_op_marks_the_damage_it_did() {
     let gone = Pos::new(witty_protocol::ScreenView::Primary, 1_000_000, 0);
     for (act, marks) in [
-        (TermAct::Resize { cols: 20, rows: 5 }, true),
+        (
+            TermAct::Resize {
+                cols: 20,
+                rows: 5,
+                cell_px: None,
+            },
+            true,
+        ),
         (TermAct::Scroll(0), true),
         (TermAct::ScrollToBottom, true),
         (TermAct::ScrollToOffset(0), false),

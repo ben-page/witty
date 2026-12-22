@@ -10,6 +10,7 @@ pub(crate) mod control;
 pub(crate) mod cursor;
 pub(crate) mod edit;
 pub(crate) mod erase;
+pub(crate) mod graphics;
 pub(crate) mod keyboard;
 pub(crate) mod marks;
 pub(crate) mod modes;

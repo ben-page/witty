@@ -26,6 +26,7 @@ mod fallback;
 mod families;
 mod gpu_errors;
 mod grid;
+mod images;
 mod ligature;
 mod pipeline;
 mod raster;
@@ -35,6 +36,7 @@ mod sheet;
 pub use families::FontFamilies;
 pub use gpu_errors::{ValidationPolicy, device_lost_callback, uncaptured_error_handler};
 pub use grid::{GridView, LinkLook, PaneFocus, SelRange};
+pub use images::ImageLayer;
 pub use pipeline::{
     GridLimit, PaintStamp, PrepareStats, RenderResources, RenderShared, TermCallback, ViewKey,
 };

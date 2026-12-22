@@ -17,10 +17,9 @@ pub(crate) fn backspace(ctx: &mut Ctx<'_>) {
 /// LF, VT and FF: one row down; with LNM set also to column 0.
 pub(crate) fn linefeed(ctx: &mut Ctx<'_>) {
     let newline = ctx.state.modes.ansi(AnsiMode::Newline);
-    let screen = ctx.screen();
-    screen.linefeed();
+    super::graphics::motion::linefeed(ctx);
     if newline {
-        screen.carriage_return();
+        ctx.screen().carriage_return();
     }
 }
 

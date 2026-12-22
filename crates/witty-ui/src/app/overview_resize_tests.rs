@@ -322,7 +322,18 @@ fn a_preview_with_no_room_gives_the_size_back() {
             _ => None,
         })
         .collect();
-    let back = index_of(&sent, |m| *m == resize(NINE, (400, 24)));
+    // This inspects the raw Overview effect before ClientApp adds the measured cell size.
+    let back = index_of(&sent, |m| {
+        matches!(
+            m,
+            ClientMsg::Resize {
+                term: NINE,
+                cols: 400,
+                rows: 24,
+                cell_px: None
+            }
+        )
+    });
     let gone = index_of(&sent, |m| *m == ClientMsg::Preview { term: None });
     assert!(back < gone, "{sent:?}");
 }

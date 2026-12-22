@@ -309,6 +309,7 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
                 term: term(1),
                 cols: 80,
                 rows: 24,
+                cell_px: Some((9, 18)),
             },
         ),
         m(

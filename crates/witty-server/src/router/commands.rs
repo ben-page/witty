@@ -340,8 +340,21 @@ impl Router {
                 }
             }
             ClientMsg::MarkAllSeen => self.mark_all_seen(),
-            ClientMsg::Resize { term, cols, rows } => {
-                self.term_op(w, term.into(), TermAct::Resize { cols, rows });
+            ClientMsg::Resize {
+                term,
+                cols,
+                rows,
+                cell_px,
+            } => {
+                self.term_op(
+                    w,
+                    term.into(),
+                    TermAct::Resize {
+                        cols,
+                        rows,
+                        cell_px,
+                    },
+                );
             }
             ClientMsg::Scroll { term, delta } => {
                 self.term_op(w, term.into(), TermAct::Scroll(delta));

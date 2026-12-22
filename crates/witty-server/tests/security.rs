@@ -81,6 +81,7 @@ fn oversized_resize_rejected_not_applied() {
         term: TerminalId::from(t),
         cols: 5000,
         rows: 24,
+        cell_px: None,
     });
     c.wait_until("notice", |c| !c.notices.is_empty());
     // The connection is kept and the size unchanged.
@@ -91,6 +92,7 @@ fn oversized_resize_rejected_not_applied() {
         term: TerminalId::from(t),
         cols: 100,
         rows: 30,
+        cell_px: None,
     });
     c.wait_update(t, |u| u.cols == 100 && u.rows == 30);
 }
@@ -712,6 +714,7 @@ fn client_that_stops_reading_is_dropped_not_buffered() {
             term: TerminalId::from(term),
             cols: 120,
             rows: 24,
+            cell_px: None,
         },
     )
     .expect("resize");

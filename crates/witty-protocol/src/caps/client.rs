@@ -437,9 +437,18 @@ pub fn validate_client_msg(msg: &ClientMsg) -> Result<(), CapError> {
             }
         }
         ClientMsg::Key { event, .. } => check_key(event),
-        ClientMsg::Resize { cols, rows, .. } => {
+        ClientMsg::Resize {
+            cols,
+            rows,
+            cell_px,
+            ..
+        } => {
             check_dim("cols", *cols)?;
-            check_dim("rows", *rows)
+            check_dim("rows", *rows)?;
+            if matches!(cell_px, Some((0, _) | (_, 0))) {
+                return Err(CapError::BadNumber { field: "cell_px" });
+            }
+            Ok(())
         }
         ClientMsg::SetRatio { ratio, .. } => {
             if ratio.is_finite() {

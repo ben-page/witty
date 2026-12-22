@@ -43,6 +43,9 @@ pub(super) fn dispatch(ctx: &mut Ctx<'_>, seq: &Sequence<'_>) {
         (None, [], b'L') => edit::insert_lines(ctx, count(seq, 0)),
         (None, [], b'M') => edit::delete_lines(ctx, count(seq, 0)),
         (None, [], b'P') => edit::delete_chars(ctx, count(seq, 0)),
+        (Some(b'?'), [], b'S') => {
+            ops::graphics::report(ctx, seq.params.value(0), seq.params.value(1));
+        }
         (None, [], b'S') => scroll::up(ctx, count(seq, 0)),
         // Five parameters make XTHIMOUSE, which is consumed.
         (None, [], b'T') if seq.params.len() <= 1 => scroll::down(ctx, count(seq, 0)),
@@ -155,11 +158,14 @@ fn device_status(ctx: &mut Ctx<'_>, seq: &Sequence<'_>) {
     }
 }
 
-/// The window operations: `CSI 18 t` reports the text area size, `CSI 22 ; Ps t` pushes the titles and
+/// Window operations 14, 16 and 18 report dimensions. `CSI 22 ; Ps t` pushes the titles and
 /// `CSI 23 ; Ps t` pops them. An unknown `Ps` or a stack slot makes the push or pop do nothing; every other
 /// operation is consumed.
 fn window_op(ctx: &mut Ctx<'_>, seq: &Sequence<'_>) {
     match seq.params.value(0) {
+        14 | 16 if seq.params.len() == 1 && matches!(seq.params.get(0), Some([_])) => {
+            reply::pixel_size(ctx, seq.params.value(0) == 16);
+        }
         18 => reply::text_area_size(ctx),
         22 => {
             if title_stack_operand(seq).is_some() {

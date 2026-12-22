@@ -42,6 +42,7 @@ fn visible(state: &SharedTerm) -> Visible {
         primary: true,
         seen_releases: None,
         sent_starts: Vec::new(),
+        sent_images: None,
     }
 }
 
@@ -67,9 +68,10 @@ fn push_view(
         Instant::now(),
         s,
     );
-    let Some(update) = snapped else {
+    let Some(mut update) = snapped else {
         return Vec::new();
     };
+    v.omit_unchanged_images(&mut update);
     let mut sent = Vec::new();
     let mut out = WriteOutcome::default();
     s.encoded = write_update(&mut sent, update, &mut out, write).expect("no write error");
@@ -116,3 +118,47 @@ mod panics;
 mod row_starts;
 mod sync_update;
 mod write_update;
+
+#[test]
+fn image_delivery_is_per_session_and_only_on_change() {
+    let state = SharedTerm::new(TermState::new(10, 4, 0));
+    let (mut v, mut s) = (visible(&state), scratch());
+    feed(
+        &state,
+        b"\x1b_Ga=T,i=32,p=2,t=d,f=24,s=1,v=1,c=1,r=1,C=1;/wAA\x1b\\",
+    );
+    let shown = only(push_view(&mut v, &mut s, 1, &mut record))
+        .images
+        .expect("image shown");
+    assert_eq!(shown.sources[0].data.as_ref(), [255, 0, 0]);
+    feed(&state, b"\x1b[3;1Htext");
+    assert!(
+        only(push_view(&mut v, &mut s, 2, &mut record))
+            .images
+            .is_none()
+    );
+    let mut second = visible(&state);
+    second.primary = false;
+    let frames = push_view(&mut second, &mut s, 3, &mut limited);
+    assert_eq!(frames.len(), 2);
+    assert_eq!(frames[0].images.as_deref(), Some(&*shown));
+    assert!(frames[1].images.is_none());
+    assert!(
+        only(push_view(&mut second, &mut s, 4, &mut record))
+            .images
+            .is_none()
+    );
+    let mut reconnect = visible(&state);
+    assert_eq!(
+        only(push_view(&mut reconnect, &mut s, 5, &mut record))
+            .images
+            .as_deref(),
+        Some(&*shown)
+    );
+    feed(&state, b"\x1b_Ga=d,d=A\x1b\\");
+    let cleared = only(push_view(&mut v, &mut s, 6, &mut record))
+        .images
+        .expect("placements cleared");
+    assert!(cleared.placements.is_empty());
+    assert!(cleared.sources.is_empty());
+}

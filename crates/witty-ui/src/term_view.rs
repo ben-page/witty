@@ -29,6 +29,8 @@ pub use positions::{cell_of, cell_pos, pos_at, range_cells, sel_range};
 pub struct TermView {
     /// The cells the renderer draws.
     pub grid: GridView,
+    /// The visible graphics layer, allocated on the first nonempty snapshot.
+    pub(crate) images: Option<Box<witty_render::ImageLayer>>,
     /// The program's cursor, as the latest update showed it. The grid's
     /// cursor is this one except while select mode draws its own there or a
     /// preedit is drawn (then it is the input method's caret).
@@ -72,6 +74,15 @@ impl TermView {
     /// overlay is lifted off first and drawn again at the new cursor after;
     /// new dimensions drop it.
     pub fn apply(&mut self, u: &TermUpdate) {
+        if let Some(snapshot) = &u.images {
+            if snapshot.placements.is_empty() {
+                self.images = None;
+            } else {
+                self.images
+                    .get_or_insert_with(Box::default)
+                    .replace(snapshot);
+            }
+        }
         let g = &mut self.grid;
         if (g.cols(), g.rows()) != (u.cols, u.rows) || !g.is_consistent() {
             // New size: fresh blank cells, every row dirty. The saved cells
@@ -310,6 +321,8 @@ const IN_FLIGHT: usize = 8;
 struct Asked {
     /// The size last sent.
     sent: Size,
+    /// Physical cell size sent with the grid. DPI can change while the grid still fits.
+    cell_px: Option<Size>,
     /// Until the terminal is seen at `sent`: the sizes an update may still
     /// show without anything else having resized it. `None` once seen.
     in_flight: Option<Stale>,
@@ -405,12 +418,25 @@ impl ResizeTracker {
         now: Option<Size>,
         in_use: bool,
     ) -> Option<Size> {
+        self.measured(term, pane, now, in_use, None)
+    }
+
+    /// As `to_send`, with the window's measured physical cell dimensions.
+    pub(crate) fn measured(
+        &mut self,
+        term: TerminalId,
+        pane: Size,
+        now: Option<Size>,
+        in_use: bool,
+        cell_px: Option<Size>,
+    ) -> Option<Size> {
         let Some(last) = self.0.get_mut(&term) else {
             let in_flight = Some(Stale::new(now, pane));
             self.0.insert(
                 term,
                 Asked {
                     sent: pane,
+                    cell_px,
                     in_flight,
                     elsewhere: false,
                 },
@@ -435,6 +461,7 @@ impl ResizeTracker {
             // Taken to the pane's own size: the pane has that size now.
             *last = Asked {
                 sent: pane,
+                cell_px: last.cell_px,
                 in_flight: None,
                 elsewhere: false,
             };
@@ -444,12 +471,13 @@ impl ResizeTracker {
         let send = if taken {
             in_use && now != Some(pane) && last.in_flight.is_none_or(|s| s.answered != now)
         } else {
-            pane != last.sent
+            pane != last.sent || cell_px != last.cell_px
         };
         if !send {
             return None;
         }
         last.sent = pane;
+        last.cell_px = cell_px;
         match &mut last.in_flight {
             Some(stale) => stale.push(now, pane),
             None => last.in_flight = Some(Stale::new(now, pane)),

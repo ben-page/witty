@@ -42,8 +42,8 @@ fn assert_bytes<T: serde::Serialize>(msg: &T, want: &str) {
 }
 
 #[test]
-fn proto_version_is_55() {
-    assert_eq!(PROTO_VERSION, 55);
+fn proto_version_is_56() {
+    assert_eq!(PROTO_VERSION, 56);
     assert_bytes(
         &witty_protocol::AgentView {
             icon: Some([[1, 2, 3, 4]; 8]),
@@ -250,7 +250,7 @@ fn client_messages_are_pinned() {
             proto: PROTO_VERSION,
             client_version: "witty".into(),
         },
-        "08 00 00 00 00 37 05 77 69 74 74 79",
+        "08 00 00 00 00 38 05 77 69 74 74 79",
     );
     // Appended in PROTO_VERSION 3: Attach is ClientMsg variant 20 (0x14),
     // ClaimDroppedTab variant 23 (0x17).
@@ -403,12 +403,12 @@ fn optional_row_starts_are_pinned() {
     u.row_starts = Some(vec![Pos::new(ScreenView::Primary, 300, 0)]);
     assert_bytes(
         &ServerMsg::TermUpdate(u.clone()),
-        "1d 00 00 00 03 07 00 04 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 01 00 ac 02 00 00 00 00",
+        "1e 00 00 00 03 07 00 04 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 01 00 ac 02 00 00 00 00 00",
     );
     u.row_starts = None;
     assert_bytes(
         &ServerMsg::TermUpdate(u),
-        "18 00 00 00 03 07 00 04 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00",
+        "19 00 00 00 03 07 00 04 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00",
     );
 }
 
@@ -446,14 +446,14 @@ fn server_messages_are_pinned() {
     let mut unset = u.clone();
     assert_bytes(
         &ServerMsg::TermUpdate(u),
-        "33 00 00 00 03 07 ac 02 04 02 01 01 01 01 01 02 01 02 03 01 02 68 69 01 01 02 cc 81 00 01 02 01 00 00 00 01 00 00 00 00 00 05 01 02 00 ac 02 00 00 ac 02 50 00 0c 00",
+        "34 00 00 00 03 07 ac 02 04 02 01 01 01 01 01 02 01 02 03 01 02 68 69 01 01 02 cc 81 00 01 02 01 00 00 00 01 00 00 00 00 00 05 01 02 00 ac 02 00 00 ac 02 50 00 0c 00 00",
     );
     // Appended in PROTO_VERSION 6: `CursorShape::Unset` is variant 3, the
     // cursor's last byte (after row 1, col 2, visible).
     unset.cursor.shape = CursorShape::Unset;
     assert_bytes(
         &ServerMsg::TermUpdate(unset),
-        "33 00 00 00 03 07 ac 02 04 02 01 01 01 01 01 02 01 02 03 01 02 68 69 01 01 02 cc 81 00 01 02 01 03 00 00 01 00 00 00 00 00 05 01 02 00 ac 02 00 00 ac 02 50 00 0c 00",
+        "34 00 00 00 03 07 ac 02 04 02 01 01 01 01 01 02 01 02 03 01 02 68 69 01 01 02 cc 81 00 01 02 01 03 00 00 01 00 00 00 00 00 05 01 02 00 ac 02 00 00 ac 02 50 00 0c 00 00",
     );
     assert_bytes(&CursorShape::Unset, "01 00 00 00 03");
     assert_bytes(&ServerMsg::WindowClosed, "01 00 00 00 08");
@@ -1367,4 +1367,76 @@ fn git_change_notices_name_only_the_attached_snapshot() {
         },
         "04 00 00 00 26 02 03 07",
     );
+}
+
+#[test]
+fn resize_includes_the_windows_physical_cell_size() {
+    assert_bytes(
+        &ClientMsg::Resize {
+            term: TerminalId(1),
+            cols: 80,
+            rows: 24,
+            cell_px: Some((9, 18)),
+        },
+        "07 00 00 00 04 01 50 18 01 09 12",
+    );
+    assert_bytes(
+        &ClientMsg::Resize {
+            term: TerminalId(1),
+            cols: 80,
+            rows: 24,
+            cell_px: None,
+        },
+        "05 00 00 00 04 01 50 18 00",
+    );
+}
+
+#[test]
+fn visible_images_are_pinned() {
+    use witty_protocol::{ImageBytes, ImageFormat, ImagePlacement, ImageSnapshot, ImageSource};
+    let image = ImageSource {
+        id: 1,
+        format: ImageFormat::Rgb,
+        width: 1,
+        height: 1,
+        compressed: false,
+        data: ImageBytes::try_new([255, 0, 0].as_slice().into()).expect("one pixel"),
+    };
+    let at = ImagePlacement {
+        source: 1,
+        row: -1,
+        col: 2,
+        cols: 3,
+        rows: 4,
+        z: 0,
+        crop: None,
+        offset: [0, 0],
+        dest_px: None,
+    };
+    let snapshot = ImageSnapshot {
+        sources: [image].into(),
+        placements: [at].into(),
+    };
+    assert_bytes(
+        &snapshot,
+        "15 00 00 00 01 01 00 01 01 00 03 ff 00 00 01 01 01 04 03 04 00 00 00 00 00",
+    );
+    assert!(
+        snapshot.sources[0]
+            .data
+            .ptr_eq(&snapshot.clone().sources[0].data)
+    );
+    let bytes = framed(&snapshot);
+    assert_eq!(
+        postcard::from_bytes::<ImageSnapshot>(&bytes[4..]).expect("decode"),
+        snapshot
+    );
+    for i in [1, 3, 4, 11, 14, 15] {
+        let mut invalid = bytes[4..].to_vec();
+        invalid[i] = 0;
+        assert!(
+            postcard::from_bytes::<ImageSnapshot>(&invalid).is_err(),
+            "byte {i}"
+        );
+    }
 }

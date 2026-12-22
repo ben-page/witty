@@ -157,9 +157,9 @@ impl ClientApp {
     /// Adds the tab's panes' paint callbacks: each terminal drawn where
     /// [`Self::drawn`] puts it, cut at its pane's grid (the scratch
     /// terminal's is added over them, in `draw_scratch`).
-    fn paint_panes(&self, ui: &Ui) {
+    fn paint_panes(&mut self, ui: &Ui) {
         for p in self.mirror.tab_panes() {
-            if self.mirror.term(p.term).is_some() {
+            if let Some(view) = self.mirror.term(p.term) {
                 ui.painter()
                     .with_clip_rect(p.grid)
                     .add(egui_wgpu::Callback::new_paint_callback(
@@ -168,6 +168,15 @@ impl ClientApp {
                             key: ViewKey::Terminal(p.term),
                         },
                     ));
+                if let Some(layer) = &view.images {
+                    let grid = self.drawn(p);
+                    self.graphics.paint(
+                        layer,
+                        &ui.painter().with_clip_rect(p.grid.intersect(grid)),
+                        grid.min,
+                        self.cell_px,
+                    );
+                }
             }
         }
     }
@@ -306,9 +315,16 @@ impl ClientApp {
             let (cols, rows) = self.cells_in(inner);
             // Under an upgrade's overlay the server takes no size: it is sent once the upgrade aborts.
             if !self.upgrade.holds_input()
-                && let Some((cols, rows)) = self.mirror.size_to_send(term, (cols, rows), in_use)
+                && let Some((cols, rows)) =
+                    self.mirror
+                        .size_to_send(term, (cols, rows), in_use, self.cell_pixels())
             {
-                self.send(ClientMsg::Resize { term, cols, rows });
+                self.send(ClientMsg::Resize {
+                    term,
+                    cols,
+                    rows,
+                    cell_px: None,
+                });
             }
             let resp = ui.interact(outer, Id::unique(("witty-pane", term.0)), Sense::CLICK);
             let reporting = self

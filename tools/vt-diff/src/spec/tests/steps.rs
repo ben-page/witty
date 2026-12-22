@@ -134,6 +134,7 @@ fn parses_every_step_kind() {
             scrollback: Some(100),
             replies_off: vec![ReplyKind::Status],
             kitty_keyboard: Some(false),
+            cell_pixels: None,
         }
     );
     assert_eq!(case.steps, expected_steps());

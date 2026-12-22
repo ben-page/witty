@@ -1,0 +1,51 @@
+# 0067. Decode inline terminal images in each window
+
+- Status: Accepted
+- Date: 2026-12-21
+- Decider: owner
+
+## Context
+
+A program can transmit a picture while no window is attached. It can also ask how much space the
+picture will occupy and write its next prompt immediately. An Overview preview and a second window
+can show the same terminal at different scales. If a window decides where an image goes, the cursor
+and the text below it can disagree between views. If the server decodes images, window traffic
+expands to raw pixels and the long-lived server runs the decoders for every terminal.
+
+## Decision
+
+Keep the geometry, placement, replies and bounded encoded sources in the terminal. Decode static
+images in a worker in each window. The server can operate without a window and reconnecting clients
+can recover the visible images from a snapshot.
+
+- The last accepted resize with a physical cell measurement supplies it to the PTY and the terminal.
+  A resize without that measurement keeps the previous one. The same rule applies to an Overview
+  resize under [ADR 0066](0066-typing-in-a-preview-resizes-its-terminal.md). A detached terminal
+  retains its measurement. Before the first measurement the server reports zero pixel dimensions
+  to the PTY and leaves size queries unanswered. A PTY pixel extent outside the platform's 16-bit
+  range also becomes zero.
+- [The engine](0020-own-vt-engine.md) processes direct Kitty RGB, RGBA and PNG data, sixel data
+  and inline iTerm2 images. It decodes base64 transport and reads raster dimensions. It bounds
+  transfer lengths, checks geometry and applies cursor movement independently of any decoder.
+  An acknowledgement means the terminal accepted the transfer. If a worker subsequently rejects
+  an encoded raster, the window omits that image. It sends no delayed reply to the program.
+- Limit each raster axis to 4,096 pixels, each encoded source to 16 MiB and the terminal's retained
+  encoded data to 32 MiB. Bound each terminal to 4,096 sources and 16,384 placements. Source IDs
+  are generations, so reusing a program's ID cannot make stale pixels fit a new placement.
+  Share immutable source bytes under the [terminal lock](0060-server-threads-and-who-takes-the-terminal-lock.md).
+  Frame and write them on the session thread after releasing that lock.
+- The first visible update includes a complete image snapshot. Subsequent updates include one only
+  when the visible placements or their sources change. A replacement snapshot contains each
+  visible source once. A window keeps a 128 MiB texture budget and bounds decode work separately.
+- [Server upgrade](0055-the-upgrade-as-built.md) drops sources, placements and partial image data.
+  Resume consuming any interrupted graphics string through its terminator. Do not enlarge the
+  takeover format or persist images in workspace state.
+
+## Consequences
+
+Two windows may decode the same source. Scrolling an image can resend its encoded bytes. The
+window does not need earlier image deltas to show a replacement snapshot. Ordinary typing over
+an unchanged set of placements carries no source bytes.
+
+**Rejected.** Printed bytes cannot authorize a host file read, a shared-memory transfer, a download
+or URL retrieval. Animation is outside the static subset in [#56](https://github.com/ben-page/witty/issues/56).

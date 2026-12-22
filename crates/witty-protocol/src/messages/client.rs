@@ -51,6 +51,8 @@ pub enum ClientMsg {
         cols: u16,
         /// Rows.
         rows: u16,
+        /// Physical width and height of one grid cell. None leaves the last measurement in effect.
+        cell_px: Option<(u16, u16)>,
     },
     /// Scroll the viewport; positive is toward older lines.
     Scroll {

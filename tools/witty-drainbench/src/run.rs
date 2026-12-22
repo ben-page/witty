@@ -163,6 +163,7 @@ fn serve<T>(
         term: TerminalId::from(term),
         cols: args.cols,
         rows: args.rows,
+        cell_px: None,
     })?;
     client.waits.wait_size(term, args.cols, args.rows)?;
     let previewer = if args.preview {

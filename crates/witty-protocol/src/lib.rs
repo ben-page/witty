@@ -23,7 +23,11 @@ mod search;
 mod version;
 pub mod write;
 
-pub use capped::{WireChars, WireName, WirePath, WireText, WireToken, WireVec, WireVersion};
+pub use capped::{
+    ImageBytes, ImageFormat, ImagePlacement, ImageSnapshot, ImageSource, MAX_IMAGE_BYTES,
+    MAX_IMAGE_EDGE, MAX_IMAGE_PLACEMENTS, MAX_IMAGE_SOURCES, MAX_TERMINAL_IMAGE_BYTES, WireChars,
+    WireName, WirePath, WireText, WireToken, WireVec, WireVersion,
+};
 pub use caps::{
     CapError, MAX_ACTIVATION_TOKEN, MAX_ACTIVITY_ENTRIES, MAX_ACTIVITY_OUTPUT, MAX_AGENT_ID,
     MAX_AGENT_SESSION_ID, MAX_ARG, MAX_ARGS, MAX_CLIENT_FRAME, MAX_CLOSED_SESSIONS, MAX_COMMAND,
@@ -147,4 +151,5 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 ///   resize the server received wins (no new message).
 /// - 54: missing upstreams, folder deletions and repository fetch preferences.
 /// - 55: reviewed Trash action for a standalone nested repository.
-pub const PROTO_VERSION: u32 = 55;
+/// - 56: `ClientMsg::Resize` includes the measured physical cell size. `TermUpdate` can carry visible images.
+pub const PROTO_VERSION: u32 = 56;

@@ -435,7 +435,8 @@ impl TerminalIo for TerminalHandle {
         // PTY first would let the redraw be parsed at the old size and
         // garble the screen.)
         state.resize(cols, rows);
-        set_pty_size(self.master.as_fd(), cols, rows).map_err(|e| io_err(self.id, "resize pty", e))
+        set_pty_size(self.master.as_fd(), cols, rows, state.text_pixels())
+            .map_err(|e| io_err(self.id, "resize pty", e))
     }
 
     fn foreground_is_shell(&self) -> bool {

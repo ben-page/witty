@@ -12,8 +12,20 @@ use utf8::{Utf8, Utf8Step};
 #[cfg(test)]
 mod tests;
 
-/// The longest OSC string kept, in bytes; the rest is consumed and flagged.
+/// The ordinary OSC limit in bytes. Inline File has a separate source limit.
 pub(crate) const MAX_OSC_BYTES: usize = 1 << 20;
+
+/// One kitty chunk carries up to 4096 base64 bytes. Allow that much again for controls.
+const MAX_GRAPHICS_BYTES: usize = 8192;
+
+#[derive(Debug, Default, PartialEq, Eq)]
+enum Apc {
+    #[default]
+    None,
+    AwaitingKind,
+    Graphics,
+    Discard,
+}
 
 /// How a DCS string ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,8 +57,10 @@ pub(crate) trait Perform {
     fn execute(&mut self, byte: u8);
     fn esc_dispatch(&mut self, intermediates: &[u8], byte: u8);
     fn csi_dispatch(&mut self, seq: &Sequence<'_>);
-    /// `data` is the whole string, number included; `truncated` when it passed [`MAX_OSC_BYTES`].
+    /// `data` includes the number. `truncated` signals a cap or a cancelled image transfer.
     fn osc_dispatch(&mut self, data: &[u8], truncated: bool);
+    fn graphics(&mut self, data: &[u8]);
+    fn cancel_graphics(&mut self) {}
     fn dcs_hook(&mut self, header: &Sequence<'_>);
     fn dcs_put(&mut self, byte: u8);
     fn dcs_unhook(&mut self, end: StringEnd);
@@ -102,6 +116,8 @@ pub(crate) struct Parser {
     marker: Option<u8>,
     intermediates: Intermediates,
     osc: osc::OscBuffer,
+    /// Only APC G enters the DCS passthrough states and uses the otherwise idle OSC buffer.
+    apc: Apc,
     /// The final byte of the DCS header that was hooked, so [`pending_bytes`](Self::pending_bytes) can write the
     /// header again; set once per DCS, read only when written.
     dcs_final: u8,
@@ -118,6 +134,7 @@ impl Parser {
             intermediates: Intermediates::new(),
             osc: osc::OscBuffer::new(),
             dcs_final: 0,
+            apc: Apc::None,
         }
     }
 
@@ -183,7 +200,13 @@ impl Parser {
             let transition = table::lookup(self.state, byte);
             let mut next = transition.next();
             let mut again = false;
+            if self.state == table::State::SosPmApcString || next == table::State::SosPmApcString {
+                self.apc_start(byte, &mut next);
+            }
             match transition.action() {
+                table::Action::Ignore if self.apc == Apc::Graphics && byte == 0x7f => {
+                    self.apc = Apc::Discard;
+                }
                 table::Action::Ignore => {}
                 table::Action::Execute => performer.execute(byte),
                 table::Action::Utf8 => self.utf8_byte(byte, performer),
@@ -212,17 +235,7 @@ impl Parser {
                         performer.dcs_hook(&self.sequence(byte));
                     }
                 }
-                table::Action::Put => {
-                    if self.state == table::State::OscString {
-                        self.osc.push(byte);
-                    } else {
-                        performer.dcs_put(byte);
-                        // As in xterm, a BEL inside a DCS is data for the consumer and also rings the bell.
-                        if byte == BEL {
-                            performer.execute(byte);
-                        }
-                    }
-                }
+                table::Action::Put => self.put(byte, performer),
                 table::Action::EndString => self.end_string(StringEnd::St, performer),
                 table::Action::Cancel => {
                     self.end_string(StringEnd::Aborted, performer);
@@ -243,6 +256,40 @@ impl Parser {
         }
     }
 
+    /// SOS and PM remain ignored. APC G shares DCS's ST and cancellation rules. Reuse
+    /// the idle OSC buffer for one chunk without expanding the 4-bit parser state table.
+    fn apc_start(&mut self, byte: u8, next: &mut table::State) {
+        self.apc = if self.state == table::State::Escape && byte == b'_' {
+            Apc::AwaitingKind
+        } else if self.apc == Apc::AwaitingKind && byte == b'G' {
+            self.osc.clear();
+            *next = table::State::DcsPassthrough;
+            Apc::Graphics
+        } else {
+            Apc::None
+        };
+    }
+
+    fn put<P: Perform>(&mut self, byte: u8, performer: &mut P) {
+        if self.state == table::State::OscString {
+            self.osc.push(byte);
+            return;
+        }
+        match self.apc {
+            Apc::Graphics
+                if self.osc.data().len() < MAX_GRAPHICS_BYTES && (0x20..=0x7e).contains(&byte) =>
+            {
+                self.osc.push(byte);
+            }
+            Apc::Graphics | Apc::Discard => self.apc = Apc::Discard,
+            Apc::AwaitingKind | Apc::None => performer.dcs_put(byte),
+        }
+        // BEL rings inside DCS passthrough and APC. It never ends those strings.
+        if byte == BEL {
+            performer.execute(byte);
+        }
+    }
+
     fn sequence(&self, final_byte: u8) -> Sequence<'_> {
         Sequence {
             params: &self.params,
@@ -259,7 +306,21 @@ impl Parser {
             table::State::OscString | table::State::OscEsc => {
                 if end == StringEnd::St {
                     performer.osc_dispatch(self.osc.data(), self.osc.is_truncated());
+                } else if self.osc.is_transfer() {
+                    // Discard a pending multipart transfer on CAN, SUB or an interrupted ST.
+                    performer.osc_dispatch(self.osc.data(), true);
                 }
+                self.osc.finish();
+            }
+            table::State::DcsPassthrough | table::State::DcsEsc
+                if matches!(self.apc, Apc::Graphics | Apc::Discard) =>
+            {
+                if end == StringEnd::St && self.apc == Apc::Graphics {
+                    performer.graphics(self.osc.data());
+                } else {
+                    performer.cancel_graphics();
+                }
+                self.apc = Apc::None;
                 self.osc.finish();
             }
             table::State::DcsPassthrough | table::State::DcsEsc => performer.dcs_unhook(end),
@@ -303,8 +364,8 @@ impl Parser {
     /// partial character, an ESC sequence's intermediates, a CSI or DCS header, an OSC string), and runs only when
     /// called.
     ///
-    /// The ignore states and SOS, PM and APC hold nothing, so any bytes the table sends there will do. A hooked DCS
-    /// writes its header, whose final byte hooks the same row; its data was discarded. An OSC cut at
+    /// Ignored strings need only a way back into their state. Recreate a hooked DCS by replaying
+    /// its header and any retained data before the next byte arrives. An OSC cut at
     /// [`MAX_OSC_BYTES`] writes the bytes kept and one more, which is dropped and cuts the target's too.
     pub(crate) fn pending_bytes(&self, out: &mut Vec<u8>) {
         use table::State as S;
@@ -318,11 +379,22 @@ impl Parser {
             // A marker after a parameter.
             S::CsiIgnore => out.extend_from_slice(b"\x1b[0?"),
             S::DcsEntry | S::DcsParam | S::DcsIntermediate => self.header_bytes(b'P', out),
+            S::DcsPassthrough | S::DcsEsc if self.apc == Apc::Discard => {
+                out.extend_from_slice(b"\x1b_G\x7f");
+            }
+            S::DcsPassthrough | S::DcsEsc if self.apc == Apc::Graphics => {
+                out.extend_from_slice(b"\x1b_G");
+                out.extend_from_slice(self.osc.data());
+            }
             S::DcsPassthrough | S::DcsEsc => {
                 self.header_bytes(b'P', out);
                 out.push(self.dcs_final);
             }
             S::DcsIgnore => out.extend_from_slice(b"\x1bP0?"),
+            S::OscString | S::OscEsc if self.osc.is_transfer() => {
+                // Resume swallowing the string without replaying the image into the next server.
+                out.extend_from_slice(b"\x1b]?");
+            }
             S::OscString | S::OscEsc => {
                 out.extend_from_slice(b"\x1b]");
                 out.extend_from_slice(self.osc.data());
@@ -330,10 +402,30 @@ impl Parser {
                     out.push(b' ');
                 }
             }
-            S::SosPmApcString => out.extend_from_slice(b"\x1b_"),
+            S::SosPmApcString if self.apc == Apc::AwaitingKind => out.extend_from_slice(b"\x1b_"),
+            S::SosPmApcString => out.extend_from_slice(b"\x1b^"),
         }
         if matches!(self.state, S::OscEsc | S::DcsEsc) {
             out.push(ESC);
+        }
+    }
+
+    /// Images are not part of takeover state. Drain any in-flight image to ST on the new server.
+    pub(crate) fn handoff(&self, out: &mut Vec<u8>) {
+        use table::State as S;
+        if matches!(self.state, S::DcsPassthrough | S::DcsEsc)
+            && (self.apc == Apc::Graphics
+                || self.apc == Apc::None
+                    && self.marker.is_none()
+                    && self.dcs_final == b'q'
+                    && self.intermediates.as_slice().is_empty())
+        {
+            out.extend_from_slice(b"\x1b_G\x7f");
+            if self.state == S::DcsEsc {
+                out.push(0x1b);
+            }
+        } else {
+            self.pending_bytes(out);
         }
     }
 
@@ -364,10 +456,11 @@ impl Parser {
             marker: _,
             intermediates: _,
             osc: _,
+            apc: _,
             dcs_final: _,
         } = self;
         let mut out = Vec::new();
-        self.pending_bytes(&mut out);
+        self.handoff(&mut out);
         out
     }
 }

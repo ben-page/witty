@@ -15,6 +15,7 @@ fn resize(t: u64, (cols, rows): (u16, u16)) -> ClientMsg {
         term: TerminalId::from(t),
         cols,
         rows,
+        cell_px: None,
     }
 }
 

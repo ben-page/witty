@@ -79,6 +79,7 @@ impl ClientApp {
     /// `frame` has a render state.
     pub(super) fn ui_frame(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let frame_start = Instant::now();
+        self.graphics.begin(&self.ctx);
         if self.conn_state() == Some(ConnState::Ready) {
             self.pace();
         }

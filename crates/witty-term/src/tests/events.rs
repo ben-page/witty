@@ -282,7 +282,7 @@ fn policy_oscs() -> (String, Vec<TermEvent>, Vec<u8>) {
         notification(NotifySource::Osc99),
         notification(NotifySource::Osc777),
     ];
-    let replies = [CAPABILITY_REPLY, b"\x1b[?62;22c"].concat();
+    let replies = [CAPABILITY_REPLY, b"\x1b[?62;4;22c"].concat();
     (input.to_owned(), events, replies)
 }
 
@@ -325,7 +325,7 @@ fn osc_events_come_in_byte_order_with_replies() {
             TermEvent::Title("t".into()),
         ]
     );
-    assert_eq!(b.replies(), b"\x1b[0n\x1b[?62;22c\x1b[1;1R");
+    assert_eq!(b.replies(), b"\x1b[0n\x1b[?62;4;22c\x1b[1;1R");
 }
 
 /// One batch of `input`.
@@ -458,27 +458,30 @@ fn command_lines_at_the_cap_in_every_mark_keep_the_newest_marks() {
     assert_eq!(b.events(), want);
 }
 
-const DA1: &[u8] = b"\x1b[?62;22c";
+const DA1: &[u8] = b"\x1b[?62;4;22c";
 
 #[test]
 fn replies_stop_at_the_budget_and_are_never_cut() {
     assert_eq!(MAX_BATCH_REPLY_BYTES, 16 * 1024);
-    // 2000 answers of 9 bytes: 1820 fit (16380 bytes), the rest are dropped whole.
+    // 2000 answers of 11 bytes: 1489 fit (16379 bytes), the rest are dropped whole.
     let b = batch_of(&b"\x1b[c".repeat(2000));
-    assert_eq!(b.replies().len(), 1820 * DA1.len());
-    assert_eq!(b.replies(), DA1.repeat(1820));
-    assert_eq!(b.dropped(), 180);
+    assert_eq!(b.replies().len(), 1489 * DA1.len());
+    assert_eq!(b.replies(), DA1.repeat(1489));
+    assert_eq!(b.dropped(), 511);
 
     // Exactly the budget is kept.
-    let exact = [b"\x1b[c".repeat(1816), b"\x1b[5n".repeat(10)].concat();
+    let exact = [b"\x1b[c".repeat(1488), b"\x1b[5n".repeat(4)].concat();
     let b = batch_of(&exact);
     assert_eq!(b.replies().len(), MAX_BATCH_REPLY_BYTES);
     assert_eq!(b.dropped(), 0);
 
     // An answer that would cross the budget by one byte is dropped, and so is every later
     // one, even one that would still fit.
-    let full = [b"\x1b[c".repeat(1816), b"\x1b[5n".repeat(8)].concat();
-    assert_eq!(1816 * 9 + 8 * 4 + DA1.len(), MAX_BATCH_REPLY_BYTES + 1);
+    let full = [b"\x1b[c".repeat(1486), b"\x1b[5n".repeat(7)].concat();
+    assert_eq!(
+        1486 * DA1.len() + 7 * 4 + DA1.len(),
+        MAX_BATCH_REPLY_BYTES + 1
+    );
     let b = batch_of(&[full.as_slice(), b"\x1b[c\x1b[5n"].concat());
     assert_eq!(b.replies().len(), MAX_BATCH_REPLY_BYTES - DA1.len() + 1);
     assert!(b.replies().ends_with(b"\x1b[0n"));
@@ -489,10 +492,10 @@ fn replies_stop_at_the_budget_and_are_never_cut() {
 fn the_status_query_answer_counts_as_a_reply() {
     use crate::program_status::CAPABILITY_REPLY;
 
-    // 1820 answers leave 4 bytes, too few for the status answer.
-    let b = batch_of(&[b"\x1b[c".repeat(1820).as_slice(), b"\x1b]7501;?\x07"].concat());
-    assert!(CAPABILITY_REPLY.len() > MAX_BATCH_REPLY_BYTES - 1820 * DA1.len());
-    assert_eq!(b.replies(), DA1.repeat(1820));
+    // 1489 answers leave 5 bytes, too few for the status answer.
+    let b = batch_of(&[b"\x1b[c".repeat(1489).as_slice(), b"\x1b]7501;?\x07"].concat());
+    assert!(CAPABILITY_REPLY.len() > MAX_BATCH_REPLY_BYTES - 1489 * DA1.len());
+    assert_eq!(b.replies(), DA1.repeat(1489));
     assert_eq!(b.dropped(), 1);
 }
 
@@ -511,7 +514,7 @@ fn clearing_the_batch_restores_the_budgets() {
         t.feed(&flood, Instant::now(), &mut b);
     }
     assert_eq!(b.events().len(), 1 + MAX_BATCH_SHELL_MARKS);
-    assert_eq!(b.replies().len(), 1820 * DA1.len());
+    assert_eq!(b.replies().len(), 1489 * DA1.len());
     assert!(b.dropped() > 0);
 
     b.clear();

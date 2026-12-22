@@ -87,6 +87,7 @@ fn a_resize_held_during_a_handoff_applies_after_an_abort() {
         term: TerminalId::from(t),
         cols: 101,
         rows: 31,
+        cell_px: None,
     });
     c.send(&ClientMsg::Sync { id: 3 });
     let _state = peer.take_state();

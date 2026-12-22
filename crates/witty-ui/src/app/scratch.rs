@@ -153,7 +153,7 @@ impl ClientApp {
     /// grid (where [`Self::drawn`] puts it, cut at its grid rect), and a line
     /// on its bottom edge (`divider`, or `highlight` while it has the
     /// keyboard).
-    pub(super) fn draw_scratch(&self, ui: &Ui) {
+    pub(super) fn draw_scratch(&mut self, ui: &Ui) {
         let Some(pane) = self.mirror.scratch_pane() else {
             return;
         };
@@ -164,7 +164,7 @@ impl ClientApp {
             CornerRadius::ZERO,
             color32(self.settings.get().colors.background),
         );
-        if self.mirror.term(term).is_some() {
+        if let Some(view) = self.mirror.term(term) {
             painter
                 .with_clip_rect(pane.grid)
                 .add(egui_wgpu::Callback::new_paint_callback(
@@ -173,6 +173,15 @@ impl ClientApp {
                         key: ViewKey::Terminal(term),
                     },
                 ));
+            if let Some(layer) = &view.images {
+                let grid = self.drawn(pane);
+                self.graphics.paint(
+                    layer,
+                    &painter.with_clip_rect(pane.grid.intersect(grid)),
+                    grid.min,
+                    self.cell_px,
+                );
+            }
         }
         let line = if self.scratch.has_keyboard {
             ui.visuals().selection.bg_fill

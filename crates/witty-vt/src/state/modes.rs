@@ -51,11 +51,17 @@ pub enum DecMode {
     BracketedPaste,
     /// 2026: synchronized output.
     SyncOutput,
+    /// DECSDM, 80: draw sixels from the screen origin without scrolling.
+    SixelDisplay,
+    /// 8452: leave the cursor to the right of the completed image.
+    SixelCursorRight,
+    /// 1070: sixel images start with their own palette.
+    SixelPrivatePalette,
 }
 
 impl DecMode {
     /// Every mode, in declaration order.
-    pub const ALL: [DecMode; 21] = [
+    pub const ALL: [DecMode; 24] = [
         Self::CursorKeys,
         Self::Columns132,
         Self::Origin,
@@ -77,6 +83,9 @@ impl DecMode {
         Self::AltScreen1049,
         Self::BracketedPaste,
         Self::SyncOutput,
+        Self::SixelDisplay,
+        Self::SixelCursorRight,
+        Self::SixelPrivatePalette,
     ];
 
     /// The mode with parameter number `n`, if the terminal knows it.
@@ -110,6 +119,9 @@ impl DecMode {
             Self::AltScreen1049 => 1049,
             Self::BracketedPaste => 2004,
             Self::SyncOutput => 2026,
+            Self::SixelDisplay => 80,
+            Self::SixelCursorRight => 8452,
+            Self::SixelPrivatePalette => 1070,
         }
     }
 
@@ -331,7 +343,8 @@ impl Default for Modes {
         Self {
             dec: DecMode::AutoWrap.bit()
                 | DecMode::ShowCursor.bit()
-                | DecMode::AlternateScroll.bit(),
+                | DecMode::AlternateScroll.bit()
+                | DecMode::SixelPrivatePalette.bit(),
             ansi: 0,
             tracking: MouseTracking::Off,
             encoding: MouseEncoding::Default,
@@ -486,7 +499,7 @@ mod tests {
             numbers,
             [
                 1, 3, 6, 7, 9, 12, 25, 47, 1000, 1002, 1003, 1004, 1005, 1006, 1007, 1042, 1047,
-                1048, 1049, 2004, 2026
+                1048, 1049, 2004, 2026, 80, 8452, 1070
             ]
         );
         for unknown in [0, 2, 4, 5, 1001, 1034, 2027, 9999] {
@@ -511,7 +524,10 @@ mod tests {
         for mode in DecMode::ALL {
             let expected = matches!(
                 mode,
-                DecMode::AutoWrap | DecMode::ShowCursor | DecMode::AlternateScroll
+                DecMode::AutoWrap
+                    | DecMode::ShowCursor
+                    | DecMode::AlternateScroll
+                    | DecMode::SixelPrivatePalette
             );
             assert_eq!(modes.dec(mode), expected, "{mode:?}");
         }

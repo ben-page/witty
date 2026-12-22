@@ -15,6 +15,7 @@ mod batch;
 mod decode;
 mod encode;
 mod events;
+mod images;
 mod input;
 mod marks;
 mod modes;

@@ -204,6 +204,23 @@ impl TermState {
         self.term.resize(Size::new(cols, rows));
     }
 
+    /// Records the last resizing window's measured physical size per cell. Zero clears the measurement.
+    pub fn set_cell_pixels(&mut self, width: u16, height: u16) {
+        self.term.set_cell_pixels(width, height);
+    }
+
+    /// Visible image placements and their shared sources. Empty when the viewport has no images.
+    #[must_use]
+    pub fn visible_images(&self) -> Option<Box<witty_protocol::ImageSnapshot>> {
+        crate::images::to_wire(self.term.visible_images())
+    }
+
+    /// Drawable text area in physical pixels when cell metrics are available.
+    #[must_use]
+    pub fn text_pixels(&self) -> Option<(u32, u32)> {
+        self.term.text_pixels()
+    }
+
     /// The viewport size as `(cols, rows)`.
     #[must_use]
     pub fn size(&self) -> (u16, u16) {

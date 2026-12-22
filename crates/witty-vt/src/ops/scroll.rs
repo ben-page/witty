@@ -2,19 +2,19 @@
 
 use std::num::NonZeroU16;
 
+use super::graphics::motion;
 use crate::ops::{Ctx, cursor};
 use crate::state::DecMode;
 
 /// Moves down, scrolling at the bottom margin (IND).
 pub(crate) fn index(ctx: &mut Ctx<'_>) {
-    ctx.screen().linefeed();
+    motion::linefeed(ctx);
 }
 
 /// Moves to the start of the next line (NEL).
 pub(crate) fn newline(ctx: &mut Ctx<'_>) {
-    let screen = ctx.screen();
-    screen.linefeed();
-    screen.carriage_return();
+    motion::linefeed(ctx);
+    ctx.screen().carriage_return();
 }
 
 /// Moves up, scrolling the region down at the top margin (RI).
@@ -24,7 +24,10 @@ pub(crate) fn reverse_index(ctx: &mut Ctx<'_>) {
     let row = screen.cursor.row();
     if row == screen.margins.top {
         let blank = screen.blank();
-        screen.grid.scroll_down(screen.margins.region(), 1, blank);
+        let region = screen.margins.region();
+        motion::rotate(ctx.state, region.clone(), 1, |s| {
+            s.grid.scroll_down(region, 1, blank);
+        });
     } else {
         screen.cursor.move_to_row(row.saturating_sub(1));
     }
@@ -35,7 +38,10 @@ pub(crate) fn up(ctx: &mut Ctx<'_>, n: NonZeroU16) {
     let n = n.get();
     let screen = ctx.screen();
     let blank = screen.blank();
-    screen.grid.scroll_up(screen.margins.region(), n, blank);
+    let region = screen.margins.region();
+    motion::rotate(ctx.state, region.clone(), -i32::from(n), |s| {
+        s.grid.scroll_up(region, n, blank);
+    });
 }
 
 /// Scrolls the region down `n` rows (SD). The cursor and the pending wrap stay.
@@ -43,7 +49,10 @@ pub(crate) fn down(ctx: &mut Ctx<'_>, n: NonZeroU16) {
     let n = n.get();
     let screen = ctx.screen();
     let blank = screen.blank();
-    screen.grid.scroll_down(screen.margins.region(), n, blank);
+    let region = screen.margins.region();
+    motion::rotate(ctx.state, region.clone(), i32::from(n), |s| {
+        s.grid.scroll_down(region, n, blank);
+    });
 }
 
 /// Sets the top and bottom margins (DECSTBM) to rows `top` and `bottom` (0-based, inclusive) and homes the

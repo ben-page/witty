@@ -67,8 +67,8 @@ These tiers were judgment calls. The owner approved all of them on 2026-12-07; "
 5. **Legacy alternate screens (modes 47, 1047, 1048): v1.** They're cheap, older terminfo entries use them, and neither
    engine has them.
 6. **OSC 9;4 progress: v1.** Agent CLIs emit it, and the status engine can use it.
-7. **The DA1 answer: `CSI ? 62 ; 22 c` (VT220 with ANSI color).** Codes are added as features land (4 for sixel, with
-   images). Witty sends `CSI ? 6 c` today. rio-vt claims sixel and selective erase, which Witty lacks.
+7. **The DA1 answer: `CSI ? 62 ; 4 ; 22 c` (VT220 with sixel and ANSI color).** Parameter 4 advertises
+   sixel support. The default omits selective erase and clipboard access.
 8. **ED 2 keeps pushing the screen into scrollback**, as both engines do; xterm discards it. Users expect `clear` not
    to lose history.
 9. **A scroll region pushes lines into scrollback only when it covers the whole screen.** Both engines push whenever

@@ -70,7 +70,7 @@ crates/
   dbus/        # our own D-Bus client (SASL, wire format, connection) with Notifications, StatusNotifierItem, dbusmenu and the settings portal; its connection layer is unix-only (`#[cfg(unix)]`); no unsafe
   persist/     # the store port impls, as versioned JSON files: recently closed, saved workspace layouts, agent consent, repository approvals, client state
   server/      # server orchestration (lib): event loop, client registry, flow control
-  render/      # wgpu terminal grid renderer, glyph atlas, shaping
+  render/      # wgpu terminal grid renderer, glyph atlas, shaping and inline image geometry
   tray/        # the tray helper's decisions and service loop (notification policy, tray menu, badge); depends on dbus; the server never links it
   preview/     # link file checks, bounded media metadata and thumbnails behind FileReader
   ui/          # the client window (egui): tabs, panes, menus, palette, Overview, activity panel; its connection to the server
