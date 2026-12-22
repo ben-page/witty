@@ -10,7 +10,7 @@ use crate::spec::{
 };
 
 /// The names of the attributes set in `bits`, sorted.
-fn attr_names(bits: u16) -> Vec<&'static str> {
+fn attr_names(bits: u32) -> Vec<&'static str> {
     let mut names: Vec<&'static str> = ATTR_NAMES
         .iter()
         .filter(|(_, b)| bits & b != 0)

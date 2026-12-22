@@ -58,12 +58,12 @@ fn fs_main(in: VOut) -> @location(0) vec4<f32> {
         return dimmed(in.color);
     }
     if in.kind >= 3u {
-        // Coordinates in line thicknesses. Keep the underline in its existing quad.
+        // Coordinates in line thicknesses.
         let x = in.uv.x;
         let y = in.uv.y;
         var ink = false;
         switch in.kind {
-            case 3u: { ink = y < 1.0 || y >= 2.0; } // double
+            case 3u: { ink = y < 1.0 || y >= x; } // x is the start of the second line
             case 4u: { ink = abs(y - (1.5 + sin(x * 1.0471976))) <= 0.5; } // curly
             case 5u: { ink = x % 2.0 < 1.0; } // dotted
             case 6u: { ink = x % 6.0 < 4.0; } // dashed

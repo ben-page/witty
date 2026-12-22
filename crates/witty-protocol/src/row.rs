@@ -39,6 +39,8 @@ pub mod flags {
     pub const DOTTED: u16 = 3 << 8;
     /// SGR 4:5.
     pub const DASHED: u16 = 4 << 8;
+    /// Overline (SGR 53).
+    pub const OVERLINE: u16 = 1 << 11;
 }
 
 /// A cell colour.

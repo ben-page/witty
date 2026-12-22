@@ -386,7 +386,7 @@ cells = [
 name = "sgr_unknown_codes_are_ignored"
 covers = ["`CSI Pm m`"]
 size = [10, 1]
-steps = [ { bytes = '\e[1;10;26;50;53;73;221;4mA' } ]
+steps = [ { bytes = '\e[1;10;26;50;73;221;4mA' } ]
 principle = 1
 sources = [
   "xterm charproc.c, case CASE_SGR, unknown codes (line 4641): 'default: /* later: skip += NPARAM; */ break;'",
@@ -411,4 +411,22 @@ sources = [
 [case.expect]
 cells = [
   { row = 0, col = 0, attrs = ["bold", "dim", "italic", "underline", "inverse", "hidden", "strike"], fg = "1", bg = "2" },
+]
+
+[[case]]
+name = "sgr_overline"
+covers = ["`SGR 53` · `SGR 55`", "`SGR 0`"]
+size = [10, 1]
+steps = [ { bytes = '\e[4;9;53mA\e[55mB\e[53;24;29mC\e[0mD' } ]
+principle = 4
+sources = [
+  "ECMA-48 5th edition, 8.3.117 SGR (https://ecma-international.org/wp-content/uploads/ECMA-48_5th_edition_june_1991.pdf): \"53 overlined\" and \"55 not overlined\"",
+  "WezTerm, Escape Sequences (https://wezterm.org/escape-sequences.html): \"53 OverlineOn Renders text with a single overline/overbar\" and \"55 OverlineOff Cancels OverlineOn\"",
+]
+[case.expect]
+cells = [
+  { row = 0, col = 0, attrs = ["underline", "strike", "overline"] },
+  { row = 0, col = 1, attrs = ["underline", "strike"] },
+  { row = 0, col = 2, attrs = ["overline"] },
+  { row = 0, col = 3, attrs = [] },
 ]

@@ -345,7 +345,7 @@ fn repeat_is_capped() {
 
 #[test]
 fn constants_match_their_tables() {
-    assert_eq!(ATTR_NAMES.len(), 13);
+    assert_eq!(ATTR_NAMES.len(), 14);
     assert_eq!(EVENT_KINDS.len(), 16);
     let modes = mode_names();
     assert_eq!(modes.len(), DecMode::ALL.len() + AnsiMode::ALL.len() + 1);

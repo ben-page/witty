@@ -1,14 +1,17 @@
 # Terminal Ninja results for Witty on Linux
 
-As of 2026-12-22, Witty at `48c9aca59` passed **31 of 37** [Linux matrix](https://terminal.ninja/tools/linux-terminal-feature-support/)
-rows with default settings. That includes 18 of 23 visual rows, both interactions and 11 of 12 protocol
-queries. Three rows reflect deliberate opt-ins for ligatures and emoji width. Three gaps remain in the
-default results for overline, flag rendering and in-band resize. Flags have since been fixed
-([recheck](#flag-recheck)). The counts follow
+As of 2026-12-22, Witty passes **33 of 37** [Linux matrix](https://terminal.ninja/tools/linux-terminal-feature-support/)
+rows with default settings. That includes 20 of 23 visual rows, both interactions and 11 of 12 protocol
+queries. Three rows reflect deliberate opt-ins for ligatures and emoji width. The remaining gap is
+in-band resize. The counts follow
 [Terminal Ninja’s data](https://terminal.ninja/data/linux-terminal-features.json)
 ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). The measurements below are Witty’s.
 
 ## Setup
+
+The baseline at `48c9aca59` passed 31 rows. A repeat of the visual script for
+[#782](https://github.com/ben-page/witty/issues/782) confirmed the overline and [flag](#flag-recheck) fixes.
+The interaction and protocol results are from the baseline.
 
 Each run used a fresh [private Xvfb session](../rules/process/gui-checks.md) on Linux with its own home,
 settings, runtime directory, state and D-Bus session. The debug client used software rendering (llvmpipe)
@@ -34,7 +37,7 @@ Each linked row counts once, including the three ramps that together test trueco
 | [Bold italic](https://terminal.ninja/tools/linux-terminal-feature-support/#bold-italic) | Pass | The slant remained and the strokes thickened. |
 | [Dim](https://terminal.ninja/tools/linux-terminal-feature-support/#dim) | Pass | The sample and hints were visibly fainter than the labels. |
 | [Strike](https://terminal.ninja/tools/linux-terminal-feature-support/#strikethrough) | Pass | A horizontal line crossed the word. |
-| [Overline](https://terminal.ninja/tools/linux-terminal-feature-support/#overline) | Gap | SGR 53 left the word plain. [#782](https://github.com/ben-page/witty/issues/782) tracks overline support. |
+| [Overline](https://terminal.ninja/tools/linux-terminal-feature-support/#overline) | Pass | A continuous 72-pixel line spanned all eight letters in both the default font and JetBrains Mono. |
 | [Single underline](https://terminal.ninja/tools/linux-terminal-feature-support/#underline-single) | Pass | One continuous rule. |
 | [Double underline](https://terminal.ninja/tools/linux-terminal-feature-support/#underline-double) | Pass | Two distinct parallel rules. |
 | [Undercurl](https://terminal.ninja/tools/linux-terminal-feature-support/#undercurl) | Pass | A wave ran under the word. |
@@ -45,12 +48,15 @@ Each linked row counts once, including the three ramps that together test trueco
 | [Nerd Font](https://terminal.ninja/tools/linux-terminal-feature-support/#nerd-font) | Pass | All six icons were recognisable with the bundled font. |
 | [Simple emoji](https://terminal.ninja/tools/linux-terminal-feature-support/#emoji) | Pass | One colour thumb aligned with the ruler. |
 | [Skin tone](https://terminal.ninja/tools/linux-terminal-feature-support/#emoji-skin-tone) | Opt-in | A separate swatch followed the thumb. The next bar was two cells late. |
-| [Flag](https://terminal.ninja/tools/linux-terminal-feature-support/#emoji-flag) | Gap, since fixed | Two indicators rendered as G and B. See the [recheck](#flag-recheck). |
+| [Flag](https://terminal.ninja/tools/linux-terminal-feature-support/#emoji-flag) | Pass | The UK flag filled two cells. See the [recheck](#flag-recheck). |
 | [Family](https://terminal.ninja/tools/linux-terminal-feature-support/#emoji-zwj) | Opt-in | Three people appeared separately, adding four more cells of drift. |
 | [CJK](https://terminal.ninja/tools/linux-terminal-feature-support/#cjk-width) | Pass | All bars aligned with the ruler. Each character occupied two cells. |
 | [Box and blocks](https://terminal.ninja/tools/linux-terminal-feature-support/#box-drawing) | Pass | The outline joined at all corners. The steps rose evenly and the three shades were distinct. |
 | [Sixel](https://terminal.ninja/tools/linux-terminal-feature-support/#sixel) | Pass | The red rectangle measured 60 × 18 pixels. |
 | [Kitty graphics](https://terminal.ninja/tools/linux-terminal-feature-support/#kitty-graphics) | Pass | The green square measured 19 × 19 pixels, centred in its 54 × 19 pixel slot. |
+
+A separate sample combined SGR 53 with strike and a red underline across a space and a wide character.
+SGR 55 removed only the overline. After enabling it again, SGR 0 cleared all three lines.
 
 The Kitty input is square (8 × 8 pixels) and asks for six columns and one row. The
 [Kitty placement rule](https://sw.kovidgoyal.net/kitty/graphics-protocol/#controlling-displayed-image-layout)
@@ -82,8 +88,7 @@ The flag was a separate gap because the pair advances two cells either way.
 [#791](https://github.com/ben-page/witty/issues/791) joins the pair [when drawing](witty-vt/operations.md#flags-in-legacy-widths)
 and leaves the cells alone. On 2026-12-22 a branch build with that change ran on a private headless mutter
 display through Xwayland, with the bundled font and Noto Color Emoji. A probe printed the UK flag and a bar
-from column one, as the script's row does. The script itself was not run again, so the counts above stand
-as measured.
+from column one. The later visual script run also showed the flag in place of the two letters.
 
 With 2027 reset and with it set, one flag filled two cells, the bar followed in the third and `CSI 6 n`
 reported column 3. Three flags in a row reported column 7 in both modes. By default a lone indicator, and

@@ -76,6 +76,23 @@ fn cursor_is_unset_until_the_program_sets_one() {
 }
 
 #[test]
+fn overline_survives_scrollback_and_resets_independently() {
+    use witty_protocol::flags;
+    let mut t = TermState::new(10, 2, 10);
+    feed(
+        &mut t,
+        "\x1b[4:3;9;53mA\x1b[55mB\x1b[53;24;29mC\x1b[0mD\r\nnext\r\n",
+    );
+    t.scroll(1);
+    let cells = decoded_row(&t, 0, 10);
+    let other = flags::UNDERLINE | flags::CURLY | flags::STRIKE;
+    assert_eq!(cells[0].style.flags, other | flags::OVERLINE);
+    assert_eq!(cells[1].style.flags, other);
+    assert_eq!(cells[2].style.flags, flags::OVERLINE);
+    assert_eq!(cells[3].style.flags, 0);
+}
+
+#[test]
 fn encode_rows_matches_screen() {
     let mut t = TermState::new(12, 4, 100);
     feed(

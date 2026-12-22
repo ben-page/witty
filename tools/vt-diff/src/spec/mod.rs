@@ -37,13 +37,14 @@ const RESERVED_FILES: [&str; 2] = [KNOWN_FAILURES_FILE, NOT_ENGINE_FILE];
 pub const MAX_CASE_BYTES: usize = 16 << 20;
 
 /// The attribute names a cell expectation may use, with their `engine::attr` bits.
-pub const ATTR_NAMES: [(&str, u16); 13] = [
+pub const ATTR_NAMES: [(&str, u32); 14] = [
     ("bold", attr::BOLD),
     ("italic", attr::ITALIC),
     ("underline", attr::UNDERLINE),
     ("inverse", attr::INVERSE),
     ("dim", attr::DIM),
     ("strike", attr::STRIKE),
+    ("overline", attr::OVERLINE),
     ("hidden", attr::HIDDEN),
     ("double-underline", attr::DOUBLE_UNDERLINE),
     ("undercurl", attr::UNDERCURL),

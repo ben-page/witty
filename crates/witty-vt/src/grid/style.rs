@@ -41,6 +41,8 @@ flags! {
         HIDDEN = 16,
         /// Strikethrough (SGR 9).
         STRIKE = 32,
+        /// Overline (SGR 53).
+        OVERLINE = 64,
     }
 }
 

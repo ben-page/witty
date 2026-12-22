@@ -25,37 +25,50 @@ pub enum Col {
 /// Attributes compared across engines.
 pub mod attr {
     /// Bold.
-    pub const BOLD: u16 = 1;
+    pub const BOLD: u32 = 1;
     /// Italic.
-    pub const ITALIC: u16 = 2;
+    pub const ITALIC: u32 = 2;
     /// Single underline.
-    pub const UNDERLINE: u16 = 4;
+    pub const UNDERLINE: u32 = 4;
     /// Inverse video.
-    pub const INVERSE: u16 = 8;
+    pub const INVERSE: u32 = 8;
     /// Dim.
-    pub const DIM: u16 = 16;
+    pub const DIM: u32 = 16;
     /// Strikethrough.
-    pub const STRIKE: u16 = 32;
+    pub const STRIKE: u32 = 32;
     /// Hidden.
-    pub const HIDDEN: u16 = 64;
+    pub const HIDDEN: u32 = 64;
     /// Double underline.
-    pub const DOUBLE_UNDERLINE: u16 = 128;
+    pub const DOUBLE_UNDERLINE: u32 = 128;
     /// Curly underline.
-    pub const UNDERCURL: u16 = 256;
+    pub const UNDERCURL: u32 = 256;
     /// The first cell of a wide character.
-    pub const WIDE: u16 = 512;
+    pub const WIDE: u32 = 512;
     /// The cell a wide character covers.
-    pub const SPACER: u16 = 1024;
+    pub const SPACER: u32 = 1024;
     /// The row wraps into the next.
-    pub const WRAP: u16 = 2048;
+    pub const WRAP: u32 = 2048;
     /// Slow blink.
-    pub const BLINK: u16 = 4096;
+    pub const BLINK: u32 = 4096;
     /// Rapid blink.
-    pub const RAPID_BLINK: u16 = 8192;
+    pub const RAPID_BLINK: u32 = 8192;
     /// Dotted underline.
-    pub const DOTTED_UNDERLINE: u16 = 16384;
+    pub const DOTTED_UNDERLINE: u32 = 16384;
     /// Dashed underline.
-    pub const DASHED_UNDERLINE: u16 = 32768;
+    pub const DASHED_UNDERLINE: u32 = 32768;
+    /// Overline.
+    pub const OVERLINE: u32 = 1 << 16;
+
+    /// Attributes retained when comparing blank cells.
+    pub(super) const BLANK: u32 = INVERSE
+        | UNDERLINE
+        | DOUBLE_UNDERLINE
+        | UNDERCURL
+        | OVERLINE
+        | STRIKE
+        | WIDE
+        | SPACER
+        | WRAP;
 }
 
 /// One cell of a snapshot.
@@ -68,7 +81,7 @@ pub struct Cell {
     /// The background color.
     pub bg: Col,
     /// The [`attr`] bits.
-    pub attrs: u16,
+    pub attrs: u32,
     /// The underline color; `None` when the engine cannot say.
     pub ul: Option<Col>,
 }
@@ -129,27 +142,17 @@ impl Snap {
             ));
         }
         // Normalize what neither engine draws: a tab cell is a space on screen; on a blank cell
-        // only background, inverse, underline and strike are visible (xterm's erase keeps bg only).
+        // only background, inverse, underline, overline and strike are visible (xterm's erase keeps bg only).
         let norm = |c: &Cell| -> Cell {
             let mut c = c.clone();
             if c.text == "\t" {
                 c.text = " ".into();
             }
             if c.text == " " {
-                use attr::{
-                    DOUBLE_UNDERLINE, INVERSE, SPACER, STRIKE, UNDERCURL, UNDERLINE, WIDE, WRAP,
-                };
-                if c.attrs & INVERSE == 0 {
+                if c.attrs & attr::INVERSE == 0 {
                     c.fg = Col::Named("Foreground".into());
                 }
-                c.attrs &= INVERSE
-                    | UNDERLINE
-                    | DOUBLE_UNDERLINE
-                    | UNDERCURL
-                    | STRIKE
-                    | WIDE
-                    | SPACER
-                    | WRAP;
+                c.attrs &= attr::BLANK;
             }
             c
         };

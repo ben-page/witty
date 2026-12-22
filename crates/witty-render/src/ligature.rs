@@ -6,7 +6,7 @@
 //! so letters (`fi`, `www`) are never joined. The grid then draws a joined run as one glyph
 //! placed from its first cell, in that cell's glyph slot (ADR-0027), over every background and
 //! clipped to the run plus one cell on each side (ADR-0032); every cell keeps its background,
-//! underline and strike.
+//! underline, strike and overline.
 //!
 //! Whether a candidate joins is a font question ([`RunShaper`]); the answers are cached by text,
 //! so a steady screen shapes nothing.

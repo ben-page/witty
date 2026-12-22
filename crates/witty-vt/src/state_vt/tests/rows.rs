@@ -43,6 +43,14 @@ fn every_sgr_attribute_and_color_round_trips() {
 }
 
 #[test]
+fn overline_round_trips_in_history_on_screen_and_on_the_pen() {
+    assert_round_trips(
+        &small(),
+        b"\x1b[53mhistory\x1b[55m\r\n2\r\n3\r\n4\r\n\x1b[4;9;53mscreen",
+    );
+}
+
+#[test]
 fn links_round_trip() {
     let config = small();
     // A link with an id, then none, then one without an id across a styled run, left open on the pen.

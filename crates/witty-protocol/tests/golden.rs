@@ -42,8 +42,8 @@ fn assert_bytes<T: serde::Serialize>(msg: &T, want: &str) {
 }
 
 #[test]
-fn proto_version_is_62() {
-    assert_eq!(PROTO_VERSION, 62);
+fn proto_version_is_63() {
+    assert_eq!(PROTO_VERSION, 63);
     assert_bytes(
         &ClientMsg::ArrangePane {
             tab: TabId(2),
@@ -301,7 +301,7 @@ fn client_messages_are_pinned() {
             proto: PROTO_VERSION,
             client_version: "witty".into(),
         },
-        "08 00 00 00 00 3e 05 77 69 74 74 79",
+        "08 00 00 00 00 3f 05 77 69 74 74 79",
     );
     // Appended in PROTO_VERSION 3: Attach is ClientMsg variant 20 (0x14),
     // ClaimDroppedTab variant 23 (0x17).
@@ -468,7 +468,7 @@ fn server_messages_are_pinned() {
     let mut style = Style::default();
     style.fg = Color::Indexed(1);
     style.bg = Color::Rgb(1, 2, 3);
-    style.flags = flags::BOLD;
+    style.flags = flags::BOLD | flags::OVERLINE;
     let mut run = Run::default();
     run.style = style;
     run.text = "hi".into();
@@ -497,14 +497,14 @@ fn server_messages_are_pinned() {
     let mut unset = u.clone();
     assert_bytes(
         &ServerMsg::TermUpdate(u),
-        "36 00 00 00 03 07 ac 02 04 02 01 01 01 01 01 02 01 02 03 00 01 02 68 69 01 01 02 cc 81 00 01 02 01 00 00 00 01 00 00 00 00 00 05 01 02 00 ac 02 00 00 ac 02 50 00 0c 00 00 00",
+        "37 00 00 00 03 07 ac 02 04 02 01 01 01 01 01 02 01 02 03 00 81 10 02 68 69 01 01 02 cc 81 00 01 02 01 00 00 00 01 00 00 00 00 00 05 01 02 00 ac 02 00 00 ac 02 50 00 0c 00 00 00",
     );
     // Appended in PROTO_VERSION 6: `CursorShape::Unset` is variant 3, the
     // cursor's last byte (after row 1, col 2, visible).
     unset.cursor.shape = CursorShape::Unset;
     assert_bytes(
         &ServerMsg::TermUpdate(unset),
-        "36 00 00 00 03 07 ac 02 04 02 01 01 01 01 01 02 01 02 03 00 01 02 68 69 01 01 02 cc 81 00 01 02 01 03 00 00 01 00 00 00 00 00 05 01 02 00 ac 02 00 00 ac 02 50 00 0c 00 00 00",
+        "37 00 00 00 03 07 ac 02 04 02 01 01 01 01 01 02 01 02 03 00 81 10 02 68 69 01 01 02 cc 81 00 01 02 01 03 00 00 01 00 00 00 00 00 05 01 02 00 ac 02 00 00 ac 02 50 00 0c 00 00 00",
     );
     assert_bytes(&CursorShape::Unset, "01 00 00 00 03");
     assert_bytes(&ServerMsg::WindowClosed, "01 00 00 00 08");

@@ -38,6 +38,7 @@ fn attributes_on_and_off() {
         (7, 27, Attrs::INVERSE),
         (8, 28, Attrs::HIDDEN),
         (9, 29, Attrs::STRIKE),
+        (53, 55, Attrs::OVERLINE),
     ] {
         assert_eq!(changes(&[&[on]]), [AddAttrs(attr)]);
         assert_eq!(
@@ -187,7 +188,7 @@ fn subparameters_on_other_codes_ignore_that_parameter() {
 
 #[test]
 fn unknown_codes_are_ignored() {
-    let groups: [&[u16]; 8] = [&[1], &[10], &[26], &[50], &[53], &[73], &[221], &[4]];
+    let groups: [&[u16]; 7] = [&[1], &[10], &[26], &[50], &[73], &[221], &[4]];
     assert_eq!(
         changes(&groups),
         [AddAttrs(Attrs::BOLD), SetUnderline(Underline::Single)]

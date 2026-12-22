@@ -693,6 +693,13 @@ fn terminal_palette_and_underline_styles_repaint_existing_cells() {
         s.underline_color = Color::Indexed(200);
         *cell_mut(&mut grid, i) = cell(" ", s);
     }
+    let mut combined = style(
+        Color::Default,
+        Color::Default,
+        flags::OVERLINE | flags::STRIKE | flags::UNDERLINE,
+    );
+    combined.underline_color = Color::Indexed(200);
+    *cell_mut(&mut grid, 5) = cell(" ", combined);
     let size = ((cw * 6.0) as u32, ch as u32);
     let draw = |res: &mut RenderResources, grid: &mut GridView| {
         draw_offscreen(&device, &queue, res, grid, size)
@@ -717,6 +724,24 @@ fn terminal_palette_and_underline_styles_repaint_existing_cells() {
         assert!(mask.contains(&true), "no underline on cell {col}");
         assert!(patterns.insert(mask), "duplicate pattern on cell {col}");
     }
+    // The sixth cell has three horizontal rules. A vertical seam or a filled gap
+    // in the shared strike/overline quad would change at least one row.
+    let mut lines = Vec::new();
+    for y in 0..ch as u32 {
+        let start = (y * stride + 5 * cw as u32 * 4) as usize;
+        let row = &pixels[start..start + cw as usize * 4];
+        assert!(
+            row.as_chunks::<4>().0.iter().all(|px| px == &row[..4]),
+            "row {y}"
+        );
+        if row[..3] != [3, 5, 7] {
+            lines.push((y, &row[..3]));
+        }
+    }
+    assert_eq!(lines.len(), 3);
+    assert_eq!(lines[0], (0, [11, 13, 17].as_slice()));
+    assert_eq!(lines[1].1, [11, 13, 17]);
+    assert_eq!(lines[2].1, [31, 62, 93]);
     grid.colors.as_mut().unwrap().reverse = true;
     assert_eq!(draw(&mut res, &mut grid).0[..3], [11, 13, 17]);
     grid.colors = None;

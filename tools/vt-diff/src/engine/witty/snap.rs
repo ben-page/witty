@@ -13,7 +13,7 @@ fn color(color: Color, default: &str) -> Col {
 }
 
 /// The `attr` bits a style sets.
-fn style_bits(style: &Style) -> u16 {
+fn style_bits(style: &Style) -> u32 {
     let mut bits = 0;
     for (flag, bit) in [
         (Attrs::BOLD, attr::BOLD),
@@ -22,6 +22,7 @@ fn style_bits(style: &Style) -> u16 {
         (Attrs::INVERSE, attr::INVERSE),
         (Attrs::HIDDEN, attr::HIDDEN),
         (Attrs::STRIKE, attr::STRIKE),
+        (Attrs::OVERLINE, attr::OVERLINE),
     ] {
         if style.attrs.contains(flag) {
             bits |= bit;

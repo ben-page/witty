@@ -3,7 +3,7 @@
 //!
 //! Instances come in two layers, each with a fixed number of slots per cell: the background
 //! layer (one fill per cell) and the foreground layer ([`FG_SLOTS_PER_CELL`] per cell:
-//! `[g0..g3, underline, strike]`, where `g*` carry the glyph or up to four box/block segments).
+//! `[g0..g3, underline, strike/overline]`, where `g*` carry the glyph or up to four box/block segments).
 //! Every background is drawn before every glyph, so a glyph whose ink leaves its cell (an italic
 //! leaning past the right edge) shows over its neighbours' backgrounds. Unused slots are
 //! zero-size quads, so a dirty row is one contiguous write per layer.
@@ -19,11 +19,11 @@ use witty_protocol::{CursorShape, CursorView, DecodedCell, flags};
 
 /// Instances reserved per cell, both layers together.
 pub(crate) const SLOTS_PER_CELL: usize = 1 + FG_SLOTS_PER_CELL;
-/// Foreground-layer instances per cell: [`GLYPH_SLOTS`] glyph slots, the underline, the strike.
+/// Foreground-layer instances per cell: [`GLYPH_SLOTS`] glyph slots, underline and strike/overline.
 pub(crate) const FG_SLOTS_PER_CELL: usize = GLYPH_SLOTS + 2;
 const GLYPH_SLOTS: usize = 4;
 const UNDERLINE_SLOT: usize = GLYPH_SLOTS;
-const STRIKE_SLOT: usize = GLYPH_SLOTS + 1;
+const STRIKE_OVERLINE_SLOT: usize = GLYPH_SLOTS + 1;
 /// Selection tint: `bg + (selection - bg) * 3/5`.
 const SEL_NUM: u32 = 3;
 const SEL_DEN: u32 = 5;
@@ -39,7 +39,7 @@ pub(crate) const KIND_FILL: u32 = 0;
 pub(crate) const KIND_MASK: u32 = 1;
 pub(crate) const KIND_COLOR: u32 = 2;
 
-// Pattern kinds share one fixed underline slot with single underline.
+// Pattern kinds share the same slots as solid lines.
 const KIND_DOUBLE: u32 = 3;
 const KIND_CURLY: u32 = 4;
 const KIND_DOTTED: u32 = 5;
@@ -295,6 +295,17 @@ fn fill(x: f32, y: f32, w: f32, h: f32, color: [u8; 4]) -> Instance {
     }
 }
 
+/// Draw the top and bottom edges of one quad. U holds the start of the second line
+/// and V the distance from the top, both in line thicknesses.
+fn two_lines(x: f32, y: f32, width: f32, height: f32, th: f32, color: [u8; 4]) -> Instance {
+    let extent = height / th;
+    Instance {
+        kind: KIND_DOUBLE,
+        uv: [extent - 1., 0., extent - 1., extent],
+        ..fill(x, y, width, height, color)
+    }
+}
+
 /// Keep phase aligned across adjacent cells, including wide characters.
 fn underline(x: f32, y: f32, width: f32, m: &CellMetrics, flags: u16, color: Rgb) -> Instance {
     let kind = match flags & flags::UNDERLINE_KIND {
@@ -313,6 +324,9 @@ fn underline(x: f32, y: f32, width: f32, m: &CellMetrics, flags: u16, color: Rgb
     } else {
         (m.underline_y, th)
     };
+    if kind == KIND_DOUBLE {
+        return two_lines(x, y + top, width, h, th, premul(color, 1.));
+    }
     Instance {
         kind,
         uv: [x / th, 0., (x + width) / th, h / th],
@@ -758,9 +772,14 @@ fn build_cells<P: GlyphPlan>(
             };
             slots[UNDERLINE_SLOT] = underline(x, y, width, &m, cell.style.flags, ink);
         }
-        if cell.style.flags & flags::STRIKE != 0 {
-            slots[STRIKE_SLOT] = fill(x, y + m.strike_y, width, m.line_th, fg_px);
-        }
+        let strike = cell.style.flags & flags::STRIKE != 0;
+        let overline = cell.style.flags & flags::OVERLINE != 0;
+        slots[STRIKE_OVERLINE_SLOT] = match (strike, overline) {
+            (true, true) => two_lines(x, y, width, m.strike_y + m.line_th, m.line_th, fg_px),
+            (true, false) => fill(x, y + m.strike_y, width, m.line_th, fg_px),
+            (false, true) => fill(x, y, width, m.line_th, fg_px),
+            (false, false) => continue,
+        };
     }
 }
 
@@ -1167,6 +1186,65 @@ mod tests {
             .iter()
             .filter(|i| **i != Instance::default())
             .count()
+    }
+
+    #[test]
+    fn overline_spans_spaces_and_wide_cells_and_pairs_with_strike() {
+        let mut atlas = test_atlas(TEST_FAMILY);
+        let m = atlas.metrics;
+        let palette = Palette::new(&witty_config::ColorScheme::default());
+        let d = Color::Default;
+        let fg = Color::Rgb(10, 20, 30);
+        let ink = [10, 20, 30, 255];
+        let over = flags::OVERLINE;
+        let mut cells = [
+            styled("a", fg, d, over),
+            styled(" ", fg, d, over),
+            styled("中", fg, d, over | flags::WIDE),
+            styled("", d, d, 0),
+            styled("b", fg, d, over | flags::STRIKE | flags::UNDERLINE),
+            styled("c", fg, d, over | flags::HIDDEN),
+        ];
+        cells[3].wide_spacer = true;
+        cells[4].style.underline_color = Color::Rgb(255, 0, 0);
+        let mut layers = RowLayers::default();
+        let mut ctx = RowCtx {
+            atlas: &mut atlas,
+            palette: &palette,
+            ligatures: None,
+        };
+        build_row(
+            &mut ctx,
+            &cells,
+            1,
+            FlagLead::First,
+            None,
+            RowSearch::default(),
+            RowLink::default(),
+            &mut layers,
+        );
+        let line = |i: usize| layers.fg[i * FG_SLOTS_PER_CELL + STRIKE_OVERLINE_SLOT];
+        assert_eq!(line(0), fill(0., m.h, m.w, m.line_th, ink));
+        assert_eq!(line(1), fill(m.w, m.h, m.w, m.line_th, ink));
+        assert_eq!(line(2), fill(2. * m.w, m.h, 2. * m.w, m.line_th, ink));
+        assert_eq!(line(3), Instance::default());
+        assert_eq!(line(4).pos, [4. * m.w, m.h]);
+        assert_eq!(line(4).size, [m.w, m.strike_y + m.line_th]);
+        assert_eq!(line(4).color, ink);
+        assert_eq!(line(4).kind, KIND_DOUBLE);
+        let extent = (m.strike_y + m.line_th) / m.line_th;
+        assert_eq!(line(4).uv, [extent - 1., 0., extent - 1., extent]);
+        assert_eq!(
+            layers.fg[4 * FG_SLOTS_PER_CELL + UNDERLINE_SLOT],
+            fill(
+                4. * m.w,
+                m.h + m.underline_y,
+                m.w,
+                m.line_th,
+                [255, 0, 0, 255]
+            )
+        );
+        assert_eq!(line(5), Instance::default());
     }
 
     #[test]

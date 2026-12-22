@@ -176,6 +176,7 @@ fn term_update() -> TermUpdate {
     style.fg = Color::Rgb(1, 2, 3);
     style.bg = Color::Indexed(4);
     style.flags = witty_protocol::flags::BOLD
+        | witty_protocol::flags::OVERLINE
         | witty_protocol::flags::WIDE
         | witty_protocol::flags::UNDERLINE
         | witty_protocol::flags::CURLY;

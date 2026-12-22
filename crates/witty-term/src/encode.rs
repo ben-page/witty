@@ -135,6 +135,7 @@ fn style_of(style: &VtStyle, wide: bool) -> Style {
         (Attrs::INVERSE, flags::INVERSE),
         (Attrs::HIDDEN, flags::HIDDEN),
         (Attrs::STRIKE, flags::STRIKE),
+        (Attrs::OVERLINE, flags::OVERLINE),
     ] {
         if style.attrs.contains(from) {
             bits |= to;

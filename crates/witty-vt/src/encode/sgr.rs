@@ -4,17 +4,18 @@ use super::push_decimal;
 use crate::grid::{Attrs, Blink, Color, Style, Underline};
 
 /// The SGR attribute codes, in the order they are written.
-const ATTRS: [(Attrs, u32); 6] = [
+const ATTRS: [(Attrs, u32); 7] = [
     (Attrs::BOLD, 1),
     (Attrs::FAINT, 2),
     (Attrs::ITALIC, 3),
     (Attrs::INVERSE, 7),
     (Attrs::HIDDEN, 8),
     (Attrs::STRIKE, 9),
+    (Attrs::OVERLINE, 53),
 ];
 
 /// Writes an SGR body (without CSI) that resets the rendition and sets every part of `style` but its link (SGR keeps the link). At
-/// most 25 parameters, under the parser's 32.
+/// most 26 parameters, under the parser's 32.
 pub(crate) fn write_sgr(out: &mut Vec<u8>, style: &Style) {
     let Style {
         fg,

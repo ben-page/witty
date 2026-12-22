@@ -164,4 +164,5 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 /// - 60: indexed terminal images and PNG payloads with a zlib wrapper.
 /// - 61: image snapshots include optional playback state and frame operations.
 /// - 62: `ServerMsg::ClipboardWrite::request` is optional: `None` for a write the settings allow without a question.
-pub const PROTO_VERSION: u32 = 62;
+/// - 63: `Style::flags` carries overline (SGR 53) in bit 11.
+pub const PROTO_VERSION: u32 = 63;
