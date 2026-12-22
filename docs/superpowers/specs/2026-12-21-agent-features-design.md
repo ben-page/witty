@@ -23,7 +23,6 @@ Confirm changes to defaults and new dependencies with the owner. Hook installati
 | Plan and suggested worktree | Coverage | Dependencies |
 |---|---|---|
 | [Agent input and output](../plans/2026-12-21-agent-io.md) · `agent-io` | #62, #63, #65, #66, #67, #69, #105, #709, #743, #748 | Use prompt boundaries before accessible prompt navigation |
-| [Terminal compatibility](../plans/2026-12-21-terminal-compatibility.md) · `terminal-compatibility` | v2 inventory, #68, #61 verification | Coordinate image and theme queries with the same reply policy |
 
 Read in order. For a task that needs another plan's output, verify the prerequisite on main. Serialize
 changes to the protocol, terminal model and shared UI. A pending design choice holds only its dependants.
@@ -49,6 +48,10 @@ the named issues including #155. At `74958e4ff` the following are starting point
 - [Workspaces](../../user/workspaces.md) and [agents in worktrees](../../user/agents-in-worktrees.md)
   describe pane controls, reviewed launches and current-tab broadcast. #19 still covers CLI
   automation. Live desktop verification is tracked in #774.
+- [Terminal operations](../../engineering/witty-vt/operations.md) and
+  [profile settings](../../user/settings.md) describe palette overrides, light and dark schemes,
+  grapheme mode and clipboard consent. Native Wayland checks are in #778. Named X11 colors
+  are tracked in #779.
 - #61 and file links underpin previews. #67 remains open despite implemented paste checks. Retain each
   behavior and reconcile outstanding acceptance criteria. A closed issue alone cannot prove coverage.
 - #20 includes agent adapters. Start with [the supported agents](../../user/agents.md) and a generic
