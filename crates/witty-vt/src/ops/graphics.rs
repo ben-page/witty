@@ -1,5 +1,7 @@
 //! Retained, encoded images. Terminal geometry and replies cannot depend on a window decoding a source.
 
+mod animation;
+pub use animation::{FrameOp, FrameSource, ImageAnimation, ImageFrame};
 mod iterm;
 mod mask;
 pub(super) use mask::{erase, erase_region};
@@ -51,7 +53,7 @@ pub enum ImageFormat {
     SixelOpaque,
 }
 
-/// An immutable source. A replacement always has a fresh generation.
+/// Immutable root pixels. A new upload changes the generation, frame edits change the animation revision.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImageSource {
     /// Generation unique within this terminal.
@@ -67,6 +69,8 @@ pub struct ImageSource {
     pub compressed: bool,
     /// Transport-decoded source bytes.
     pub data: Arc<[u8]>,
+    /// Optional composition history and playback controls shared with this snapshot.
+    pub animation: Option<Arc<ImageAnimation>>,
 }
 
 /// One image positioned relative to the viewport.
@@ -250,7 +254,7 @@ impl Graphics {
             if used.contains(id) {
                 true
             } else {
-                self.bytes -= s.data.len();
+                self.bytes -= s.charge();
                 false
             }
         });
@@ -263,7 +267,7 @@ impl Graphics {
         self.placements.retain(|p| p.rect.source != id);
         self.relative.retain(|p| p.rect.source != id);
         if let Some(source) = self.sources.remove(&id) {
-            self.bytes -= source.data.len();
+            self.bytes -= source.charge();
         }
     }
 }
@@ -290,7 +294,7 @@ fn install(
         || g.sources.len() >= MAX_SOURCES
         || source
             .as_ref()
-            .is_some_and(|s| g.retained_bytes() + s.data.len() > MAX_TOTAL)
+            .is_some_and(|s| g.retained_bytes() + s.charge() > MAX_TOTAL)
     {
         g.collect(screens);
     }
@@ -302,13 +306,13 @@ fn install(
     }
     let id = if let Some(mut src) = source.take() {
         let id = g.generation.checked_add(1).ok_or(TOO_BIG)?;
-        g.retire_for_source(screens.kind(), old, src.data.len())?;
+        g.retire_for_source(screens.kind(), old, src.charge())?;
         if old.is_some() && !g.relative.is_empty() {
             g.collect(screens);
         }
         g.generation = id;
         src.id = id;
-        g.bytes += src.data.len();
+        g.bytes += src.charge();
         g.sources.insert(id, src);
         if number != 0 {
             g.named.insert(key, id);

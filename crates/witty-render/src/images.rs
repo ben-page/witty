@@ -8,12 +8,20 @@ use witty_protocol::{ImagePlacement, ImageSnapshot, ImageSource};
 /// scrolling. Removing it invalidates outstanding work even if an id recurs later.
 #[derive(Debug, Default)]
 pub struct ImageLayer {
+    identity: Arc<()>,
     sources: HashMap<u64, Arc<ImageSource>>,
     placements: Vec<ImagePlacement>,
 }
 
 impl ImageLayer {
-    /// Apply a validated snapshot from the same terminal. Wire generations are immutable.
+    /// Playback state is local to this layer. A generation number alone is only
+    /// unique within one terminal.
+    #[must_use]
+    pub fn identity(&self) -> std::sync::Weak<()> {
+        Arc::downgrade(&self.identity)
+    }
+
+    /// Reuse a generation unless its animation was edited or its playback controls changed.
     pub fn replace(&mut self, snapshot: &ImageSnapshot) {
         self.sources = snapshot
             .sources
@@ -22,6 +30,10 @@ impl ImageLayer {
                 let source = self
                     .sources
                     .remove(&s.id)
+                    .filter(|old| {
+                        old.animation.as_ref().map(|a| a.revision)
+                            == s.animation.as_ref().map(|a| a.revision)
+                    })
                     .unwrap_or_else(|| Arc::new(s.clone()));
                 (s.id, source)
             })

@@ -14,6 +14,7 @@ pub(super) struct Transfer {
     height: Unit,
     preserve: bool,
     size: Option<usize>,
+    hint: Option<ImageFormat>,
     data: Vec<u8>,
     // FilePart may split the stream at any base64 character.
     tail: Vec<u8>,
@@ -66,6 +67,7 @@ impl Transfer {
         }
         let (mut width, mut height, mut preserve, mut inline, mut size) =
             (None, None, None, None, None);
+        let mut hint = None;
         for arg in std::str::from_utf8(args).ok()?.split(';') {
             let (key, value) = arg.split_once('=')?;
             match key {
@@ -80,6 +82,14 @@ impl Transfer {
                         _ => return None,
                     });
                 }
+                "type" if hint.is_none() => {
+                    hint = Some(match value {
+                        "png" | "image/png" => ImageFormat::Png,
+                        "jpg" | "jpeg" | "image/jpeg" => ImageFormat::Jpeg,
+                        _ => return None,
+                    });
+                }
+                "mode" if value == "regular" => (),
                 "name" => (),
                 _ => return None,
             }
@@ -92,6 +102,7 @@ impl Transfer {
             height: height.unwrap_or_default(),
             preserve: preserve.unwrap_or(true),
             size,
+            hint,
             ..Self::default()
         })
     }
@@ -140,7 +151,10 @@ impl Transfer {
         } else {
             (ImageFormat::Jpeg, jpeg_size(&self.data)?)
         };
-        if !(1..=MAX_EDGE).contains(&width) || !(1..=MAX_EDGE).contains(&height) {
+        if self.hint.is_some_and(|hint| hint != format)
+            || !(1..=MAX_EDGE).contains(&width)
+            || !(1..=MAX_EDGE).contains(&height)
+        {
             return None;
         }
         let rect = self.rect(ctx, u64::from(width), u64::from(height))?;
@@ -151,6 +165,7 @@ impl Transfer {
             format,
             compressed: false,
             data: self.data.into(),
+            animation: None,
         };
         install(ctx, 0, Some(src), Some((0, rect)), true).ok()
     }

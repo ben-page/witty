@@ -164,3 +164,29 @@ fn image_delivery_is_per_session_and_only_on_change() {
     assert!(cleared.placements.is_empty());
     assert!(cleared.sources.is_empty());
 }
+
+#[test]
+fn animation_changes_reach_each_window_without_resending_on_typing() {
+    let state = SharedTerm::new(TermState::new(10, 4, 0));
+    let (mut v, mut s) = (visible(&state), scratch());
+    let mut push = |v: &mut Visible, seq| only(push_view(v, &mut s, seq, &mut record)).images;
+    feed(
+        &state,
+        b"\x1b_Ga=T,i=32,p=1,f=24,s=1,v=1,c=1,r=1,C=1;/wAA\x1b\\",
+    );
+    let original = push(&mut v, 1).unwrap();
+    feed(&state, b"\x1b_Ga=f,i=32,f=24,s=1,v=1;AP8A\x1b\\");
+    let added = push(&mut v, 2).unwrap();
+    assert_eq!(original.placements, added.placements);
+    assert_eq!(added.sources[0].animation.as_ref().unwrap().frames.len(), 2);
+    feed(&state, b"\x1b_Ga=a,i=32,s=3,c=2\x1b\\");
+    let running = push(&mut v, 3).unwrap();
+    assert_eq!(running.sources[0].animation.as_ref().unwrap().current, 1);
+    assert_ne!(added, running);
+    feed(&state, b"\x1b[3;1Htext");
+    assert!(push(&mut v, 4).is_none());
+    assert_eq!(push(&mut visible(&state), 5).unwrap(), running);
+    feed(&state, b"\x1b_Ga=d,d=f,i=32,r=2\x1b\\");
+    let removed = push(&mut v, 6).unwrap();
+    assert_ne!(running, removed);
+}

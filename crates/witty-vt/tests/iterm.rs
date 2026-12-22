@@ -209,3 +209,22 @@ fn native_and_pixel_sizes_are_not_stretched_to_the_last_cell_boundary() {
         assert_eq!(t.visible_images().placements[0].dest_px, pixels);
     }
 }
+
+#[test]
+fn inline_type_hints_cannot_enable_downloads_or_override_the_raster() {
+    for (args, count) in [
+        ("inline=1;type=image/png;mode=regular", 1),
+        ("inline=1;type=png", 1),
+        ("type=image/png", 0),
+        ("inline=0;type=png", 0),
+        ("inline=1;type=image/jpeg", 0),
+        ("inline=1;type=text/plain", 0),
+        ("inline=1;type=png;type=png", 0),
+    ] {
+        let mut t = terminal(8, 4);
+        t.set_cell_pixels(8, 16);
+        let image = format!("\x1b]1337;File={args}:{RED}\x07");
+        assert_eq!(feed(&mut t, image.as_bytes()), []);
+        assert_eq!(t.visible_images().sources.len(), count, "{args}");
+    }
+}

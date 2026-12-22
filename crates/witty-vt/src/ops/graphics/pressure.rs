@@ -26,6 +26,7 @@ fn place(ctx: &mut Ctx<'_>, number: u32, data: Arc<[u8]>) {
         format: ImageFormat::Rgba,
         compressed: false,
         data,
+        animation: None,
     };
     let rect = ImagePlacement {
         cols: 1,
@@ -177,4 +178,67 @@ fn unplaced_data_is_not_evicted_to_relax_the_byte_limit() {
     kitty(&mut ctx, b"i=1,f=24,s=1,v=1;/wAA");
     assert_eq!(ctx.state.graphics.named.len(), 2);
     assert_eq!(ctx.state.graphics.retained_bytes(), MAX_SOURCE + 3);
+}
+
+#[test]
+fn animation_overhead_and_patches_are_charged_until_replaced_or_deleted() {
+    let mut state = screen();
+    let mut ctx = Ctx {
+        state: &mut state,
+        now: Instant::now(),
+        sink: &mut Discard,
+    };
+    kitty(&mut ctx, b"a=T,i=1,s=2,v=1,f=24,C=1;/wAAAP8A");
+    kitty(&mut ctx, b"a=f,i=1,s=1,v=1,f=24,c=1;AP8A");
+    let expected = 6 + 32 + 2 * 8 + 64 + 3;
+    assert_eq!(ctx.state.graphics.retained_bytes(), expected);
+    kitty(&mut ctx, b"a=f,i=1,s=2,v=1,f=24,m=1;AP8A");
+    assert_eq!(ctx.state.graphics.retained_bytes(), expected + 3);
+    kitty(&mut ctx, b"a=d,d=f,i=1,r=2");
+    assert_eq!(ctx.state.graphics.retained_bytes(), 6 + 32 + 8);
+    kitty(&mut ctx, b"a=f,i=1,s=1,v=1,f=24,c=1;AP8A");
+    assert_eq!(ctx.state.graphics.retained_bytes(), expected);
+    kitty(&mut ctx, b"a=c,i=1,r=2,c=1,w=1");
+    assert_eq!(ctx.state.graphics.retained_bytes(), expected + 64);
+    kitty(&mut ctx, b"a=T,i=1,s=1,v=1,f=24,C=1;/wAA");
+    assert_eq!(ctx.state.graphics.retained_bytes(), 3);
+    kitty(&mut ctx, b"a=a,i=1,s=2");
+    assert_eq!(ctx.state.graphics.retained_bytes(), 3 + 32 + 8);
+    kitty(&mut ctx, b"a=d,d=F,i=1");
+    assert_eq!(ctx.state.graphics.retained_bytes(), 0);
+}
+
+#[test]
+fn animation_rejects_both_source_and_terminal_overcommit_without_changing_state() {
+    let mut state = screen();
+    let mut ctx = Ctx {
+        state: &mut state,
+        now: Instant::now(),
+        sink: &mut Discard,
+    };
+    let bytes = Arc::<[u8]>::from(vec![0; MAX_SOURCE]);
+    place(&mut ctx, 1, bytes.clone());
+    kitty(&mut ctx, b"a=f,i=1,s=1,v=1,f=24;AP8A");
+    kitty(&mut ctx, b"a=f,i=1,s=2,v=1,f=24,m=1;AP8A");
+    kitty(&mut ctx, b"a=a,i=1,s=2");
+    assert_eq!(ctx.state.graphics.retained_bytes(), MAX_SOURCE);
+    assert!(ctx.state.graphics.sources[&1].animation.is_none());
+    let reserve = 3 + 32 + 2 * 8 + 64 + 3;
+    place(&mut ctx, 2, Arc::from(&bytes[..MAX_SOURCE - reserve]));
+    kitty(&mut ctx, b"a=T,i=3,s=1,v=1,f=24,C=1;/wAA");
+    kitty(&mut ctx, b"a=f,i=3,s=1,v=1,f=24;AP8A");
+    assert_eq!(ctx.state.graphics.retained_bytes(), MAX_TOTAL);
+    kitty(&mut ctx, b"a=f,i=3,s=1,v=1,f=24;AAAA");
+    assert_eq!(ctx.state.graphics.retained_bytes(), MAX_TOTAL);
+    assert_eq!(
+        ctx.state.graphics.sources[&3]
+            .animation
+            .as_ref()
+            .unwrap()
+            .frames
+            .len(),
+        2
+    );
+    kitty(&mut ctx, b"a=d,d=I,i=3");
+    assert_eq!(ctx.state.graphics.retained_bytes(), MAX_TOTAL - reserve);
 }

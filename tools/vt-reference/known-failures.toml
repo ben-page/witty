@@ -110,6 +110,11 @@ reason = "ignores the top margin with origin mode off: CUU 9 from row 3 stops at
 
 [[failure]]
 engine = "alacritty"
+case = "kitty_animation_frame_seek_and_copy"
+reason = "ignores the graphics transfer and all three animation commands"
+
+[[failure]]
+engine = "alacritty"
 case = "kitty_direct_graphics_query_precedes_attributes"
 reason = "ignores APC G and answers DA1 with CSI ? 6 c"
 
@@ -689,6 +694,11 @@ reason = "CUD passes the bottom margin: the cursor ends on the last row instead 
 engine = "rio"
 case = "cuu_stops_at_top_margin"
 reason = "ignores the top margin with origin mode off (move_up goes through goto, clamped to row 0): X lands on row 0"
+
+[[failure]]
+engine = "rio"
+case = "kitty_animation_frame_seek_and_copy"
+reason = "accepts the original image but reports unsupported action for frame transfer, seek and composition"
 
 [[failure]]
 engine = "rio"

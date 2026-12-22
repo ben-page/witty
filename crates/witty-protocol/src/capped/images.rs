@@ -7,6 +7,9 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use super::{WireVec, refusal, too_large};
 use crate::CapError;
 
+mod animation;
+pub use animation::{FrameOp, FrameSource, ImageAnimation, ImageFrame};
+
 #[cfg(test)]
 mod tests;
 
@@ -97,6 +100,8 @@ pub struct ImageSource<B = ImageBytes> {
     pub compressed: bool,
     /// Bytes after decoding the terminal transport's base64.
     pub data: B,
+    /// Optional animation operations on the original raster.
+    pub animation: Option<Box<ImageAnimation<B>>>,
 }
 
 /// One visible placement. Clip its destination rectangle to the viewport.
@@ -138,6 +143,31 @@ fn check_len(len: usize) -> Result<(), CapError> {
     Ok(())
 }
 
+fn valid_raster(format: ImageFormat, compressed: bool, w: u32, h: u32, bytes: &[u8]) -> bool {
+    match format {
+        ImageFormat::Indexed => compressed || usize::try_from(w * h) == Ok(bytes.len()),
+        ImageFormat::IndexedAlpha => compressed || usize::try_from(w * h * 2) == Ok(bytes.len()),
+        ImageFormat::Rgb | ImageFormat::Rgba => {
+            let channels = if format == ImageFormat::Rgb { 3 } else { 4 };
+            compressed || usize::try_from(w * h * channels) == Ok(bytes.len())
+        }
+        ImageFormat::Png if compressed => {
+            bytes.split_first_chunk::<4>().is_some_and(|(len, body)| {
+                !body.is_empty()
+                    && usize::try_from(u32::from_be_bytes(*len))
+                        .is_ok_and(|len| (24..=MAX_IMAGE_BYTES).contains(&len))
+            })
+        }
+        ImageFormat::Png => {
+            bytes.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR")
+                && bytes.get(16..20) == Some(w.to_be_bytes().as_slice())
+                && bytes.get(20..24) == Some(h.to_be_bytes().as_slice())
+        }
+        ImageFormat::Jpeg => !compressed && bytes.starts_with(&[0xff, 0xd8]),
+        ImageFormat::Sixel | ImageFormat::SixelOpaque => !compressed,
+    }
+}
+
 fn validate<B: AsRef<[u8]>>(
     sources: &[ImageSource<B>],
     placements: &[ImagePlacement],
@@ -147,15 +177,6 @@ fn validate<B: AsRef<[u8]>>(
     for source in sources {
         let (w, h) = (source.width, source.height);
         let bytes = source.data.as_ref();
-        check_len(bytes.len())?;
-        total += bytes.len();
-        if total > MAX_TERMINAL_IMAGE_BYTES {
-            return Err(too_large(
-                "terminal image bytes",
-                MAX_TERMINAL_IMAGE_BYTES,
-                total,
-            ));
-        }
         if source.id == 0
             || !(1..=MAX_IMAGE_EDGE).contains(&w)
             || !(1..=MAX_IMAGE_EDGE).contains(&h)
@@ -165,34 +186,20 @@ fn validate<B: AsRef<[u8]>>(
                 field: "image dimensions or id",
             });
         }
-        let valid = match source.format {
-            ImageFormat::Indexed => source.compressed || usize::try_from(w * h) == Ok(bytes.len()),
-            ImageFormat::IndexedAlpha => {
-                source.compressed || usize::try_from(w * h * 2) == Ok(bytes.len())
-            }
-            ImageFormat::Rgb | ImageFormat::Rgba => {
-                let channels = if source.format == ImageFormat::Rgb {
-                    3
-                } else {
-                    4
-                };
-                source.compressed || usize::try_from(w * h * channels) == Ok(bytes.len())
-            }
-            ImageFormat::Png if source.compressed => {
-                bytes.split_first_chunk::<4>().is_some_and(|(len, body)| {
-                    !body.is_empty()
-                        && usize::try_from(u32::from_be_bytes(*len))
-                            .is_ok_and(|len| (24..=MAX_IMAGE_BYTES).contains(&len))
-                })
-            }
-            ImageFormat::Png => {
-                bytes.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR")
-                    && bytes.get(16..20) == Some(w.to_be_bytes().as_slice())
-                    && bytes.get(20..24) == Some(h.to_be_bytes().as_slice())
-            }
-            ImageFormat::Jpeg => !source.compressed && bytes.starts_with(&[0xff, 0xd8]),
-            ImageFormat::Sixel | ImageFormat::SixelOpaque => !source.compressed,
-        };
+        let mut size = bytes.len();
+        if let Some(animation) = &source.animation {
+            size += animation.checked_size(w, h)?;
+        }
+        check_len(size)?;
+        total += size;
+        if total > MAX_TERMINAL_IMAGE_BYTES {
+            return Err(too_large(
+                "terminal image bytes",
+                MAX_TERMINAL_IMAGE_BYTES,
+                total,
+            ));
+        }
+        let valid = valid_raster(source.format, source.compressed, w, h, bytes);
         if bytes.is_empty() || !valid {
             return Err(CapError::BadText {
                 field: "image source",
@@ -255,6 +262,7 @@ impl<'de> Deserialize<'de> for ImageSnapshot {
                 width: s.width,
                 height: s.height,
                 compressed: s.compressed,
+                animation: s.animation.map(|a| Box::new(a.into_owned())),
             })
             .collect();
         Ok(Self {

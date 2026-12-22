@@ -7,6 +7,7 @@ fn pixel(format: ImageFormat, bytes: &[u8]) -> ImageSource {
         height: 1,
         format,
         compressed: false,
+        animation: None,
         data: ImageBytes::try_new(Arc::from(bytes)).expect("within cap"),
     }
 }
@@ -112,4 +113,112 @@ fn indexed_sources_and_wrapped_png_lengths_are_bounded() {
         source.compressed = true;
         assert_eq!(validate(&[source], &[placement(1)]).is_ok(), valid);
     }
+}
+
+fn movie() -> ImageSnapshot {
+    let mut src = pixel(ImageFormat::Rgb, &[255, 0, 0]);
+    src.animation = Some(Box::new(ImageAnimation {
+        frames: [
+            ImageFrame {
+                node: 0,
+                gap_ms: 50,
+            },
+            ImageFrame {
+                node: 1,
+                gap_ms: 40,
+            },
+        ]
+        .into(),
+        ops: [FrameOp {
+            base: Some(0),
+            background: 0,
+            at: [0, 0],
+            replace: true,
+            source: FrameSource::Patch {
+                width: 1,
+                height: 1,
+                format: ImageFormat::Rgb,
+                compressed: false,
+                data: ImageBytes::try_new(Arc::from([0, 255, 0])).unwrap(),
+            },
+        }]
+        .into(),
+        current: 0,
+        state: 3,
+        loops: 1,
+        seek: 0,
+        revision: 1,
+    }));
+    ImageSnapshot {
+        sources: [src].into(),
+        placements: [placement(1)].into(),
+    }
+}
+
+#[test]
+fn animation_snapshot_checks_every_reference_before_copying() {
+    type Edit = fn(&mut ImageAnimation);
+    let snapshot = movie();
+    let bytes = postcard::to_allocvec(&snapshot).unwrap();
+    assert_eq!(
+        postcard::from_bytes::<ImageSnapshot>(&bytes).unwrap(),
+        snapshot
+    );
+    let bad: [Edit; 9] = [
+        |m| m.current = 2,
+        |m| m.state = 0,
+        |m| m.frames[1].node = 2,
+        |m| m.frames = WireVec::default(),
+        |m| m.ops[0].base = Some(1),
+        |m| m.ops[0].at[0] = u32::MAX,
+        |m| {
+            m.ops[0].source = FrameSource::Copy {
+                node: 1,
+                rect: [0, 0, 1, 1],
+            }
+        },
+        |m| {
+            m.ops[0].source = FrameSource::Copy {
+                node: 0,
+                rect: [0, 1, 1, 1],
+            }
+        },
+        |m| {
+            m.ops[0].source = FrameSource::Copy {
+                node: 0,
+                rect: [0, 0, 0, 1],
+            }
+        },
+    ];
+    for (i, edit) in bad.into_iter().enumerate() {
+        let mut snap = snapshot.clone();
+        edit(snap.sources[0].animation.as_mut().unwrap());
+        assert!(snap.validate().is_err(), "accepted case {i}");
+        let bytes = postcard::to_allocvec(&snap).unwrap();
+        assert!(
+            postcard::from_bytes::<ImageSnapshot>(&bytes).is_err(),
+            "decoded case {i}"
+        );
+    }
+}
+
+#[test]
+fn animation_includes_patches_and_metadata_in_both_budgets() {
+    let mut snap = movie();
+    let src = &mut snap.sources[0];
+    src.compressed = true;
+    let room = MAX_IMAGE_BYTES - (32 + 2 * 8 + 64 + 3);
+    src.data = ImageBytes::try_new(vec![1; room + 1].into()).unwrap();
+    assert!(snap.validate().is_err());
+    snap.sources[0].data = ImageBytes::try_new(vec![1; room].into()).unwrap();
+    let mut other = snap.sources[0].clone();
+    other.id = 2;
+    snap.sources = [snap.sources[0].clone(), other].into();
+    snap.placements = [placement(1), placement(2)].into();
+    assert!(snap.validate().is_ok());
+    let mut small = pixel(ImageFormat::Rgb, &[0; 3]);
+    small.id = 3;
+    snap.sources = [snap.sources[0].clone(), snap.sources[1].clone(), small].into();
+    snap.placements = [placement(1), placement(2), placement(3)].into();
+    assert!(snap.validate().is_err());
 }

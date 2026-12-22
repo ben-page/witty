@@ -1,4 +1,5 @@
 //! Kitty graphics direct transfers and placements. No operation opens a file or shared memory.
+mod animation;
 mod delete;
 mod query;
 mod source;
@@ -6,7 +7,6 @@ use super::{
     Ctx, INVALID, ImagePlacement, ImageSource, MAX_EDGE, MAX_SOURCE, MAX_TOTAL, TOO_BIG, install,
     png_size,
 };
-use crate::ReplyKind;
 use base64::{Engine, engine::general_purpose::STANDARD};
 
 #[derive(Debug, Default)]
@@ -35,7 +35,7 @@ struct Command {
     z: i32,
     delete: u8,
     crop: [u32; 4],
-    offset: [u16; 2],
+    offset: [u32; 2],
     unsupported: bool,
 }
 
@@ -106,36 +106,15 @@ impl Command {
         Some(())
     }
 
-    fn reply(&self, ctx: &mut Ctx<'_>, result: Result<(), &'static str>) {
-        if (self.id == 0 && self.number == 0)
-            || self.quiet >= 2
-            || (self.quiet == 1 && result.is_ok())
-            || (self.action == b'd' && result.is_ok())
-        {
-            return;
-        }
-        let p = if self.placement == 0 {
-            String::new()
-        } else {
-            format!(",p={}", self.placement)
-        };
-        let id = match (self.id, self.number) {
-            (id, 0) => format!("i={id}"),
-            (0, number) => format!("I={number}"),
-            (id, number) => format!("i={id},I={number}"),
-        };
-        let status = result.err().unwrap_or("OK");
-        ctx.reply(
-            ReplyKind::Status,
-            format!("\x1b_G{id}{p};{status}\x1b\\").as_bytes(),
-        );
-    }
-
     fn rect(
         &self,
         src: &ImageSource,
         cell: Option<(u16, u16)>,
     ) -> Result<(u32, ImagePlacement), &'static str> {
+        let offset = [
+            u16::try_from(self.offset[0]).map_err(|_| INVALID)?,
+            u16::try_from(self.offset[1]).map_err(|_| INVALID)?,
+        ];
         let [x, y, width, height] = self.crop;
         let width = if width == 0 {
             src.width.saturating_sub(x)
@@ -151,7 +130,7 @@ impl Command {
         let height = height.min(src.height.saturating_sub(y));
         if width == 0
             || height == 0
-            || cell.is_some_and(|(cw, ch)| self.offset[0] >= cw || self.offset[1] >= ch)
+            || cell.is_some_and(|(cw, ch)| offset[0] >= cw || offset[1] >= ch)
         {
             return Err(INVALID);
         }
@@ -159,8 +138,8 @@ impl Command {
         let (cols, rows) = match (self.cols, self.rows) {
             (0, 0) => {
                 let (cw, ch) = cell.ok_or("EINVAL:unknown cell size")?;
-                let cols = (width + u32::from(self.offset[0])).div_ceil(u32::from(cw));
-                let rows = (height + u32::from(self.offset[1])).div_ceil(u32::from(ch));
+                let cols = (width + u32::from(offset[0])).div_ceil(u32::from(cw));
+                let rows = (height + u32::from(offset[1])).div_ceil(u32::from(ch));
                 (
                     u16::try_from(cols).map_err(|_| TOO_BIG)?,
                     u16::try_from(rows).map_err(|_| TOO_BIG)?,
@@ -168,17 +147,17 @@ impl Command {
             }
             (cols, 0) => {
                 let (cw, ch) = cell.ok_or(INVALID)?;
-                let pixels = u64::from(cols) * u64::from(cw) - u64::from(self.offset[0]);
+                let pixels = u64::from(cols) * u64::from(cw) - u64::from(offset[0]);
                 let rows = ((pixels * u64::from(height)).div_ceil(u64::from(width))
-                    + u64::from(self.offset[1]))
+                    + u64::from(offset[1]))
                 .div_ceil(u64::from(ch));
                 (cols, u16::try_from(rows).map_err(|_| TOO_BIG)?)
             }
             (0, rows) => {
                 let (cw, ch) = cell.ok_or(INVALID)?;
-                let pixels = u64::from(rows) * u64::from(ch) - u64::from(self.offset[1]);
+                let pixels = u64::from(rows) * u64::from(ch) - u64::from(offset[1]);
                 let cols = ((pixels * u64::from(width)).div_ceil(u64::from(height))
-                    + u64::from(self.offset[0]))
+                    + u64::from(offset[0]))
                 .div_ceil(u64::from(cw));
                 (u16::try_from(cols).map_err(|_| TOO_BIG)?, rows)
             }
@@ -191,7 +170,7 @@ impl Command {
             cols,
             rows,
             crop,
-            offset: self.offset,
+            offset,
             z: self.z,
             ..Default::default()
         };
@@ -204,7 +183,7 @@ impl Command {
             // Only a two-axis request creates a letterbox. For one axis,
             // the rounded-up cell extent does not re-center the image.
             if self.cols == 0 || self.rows == 0 {
-                rect.offset = self.offset;
+                rect.offset = offset;
             }
         }
         Ok((self.placement, rect))
@@ -289,7 +268,15 @@ impl Transfer {
         {
             return Err(INVALID);
         }
+        if c.more == 1 && matches!(c.action, b'd' | b'p' | b'a' | b'c') {
+            return Err(INVALID);
+        }
         match c.action {
+            b'a' if chunk.is_empty() => return c.control(ctx),
+            b'c' if chunk.is_empty() => return c.compose(ctx),
+            b'd' if chunk.is_empty() && matches!(c.delete, b'f' | b'F') => {
+                return c.delete_frame(ctx);
+            }
             b'd' if chunk.is_empty() => {
                 c.delete(ctx);
                 return Ok(());
@@ -304,7 +291,7 @@ impl Transfer {
                 let rect = c.rect(src, ctx.state.cell_pixels)?;
                 return c.show(ctx, None, Some(rect));
             }
-            0 | b'q' | b't' | b'T' => {}
+            0 | b'q' | b't' | b'T' | b'f' => {}
             _ => return Err(INVALID),
         }
         if chunk.len() > 4096 || c.size > MAX_SOURCE || c.width > MAX_EDGE || c.height > MAX_EDGE {
@@ -325,6 +312,9 @@ impl Transfer {
             return Err(TOO_BIG);
         }
         if c.more == 1 {
+            if c.action == b'f' {
+                c.check_pending(ctx, self.data.len() + prefix)?;
+            }
             return Ok(());
         }
         c.finish(ctx, std::mem::take(&mut self.data))
@@ -346,10 +336,11 @@ pub(crate) fn kitty(ctx: &mut Ctx<'_>, data: &[u8]) {
     }
     let previous = ctx.state.graphics.pending.take();
     let mut transfer = if let Some(mut transfer) = previous
-        && header
-            .split(',')
-            .all(|s| s.starts_with("m=") || s.starts_with("q="))
-    {
+        && header.split(',').all(|s| {
+            s.starts_with("m=")
+                || s.starts_with("q=")
+                || (s == "a=f" && transfer.command.action == b'f')
+        }) {
         transfer.command.more = command.more;
         if header.split(',').any(|s| s.starts_with("q=")) {
             transfer.command.quiet = command.quiet;
@@ -365,7 +356,13 @@ pub(crate) fn kitty(ctx: &mut Ctx<'_>, data: &[u8]) {
             command.reply(ctx, Err(e));
             return;
         }
-        if matches!(command.action, 0 | b't' | b'T' | b'q') {
+        if command.action == b'f'
+            && let Err(e) = command.prepare_frame(ctx)
+        {
+            command.reply(ctx, Err(e));
+            return;
+        }
+        if matches!(command.action, 0 | b't' | b'T' | b'q' | b'f') {
             ctx.state.graphics.prepare_transfer(&ctx.state.screens);
         }
         Transfer {

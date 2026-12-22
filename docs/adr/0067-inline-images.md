@@ -14,7 +14,7 @@ expands to raw pixels and the long-lived server runs the decoders for every term
 
 ## Decision
 
-Keep the geometry, placement, replies and bounded encoded sources in the terminal. Decode static
+Keep the geometry, placement, replies and bounded encoded sources in the terminal. Decode static and animated
 images in a worker in each window. The server can operate without a window and reconnecting clients
 can recover the visible images from a snapshot.
 
@@ -48,7 +48,7 @@ window does not need earlier image deltas to show a replacement snapshot. Ordina
 an unchanged set of placements carries no source bytes.
 
 **Rejected.** Printed bytes cannot authorize a host file read, a shared-memory transfer, a download
-or URL retrieval. Animation is outside the static subset in [#56](https://github.com/ben-page/witty/issues/56).
+or URL retrieval.
 
 ## Revision for direct Kitty graphics
 
@@ -64,3 +64,22 @@ to 64 rectangles and include fragments in the existing placement budget. A relat
 placement follows at most eight parent links. Removing a parent removes its dependents.
 At the source count limit an incoming image can replace the oldest unused named source
 on that screen. The earlier byte limits still apply.
+
+
+## Revision for Kitty animation
+
+The server keeps encoded root pixels and immutable frame operations for direct RGB, RGBA
+and PNG images. A later edit cannot change what an earlier copy reads. Frame numbers
+index the current timeline. Each operation can refer only to the root or earlier canvases.
+Prune unreferenced operations on edits. Limit a source to 256 frames and 256 retained
+operations. Charge 32 bytes for the animation, eight per frame and 64 per operation in
+addition to encoded payloads against both source and terminal budgets.
+
+A snapshot includes the frame list, operations, playback controls and a revision counter.
+Compare revisions alongside placements so that a seek or edit reaches every visible
+window without sending pixels on every clock tick. A window keeps its own clock and
+loop count per terminal image. Reconnecting can change the playback position. The
+decoder shares its time between visible images and budgets up to 128 MiB of temporary
+pixel storage for composition. A window displays at most 30 animation updates per second
+across all images. The texture budget is separate. File and shared-memory transfers,
+temporary file deletion and downloads remain disabled.

@@ -42,8 +42,8 @@ fn assert_bytes<T: serde::Serialize>(msg: &T, want: &str) {
 }
 
 #[test]
-fn proto_version_is_60() {
-    assert_eq!(PROTO_VERSION, 60);
+fn proto_version_is_61() {
+    assert_eq!(PROTO_VERSION, 61);
     assert_bytes(
         &ClientMsg::ArrangePane {
             tab: TabId(2),
@@ -301,7 +301,7 @@ fn client_messages_are_pinned() {
             proto: PROTO_VERSION,
             client_version: "witty".into(),
         },
-        "08 00 00 00 00 3c 05 77 69 74 74 79",
+        "08 00 00 00 00 3d 05 77 69 74 74 79",
     );
     // Appended in PROTO_VERSION 3: Attach is ClientMsg variant 20 (0x14),
     // ClaimDroppedTab variant 23 (0x17).
@@ -1460,6 +1460,7 @@ fn window_theme_preference_is_pinned() {
 fn visible_images_are_pinned() {
     use witty_protocol::{ImageBytes, ImageFormat, ImagePlacement, ImageSnapshot, ImageSource};
     let image = ImageSource {
+        animation: None,
         id: 1,
         format: ImageFormat::Rgb,
         width: 1,
@@ -1484,7 +1485,7 @@ fn visible_images_are_pinned() {
     };
     assert_bytes(
         &snapshot,
-        "15 00 00 00 01 01 00 01 01 00 03 ff 00 00 01 01 01 04 03 04 00 00 00 00 00",
+        "16 00 00 00 01 01 00 01 01 00 03 ff 00 00 00 01 01 01 04 03 04 00 00 00 00 00",
     );
     assert!(
         snapshot.sources[0]
@@ -1496,7 +1497,7 @@ fn visible_images_are_pinned() {
         postcard::from_bytes::<ImageSnapshot>(&bytes[4..]).expect("decode"),
         snapshot
     );
-    for i in [1, 3, 4, 11, 14, 15] {
+    for i in [1, 3, 4, 12, 15, 16] {
         let mut invalid = bytes[4..].to_vec();
         invalid[i] = 0;
         assert!(

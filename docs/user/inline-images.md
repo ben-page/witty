@@ -1,7 +1,7 @@
 # Images in terminal output
 
 A program can draw a screenshot, diagram or plot directly in a terminal. Witty displays static
-images sent by the program in the pane, the scratch terminal and the Overview preview. A program
+images and Kitty animations in the pane, the scratch terminal and the Overview preview. A program
 running over SSH can send image bytes too. It cannot use an image command to read a file on your
 computer, fetch a URL, use shared memory or save a download.
 
@@ -16,7 +16,7 @@ asking the terminal to open a temporary file. Witty refuses that request.
 - **Kitty graphics** accepts direct RGB, RGBA, palette indices with optional alpha, and PNG.
   All four pixel formats and PNG accept zlib compression. A compressed PNG needs the original
   length in `S`. Its first 8 KiB of compressed data must yield the PNG header. Finish a chunked
-  transfer before starting another. Indexed images use the terminal's colors and follow color changes.
+  transfer before starting another or switching screens. Indexed images use the terminal's colors and follow color changes.
 - **Sixel** accepts raster data with repeats, pixel proportions and palette definitions. Transparent
   backgrounds show the terminal underneath. Opaque backgrounds start black. Each image has its
   own palette unless the sender selects shared registers with mode 1070 reset. Programs can
@@ -42,8 +42,24 @@ pieces in one placement or exceed the terminal's 16,384 placement limit, Witty r
 that placement. Placeholder images follow their text. A change to how a line wraps can
 still affect positions elsewhere on the screen ([#314](https://github.com/ben-page/witty/issues/314)).
 
-Animation is unsupported. Witty can acknowledge a transfer before the window finishes
+Witty can acknowledge a transfer before the window finishes
 decoding. A corrupt image can still fail to display after that acknowledgement.
+
+## Playing Kitty animations
+
+A program can add frames to a direct RGB, RGBA or PNG image. It can send a complete
+frame, blend a patch into an existing frame or copy a rectangle between frames. It can
+also choose a frame, change its display time, pause playback or set a loop count.
+Palette-indexed images are static, as in the
+[Kitty protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/#indexed-color-data).
+
+Each window plays visible animations independently and shares up to 30 frame updates
+per second across them. Fast animations can skip frames. A newly attached window can
+start at a different point in the animation. An image can have up to 256 frames, including
+the original. Witty keeps up to 256 operations needed to rebuild those frames. Earlier
+edits can still use space if another frame depends on them. The image size limits below
+include those edits. A frame that needs more than 128 MiB of working space to compose
+can be omitted.
 
 ## How long images stay visible
 

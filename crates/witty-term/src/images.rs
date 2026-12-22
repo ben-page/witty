@@ -15,16 +15,8 @@ pub(crate) fn to_wire(snapshot: witty_vt::ImageSnapshot) -> Option<Box<ImageSnap
         .map(|s| {
             Some(ImageSource {
                 id: s.id,
-                format: match s.format {
-                    Format::Indexed => ImageFormat::Indexed,
-                    Format::IndexedAlpha => ImageFormat::IndexedAlpha,
-                    Format::Rgb => ImageFormat::Rgb,
-                    Format::Rgba => ImageFormat::Rgba,
-                    Format::Png => ImageFormat::Png,
-                    Format::Jpeg => ImageFormat::Jpeg,
-                    Format::Sixel => ImageFormat::Sixel,
-                    Format::SixelOpaque => ImageFormat::SixelOpaque,
-                },
+                format: format(s.format),
+                animation: s.animation.as_deref().map(animation).transpose().ok()?,
                 width: s.width,
                 height: s.height,
                 compressed: s.compressed,
@@ -50,5 +42,72 @@ pub(crate) fn to_wire(snapshot: witty_vt::ImageSnapshot) -> Option<Box<ImageSnap
     Some(Box::new(ImageSnapshot {
         sources: WireVec::try_new(sources).ok()?,
         placements: WireVec::try_new(placements).ok()?,
+    }))
+}
+
+fn format(f: Format) -> ImageFormat {
+    match f {
+        Format::Indexed => ImageFormat::Indexed,
+        Format::IndexedAlpha => ImageFormat::IndexedAlpha,
+        Format::Rgb => ImageFormat::Rgb,
+        Format::Rgba => ImageFormat::Rgba,
+        Format::Png => ImageFormat::Png,
+        Format::Jpeg => ImageFormat::Jpeg,
+        Format::Sixel => ImageFormat::Sixel,
+        Format::SixelOpaque => ImageFormat::SixelOpaque,
+    }
+}
+
+fn operation(op: &witty_vt::FrameOp) -> Result<witty_protocol::FrameOp, witty_protocol::CapError> {
+    use witty_protocol::{FrameOp, FrameSource};
+    use witty_vt::FrameSource as Source;
+    Ok(FrameOp {
+        base: op.base,
+        background: op.background,
+        at: op.at,
+        replace: op.replace,
+        source: match &op.source {
+            Source::Patch {
+                width,
+                height,
+                format: f,
+                compressed,
+                data,
+            } => FrameSource::Patch {
+                width: *width,
+                height: *height,
+                format: format(*f),
+                compressed: *compressed,
+                data: ImageBytes::try_new(data.clone())?,
+            },
+            Source::Copy { node, rect } => FrameSource::Copy {
+                node: *node,
+                rect: *rect,
+            },
+        },
+    })
+}
+
+fn animation(
+    a: &witty_vt::ImageAnimation,
+) -> Result<Box<witty_protocol::ImageAnimation>, witty_protocol::CapError> {
+    use witty_protocol::{ImageAnimation, ImageFrame};
+    let frames = a
+        .frames
+        .iter()
+        .map(|f| ImageFrame {
+            node: f.node,
+            gap_ms: f.gap_ms,
+        })
+        .collect();
+    let ops = a.ops.iter().map(operation).collect::<Result<Vec<_>, _>>()?;
+    Ok(Box::new(ImageAnimation {
+        frames: WireVec::try_new(frames)?,
+        ops: WireVec::try_new(ops)?,
+        current: a.current,
+        state: a.state,
+        loops: a.loops,
+        seek: a.seek,
+        revision: a.revision,
     }))
 }

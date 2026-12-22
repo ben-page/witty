@@ -93,7 +93,7 @@ struct Visible {
     /// scratch's, so keeping it allocates nothing.
     sent_starts: Vec<Pos>,
     /// Placements last written. The session never holds on to source bytes after a push.
-    sent_images: Option<Vec<witty_protocol::ImagePlacement>>,
+    sent_images: Option<push::SentImages>,
     /// Last palette written, kept until this view disappears.
     sent_colors: Option<Box<witty_protocol::ScreenColors>>,
 }

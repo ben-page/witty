@@ -356,3 +356,15 @@ sources = [
 ]
 [case.expect]
 output = [ { reply = '\e_Gi=31,e=T,C=1,U=1;OK\e\\' }, { reply = '\e_Gi=1,I=20;OK\e\\' } ]
+
+[[case]]
+name = "kitty_animation_frame_seek_and_copy"
+covers = ['`APC G a=f` · `a=a` · `a=c`', '`APC G … ; OK\|ECODE ST`']
+size = [10, 3]
+steps = [ { bytes = '\e_Ga=t,i=3,f=24,s=1,v=1;/wAA\e\\\e_Ga=f,i=3,f=24,s=1,v=1;AP8A\e\\\e_Ga=a,i=3,c=2,s=1\e\\\e_Ga=c,i=3,r=2,c=1,C=1\e\\' } ]
+principle = 4
+sources = [
+  "Kitty graphics protocol (https://sw.kovidgoyal.net/kitty/graphics-protocol/#animation), transfer a frame, select it by one-based index, then copy it onto the root.",
+]
+[case.expect]
+output = [ { reply = '\e_Gi=3;OK\e\\' }, { reply = '\e_Gi=3,r=2;OK\e\\' }, { reply = '\e_Gi=3;OK\e\\' } ]

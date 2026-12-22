@@ -44,15 +44,36 @@ impl Scratch {
     }
 }
 
+/// Keep only placement and animation metadata after transmission.
+pub(super) struct SentImages {
+    placements: Vec<witty_protocol::ImagePlacement>,
+    revisions: Vec<(u64, u64)>,
+}
+
+fn revisions(snapshot: &witty_protocol::ImageSnapshot) -> impl Iterator<Item = (u64, u64)> + '_ {
+    snapshot
+        .sources
+        .iter()
+        .filter_map(|s| Some((s.id, s.animation.as_ref()?.revision)))
+}
+
 impl Visible {
     /// A newly shown terminal always replaces any cached images, including with an empty set.
-    /// On later pushes compare only cheap placement metadata. Changed content has a new source ID.
+    /// Compare placements and revisions without comparing or keeping the encoded pixels.
     fn omit_unchanged_images(&self, update: &mut TermUpdate) {
         let placements = update
             .images
             .as_deref()
             .map_or(&[][..], |i| &i.placements[..]);
-        if Some(placements) == self.sent_images.as_deref() {
+        if self.sent_images.as_ref().is_some_and(|sent| {
+            sent.placements == placements
+                && update
+                    .images
+                    .as_deref()
+                    .into_iter()
+                    .flat_map(revisions)
+                    .eq(sent.revisions.iter().copied())
+        }) {
             update.images = None;
         } else if update.images.is_none() {
             update.images = Some(Box::default());
@@ -256,7 +277,7 @@ struct WriteOutcome {
     /// The row starts the update carried (`None` when it carried none),
     /// handed back for reuse.
     row_starts: Option<Vec<Pos>>,
-    images: Option<Vec<witty_protocol::ImagePlacement>>,
+    images: Option<SentImages>,
     colors: Option<Box<witty_protocol::ScreenColors>>,
 }
 
@@ -280,7 +301,10 @@ fn write_update<W>(
         Ok(()) => {
             out.written += 1;
             if let Some(images) = u.images.take() {
-                out.images = Some(images.placements.into_vec());
+                out.images = Some(SentImages {
+                    revisions: revisions(&images).collect(),
+                    placements: images.placements.into_vec(),
+                });
             }
             if let Some(colors) = u.colors.take() {
                 out.colors = Some(colors);

@@ -65,7 +65,7 @@ impl Graphics {
     ) -> Result<(), &'static str> {
         let replaced = old
             .and_then(|id| self.sources.get(&id))
-            .map_or(0, |s| s.data.len());
+            .map_or(0, super::ImageSource::charge);
         if len > MAX_SOURCE || self.retained_bytes() - replaced + len > MAX_TOTAL {
             return Err(TOO_BIG);
         }

@@ -167,6 +167,7 @@ fn kitty_z_order_crosses_background_and_text_and_blends_overlaps() {
 fn overlapping_placements() -> witty_render::ImageLayer {
     use witty_protocol::{ImageBytes, ImageFormat, ImagePlacement, ImageSnapshot, ImageSource};
     let source = |id, rgba: &[u8]| ImageSource {
+        animation: None,
         id,
         format: ImageFormat::Rgba,
         width: 1,

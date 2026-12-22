@@ -1,4 +1,4 @@
-//! Kitty graphics protocol, static direct transfers.
+//! Kitty graphics protocol, direct transfers.
 //! <https://sw.kovidgoyal.net/kitty/graphics-protocol/>
 #[path = "support/common.rs"]
 mod common;
@@ -65,7 +65,7 @@ fn capability_probes_leave_uploads_and_images_unchanged() {
         send(&mut t, "a=q,i=31,e=T,C=1,U=1,t=f;ignored"),
         "i=31,e=T,C=1,U=1;OK"
     );
-    assert_eq!(send(&mut t, "a=q,i=31,e=f,X=1"), "i=31;OK");
+    assert_eq!(send(&mut t, "a=q,i=31,e=f,X=1"), "i=31,e=f,X=1;OK");
     assert_eq!(send(&mut t, "a=q,i=31,e=d,d=R"), "i=31,e=d,d=R;OK");
     assert_eq!(send(&mut t, "m=0;AP8A"), "i=100;OK");
     assert_eq!(t.visible_images().sources.len(), 1);
@@ -468,3 +468,6 @@ fn layer_delete_removes_hidden_children_only_on_the_active_screen() {
         );
     }
 }
+
+#[path = "kitty_graphics/animation.rs"]
+mod animation;

@@ -79,7 +79,11 @@ impl Command {
             format,
             compressed,
             data: data.into(),
+            animation: None,
         };
+        if self.action == b'f' {
+            return self.patch(ctx, src);
+        }
         let rect = if self.action == b'T' {
             Some(self.rect(&src, ctx.state.cell_pixels)?)
         } else {

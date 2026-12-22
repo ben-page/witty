@@ -288,6 +288,7 @@ pub(crate) fn end_sixel(ctx: &mut Ctx<'_>, complete: bool) {
         },
         compressed: false,
         data: data.into(),
+        animation: None,
     };
     let rect = ImagePlacement {
         dest_px: Some([width, display_height]),

@@ -24,9 +24,10 @@ mod version;
 pub mod write;
 
 pub use capped::{
-    ImageBytes, ImageFormat, ImagePlacement, ImageSnapshot, ImageSource, MAX_IMAGE_BYTES,
-    MAX_IMAGE_EDGE, MAX_IMAGE_PLACEMENTS, MAX_IMAGE_SOURCES, MAX_TERMINAL_IMAGE_BYTES, WireChars,
-    WireName, WirePath, WireText, WireToken, WireVec, WireVersion,
+    FrameOp, FrameSource, ImageAnimation, ImageBytes, ImageFormat, ImageFrame, ImagePlacement,
+    ImageSnapshot, ImageSource, MAX_IMAGE_BYTES, MAX_IMAGE_EDGE, MAX_IMAGE_PLACEMENTS,
+    MAX_IMAGE_SOURCES, MAX_TERMINAL_IMAGE_BYTES, WireChars, WireName, WirePath, WireText,
+    WireToken, WireVec, WireVersion,
 };
 pub use caps::{
     CapError, MAX_ACTIVATION_TOKEN, MAX_ACTIVITY_ENTRIES, MAX_ACTIVITY_OUTPUT, MAX_AGENT_ID,
@@ -161,4 +162,5 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 /// - 58: palette snapshots, styled underlines, desktop theme and clipboard questions, writes and answers.
 /// - 59: shell navigation, dropping paths in a local pane, quick selection and terminal progress.
 /// - 60: indexed terminal images and PNG payloads with a zlib wrapper.
-pub const PROTO_VERSION: u32 = 60;
+/// - 61: image snapshots include optional playback state and frame operations.
+pub const PROTO_VERSION: u32 = 61;

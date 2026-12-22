@@ -7,6 +7,7 @@ use witty_protocol::{ImageBytes, ImageFormat, ImageSource};
 
 fn source(format: ImageFormat, bytes: &[u8]) -> ImageSource {
     ImageSource {
+        animation: None,
         id: 1,
         width: 1,
         height: 1,
@@ -113,14 +114,19 @@ fn stale_results_never_upload_and_visible_textures_have_a_fixed_budget() {
     let ctx = egui::Context::default();
     let first = Arc::new(source(ImageFormat::Rgb, &[255, 0, 0]));
     let pixels = decode(&first);
-    let stale = Arc::downgrade(&first);
+    let stale = super::Pending::new(super::Key::still(&first), &first, 0, None);
     drop(first);
-    graphics.finish(&ctx, stale, pixels, None);
+    graphics.finish(&ctx, stale, pixels);
     assert!(graphics.cache.is_empty());
     let live = Arc::new(source(ImageFormat::Rgb, &[0, 255, 0]));
-    graphics.finish(&ctx, Arc::downgrade(&live), decode(&live), None);
+    graphics.finish(
+        &ctx,
+        super::Pending::new(super::Key::still(&live), &live, 0, None),
+        decode(&live),
+    );
     assert_eq!(graphics.bytes, 4);
-    assert!(graphics.texture(&ctx, &live, None).is_some());
+    let target = graphics.target(&ctx, &live, None).unwrap();
+    assert!(graphics.texture(&ctx, &live, target, None).is_some());
     assert!(!graphics.reserve(super::BUDGET));
     drop(live);
     graphics.begin(&ctx);
@@ -276,4 +282,107 @@ fn compressed_png_requires_the_declared_exact_stream_and_header() {
         s.width = 2;
         assert!(decode(&s).is_none());
     }
+}
+
+#[test]
+fn the_next_visible_request_rotates_between_static_and_animated_sources() {
+    use super::{Graphics, Key, Pending};
+    use std::sync::Arc;
+    let mut graphics = Graphics::default();
+    let image = Arc::new(source(ImageFormat::Rgb, &[0, 255, 0]));
+    let order = [Key::Still(1), Key::Moving(1, 7), Key::Moving(2, 7)];
+    for expected in order.into_iter().cycle().take(6) {
+        for key in order.into_iter().rev() {
+            if graphics.preferred(key) {
+                graphics.pending = Some(Pending::new(key, &image, 0, None));
+            }
+        }
+        let chosen = graphics.pending.take().unwrap().key;
+        assert_eq!(chosen, expected);
+        graphics.previous = Some(chosen);
+    }
+}
+
+#[test]
+fn an_animation_keeps_its_previous_pixels_while_waiting_for_a_fair_turn() {
+    use super::{FRAME_INTERVAL, Graphics, Pending};
+    use std::sync::Arc;
+    let ctx = egui::Context::default();
+    let owner = Arc::new(());
+    let mut image = source(ImageFormat::Rgb, &[255, 0, 0]);
+    image.animation = Some(Box::new(witty_protocol::ImageAnimation {
+        frames: [
+            witty_protocol::ImageFrame {
+                node: 0,
+                gap_ms: 40,
+            },
+            witty_protocol::ImageFrame {
+                node: 1,
+                gap_ms: 40,
+            },
+        ]
+        .into(),
+        ops: [witty_protocol::FrameOp {
+            base: None,
+            background: 0,
+            at: [0, 0],
+            replace: true,
+            source: witty_protocol::FrameSource::Copy {
+                node: 0,
+                rect: [0, 0, 1, 1],
+            },
+        }]
+        .into(),
+        state: 3,
+        current: 0,
+        loops: 1,
+        seek: 0,
+        revision: 1,
+    }));
+    let image = Arc::new(image);
+    let mut graphics = Graphics::default();
+    let at = |g: &mut Graphics, image: &Arc<ImageSource>| {
+        let target = g.target(&ctx, image, Some(Arc::downgrade(&owner))).unwrap();
+        g.texture(&ctx, image, target, None)
+    };
+    assert!(at(&mut graphics, &image).is_none());
+    let first = graphics.pending.take().unwrap();
+    graphics.finish(&ctx, first, decode(&image));
+    let original = at(&mut graphics, &image).unwrap();
+    let mut updated = (*image).clone();
+    let controls = updated.animation.as_mut().unwrap();
+    controls.state = 1;
+    controls.current = 1;
+    controls.seek += 1;
+    controls.revision += 1;
+    let next = Arc::new(updated);
+    drop(image);
+    graphics.pass += 1;
+    graphics.pinned = 0;
+    assert_eq!(at(&mut graphics, &next), Some(original));
+    assert!(graphics.pending.is_none());
+    graphics.now = FRAME_INTERVAL;
+    graphics.pass += 1;
+    graphics.pinned = 0;
+    assert_eq!(at(&mut graphics, &next), Some(original));
+    let Pending { node, key, .. } = graphics.pending.take().unwrap();
+    assert_eq!(node, 1);
+    graphics.pass += 1;
+    graphics.pinned = 0;
+    graphics.finish(
+        &ctx,
+        Pending::new(key, &next, 1, None),
+        super::compose::compose(&next, 1, None),
+    );
+    assert_eq!(graphics.bytes, 4);
+    assert_eq!(at(&mut graphics, &next), Some(original));
+    graphics.pass += 1;
+    graphics.pinned = 0;
+    graphics.finish(&ctx, Pending::new(key, &next, 1, None), None);
+    assert_eq!(graphics.bytes, 4);
+    assert_eq!(at(&mut graphics, &next), Some(original));
+    drop(owner);
+    graphics.begin(&ctx);
+    assert_eq!(graphics.bytes, 0);
+    assert!(graphics.players.is_empty());
 }

@@ -90,7 +90,7 @@ fn bad_lengths_unsupported_media_and_quiet_errors_leave_display_unchanged() {
         "t=s",
         "f=24,s=2,v=2",
         "f=100",
-        "a=f",
+        "a=Z",
         "o=x",
     ] {
         let msg = format!("\x1b_Gi=32,q=1,{invalid};AAAA\x1b\\");
