@@ -1,8 +1,9 @@
-# Finish v2 and support agent workflows
+# V2 features and inline images for terminal agents
 
-The scope is [product spec sections 8 and 9](2026-12-04-agent-terminal-design.md#8-version-2--worktree-and-agent-conveniences),
-the [engine inventory's v2 tier](../../engineering/vt-inventory.md) and the parts of §11 required to run
-terminal agents. Build the approved media previews (#155) first, followed by inline graphics (#56).
+This phase covers the interactive features in [product spec sections 8 and 9](2026-12-04-agent-terminal-design.md#8-version-2--worktree-and-agent-conveniences),
+the [engine inventory's v2 tier](../../engineering/vt-inventory.md) and inline graphics (#56) from §11.
+Agent orchestration through MCP (#136) and CLI automation (part of #19) are outside this phase.
+Build the approved media previews (#155) first, followed by inline graphics.
 This is feature work, separate from the performance campaign. The order below is a recommendation.
 Confirm changes to defaults and new dependencies with the owner. Hook installation requires user consent.
 
@@ -15,8 +16,6 @@ Confirm changes to defaults and new dependencies with the owner. Hook installati
    permission prompt, inspect a failing command, and review changes in the right checkout.
 3. Navigate and arrange panes without restarting sessions. Use the keyboard or a screen reader, keep a
    reusable layout and recover after a restart without silently rerunning commands.
-4. Start and supervise another agent through an opted-in profile. A human retains control over permissions.
-   Scripts can run commands, request actions and observe events through documented local interfaces.
 
 ## Work order
 
@@ -27,7 +26,6 @@ Confirm changes to defaults and new dependencies with the owner. Hook installati
 | [Agent input and output](../plans/2026-12-21-agent-io.md) · `agent-io` | #62, #63, #65, #66, #67, #69, #105, #709, #743, #748 | Use prompt boundaries before accessible prompt navigation |
 | [Terminal compatibility](../plans/2026-12-21-terminal-compatibility.md) · `terminal-compatibility` | v2 inventory, #68, #61 verification | Coordinate image and theme queries with the same reply policy |
 | [Workspaces and panes](../plans/2026-12-21-workspaces-panes.md) · `workspaces-panes` | #19, #35, #64 | Decide layout semantics before persistence and broadcast |
-| [Agent and CLI control](../plans/2026-12-21-agent-control.md) · `agent-control` | #136, CLI part of #19 | Resolve [draft](2026-12-08-agent-control-design.md) and proposed ADR-0022 before implementation |
 
 Read in order. For a task that needs another plan's output, verify the prerequisite on main. Serialize
 changes to the protocol, terminal model and shared UI. A pending design choice holds only its dependants.

@@ -3,7 +3,7 @@
 Follow the [phase scope and checks](../specs/2026-12-21-agent-features-design.md) throughout.
 
 Scope is the workspace portion of #19, plus #64 and pinned floating panes under #35.
-The [agent control plan](2026-12-21-agent-control.md) owns CLI control. Check the current
+Check the current
 [workspace guide](../../user/workspaces.md) and [agent workflow](../../user/agents-in-worktrees.md).
 
 ## 1. Launch and review in the right checkout
@@ -63,4 +63,5 @@ The [agent control plan](2026-12-21-agent-control.md) owns CLI control. Check th
       loss of focus, reconnect and safe handling of a slow recipient. Verify ordinary typing after exit.
 - [ ] Run the affected model, Git, server, persistence, protocol and UI tests. Demonstrate two
       simultaneous worktrees with distinct profiles and a failed launch in a disposable repository.
-      Update the workspace, keyboard and agent guides. Reconcile #19 with the CLI work before closure.
+      Update the workspace, keyboard and agent guides. Record which parts of #19 are complete and
+      leave the issue open for work outside this phase.
