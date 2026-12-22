@@ -254,3 +254,83 @@ fn a_missing_file_a_folder_or_a_fifo_has_no_head() {
     let none = rx.recv_timeout(STUCK).expect("head blocked").expect("head");
     assert!(none, "a FIFO has no head");
 }
+
+#[test]
+fn preview_reads_and_rechecks_the_same_open_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.txt");
+    let mut cache = crate::PreviewCache::default();
+    std::fs::write(&path, png()).unwrap();
+    let first = LocalFiles.preview(&path, &mut cache).unwrap().unwrap();
+    assert_eq!(first.facts.kind, FileKind::Image);
+    assert_eq!(first.bytes, png().len() as u64);
+    assert!(first.modified.is_some());
+    assert!(first.thumbnail.is_none());
+    let again = LocalFiles.preview(&path, &mut cache).unwrap().unwrap();
+    assert!(std::sync::Arc::ptr_eq(&first, &again));
+    let other = dir.path().join("new");
+    std::fs::write(&other, png()).unwrap();
+    std::fs::rename(other, &path).unwrap();
+    let replaced = LocalFiles.preview(&path, &mut cache).unwrap().unwrap();
+    assert!(!std::sync::Arc::ptr_eq(&first, &replaced));
+    std::fs::write(&path, "#!script").unwrap();
+    for p in [path.as_path(), dir.path(), Path::new("/dev/zero")] {
+        assert!(LocalFiles.preview(p, &mut cache).unwrap().is_none());
+    }
+}
+
+#[test]
+fn preview_cache_evicts_old_entries() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut cache = crate::PreviewCache::default();
+    let mut held = None;
+    for i in 0..100 {
+        let path = dir.path().join(i.to_string());
+        std::fs::write(&path, png()).unwrap();
+        let preview = LocalFiles.preview(&path, &mut cache).unwrap().unwrap();
+        if i == 0 {
+            held = Some(std::sync::Arc::downgrade(&preview));
+        }
+    }
+    assert!(held.unwrap().upgrade().is_none());
+}
+
+#[test]
+fn oversized_image_has_header_details_and_no_thumbnail() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("unrelated.txt");
+    let mut data = png();
+    data[16..24].copy_from_slice(&[0, 0, 0x4e, 0x20, 0, 0, 0x27, 0x10]);
+    std::fs::write(&path, data).unwrap();
+    let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+    file.set_len(64 * 1024 * 1024 + 1).unwrap();
+    let preview = LocalFiles
+        .preview(&path, &mut crate::PreviewCache::default())
+        .unwrap()
+        .unwrap();
+    assert_eq!(preview.dimensions, Some((20_000, 10_000)));
+    assert!(preview.thumbnail.is_none());
+}
+
+#[test]
+fn a_media_file_replaced_with_a_fifo_cannot_block_preview() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("picture");
+    std::fs::write(&path, png()).unwrap();
+    let mut cache = crate::PreviewCache::default();
+    assert!(LocalFiles.preview(&path, &mut cache).unwrap().is_some());
+    std::fs::remove_file(&path).unwrap();
+    rustix::fs::mknodat(
+        rustix::fs::CWD,
+        &path,
+        rustix::fs::FileType::Fifo,
+        rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR,
+        0,
+    )
+    .expect("mkfifo");
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(LocalFiles.preview(&path, &mut cache).map(|h| h.is_none()));
+    });
+    assert!(rx.recv_timeout(STUCK).expect("preview blocked").unwrap());
+}

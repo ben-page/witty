@@ -52,7 +52,7 @@ fn hidden_char(c: char) -> bool {
 /// Appends `s` to `out` as the pill shows it: hidden characters ([`hidden_char`]) as U+FFFD, and at
 /// most [`MAX_SHOWN_CHARS`] characters, the middle of a longer `s` elided with "…". Counts
 /// characters, so a cut never splits one.
-fn push_shown(out: &mut String, s: &str) {
+pub(crate) fn push_shown(out: &mut String, s: &str) {
     let shown = |c: char| if hidden_char(c) { '\u{fffd}' } else { c };
     let count = s.chars().count();
     if count <= MAX_SHOWN_CHARS {

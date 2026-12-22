@@ -96,7 +96,10 @@ impl ClientApp {
                 }
                 Event::PointerMoved(pos) => self.moved(*pos, mods, layer),
                 Event::PointerGone => self.drop_link_hover(),
-                Event::WindowFocused(false) => self.lose_pointer(mods),
+                Event::WindowFocused(false) => {
+                    self.lose_pointer(mods);
+                    self.drop_link_hover();
+                }
                 Event::MouseWheel {
                     unit,
                     delta,
@@ -304,6 +307,9 @@ impl ClientApp {
         // A button held for the program is its drag: no link is asked about meanwhile. Asking
         // about a link changes nothing the program is told below.
         if held.is_none() {
+            if self.over_media_card(pos) {
+                return;
+            }
             self.link_pointer_at(pos, layer);
         }
         let target = match held {

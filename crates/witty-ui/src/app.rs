@@ -73,6 +73,7 @@
 //! and the overlay), `select_mode` (keyboard select-and-copy: its keys,
 //! cursor and hint), `links` (the link under the pointer: its requests,
 //! underline and hand pointer), `link_pill` (the pill under an armed link),
+//! `media` (media cards and their worker),
 //! `link_worker` (the thread that checks a link's file, asks the desktop,
 //! opens links and the user guides, and runs an upgrade's relaunch),
 //! `upgrade` (the glue of an upgrade's two window sides: Upgrade… and the
@@ -154,6 +155,7 @@ mod link_worker;
 mod links;
 #[cfg(test)]
 mod links_tests;
+mod media;
 mod menu_settings;
 mod menus;
 mod modes;
@@ -319,6 +321,7 @@ pub struct ClientApp {
     files: Arc<dyn witty_preview::FileReader>,
     /// The armed link's pill, as last laid out.
     link_pill: Option<link_pill::PillCache>,
+    media: media::Media,
     /// A Ctrl+click opened a link: its primary release is Witty's too, never reported or ending a
     /// selection.
     link_press: bool,

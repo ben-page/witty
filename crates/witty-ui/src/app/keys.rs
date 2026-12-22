@@ -116,6 +116,10 @@ impl ClientApp {
                     ResizeKey::Other => leaves = true,
                 }
             }
+            // Only an armed card can focus its Open button with Tab.
+            if !leaves && self.media_key(unit.event) {
+                continue;
+            }
             self.route_key(&unit, &mut routed);
             // The mode's own chord toggles it off (in `run`) instead.
             if leaves
@@ -231,6 +235,8 @@ impl ClientApp {
     pub(super) fn lose_window_focus(&mut self) {
         self.key_tags.forget();
         self.window_focus_lost = true;
+        self.media.lose_focus();
+        self.drop_link_hover();
     }
 
     /// Gives `unit` to the keyboard mode first: `true` when the mode took it

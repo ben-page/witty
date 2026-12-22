@@ -128,6 +128,8 @@ impl Desktop for FakeDesktop {
     }
 }
 
+type OnPreview = Box<dyn Fn(&Path) + Send>;
+
 /// A [`FileReader`] answering from a table of paths, counting its `facts` calls; a path not in the
 /// table is unreadable (an error). A path the table has facts for has a head: the one
 /// [`FakeFiles::set_head`] gave it, else [`FakeFiles::PLAIN`] (mode 0644, plain text).
@@ -136,6 +138,7 @@ pub(in crate::app) struct FakeFiles {
     table: Mutex<Vec<(String, Option<FileFacts>)>>,
     heads: Mutex<Vec<(String, FileHead)>>,
     calls: Mutex<usize>,
+    pub(in crate::app) on_preview: Mutex<Option<OnPreview>>,
 }
 
 impl FakeFiles {
@@ -153,6 +156,7 @@ impl FakeFiles {
             ),
             heads: Mutex::new(Vec::new()),
             calls: Mutex::new(0),
+            on_preview: Mutex::new(None),
         })
     }
 
@@ -183,6 +187,17 @@ impl FakeFiles {
 }
 
 impl FileReader for FakeFiles {
+    fn preview(
+        &self,
+        path: &Path,
+        _cache: &mut witty_preview::PreviewCache,
+    ) -> Result<Option<Arc<witty_preview::MediaPreview>>, PreviewError> {
+        if let Some(on_preview) = self.on_preview.lock().unwrap().as_ref() {
+            on_preview(path);
+        }
+        Ok(None)
+    }
+
     fn facts(&self, path: &Path) -> Result<Option<FileFacts>, PreviewError> {
         *self.calls.lock().expect("calls lock") += 1;
         let table = self.table.lock().expect("table lock");

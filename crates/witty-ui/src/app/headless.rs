@@ -121,6 +121,7 @@ impl ClientApp {
             files: p.files,
             link_worker: p.link_worker,
             link_pill: None,
+            media: super::media::Media::default(),
             link_press: false,
             server: p.server,
             new_shortcuts: NewShortcuts::new(&bindings),

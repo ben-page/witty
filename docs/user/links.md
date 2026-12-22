@@ -16,6 +16,17 @@ the program has mouse reporting on (vim, htop, a full-screen agent). Shift+click
 a link, and so does Ctrl+Shift+click. Links work in the scrollback too, but not while you drag a selection or while a
 program holds a mouse button.
 
+## Inspect local media
+
+Hold Ctrl over the path to an image, audio file or video. A card shows the path, file type, size and
+last modification time. Witty reads dimensions from PNG, GIF and JPEG headers when available. For MP4
+and MOV videos it also looks for the resolution, codec and duration. The card stays usable while Witty
+checks the file. An unreadable or unsupported header leaves the basic details in place.
+
+Release Ctrl and move onto the card to click **Open**. You can also press Tab to focus the button and
+Enter or Space to open the file. Escape closes the card, as does moving away from both the link and the
+card. Witty checks the file again before opening it. Pointing at a URL never downloads media.
+
 ## What opens where
 
 | Link | Ctrl+click opens it in |
@@ -86,11 +97,11 @@ document:
 - when `xdg-mime` is missing, fails or takes over 2 seconds, or a type has no default app, nothing goes to the
   desktop opener.
 
-The pill says so before you click: "Witty won't hand … to the desktop; set [links] editor to open it" for a text
-file, or "Witty won't hand … to the desktop" for an image, audio or video file (an editor won't open those), and
-Ctrl+click on that pill does nothing. A pill that doesn't say so is no promise: Ctrl+click checks the file again, so a
-file that changed since you pointed at it, or that Witty could not read then, may still be refused, with a notice that
-says so. An editor still opens scripts and other text files. Text files on FAT or NTFS mounts have every execute
+The pill warns you before you click a text file the desktop won't take. For an image, audio or video file
+the card disables the button and says "Desktop opening unavailable". Ctrl+click on a refused link does
+nothing. Witty checks again on opening, so it can still refuse a file that changed since you pointed
+at it or that it could not read then. A notice explains why. An editor still opens scripts and other text files.
+Text files on FAT or NTFS mounts have every execute
 bit set, so they open only through an editor. Set `[links] editor` (or `$VISUAL`) if your desktop has no text editor
 Witty knows.
 

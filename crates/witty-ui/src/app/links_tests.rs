@@ -1,5 +1,6 @@
 //! Hover, arm and the pill, through the real `ClientApp` (see `test_support`), and the pill's text;
 //! this file holds the helpers, and `hover`, `repaint` (what a repaint keeps), `pill`, `opens`,
+//! `media` (the interactive card),
 //! `late_opener` (an opener that fails after it started), `desktop`, `desktop_pill` (the pill says
 //! when the desktop won't take a file) and `editor_in_tab` (the `[links] editor_in_tab` switch) the
 //! tests.
@@ -29,6 +30,7 @@ mod desktop_pill;
 mod editor_in_tab;
 mod hover;
 mod late_opener;
+mod media;
 mod opens;
 mod pill;
 mod repaint;

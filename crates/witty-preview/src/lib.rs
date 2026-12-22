@@ -1,6 +1,6 @@
 //! What a path is, for links: a folder, text, an image, audio, video or something else.
 //!
-//! Nothing here blocks: a FIFO or a device is never opened for its content and is never a link. The reader
+//! Read on a worker thread. A FIFO or a device is never opened for its content and is never a link. The reader
 //! is a trait so a remote client (#137) can answer for files on another machine.
 //!
 //! This crate depends on `witty-platform` only (its no-follow opens). It must not depend on `witty-core` directly,
@@ -8,8 +8,12 @@
 
 mod desktop;
 mod local;
+mod media;
+
+pub use media::{MediaPreview, PreviewCache, Thumbnail};
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 pub use desktop::{DesktopRefusal, desktop_refusal, media_desktop_refusal};
 pub use local::LocalFiles;
@@ -65,6 +69,19 @@ pub enum PreviewError {
 
 /// Checks and sniffs paths.
 pub trait FileReader: Send + Sync {
+    /// Inspect media on the window's preview worker. May block on file I/O. The worker owns
+    /// the cache and serializes reads. A missing file or unsupported source yields `None`.
+    ///
+    /// # Errors
+    /// [`PreviewError::Io`] if the file could not be inspected.
+    fn preview(
+        &self,
+        _path: &Path,
+        _cache: &mut PreviewCache,
+    ) -> Result<Option<Arc<MediaPreview>>, PreviewError> {
+        Ok(None)
+    }
+
     /// Immediate child folder names for the workspace directory picker, in display order.
     ///
     /// # Errors

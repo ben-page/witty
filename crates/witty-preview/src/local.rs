@@ -11,13 +11,27 @@ use crate::{FileFacts, FileHead, FileKind, FileReader, PreviewError};
 mod canonical;
 
 /// How much of a file is sniffed.
-const SNIFF_BYTES: u64 = 8192;
+pub(super) const SNIFF_BYTES: u64 = 8192;
 
 /// Reads facts from the local file system.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct LocalFiles;
 
 impl FileReader for LocalFiles {
+    fn preview(
+        &self,
+        path: &Path,
+        cache: &mut crate::PreviewCache,
+    ) -> Result<Option<std::sync::Arc<crate::MediaPreview>>, PreviewError> {
+        let Some(file) = regular(path)? else {
+            return Ok(None);
+        };
+        cache.read(path, file).map_err(|source| PreviewError::Io {
+            path: path.display().to_string(),
+            source,
+        })
+    }
+
     fn is_folder(&self, path: &Path) -> Result<bool, PreviewError> {
         std::fs::metadata(path)
             .map(|m| m.is_dir())
@@ -98,6 +112,18 @@ fn read_head(path: &Path) -> Result<Option<FileHead>, PreviewError> {
         path: path.display().to_string(),
         source,
     };
+    let Some(file) = regular(path)? else {
+        return Ok(None);
+    };
+    let mode = mode_bits(&file.metadata().map_err(io_err)?);
+    let mut head = Vec::new();
+    file.take(SNIFF_BYTES)
+        .read_to_end(&mut head)
+        .map_err(io_err)?;
+    Ok(Some(FileHead { mode, head }))
+}
+
+fn regular(path: &Path) -> Result<Option<std::fs::File>, PreviewError> {
     let file = match open_regular(path) {
         Ok(file) => file,
         Err(e)
@@ -110,20 +136,20 @@ fn read_head(path: &Path) -> Result<Option<FileHead>, PreviewError> {
         {
             return Ok(None);
         }
-        Err(e) => return Err(io_err(e)),
+        Err(source) => {
+            return Err(PreviewError::Io {
+                path: path.display().to_string(),
+                source,
+            });
+        }
     };
-    let mode = mode_bits(&file.metadata().map_err(io_err)?);
-    let mut head = Vec::new();
-    file.take(SNIFF_BYTES)
-        .read_to_end(&mut head)
-        .map_err(io_err)?;
-    Ok(Some(FileHead { mode, head }))
+    Ok(Some(file))
 }
 
 /// Classifies the first bytes of a regular file. Text wins over magic numbers: infer's weak matchers take
 /// any `BM` or `ID3` prefix, so only a head that is not text goes to infer for media. A `#!` file is never
 /// media.
-fn sniff(head: &[u8]) -> FileFacts {
+pub(super) fn sniff(head: &[u8]) -> FileFacts {
     if is_text(head, head.len() as u64 == SNIFF_BYTES) {
         return FileFacts {
             kind: FileKind::Text,

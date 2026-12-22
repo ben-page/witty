@@ -195,6 +195,7 @@ impl ClientApp {
             login_shell: opts.login_shell,
             links: crate::links::LinkState::default(),
             link_pill: None,
+            media: super::media::Media::default(),
             link_press: false,
             server,
             chrome,

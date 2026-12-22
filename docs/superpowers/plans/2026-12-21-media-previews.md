@@ -7,7 +7,7 @@ Start with #155, [the approved interaction](../specs/2026-12-09-previews-design.
 
 ## 1. Verify the reader and choose the decoders
 
-- [ ] Trace a file from `LinkAt` through `witty-ui/src/app/links.rs`, `link_worker.rs` and `link_pill.rs`.
+- [x] Trace a file from `LinkAt` through `witty-ui/src/app/links.rs`, `link_worker.rs` and `link_pill.rs`.
       Check what the worker already caches, its late answers and the separate open lane. Recheck
       `witty-preview/src/{lib,local,desktop}.rs` and `witty-platform`'s regular-file open.
 - [ ] Review the candidates in the design against `Cargo.lock`, supported formats, actual header and
@@ -57,3 +57,56 @@ Start with #155, [the approved interaction](../specs/2026-12-09-previews-design.
       cover art and video details in an isolated window. Check plain hover does no decode and a
       disappearing file cannot open. Update the link guide and retire the completed preview design
       with this plan once #155 is reconciled.
+
+## Execution record for #155
+
+The large card follows the approved layout. The link worker checks paths on plain hover and guards
+opens on a separate lane. Ctrl is the first event that can start a preview. The card reuses the
+hover generation, so replacing its target or invalidating its cells also invalidates the card.
+The Open button shares the Ctrl+click checks. Tab focuses an enabled button and Enter or Space
+activates it. Giving Ctrl+Enter to a card would take that chord away from the terminal.
+
+The window owns one lazy preview worker. A stalled read can delay later previews but cannot
+queue an unbounded number of jobs, block ordinary links or hold up shutdown. Only the current
+card waits to submit. A result more than two seconds after arming may still provide details.
+The worker keeps at most 16 entries and 2 MiB of variable-size data, checking identity,
+change time, modification time and length on an open regular file. The UI retains a single
+card texture and caches the laid-out text until the details or display settings change.
+
+The first 8 KiB give the type and, for familiar PNG, GIF and JPEG headers, image dimensions.
+MP4 and MOV use a fixed-depth scan of up to 1,024 atom headers, skipping sample data. The
+alternative `mp4` 0.14 (MIT) builds sample tables and can allocate in proportion to the number
+of samples. The small reader can miss unusual tracks and unsupported headers. Those files,
+MKV and WebM still get basic file details.
+
+### Decisions to confirm
+
+- #155 needs owner approval for direct decoder dependencies and the proposed limits. Use the
+  workspace's `image` 0.25.10 (PNG and JPEG only, Rust 1.88) for thumbnails and `lofty` 0.26
+  (Rust 1.89) without ID3 compression for audio properties, tags and embedded artwork. Both
+  offer MIT or Apache-2.0 and fit the workspace's Rust 1.100 floor. Only `image` is locked.
+  Check the resulting dependency graph with `cargo deny` after approval.
+- Proposed guards are 64 MiB per thumbnail source, 50 million pixels, a 240 by 180 pixel
+  bounding box, two seconds per thumbnail and 4 MiB per tag allocation. A tag allocation
+  limit alone cannot bound total memory or reads. Verify both before enabling the decoder.
+  The current card displays supplied pixels in tests. Local image decoding, audio details
+  and embedded covers still belong to #155.
+
+### Verification
+
+- The first reader tests lacked a cache API, then 48 passed. Six movie tests failed under
+  deliberate parser faults, then all 54 passed. A missing image header reader and an
+  overlarge cache budget each failed their checks. With those fixed, 58 reader tests
+  passed, including FIFO replacement, eviction and truncated headers. Generated MP4 and
+  MOV samples returned dimensions, duration and codec.
+- Three initial card tests failed before the card existed. Two key tests then caught
+  Ctrl+Enter activation and missing button focus. The late reply, thumbnail and stalled
+  worker checks also failed before their fixes. All ten card tests passed. The UI suite
+  caught a second writer for media state and missing module documentation. After both
+  fixes and with temporary Unix sockets available, 2,949 passed, 8 ignored, 0 failed.
+- On a private X display and session bus, a PNG showed dimensions, an MP3 showed file details
+  and an MP4 showed 128 by 72, avc1 and 0:03. Removing the MP4 before Tab and Enter produced a
+  missing-file notice. These checks used a test viewer. They did not exercise decoded artwork.
+- The first gate could not bind a private bus in the sandbox. With local socket access,
+  `scripts/check.sh` passed 413 script checks and 8,951 Rust tests with 56 ignored and 0 failures.
+  Clippy, documentation, cross-target checks and the dependency checks succeeded.
