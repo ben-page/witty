@@ -173,7 +173,7 @@ fn copy_explains_shift_drag_only_when_the_keyboard_terminal_reports_the_mouse() 
     app.press_at(from);
     app.move_to(to);
     app.release_at(to);
-    assert!(copy(&mut app).is_empty());
+    assert_eq!(copy(&mut app), []);
     assert_eq!(
         app.notice.take().map(|(text, _)| text).as_deref(),
         Some("Hold Shift while dragging to select terminal text.")
