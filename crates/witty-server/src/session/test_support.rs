@@ -334,6 +334,7 @@ impl Terminal {
                 colors: None,
                 scrollback: 100,
                 kitty_keyboard: false,
+                grapheme_clustering: false,
             },
             ..SpawnSpec::default()
         };

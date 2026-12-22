@@ -246,3 +246,22 @@ fn xtversion_is_opt_in_and_answers_only_zero_or_omitted() {
     assert_eq!(feed(&mut t, b"\x1b[5n\x1b[>"), []);
     assert_eq!(feed(&mut t, b"q"), [reply(version)]);
 }
+
+#[test]
+fn grapheme_preference_sets_the_initial_and_reset_mode_but_programs_can_override_it() {
+    let mut config = Config::new(Size::new(20, 2));
+    config.grapheme_clustering = true;
+    let mut t = terminal_with(config);
+    assert_eq!(
+        feed(
+            &mut t,
+            b"\x1b[?2027$p\x1b[?2027l\x1b[?2027$p\x1bc\x1b[?2027$p"
+        ),
+        [
+            reply("\x1b[?2027;1$y"),
+            reply("\x1b[?2027;2$y"),
+            witty_vt::Event::Reset,
+            reply("\x1b[?2027;1$y")
+        ]
+    );
+}

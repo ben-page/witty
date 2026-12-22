@@ -758,6 +758,8 @@ pub struct Settings {
     pub keyboard: KeyboardSettings,
     /// Scrollback history per terminal (at most 1,000,000). Default 10,000.
     pub scrollback_lines: usize,
+    /// Start new terminals with Unicode grapheme clustering (mode 2027). Default off.
+    pub grapheme_clustering: bool,
     /// Emoji font family, at most [`MAX_FONT_FALLBACK_BYTES`] bytes with no
     /// NUL. An empty name in the file loads as the default
     /// (`emoji_font_or_default`). Default `Noto Color Emoji`.
@@ -818,6 +820,7 @@ impl Default for Settings {
             cursor: CursorSettings::default(),
             keyboard: KeyboardSettings::default(),
             scrollback_lines: 10_000,
+            grapheme_clustering: false,
             ui_font: None,
             emoji_font: DEFAULT_EMOJI_FONT.to_owned(),
             keys: KeyOverrides::default(),
@@ -905,6 +908,7 @@ impl Settings {
             cursor,
             keyboard,
             scrollback_lines,
+            grapheme_clustering,
             ui_font,
             emoji_font,
             keys,
@@ -936,6 +940,7 @@ impl Settings {
         add("cursor", cursor.problems());
         add("keyboard", keyboard.problems());
         add("scrollback_lines", scrollback_problems(scrollback_lines));
+        add("grapheme_clustering", no_rules(grapheme_clustering));
         add("ui_font", ui_font_problems(ui_font));
         add("emoji_font", emoji_font_problems(emoji_font));
         add("keys", keys.problems());

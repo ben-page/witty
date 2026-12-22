@@ -90,13 +90,12 @@ impl Terminals {
                 message: "the keeper handed over no such terminal".to_owned(),
             });
         };
-        let emulator = self.shells.emulator();
+        let emulator = self.shells.adoption_settings();
         let spec = AdoptSpec {
             master,
             pidfd,
             pid,
-            scrollback: emulator.scrollback,
-            kitty_keyboard: emulator.kitty_keyboard,
+            emulator,
             exit,
             paused: false,
             screen: None,
@@ -127,7 +126,7 @@ impl Terminals {
         mut screens: std::collections::BTreeMap<TerminalId, Vec<u8>>,
         now: Instant,
     ) -> Result<Vec<TerminalId>, String> {
-        let emulator = self.shells.emulator();
+        let emulator = self.shells.adoption_settings();
         for Orphan {
             id,
             pid,
@@ -140,8 +139,7 @@ impl Terminals {
                 master,
                 pidfd,
                 pid,
-                scrollback: emulator.scrollback,
-                kitty_keyboard: emulator.kitty_keyboard,
+                emulator,
                 exit,
                 paused: true,
                 screen: screens.remove(&id),

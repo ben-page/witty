@@ -56,9 +56,12 @@ impl Shells {
         self.integration_dir = dir;
     }
 
-    /// The emulator settings of new terminals, and of those taken over.
-    pub(super) fn emulator(&self) -> EmulatorSettings {
-        self.emulator
+    /// A terminal taken over gets its colors when the router knows its profile.
+    pub(super) fn adoption_settings(&self) -> EmulatorSettings {
+        EmulatorSettings {
+            colors: None,
+            ..self.emulator
+        }
     }
 
     /// The shell new terminals start.

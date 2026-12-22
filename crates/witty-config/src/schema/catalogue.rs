@@ -590,6 +590,17 @@ static ENTRIES: &[Entry] = &[
         write: |s, v| set_int(&mut s.scrollback_lines, v),
     },
     Entry {
+        key: "grapheme_clustering",
+        category: Category::Terminal,
+        label: "Grapheme clustering",
+        hint: Some("Join emoji sequences. Some apps may misplace the cursor."),
+        kind: Kind::Switch,
+        applies: Applies::NewTerminals,
+        previews: false,
+        read: |s| SettingValue::Bool(s.grapheme_clustering),
+        write: |s, v| set_bool(&mut s.grapheme_clustering, v),
+    },
+    Entry {
         key: "selection.word_chars",
         category: Category::Terminal,
         label: "Word characters",

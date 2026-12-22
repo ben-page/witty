@@ -51,6 +51,7 @@ impl Router {
             shell = ?s.shell,
             scrollback = s.emulator.scrollback,
             kitty_keyboard = s.emulator.kitty_keyboard,
+            grapheme_clustering = s.emulator.grapheme_clustering,
             shell_integration = s.shell_integration,
             "settings changed"
         );
@@ -112,6 +113,7 @@ mod tests {
                 colors: None,
                 scrollback: 77,
                 kitty_keyboard: false,
+                grapheme_clustering: true,
             },
             shell_integration: true,
             status: StatusThresholds {

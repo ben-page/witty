@@ -15,7 +15,7 @@ use portable_pty::{Child, CommandBuilder, PtySize, native_pty_system};
 use witty_core::TerminalId;
 use witty_platform::{ProcessHandle, dup_master_fd, pty_size, set_pty_size};
 use witty_pty::{EXIT_CODE_WAIT, PtySpawner};
-use witty_term::ports::{AdoptSpec, TerminalIo, TerminalSpawner};
+use witty_term::ports::{AdoptSpec, EmulatorSettings, TerminalIo, TerminalSpawner};
 use witty_term::{EventBatch, TermState};
 
 /// How long a test waits for something another thread does before failing.
@@ -59,8 +59,10 @@ fn orphan(argv: &[&str], cols: u16, rows: u16) -> Orphaned {
             master: adopted,
             pidfd,
             pid,
-            scrollback: 100,
-            kitty_keyboard: true,
+            emulator: EmulatorSettings {
+                scrollback: 100,
+                ..EmulatorSettings::default()
+            },
             exit: exit_rx,
             paused: false,
             screen: None,

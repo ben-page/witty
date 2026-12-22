@@ -143,6 +143,7 @@ Settings are in tables. Top-level keys come first in the file, before any `[tabl
 | Setting | Default | Range |
 |---|---|---|
 | `scrollback_lines` | `10000` | 0 to 1,000,000; lines of history per terminal; applies to terminals started after a change |
+| `grapheme_clustering` | `false` | `true` or `false`. Start with Unicode grapheme clustering (mode 2027). Applies to terminals started after a change. |
 | `ui_font` | `"Inter"` | family for menus, tabs and dialogs, at most 128 bytes with no NUL. Empty or unavailable uses bundled Inter |
 | `emoji_font` | `"Noto Color Emoji"` | a font family name, at most 128 bytes with no NUL; empty is the default |
 | `shell` | none (your login shell) | a list: the program, then its arguments; the program must not be empty; up to 256 entries, each up to 4096 bytes with no NUL; applies to terminals started after a change |
@@ -154,6 +155,11 @@ group them, and outside quotes a backslash escapes the next character. Nothing e
 typed. A list from the file is shown joined back, with quotes around the words that need them. Blank uses your login
 shell. When the dialog changes the list, it writes it on one line: a comment after the list stays, but comments
 inside a multi-line list are lost.
+
+Turn on **Settings → Terminal → Grapheme clustering** to join emoji sequences such as 👍🏽 and 👨‍👩‍👧.
+Each takes two cells with clustering on. This also affects other Unicode text. Some shells and editors
+count the characters separately and can misplace the cursor, so Witty leaves clustering off by default.
+Programs can turn mode 2027 on or off. A full terminal reset restores the terminal’s starting preference.
 
 Scrollback keeps what scrolls off the top of the screen. Text scrolled inside a region smaller than the screen
 (a program that pins a status row, such as a status line under a pager) is not kept in scrollback. Narrowing a

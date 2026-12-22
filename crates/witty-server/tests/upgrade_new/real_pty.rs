@@ -39,6 +39,7 @@ fn spawn_old(script: &str) -> (Box<dyn TerminalIo>, Receiver<Option<i32>>) {
             colors: None,
             scrollback: 100,
             kitty_keyboard: false,
+            grapheme_clustering: false,
         },
         ..SpawnSpec::default()
     };

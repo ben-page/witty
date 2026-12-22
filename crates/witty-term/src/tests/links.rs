@@ -1,5 +1,6 @@
 //! Link lookup (OSC 8 first, then the detector) and the OSC 7 host.
 
+use crate::ports::EmulatorSettings;
 use witty_core::{DetectedKind, RawLink};
 use witty_protocol::Pos;
 use witty_vt::LineText;
@@ -241,8 +242,11 @@ fn a_handed_over_screen_keeps_what_was_printed_elsewhere() {
     let restored = TermState::from_vt(
         20,
         5,
-        1000,
-        false,
+        EmulatorSettings {
+            scrollback: 1000,
+            kitty_keyboard: false,
+            ..EmulatorSettings::default()
+        },
         &t.state_as_vt(),
         std::time::Instant::now(),
     );

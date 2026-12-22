@@ -2,6 +2,7 @@
 
 use super::{feed, term, writes};
 use crate::TermState;
+use crate::ports::EmulatorSettings;
 
 #[test]
 fn da_query_produces_a_reply_and_no_event() {
@@ -128,8 +129,19 @@ fn graphics_and_other_replies_preserve_input_order_at_every_split() {
 /// The old server may have resized the terminal and stopped before it sent the report.
 #[test]
 fn a_restored_subscriber_is_owed_one_size_report() {
-    let restored =
-        |bytes: &[u8]| TermState::from_vt(20, 5, 50, false, bytes, std::time::Instant::now());
+    let restored = |bytes: &[u8]| {
+        TermState::from_vt(
+            20,
+            5,
+            EmulatorSettings {
+                scrollback: 50,
+                kitty_keyboard: false,
+                ..EmulatorSettings::default()
+            },
+            bytes,
+            std::time::Instant::now(),
+        )
+    };
     let mut old = term();
     writes(&mut old, "\x1b[?2048h");
     let mut new = restored(&old.state_as_vt());

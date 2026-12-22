@@ -13,7 +13,7 @@ use witty_core::TerminalId;
 use witty_platform::{ProcessHandle, pty_size};
 use witty_term::TermEvent;
 use witty_term::ports::{
-    AdoptSpec, PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
+    AdoptSpec, EmulatorSettings, PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
 };
 
 use super::{ScriptedSpawner, TerminalScript};
@@ -155,8 +155,7 @@ fn handoff(io: &dyn TerminalIo, exit: Receiver<Option<i32>>) -> AdoptSpec {
         master,
         pidfd,
         pid: io.shell_pid(),
-        scrollback: 0,
-        kitty_keyboard: true,
+        emulator: EmulatorSettings::default(),
         exit,
         screen: Some(io.shared().with(|s| s.state_as_vt())),
         paused: true,
@@ -204,8 +203,7 @@ pub fn rejected_adoption<T: TerminalSpawner + ?Sized>(spawner: &T, id: TerminalI
         master,
         pidfd,
         pid: 1 << 30,
-        scrollback: 0,
-        kitty_keyboard: true,
+        emulator: EmulatorSettings::default(),
         exit: unbounded().1,
         screen: None,
         paused: false,

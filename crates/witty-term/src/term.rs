@@ -12,6 +12,7 @@ use crate::events::Events;
 use crate::modes::{modes_of, shape_of};
 use crate::notify::Osc99;
 use crate::policy::engine_config;
+use crate::ports::EmulatorSettings;
 use crate::wire::from_wire;
 
 /// Something the terminal wants the server to act on, produced by [`TermState::feed`] into an
@@ -119,7 +120,7 @@ impl TermState {
     /// A blank terminal of `cols` x `rows` (each at least 1) keeping `scrollback` history lines.
     ///
     /// The kitty keyboard protocol is off, as in [`with_kitty_keyboard`](Self::with_kitty_keyboard)
-    /// with `false`; production terminals come from that constructor, so this is for tests and benches.
+    /// with `false`. Production terminals use [`with_settings`](Self::with_settings).
     #[must_use]
     pub fn new(cols: u16, rows: u16, scrollback: usize) -> Self {
         Self::with_kitty_keyboard(cols, rows, scrollback, false)
@@ -135,7 +136,24 @@ impl TermState {
         scrollback: usize,
         kitty_keyboard: bool,
     ) -> Self {
-        let term = witty_vt::Terminal::new(engine_config(cols, rows, scrollback, kitty_keyboard));
+        Self::with_settings(
+            cols,
+            rows,
+            EmulatorSettings {
+                scrollback,
+                kitty_keyboard,
+                ..EmulatorSettings::default()
+            },
+        )
+    }
+
+    /// A blank terminal with the settings chosen for this launch.
+    #[must_use]
+    pub fn with_settings(cols: u16, rows: u16, settings: EmulatorSettings) -> Self {
+        let mut term = witty_vt::Terminal::new(engine_config(cols, rows, settings));
+        if let Some(colors) = settings.colors {
+            let _ = term.set_colors(colors);
+        }
         Self {
             term,
             osc99: Osc99::default(),
@@ -144,7 +162,7 @@ impl TermState {
     }
 
     /// A terminal whose state is `bytes`, another terminal's [`state_as_vt`](Self::state_as_vt), parsed at `now`
-    /// into a fresh one built as [`with_kitty_keyboard`](Self::with_kitty_keyboard) builds it: the size,
+    /// into a fresh one built by [`with_settings`](Self::with_settings). The size,
     /// scrollback and kitty keyboard setting are the ones the bytes were written for, which they do not carry.
     ///
     /// The events the parse makes (the title, the working directory, replayed shell marks) are dropped: whoever
@@ -157,15 +175,20 @@ impl TermState {
     pub fn from_vt(
         cols: u16,
         rows: u16,
-        scrollback: usize,
-        kitty_keyboard: bool,
+        settings: EmulatorSettings,
         bytes: &[u8],
         now: Instant,
     ) -> Self {
-        let mut state = Self::with_kitty_keyboard(cols, rows, scrollback, kitty_keyboard);
+        let mut state = Self::with_settings(cols, rows, settings);
         // Only a snapshot can carry the verdict. Never interpret this property in live output.
         state.pending_elsewhere = bytes.starts_with(PENDING_ELSEWHERE);
-        state.feed(bytes, now, &mut EventBatch::new());
+        // Older snapshots assume legacy widths at the start of replay, even when the
+        // receiving server now defaults to clustering. The snapshot restores the live mode.
+        let mut discarded = EventBatch::new();
+        if settings.grapheme_clustering {
+            state.feed(b"\x1b[?2027l", now, &mut discarded);
+        }
+        state.feed(bytes, now, &mut discarded);
         state.request_size_report();
         state
     }

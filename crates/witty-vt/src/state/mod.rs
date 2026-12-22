@@ -83,6 +83,12 @@ impl State {
         }
     }
 
+    fn initial_modes(config: &Config) -> Modes {
+        let mut modes = Modes::default();
+        modes.set_dec(DecMode::Graphemes, config.grapheme_clustering);
+        modes
+    }
+
     pub(crate) fn new(config: Config) -> Self {
         Self {
             cell_pixels: None,
@@ -90,7 +96,7 @@ impl State {
             graphics: crate::ops::graphics::Graphics::default(),
             colors: crate::colors::Colors::default(),
             screens: Screens::new(&config),
-            modes: Modes::default(),
+            modes: Self::initial_modes(&config),
             styles: Styles::new(),
             links: Links::new(),
             cursor_style: CursorStyle::default(),
@@ -123,7 +129,7 @@ impl State {
     /// The destructuring names every field, so a field added to `State` must be placed here.
     pub(crate) fn reset(&mut self) {
         let Self {
-            config: _,
+            config,
             cell_pixels: _,
             size_report_due,
             graphics,
@@ -145,7 +151,7 @@ impl State {
         screens.reset();
         graphics.reset();
         let kept = KEPT_BY_RIS.map(|mode| (mode, modes.dec(mode)));
-        *modes = Modes::default();
+        *modes = Self::initial_modes(config);
         for (mode, on) in kept {
             modes.set_dec(mode, on);
         }

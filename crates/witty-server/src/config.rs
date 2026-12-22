@@ -223,6 +223,7 @@ impl LiveSettings {
                 colors: None,
                 scrollback: DEFAULT_SCROLLBACK,
                 kitty_keyboard: true,
+                grapheme_clustering: false,
             },
             shell_integration: true,
             status: StatusThresholds::default(),

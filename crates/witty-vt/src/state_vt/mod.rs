@@ -28,6 +28,11 @@ use crate::state::{Charsets, DecMode, State, TitleState};
 /// Of each screen's history only the newest `cap` rows are written ([`held_rows`]): a reflow may leave more, but the
 /// target reads the rows into a history held to the same cap, so it would drop the rest.
 pub(crate) fn write(state: &State, parser: &Parser, dcs: &[u8], out: &mut Vec<u8>) {
+    // Row replay enables clustering only for the tails of stored clusters. The live mode
+    // is restored after the rows, even when the program disabled it at startup.
+    if state.config.grapheme_clustering {
+        modes::write_dec(out, DecMode::Graphemes, false);
+    }
     let primary = state.screens.get(ScreenKind::Primary);
     let grid = &primary.grid;
     let mut writer = rows::Writer {

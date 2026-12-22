@@ -21,6 +21,7 @@ fn base() -> LiveSettings {
             colors: None,
             scrollback: 1000,
             kitty_keyboard: true,
+            grapheme_clustering: false,
         },
         shell_integration: true,
         status: StatusThresholds::default(),
@@ -216,4 +217,24 @@ fn desktop_theme_applies_only_to_paired_profiles_from_a_focused_window() {
     c.send(&ClientMsg::DesktopTheme { light: None });
     c.sync();
     assert_eq!(paired.take_replies(), b"\x1b[?997;1n");
+}
+
+#[test]
+fn grapheme_clustering_applies_to_new_terminals_only() {
+    let (server, spawner, live) = TestServer::scripted_live(|cfg| cfg.settings = base());
+    let (mut c, first) = attach(&server);
+    let mut settings = base();
+    settings.emulator.grapheme_clustering = true;
+    live.send(settings).expect("send");
+    c.send(&ClientMsg::NewTab { cwd_from: None });
+    let ws = c.wait_workspace(|w| w.tabs.len() == 2);
+    let second = active_terms(&ws)[0];
+    for (id, expected) in [
+        (first, "\x1b[1;5R\x1b[1;11R"),
+        (second, "\x1b[1;3R\x1b[1;5R"),
+    ] {
+        let s = script(&spawner, id);
+        s.output("👍🏽\x1b[6n👨‍👩‍👧\x1b[6n".as_bytes());
+        assert_eq!(s.take_replies(), expected.as_bytes());
+    }
 }

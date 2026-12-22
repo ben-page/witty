@@ -14,7 +14,7 @@ use witty_core::TerminalId;
 use witty_pty::PtySpawner;
 use witty_pty::testing::{ScriptedSpawner, TerminalScript};
 use witty_term::TermEvent;
-use witty_term::ports::{TerminalSink, TerminalSpawner};
+use witty_term::ports::{EmulatorSettings, TerminalSink, TerminalSpawner};
 
 /// How long a test waits for something another thread does before failing.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -295,8 +295,10 @@ fn adopt_spec(exit: crossbeam_channel::Receiver<Option<i32>>) -> witty_term::por
         master: null(),
         pidfd: null(),
         pid: 4242,
-        scrollback: 10,
-        kitty_keyboard: true,
+        emulator: EmulatorSettings {
+            scrollback: 10,
+            ..EmulatorSettings::default()
+        },
         exit,
         paused: false,
         screen: None,

@@ -225,6 +225,7 @@ impl<'a> Loader<'a> {
             "tabs" => take!(tabs),
             "cursor" => take!(cursor),
             "keyboard" => take!(keyboard),
+            "grapheme_clustering" => take!(grapheme_clustering, no_rules),
             "scrollback_lines" => take!(scrollback_lines, scrollback_problems),
             "ui_font" => take!(ui_font, ui_font_problems, |name: Option<String>| name
                 .as_deref()

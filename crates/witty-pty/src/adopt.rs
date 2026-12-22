@@ -19,7 +19,7 @@ use witty_core::TerminalId;
 use witty_platform::{
     ProcessHandle, Signal, pty_cell_pixels, pty_size, set_pty_size, signal_group,
 };
-use witty_term::ports::{AdoptSpec, EmulatorSettings, PtyError, TerminalSink};
+use witty_term::ports::{AdoptSpec, PtyError, TerminalSink};
 
 use crate::io::{Started, TerminalHandle, io_err};
 
@@ -46,8 +46,7 @@ impl TerminalHandle {
             master,
             pidfd,
             pid,
-            scrollback,
-            kitty_keyboard,
+            emulator,
             exit,
             paused,
             screen,
@@ -73,11 +72,7 @@ impl TerminalHandle {
             cols,
             rows,
             cell_pixels,
-            emulator: EmulatorSettings {
-                colors: None,
-                scrollback,
-                kitty_keyboard,
-            },
+            emulator,
             exit_code: Box::new(move || keeper_code(id, &exit)),
             paused,
             screen: screen.map(|vt| (vt, now)),

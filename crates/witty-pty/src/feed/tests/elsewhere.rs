@@ -218,8 +218,11 @@ fn adopt(screen: &[u8]) -> Fixture {
     new.feeder.state = SharedTerm::new(TermState::from_vt(
         80,
         24,
-        100,
-        false,
+        witty_term::ports::EmulatorSettings {
+            scrollback: 100,
+            kitty_keyboard: false,
+            ..witty_term::ports::EmulatorSettings::default()
+        },
         screen,
         Instant::now(),
     ));

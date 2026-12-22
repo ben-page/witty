@@ -68,6 +68,9 @@ preserves aspect ratio when both dimensions are set. The side margins measured 1
 user preference. With `ligatures = true` under `[font]`, the samples `->`, `=>`, `!=`, `===`, `<=`, `>=`
 and `::` all changed shape. The same bundled font supports both presentations.
 
+To start new terminals with clustering on, enable **Settings → Terminal → Grapheme clustering**
+([settings guide](../user/settings.md#top-level)). For a temporary check, use the sequence below.
+
 With [mode 2027](witty-vt/operations.md#grapheme-clusters-and-margins) enabled before running the script
 (`printf '\033[?2027h'`), all four emoji appeared as single glyphs and every bar aligned. Reset with
 `printf '\033[?2027l'`. To separate cell width from drawing, the PTY probe printed each sample from

@@ -219,18 +219,13 @@ pub(crate) fn io_err(id: TerminalId, op: &'static str, source: io::Error) -> Pty
 fn first_state(
     (cols, rows): (u16, u16),
     cell_pixels: Option<(u16, u16)>,
-    emulator: &EmulatorSettings,
+    emulator: EmulatorSettings,
     screen: Option<(Vec<u8>, Instant)>,
 ) -> TermState {
-    let (scrollback, kitty_keyboard) = (emulator.scrollback, emulator.kitty_keyboard);
     let mut state = match screen {
-        Some((vt, now)) => TermState::from_vt(cols, rows, scrollback, kitty_keyboard, &vt, now),
-        None => TermState::with_kitty_keyboard(cols, rows, scrollback, kitty_keyboard),
+        Some((vt, now)) => TermState::from_vt(cols, rows, emulator, &vt, now),
+        None => TermState::with_settings(cols, rows, emulator),
     };
-    if let Some(colors) = emulator.colors {
-        // A fresh terminal has no earlier preference, so there is no change to report.
-        let _ = state.set_colors(colors);
-    }
     if let Some((width, height)) = cell_pixels {
         state.set_cell_pixels(width, height);
     }
@@ -334,7 +329,7 @@ impl TerminalHandle {
             Arc::new(Waker::new().map_err(|e| io_err(id, "create the reader's waker", e))?);
         let gate = Arc::new(Gate::new(paused));
 
-        let state = SharedTerm::new(first_state((cols, rows), cell_pixels, &emulator, screen));
+        let state = SharedTerm::new(first_state((cols, rows), cell_pixels, emulator, screen));
         let (writer_tx, writer_rx) = unbounded::<WriterMsg>();
         let pending_reply = Arc::new(AtomicUsize::new(0));
         let unwritten = Arc::new(Unwritten::default());

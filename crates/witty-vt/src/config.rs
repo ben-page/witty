@@ -38,6 +38,8 @@ pub struct Config {
     pub size: Size,
     /// The most rows kept in the primary screen's history.
     pub scrollback: usize,
+    /// Initial value of DEC mode 2027, also restored by a full reset. Programs can change it.
+    pub grapheme_clustering: bool,
     /// What the terminal answers to identification queries.
     pub identity: Identity,
     /// The replies the terminal may send; a reply of any other kind is not produced.
@@ -54,6 +56,7 @@ impl Config {
         Self {
             size,
             scrollback: 10_000,
+            grapheme_clustering: false,
             identity: Identity::default(),
             replies: ReplyKinds::V1_DEFAULT,
             features: Features::default(),

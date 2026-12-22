@@ -10,6 +10,12 @@ the same `Config`, so a server upgrade hands each terminal over as plain VT (ADR
 and the parser only when called and writes only sequences the engine already parses; `feed` does no extra work for it.
 `witty-term` exposes it as `TermState::state_as_vt`, which does not carry OSC 99 chunks still being assembled.
 
+Replay starts with mode 2027 off so adjacent characters keep their original cells. When clustering
+is the configured default, the writer first disables it. The receiving adapter also starts replay
+with clustering off to handle older snapshots or a changed preference. Each stored cluster enables
+the mode for its own trailing characters. After the rows, the writer restores the program’s mode.
+A later full reset uses the receiving server’s preference.
+
 **Output order.**
 
 1. The primary's saved cursor (`ESC 7`, or `?1048h` when `?1048` is set, which saves the same) and its kitty keyboard

@@ -10,9 +10,7 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, RecvTimeoutError, unbounded};
 use parking_lot::Mutex;
 use witty_core::TerminalId;
-use witty_term::ports::{
-    AdoptSpec, EmulatorSettings, PtyError, SharedTerm, SpawnSpec, TerminalIo, TerminalSink,
-};
+use witty_term::ports::{AdoptSpec, PtyError, SharedTerm, SpawnSpec, TerminalIo, TerminalSink};
 use witty_term::{EventBatch, TermState};
 
 use crate::feed::{BATCH, Elsewhere, Feeder, Front, Source, Wait, WriterMsg};
@@ -99,15 +97,11 @@ struct Taken {
 impl TerminalScript {
     /// A terminal spawned from `spec`, reporting to `sink`.
     pub(super) fn start(id: TerminalId, spec: &SpawnSpec, sink: Arc<dyn TerminalSink>) -> Self {
-        let state = SharedTerm::new(TermState::with_kitty_keyboard(
+        let state = SharedTerm::new(TermState::with_settings(
             spec.cols,
             spec.rows,
-            spec.emulator.scrollback,
-            spec.emulator.kitty_keyboard,
+            spec.emulator,
         ));
-        if let Some(colors) = spec.emulator.colors {
-            state.with(|s| s.set_colors(colors));
-        }
         let (writer_tx, queue) = unbounded();
         let shell_pid = PID_BASE + u32::try_from(id.get() % u64::from(PID_BASE)).unwrap_or(0);
         Self(Arc::new(Inner {
@@ -158,29 +152,13 @@ impl TerminalScript {
         let started = SpawnSpec {
             cols: 80,
             rows: 24,
-            emulator: EmulatorSettings {
-                colors: None,
-                scrollback: spec.scrollback,
-                kitty_keyboard: spec.kitty_keyboard,
-            },
+            emulator: spec.emulator,
             ..SpawnSpec::default()
         };
         let script = Self::start(id, &started, sink);
         if let Some(vt) = spec.screen {
-            let now = spec.now;
-            let EmulatorSettings {
-                scrollback,
-                kitty_keyboard,
-                ..
-            } = started.emulator;
-            let screen = TermState::from_vt(
-                started.cols,
-                started.rows,
-                scrollback,
-                kitty_keyboard,
-                &vt,
-                now,
-            );
+            let screen =
+                TermState::from_vt(started.cols, started.rows, spec.emulator, &vt, spec.now);
             script.0.feeder.state.with(|s| *s = screen);
         }
         script.0.life.lock().paused = spec.paused;

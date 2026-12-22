@@ -21,6 +21,8 @@ pub struct EmulatorSettings {
     /// setting). `Default` is on, like the setting; the server's specs set it
     /// from its config.
     pub kitty_keyboard: bool,
+    /// Start in grapheme clustering mode (2027), also restored by a full reset.
+    pub grapheme_clustering: bool,
     /// The server-selected color scheme before the first byte is parsed.
     pub colors: Option<crate::TerminalColors>,
 }
@@ -30,6 +32,7 @@ impl Default for EmulatorSettings {
         Self {
             scrollback: 0,
             kitty_keyboard: true,
+            grapheme_clustering: false,
             colors: None,
         }
     }
@@ -76,10 +79,8 @@ pub struct AdoptSpec {
     pub pidfd: OwnedFd,
     /// The program's pid: the terminal's [`TerminalIo::shell_pid`].
     pub pid: u32,
-    /// Scrollback lines kept by the emulator.
-    pub scrollback: usize,
-    /// Whether the terminal speaks the kitty keyboard protocol.
-    pub kitty_keyboard: bool,
+    /// Settings for the emulator that takes over the PTY.
+    pub emulator: EmulatorSettings,
     /// The program's exit code, from the keeper: its parent died with the old server, so only the keeper reaps
     /// it. `None` for a program a signal ended; disconnected without a code when the keeper is gone.
     pub exit: Receiver<Option<i32>>,
@@ -87,7 +88,7 @@ pub struct AdoptSpec {
     /// from one that still runs never reads the PTY while the other may.
     pub paused: bool,
     /// The screen the old server handed over: its `TermState::state_as_vt`, for an emulator built with this
-    /// spec's scrollback and kitty keyboard setting at the PTY's size. `None` starts it blank, and its program is
+    /// spec's emulator settings at the PTY's size. `None` starts it blank, and its program is
     /// asked to redraw (`SIGWINCH`); with a screen it is not.
     pub screen: Option<Vec<u8>>,
     /// The time a screen handed over is parsed at: a synchronized update it begins holds the frame from here. The

@@ -1,5 +1,6 @@
 //! Encoded rows, cursor, styles, wide cells and graphemes.
 
+use crate::ports::EmulatorSettings;
 use std::fmt::Write as _;
 
 use witty_protocol::{Color, CursorShape, RowBuilder};
@@ -398,7 +399,17 @@ fn from_vt_recreates_the_state_as_vt_output() {
         "\x1b]2;build\x07\x1b[1;31mred\x1b[0m plain\x1b[>1u\x1b[?1049h\x1b[2;3Halt\x1b[?1049l\x1b[4m\x1b[3;7H",
     );
     let written = t.state_as_vt();
-    let restored = TermState::from_vt(20, 5, 50, true, &written, std::time::Instant::now());
+    let restored = TermState::from_vt(
+        20,
+        5,
+        EmulatorSettings {
+            scrollback: 50,
+            kitty_keyboard: true,
+            ..EmulatorSettings::default()
+        },
+        &written,
+        std::time::Instant::now(),
+    );
     assert_eq!(restored.state_as_vt(), written);
     assert_eq!(screen_text(&restored, 20, 5), screen_text(&t, 20, 5));
     assert_eq!(restored.cursor(), t.cursor());
@@ -411,8 +422,19 @@ fn handoff_header_survives_replay_but_live_output_cannot_set_it() {
     let old = source.state_as_vt();
     let header = b"\x1b]633;P;WittyPendingElsewhere=1\x1b\\";
     let new = [header.as_slice(), &old].concat();
-    let restore =
-        |bytes: &[u8]| TermState::from_vt(20, 5, 1000, false, bytes, std::time::Instant::now());
+    let restore = |bytes: &[u8]| {
+        TermState::from_vt(
+            20,
+            5,
+            EmulatorSettings {
+                scrollback: 1000,
+                kitty_keyboard: false,
+                ..EmulatorSettings::default()
+            },
+            bytes,
+            std::time::Instant::now(),
+        )
+    };
     assert_eq!(restore(&old).state_as_vt(), old);
 
     // Old servers feed all the bytes to the unchanged engine, as for live output. The property is
@@ -431,4 +453,26 @@ fn handoff_header_survives_replay_but_live_output_cannot_set_it() {
         assert!(screen_text(t, 20, 5).starts_with("beforeafter"));
     }
     assert_eq!(restored.term.state_as_vt(), legacy.term.state_as_vt());
+}
+
+#[test]
+fn a_new_grapheme_preference_does_not_reinterpret_an_old_screen() {
+    let mut source = term();
+    feed(&mut source, "👍🏽!");
+    let settings = EmulatorSettings {
+        grapheme_clustering: true,
+        ..EmulatorSettings::default()
+    };
+    let mut restored = TermState::from_vt(
+        20,
+        5,
+        settings,
+        &source.state_as_vt(),
+        std::time::Instant::now(),
+    );
+    assert_eq!(decoded_row(&restored, 0, 20)[4].text, "!");
+    feed(&mut restored, "\r\n👍🏽");
+    assert_eq!(restored.cursor().col, 4);
+    feed(&mut restored, "\x1bc👍🏽");
+    assert_eq!(restored.cursor().col, 2);
 }

@@ -182,3 +182,12 @@ fn decst8c_round_trip_carries_only_stops_in_the_current_width() {
 fn overrides_reverse_video_and_subscriptions_round_trip() {
     assert_round_trips(&small(), b"\x1b[?5;2031;2048h\x1b]4;12;#ddeeff;231;rgb:f/0/1\x07\x1b]10;#123456;#abcdef;#8899ff\x07\x1b[4:4;58:5:12mX");
 }
+
+#[test]
+fn grapheme_preference_keeps_legacy_cells_separate_during_replay() {
+    let mut config = small();
+    config.grapheme_clustering = true;
+    for input in ["\x1b[?2027l👍🏽!", "\x1b[?2027l👍🏽!\x1b[?2027h👍🏽!"] {
+        assert_text_round_trips(&config, input.as_bytes());
+    }
+}

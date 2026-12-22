@@ -864,6 +864,7 @@ fn shell_arguments_are_capped() {
 /// Every top-level key, each set to a valid value other than its default.
 const EVERY_KEY: &str = "\
 scrollback_lines = 500
+grapheme_clustering = true
 emoji_font = \"Twemoji\"
 ui_font = \"Example\"
 shell = [\"/bin/zsh\"]
@@ -933,6 +934,7 @@ fn every_top_level_key_loads_into_its_field() {
         cursor,
         keyboard,
         scrollback_lines,
+        grapheme_clustering,
         ui_font,
         emoji_font,
         keys,
@@ -963,6 +965,10 @@ fn every_top_level_key_loads_into_its_field() {
         ("cursor", *cursor != d.cursor),
         ("keyboard", *keyboard != d.keyboard),
         ("scrollback_lines", *scrollback_lines != d.scrollback_lines),
+        (
+            "grapheme_clustering",
+            *grapheme_clustering != d.grapheme_clustering,
+        ),
         ("ui_font", *ui_font != d.ui_font),
         ("emoji_font", *emoji_font != d.emoji_font),
         ("keys", *keys != d.keys),

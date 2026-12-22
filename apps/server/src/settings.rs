@@ -45,6 +45,7 @@ pub(crate) fn live_settings(s: &witty_config::Settings) -> LiveSettings {
             colors: Some(terminal_colors(&s.colors)),
             scrollback: s.scrollback_lines,
             kitty_keyboard: s.keyboard.kitty_protocol,
+            grapheme_clustering: s.grapheme_clustering,
         },
         shell_integration: s.shell_integration.enabled,
         status: status_thresholds(&s.status),
@@ -114,6 +115,7 @@ mod tests {
         let mut s = witty_config::Settings::default();
         s.shell = Some(vec!["/bin/zsh".into(), "-l".into()]);
         s.scrollback_lines = 321;
+        s.grapheme_clustering = true;
         s.keyboard.kitty_protocol = false;
         s.shell_integration.enabled = false;
         s.status.long_running_secs = 3;
@@ -126,6 +128,7 @@ mod tests {
         assert!(!live.fallback_shells.contains(&live.shell));
         assert!(live.fallback_shells.contains(&vec!["/bin/sh".to_owned()]));
         assert_eq!(live.emulator.scrollback, 321);
+        assert!(live.emulator.grapheme_clustering);
         assert!(!live.emulator.kitty_keyboard);
         assert!(!live.shell_integration);
         assert_eq!(live.status, status_thresholds(&s.status));

@@ -87,6 +87,7 @@ pub fn launch_args(
             colors: None,
             scrollback: 1000,
             kitty_keyboard: false,
+            grapheme_clustering: false,
         },
         env: vec![
             ("HOME".into(), at("")),
