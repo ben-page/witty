@@ -20,3 +20,4 @@ topic. Keep each file under 25 KB: one at the limit splits by topic.
 | The terminal's state as VT bytes for a handoff, and what is not carried | [`witty-vt/state-writer.md`](witty-vt/state-writer.md) |
 | The speed and memory gate against rio-vt, and measuring a fix | [`witty-vt/measuring.md`](witty-vt/measuring.md) |
 | The `witty-term` adapter, and input, positions and queries over the wire | [`witty-vt/embedding.md`](witty-vt/embedding.md) |
+| Linux rendering, clipboard, hyperlink and protocol results against Terminal Ninja | [`terminal-ninja.md`](terminal-ninja.md) |
