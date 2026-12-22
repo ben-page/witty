@@ -10,6 +10,10 @@ use crate::{OverviewTerminal, OverviewView, SearchOutcome, ServerMsg, TermUpdate
 
 /// A terminal's profile name holds no NUL (the server leaves such a name out).
 fn check_terminal_view(term: &TerminalView) -> Result<(), CapError> {
+    use crate::ProgressView::{Error, Paused, Running};
+    if let Some(Running(Some(p)) | Paused(Some(p)) | Error(Some(p))) = term.progress {
+        check_len("progress", usize::from(p), 100)?;
+    }
     match &term.profile {
         Some(profile) if profile.contains('\0') => Err(CapError::BadText { field: "profile" }),
         _ => Ok(()),
@@ -167,6 +171,7 @@ pub fn validate_server_msg(msg: &ServerMsg) -> Result<(), CapError> {
         | ServerMsg::WittyMode { .. }
         | ServerMsg::SearchMatches { .. }
         | ServerMsg::HandedOff
+        | ServerMsg::QuickMatches { .. }
         | ServerMsg::Link { .. }
         | ServerMsg::Synced { .. }
         | ServerMsg::Upgrading

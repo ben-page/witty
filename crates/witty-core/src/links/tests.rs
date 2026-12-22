@@ -251,3 +251,90 @@ fn the_token_keeps_what_the_range_trims() {
     let d = detect(l, 2).unwrap();
     assert_eq!((d.range.clone(), d.token.clone()), (1..9, 1..9));
 }
+
+fn detect_all(text: &str) -> impl Iterator<Item = Detected> + '_ {
+    quick_select(text).map(|hint| match hint {
+        Hint::Link(link) => link,
+        Hint::Copy { .. } => panic!("unexpected copy hint"),
+    })
+}
+
+#[test]
+fn hints_keep_the_hover_target_and_original_byte_offsets() {
+    let text = "日本語 Update(src/lib.rs:3:2) [README.md](https://example.org/a_(b))\u{3000}file:///tmp/a. src/別.rs(9)";
+    let matches = detect_all(text).collect::<Vec<_>>();
+    assert_eq!(
+        matches.iter().map(|d| shown(text, d)).collect::<Vec<_>>(),
+        [
+            "src/lib.rs:3:2",
+            "README.md",
+            "https://example.org/a_(b)",
+            "file:///tmp/a",
+            "src/別.rs(9)"
+        ]
+    );
+    for link in matches {
+        for at in link.range.clone() {
+            assert_eq!(detect(text, at).as_ref(), Some(&link));
+        }
+    }
+}
+
+#[test]
+fn hints_cannot_extract_a_path_inside_an_alias_or_url() {
+    let text = "sandbox://[::1]/secret (sandbox:/tmp/ok:5) https://example.org/[test.rs] sandbox:bad[/secret]";
+    let matches = detect_all(text).collect::<Vec<_>>();
+    assert_eq!(matches.len(), 2);
+    assert_eq!(matches[0].kind, path("/tmp/ok", Some(5), None));
+    assert_eq!(shown(text, &matches[1]), "https://example.org/[test.rs]");
+}
+
+#[test]
+fn dense_hint_tokens_stop_at_the_callers_limit() {
+    let text = format!(
+        "{}{}{}",
+        "(".repeat(1000),
+        "[x.rs]".repeat(500),
+        "http://".repeat(500)
+    );
+    let links = detect_all(&text).take(8).collect::<Vec<_>>();
+    assert_eq!(links.len(), 8);
+    assert_eq!(links[7].range, 1043..1047);
+    assert_eq!(detect_all(&text).count(), 501);
+}
+
+#[test]
+fn addresses_and_revisions_can_only_be_copied() {
+    let text = "日 [2001:db8::1]:443 192.0.2.1:22, ::ffff:192.0.2.7 1aBCdef. abcdef0123456789 https://192.0.2.2/0abcdef ./abcdeff";
+    let matches = quick_select(text)
+        .map(|hint| match hint {
+            Hint::Link(link) => (true, &text[link.range]),
+            Hint::Copy { range, .. } => (false, &text[range]),
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        matches,
+        [
+            (false, "2001:db8::1"),
+            (false, "192.0.2.1"),
+            (false, "::ffff:192.0.2.7"),
+            (false, "1aBCdef"),
+            (false, "abcdef0123456789"),
+            (true, "https://192.0.2.2/0abcdef"),
+            (true, "./abcdeff")
+        ]
+    );
+}
+
+#[test]
+fn copy_hints_keep_the_cut_boundary_and_skip_invalid_tokens() {
+    let text = "999.0.0.5 192.0.2.2:65536 12345678 abc123 abcdefg 2aBcDeF, sandbox://[::1]/secret";
+    let hints = quick_select(text).collect::<Vec<_>>();
+    assert_eq!(hints.len(), 1);
+    let Hint::Copy { range, token } = &hints[0] else {
+        panic!("copy hint")
+    };
+    assert_eq!(&text[range.clone()], "2aBcDeF");
+    assert_eq!(&text[token.clone()], "2aBcDeF,");
+    assert_eq!(quick_select(&"a".repeat(65)).count(), 0);
+}

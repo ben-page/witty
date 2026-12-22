@@ -271,6 +271,7 @@ fn the_harness_hands_over_the_ops_of_a_window_unrun() {
         ClientMsg::Scroll { term, delta: 3 },
         ClientMsg::ScrollToBottom { term },
         ClientMsg::ScrollTo { term, at },
+        ClientMsg::ScrollToTop { term, at },
         ClientMsg::ScrollToOffset { term, offset },
     ];
     let acts = [
@@ -282,6 +283,7 @@ fn the_harness_hands_over_the_ops_of_a_window_unrun() {
         TermAct::Scroll(3),
         TermAct::ScrollToBottom,
         TermAct::ScrollTo(at),
+        TermAct::ScrollToTop(at),
         TermAct::ScrollToOffset(offset),
     ];
     let script = h.terminal(t);

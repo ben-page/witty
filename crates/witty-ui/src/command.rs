@@ -78,6 +78,18 @@ pub enum Command {
     Find(TerminalId),
     /// Turn select mode on in a terminal (keyboard select-and-copy).
     SelectMode(TerminalId),
+    /// Label visible links and tokens to copy or open.
+    QuickSelect(TerminalId),
+    /// Move to the previous shell prompt.
+    PreviousPrompt(TerminalId),
+    /// Move to the next shell prompt.
+    NextPrompt(TerminalId),
+    /// Scroll the current command to the top.
+    ScrollCommandToTop(TerminalId),
+    /// Select the current command’s output.
+    SelectCommandOutput(TerminalId),
+    /// Copy the last command’s output.
+    CopyLastOutput(TerminalId),
     /// Font size up.
     FontBigger,
     /// Font size down.

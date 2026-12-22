@@ -372,3 +372,27 @@ fn a_hovered_row_shows_its_tooltip_and_a_running_row_ticks_only_in_view() {
     );
     t.wheel(100_000.0);
 }
+
+#[test]
+fn accessible_activity_rows_follow_the_panel_view() {
+    let mut twins = Twins::new(500, 1.0);
+    twins.sides[0].ctx.enable_accesskit();
+    let labels = |out: FullOutput| {
+        out.platform_output
+            .accesskit_update
+            .unwrap()
+            .nodes
+            .into_iter()
+            .filter(|(_, n)| n.role() == egui::accesskit::Role::Button)
+            .filter_map(|(_, n)| n.label().map(str::to_owned))
+            .collect::<Vec<_>>()
+    };
+    twins.frame(&[]);
+    let bottom = labels(twins.frame(&[]));
+    assert!(bottom.iter().any(|s| s.contains("cargo test 500 ")));
+    assert!(!bottom.iter().any(|s| s.contains("cargo test 1 ")));
+    twins.wheel(100_000.0);
+    let top = labels(twins.frame(&[]));
+    assert!(top.iter().any(|s| s.contains("cargo test 1 ")));
+    assert!(!top.iter().any(|s| s.contains("cargo test 500 ")));
+}

@@ -71,6 +71,7 @@ fn needs_you_count_spans_workspaces_so_a_move_keeps_it() {
 
 fn report(state: ReportState) -> StatusInput {
     StatusInput::Report(StatusReport {
+        progress: None,
         state,
         id: None,
         app: None,
@@ -93,12 +94,16 @@ fn program_exit_drops_working() {
     let shell = h.r.terminals.get(t).expect("its terminal").shell_pid();
     let program = h.terminal(t);
     program.set_foreground(Some(shell + 1));
-    program.output(b"\x1b]7501;state=working\x1b\\");
+    program.output(b"\x1b]7501;state=working:progress=42\x1b\\");
     h.tick(RouterHarness::at(ms(poll)));
     assert_eq!(
         h.r.status.board().status(t),
         Status::Working,
         "the program's report"
+    );
+    assert_eq!(
+        h.r.status.board().progress(t),
+        Some(witty_core::Progress::Running(Some(42)))
     );
 
     // The program exits just after that poll: the next one is due a
@@ -117,6 +122,7 @@ fn program_exit_drops_working() {
         Status::Idle,
         "the poll saw the shell"
     );
+    assert_eq!(h.r.status.board().progress(t), None);
     let idle = h.sent(1).iter().any(|m| {
         matches!(m, witty_protocol::ServerMsg::Workspace(v)
             if v.tabs[0].status == witty_protocol::StatusView::Idle)

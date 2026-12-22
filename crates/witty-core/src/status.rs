@@ -55,6 +55,18 @@ impl Default for StatusThresholds {
     }
 }
 
+/// Terminal progress is independent of attention. A missing percentage
+/// denotes progress whose extent is unknown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Progress {
+    /// Running, possibly indeterminate.
+    Running(Option<u8>),
+    /// Paused.
+    Paused(Option<u8>),
+    /// Error.
+    Error(Option<u8>),
+}
+
 /// The state a program reports (OSC 7501).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReportState {
@@ -75,6 +87,8 @@ pub enum ReportState {
 /// A validated status report.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StatusReport {
+    /// Percentage for Working or Blocked, otherwise absent.
+    pub progress: Option<u8>,
     /// The reported state.
     pub state: ReportState,
     /// The record id; `/` separates levels. `None` is the root record.
@@ -102,6 +116,8 @@ impl StatusReport {
 /// A signal for the engine.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StatusInput {
+    /// An OSC 9;4 progress report, or removal.
+    Progress(Option<Progress>),
     /// A program's report.
     Report(StatusReport),
     /// A desktop notification request; the text is `TerminalNotification::status_text`.
@@ -128,6 +144,7 @@ pub enum StatusInput {
 
 #[derive(Clone, Debug)]
 struct Record {
+    progress: Option<u8>,
     id: Option<String>,
     state: ReportState,
     app: Option<String>,
@@ -208,6 +225,7 @@ struct Burst {
 pub struct StatusEngine {
     t: StatusThresholds,
     records: Vec<Record>,
+    legacy_progress: Option<Progress>,
     counter: u64,
     foreground: Foreground,
     visibility: Visibility,
@@ -230,6 +248,7 @@ impl StatusEngine {
         Self {
             t,
             records: Vec::new(),
+            legacy_progress: None,
             counter: 0,
             foreground: Foreground::Shell,
             visibility: Visibility::Visible,
@@ -275,6 +294,17 @@ impl StatusEngine {
                 .chain(self.attention.is_some().then_some(Status::NeedsYou))
                 .chain(self.new_output.then_some(Status::NewOutput)),
         )
+    }
+
+    /// The loudest active report wins, newest first on ties. A standalone
+    /// OSC 9;4 never overwrites a program status record or its attention.
+    pub fn progress(&self) -> Option<Progress> {
+        self.records
+            .iter()
+            .filter(|r| matches!(r.state, ReportState::Working | ReportState::Blocked))
+            .max_by_key(|r| (r.status(), r.updated))
+            .map(|r| Progress::Running(r.progress))
+            .or(self.legacy_progress)
     }
 
     /// The message to show: from the loudest record that has one, else the notification text.
@@ -326,11 +356,12 @@ impl StatusEngine {
         command.into_iter().chain(quiet).min()
     }
 
-    fn snapshot(&self) -> (Status, Option<String>, Option<String>) {
+    fn snapshot(&self) -> (Status, Option<String>, Option<String>, Option<Progress>) {
         (
             self.status(),
             self.message().map(str::to_owned),
             self.title().map(str::to_owned),
+            self.progress(),
         )
     }
 
@@ -354,6 +385,7 @@ impl StatusEngine {
 
     fn handle(&mut self, input: StatusInput, now: Duration) {
         match input {
+            StatusInput::Progress(progress) => self.set_legacy_progress(progress),
             StatusInput::Report(r) => self.report(r),
             StatusInput::Notification(text) => {
                 if self.may_attract() {
@@ -380,6 +412,7 @@ impl StatusEngine {
                 self.command_result = None;
             }
             StatusInput::Command(CommandEvent::Finished(f)) => {
+                self.legacy_progress = None;
                 if let Some(c) = self.command.take()
                     && c.worked
                 {
@@ -459,6 +492,7 @@ impl StatusEngine {
     }
 
     fn shell_in_foreground(&mut self) {
+        self.legacy_progress = None;
         self.foreground = Foreground::Shell;
         self.records
             .retain(|r| matches!(r.state, ReportState::Done | ReportState::Error));
@@ -472,7 +506,14 @@ impl StatusEngine {
         self.attention = None;
     }
 
+    fn set_legacy_progress(&mut self, progress: Option<Progress>) {
+        if self.records.iter().all(|r| r.result) {
+            self.legacy_progress = progress;
+        }
+    }
+
     fn report(&mut self, r: StatusReport) {
+        self.legacy_progress = None;
         self.counter += 1;
         if r.state == ReportState::Clear {
             match r.id.as_deref() {
@@ -484,6 +525,7 @@ impl StatusEngine {
             return;
         }
         let record = Record {
+            progress: r.progress,
             id: r.id,
             state: r.state,
             app: r.app,

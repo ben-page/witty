@@ -140,11 +140,12 @@ impl RowPaint<'_> {
 
     /// A status-view terminal on two lines: the title, then `sub`, dim and
     /// a point smaller.
-    fn two_lines(&self, text: &RowText) {
-        self.main(&text.main, self.right, self.colors.text);
+    fn two_lines(&self, text: &RowText) -> Rect {
+        let title = self.main(&text.main, self.right, self.colors.text);
         let sub = FontId::proportional(self.font.size - 1.0);
         let y = self.rect.bottom() - ROW_H / 2.0 + 1.0;
         self.fit(&text.sub, self.left, self.right, y, (&sub, self.dim));
+        title
     }
 
     /// The least room `title` keeps: [`TITLE_MIN_W`], or its own width when it
@@ -190,7 +191,7 @@ impl RowPaint<'_> {
     /// folder (a long one loses its start) and the branch (its end). The
     /// folder is left out where it would leave the title less than its least
     /// ([`Self::title_least`]); then the workspace gives way.
-    fn one_line(&self, text: &RowText) {
+    fn one_line(&self, text: &RowText) -> Rect {
         let w = self.rect.width();
         let dim = self.dim;
         let branch_left = self.right - w * BRANCH_SHARE;
@@ -210,14 +211,14 @@ impl RowPaint<'_> {
                 elided::place(&self.painter, prefix, self.left, self.y, dim).right() + PREFIX_GAP
             });
         let style = (&self.font, self.colors.text);
-        self.fit(&text.main, title_left, title_end, self.y, style);
+        self.fit(&text.main, title_left, title_end, self.y, style)
     }
 
     /// A workspace-view terminal: the title, then at the right its status
     /// word in the status's colour with the branch and marks before it. The
     /// branch and marks are left out where they would leave the title less than
     /// its least ([`Self::title_least`]); then the status word gives way.
-    fn workspace_terminal(&self, text: &RowText, status: StatusView) {
+    fn workspace_terminal(&self, text: &RowText, status: StatusView) -> Rect {
         let mut end = self.right;
         let ink = self.colors.status_text.of(status);
         if let (Some(word), Some(ink)) = (text.status_word, ink) {
@@ -244,7 +245,7 @@ impl RowPaint<'_> {
         } else {
             end
         };
-        self.main(&text.main, title_end, self.colors.text);
+        self.main(&text.main, title_end, self.colors.text)
     }
 
     /// A workspace header on one line, all on the band: the name (strong),
@@ -373,16 +374,21 @@ pub(super) fn paint_row(
             fold_triangle(&p.painter, icon, *collapsed, colors.text);
             p.heading(text, colors.strong);
         }
-        Row::Terminal { status, .. } => {
+        Row::Terminal {
+            status, progress, ..
+        } => {
             if let Some(m) = marker(*status) {
                 paint_marker(&p.painter, icon, m);
             }
-            if two {
-                p.two_lines(text);
+            let title = if two {
+                p.two_lines(text)
             } else if text.by_status {
-                p.one_line(text);
+                p.one_line(text)
             } else {
-                p.workspace_terminal(text, *status);
+                p.workspace_terminal(text, *status)
+            };
+            if let Some(progress) = progress {
+                crate::status::paint_progress(&p.painter, title, *progress);
             }
         }
         Row::Workspace { collapsed, .. } => {

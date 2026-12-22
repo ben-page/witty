@@ -51,6 +51,21 @@ pub trait Activator {
 
 /// The platform's view of one client window, on the window's thread.
 pub trait WindowSession {
+    /// Report the drop's position in window points without blocking the
+    /// window thread. Drop the sender unanswered if the position is unknown.
+    /// Motion events can be suppressed during a drag, so some backends
+    /// replace the toolkit position with a fresh query.
+    fn drop_position(
+        &mut self,
+        hover: Option<(f32, f32)>,
+        _pixels_per_point: f32,
+        reply: std::sync::mpsc::Sender<(f32, f32)>,
+    ) {
+        if let Some(pos) = hover {
+            let _ = reply.send(pos);
+        }
+    }
+
     /// Once per frame: takes in what the platform has queued for this window, without blocking.
     fn pump(&mut self, window: &dyn HasDisplayHandle);
 

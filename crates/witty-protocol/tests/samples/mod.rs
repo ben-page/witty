@@ -17,10 +17,11 @@ use witty_protocol::{
     LaunchCwd, LaunchPlace, LaunchSpec, LayoutNode, LayoutView, LinkTargetView, LinkView, Modes,
     MouseEvent, MouseKind, MouseMode, NotificationView, NotifySourceView, OccasionView,
     OverviewRequest, OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace, PatternKind,
-    PlacedView, Pos, PosRange, Run, ScratchView, ScreenView, SearchFrom, SearchOutcome,
-    SearchQuery, ServerMsg, SessionId, SessionView, SpanKind, SplitDir, StatusView, Style,
-    TabContentView, TabId, TabView, TermUpdate, TerminalId, TerminalView, UrgencyView, WindowId,
-    WindowModeView, WireText, WorkspaceId, WorkspaceSummary, WorkspaceTarget, WorkspaceView,
+    PlacedView, Pos, PosRange, ProgressView, Run, ScratchView, ScreenView, SearchFrom,
+    SearchOutcome, SearchQuery, ServerMsg, SessionId, SessionView, SpanKind, SplitDir, StatusView,
+    Style, TabContentView, TabId, TabView, TermUpdate, TerminalId, TerminalView, UrgencyView,
+    WindowId, WindowModeView, WireText, WorkspaceId, WorkspaceSummary, WorkspaceTarget,
+    WorkspaceView,
 };
 
 /// An enum's index table and its samples.
@@ -127,6 +128,7 @@ fn terminal_view() -> TerminalView {
     view.id = term(3);
     view.context = Some(context);
     view.status = StatusView::Working;
+    view.progress = Some(ProgressView::Running(Some(100)));
     view.status_msg = Some(witty_protocol::WireText::cut("busy"));
     view.agent = Some(agent);
     view.profile = Some(witty_protocol::WireName::cut("Claude Code here"));
@@ -853,6 +855,29 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
                 allow: true,
             },
         ),
+        (
+            "DropPaths",
+            ClientMsg::DropPaths {
+                term: term(1),
+                text: WireText::cut("'/a'"),
+            },
+        ),
+        m(
+            "QuickSelect",
+            ClientMsg::QuickSelect {
+                patterns: [witty_protocol::WireText::cut("T-[0-9]+")].into(),
+                term: term(1),
+                request: 1,
+                top: at(4, 3),
+            },
+        ),
+        m(
+            "ScrollToTop",
+            ClientMsg::ScrollToTop {
+                term: term(1),
+                at: at(4, 3),
+            },
+        ),
     ];
     WireEnum {
         name: "ClientMsg",
@@ -933,6 +958,9 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
             ("ArrangePane", 73),
             ("ClipboardAnswer", 74),
             ("DesktopTheme", 75),
+            ("ScrollToTop", 76),
+            ("DropPaths", 77),
+            ("QuickSelect", 78),
         ],
         samples,
         labels: labels!(
@@ -1014,6 +1042,9 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
                 ClientMsg::ArrangePane { .. } => "ArrangePane",
                 ClientMsg::ClipboardAnswer { .. } => "ClipboardAnswer",
                 ClientMsg::DesktopTheme { .. } => "DesktopTheme",
+                ClientMsg::ScrollToTop { .. } => "ScrollToTop",
+                ClientMsg::DropPaths { .. } => "DropPaths",
+                ClientMsg::QuickSelect { .. } => "QuickSelect",
             ]
         ),
     }
@@ -1318,6 +1349,18 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
                 choices: [(term(3), true)].into(),
             },
         ),
+        (
+            "QuickMatches",
+            ServerMsg::QuickMatches {
+                term: term(1),
+                request: 1,
+                matches: [witty_protocol::QuickMatchView {
+                    range: PosRange::new(at(4, 3), at(4, 4)),
+                    link: true,
+                }]
+                .into(),
+            },
+        ),
         m(
             "HostingResult",
             ServerMsg::HostingResult {
@@ -1391,6 +1434,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
             ("LayoutPanels", 41),
             ("ClipboardQuestion", 42),
             ("ClipboardWrite", 43),
+            ("QuickMatches", 44),
         ],
         samples,
         labels: labels!(
@@ -1440,6 +1484,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
                 ServerMsg::LayoutPanels { .. } => "LayoutPanels",
                 ServerMsg::ClipboardQuestion { .. } => "ClipboardQuestion",
                 ServerMsg::ClipboardWrite { .. } => "ClipboardWrite",
+                ServerMsg::QuickMatches { .. } => "QuickMatches",
             ]
         ),
     }
@@ -1651,6 +1696,16 @@ wire_enum!(
     [
         ("Moved", 0, PlacedView::Moved => PlacedView::Moved),
         ("Opened", 1, PlacedView::Opened => PlacedView::Opened),
+    ]
+);
+
+wire_enum!(
+    progress_view,
+    ProgressView,
+    [
+        ("Running", 0, ProgressView::Running(..) => ProgressView::Running(Some(100))),
+        ("Paused", 1, ProgressView::Paused(..) => ProgressView::Paused(Some(0))),
+        ("Error", 2, ProgressView::Error(..) => ProgressView::Error(None)),
     ]
 );
 
@@ -1873,7 +1928,15 @@ wire_enum!(
 wire_enum!(
     span_kind,
     SpanKind,
-    [("Word", 0, SpanKind::Word => SpanKind::Word), ("Line", 1, SpanKind::Line => SpanKind::Line),]
+    [
+        ("Word", 0, SpanKind::Word => SpanKind::Word),
+        ("Line", 1, SpanKind::Line => SpanKind::Line),
+        ("PreviousPrompt", 2, SpanKind::PreviousPrompt => SpanKind::PreviousPrompt),
+        ("NextPrompt", 3, SpanKind::NextPrompt => SpanKind::NextPrompt),
+        ("CommandPrompt", 4, SpanKind::CommandPrompt => SpanKind::CommandPrompt),
+        ("CommandOutput", 5, SpanKind::CommandOutput => SpanKind::CommandOutput),
+        ("LastCommandOutput", 6, SpanKind::LastCommandOutput => SpanKind::LastCommandOutput),
+    ]
 );
 
 wire_enum!(

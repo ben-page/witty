@@ -20,7 +20,7 @@ parking_lot = "0.12"
 serde = { version = "1", features = ["derive"] }
 postcard = { version = "1", default-features = false, features = ["use-std"] }
 egui = "0.38"
-eframe = { version = "0.38", default-features = false, features = ["wgpu", "wayland", "x11", "default_fonts", "clipboard"] }
+eframe = { version = "0.38", default-features = false, features = ["wgpu", "wayland", "x11", "default_fonts", "clipboard", "accesskit"] }
 egui-wgpu = "0.38"
 # Fonts for the characters the chrome's fonts lack, found by the system's font fallback (witty-ui, ADR-0041).
 egui_system_font_provider = "0.38"

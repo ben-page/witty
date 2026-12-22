@@ -51,12 +51,14 @@ pub use messages::{
     LayoutLaunch, LayoutNode, LayoutView, LinkTargetView, LinkView, MAX_INSTALLED,
     MAX_LAYOUT_DEPTH, Modes, MouseEvent, MouseKind, MouseMode, NotificationView, NotifySourceView,
     OccasionView, OverviewRequest, OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace,
-    PaneAction, PaneLayer, PlacedView, ScratchView, ScreenColors, ServerMsg, SessionId,
-    SessionView, SplitDir, StatusView, TabContentView, TabId, TabView, TermUpdate, TerminalId,
-    TerminalView, UrgencyView, WindowId, WindowModeView, WorkspaceId, WorkspaceSummary,
+    PaneAction, PaneLayer, PlacedView, ProgressView, ScratchView, ScreenColors, ServerMsg,
+    SessionId, SessionView, SplitDir, StatusView, TabContentView, TabId, TabView, TermUpdate,
+    TerminalId, TerminalView, UrgencyView, WindowId, WindowModeView, WorkspaceId, WorkspaceSummary,
     WorkspaceTarget, WorkspaceView,
 };
-pub use positions::{Pos, PosRange, ScreenView, SpanKind};
+pub use positions::{
+    MAX_QUICK_MATCHES, Pos, PosRange, QuickExpressions, QuickMatchView, ScreenView, SpanKind,
+};
 pub use row::{Color, DecodedCell, EncodedRow, RowBuilder, Run, Style, decode_row, flags};
 pub use search::{CaseMode, Direction, PatternKind, SearchFrom, SearchOutcome, SearchQuery};
 pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
@@ -157,4 +159,5 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 /// - 57: pane layers, swaps, broadcasts and reviewed layout launches. The terminal view now carries the
 ///   folder in both the workspace and Overview.
 /// - 58: palette snapshots, styled underlines, desktop theme and clipboard questions, writes and answers.
-pub const PROTO_VERSION: u32 = 58;
+/// - 59: shell navigation, dropping paths in a local pane, quick selection and terminal progress.
+pub const PROTO_VERSION: u32 = 59;

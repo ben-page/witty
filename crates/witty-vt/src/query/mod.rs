@@ -10,13 +10,14 @@ mod text;
 
 pub use line_text::LineText;
 pub use links::LinkAt;
+pub use marks::{MarkQuery, MarkStep, MarkWalk};
 pub use search::{CaseMode, PatternKind, RangeStep, Search, SearchError, SearchFrom, SearchStep};
 pub use spans::{SpanKind, SpanStep, WordWalk};
 pub use text::{TextProgress, TextShape};
 
 pub(crate) use line_text::line_text;
 pub(crate) use links::{link_at, link_rows};
-pub(crate) use marks::{command_output, cwd_at, elsewhere_in, prompt};
+pub(crate) use marks::{command_output, cwd_at, elsewhere_in, mark_span, prompt, walk_marks};
 pub(crate) use search::search;
 pub(crate) use search::search_range;
 pub(crate) use spans::{span, walk_word};

@@ -321,7 +321,7 @@ pub enum ClientMsg {
         /// Rectangular selection.
         block: bool,
     },
-    /// Ask for the word or line around a position. Answered with exactly one [`ServerMsg::Span`](crate::ServerMsg::Span) carrying the same
+    /// Ask for a text span or shell boundary. Answered with exactly one [`ServerMsg::Span`](crate::ServerMsg::Span) carrying the same
     /// `request`. A newer span on the same terminal replaces an unanswered one, which gets `None`.
     Span {
         /// Target terminal.
@@ -330,7 +330,7 @@ pub enum ClientMsg {
         request: u32,
         /// The position.
         at: Pos,
-        /// Word or line.
+        /// What to look up.
         kind: SpanKind,
         /// Characters besides letters and digits that belong to a word.
         word_chars: WireText<MAX_WORD_CHARS>,
@@ -584,6 +584,31 @@ pub enum ClientMsg {
     DesktopTheme {
         /// None for no preference or an unavailable desktop service.
         light: Option<bool>,
+    },
+    /// Align a position with the viewport's top row, clamped to the history held.
+    ScrollToTop {
+        /// Target terminal.
+        term: TerminalId,
+        /// Position to align.
+        at: Pos,
+    },
+    /// Paste shell-quoted paths only in a visible, local terminal.
+    DropPaths {
+        /// Target of the drop.
+        term: TerminalId,
+        /// Quoted paths separated by single spaces.
+        text: WireText<MAX_PASTE>,
+    },
+    /// Label tokens in the current viewport. A newer request supersedes this one.
+    QuickSelect {
+        /// Target terminal.
+        term: TerminalId,
+        /// Id echoed in the answer.
+        request: u32,
+        /// First visible cell when the window asked.
+        top: Pos,
+        /// Copy-only patterns. Compile outside the terminal lock.
+        patterns: crate::QuickExpressions,
     },
 }
 

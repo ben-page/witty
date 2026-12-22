@@ -285,16 +285,19 @@ impl Router {
                     | ClientMsg::Mouse { .. }
                     | ClientMsg::Paste { .. }
                     | ClientMsg::PasteRaw { .. }
+                    | ClientMsg::DropPaths { .. }
                     | ClientMsg::FocusReport { .. }
                     | ClientMsg::Resize { .. }
                     | ClientMsg::Scroll { .. }
                     | ClientMsg::ScrollToBottom { .. }
                     | ClientMsg::ScrollTo { .. }
                     | ClientMsg::ScrollToOffset { .. }
+                    | ClientMsg::ScrollToTop { .. }
                     | ClientMsg::Span { .. }
                     | ClientMsg::SelectRange { .. }
                     | ClientMsg::Search { .. }
                     | ClientMsg::SearchVisible { .. }
+                    | ClientMsg::QuickSelect { .. }
                     | ClientMsg::LinkAt { .. }
                     | ClientMsg::Sync { .. }
             )

@@ -238,6 +238,7 @@ pub(super) fn handle(msg: ServerMsg, shared: &Shared, incoming: &Sender<Incoming
         | ServerMsg::NeedsYou { .. }
         | ServerMsg::WittyMode { .. }
         | ServerMsg::SearchMatches { .. }
+        | ServerMsg::QuickMatches { .. }
         | ServerMsg::Link { .. }
         | ServerMsg::Upgrading
         | ServerMsg::Relaunch { .. }

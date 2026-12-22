@@ -21,10 +21,7 @@ fn a_batch_with_no_events_allocates_nothing() {
     let mut b = EventBatch::new();
     let mut osc99 = Osc99::default();
     let mut sink = Events::new(&mut b, &mut osc99);
-    sink.event(Event::Progress(ProgressReport {
-        state: ProgressState::Set,
-        percent: Some(50),
-    }));
+    sink.event(Event::IconNameReset);
     sink.event(Event::Cwd(b"http://h/x".to_vec()));
     assert_eq!((b.events.capacity(), b.replies.capacity()), (0, 0));
 }
@@ -36,6 +33,10 @@ fn flood(n: usize) -> Vec<Event> {
         events.extend([
             Event::Bell,
             Event::ClipboardWrite(b"eA==".to_vec()),
+            Event::Progress(ProgressReport {
+                state: ProgressState::Set,
+                percent: Some(50),
+            }),
             Event::Title(format!("t{i}")),
             Event::TitleReset,
             Event::Cwd(format!("file:///d{i}").into_bytes()),
@@ -55,7 +56,7 @@ fn flood(n: usize) -> Vec<Event> {
 
 #[test]
 fn the_capacity_never_grows_past_the_bounds() {
-    assert_eq!(MAX_BATCH_EVENTS, 3 + 16 + 64 + 64 + 16);
+    assert_eq!(MAX_BATCH_EVENTS, 4 + 16 + 64 + 64 + 16);
     let mut b = EventBatch::new();
     let mut osc99 = Osc99::default();
     // `reserve_exact` promises at least the bound; what matters is that a flood never grows it.
@@ -110,6 +111,7 @@ fn a_push_after_a_drain_is_kept_and_counts_no_drop() {
 
 fn report(id: Option<&str>, state: witty_core::ReportState, n: usize) -> TermEvent {
     TermEvent::ProgramStatus(witty_core::StatusReport {
+        progress: None,
         state,
         id: id.map(str::to_owned),
         app: None,

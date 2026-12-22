@@ -88,6 +88,12 @@ impl Command {
             | Self::SelectAll(_)
             | Self::Find(_)
             | Self::SelectMode(_)
+            | Self::QuickSelect(_)
+            | Self::PreviousPrompt(_)
+            | Self::NextPrompt(_)
+            | Self::ScrollCommandToTop(_)
+            | Self::SelectCommandOutput(_)
+            | Self::CopyLastOutput(_)
             | Self::FontBigger
             | Self::FontSmaller
             | Self::FontReset

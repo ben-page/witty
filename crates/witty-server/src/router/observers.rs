@@ -125,6 +125,7 @@ impl Router {
             | ClientMsg::FrameDone { .. }
             | ClientMsg::Paste { .. }
             | ClientMsg::PasteRaw { .. }
+            | ClientMsg::DropPaths { .. }
             | ClientMsg::Resize { .. }
             | ClientMsg::Scroll { .. }
             | ClientMsg::ScrollToBottom { .. }
@@ -180,11 +181,13 @@ impl Router {
             | ClientMsg::SearchVisible { .. }
             | ClientMsg::ScrollTo { .. }
             | ClientMsg::ScrollToOffset { .. }
+            | ClientMsg::ScrollToTop { .. }
             | ClientMsg::MarkAllSeen
             | ClientMsg::PromotePane { .. }
             | ClientMsg::EndWorkspace { .. }
             | ClientMsg::AnswerHeld { .. }
             | ClientMsg::MoveTerminalToNewWindow { .. }
+            | ClientMsg::QuickSelect { .. }
             | ClientMsg::LinkAt { .. }) => {
                 if tray.is_none() {
                     self.empty_window_command(w, msg);
@@ -227,6 +230,7 @@ impl Router {
             // Limited to its preview there, except Clear all.
             msg @ (ClientMsg::Paste { .. }
             | ClientMsg::PasteRaw { .. }
+            | ClientMsg::DropPaths { .. }
             | ClientMsg::Key { .. }
             | ClientMsg::Text { .. }
             | ClientMsg::FocusReport { .. }
@@ -292,10 +296,12 @@ impl Router {
             | ClientMsg::SearchVisible { .. }
             | ClientMsg::ScrollTo { .. }
             | ClientMsg::ScrollToOffset { .. }
+            | ClientMsg::ScrollToTop { .. }
             | ClientMsg::PromotePane { .. }
             | ClientMsg::RaiseWorkspace { .. }
             | ClientMsg::AnswerHeld { .. }
             | ClientMsg::MoveTerminalToNewWindow { .. }
+            | ClientMsg::QuickSelect { .. }
             | ClientMsg::LinkAt { .. }
             | ClientMsg::Sync { .. }) => {
                 if is_row_action(&msg) {

@@ -36,6 +36,7 @@ fn token() -> ActivationToken {
 fn unconnected(target: Target) -> X11Session {
     X11Session {
         link: None,
+        drop_query: None,
         keys: X11KeyTap::idle(target.clone(), WINDOW, KEYS_DEADLINE),
         target,
         screen: 0,
@@ -298,4 +299,86 @@ fn the_session_activates_only_on_its_adopted_display() {
         seen.opcodes.contains(&DESTROY_WINDOW_REQUEST),
         "the session destroyed its own X window"
     );
+}
+
+#[test]
+fn a_drop_over_a_stalled_server_never_uses_stale_hover_coordinates() {
+    use crate::WindowSession;
+    let server = FakeServer::start(Answer::AtomsThenDeaf);
+    let target = server.target();
+    let (result, _) = bounded(move || {
+        let link = Link::open(&target, Some(0), Instant::now() + X_DEADLINE)?;
+        let mut session = X11Session {
+            link: Some(link),
+            ..unconnected(target)
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        session.drop_position(Some((12., 13.)), 1., tx);
+        assert!(session.drop_query.is_some());
+        assert!(!session.ready(Instant::now()));
+        assert!(matches!(
+            rx.recv_timeout(X_DEADLINE),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+        ));
+        session.poll_drop();
+        assert!(session.link.is_none());
+        Ok(())
+    });
+    result.expect("the session opened");
+    server.join();
+}
+
+#[test]
+#[ignore = "needs a private Xvfb"]
+fn drop_query_maps_current_window_pixels_to_points_and_returns_the_link() {
+    use crate::WindowSession;
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{ConnectionExt, CreateWindowAux, WindowClass};
+
+    let xvfb = super::xvfb::Xvfb::start();
+    let target = Target::parse(Some(&xvfb.display)).expect("display parses");
+    let (owner, screen) = x11rb::connect(Some(&xvfb.display)).expect("connect to private Xvfb");
+    let root = owner.setup().roots[screen].root;
+    let window = owner.generate_id().expect("window id");
+    owner
+        .create_window(
+            x11rb::COPY_DEPTH_FROM_PARENT,
+            window,
+            root,
+            50,
+            30,
+            400,
+            200,
+            0,
+            WindowClass::INPUT_OUTPUT,
+            0,
+            &CreateWindowAux::new(),
+        )
+        .expect("create window")
+        .check()
+        .expect("window created");
+    owner
+        .map_window(window)
+        .expect("map window")
+        .check()
+        .expect("window mapped");
+    owner
+        .warp_pointer(x11rb::NONE, window, 0, 0, 0, 0, 120, 80)
+        .expect("move pointer")
+        .check()
+        .expect("pointer moved");
+
+    let link =
+        Link::open(&target, Some(screen), Instant::now() + X_DEADLINE).expect("raise session");
+    let mut session = X11Session {
+        link: Some(link),
+        window,
+        ..unconnected(target)
+    };
+    let (tx, rx) = std::sync::mpsc::channel();
+    session.drop_position(Some((1., 1.)), 2., tx);
+    let pos = rx.recv_timeout(X_DEADLINE).expect("current pointer");
+    assert_eq!(pos, (60., 40.));
+    session.poll_drop();
+    assert!(session.link.is_some());
 }

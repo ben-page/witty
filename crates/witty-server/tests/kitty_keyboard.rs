@@ -55,3 +55,25 @@ fn version_term_and_status_reach_the_child_in_query_order() {
     client.wait_screen(term, "finished1");
     assert!(client.screen_text(term).contains("ordered1"));
 }
+
+#[test]
+fn ctrl_v_reaches_the_foreground_program_in_each_keyboard_mode() {
+    use witty_protocol::{ClientMsg, KeyCode, KeyEvent, KeyKind, TerminalId};
+
+    for (enabled, count, bytes) in [
+        (true, 5 + 9 + 8, r"got:033[?1u033[?62;22c033[118;5u"),
+        (false, 9 + 1, r"got:033[?62;22c026"),
+    ] {
+        let server =
+            TestServer::start_with_config(|c| c.settings.emulator.kitty_keyboard = enabled);
+        let (mut c, t) = attach(&server);
+        let mut event = KeyEvent::new(KeyCode::Char('v'), KeyKind::Press);
+        event.mods = 4;
+        let key = ClientMsg::Key {
+            term: TerminalId::from(t),
+            event,
+        };
+        let screen = common::run_kitty_key(&mut c, t, count, &key);
+        assert!(screen.contains(bytes), "{screen}");
+    }
+}

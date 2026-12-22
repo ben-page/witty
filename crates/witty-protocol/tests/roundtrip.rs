@@ -153,6 +153,7 @@ macro_rules! every_enum {
         $check(&samples::close_target());
         $check(&samples::placed_view());
         $check(&samples::status_view());
+        $check(&samples::progress_view());
         $check(&samples::entry_state_view());
         $check(&samples::consent_choice());
         $check(&samples::notify_source_view());

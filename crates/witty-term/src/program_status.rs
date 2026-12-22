@@ -2,7 +2,7 @@
 //!
 //! Keys are `[a-z]+`, values `[A-Za-z0-9_.,+/=-]*`; `title` and `msg` are base64 UTF-8. A
 //! report that breaks a limit, fails to decode, or holds a control character is discarded
-//! whole; unknown keys (`kind` and `progress` among them) are ignored and malformed pairs skipped.
+//! whole; unknown keys (including `kind`) are ignored and malformed pairs skipped.
 
 use witty_core::{ReportState, StatusReport};
 
@@ -41,6 +41,7 @@ pub(crate) fn parse_program_status(payload: &[u8]) -> Option<StatusReport> {
     let mut app = None;
     let mut title = None;
     let mut msg = None;
+    let mut progress = None;
     for pair in payload.split(|&b| b == b':') {
         let Some(eq) = pair.iter().position(|&b| b == b'=') else {
             continue;
@@ -54,6 +55,13 @@ pub(crate) fn parse_program_status(payload: &[u8]) -> Option<StatusReport> {
         }
         match key {
             b"state" => state = parse_state(value),
+            b"progress" => {
+                progress = std::str::from_utf8(value)
+                    .ok()
+                    .filter(|s| s.bytes().all(|b| b.is_ascii_digit()))
+                    .and_then(|s| s.parse::<u8>().ok())
+                    .filter(|p| *p <= 100);
+            }
             b"id" => id = Some(parse_id(value)?),
             b"app" => app = Some(parse_app(value)?),
             b"title" => title = Some(decode_text(value, MAX_STATUS_TITLE_BYTES)?),
@@ -63,6 +71,7 @@ pub(crate) fn parse_program_status(payload: &[u8]) -> Option<StatusReport> {
     }
     let state = state?;
     Some(StatusReport {
+        progress: progress.filter(|_| matches!(state, ReportState::Working | ReportState::Blocked)),
         state,
         id,
         app,

@@ -42,6 +42,7 @@ impl ClientApp {
 
     /// Carries out a command from a menu, the tab bar or a shortcut.
     pub(super) fn run(&mut self, cmd: Command) {
+        use witty_protocol::SpanKind;
         // Under an upgrade's overlay nothing runs (a menu clicked in its first frame, before it takes clicks).
         if self.upgrade.holds_input() || self.after_abort(&cmd) {
             return;
@@ -114,6 +115,12 @@ impl ClientApp {
             Command::SelectAll(term) => self.select_all(term),
             Command::Find(term) => self.open_search(term),
             Command::SelectMode(term) => self.enter_select_mode(term),
+            Command::QuickSelect(term) => self.begin_quick_select(term),
+            Command::PreviousPrompt(t) => self.shell_request(t, SpanKind::PreviousPrompt),
+            Command::NextPrompt(t) => self.shell_request(t, SpanKind::NextPrompt),
+            Command::ScrollCommandToTop(t) => self.shell_request(t, SpanKind::CommandPrompt),
+            Command::SelectCommandOutput(t) => self.shell_request(t, SpanKind::CommandOutput),
+            Command::CopyLastOutput(t) => self.shell_request(t, SpanKind::LastCommandOutput),
             Command::FontBigger => self.set_font_px(self.settings.font_px() + 1.0),
             Command::FontSmaller => self.set_font_px(self.settings.font_px() - 1.0),
             Command::FontReset => self.reset_font_px(),
@@ -122,14 +129,7 @@ impl ClientApp {
             Command::SetTabPosition(position) => self.set_tab_position(position),
             Command::ReopenClosed(session) => self.reopen(session),
             Command::SelectTab(tab) => self.select_tab(tab),
-            Command::MoveTab { tab, to } => {
-                if self.has_tab(tab) {
-                    self.send(ClientMsg::MoveTab {
-                        tab,
-                        to: wire_index(to),
-                    });
-                }
-            }
+            Command::MoveTab { tab, to } => self.move_tab(tab, to),
             Command::CloseTab(tab) => self.close_tab(tab),
             Command::CloseOtherTabs(tab) => self.close_other_tabs(tab),
             Command::NewWorkspace
@@ -148,6 +148,15 @@ impl ClientApp {
             Command::ToggleMenuMode => self.toggle_menu_mode(),
             Command::ToggleWittyMode => self.toggle_witty_mode(),
             Command::RenameTab(tab) => self.ask_rename_tab(tab),
+        }
+    }
+
+    fn move_tab(&mut self, tab: TabId, to: usize) {
+        if self.has_tab(tab) {
+            self.send(ClientMsg::MoveTab {
+                tab,
+                to: wire_index(to),
+            });
         }
     }
 

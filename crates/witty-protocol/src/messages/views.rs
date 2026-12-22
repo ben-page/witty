@@ -79,6 +79,17 @@ pub struct ContextView {
     pub branch: BranchView,
 }
 
+/// Terminal progress. A missing percentage means indeterminate.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProgressView {
+    /// A running task.
+    Running(Option<u8>),
+    /// A paused task.
+    Paused(Option<u8>),
+    /// A task reporting an error.
+    Error(Option<u8>),
+}
+
 /// A terminal, as shown to clients.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
 pub struct TerminalView {
@@ -101,6 +112,8 @@ pub struct TerminalView {
     pub held_command: Option<WireText<MAX_COMMAND>>,
     /// Last local working folder known for a workspace pane.
     pub cwd: Option<WirePath>,
+    /// Most relevant active progress report, independent of attention.
+    pub progress: Option<ProgressView>,
 }
 
 /// One workspace in the list of every workspace.

@@ -318,6 +318,9 @@ pub fn tab_bar(
         active: i == active,
         deco: model.decos.get(i).unwrap_or(&none),
         marker: marker(tabs[i].status),
+        progress: tabs[i]
+            .focused()
+            .and_then(|t| model.terminals.get(&t)?.progress),
         agent_icon: model.agent_icon(&tabs[i]),
         repo: model.repo_marker,
     };
@@ -490,6 +493,7 @@ struct TabFace<'a> {
     active: bool,
     deco: &'a TabDeco,
     marker: Option<Marker>,
+    progress: Option<witty_protocol::ProgressView>,
     agent_icon: Option<(&'a str, &'a witty_core::AgentIcon)>,
     /// How the repo in `deco` is marked.
     repo: RepoMarker,

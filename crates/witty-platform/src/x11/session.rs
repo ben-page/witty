@@ -35,6 +35,8 @@ pub struct X11Session {
     /// `None` while the connection is lost (its setup or a raise failed), and once
     /// [`close`](WindowSession::close) has released it.
     pub(super) link: Option<Link>,
+    /// During a drop the position worker borrows the raise connection.
+    pub(super) drop_query: Option<std::sync::mpsc::Receiver<Link>>,
     /// Where the connection goes: `DISPLAY`.
     pub(super) target: Target,
     /// The screen the display handle names.
@@ -112,6 +114,7 @@ impl X11Session {
             .ok();
         Self {
             link,
+            drop_query: None,
             target,
             screen,
             retry,
@@ -121,9 +124,22 @@ impl X11Session {
         }
     }
 
+    pub(super) fn poll_drop(&mut self) {
+        use std::sync::mpsc::TryRecvError;
+        let Some(rx) = &self.drop_query else {
+            return;
+        };
+        match rx.try_recv() {
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => self.retry.failed(Instant::now()),
+            Ok(link) => self.link = Some(link),
+        }
+        self.drop_query = None;
+    }
+
     /// Whether a raise at `now` may succeed: the connection is open, or a try to open it is due.
     pub(super) fn ready(&self, now: Instant) -> bool {
-        self.link.is_some() || self.retry.due(now)
+        self.drop_query.is_none() && (self.link.is_some() || self.retry.due(now))
     }
 
     /// Whether `window` is on the display this session adopted.
@@ -137,9 +153,46 @@ impl X11Session {
 }
 
 impl WindowSession for X11Session {
+    // winit discards XdndPosition's coordinates. Query once when the drop
+    // arrives, with no reconnect, at most one worker and no stale fallback.
+    fn drop_position(
+        &mut self,
+        _hover: Option<(f32, f32)>,
+        scale: f32,
+        reply: std::sync::mpsc::Sender<(f32, f32)>,
+    ) {
+        use x11rb::protocol::xproto::ConnectionExt;
+        let Some(link) = self.link.take() else {
+            return;
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.drop_query = Some(rx);
+        let deadline = Instant::now() + std::time::Duration::from_millis(50);
+        let window = self.window;
+        let _ = std::thread::Builder::new()
+            .name("witty-x11-drop".into())
+            .spawn(move || {
+                link.conn.stream().bound(deadline);
+                let position = link
+                    .conn
+                    .query_pointer(window)
+                    .ok()
+                    .and_then(|cookie| cookie.reply().ok());
+                let Some(pos) = position else {
+                    return;
+                };
+                let _ = tx.send(link);
+                if pos.same_screen && Instant::now() <= deadline {
+                    let _ =
+                        reply.send((f32::from(pos.win_x) / scale, f32::from(pos.win_y) / scale));
+                }
+            });
+    }
+
     /// Pumps the key tap: takes what its helper thread finished and the key events that have arrived, without
     /// waiting. The raise's connection reads no events.
     fn pump(&mut self, _window: &dyn HasDisplayHandle) {
+        self.poll_drop();
         self.keys.pump(Instant::now());
     }
 

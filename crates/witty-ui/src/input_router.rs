@@ -411,6 +411,39 @@ impl KeyRouter {
         out.push(Routed::Key(event));
     }
 
+    /// Suppress autorepeat after a hint completed. The physical release
+    /// removes this entry as for a preview that already sent its release.
+    pub(crate) fn hold_hint(&mut self, unit: &KeyUnit<'_>) {
+        let Event::Key {
+            key,
+            physical_key,
+            pressed: true,
+            repeat: false,
+            ..
+        } = unit.event
+        else {
+            return;
+        };
+        let pressed = PressedKey {
+            key: *key,
+            physical: *physical_key,
+            keypad: unit.tag.and_then(KeyTag::keypad),
+        };
+        let code = unit.tag.map(|t| t.code);
+        if self
+            .held
+            .iter()
+            .any(|h| h.code == code && (code.is_some() || h.pressed.is_at(*key, *physical_key)))
+        {
+            return;
+        }
+        self.held.push(HeldPress {
+            event: None,
+            pressed,
+            code,
+        });
+    }
+
     /// Owes `press`, sent as `event`, its release. It replaces the press
     /// with its code, or without one the same key's that has none.
     fn hold(&mut self, press: Press, event: &KeyEvent) {

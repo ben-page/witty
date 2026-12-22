@@ -38,7 +38,11 @@ fn conformance<S: Sink>(mut sink: S, inspect: impl Fn(&S, &[Event], &[TermEvent]
     inspect(
         &sink,
         &raw,
-        &[TermEvent::Bell, TermEvent::Title("job".into())],
+        &[
+            TermEvent::Bell,
+            TermEvent::Title("job".into()),
+            TermEvent::Progress(Some(witty_core::Progress::Running(Some(42)))),
+        ],
         &replies,
     );
 
@@ -54,6 +58,7 @@ fn conformance<S: Sink>(mut sink: S, inspect: impl Fn(&S, &[Event], &[TermEvent]
         Event::Bell,
     ]);
     let kept = [
+        TermEvent::Progress(Some(witty_core::Progress::Running(Some(42)))),
         TermEvent::Cwd {
             host: "h".into(),
             path: "/a b".into(),

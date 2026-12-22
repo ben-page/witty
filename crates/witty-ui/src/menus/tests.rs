@@ -637,6 +637,12 @@ fn items_sit_in_their_noun_menus() {
         ("Edit", Command::SelectAll(t)),
         ("Edit", Command::Find(t)),
         ("Edit", Command::SelectMode(t)),
+        ("Edit", Command::PreviousPrompt(t)),
+        ("Edit", Command::NextPrompt(t)),
+        ("Edit", Command::ScrollCommandToTop(t)),
+        ("Edit", Command::SelectCommandOutput(t)),
+        ("Edit", Command::CopyLastOutput(t)),
+        ("Edit", Command::QuickSelect(t)),
         ("Edit", Command::FontBigger),
         ("Edit", Command::FontSmaller),
         ("Edit", Command::FontReset),
@@ -863,8 +869,8 @@ fn every_entry_with_an_action_shows_its_shortcut() {
             );
         }
     }
-    // Every table command the bar places (61) was asked about.
-    assert_eq!(asked, 61);
+    // Every table command the bar places (67) was asked about.
+    assert_eq!(asked, 67);
 }
 
 /// The table commands no bar menu offers: the palette and shortcuts run

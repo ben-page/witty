@@ -189,6 +189,7 @@ enum At {
 /// frames are separate clicks.
 #[derive(Clone, Debug)]
 pub(in crate::app) struct FrameIn {
+    dropped_files: Vec<egui::DroppedFileHandle>,
     events: Vec<Event>,
     at: At,
     screen: Rect,
@@ -198,12 +199,19 @@ pub(in crate::app) struct FrameIn {
 }
 
 impl FrameIn {
+    /// Drop this group of files in the frame.
+    pub(in crate::app) fn dropping(mut self, files: Vec<egui::DroppedFileHandle>) -> Self {
+        self.dropped_files = files;
+        self
+    }
+
     /// `events` in a shown, focused window of [`AREA`], a second after the
     /// last pass.
     pub(in crate::app) fn new(events: Vec<Event>) -> Self {
         Self {
             events,
             at: At::After(1.0),
+            dropped_files: Vec::new(),
             screen: AREA,
             focused: true,
             shown: true,
@@ -339,6 +347,7 @@ impl ClientApp {
             At::Time(t) => t,
         };
         let mut raw = RawInput {
+            dropped_files: input.dropped_files,
             focused: input.focused,
             ..input_at(input.screen, time, input.events)
         };

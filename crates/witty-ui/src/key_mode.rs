@@ -32,6 +32,8 @@ pub(crate) enum KeyMode {
     Search(SearchBar),
     /// Select mode on its terminal (it takes every event).
     Select(SelectMode),
+    /// Quick Select owns input until an item is chosen or the user cancels.
+    Quick(crate::app::quick::Quick),
 }
 
 impl KeyMode {

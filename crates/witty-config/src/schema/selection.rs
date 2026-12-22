@@ -20,12 +20,15 @@ pub struct SelectionSettings {
     /// double-click and select mode's word moves. At most
     /// [`MAX_WORD_CHARS_BYTES`] bytes. Default [`DEFAULT_WORD_CHARS`].
     pub word_chars: String,
+    /// Extra copy-only regular expressions for Quick Select.
+    pub quick_select_patterns: Vec<String>,
 }
 
 impl Default for SelectionSettings {
     fn default() -> Self {
         Self {
             word_chars: DEFAULT_WORD_CHARS.to_owned(),
+            quick_select_patterns: Vec::new(),
         }
     }
 }
@@ -102,5 +105,38 @@ mod tests {
             "the default is kept"
         );
         assert!(!loaded("[selection]\nwords = \"x\"\n").1.is_empty());
+    }
+    #[test]
+    fn custom_patterns_reject_partial_invalid_or_unbounded_settings() {
+        use crate::{SettingValue, entry};
+        let patterns = entry("selection.quick_select_patterns").expect("catalogue entry");
+        let list =
+            |items: &[&str]| SettingValue::List(items.iter().map(|i| (*i).to_owned()).collect());
+        assert!(patterns.check(&list(&["[A-Z]{3}-[0-9]+"])).is_ok());
+        assert!(patterns.check(&list(&["TASK"; 8])).is_ok());
+        for bad in [
+            list(&["TASK"; 9]),
+            list(&["a*"]),
+            list(&["ok", "["]),
+            list(&[""]),
+            list(&["a{100000}"]),
+            list(&[&"a".repeat(257)]),
+        ] {
+            assert!(patterns.check(&bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn an_invalid_pattern_preserves_the_previous_selection_settings() {
+        let (old, errors) = loaded("[selection]\nquick_select_patterns = ['TASK-[0-9]+']");
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(old.selection.quick_select_patterns, ["TASK-[0-9]+"]);
+        let updated = parse(
+            Path::new("config.toml"),
+            "[selection]\nquick_select_patterns = ['foo', 'bar|']",
+            &old,
+        );
+        assert!(!updated.errors.is_empty());
+        assert_eq!(updated.settings.selection, old.selection);
     }
 }

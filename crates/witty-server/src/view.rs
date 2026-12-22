@@ -107,6 +107,15 @@ fn status_terminal_view(t: TerminalId, model: &Model, status: &StatusBoard) -> T
         id: t.into(),
         context: None,
         status: status.status(t).into(),
+        progress: status.progress(t).map(|p| {
+            use witty_core::Progress;
+            use witty_protocol::ProgressView;
+            match p {
+                Progress::Running(v) => ProgressView::Running(v),
+                Progress::Paused(v) => ProgressView::Paused(v),
+                Progress::Error(v) => ProgressView::Error(v),
+            }
+        }),
         status_msg: status.message(t).map(WireText::cut),
         agent: model
             .terminal(t)
@@ -511,6 +520,7 @@ mod tests {
         assert_eq!(view(&m, &board).tabs[0].title, "vim");
         // A status record's root title beats the program title.
         let report = StatusInput::Report(StatusReport {
+            progress: None,
             state: ReportState::Working,
             id: None,
             app: Some("tool".into()),
@@ -558,6 +568,7 @@ mod tests {
         }
         let report = |state, msg: Option<String>| {
             StatusInput::Report(StatusReport {
+                progress: None,
                 state,
                 id: None,
                 app: None,

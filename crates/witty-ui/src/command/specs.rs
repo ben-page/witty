@@ -432,6 +432,24 @@ commands! {
     /// Select and copy text in the keyboard's terminal with the keyboard.
     SelectMode: "Select Mode", Action::SelectMode, |f| keys(f).map(Command::SelectMode) =>
         letter('m');
+    /// Label visible links and tokens to copy or open.
+    QuickSelect: "Quick Select", Action::QuickSelect, |f| keys(f).map(Command::QuickSelect) =>
+        letter('q');
+    /// Move to the previous shell prompt.
+    PreviousPrompt: "Previous Prompt", Action::PreviousPrompt, |f| keys(f).map(Command::PreviousPrompt) =>
+        letter('v');
+    /// Move to the next shell prompt.
+    NextPrompt: "Next Prompt", Action::NextPrompt, |f| keys(f).map(Command::NextPrompt) =>
+        letter('n');
+    /// Scroll the current command to the top.
+    ScrollCommandToTop: "Scroll Command to Top", Action::ScrollCommandToTop, |f| keys(f).map(Command::ScrollCommandToTop) =>
+        letter('t');
+    /// Select the current command’s output.
+    SelectCommandOutput: "Select Command Output", Action::SelectCommandOutput, |f| keys(f).map(Command::SelectCommandOutput) =>
+        letter('u');
+    /// Copy the last command’s output.
+    CopyLastOutput: "Copy Last Output", Action::CopyLastOutput, |f| keys(f).map(Command::CopyLastOutput) =>
+        letter('l');
     /// Show the list of keyboard shortcuts.
     ShowShortcuts: "Keyboard Shortcuts", Action::ShowShortcuts,
         |_| Some(Command::ShowShortcuts) =>

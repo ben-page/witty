@@ -3,9 +3,11 @@
 //! A query stops once it has visited its budget of rows and returns [`Chunk::More`], so the caller can drop the
 //! terminal's lock between chunks. A search reads whole logical lines, so a long one takes it past the budget.
 
+mod hints;
 mod span;
 
-pub use span::{SpanStep, WordWalk};
+pub use hints::QuickMatch;
+pub use span::{SpanStep, SpanWalk};
 
 use std::sync::Arc;
 

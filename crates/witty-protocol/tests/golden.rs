@@ -42,8 +42,8 @@ fn assert_bytes<T: serde::Serialize>(msg: &T, want: &str) {
 }
 
 #[test]
-fn proto_version_is_58() {
-    assert_eq!(PROTO_VERSION, 58);
+fn proto_version_is_59() {
+    assert_eq!(PROTO_VERSION, 59);
     assert_bytes(
         &ClientMsg::ArrangePane {
             tab: TabId(2),
@@ -301,7 +301,7 @@ fn client_messages_are_pinned() {
             proto: PROTO_VERSION,
             client_version: "witty".into(),
         },
-        "08 00 00 00 00 3a 05 77 69 74 74 79",
+        "08 00 00 00 00 3b 05 77 69 74 74 79",
     );
     // Appended in PROTO_VERSION 3: Attach is ClientMsg variant 20 (0x14),
     // ClaimDroppedTab variant 23 (0x17).
@@ -553,6 +553,7 @@ fn server_messages_are_pinned() {
     // and `BranchView::Named` is variant 1. PROTO_VERSION 8 appends the terminal's
     // `status` (Idle), `status_msg` and `agent` (both None): `00 00 00`; PROTO_VERSION 19 appends
     // its `profile` (None): `00`; PROTO_VERSION 20 its `held_command` (None): `00`.
+    // Versions 57 and 59 append cwd and progress, both None.
     let mut ctx = ContextView::default();
     ctx.repo = WirePath::new("/r/.git").expect("fits");
     ctx.repo_name = WireName::cut("r");
@@ -567,7 +568,7 @@ fn server_messages_are_pinned() {
     ws.resize_after_return = [TerminalId::from(9)].into();
     assert_bytes(
         &ServerMsg::Workspace(ws),
-        "23 00 00 00 02 07 00 00 00 00 01 09 01 07 2f 72 2f 2e 67 69 74 01 72 00 01 04 6d 61 69 6e 00 00 00 00 00 00 00 01 09",
+        "24 00 00 00 02 07 00 00 00 00 01 09 01 07 2f 72 2f 2e 67 69 74 01 72 00 01 04 6d 61 69 6e 00 00 00 00 00 00 00 00 01 09",
     );
     assert_bytes(
         &ServerMsg::RepoOffer {
@@ -700,17 +701,17 @@ fn overview_messages_are_pinned() {
     // workspaces: len 1; workspace: id 7, name "w", window None, detached
     // Some(1000 = e8 07), active_tab 0, tabs len 1; tab: id 3, title "t",
     // status 6, terminals len 1; terminal: view (id 5, context None, status 6,
-    // no message, no agent, no profile, no held command), title "sh", cwd None, attention 1 (Muted),
+    // no message, no agent, no profile, no held command, cwd or progress), title "sh", attention 1 (Muted),
     // looking false, busy true; scratch None; desktop: three false bools; truncated (since PROTO_VERSION 24);
     // crash_protection_off None (since PROTO_VERSION 33, last).
     assert_bytes(
         &ServerMsg::Overview(overview.clone()),
-        "24 00 00 00 11 01 07 01 77 00 01 e8 07 00 01 03 01 74 06 01 05 00 06 00 00 00 00 00 02 73 68 01 00 01 00 00 00 00 00 00",
+        "25 00 00 00 11 01 07 01 77 00 01 e8 07 00 01 03 01 74 06 01 05 00 06 00 00 00 00 00 00 02 73 68 01 00 01 00 00 00 00 00 00",
     );
     overview.truncated = true;
     assert_bytes(
         &ServerMsg::Overview(overview),
-        "24 00 00 00 11 01 07 01 77 00 01 e8 07 00 01 03 01 74 06 01 05 00 06 00 00 00 00 00 02 73 68 01 00 01 00 00 00 00 01 00",
+        "25 00 00 00 11 01 07 01 77 00 01 e8 07 00 01 03 01 74 06 01 05 00 06 00 00 00 00 00 00 02 73 68 01 00 01 00 00 00 00 01 00",
     );
 }
 
@@ -1014,12 +1015,14 @@ fn held_commands_are_pinned() {
     let mut term = TerminalView::default();
     term.id = TerminalId::from(9);
     term.held_command = Some(WireText::cut("make"));
+    // No cwd, followed by progress (Some, Running, Some, 50).
+    term.progress = Some(witty_protocol::ProgressView::Running(Some(50)));
     let mut ws = WorkspaceView::default();
     ws.id = WorkspaceId::from(7);
     ws.terminals = [term].into();
     assert_bytes(
         &ServerMsg::Workspace(ws),
-        "16 00 00 00 02 07 00 00 00 00 01 09 00 00 00 00 00 01 04 6d 61 6b 65 00 00 00",
+        "1a 00 00 00 02 07 00 00 00 00 01 09 00 00 00 00 00 01 04 6d 61 6b 65 00 01 00 01 32 00 00",
     );
 }
 
@@ -1532,6 +1535,56 @@ fn clipboard_write_needs_a_question_and_an_explicit_answer() {
 }
 
 #[test]
+fn shell_navigation() {
+    assert_bytes(&SpanKind::PreviousPrompt, "01 00 00 00 02");
+    assert_bytes(&SpanKind::NextPrompt, "01 00 00 00 03");
+    assert_bytes(&SpanKind::CommandPrompt, "01 00 00 00 04");
+    assert_bytes(&SpanKind::CommandOutput, "01 00 00 00 05");
+    assert_bytes(&SpanKind::LastCommandOutput, "01 00 00 00 06");
+    assert_bytes(
+        &ClientMsg::ScrollToTop {
+            term: TerminalId::from(7),
+            at: Pos::new(ScreenView::Primary, 300, 5),
+        },
+        "06 00 00 00 4c 07 00 ac 02 05",
+    );
+}
+
+#[test]
+fn file_drops_and_quick_select_are_pinned() {
+    let term = TerminalId::from(7);
+    let top = Pos::new(ScreenView::Primary, 2, 0);
+    assert_bytes(
+        &ClientMsg::DropPaths {
+            term,
+            text: WireText::cut("'/a'"),
+        },
+        "07 00 00 00 4d 07 04 27 2f 61 27",
+    );
+    assert_bytes(
+        &ClientMsg::QuickSelect {
+            patterns: [WireText::cut("T")].into(),
+            term,
+            request: 1,
+            top,
+        },
+        "09 00 00 00 4e 07 01 00 02 00 01 01 54",
+    );
+    let found = witty_protocol::QuickMatchView {
+        range: PosRange::new(top, Pos::new(ScreenView::Primary, 2, 5)),
+        link: true,
+    };
+    assert_bytes(
+        &ServerMsg::QuickMatches {
+            term,
+            request: 1,
+            matches: [found].into(),
+        },
+        "0b 00 00 00 2c 07 01 01 00 02 00 00 02 05 01",
+    );
+}
+
+#[test]
 fn terminal_colors_and_colored_curly_underlines_are_pinned() {
     let mut c = witty_protocol::ScreenColors::default();
     c.background = Some([3, 5, 7]);
@@ -1542,4 +1595,13 @@ fn terminal_colors_and_colored_curly_underlines_are_pinned() {
     s.flags = flags::UNDERLINE | flags::CURLY;
     s.underline_color = Color::Indexed(200);
     assert_bytes(&s, "06 00 00 00 00 00 01 c8 84 04");
+}
+
+#[test]
+fn terminal_progress_states_are_pinned() {
+    use witty_protocol::ProgressView;
+    assert_bytes(&ProgressView::Running(Some(100)), "03 00 00 00 00 01 64");
+    assert_bytes(&ProgressView::Running(None), "02 00 00 00 00 00");
+    assert_bytes(&ProgressView::Paused(Some(0)), "03 00 00 00 01 01 00");
+    assert_bytes(&ProgressView::Error(None), "02 00 00 00 02 00");
 }

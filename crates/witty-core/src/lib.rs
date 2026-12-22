@@ -68,8 +68,9 @@ pub use layout::{
 };
 pub use lifecycle::{DEFAULT_TITLE, Effect, LATE_ID_ROOM, LaunchNode, Model, Taken, WorkspaceDest};
 pub use links::{
-    Base, Detected, DetectedKind, LinkTarget, MAX_URI_BYTES, RawLink, Refusal,
-    detect as detect_link, host_is_remote, resolve as resolve_link,
+    Base, Detected, DetectedKind, Hint, LinkTarget, MAX_QUICK_PATTERN_BYTES, MAX_QUICK_PATTERNS,
+    MAX_URI_BYTES, QuickPatterns, RawLink, Refusal, detect as detect_link, host_is_remote,
+    quick_select, resolve as resolve_link,
 };
 pub use model::{
     AgentInfo, Attention, Cwd, GitPage, GitTab, Launch, MAX_DISPLAY_NAME, MAX_GIT_TABS,
@@ -90,8 +91,8 @@ pub use saved::{
 };
 pub use session::{AgentSessionRef, RECENTLY_CLOSED_CAP, RecentlyClosed, SessionRecord};
 pub use status::{
-    MAX_RECORDS, ReportState, Status, StatusEngine, StatusInput, StatusReport, StatusThresholds,
-    loudest,
+    MAX_RECORDS, Progress, ReportState, Status, StatusEngine, StatusInput, StatusReport,
+    StatusThresholds, loudest,
 };
 pub use text::{truncate_bytes, truncate_chars};
 pub use time::UnixSeconds;

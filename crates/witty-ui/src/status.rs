@@ -29,6 +29,51 @@ pub mod colours {
     pub const NEW_OUTPUT: Color32 = Color32::from_rgb(0x8a, 0x8a, 0x8a);
 }
 
+/// A two-point track just below a title. A dashed fill means no percentage.
+/// Reuse the title's measured width so progress cannot move the tab or row.
+pub(crate) fn paint_progress(
+    painter: &egui::Painter,
+    title: egui::Rect,
+    progress: witty_protocol::ProgressView,
+) {
+    use egui::{Rect, pos2, vec2};
+    use witty_protocol::ProgressView;
+    if !title.is_positive() {
+        return;
+    }
+    let (color, percent) = match progress {
+        ProgressView::Running(n) => (colours::WORKING, n),
+        ProgressView::Paused(n) => (colours::NEEDS_YOU, n),
+        ProgressView::Error(n) => (colours::FAILED, n),
+    };
+    let origin = title.left_bottom();
+    let width = title.width();
+    painter.rect_filled(
+        Rect::from_min_size(origin, vec2(width, 2.)),
+        1.,
+        color.gamma_multiply(0.35),
+    );
+    if let Some(n) = percent {
+        if n > 0 {
+            painter.rect_filled(
+                Rect::from_min_size(origin, vec2(width * f32::from(n.min(100)) / 100., 2.)),
+                1.,
+                color,
+            );
+        }
+    } else {
+        let mut x = 0.;
+        while x < width {
+            painter.rect_filled(
+                Rect::from_min_size(pos2(origin.x + x, origin.y), vec2(4_f32.min(width - x), 2.)),
+                1.,
+                color,
+            );
+            x += 8.;
+        }
+    }
+}
+
 /// How a status is drawn on a tab: a dot, a ring or a small dot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Marker {

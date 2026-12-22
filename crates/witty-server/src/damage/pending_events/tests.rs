@@ -24,6 +24,7 @@ fn note(i: usize) -> TermEvent {
 
 fn report(i: usize) -> TermEvent {
     TermEvent::ProgramStatus(StatusReport {
+        progress: None,
         state: ReportState::Working,
         id: Some(format!("r{i}")),
         app: None,
@@ -35,6 +36,7 @@ fn report(i: usize) -> TermEvent {
 /// A report for `id` in `state`, told apart by `n` (its message).
 fn rep(id: Option<&str>, state: ReportState, n: u8) -> TermEvent {
     TermEvent::ProgramStatus(StatusReport {
+        progress: None,
         state,
         id: id.map(str::to_owned),
         app: None,

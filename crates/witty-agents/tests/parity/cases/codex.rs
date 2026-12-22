@@ -90,3 +90,47 @@ fn named_thread_resolves_from_the_index() {
     assert!(outputs.contains(&witty_core::AgentOutput::Session(session)));
     assert!(outputs.contains(&witty_core::AgentOutput::Title("parity sample".into())));
 }
+
+#[test]
+fn codex_first_command_waits_for_the_verified_rollout() {
+    use witty_core::{ActivityEvent, AgentInput, AgentOutput, Detection, MonitorContext};
+
+    let sample = codex();
+    let path = sample.expect.transcript.unwrap();
+    let integration = sample.adapter.integration().unwrap();
+    let header = MAIN.split_inclusive(|b| *b == b'\n').next().unwrap();
+    // SessionStart discovers an empty file. A tool can run before the next file poll.
+    let starts = |hooks: &[usize], chunk: &[u8]| {
+        let mut inputs = hooks
+            .iter()
+            .map(|&n| AgentInput::Hook {
+                json: integration.reduce_hook(&sample.expect.hooks[n]).unwrap(),
+            })
+            .collect::<Vec<_>>();
+        inputs.push(AgentInput::FileAppended {
+            path: path.clone(),
+            bytes: chunk.to_vec(),
+        });
+        let cx = MonitorContext {
+            terminal: crate::support::t(1),
+            cwd: None,
+            detection: Detection::ByProcess,
+            foreground: Some(sample.expect.processes[0].clone()),
+        };
+        crate::sim::drive(&*sample.adapter, cx, inputs, &[(path.clone(), vec![])])
+            .into_iter()
+            .filter_map(|output| match output {
+                AgentOutput::Activity(ActivityEvent::CommandStarted {
+                    command,
+                    at_unix_ms: None,
+                    ..
+                }) => Some(command),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(starts(&[0, 1], CHILD), Vec::<String>::new());
+    assert_eq!(starts(&[0, 1, 2], header), Vec::<String>::new());
+    assert_eq!(starts(&[0, 1], MAIN), Vec::<String>::new());
+    assert_eq!(starts(&[0, 1, 1], header), ["pwd"]);
+}

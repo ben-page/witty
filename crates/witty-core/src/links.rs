@@ -5,7 +5,12 @@
 
 use std::ops::Range;
 
+mod all;
+mod patterns;
 mod resolve;
+
+pub use all::{Hint, quick_select};
+pub use patterns::{MAX_QUICK_PATTERN_BYTES, MAX_QUICK_PATTERNS, QuickPatterns};
 
 pub use resolve::{host_is_remote, resolve};
 
@@ -145,18 +150,8 @@ fn detect_metered(line: &str, at: usize, work: &mut usize) -> Option<Detected> {
     let at = line.floor_char_boundary(at);
     let (ts, te) = bounds(line, at, ends_token, work)?;
     let token = &line[ts..te];
-    // A bracketed authority must never leave an apparently local tail after the
-    // closing bracket. Keep the whole alias together, even in `see(sandbox:…)`.
-    *work += token.len();
-    let openings = token.match_indices(['(', '[', '{']).map(|(i, _)| i + 1);
-    let alias = std::iter::once(0)
-        .chain(openings)
-        .find(|&i| {
-            *work += 1;
-            sandbox_prefix(&token[i..])
-        })
-        .map(|i| ts + i);
-    if let Some(found) = detect_url(token, ts, at, work)
+    let alias = alias_start(token, ts, work);
+    if let Some(found) = detect_url(token, ts, Some(at), work)
         && alias.is_none_or(|start| found.range.start < start)
     {
         return Some(found);
@@ -166,20 +161,28 @@ fn detect_metered(line: &str, at: usize, work: &mut usize) -> Option<Detected> {
     {
         return detect_path(line, start, te, at, work);
     }
-    // Brackets and an opening parenthesis (not a `(line)` suffix) enclose a path.
-    let (ps, pe) = bounds_in(
-        line,
-        ts,
-        te,
-        at,
-        |i, c| {
-            ends_token(c)
-                || matches!(c, '[' | ']' | '{' | '}')
-                || (c == '(' && !line[i + 1..te].starts_with(|d: char| d.is_ascii_digit()))
-        },
-        work,
-    )?;
+    let (ps, pe) = bounds_in(line, ts, te, at, |i, c| path_boundary(line, i, c), work)?;
     detect_path(line, ps, pe, at, work)
+}
+
+fn alias_start(token: &str, ts: usize, work: &mut usize) -> Option<usize> {
+    // A bracketed authority must never leave an apparently local tail after the
+    // closing bracket. Keep the whole alias together, even in `see(sandbox:…)`.
+    *work += token.len();
+    let openings = token.match_indices(['(', '[', '{']).map(|(i, _)| i + 1);
+    std::iter::once(0)
+        .chain(openings)
+        .find(|&i| {
+            *work += 1;
+            sandbox_prefix(&token[i..])
+        })
+        .map(|i| ts + i)
+}
+
+/// Brackets and an opening parenthesis (except in a numeric suffix) enclose a path.
+fn path_boundary(line: &str, i: usize, c: char) -> bool {
+    matches!(c, '[' | ']' | '{' | '}')
+        || (c == '(' && !line[i + 1..].starts_with(|d: char| d.is_ascii_digit()))
 }
 
 /// The run around `at` bounded by `stop` characters (not including them); `None` if `at` is on one.
@@ -223,7 +226,7 @@ fn bounds_in(
     Some((start, end))
 }
 
-fn detect_url(token: &str, base: usize, at: usize, work: &mut usize) -> Option<Detected> {
+fn detect_url(token: &str, base: usize, at: Option<usize>, work: &mut usize) -> Option<Detected> {
     // Candidate starts at or before `at`. Only the first and the last are tried (two linear trims), so a token
     // full of schemes costs no more than a token without.
     let mut first = None;
@@ -232,7 +235,7 @@ fn detect_url(token: &str, base: usize, at: usize, work: &mut usize) -> Option<D
         *work += token.len();
         for (s, _) in token.match_indices(scheme) {
             *work += 1;
-            if s + base > at {
+            if at.is_some_and(|a| s + base > a) {
                 break;
             }
             let prev_ok = token[..s]
@@ -251,7 +254,7 @@ fn detect_url(token: &str, base: usize, at: usize, work: &mut usize) -> Option<D
     }
     for (s, scheme_len) in [first, last].into_iter().flatten() {
         let end = s + trim_url_end(&token[s..], work);
-        if end - s > scheme_len && at < base + end {
+        if end - s > scheme_len && at.is_none_or(|a| a < base + end) {
             *work += end - s;
             return Some(Detected {
                 range: base + s..base + end,

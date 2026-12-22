@@ -3210,3 +3210,43 @@ fn scroll_style_keeps_the_picker_out_of_the_scrolling_row() {
         bar.rects[0]
     );
 }
+
+#[test]
+fn progress_uses_only_the_focused_pane_and_leaves_tab_width_and_attention_alone() {
+    use witty_protocol::{ProgressView, TabContentView};
+    let mut list = tabs(&["Review"]);
+    let id = list[0].focused().unwrap();
+    list[0].status = StatusView::NeedsYou;
+    list[0].layout_mut().unwrap().nodes =
+        [LayoutNode::Leaf(id), LayoutNode::Leaf(TerminalId(42))].into();
+    let mut bar = marked_bar(&list, &[], RepoMarker::Dot);
+    let plain = bar.rects[0];
+    let title = bar.text_rect("Review").unwrap();
+    bar.terminals.insert(
+        id,
+        TerminalView {
+            id,
+            progress: Some(ProgressView::Running(Some(50))),
+            ..Default::default()
+        },
+    );
+    bar.step(&list, vec![]);
+    assert_eq!(bar.rects[0], plain);
+    assert_eq!(bar.text_rect("Review").unwrap(), title);
+    assert!(
+        bar.labels
+            .iter()
+            .any(|(l, _)| l.contains("Needs you") && l.contains("50%"))
+    );
+    let fill = |bar: &Bar| {
+        bar.shapes.iter().any(|s| matches!(&s.shape,egui::Shape::Rect(r) if r.fill==crate::status::colours::WORKING && (r.rect.width()-title.width()/2.).abs()<1.))
+    };
+    assert!(fill(&bar));
+    let TabContentView::Terminals { focused, .. } = &mut list[0].content else {
+        unreachable!()
+    };
+    *focused = TerminalId(42);
+    bar.step(&list, vec![]);
+    assert!(!fill(&bar));
+    assert_eq!(bar.rects[0], plain);
+}

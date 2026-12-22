@@ -106,6 +106,7 @@ fn command_terminal(msg: &ClientMsg) -> Option<TerminalId> {
     let term = match msg {
         ClientMsg::Paste { term, .. }
         | ClientMsg::PasteRaw { term, .. }
+        | ClientMsg::DropPaths { term, .. }
         | ClientMsg::Resize { term, .. }
         | ClientMsg::Scroll { term, .. }
         | ClientMsg::ScrollToBottom { term }
@@ -127,7 +128,9 @@ fn command_terminal(msg: &ClientMsg) -> Option<TerminalId> {
         | ClientMsg::SearchVisible { term, .. }
         | ClientMsg::ScrollTo { term, .. }
         | ClientMsg::ScrollToOffset { term, .. }
+        | ClientMsg::ScrollToTop { term, .. }
         | ClientMsg::AnswerHeld { term, .. }
+        | ClientMsg::QuickSelect { term, .. }
         | ClientMsg::LinkAt { term, .. }
         | ClientMsg::PromotePane { term } => *term,
         // These add a terminal: a split spawns one, and a move puts the
@@ -204,6 +207,7 @@ fn command_window(msg: &ClientMsg, w: WindowId) -> Option<WindowId> {
     match msg {
         ClientMsg::Paste { .. }
         | ClientMsg::PasteRaw { .. }
+        | ClientMsg::DropPaths { .. }
         | ClientMsg::Resize { .. }
         | ClientMsg::Scroll { .. }
         | ClientMsg::ScrollToBottom { .. }
@@ -219,7 +223,9 @@ fn command_window(msg: &ClientMsg, w: WindowId) -> Option<WindowId> {
         | ClientMsg::SearchVisible { .. }
         | ClientMsg::ScrollTo { .. }
         | ClientMsg::ScrollToOffset { .. }
+        | ClientMsg::ScrollToTop { .. }
         | ClientMsg::AnswerHeld { .. }
+        | ClientMsg::QuickSelect { .. }
         | ClientMsg::LinkAt { .. } => Some(w),
         ClientMsg::Hello { .. }
         | ClientMsg::Pace { .. }

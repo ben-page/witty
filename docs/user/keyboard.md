@@ -85,7 +85,9 @@ order:
 
 - **File**: New Window **n**, Open Git **g**, File Browser **b**, Command Palette **p**, Settings **s**, Close Window **c**, Quit and End Everything
   **q**.
-- **Edit**: Copy **c**, Paste **p**, Paste Raw **r**, Select All **a**, Find **f**, Select Mode **m**, Font Bigger
+- **Edit**: Copy **c**, Paste **p**, Paste Raw **r**, Select All **a**, Find **f**, Select Mode **m**,
+  Previous Prompt **v**, Next Prompt **n**, Scroll Command to Top **t**, Select Command Output **u**,
+  Copy Last Output **l**, Quick Select **q**, Font Bigger
   **b**, Font Smaller **s**, Font Reset **0**, Save Font Size as Default **d**, Witty Mode **w**.
 - In **Pane**, use Split Right **s**, Split Down **d**, Split with Profile **w**, Resize Panes **r**,
   Zoom Pane **z**, Stack with **t**, Float **o**, Pin **i**, Dock **k**, Broadcast Input **b**,
@@ -191,6 +193,31 @@ beyond that is ignored until they have applied.
 
 A selection larger than 63 MiB, made with the keyboard or the mouse, is not copied; a notice says so.
 
+## Shell commands and Quick Select
+
+Open **Edit**, the command palette or a terminal's right-click **Shell** submenu. All six actions
+start without a shortcut. You can [bind keys](#remapping) for any of them.
+
+- **Previous Prompt** and **Next Prompt** jump between marked prompt rows. When you scroll back,
+  the search starts from the top row. At the live screen it starts from the cursor or the prompt
+  you just jumped to.
+- **Scroll Command to Top** brings the current command's prompt as close to the top as history allows.
+- **Select Command Output** selects the marked output of the current command. Use **Ctrl+Shift+C**
+  to put the selection on the clipboard.
+- **Copy Last Output** copies the output at the live cursor, stepping back one command at a new
+  prompt. This works even while you browse older output.
+
+These five actions need shell integration that marks prompts and commands with OSC 133 or OSC 633.
+Witty can only use marks still in scrollback. An agent's activity panel has separate records.
+
+**Quick Select** labels visible links, paths, hashes and IP addresses with letters. Type the label
+to copy the text. Hold **Shift** while typing a link's label to open it with the same checks as
+Ctrl+click. **Backspace** clears the first letter of a two-letter label. **Esc** cancels. Witty labels
+up to 676 matches. It skips a match if another pane covers any part of it or the program
+conceals any of its characters. If the screen changes, press **Esc** and run Quick Select again for fresh labels.
+You can use Quick Select without shell integration. Add copy-only labels with
+[`quick_select_patterns`](settings.md#selection).
+
 ## Mouse
 
 - **Click** a pane to give it the keyboard. With panes split, the others are dimmed slightly and show a hollow cursor
@@ -206,6 +233,20 @@ A selection larger than 63 MiB, made with the keyboard or the mouse, is not copi
 - **Ctrl+C and Ctrl+V** go to the program, as in any terminal, also with text selected in an
   [activity panel](agents.md#the-activity-panel)'s output. Copy is **Ctrl+Shift+C**; paste is **Ctrl+Shift+V** or
   **Shift+Insert**.
+
+### Dropping files
+
+Drop one or more files over a local terminal to paste their absolute paths. Witty quotes each path
+for a shell, separates paths with spaces and uses one ordinary paste. You choose when to press
+**Enter**. An agent or editor may show the quotes literally. Witty reads only the path, so a drop
+doesn't upload the file or attach an image to a conversation. Even during broadcast, only
+the pane under the pointer receives the paths.
+
+Witty refuses a drop over a known remote session or outside a terminal grid. It allows a local
+pane even if it can't identify the foreground program. If any path contains control characters,
+line breaks or invalid UTF-8, the whole drop is rejected. On X11 the pointer must still be over
+the pane when Witty receives the drop. Native Wayland windows currently receive no file drops
+from the window toolkit.
 
 ## Scrolling
 
@@ -230,7 +271,8 @@ The menus are by noun.
 
 - **File**: New Window, [Open Git](workspaces.md#git-tabs), File Browser, Command Palette, Settings (the [Settings dialog](settings.md#the-settings-dialog), shown with
   its shortcut Ctrl+Comma), Close Window, Quit and End Everything.
-- **Edit**: Copy, Paste, Paste Raw, Select All, Find, Select Mode, Font Bigger, Font Smaller, Font Reset, Save Font
+- **Edit**: Copy, Paste, Paste Raw, Select All, Find, Select Mode, Previous Prompt, Next Prompt, Scroll Command to Top,
+  Select Command Output, Copy Last Output, Quick Select, Font Bigger, Font Smaller, Font Reset, Save Font
   Size as Default, Witty Mode (checked while on).
 - **Pane** includes Split Right, Split Down, Split with Profile, Resize Panes,
   [Zoom Pane, Focus Pane and Swap Pane](workspaces.md#zoom-and-swap-panes), Stack with, Float, Pin, Dock, Broadcast Input, Promote Pane to Tab
@@ -314,7 +356,8 @@ Ctrl+Shift+2 and Ctrl+Shift+6 are how a US keyboard types Ctrl+@ (NUL; Emacs's s
 alternate file) in some terminals. While the second or sixth profile exists, Witty takes the chord; Ctrl+2 and Ctrl+6
 still send those keys. To give a chord back to programs, give the profile in that place its own `shortcut`.
 
-These actions have no shortcut until you bind one: `paste_raw` (paste with control characters kept),
+These actions have no shortcut until you bind one: `previous_prompt`, `next_prompt`,
+`scroll_command_to_top`, `select_command_output`, `copy_last_output`, `quick_select`, `paste_raw` (paste with control characters kept),
 `promote_scratch`, `stack_with`, `float_pane`, `pin_pane`, `dock_pane`, `broadcast_input`, `zoom_pane`, `swap_left`, `swap_right`, `swap_up`, `swap_down`, `promote_pane`, `move_tab_to_new_window`, `close_window`, `quit_all`, `resize_left`,
 `resize_right`, `resize_up`, `resize_down`, `close_tab`, `rename_tab`,
 `save_layout`, `open_layout`, `rename_workspace`, `end_workspace` (ends this window's workspace, after asking; see

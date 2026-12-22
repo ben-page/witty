@@ -48,6 +48,7 @@ fn short_folder_home_and_cut() {
 
 fn terminal(id: u64, ws: &str, folder: Option<&str>, branch: Option<&str>) -> Row {
     Row::Terminal {
+        progress: None,
         id: TerminalId::from(id),
         ws: WorkspaceId::from(1),
         tab: Some(TabId::from(id)),

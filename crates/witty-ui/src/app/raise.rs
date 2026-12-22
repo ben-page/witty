@@ -41,6 +41,7 @@ pub(super) use tokens::TokenClaim;
 /// The window's side of raising.
 #[derive(Default)]
 pub(super) struct RaiseUi {
+    pub(super) pending_drop: Option<super::drops::Pending>,
     /// The window's platform session; `None` until the first frame, where
     /// no implementation applies, or once closed.
     session: Option<Box<dyn WindowSession>>,
@@ -79,11 +80,43 @@ impl RaiseUi {
         self.sent_theme = None;
     }
 
+    pub(super) fn take_pending_drop(&mut self) -> Option<super::drops::Pending> {
+        self.pending_drop.take()
+    }
+
+    pub(super) fn set_pending_drop(&mut self, pending: Option<super::drops::Pending>) {
+        self.pending_drop = pending;
+    }
+
+    /// Ask about this drop only. A failed platform session cannot use
+    /// stale toolkit coordinates.
+    pub(super) fn drop_position(
+        &mut self,
+        ctx: &egui::Context,
+    ) -> std::sync::mpsc::Receiver<(f32, f32)> {
+        let hover = ctx.input(|i| i.pointer.hover_pos()).map(|p| (p.x, p.y));
+        let (tx, rx) = std::sync::mpsc::channel();
+        if let Some(session) = self.session.as_mut() {
+            session.drop_position(hover, ctx.pixels_per_point(), tx);
+        } else if let Some(pos) = hover
+            && (!self.tried
+                || ctx.input(|i| {
+                    i.events
+                        .iter()
+                        .any(|e| matches!(e, egui::Event::PointerMoved(_)))
+                }))
+        {
+            let _ = tx.send(pos);
+        }
+        rx
+    }
+
     /// Forgets what belongs to a server that is gone (its terminal ids and
     /// raises); the next connection gets this window's focus again. The claim
     /// ends: a token asked for or arrived is no one's now, and an answer to it
     /// reaches no one (see [`Claim`]).
     pub(super) fn reset(&mut self) {
+        self.pending_drop = None;
         self.raise = None;
         self.reveal = RevealWait::default();
         self.self_raise = SelfRaiseWait::default();

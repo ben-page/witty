@@ -17,11 +17,12 @@ use crate::wire::from_wire;
 /// Something the terminal wants the server to act on, produced by [`TermState::feed`] into an
 /// [`EventBatch`]. Query replies are not events: they are the batch's reply bytes.
 ///
-/// Engine events not listed here are deliberately ignored: progress (OSC 9;4) and the icon name
-/// have no consumer yet.
+/// Engine events not listed here, including the icon name, are deliberately ignored.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum TermEvent {
+    /// OSC 9;4 progress or removal.
+    Progress(Option<witty_core::Progress>),
     /// The program set the window title (already sanitised).
     Title(String),
     /// The program reset the window title.
@@ -293,6 +294,18 @@ impl TermState {
             let want = (rows / 2).saturating_sub(point.row).max(0);
             self.term.scroll_viewport(want.saturating_sub(offset));
         }
+        true
+    }
+
+    /// Aligns `at` with the top row, clamped to the live screen. Returns
+    /// `false` without scrolling if the position is stale or on the other screen.
+    pub fn scroll_to_top(&mut self, at: Pos) -> bool {
+        let Some(point) = self.term.locate(from_wire(at)) else {
+            return false;
+        };
+        let current = i64::try_from(self.term.viewport_offset()).unwrap_or(i64::MAX);
+        self.term
+            .scroll_viewport(point.row.saturating_neg().max(0).saturating_sub(current));
         true
     }
 

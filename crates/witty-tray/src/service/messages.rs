@@ -59,6 +59,7 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
             | ServerMsg::NeedsYou { .. }
             | ServerMsg::WittyMode { .. }
             | ServerMsg::SearchMatches { .. }
+            | ServerMsg::QuickMatches { .. }
             | ServerMsg::HandedOff
             | ServerMsg::Link { .. }
             // An upgrade is told to windows only; the tray sees its server's connection end.

@@ -47,6 +47,7 @@ fn terminal_view(id: u64) -> TerminalView {
         }),
         status: StatusView::NeedsYou,
         status_msg: Some(witty_protocol::WireText::cut("waiting")),
+        progress: Some(witty_protocol::ProgressView::Running(Some(0))),
         agent: Some(AgentView {
             adapter: witty_protocol::WireText::cut("claude-code"),
             name: witty_protocol::WireName::cut("Claude Code"),

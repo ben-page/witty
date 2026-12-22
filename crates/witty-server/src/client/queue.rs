@@ -336,6 +336,7 @@ impl Outbox {
             | ServerMsg::WittyMode { .. }
             | ServerMsg::SearchMatches { .. }
             | ServerMsg::HandedOff
+            | ServerMsg::QuickMatches { .. }
             | ServerMsg::Link { .. }
             | ServerMsg::Upgrading
             | ServerMsg::Relaunch { .. }

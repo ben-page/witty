@@ -72,10 +72,15 @@ fn shift_enter(term: u64) -> ClientMsg {
 /// Starts the kitty child in `term`, sends Shift+Enter once it reads, and returns the screen text
 /// after `end1`. `replies` is how many bytes the child reads (the terminal's replies plus the key).
 pub fn run_kitty_child(c: &mut TestClient, term: u64, replies: usize) -> String {
+    run_kitty_key(c, term, replies, &shift_enter(term))
+}
+
+/// Sends a key after the foreground program has negotiated its keyboard protocol.
+pub fn run_kitty_key(c: &mut TestClient, term: u64, replies: usize, key: &ClientMsg) -> String {
     let script = KITTY_CHILD.replace("@N", &replies.to_string());
     c.type_str(term, &format!("{script}\n"));
     c.wait_screen(term, "rdy1");
-    c.send(&shift_enter(term));
+    c.send(key);
     c.wait_screen(term, "end1");
     c.screen_text(term)
 }

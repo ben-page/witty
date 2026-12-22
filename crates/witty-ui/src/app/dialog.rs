@@ -146,6 +146,8 @@ impl From<crate::reopen::ReopenQuestion> for Dialog {
 /// Where a paste came from, which says where its terminal's paste mode is looked up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum PasteFrom {
+    /// A local path drop. The server checks the current foreground at send time.
+    Drop,
     /// The window: its own view of the terminal (off when it holds none).
     Window,
     /// The Overview's preview: the previewed screen (off when there is none).

@@ -119,10 +119,13 @@ impl FieldTexts {
     }
 }
 
-/// Whether entries of `kind` are edited in a [`FieldText`]: a command and an
-/// editor template, whose text is kept as typed.
+/// Whether entries of `kind` are edited in a [`FieldText`]: a command, a pattern list or
+/// an editor template, whose text is kept as typed.
 pub(crate) fn has_field_text(kind: Kind) -> bool {
-    matches!(kind, Kind::Command { .. } | Kind::EditorTemplate)
+    matches!(
+        kind,
+        Kind::Patterns | Kind::Command { .. } | Kind::EditorTemplate
+    )
 }
 
 /// The text that shows `v` for `e`: a command's words joined and quoted, an
@@ -132,7 +135,7 @@ pub(crate) fn has_field_text(kind: Kind) -> bool {
 /// otherwise.
 pub(crate) fn entry_text(e: &Entry, v: &SettingValue) -> String {
     let fits = match e.kind {
-        Kind::Command { .. } => matches!(v, SettingValue::List(_)),
+        Kind::Patterns | Kind::Command { .. } => matches!(v, SettingValue::List(_)),
         _ => matches!(v, SettingValue::Str(_)),
     };
     debug_assert!(
@@ -144,7 +147,7 @@ pub(crate) fn entry_text(e: &Entry, v: &SettingValue) -> String {
         return String::new();
     }
     match (e.kind, v) {
-        (Kind::Command { .. }, SettingValue::List(words)) => join_command(words),
+        (Kind::Patterns | Kind::Command { .. }, SettingValue::List(words)) => join_command(words),
         (Kind::EditorTemplate, SettingValue::Str(s)) if s == "auto" => String::new(),
         (_, SettingValue::Str(s)) => s.clone(),
         _ => String::new(),
@@ -157,7 +160,7 @@ pub(crate) fn entry_text(e: &Entry, v: &SettingValue) -> String {
 /// other kind passes the plain string to the check.
 pub(crate) fn parse_entry_text(e: &Entry, text: &str) -> Result<SettingValue, String> {
     let value = match e.kind {
-        Kind::Command { .. } => {
+        Kind::Patterns | Kind::Command { .. } => {
             SettingValue::List(split_command(text).map_err(|err| err.to_string())?)
         }
         Kind::EditorTemplate => {
@@ -177,6 +180,21 @@ mod tests {
 
     fn list(words: &[&str]) -> SettingValue {
         SettingValue::List(words.iter().map(|w| (*w).to_owned()).collect())
+    }
+
+    #[test]
+    fn patterns_preserve_regex_backslashes_and_spaces() {
+        let e = entry("selection.quick_select_patterns").unwrap();
+        let values = list(&[r"INC-\d+", r"TASK [0-9]+"]);
+        assert_eq!(
+            parse_entry_text(e, r"'INC-\d+' 'TASK [0-9]+'").unwrap(),
+            values
+        );
+        assert_eq!(
+            parse_entry_text(e, &entry_text(e, &values)).unwrap(),
+            values
+        );
+        assert!(parse_entry_text(e, "'a*'").is_err());
     }
 
     fn shell() -> &'static witty_config::Entry {

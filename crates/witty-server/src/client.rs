@@ -304,6 +304,7 @@ fn read_loop(
             // The router handles the rest.
             other @ (ClientMsg::Paste { .. }
             | ClientMsg::PasteRaw { .. }
+            | ClientMsg::DropPaths { .. }
             | ClientMsg::Resize { .. }
             | ClientMsg::Scroll { .. }
             | ClientMsg::ScrollToBottom { .. }
@@ -366,12 +367,14 @@ fn read_loop(
             | ClientMsg::SearchVisible { .. }
             | ClientMsg::ScrollTo { .. }
             | ClientMsg::ScrollToOffset { .. }
+            | ClientMsg::ScrollToTop { .. }
             | ClientMsg::MarkAllSeen
             | ClientMsg::PromotePane { .. }
             | ClientMsg::EndWorkspace { .. }
             | ClientMsg::RaiseWorkspace { .. }
             | ClientMsg::AnswerHeld { .. }
             | ClientMsg::MoveTerminalToNewWindow { .. }
+            | ClientMsg::QuickSelect { .. }
             | ClientMsg::LinkAt { .. }
             | ClientMsg::Sync { .. }) => router.send(RouterMsg::FromClient(window, other)).is_ok(),
         };

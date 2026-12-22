@@ -376,3 +376,29 @@ fn new_fonts_measure_the_rows_again() {
     let after = width(&t.frame(&[]).0);
     assert!(after > before + 50.0, "{before} then {after}");
 }
+
+#[test]
+fn accessible_families_include_the_keyboard_target_when_scrolled_away() {
+    let mut twins = Twins::new("Gone Mono");
+    twins.ctxs[0].enable_accesskit();
+    let open = twins.open();
+    let first = text(&open, "Family 000").1.center();
+    for _ in 0..8 {
+        twins.key(Key::Tab, Modifiers::NONE);
+    }
+    let focused = |out: FullOutput| {
+        let tree = out.platform_output.accesskit_update.unwrap();
+        tree.nodes
+            .iter()
+            .find(|(id, _)| *id == tree.focus)
+            .and_then(|(_, node)| node.label())
+            .unwrap()
+            .to_owned()
+    };
+    let name = focused(twins.frame(&[]).0);
+    assert!(name.starts_with("Family "), "{name}");
+    twins.wheel(first, -2_000.0);
+    let scrolled = twins.frame(&[]).0;
+    assert!(!drawn(&scrolled, &name));
+    assert_eq!(focused(scrolled), name);
+}

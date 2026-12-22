@@ -47,6 +47,7 @@ pub fn agy() -> ParityCase {
             ],
             session,
             status_report: Some(witty_core::StatusReport {
+                progress: None,
                 state: witty_core::ReportState::Working,
                 app: Some("antigravity".into()),
                 id: None,

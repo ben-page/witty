@@ -96,7 +96,7 @@ impl ClientApp {
         match old {
             KeyMode::Search(bar) => self.search.close(&bar),
             KeyMode::Select(_) => self.selection.clear(),
-            KeyMode::Normal | KeyMode::Menu(..) | KeyMode::Resize(_) => {}
+            KeyMode::Normal | KeyMode::Menu(..) | KeyMode::Resize(_) | KeyMode::Quick(_) => {}
         }
     }
 
@@ -131,6 +131,11 @@ impl ClientApp {
             }
             KeyMode::Search(bar) => {
                 gone || owner == InputOwner::Overview || self.key_target() != Some(bar.term)
+            }
+            KeyMode::Quick(q) => {
+                gone || owner == InputOwner::Overview
+                    || q.keyboard != self.key_target()
+                    || !self.shown_terminal(q.term)
             }
             KeyMode::Select(mode) => {
                 gone || owner == InputOwner::Overview

@@ -147,7 +147,7 @@ pub enum ServerMsg {
     },
     /// Open the Overview in this window with this request.
     OverviewRequest(OverviewRequest),
-    /// The answer to [`ClientMsg::Span`](crate::ClientMsg::Span). A position that names no text and a request
+    /// The answer to [`ClientMsg::Span`](crate::ClientMsg::Span). Missing marks, a position that names no text and a request
     /// replaced by a newer span on the same terminal both get `None`.
     Span {
         /// The terminal.
@@ -354,6 +354,15 @@ pub enum ServerMsg {
         request: u64,
         /// Approved text. An empty string clears the clipboard.
         text: WireText<{ crate::MAX_CLIPBOARD_BYTES }>,
+    },
+    /// The visible tokens for a quick selection. Empty if stale or superseded.
+    QuickMatches {
+        /// Target terminal.
+        term: TerminalId,
+        /// The request id from the window.
+        request: u32,
+        /// Visible matches in display order.
+        matches: WireVec<crate::QuickMatchView, { crate::MAX_QUICK_MATCHES }>,
     },
 }
 

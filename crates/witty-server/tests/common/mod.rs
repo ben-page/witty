@@ -46,8 +46,9 @@ use witty_term::ports::{
 pub use context::{Call, FakeContext, FakeGate, FakeLog, FakeMap};
 #[allow(unused_imports)] // only some test binaries use the helpers
 pub use helpers::{
-    PROGRAM, RecordingSpawner, cwd_of, print_and_wait, run_and_sync, run_kitty_child, script,
-    server_with_home, shell_server, spec_of, type_reaches, wait_marks_routed, written,
+    PROGRAM, RecordingSpawner, cwd_of, print_and_wait, run_and_sync, run_kitty_child,
+    run_kitty_key, script, server_with_home, shell_server, spec_of, type_reaches,
+    wait_marks_routed, written,
 };
 
 /// A launcher that hands each launch's exit reporter to the test, or
@@ -516,6 +517,7 @@ pub struct TestClient {
     /// `SearchMatches` answers as `(request, matches)`, in order.
     pub visible_matches: Vec<(u32, Vec<PosRange>)>,
     /// `Link` answers as `(request, link)`, in order.
+    pub quick_matches: Vec<(u32, Vec<witty_protocol::QuickMatchView>)>,
     pub links: Vec<(u32, Option<LinkView>)>,
     /// The latest `ForegroundBusy` per terminal.
     pub busy: HashMap<u64, bool>,
@@ -608,6 +610,7 @@ impl TestClient {
             searches: Vec::new(),
             visible_matches: Vec::new(),
             links: Vec::new(),
+            quick_matches: Vec::new(),
             busy: HashMap::new(),
             screens: HashMap::new(),
             row_starts: HashMap::new(),
@@ -716,6 +719,11 @@ impl TestClient {
                 request, matches, ..
             } => self.visible_matches.push((*request, matches.to_vec())),
             ServerMsg::Link { request, link, .. } => self.links.push((*request, link.clone())),
+            ServerMsg::QuickMatches {
+                request, matches, ..
+            } => self
+                .quick_matches
+                .push((*request, matches.as_slice().to_vec())),
             ServerMsg::WindowClosed => self.window_closed = true,
             ServerMsg::OpenWindow { workspace } => self.opened.push(workspace.0),
             ServerMsg::TabDropOffered { tab } => self.offers.push(tab.0),

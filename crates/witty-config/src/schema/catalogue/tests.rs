@@ -48,6 +48,7 @@ fn other_value(entry: &Entry, s: &Settings) -> SettingValue {
         (Kind::Font { .. }, _) => str_value("Witty Test Font"),
         (Kind::Profile, _) => str_value(&s.profiles.last().unwrap().name),
         (Kind::Text { .. }, _) => str_value("_-"),
+        (Kind::Patterns, _) => list(&["TASK-[0-9]+"]),
         (Kind::FontList { .. }, _) => list(&["Witty Test Font"]),
         (Kind::Command { .. }, _) => list(&["/bin/sh", "-l"]),
         (Kind::EditorTemplate, _) => str_value("nvim +{line} {file}"),
@@ -134,7 +135,11 @@ fn defaults_match_settings_default() {
     for e in entries() {
         let row = &doc[e.key];
         let mut want = doc_value(&row.default);
-        if matches!(e.kind, Kind::FontList { .. } | Kind::Command { .. }) && want == str_value("") {
+        if matches!(
+            e.kind,
+            Kind::Patterns | Kind::FontList { .. } | Kind::Command { .. }
+        ) && want == str_value("")
+        {
             // `none`: the list is empty.
             want = SettingValue::List(Vec::new());
         }
@@ -178,6 +183,7 @@ fn numeric_ranges_match_the_loader() {
             | Kind::Font { .. }
             | Kind::Profile
             | Kind::Text { .. }
+            | Kind::Patterns
             | Kind::FontList { .. }
             | Kind::Command { .. }
             | Kind::EditorTemplate
@@ -717,6 +723,10 @@ fn list_limits_match_the_loader() {
     let (mut fonts, mut commands) = (0, 0);
     for e in entries() {
         let (max_items, max_len) = match e.kind {
+            Kind::Patterns => (
+                witty_core::MAX_QUICK_PATTERNS,
+                witty_core::MAX_QUICK_PATTERN_BYTES,
+            ),
             Kind::FontList { max } => {
                 fonts += 1;
                 (max, MAX_FONT_FALLBACK_BYTES)
@@ -747,10 +757,10 @@ fn list_limits_match_the_loader() {
             e.key
         );
         let err = load_with(e, &list(&[""])).unwrap_err();
-        let want = if matches!(e.kind, Kind::Command { .. }) {
-            "shell must name a program".to_owned()
-        } else {
-            format!("{}[0] is empty", e.key)
+        let want = match e.kind {
+            Kind::Command { .. } => "shell must name a program".to_owned(),
+            Kind::Patterns => "must not match empty text".to_owned(),
+            _ => format!("{}[0] is empty", e.key),
         };
         assert!(err.to_string().contains(&want), "{}: {err}", e.key);
     }

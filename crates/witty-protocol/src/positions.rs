@@ -69,4 +69,32 @@ pub enum SpanKind {
     Word,
     /// The whole logical line.
     Line,
+    /// Nearest shell prompt strictly above the starting row, as a single cell.
+    PreviousPrompt,
+    /// Nearest shell prompt strictly below the starting row, as a single cell.
+    NextPrompt,
+    /// The prompt at or above the starting row, as a single cell.
+    CommandPrompt,
+    /// Output of the command at the starting row.
+    CommandOutput,
+    /// Output at the live cursor, or of the previous command at a fresh prompt.
+    LastCommandOutput,
 }
+
+/// Two-letter labels cover up to this many visible matches.
+pub const MAX_QUICK_MATCHES: usize = 26 * 26;
+
+/// A visible quick-select result. Resolve a link again before opening it.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct QuickMatchView {
+    /// Inclusive positions of the label's text.
+    pub range: PosRange,
+    /// Whether to offer opening via the standard link resolver.
+    pub link: bool,
+}
+
+/// Optional user-defined, copy-only Quick Select patterns.
+pub type QuickExpressions = crate::WireVec<
+    crate::WireText<{ witty_core::MAX_QUICK_PATTERN_BYTES }>,
+    { witty_core::MAX_QUICK_PATTERNS },
+>;

@@ -38,6 +38,8 @@ pub(crate) enum TermAct {
     ScrollToBottom,
     /// Scrolls until the position is visible.
     ScrollTo(Pos),
+    /// Aligns the position with the top row.
+    ScrollToTop(Pos),
     /// Scrolls to this many rows back from the live screen.
     ScrollToOffset(u32),
 }
@@ -50,6 +52,7 @@ impl TermAct {
             Self::Scroll(_) => "scroll",
             Self::ScrollToBottom => "scroll to bottom",
             Self::ScrollTo(_) => "scroll to",
+            Self::ScrollToTop(_) => "scroll to top",
             Self::ScrollToOffset(_) => "scroll to offset",
         }
     }
@@ -291,6 +294,9 @@ impl TermOp {
                 true
             }
             TermAct::ScrollTo(at) => state.scroll_to(at) && state.viewport_offset() != before,
+            TermAct::ScrollToTop(at) => {
+                state.scroll_to_top(at) && state.viewport_offset() != before
+            }
             TermAct::ScrollToOffset(offset) => {
                 state.scroll_to_offset(offset);
                 state.viewport_offset() != before

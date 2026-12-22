@@ -30,8 +30,7 @@ pub(crate) fn show_context_menu(
 }
 
 /// A submenu of a context menu that lists what the window has (profiles,
-/// workspaces), so its rows scroll when taller than the window. Every
-/// context submenu is such a list; a fixed one would need its own helper.
+/// workspaces), so its rows scroll when taller than the window.
 /// Styled like the menu it opens from: egui gives a context menu's
 /// submenus its own menu style otherwise.
 fn list_submenu(ui: &mut Ui, label: &str, styles: &MenuStyles, add_contents: impl FnOnce(&mut Ui)) {
@@ -84,6 +83,8 @@ pub(super) fn panel_item_label(panel: PanelItem) -> String {
 /// A row of a context menu.
 #[derive(Clone, Copy)]
 enum Row {
+    /// Shell mark navigation and quick selection.
+    Shell,
     /// A table command, by its context-menu text (its spec's `short`, else
     /// its label): left out when not offered, disabled when it cannot act.
     Command(CommandId),
@@ -125,6 +126,7 @@ const PANE_MENU: &[Row] = &[
     Id(C::Copy),
     Id(C::Paste),
     Id(C::PasteRaw),
+    Row::Shell,
     Sep,
     Id(C::OpenGit),
     Id(C::SplitRight),
@@ -155,11 +157,26 @@ const SCRATCH_MENU: &[Row] = &[
     Id(C::Copy),
     Id(C::Paste),
     Id(C::PasteRaw),
+    Row::Shell,
     Sep,
     Id(C::OpenGit),
     Id(C::PromoteScratch),
     Id(C::ToggleScratch),
 ];
+
+/// Omit unavailable commands and grey out disabled ones, including inside Shell.
+fn command_button(ui: &mut Ui, id: CommandId, cx: &WindowFacts<'_>) -> Option<Command> {
+    let Offer { spec, command } = id.offer(cx)?;
+    let text = spec.short.unwrap_or(spec.label);
+    if ui
+        .add_enabled(command.is_some(), Button::new(text))
+        .clicked()
+    {
+        command
+    } else {
+        None
+    }
+}
 
 /// Draws a context menu's `rows` for the facts `cx` aims at what was
 /// clicked; `styles` style its submenus. Returns the command picked.
@@ -173,15 +190,8 @@ fn context_menu(
     for row in rows {
         match *row {
             Row::Command(id) => {
-                let Some(Offer { spec, command }) = id.offer(cx) else {
-                    continue;
-                };
-                let text = spec.short.unwrap_or(spec.label);
-                if ui
-                    .add_enabled(command.is_some(), Button::new(text))
-                    .clicked()
-                {
-                    picked = command;
+                if let Some(command) = command_button(ui, id, cx) {
+                    picked = Some(command);
                 }
             }
             Row::Directions(title, items) => list_submenu(ui, title, styles, |ui| {
@@ -195,6 +205,24 @@ fn context_menu(
                     }
                 }
             }),
+            Row::Shell => {
+                egui::containers::menu::SubMenuButton::new("Shell")
+                    .config(styles.config())
+                    .ui(ui, |ui| {
+                        for id in [
+                            C::PreviousPrompt,
+                            C::NextPrompt,
+                            C::ScrollCommandToTop,
+                            C::SelectCommandOutput,
+                            C::CopyLastOutput,
+                            C::QuickSelect,
+                        ] {
+                            if let Some(command) = command_button(ui, id, cx) {
+                                picked = Some(command);
+                            }
+                        }
+                    });
+            }
             Row::ActivityPanel => {
                 let Some(Offer { command, .. }) = C::ToggleActivityPanel.offer(cx) else {
                     continue;

@@ -510,6 +510,7 @@ pub fn validate_client_msg(msg: &ClientMsg) -> Result<(), CapError> {
         ClientMsg::Hello { .. }
         | ClientMsg::Paste { .. }
         | ClientMsg::PasteRaw { .. }
+        | ClientMsg::DropPaths { .. }
         | ClientMsg::Text { .. }
         | ClientMsg::Span { .. }
         | ClientMsg::Search { .. }
@@ -559,6 +560,7 @@ pub fn validate_client_msg(msg: &ClientMsg) -> Result<(), CapError> {
         | ClientMsg::SelectRange { .. }
         | ClientMsg::ScrollTo { .. }
         | ClientMsg::ScrollToOffset { .. }
+        | ClientMsg::ScrollToTop { .. }
         | ClientMsg::MarkAllSeen
         | ClientMsg::Sync { .. }
         | ClientMsg::ArrangePane { .. }
@@ -567,6 +569,7 @@ pub fn validate_client_msg(msg: &ClientMsg) -> Result<(), CapError> {
         | ClientMsg::EndWorkspace { .. }
         | ClientMsg::AnswerHeld { .. }
         | ClientMsg::MoveTerminalToNewWindow { .. }
+        | ClientMsg::QuickSelect { .. }
         | ClientMsg::LinkAt { .. }
         | ClientMsg::CloseUnlessRunning(_) => Ok(()),
     }

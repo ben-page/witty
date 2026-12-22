@@ -156,6 +156,7 @@ where
         | ServerMsg::WittyMode { .. }
         | ServerMsg::SearchMatches { .. }
         | ServerMsg::HandedOff
+        | ServerMsg::QuickMatches { .. }
         | ServerMsg::Link { .. }
         | ServerMsg::Synced { .. }
         | ServerMsg::Upgrading

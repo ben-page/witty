@@ -148,6 +148,20 @@ fn describe_tab(resp: &egui::Response, tab: &TabInput<'_>, pointed: Pointed) {
                 label.push_str(msg);
             }
         }
+        if let Some(p) = tab.face.progress {
+            use witty_protocol::ProgressView;
+            let (name, percent) = match p {
+                ProgressView::Running(n) => ("Progress", n),
+                ProgressView::Error(n) => ("Error", n),
+                ProgressView::Paused(n) => ("Paused", n),
+            };
+            label.push_str(", ");
+            label.push_str(name);
+            if let Some(n) = percent {
+                use std::fmt::Write as _;
+                let _ = write!(label, " {n}%");
+            }
+        }
         if let Some(repo) = deco.repo_label.as_ref().or(deco.repo_name.as_ref()) {
             label.push_str(", repo ");
             label.push_str(repo);
@@ -231,6 +245,9 @@ fn paint_tab_face(
         &title_font(tab.active, font),
         title_color,
     );
+    if let Some(progress) = tab.progress {
+        crate::status::paint_progress(painter, title_rect, progress);
+    }
     let branch_rect = if let Some(branch) = tab.branch {
         kept_text::paint(
             painter,

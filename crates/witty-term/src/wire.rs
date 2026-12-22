@@ -130,12 +130,22 @@ fn screen_kind(screen: ScreenView) -> ScreenKind {
     }
 }
 
-/// The engine's span kind for the wire's.
+/// The engine query corresponding to a wire span.
+pub(crate) enum SpanQuery {
+    Text(witty_vt::SpanKind),
+    Marks(witty_vt::MarkQuery),
+}
+
 #[must_use]
-pub(crate) fn span_kind(kind: WireSpanKind) -> witty_vt::SpanKind {
+pub(crate) fn span_kind(kind: WireSpanKind) -> SpanQuery {
     match kind {
-        WireSpanKind::Word => witty_vt::SpanKind::Word,
-        WireSpanKind::Line => witty_vt::SpanKind::Line,
+        WireSpanKind::Word => SpanQuery::Text(witty_vt::SpanKind::Word),
+        WireSpanKind::Line => SpanQuery::Text(witty_vt::SpanKind::Line),
+        WireSpanKind::PreviousPrompt => SpanQuery::Marks(witty_vt::MarkQuery::PreviousPrompt),
+        WireSpanKind::NextPrompt => SpanQuery::Marks(witty_vt::MarkQuery::NextPrompt),
+        WireSpanKind::CommandPrompt => SpanQuery::Marks(witty_vt::MarkQuery::CommandPrompt),
+        WireSpanKind::CommandOutput => SpanQuery::Marks(witty_vt::MarkQuery::CommandOutput),
+        WireSpanKind::LastCommandOutput => SpanQuery::Marks(witty_vt::MarkQuery::LastCommandOutput),
     }
 }
 

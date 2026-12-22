@@ -471,6 +471,7 @@ fn widest_terminal_view() -> crate::TerminalView {
             branch: crate::BranchView::Named(widest_name()),
         }),
         status: crate::StatusView::NeedsYou,
+        progress: Some(crate::ProgressView::Paused(Some(100))),
         status_msg: Some(text_at()),
         agent: Some(crate::AgentView {
             adapter: text_at(),

@@ -14,6 +14,7 @@
   [configure local tools](workspaces.md#repository-settings-and-local-tools) beside your terminals.
 - [Shell integration](shell-integration.md): how Witty learns a terminal's folder and running command.
 - [Keyboard](keyboard.md): Witty mode, menu chords, the mouse, scrolling, the default shortcuts and how to remap them.
+- [Reading terminal output](accessibility.md) covers screen readers, announcements and prompt navigation.
 - [Links](links.md): Ctrl+click URLs and file paths in output; what opens where.
 - [Images in terminal output](inline-images.md) covers Kitty graphics, sixel and iTerm2 inline files.
 - [Settings](settings.md): every setting in `config.toml` with its default and range.

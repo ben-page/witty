@@ -38,6 +38,19 @@ impl Sink for Events<'_> {
         match event {
             Event::Reply(bytes) => self.out.reply(&bytes),
             Event::ProgramStatusQuery => self.out.reply(CAPABILITY_REPLY),
+            Event::Progress(p) => {
+                use witty_core::Progress;
+                use witty_vt::ProgressState;
+                let progress = match p.state {
+                    ProgressState::Set if p.percent.is_none() => return,
+                    ProgressState::Set => Some(Progress::Running(p.percent)),
+                    ProgressState::Indeterminate => Some(Progress::Running(None)),
+                    ProgressState::Paused => Some(Progress::Paused(p.percent)),
+                    ProgressState::Error => Some(Progress::Error(p.percent)),
+                    ProgressState::Remove => None,
+                };
+                self.out.push(TermEvent::Progress(progress));
+            }
             Event::Bell => self.out.push(TermEvent::Bell),
             Event::Title(title) => {
                 let title = sanitize_title(&title);
@@ -89,6 +102,7 @@ impl Sink for Events<'_> {
             Event::Reset => {
                 self.osc99.clear();
                 self.out.push(TermEvent::ProgramStatus(StatusReport {
+                    progress: None,
                     state: ReportState::Clear,
                     id: None,
                     app: None,
@@ -96,7 +110,7 @@ impl Sink for Events<'_> {
                     msg: None,
                 }));
             }
-            // Progress is shown with #63; the icon name is never shown. Events added later are
+            // The icon name is never shown. Events added later are
             // ignored until Witty has a use for them.
             _ => {}
         }
@@ -211,6 +225,7 @@ mod tests {
     #[test]
     fn a_reset_clears_every_status_record() {
         let clear = TermEvent::ProgramStatus(StatusReport {
+            progress: None,
             state: ReportState::Clear,
             id: None,
             app: None,
@@ -275,6 +290,7 @@ mod tests {
         assert_eq!(
             status(b"state=working:progress=40"),
             [TermEvent::ProgramStatus(StatusReport {
+                progress: Some(40),
                 state: ReportState::Working,
                 id: None,
                 app: None,
@@ -358,7 +374,7 @@ mod tests {
     }
 
     #[test]
-    fn progress_and_icon_names_are_not_forwarded() {
+    fn progress_but_not_icon_names_is_forwarded() {
         assert_eq!(
             run([
                 Event::Progress(ProgressReport {
@@ -369,7 +385,10 @@ mod tests {
                 Event::IconNameReset,
                 Event::Bell,
             ]),
-            [TermEvent::Bell]
+            [
+                TermEvent::Progress(Some(witty_core::Progress::Running(Some(50)))),
+                TermEvent::Bell
+            ]
         );
     }
 }

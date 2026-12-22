@@ -21,6 +21,13 @@ Edit (e)
   f Find… [Ctrl+Shift+F]
   m Select Mode [Ctrl+Shift+M]
   ---
+  v Previous Prompt
+  n Next Prompt
+  t Scroll Command to Top
+  u Select Command Output
+  l Copy Last Output
+  q Quick Select
+  ---
   b Font Bigger [Ctrl+Plus]
   s Font Smaller [Ctrl+Minus]
   0 Font Reset [Ctrl+0]

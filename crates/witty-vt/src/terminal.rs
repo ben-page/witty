@@ -11,8 +11,9 @@ use crate::input::{InputModes, KeyEvent, MouseEvent};
 use crate::ops::{self, Ctx};
 use crate::parser::Parser;
 use crate::query::{
-    self, Direction, LineText, LinkAt, QueryError, RangeStep, Search, SearchFrom, SearchStep,
-    SpanKind, SpanStep, TextProgress, TextRange, TextShape, WordWalk,
+    self, Direction, LineText, LinkAt, MarkQuery, MarkStep, MarkWalk, QueryError, RangeStep,
+    Search, SearchFrom, SearchStep, SpanKind, SpanStep, TextProgress, TextRange, TextShape,
+    WordWalk,
 };
 use crate::state::{CursorShape, DecMode, KittyFlags, Modes, State};
 use crate::state_vt;
@@ -407,9 +408,34 @@ impl Terminal {
         query::walk_word(&self.state.screens, walk, word_chars, budget)
     }
 
+    /// Look up a shell prompt or an unambiguous output range in chunks of
+    /// `budget` rows (zero counts as one). Output sharing a prompt row or with
+    /// multiple output marks on separate rows cannot be isolated safely.
+    ///
+    /// # Errors
+    ///
+    /// [`QueryError`] if `at` is stale or on the other screen.
+    pub fn mark_span(
+        &self,
+        at: Position,
+        query: MarkQuery,
+        budget: usize,
+    ) -> Result<MarkStep, QueryError> {
+        query::mark_span(&self.state.screens, at, query, budget)
+    }
+
+    /// Resume a shell query for up to `budget` more rows (zero counts as one).
+    ///
+    /// # Errors
+    ///
+    /// [`QueryError`] if a required position is stale or on the other screen.
+    pub fn walk_marks(&self, walk: &MarkWalk, budget: usize) -> Result<MarkStep, QueryError> {
+        query::walk_marks(&self.state.screens, *walk, budget)
+    }
+
     /// The nearest prompt from `from` in `direction`.
     ///
-    /// No product code calls this yet, only `tools/vt-diff`; prompt navigation (#62) will.
+    /// Use [`Self::mark_span`] to release the terminal lock between chunks.
     ///
     /// # Errors
     ///
@@ -501,8 +527,7 @@ impl Terminal {
 
     /// The output of the command that holds `at`.
     ///
-    /// No product code calls this yet, only `tools/vt-diff`; selecting and copying a command's output (#62) and
-    /// command blocks (#115) will.
+    /// Use [`Self::mark_span`] for bounded steps and to omit ambiguous output.
     ///
     /// # Errors
     ///

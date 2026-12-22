@@ -31,7 +31,7 @@ pub(in crate::router) struct Held {
 #[derive(Default)]
 struct WindowHold {
     commands: usize,
-    /// Bytes of `Text`, `Paste` and `PasteRaw`.
+    /// Bytes of `Text`, `Paste`, `PasteRaw` and `DropPaths`.
     text: usize,
     /// It sent past a bound: everything later of it is dropped (and the drop was logged once).
     full: bool,
@@ -112,11 +112,13 @@ pub(in crate::router) struct Taken {
     pub(super) orphans: Vec<Orphan>,
 }
 
-/// The bytes of text `msg` carries toward a terminal: `Text`, `Paste` and `PasteRaw`; 0 for any other.
+/// The bytes of text `msg` carries toward a terminal: `Text`, `Paste`, `PasteRaw` and `DropPaths`; 0 for any other.
 fn text_len(msg: &ClientMsg) -> usize {
     match msg {
         ClientMsg::Text { text, .. } => text.as_str().len(),
-        ClientMsg::Paste { text, .. } | ClientMsg::PasteRaw { text, .. } => text.as_str().len(),
+        ClientMsg::Paste { text, .. }
+        | ClientMsg::PasteRaw { text, .. }
+        | ClientMsg::DropPaths { text, .. } => text.as_str().len(),
         _ => 0,
     }
 }

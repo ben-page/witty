@@ -930,3 +930,181 @@ fn a_window_flooding_syncs_without_reading_is_dropped() {
         type_reaches(&mut b, &f.spawner, b_term, &format!("echo alive{n}\n"));
     }
 }
+
+#[test]
+fn shell_spans_find_history_and_copy_exact_output() {
+    let (server, spawner) = server();
+    let (mut c, t) = attach(&server);
+    print(
+        &mut c,
+        &spawner,
+        t,
+        "\x1b]133;A\x07$ echo\r\n\x1b]133;C\x07first line\r\nsecond line\r\n\x1b]133;D;0\x07\x1b]133;A\x07$ next",
+        "$ next",
+    );
+    let row = wait_row(&mut c, t, "$ echo");
+    let first = pos(&c, t, row, 0);
+    let second = pos(&c, t, row + 3, 0);
+    let term = TerminalId::from(t);
+    let span = |c: &mut TestClient, kind, at| {
+        c.send(&ClientMsg::Span {
+            term,
+            request: 5,
+            at,
+            kind,
+            word_chars: WireText::default(),
+        });
+        c.wait_until("a span", |c| !c.spans.is_empty());
+        c.spans.pop().expect("an answer").1
+    };
+    let output = span(&mut c, SpanKind::LastCommandOutput, second).expect("last output");
+    assert_eq!(select_range(&mut c, t, output), "first line\nsecond line");
+    assert_eq!(span(&mut c, SpanKind::CommandOutput, second), None);
+    print(&mut c, &spawner, t, &numbered("\r\nline", 0..50), "line49");
+    let prompt = PosRange::new(first, first);
+    assert_eq!(span(&mut c, SpanKind::PreviousPrompt, second), Some(prompt));
+    assert_eq!(
+        span(&mut c, SpanKind::CommandPrompt, output.start),
+        Some(prompt)
+    );
+    assert_eq!(
+        span(&mut c, SpanKind::NextPrompt, first),
+        Some(PosRange::new(second, second))
+    );
+    assert_eq!(span(&mut c, SpanKind::CommandOutput, first), Some(output));
+    c.send(&ClientMsg::ScrollToTop { term, at: first });
+    assert_eq!(wait_row(&mut c, t, "$ echo"), 0);
+}
+
+#[test]
+fn quick_select_returns_only_the_requested_viewport_and_keeps_copy_targets_distinct() {
+    let (server, spawner) = server();
+    let (mut c, t) = attach(&server);
+    let line = "https://a.example abcdef1 192.0.2.1 TASK-503";
+    print(&mut c, &spawner, t, line, line);
+    let top = pos(&c, t, 0, 0);
+    c.send(&ClientMsg::QuickSelect {
+        patterns: [witty_protocol::WireText::cut("TASK-[0-9]+")].into(),
+        term: t.into(),
+        request: 4,
+        top,
+    });
+    c.wait_until("quick matches", |c| !c.quick_matches.is_empty());
+    let (id, matches) = c.quick_matches.pop().expect("answer");
+    assert_eq!(id, 4);
+    let texts: Vec<_> = matches
+        .into_iter()
+        .map(|m| (select_range(&mut c, t, m.range), m.link))
+        .collect();
+    assert_eq!(
+        texts,
+        [
+            ("https://a.example".to_owned(), true),
+            ("abcdef1".into(), false),
+            ("192.0.2.1".into(), false),
+            ("TASK-503".into(), false)
+        ]
+    );
+    print(&mut c, &spawner, t, &numbered("\r\nx", 0..50), "x49");
+    c.send(&ClientMsg::QuickSelect {
+        patterns: [witty_protocol::WireText::cut("TASK-[0-9]+")].into(),
+        term: t.into(),
+        request: 5,
+        top,
+    });
+    c.wait_until("stale viewport", |c| !c.quick_matches.is_empty());
+    assert_eq!(c.quick_matches, [(5, Vec::new())]);
+}
+
+#[test]
+fn dropped_paths_use_bracketed_paste_only_while_local() {
+    let (server, spawner) = server();
+    let (mut c, t) = attach(&server);
+    let drop = ClientMsg::DropPaths {
+        term: t.into(),
+        text: WireText::cut("'/tmp/a b' '/tmp/-c'"),
+    };
+    print(&mut c, &spawner, t, "\x1b[?2004hlocal\r\n", "local");
+    c.send(&drop);
+    c.sync();
+    assert_eq!(
+        common::written(&spawner, t),
+        "\x1b[200~'/tmp/a b' '/tmp/-c'\x1b[201~"
+    );
+    print(
+        &mut c,
+        &spawner,
+        t,
+        "\x1b]7;file://elsewhere/tmp\x1b\\remote\r\n",
+        "remote",
+    );
+    c.send(&drop);
+    c.sync();
+    assert_eq!(common::written(&spawner, t), "");
+    assert!(c.notices.iter().any(|n| n.contains("remote")));
+    print(
+        &mut c,
+        &spawner,
+        t,
+        "\x1b]7;file:///tmp\x1b\\back\r\n",
+        "back",
+    );
+    c.send(&drop);
+    c.sync();
+    assert_eq!(
+        common::written(&spawner, t),
+        "\x1b[200~'/tmp/a b' '/tmp/-c'\x1b[201~"
+    );
+}
+
+#[test]
+fn dropped_paths_recheck_the_owner_and_stack_even_between_broadcasts() {
+    use common::{subscribe_and_sync, written};
+    use witty_protocol::{BroadcastChoice::Selected, BroadcastInput, PaneAction, SplitDir};
+    let (server, spawner) = server();
+    let (mut owner, left) = attach(&server);
+    owner.send(&ClientMsg::Split {
+        term: TerminalId(left),
+        dir: SplitDir::Right,
+    });
+    let view = owner.wait_workspace(|ws| ws.terminals.len() == 2);
+    let [left, right] = <[u64; 2]>::try_from(active_terms(&view)).expect("two panes");
+    let tab = view.tabs[0].id;
+    let broadcast = ClientMsg::Broadcast {
+        tab,
+        focused: view.tabs[0].focused().expect("focused pane"),
+        members: [(TerminalId(left), Selected), (TerminalId(right), Selected)].into(),
+        input: BroadcastInput::Text(WireText::cut("g")),
+    };
+    let paths = |id| ClientMsg::DropPaths {
+        term: TerminalId(id),
+        text: WireText::cut("'/tmp/only here'"),
+    };
+    let (mut other, _) = attach(&server);
+    other.send(&paths(right));
+    other.sync();
+    owner.send(&ClientMsg::WindowFocused { focused: true });
+    owner.send(&broadcast);
+    owner.send(&paths(right));
+    owner.send(&broadcast);
+    owner.sync();
+    assert_eq!(written(&spawner, left), "gg");
+    assert_eq!(written(&spawner, right), "g'/tmp/only here'g");
+
+    owner.send(&ClientMsg::ArrangePane {
+        tab,
+        term: TerminalId(left),
+        action: PaneAction::StackWith(TerminalId(right)),
+    });
+    owner.wait_workspace(|ws| ws.tabs[0].hidden_member(TerminalId(right)));
+    owner.send(&paths(right));
+    owner.send(&paths(left));
+    owner.sync();
+    assert_eq!(written(&spawner, right), "");
+    assert_eq!(written(&spawner, left), "'/tmp/only here'");
+
+    subscribe_and_sync(&mut owner);
+    owner.send(&paths(left));
+    owner.sync();
+    assert_eq!(written(&spawner, left), "");
+}

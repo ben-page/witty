@@ -127,6 +127,12 @@ actions! {
     OpenOverview => "open_overview", "Open or close the Overview.";
     Find => "find", "Search the terminal's text and scrollback.";
     SelectMode => "select_mode", "Select and copy text with the keyboard.";
+    QuickSelect => "quick_select", "Label visible links and tokens to copy or open.";
+    PreviousPrompt => "previous_prompt", "Move to the previous shell prompt.";
+    NextPrompt => "next_prompt", "Move to the next shell prompt.";
+    ScrollCommandToTop => "scroll_command_to_top", "Scroll the current command to the top.";
+    SelectCommandOutput => "select_command_output", "Select the current command’s output.";
+    CopyLastOutput => "copy_last_output", "Copy the last command’s output.";
     ShowShortcuts => "show_shortcuts", "Show the list of keyboard shortcuts (unbound by default).";
     OpenUserGuides => "open_user_guides", "Open the user guides in the browser (unbound by default).";
     ShowTabMarkers => "show_tab_markers", "Show what the tab markers mean (unbound by default).";
@@ -645,7 +651,7 @@ mod tests {
             .collect();
         assert_eq!(default_bindings(), expected);
         assert_eq!(bindings(&KeyOverrides::default()).unwrap(), expected);
-        assert_eq!(Action::ALL.len(), 81);
+        assert_eq!(Action::ALL.len(), 87);
         assert!(
             "open_git"
                 .parse::<Action>()

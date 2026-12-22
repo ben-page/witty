@@ -714,11 +714,17 @@ impl Check for LinksSettings {
 }
 
 impl Check for SelectionSettings {
-    /// `word_chars` longer than a word-span request can carry.
+    /// Selection values must fit their requests. Invalid patterns disable the list.
     fn problems(&self) -> Vec<Problem> {
         self.word_chars_problem()
             .map(|why| Problem::new(why).at("word_chars"))
             .into_iter()
+            .chain(
+                (!self.quick_select_patterns.is_empty())
+                    .then(|| witty_core::QuickPatterns::compile(&self.quick_select_patterns).err())
+                    .flatten()
+                    .map(|why| Problem::new(why).at("quick_select_patterns")),
+            )
             .collect()
     }
 }

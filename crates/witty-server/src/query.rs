@@ -20,6 +20,7 @@ use witty_term::{Chunk, LineText, Search, SearchError, TermState};
 use crate::copy::selected_text_reply;
 
 mod link;
+mod quick;
 mod search;
 mod span;
 
@@ -40,9 +41,15 @@ pub(crate) const MAX_SEARCH_RESTARTS: usize = 4;
 
 /// What a window asked of one of its terminals.
 pub(crate) enum Ask {
+    /// Tokens visible in the viewport starting at `top`.
+    Quick {
+        request: u32,
+        top: Pos,
+        patterns: witty_protocol::QuickExpressions,
+    },
     /// The text between positions, which name the same text however much has scrolled since.
     Text { range: PosRange, block: bool },
-    /// The word or line around a position.
+    /// Text or a shell boundary around a position.
     Span {
         request: u32,
         at: Pos,
@@ -68,6 +75,7 @@ pub(crate) enum Ask {
 /// A query's answer, before it is put in a message ([`Query::reply`]).
 #[derive(Debug, PartialEq)]
 pub(crate) enum Answer {
+    Quick(Vec<witty_protocol::QuickMatchView>),
     Text(String),
     Span(Option<PosRange>),
     Search(SearchOutcome),
@@ -78,6 +86,7 @@ pub(crate) enum Answer {
 
 /// What is left of a query: its next step.
 enum Work {
+    Quick(quick::Scan),
     /// Reading the text from `next` to `last`, appended to `out`.
     Text {
         next: Pos,
@@ -115,6 +124,7 @@ enum Work {
 /// The kinds of query, for superseding and empty answers.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
+    Quick,
     Text,
     Span,
     Search,
@@ -142,6 +152,15 @@ impl Query {
     /// longer than `limit` bytes is answered empty with a notice.
     pub(crate) fn new(term: TerminalId, state: Option<SharedTerm>, ask: Ask, limit: usize) -> Self {
         let (request, held, work) = match ask {
+            Ask::Quick {
+                request,
+                top,
+                patterns,
+            } => (
+                request,
+                patterns.iter().map(|p| p.len()).sum(),
+                Work::Quick(quick::Scan::new(top, patterns)),
+            ),
             Ask::Text { range, block } => (0, 0, text(range, block)),
             Ask::Span {
                 request,
@@ -215,16 +234,20 @@ impl Query {
             Work::Search { .. } | Work::Searching(_) => Kind::Search,
             Work::Visible { .. } | Work::Matching { .. } => Kind::Visible,
             Work::Link { .. } => Kind::Link,
+            Work::Quick(_) => Kind::Quick,
         }
     }
 
-    /// The window keeps only the last request of each kind for a span, search or visible matches
+    /// The window keeps only the last request of each kind for a span, search, visible matches or Quick Select
     /// on a terminal. Selections and links each need their own answer.
     pub(crate) fn supersedes(&self, older: &Query) -> bool {
         let kind = self.kind();
         self.term == older.term
             && kind == older.kind()
-            && matches!(kind, Kind::Span | Kind::Search | Kind::Visible)
+            && matches!(
+                kind,
+                Kind::Span | Kind::Search | Kind::Visible | Kind::Quick
+            )
     }
 
     /// The empty answer: for a query refused, superseded, whose step panicked,
@@ -236,6 +259,7 @@ impl Query {
             Kind::Search => Answer::Search(SearchOutcome::Gone),
             Kind::Visible => Answer::Matches(Vec::new()),
             Kind::Link => Answer::Link(None),
+            Kind::Quick => Answer::Quick(Vec::new()),
         }
     }
 
@@ -261,6 +285,11 @@ impl Query {
                 request,
                 matches: WireVec::cut(matches),
             },
+            Answer::Quick(matches) => ServerMsg::QuickMatches {
+                term,
+                request,
+                matches: WireVec::cut(matches),
+            },
             Answer::Link(found) => ServerMsg::Link {
                 term,
                 request,
@@ -278,6 +307,10 @@ impl Query {
     /// The work that needs no lock: compiling a pattern. `Some` when that answers the query (a
     /// bad pattern).
     pub(crate) fn prepare(&mut self) -> Option<Answer> {
+        if let Work::Quick(scan) = &mut self.work {
+            scan.prepare();
+            return None;
+        }
         let compiled = match &self.work {
             Work::Search { query } => match Search::new(query) {
                 Ok(search) => Work::Searching(Searching::new(search, query)),
@@ -336,6 +369,7 @@ impl Query {
                 }
             }
             Work::Span(span) => span.step(state),
+            Work::Quick(scan) => scan.step(state),
             Work::Link { at, scratch, .. } => Some(Answer::Link(link::find(state, *at, scratch))),
             Work::Searching(searching) => searching.step(state),
             Work::Matching {

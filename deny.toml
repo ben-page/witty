@@ -16,6 +16,9 @@ unmaintained = "all"
 unsound = "all"
 ignore = [
     { id = "RUSTSEC-2024-0436", reason = "Unmaintained paste is a required build-time macro of Lofty 0.26 for audio tags. Remove when Lofty switches." },
+    { id = "RUSTSEC-2026-0370", reason = "zvariant moved into zbus 6. Remove when AccessKit Unix leaves zbus 5 (ADR-0070)." },
+    { id = "RUSTSEC-2026-0371", reason = "zbus_names moved into zbus 6. Remove when AccessKit Unix leaves zbus 5 (ADR-0070)." },
+    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive moved into zbus 6. Remove when AccessKit Unix leaves zbus 5 (ADR-0070)." },
     { id = "RUSTSEC-2026-0192", reason = "ttf-parser unmaintained (not a vulnerability); required by cosmic-text 0.19 (ADR-0009 text stack) via fontdb; no upgrade path yet - revisit when cosmic-text moves off ttf-parser" },
 ]
 
@@ -54,10 +57,12 @@ exceptions = [
 ]
 
 [bans]
-# A new duplicate fails the gate. Skips are name-only, one reason per group, built from `cargo deny check bans`;
+# A new duplicate fails the gate. Most skips are name-only, one reason per group, built from `cargo deny check bans`;
 # remove a name when its group stops duplicating it.
 multiple-versions = "deny"
 skip = [
+    { crate = "zbus@5.19.0", reason = "AccessKit Unix 0.24.2 requires zbus 5 and the latency tool uses zbus 6. Remove when unified (ADR-0070)." },
+    { crate = "zbus_macros@5.19.0", reason = "AccessKit Unix 0.24.2 requires zbus 5 and the latency tool uses zbus 6. Remove when unified (ADR-0070)." },
     # winit 0.30 (eframe) and smithay-clipboard/egui-winit pull two generations of the Wayland/Unix/Apple platform crates
     { crate = "calloop", reason = "winit 0.30 (eframe) and smithay-clipboard/egui-winit pull two generations of the Wayland/Unix/Apple platform crates" },
     { crate = "calloop-wayland-source", reason = "winit 0.30 (eframe) and smithay-clipboard/egui-winit pull two generations of the Wayland/Unix/Apple platform crates" },

@@ -1,5 +1,10 @@
 //! Navigating the shell marks.
 
+mod walk;
+
+pub use walk::{MarkQuery, MarkStep, MarkWalk};
+pub(crate) use walk::{mark_span, walk_marks};
+
 use std::sync::Arc;
 
 use super::lines::Lines;

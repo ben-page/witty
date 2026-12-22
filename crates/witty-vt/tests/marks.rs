@@ -1,6 +1,8 @@
 //! Shell marks stored on rows, prompt navigation and command output through `Terminal`.
 
-use witty_vt::{Direction, MarkKinds, QueryError, Size, Terminal, TextShape};
+use witty_vt::{
+    Direction, MarkKinds, MarkQuery, MarkStep, QueryError, Size, Terminal, TextRange, TextShape,
+};
 
 #[path = "support/common.rs"]
 mod common;
@@ -207,4 +209,83 @@ fn mark_query_errors() {
         Err(QueryError::OtherScreen)
     );
     assert_eq!(t.command_output(q), Err(QueryError::OtherScreen));
+}
+
+#[allow(
+    clippy::expect_used,
+    reason = "a fixed test grid keeps the starting position and each step"
+)]
+fn marked(t: &Terminal, row: i64, query: MarkQuery, budget: usize) -> Option<TextRange> {
+    let mut step = t.mark_span(p(t, row, 0), query, budget).expect("held");
+    for _ in 0..32 {
+        match step {
+            MarkStep::Done(found) => return found,
+            MarkStep::More(walk) => step = t.walk_marks(&walk, budget).expect("still held"),
+        }
+    }
+    panic!("a short grid must finish")
+}
+
+#[test]
+fn marked_spans_agree_across_step_sizes() {
+    let t = fed(20, 6, 0, CYCLE);
+    let output = t.command_output(p(&t, 0, 0)).expect("held");
+    let prompt = |row| {
+        Some(TextRange {
+            start: p(&t, row, 0),
+            end: p(&t, row, 0),
+        })
+    };
+    for budget in [0, 1, 2, 3, 6, usize::MAX] {
+        let query = |row, kind| marked(&t, row, kind, budget);
+        assert_eq!(query(0, MarkQuery::NextPrompt), prompt(3));
+        assert_eq!(query(3, MarkQuery::PreviousPrompt), prompt(0));
+        assert_eq!(query(3, MarkQuery::CommandPrompt), prompt(3));
+        assert_eq!(query(2, MarkQuery::CommandPrompt), prompt(0));
+        assert_eq!(query(0, MarkQuery::CommandOutput), output);
+        assert_eq!(query(2, MarkQuery::CommandOutput), output);
+        assert_eq!(query(3, MarkQuery::CommandOutput), None);
+        assert_eq!(query(0, MarkQuery::LastCommandOutput), output);
+    }
+}
+
+#[test]
+fn last_output_uses_the_live_command_and_never_skips_incomplete_commands() {
+    let mut t = fed(20, 10, 0, CYCLE);
+    feed(&mut t, b"make\r\n\x1b]133;C\x07one\r\ntwo");
+    let last = marked(&t, 0, MarkQuery::LastCommandOutput, 1).expect("running");
+    assert_eq!(range(&t, last), ((4, 0), (5, 19)));
+    feed(
+        &mut t,
+        b"\r\n\x1b]133;A\x07$ incomplete\r\nmissing C\r\n\x1b]133;A\x07$ ",
+    );
+    assert_eq!(marked(&t, 0, MarkQuery::LastCommandOutput, 1), None);
+    assert_eq!(marked(&t, 7, MarkQuery::CommandOutput, 1), None);
+}
+
+#[test]
+fn ambiguous_output_on_a_shared_prompt_row_is_not_copied() {
+    let t = fed(
+        40,
+        3,
+        0,
+        b"\x1b]633;A\x07$ \x1b]633;C\x07one\x1b]633;A\x07$ \x1b]633;C\x07two",
+    );
+    assert_eq!(marked(&t, 0, MarkQuery::LastCommandOutput, 1), None);
+    assert_eq!(marked(&t, 0, MarkQuery::CommandOutput, 1), None);
+}
+
+#[test]
+fn a_mark_walk_checks_its_screen_and_held_positions_between_steps() {
+    let mut t = fed(20, 5, 0, CYCLE);
+    let MarkStep::More(walk) = t
+        .mark_span(p(&t, 0, 0), MarkQuery::CommandOutput, 1)
+        .expect("held")
+    else {
+        panic!("a row cannot cover the command");
+    };
+    feed(&mut t, b"\x1b[?1049h");
+    assert_eq!(t.walk_marks(&walk, 1), Err(QueryError::OtherScreen));
+    feed(&mut t, b"\x1b[?1049l\r\n\r\n\r\n\r\n\r\n");
+    assert_eq!(t.walk_marks(&walk, 1), Err(QueryError::Stale));
 }

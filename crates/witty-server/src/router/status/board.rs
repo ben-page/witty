@@ -190,7 +190,12 @@ impl StatusBoard {
             .min()
     }
 
-    /// `t`'s status; idle for a terminal not on the board.
+    /// The progress bar for this terminal, if a program supplied one.
+    pub(crate) fn progress(&self, t: TerminalId) -> Option<witty_core::Progress> {
+        self.slots.get(&t)?.engine.progress()
+    }
+
+    /// The status is idle for a terminal not on the board.
     pub(crate) fn status(&self, t: TerminalId) -> Status {
         self.slots
             .get(&t)

@@ -1,0 +1,39 @@
+# 0070. Expose the focused terminal through AccessKit
+
+- Status: Accepted
+- Date: 2026-12-21
+- Decider: owner
+
+## Context
+
+The window draws a terminal grid itself. A desktop accessibility client can inspect ordinary
+egui controls but cannot infer the terminal text or caret from pixels. Sending the entire
+scrollback, other panes or agent activity would disclose more than the user chose to read.
+
+## Decision
+
+Enable eframe’s AccessKit integration. On Linux, the platform adapter publishes the
+accessible tree on AT-SPI. Use the keyboard target of the focused window for one read-only
+terminal node. Derive its text and caret from the visible rows, join soft wraps and replace
+concealed text with blanks. Keep Overview previews and other panes out of that node.
+Keep egui’s existing visibility behavior for activity and font lists.
+
+Announce changes at the bottom of the terminal, skipping unchanged redraws, initial focus
+and history navigation. Limit announcements to 256 characters every half second. Bound the
+accessible viewport to the last 1,024 visible rows and 131,072 cells. The shell navigation
+actions let a user move to marked prompts without announcing the scroll as new output.
+
+## Consequences
+
+Local accessibility tools can read visible text, which may include private data. Output that
+changes twice between announcements may only be read in its final form. The accessible text
+supports reviewing the visible result. The [user guide](../user/accessibility.md) describes the
+limits. The Linux adapter adds 36 transitive packages, with three more for other targets.
+The terminal protocol carries no additional copy of the screen for this purpose.
+
+AccessKit Unix 0.24.2 uses zbus 5.19 while the latency tool uses zbus 6. This exception to
+ADR-0021 covers the accessibility adapter in the client only. Keep the tray and server
+independent of this adapter. Allow duplicate zbus and zbus_macros only at 5.19.0.
+The zvariant, zbus_names and zvariant_derive crates moved into zbus 6. Allow only their
+maintenance advisories RUSTSEC-2026-0370, RUSTSEC-2026-0371 and RUSTSEC-2026-0372.
+Remove all five exceptions when the adapter upgrades and the dependency trees converge.

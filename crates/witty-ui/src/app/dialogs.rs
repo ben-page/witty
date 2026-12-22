@@ -175,7 +175,7 @@ impl ClientApp {
             return;
         }
         let text = text.clone();
-        self.send_paste(term, kind, text);
+        self.send_paste(term, kind, text, from);
         self.close_answered_dialog();
     }
 

@@ -216,6 +216,7 @@ fn terminal_row(
         ws_name: ws.name.to_string(),
         folder: t.view.cwd.as_deref().map(str::to_owned),
         status: t.view.status,
+        progress: t.view.progress,
         branch: t
             .view
             .context

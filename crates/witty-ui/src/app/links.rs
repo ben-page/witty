@@ -86,6 +86,10 @@ impl ClientApp {
     /// its rows, it drops the hover, or the file waiting on the worker, when it is applied, so a
     /// stale underline lasts at most until it; one that redraws the same text keeps it.
     pub(super) fn apply_link(&mut self, term: TerminalId, request: u32, link: Option<LinkView>) {
+        if self.quick_opening(term, request) {
+            self.apply_quick_link(term, request, link);
+            return;
+        }
         let cells_of = |link: &LinkView| {
             self.mirror.term(term).map_or_else(Vec::new, |v| {
                 link.ranges
@@ -157,6 +161,18 @@ impl ClientApp {
                             visual: vars.visual,
                             editor: vars.editor,
                         };
+                    }
+                    if let Some(link) = self.take_quick_file(term, request) {
+                        self.open_link(&Hover {
+                            term,
+                            link,
+                            facts,
+                            app,
+                            desktop,
+                            armed: true,
+                            cells: Vec::new(),
+                        });
+                        continue;
                     }
                     if let Some(link) = self.links.facts(term, request, facts.as_ref()) {
                         self.show_link(term, link, facts, app, desktop);

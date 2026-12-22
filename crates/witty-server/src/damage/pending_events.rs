@@ -4,7 +4,7 @@
 //! router's inbox or delay every window).
 //!
 //! What a slot keeps, whatever arrives: the newest title (a `ResetTitle`
-//! counts as a title), the newest folder and clipboard request, the newest 64 bells, 256 shell
+//! counts as a title), the newest folder, progress and clipboard request, the newest 64 bells, 256 shell
 //! marks, 64 notifications, 64 status reports and 256 of any other kind. Of a
 //! kind over its cap the newest survive, each where it arrived, so a
 //! single-value kind sits at its newest place (`[Cwd a, mark, Cwd b]` leaves
@@ -73,6 +73,7 @@ enum Kind {
     Bell,
     Title,
     Folder,
+    Progress,
     Mark,
     Report,
     Notification,
@@ -82,10 +83,11 @@ enum Kind {
 
 impl Kind {
     /// Every kind, in discriminant order (a test checks it).
-    const ALL: [Kind; 8] = [
+    const ALL: [Kind; 9] = [
         Kind::Bell,
         Kind::Title,
         Kind::Folder,
+        Kind::Progress,
         Kind::Mark,
         Kind::Report,
         Kind::Notification,
@@ -102,6 +104,7 @@ impl Kind {
             TermEvent::Bell => Kind::Bell,
             TermEvent::Title(_) | TermEvent::ResetTitle => Kind::Title,
             TermEvent::Cwd { .. } => Kind::Folder,
+            TermEvent::Progress(_) => Kind::Progress,
             TermEvent::Shell(_) => Kind::Mark,
             TermEvent::ProgramStatus(_) => Kind::Report,
             TermEvent::ClipboardWrite(_) => Kind::Clipboard,
@@ -116,7 +119,7 @@ impl Kind {
     /// coalesce (see the module doc).
     const fn cap(self) -> usize {
         match self {
-            Kind::Title | Kind::Folder | Kind::Clipboard => 1,
+            Kind::Title | Kind::Folder | Kind::Clipboard | Kind::Progress => 1,
             Kind::Mark | Kind::Other => 256,
             Kind::Bell | Kind::Notification => 64,
             Kind::Report => MAX_RECORDS,
@@ -128,7 +131,10 @@ impl Kind {
     /// Bells and reports over their caps are those coalescing left apart, so
     /// each is lost; a bell or report coalesced is counted apart by `merge`.
     const fn overflows(self) -> bool {
-        !matches!(self, Kind::Title | Kind::Folder | Kind::Clipboard)
+        !matches!(
+            self,
+            Kind::Title | Kind::Folder | Kind::Clipboard | Kind::Progress
+        )
     }
 }
 

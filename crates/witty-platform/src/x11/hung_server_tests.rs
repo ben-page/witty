@@ -71,6 +71,7 @@ fn after_a_raise_times_out_the_next_fails_at_once() {
         fake_server::fill(&link);
         let mut session = X11Session {
             link: Some(link),
+            drop_query: None,
             keys: X11KeyTap::idle(session_target.clone(), 0x0020_0001, KEYS_DEADLINE),
             target: session_target,
             screen: 0,

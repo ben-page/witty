@@ -15,6 +15,14 @@ positions stay the same. A custom name works too. For example, a profile named `
 already covers Claude Code. Witty remembers these programs so deleting a profile is permanent until you
 [reset discovery](settings.md#profiles).
 
+## Passing a screenshot to an agent
+
+**Ctrl+V** sends the key to the foreground program. An agent with its own image paste shortcut needs
+access to the clipboard on the machine where it runs. **Ctrl+Shift+V** and **Shift+Insert** paste text.
+Pasting a screenshot path sends the path as text. An image-only clipboard supplies no path.
+Codex 0.179.0 lists `-i` in `codex --help` for an image file supplied with the initial prompt.
+For example, `codex -i "/path/to/screen shot.png" "Describe this screen"`.
+
 ## Status markers
 
 | Marker | Status | Means |
@@ -35,6 +43,18 @@ moves your tabs.
 Looking at a terminal clears Done, Failed and New output: it must be on screen in a focused window, or in the
 Overview's preview for about a second. Typing into a terminal clears a Needs you that came from a bell or a
 notification.
+
+### Progress
+
+A thin bar under the tab title shows the focused pane's progress. In Overview each terminal
+has its own bar. The status marker stays visible when a program needs your attention. Blue
+means running, amber means paused and red means an error. Dashes mean the program didn't give
+a percentage.
+
+Witty reads [OSC 7501](https://www.superlogical.com/rex/docs/build/program-status) progress for
+working and blocked tasks. A blocked task takes priority. For tasks with the same status the most
+recent report wins. Programs can also use OSC 9;4 for standalone progress. A new program status
+report replaces standalone progress. A full reset or the shell returning clears the bar.
 
 ## How Witty decides a status
 
@@ -112,9 +132,13 @@ If the file changes while the dialog is open, Witty leaves it alone and asks aga
 **Not now** defers the question until the server restarts. **Never** declines future prompts.
 
 In Codex, open `/hooks`, review the `witty-server` commands with `hook codex` and approve them only if
-you trust them. Approved hooks can show commands as they start once Witty has verified and begun
-following the thread's local history. That history also supplies pass and fail results. Profile launches
-keep your arguments unchanged and can use approved global hooks.
+you trust them. Once Witty verifies the thread's local history, the panel shows running commands
+reported by approved hooks, including any that started during verification. Codex 0.179.0 leaves
+the exit status out of its completion hook. Witty reads pass and fail results from local history.
+With hooks alone, Witty can attribute an interruption only when one command is running in that turn.
+
+Profile launches keep your arguments unchanged and can use approved global hooks. Adding hooks
+on the command line could replace your own overrides or run the same hook twice.
 
 ## Antigravity
 

@@ -2081,3 +2081,31 @@ fn image_reaches_preview_and_reattach_without_a_second_reply() {
     program.output(b"\x1b[5n");
     assert_eq!(program.take_replies(), b"\x1b[0n");
 }
+
+#[test]
+fn progress_survives_detach_and_clears_in_both_views() {
+    use witty_protocol::ProgressView;
+    let (server, spawner) = TestServer::scripted();
+    let (mut observer, _) = attach(&server);
+    let (_, t) = detached_workspace(&server);
+    observer.send(&ClientMsg::SubscribeOverview { on: true });
+    let source = script(&spawner, t);
+    source.output(b"\x1b]7501;state=working:progress=73\x07");
+    let current = Some(ProgressView::Running(Some(73)));
+    observer.wait_overview(|v| terminal(v, t).is_some_and(|o| o.view.progress == current));
+    let (mut owner, rejoined) = attach(&server);
+    assert_eq!(rejoined, t);
+    assert_eq!(
+        owner.workspace.as_ref().expect("attached").terminals[0].progress,
+        current
+    );
+    owner.send(&ClientMsg::MarkSeen { term: t.into() });
+    owner.sync();
+    assert_eq!(
+        owner.workspace.as_ref().expect("attached").terminals[0].progress,
+        current
+    );
+    source.output(b"\x1b]7501;state=clear\x07");
+    owner.wait_workspace(|w| w.terminals[0].progress.is_none());
+    observer.wait_overview(|v| terminal(v, t).is_some_and(|o| o.view.progress.is_none()));
+}

@@ -246,3 +246,29 @@ fn osc99_support_is_answered_on_the_requesting_pty() {
     );
     c.wait_screen(t, r"$'\E]99;i=abc:p=?;p=title,body:o=always:u=0,1,2\E'");
 }
+
+#[test]
+fn terminal_progress_reaches_the_window_without_overwriting_attention() {
+    use witty_protocol::ProgressView::{Error, Paused, Running};
+    let (server, spawner) = TestServer::scripted();
+    let (mut c, t) = attach(&server);
+    let s = script(&spawner, t);
+    for (osc, progress) in [
+        ("9;4;1;0", Some(Running(Some(0)))),
+        ("9;4;3", Some(Running(None))),
+        ("9;4;4;40", Some(Paused(Some(40)))),
+        ("9;4;2;55", Some(Error(Some(55)))),
+        ("9;4;1;100", Some(Running(Some(100)))),
+        ("9;4;0", None),
+    ] {
+        s.output(format!("\x1b]{osc}\x07").as_bytes());
+        c.wait_workspace(|w| w.terminals[0].progress == progress);
+    }
+    s.output(&osc7501("state=blocked:progress=73"));
+    let w = c.wait_workspace(|w| w.terminals[0].progress == Some(Running(Some(73))));
+    assert_eq!(w.tabs[0].status, StatusView::NeedsYou);
+    s.output(&osc7501("state=blocked:progress=74"));
+    c.wait_workspace(|w| w.terminals[0].progress == Some(Running(Some(74))));
+    s.output(b"\x1bc");
+    c.wait_workspace(|w| w.terminals[0].progress.is_none());
+}

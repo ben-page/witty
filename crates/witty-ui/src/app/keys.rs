@@ -63,6 +63,7 @@ impl ClientApp {
         let events = self.take_events();
         let mut routed = Vec::new();
         let mut dismissed_popup = false;
+        let mut hint_finished = false;
         debug_assert!(
             covers(&self.units, &events),
             "`tag_keys` pairs this frame's events"
@@ -86,7 +87,9 @@ impl ClientApp {
             // the event.
             self.keys.owed_release(&unit, &self.key_tags, &mut routed);
             self.dispatch(&mut routed);
-            if self.popup_or_mode(&unit, &mut dismissed_popup) {
+            if self.hint_keys(&unit, &mut hint_finished)
+                || self.popup_or_mode(&unit, &mut dismissed_popup)
+            {
                 continue;
             }
             // The input method's events, and key presses and text while a
@@ -144,6 +147,20 @@ impl ClientApp {
         self.keys.finish_frame(&mut self.key_tags, &mut routed);
         self.dispatch(&mut routed);
         self.put_back_events(events);
+    }
+
+    /// A hint consumes the rest of its frame (a commit can arrive after
+    /// its press) and autorepeat up to the corresponding physical release.
+    fn hint_keys(&mut self, unit: &KeyUnit<'_>, finished: &mut bool) -> bool {
+        if !*finished && !matches!(self.mode, KeyMode::Quick(_)) {
+            return false;
+        }
+        self.keys.hold_hint(unit);
+        if !*finished {
+            self.quick_event(unit);
+            *finished = !matches!(self.mode, KeyMode::Quick(_));
+        }
+        true
     }
 
     /// Give an open popup the Escape that dismisses it, leaving the
@@ -251,6 +268,7 @@ impl ClientApp {
         match self.mode {
             KeyMode::Search(_) => self.ime_event(unit) || self.search_event(unit),
             KeyMode::Select(_) => self.select_event(unit),
+            KeyMode::Quick(_) => true, // Already consumed by hint_keys.
             KeyMode::Normal | KeyMode::Menu(..) | KeyMode::Resize(_) => self.menu_mode_event(unit),
         }
     }
@@ -339,6 +357,7 @@ impl ClientApp {
     /// Typing returns a scrolled-back terminal to the live screen and drops
     /// the selection.
     fn start_typing(&mut self, term: TerminalId) {
+        self.forget_shell();
         self.scroll_to_live(term);
         self.selection.clear();
     }
@@ -635,6 +654,12 @@ toggle_activity_panel  -                      -                      ToggleActiv
 open_overview          OpenOverview           OpenOverview           OpenOverview                   OpenOverview                   OpenOverview                   OpenOverview                    OpenOverview                   OpenOverview                   OpenOverview
 find                   -                      -                      Find(t(1))                     Find(t(1))                     Find(t(1))                     Find(t(99))                     Find(t(1))                     Find(t(1))                     Find(t(1))
 select_mode            -                      -                      SelectMode(t(1))               SelectMode(t(1))               SelectMode(t(1))               SelectMode(t(99))               SelectMode(t(1))               SelectMode(t(1))               SelectMode(t(1))
+quick_select            -                      -                      QuickSelect(t(1))               QuickSelect(t(1))               QuickSelect(t(1))               QuickSelect(t(99))               QuickSelect(t(1))               QuickSelect(t(1))               QuickSelect(t(1))
+previous_prompt            -                      -                      PreviousPrompt(t(1))               PreviousPrompt(t(1))               PreviousPrompt(t(1))               PreviousPrompt(t(99))               PreviousPrompt(t(1))               PreviousPrompt(t(1))               PreviousPrompt(t(1))
+next_prompt            -                      -                      NextPrompt(t(1))               NextPrompt(t(1))               NextPrompt(t(1))               NextPrompt(t(99))               NextPrompt(t(1))               NextPrompt(t(1))               NextPrompt(t(1))
+scroll_command_to_top            -                      -                      ScrollCommandToTop(t(1))               ScrollCommandToTop(t(1))               ScrollCommandToTop(t(1))               ScrollCommandToTop(t(99))               ScrollCommandToTop(t(1))               ScrollCommandToTop(t(1))               ScrollCommandToTop(t(1))
+select_command_output            -                      -                      SelectCommandOutput(t(1))               SelectCommandOutput(t(1))               SelectCommandOutput(t(1))               SelectCommandOutput(t(99))               SelectCommandOutput(t(1))               SelectCommandOutput(t(1))               SelectCommandOutput(t(1))
+copy_last_output            -                      -                      CopyLastOutput(t(1))               CopyLastOutput(t(1))               CopyLastOutput(t(1))               CopyLastOutput(t(99))               CopyLastOutput(t(1))               CopyLastOutput(t(1))               CopyLastOutput(t(1))
 show_shortcuts         ShowShortcuts          ShowShortcuts          ShowShortcuts                  ShowShortcuts                  ShowShortcuts                  ShowShortcuts                   ShowShortcuts                  ShowShortcuts                  ShowShortcuts
 open_user_guides       OpenUserGuides         OpenUserGuides         OpenUserGuides                 OpenUserGuides                 OpenUserGuides                 OpenUserGuides                  OpenUserGuides                 OpenUserGuides                 OpenUserGuides
 toggle_witty_mode      ToggleWittyMode        ToggleWittyMode        ToggleWittyMode                ToggleWittyMode                ToggleWittyMode                ToggleWittyMode                 ToggleWittyMode                ToggleWittyMode                ToggleWittyMode

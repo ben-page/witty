@@ -46,6 +46,7 @@ fn a_command_runs_from_its_start_mark_to_its_end_mark_or_the_next_prompt() {
 
 fn report(state: ReportState, id: Option<&str>) -> StatusReport {
     StatusReport {
+        progress: None,
         state,
         id: id.map(str::to_owned),
         app: None,
@@ -344,3 +345,33 @@ fn record_cap_evicts_least_recently_updated() {
 }
 
 mod activity;
+
+#[test]
+fn progress_follows_busy_records_and_never_resurrects_old_legacy_progress() {
+    let mut e = engine();
+    assert!(e.apply(
+        StatusInput::Progress(Some(Progress::Paused(Some(24)))),
+        secs(0)
+    ));
+    assert_eq!(e.progress(), Some(Progress::Paused(Some(24))));
+    for percent in [Some(0), Some(100), None] {
+        let mut r = report(ReportState::Blocked, None);
+        r.progress = percent;
+        assert!(e.apply(StatusInput::Report(r), secs(1)));
+        assert_eq!(e.progress(), Some(Progress::Running(percent)));
+    }
+    e.apply(
+        StatusInput::Progress(Some(Progress::Running(Some(33)))),
+        secs(2),
+    );
+    e.apply(StatusInput::Seen, secs(3));
+    assert_eq!(e.progress(), Some(Progress::Running(None)));
+    e.apply(
+        StatusInput::Report(report(ReportState::Clear, None)),
+        secs(4),
+    );
+    assert_eq!(e.progress(), None);
+    e.apply(StatusInput::Progress(Some(Progress::Error(None))), secs(5));
+    e.apply(StatusInput::ForegroundShell(true), secs(6));
+    assert_eq!(e.progress(), None);
+}

@@ -123,6 +123,7 @@ fn model_of(case: &Case) -> (Model, StatusBoard, TerminalId) {
     let mut board = StatusBoard::new(StatusThresholds::default());
     board.register(t, Duration::ZERO);
     let report = StatusInput::Report(StatusReport {
+        progress: None,
         state: ReportState::Blocked,
         id: None,
         app: None,

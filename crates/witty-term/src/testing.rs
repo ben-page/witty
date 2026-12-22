@@ -24,6 +24,7 @@ pub mod status {
     pub fn alphabet() -> [TermEvent; 7] {
         let report = |id: &str, state| {
             TermEvent::ProgramStatus(StatusReport {
+                progress: None,
                 state,
                 id: Some(id.to_owned()),
                 app: None,
@@ -41,6 +42,7 @@ pub mod status {
             report("a", ReportState::Clear),
             report("b", ReportState::Working),
             TermEvent::ProgramStatus(StatusReport {
+                progress: None,
                 state: ReportState::Clear,
                 id: None,
                 app: None,
@@ -75,6 +77,7 @@ pub mod status {
         use StatusInput::{ForegroundShell, Report};
         let a = |state| {
             Report(StatusReport {
+                progress: None,
                 state,
                 id: Some("a".to_owned()),
                 app: None,

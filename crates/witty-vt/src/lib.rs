@@ -39,8 +39,9 @@ pub use input::{
 };
 pub use ops::graphics::{ImageFormat, ImagePlacement, ImageSnapshot, ImageSource};
 pub use query::{
-    CaseMode, Direction, LineText, LinkAt, PatternKind, QueryError, RangeStep, Search, SearchError,
-    SearchFrom, SearchStep, SpanKind, SpanStep, TextProgress, TextRange, TextShape, WordWalk,
+    CaseMode, Direction, LineText, LinkAt, MarkQuery, MarkStep, MarkWalk, PatternKind, QueryError,
+    RangeStep, Search, SearchError, SearchFrom, SearchStep, SpanKind, SpanStep, TextProgress,
+    TextRange, TextShape, WordWalk,
 };
 pub use state::{
     AnsiMode, CursorShape, DecMode, Keypad, KittyFlags, Modes, ModifyOtherKeys, MouseEncoding,

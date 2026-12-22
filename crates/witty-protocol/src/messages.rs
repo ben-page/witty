@@ -32,7 +32,7 @@ pub use views::{
     ActivityEntryView, AgentView, AttentionView, BranchView, ClientPrefs, CloseTarget,
     ConsentChoice, ConsentView, ContextView, CrashProtectionOffView, DesktopServicesView,
     EntryStateView, LinkTargetView, LinkView, NotificationView, NotifySourceView, OccasionView,
-    OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace, PlacedView, ScratchView,
-    SessionView, StatusView, TabView, TerminalView, UrgencyView, WindowModeView, WorkspaceSummary,
-    WorkspaceTarget, WorkspaceView,
+    OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace, PlacedView, ProgressView,
+    ScratchView, SessionView, StatusView, TabView, TerminalView, UrgencyView, WindowModeView,
+    WorkspaceSummary, WorkspaceTarget, WorkspaceView,
 };

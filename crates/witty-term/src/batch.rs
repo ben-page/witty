@@ -19,8 +19,8 @@ pub const MAX_BATCH_STATUS_REPORTS: usize = 64;
 /// batch still reaches that cap.
 pub const MAX_BATCH_NOTIFICATIONS: usize = 16;
 /// The most events one [`EventBatch`] holds: the latest title (or title reset), the latest
-/// working directory, the latest clipboard request, and the bells, shell marks, status reports and notifications it keeps.
-pub const MAX_BATCH_EVENTS: usize = 3
+/// working directory, progress and clipboard request, and the bells, shell marks, status reports and notifications it keeps.
+pub const MAX_BATCH_EVENTS: usize = 4
     + MAX_BATCH_BELLS
     + MAX_BATCH_SHELL_MARKS
     + MAX_BATCH_STATUS_REPORTS
@@ -33,7 +33,7 @@ pub const MAX_BATCH_REPLY_BYTES: usize = 16 * 1024;
 ///
 /// [`TermState::feed`](crate::TermState::feed) writes into it; the PTY reader owns one, feeds
 /// every read of a batch into it and [`clear`](Self::clear)s it before the next batch. Per
-/// batch it keeps the latest title or title reset, the latest working directory, the newest
+/// batch it keeps the latest title or title reset, the latest working directory, progress and clipboard request, the newest
 /// [`MAX_BATCH_BELLS`] bells, [`MAX_BATCH_SHELL_MARKS`] shell marks,
 /// [`MAX_BATCH_STATUS_REPORTS`] status reports and [`MAX_BATCH_NOTIFICATIONS`] notifications,
 /// and [`MAX_BATCH_REPLY_BYTES`] of whole replies. The events it keeps stay in the byte order
@@ -70,6 +70,7 @@ enum Kind {
     /// A title or a title reset: one slot.
     Title,
     Cwd,
+    Progress,
     ShellMark,
     StatusReport,
     Clipboard,
@@ -85,6 +86,7 @@ impl Kind {
             TermEvent::Bell => Self::Bell,
             TermEvent::Title(_) | TermEvent::ResetTitle => Self::Title,
             TermEvent::Cwd { .. } => Self::Cwd,
+            TermEvent::Progress(_) => Self::Progress,
             TermEvent::Shell(_) => Self::ShellMark,
             TermEvent::ProgramStatus(_) => Self::StatusReport,
             TermEvent::Notification(_) => Self::Notification,
@@ -95,7 +97,7 @@ impl Kind {
     /// How many events of this kind one batch keeps.
     const fn bound(self) -> usize {
         match self {
-            Self::Title | Self::Cwd | Self::Clipboard => 1,
+            Self::Title | Self::Cwd | Self::Clipboard | Self::Progress => 1,
             Self::Bell => MAX_BATCH_BELLS,
             Self::ShellMark => MAX_BATCH_SHELL_MARKS,
             Self::StatusReport => MAX_BATCH_STATUS_REPORTS,

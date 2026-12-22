@@ -63,6 +63,7 @@ fn open_git_with_terminals(
 
 fn rich_agent_terminal(id: u64) -> TerminalView {
     TerminalView {
+        progress: None,
         id: term(id),
         context: Some(ContextView {
             repo: path("/home/dev/repo/.git"),
@@ -87,6 +88,7 @@ fn rich_agent_terminal(id: u64) -> TerminalView {
 
 fn plain_shell_terminal(id: u64, status: StatusView) -> TerminalView {
     TerminalView {
+        progress: None,
         id: term(id),
         context: Some(ContextView {
             repo: path("/home/dev/repo/.git"),

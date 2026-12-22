@@ -28,6 +28,7 @@ fn osc(payload: &str) -> String {
 
 fn report(state: ReportState) -> StatusReport {
     StatusReport {
+        progress: None,
         state,
         id: None,
         app: None,
@@ -54,6 +55,7 @@ fn program_status_report_parses_fields() {
         b64("fix-auth")
     );
     let want = TermEvent::ProgramStatus(StatusReport {
+        progress: Some(40),
         state: ReportState::Blocked,
         id: Some("a/b".into()),
         app: Some("claude-code".into()),
@@ -65,7 +67,7 @@ fn program_status_report_parses_fields() {
 }
 
 #[test]
-fn kind_and_progress_keys_do_not_change_a_report() {
+fn kind_and_progress_do_not_change_the_other_report_fields() {
     let mut t = term();
     let base = format!(
         "7501;state=blocked:app=claude-code:id=a/b:msg={}:title={}",
@@ -262,7 +264,12 @@ fn osc9_text_is_notification_but_conemu_codes_are_not() {
             "Build finished"
         ))]
     );
-    assert_eq!(feed(&mut t, "\x1b]9;4;1;50\x07"), Vec::new());
+    assert_eq!(
+        feed(&mut t, "\x1b]9;4;1;50\x07"),
+        [TermEvent::Progress(Some(witty_core::Progress::Running(
+            Some(50)
+        )))]
+    );
     assert_eq!(feed(&mut t, "\x1b]9;1\x07"), Vec::new());
     // Digits followed by text are a message.
     assert_eq!(
@@ -475,4 +482,31 @@ fn notification_text_is_sanitised_and_capped() {
     );
     let ev = feed(&mut t, &osc(&format!("99;e=1;{}", b64("ti\ttle"))));
     assert_eq!(notifications(&ev)[0].title(), Some("title"));
+}
+
+#[test]
+fn progress_is_bounded_coalesced_and_cleared_by_reset() {
+    use witty_core::Progress;
+    let mut t = term();
+    let output = "\x1b]9;4;1;20\x07".repeat(10_000) + "\x1b]9;4;4;100\x07";
+    assert_eq!(
+        feed(&mut t, &output),
+        [TermEvent::Progress(Some(Progress::Paused(Some(100))))]
+    );
+    assert_eq!(feed(&mut t, "\x1b]9;4;1;bad\x07"), []);
+    assert!(
+        matches!(feed(&mut t,"\x1bc").as_slice(),[TermEvent::ProgramStatus(r)] if r.state==ReportState::Clear)
+    );
+    for (number, want) in [
+        ("0", Some(0)),
+        ("100", Some(100)),
+        ("101", None),
+        ("x", None),
+    ] {
+        let reports = statuses(&feed(
+            &mut t,
+            &osc(&format!("7501;state=working:progress={number}")),
+        ));
+        assert_eq!(reports[0].progress, want);
+    }
 }

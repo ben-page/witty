@@ -172,6 +172,8 @@ pub enum Row {
         folder: Option<String>,
         /// Its status.
         status: StatusView,
+        /// The terminal's progress, independent of its attention marker.
+        progress: Option<witty_protocol::ProgressView>,
         /// Its branch label, if it has git context.
         branch: Option<String>,
         /// Its attention setting.

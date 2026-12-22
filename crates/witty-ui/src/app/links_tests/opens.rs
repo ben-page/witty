@@ -395,3 +395,44 @@ fn ctrl_click_on_a_deleted_text_file_in_a_tab_shows_a_notice() {
         Some("Couldn't open /r/src/pty.rs: it is no longer there".into())
     );
 }
+
+#[test]
+fn quick_shift_open_rechecks_the_range_and_declines_refused_targets() {
+    use crate::{
+        command::Command,
+        test_events::{press_with, text},
+    };
+    use witty_protocol::QuickMatchView;
+    for (link, expect) in [
+        (url(2, 2, 10), true),
+        (url(2, 2, 11), false),
+        (
+            link(
+                2,
+                2,
+                10,
+                LinkTargetView::RefusedHost(WireText::cut("remote")),
+            ),
+            false,
+        ),
+    ] {
+        let (mut app, _, desktop) = app_with(&[]);
+        app.run(Command::QuickSelect(term(1)));
+        let sent = app.take_sent();
+        let [ClientMsg::QuickSelect { request, .. }] = &sent[..] else {
+            panic!("{sent:?}")
+        };
+        let range = PosRange::new(p(2, 2), p(10, 2));
+        app.handle(ServerMsg::QuickMatches {
+            term: term(1),
+            request: *request,
+            matches: [QuickMatchView { range, link: true }].into(),
+        });
+        app.frame(vec![press_with(egui::Key::A, Modifiers::SHIFT), text("A")]);
+        let (request, at) = one_request(&app);
+        assert_eq!(at, range.start);
+        answer(&mut app, request, Some(link));
+        app.flush_worker();
+        assert_eq!(opened(&desktop).len(), usize::from(expect));
+    }
+}

@@ -35,7 +35,7 @@ impl ClientApp {
     pub(super) fn paste_mode(&self, term: TerminalId, from: PasteFrom) -> bool {
         match from {
             PasteFrom::Window if self.broadcast.is_some() => self.broadcast_bracketed(),
-            PasteFrom::Window => self
+            PasteFrom::Window | PasteFrom::Drop => self
                 .mirror
                 .term(term)
                 .is_some_and(|v| v.modes.bracketed_paste),
@@ -55,7 +55,7 @@ impl ClientApp {
     ) {
         let bracketed = self.paste_mode(term, from);
         match paste_check::check(text, kind, bracketed, &self.settings.get().paste) {
-            Ok(PasteCheck::Send(text)) => self.send_paste(term, kind, text),
+            Ok(PasteCheck::Send(text)) => self.send_paste(term, kind, text, from),
             Ok(PasteCheck::Ask { text, reasons }) => {
                 if !self.open_dialog(paste_dialog(term, kind, from, text, reasons)) {
                     self.show_notice("Not pasted: another dialog is open.".to_owned());
@@ -72,8 +72,9 @@ impl ClientApp {
         term: TerminalId,
         kind: PasteKind,
         text: WireText<MAX_PASTE>,
+        from: PasteFrom,
     ) {
-        if self.broadcast.is_some() {
+        if from == PasteFrom::Window && self.broadcast.is_some() {
             self.send_broadcast(
                 term,
                 match kind {
@@ -83,8 +84,13 @@ impl ClientApp {
             );
             return;
         }
+        if from == PasteFrom::Drop && !self.shown_terminal(term) {
+            self.show_notice("The drop target is no longer visible.");
+            return;
+        }
         self.scroll_to_live(term);
         let msg = match kind {
+            PasteKind::Plain if from == PasteFrom::Drop => ClientMsg::DropPaths { term, text },
             PasteKind::Plain => ClientMsg::Paste { term, text },
             PasteKind::Raw => ClientMsg::PasteRaw { term, text },
         };

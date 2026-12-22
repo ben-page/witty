@@ -36,6 +36,7 @@ pub(super) fn is_row_action(msg: &ClientMsg) -> bool {
         | ClientMsg::FrameDone { .. }
         | ClientMsg::Paste { .. }
         | ClientMsg::PasteRaw { .. }
+        | ClientMsg::DropPaths { .. }
         | ClientMsg::Resize { .. }
         | ClientMsg::Scroll { .. }
         | ClientMsg::ScrollToBottom { .. }
@@ -92,11 +93,13 @@ pub(super) fn is_row_action(msg: &ClientMsg) -> bool {
         | ClientMsg::SearchVisible { .. }
         | ClientMsg::ScrollTo { .. }
         | ClientMsg::ScrollToOffset { .. }
+        | ClientMsg::ScrollToTop { .. }
         | ClientMsg::MarkAllSeen
         | ClientMsg::PromotePane { .. }
         | ClientMsg::EndWorkspace { .. }
         | ClientMsg::RaiseWorkspace { .. }
         | ClientMsg::AnswerHeld { .. }
+        | ClientMsg::QuickSelect { .. }
         | ClientMsg::LinkAt { .. } => false,
     }
 }

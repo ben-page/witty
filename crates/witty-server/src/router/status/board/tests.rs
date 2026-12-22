@@ -3,6 +3,7 @@ use witty_core::{Layout, ReportState, SplitDir, StatusReport, TabId};
 
 fn report(state: ReportState) -> StatusInput {
     StatusInput::Report(StatusReport {
+        progress: None,
         state,
         id: None,
         app: None,

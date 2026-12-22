@@ -2,6 +2,9 @@
 //! opened with `AttachTo::Overview`, only the Overview until a workspace is
 //! chosen there).
 //!
+//! `accessibility` exposes the focused terminal. `drops` resolves files to
+//! a pane. `shell` navigates marked commands and `quick` labels visible matches.
+//!
 //! # Frame loop
 //! `logic` runs before every frame and also while the window is hidden
 //! (eframe then skips `ui`): it drains the server's messages (workspace
@@ -104,6 +107,7 @@
 //! window's frames) with `gpu_tests` (what the frame's end gives back, and
 //! where it paints the panes), which need a GPU.
 
+mod accessibility;
 mod activity;
 #[cfg(test)]
 mod activity_tests;
@@ -124,6 +128,7 @@ mod dialog_frame;
 mod dialog_slot;
 mod dialogs;
 mod drags;
+mod drops;
 mod empty_window;
 #[cfg(test)]
 mod end_workspace_tests;
@@ -197,6 +202,7 @@ mod pointer_tests;
 #[cfg(test)]
 mod preview_typing_tests;
 mod profiles;
+pub(crate) mod quick;
 mod raise;
 mod render_changes;
 mod reopen;
@@ -212,6 +218,7 @@ mod session;
 #[cfg(test)]
 mod session_tests;
 mod settings_dialog;
+mod shell;
 mod shortcuts;
 #[cfg(test)]
 mod switcher_tests;
@@ -408,9 +415,11 @@ pub struct ClientApp {
     system_fonts: crate::system_fonts::SystemFonts,
     /// What the focus reports last sent to the server said.
     reported_focus: ReportedFocus,
+    announcer: accessibility::Announcer,
     /// The selection, the word span asked for, who asked for each copy, and
     /// the paste waiting for the clipboard.
     selection: SelectionState,
+    shell: shell::Navigation,
     /// The drags, the presses reported to programs, the click count and the
     /// wheel's remainder.
     pointer: PointerState,
@@ -586,6 +595,9 @@ impl ClientApp {
         // press can claim it, and it must not tag one after window focus returns
         // (`tag_keys` also drops what it drains next).
         if !window_has_focus(ctx) {
+            // A hidden window can receive output without a UI pass. Don't
+            // announce that backlog when the window becomes visible again.
+            self.reset_announcements();
             self.lose_window_focus();
         }
         self.sync_settings_and_focus();

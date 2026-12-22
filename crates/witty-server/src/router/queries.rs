@@ -50,6 +50,44 @@ impl Router {
         self.query(w, term, "link at", ask);
     }
 
+    /// Recheck ownership, visibility and the current process at the point of writing.
+    pub(super) fn drop_paths(&mut self, w: WindowId, term: TerminalId, text: &str) {
+        let t = term.into();
+        let Some(connection) = self.connections.get(w) else {
+            return;
+        };
+        let Some(shown) = connection.shows() else {
+            return;
+        };
+        // A stack keeps streaming all its terminals, including its hidden members.
+        // Overview and a switch between the drop and confirmation can hide the target.
+        if connection.subscribed()
+            || !shown.visible().contains(&t)
+            || self
+                .model
+                .workspace(shown.workspace)
+                .and_then(|ws| ws.tabs.get(ws.active_tab))
+                .is_some_and(|tab| tab.hidden_member(t))
+        {
+            return;
+        }
+        let Some(front) = self.guarded(w, t, "drop paths", |h| h.foreground_pid()) else {
+            return;
+        };
+        if self.links.remote_cwd.contains(&t)
+            || front.is_some_and(witty_platform::process_is_elsewhere)
+        {
+            self.connections.send(
+                w,
+                witty_protocol::ServerMsg::notice(
+                    "Files cannot be dropped into a remote terminal.",
+                ),
+            );
+            return;
+        }
+        self.paste(w, term, text);
+    }
+
     /// Records whether terminal `t`'s latest OSC 7 named another host (`host`, empty for none).
     pub(super) fn note_cwd_host(&mut self, t: witty_core::TerminalId, host: &str) {
         if host_is_remote(host, &self.links.local_host()) {

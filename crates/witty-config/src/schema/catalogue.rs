@@ -161,6 +161,8 @@ pub enum Kind {
         /// Longest value the loader accepts, in bytes.
         max_bytes: usize,
     },
+    /// Regular expressions entered as quoted words, one per pattern.
+    Patterns,
     /// A list of font family names: [`SettingValue::List`], at most `max`.
     FontList {
         /// Most names the loader accepts.
@@ -227,7 +229,10 @@ impl Entry {
     pub fn edit(&self, v: &SettingValue) -> SettingEdit {
         let is_default = match (self.kind, v) {
             (Kind::Font { .. } | Kind::Profile, SettingValue::Str(s)) => s.is_empty(),
-            (Kind::FontList { .. } | Kind::Command { .. }, SettingValue::List(l)) => l.is_empty(),
+            (
+                Kind::Patterns | Kind::FontList { .. } | Kind::Command { .. },
+                SettingValue::List(l),
+            ) => l.is_empty(),
             (Kind::EditorTemplate, SettingValue::Str(s)) => s.is_empty() || s == "auto",
             _ => false,
         };
@@ -580,6 +585,21 @@ static ENTRIES: &[Entry] = &[
         write: |s, v| {
             if let SettingValue::Str(chars) = v {
                 s.selection.word_chars.clone_from(chars);
+            }
+        },
+    },
+    Entry {
+        key: "selection.quick_select_patterns",
+        category: Category::Terminal,
+        label: "Quick Select patterns",
+        hint: Some("Copy-only regular expressions, each in single quotes and separated by spaces"),
+        kind: Kind::Patterns,
+        applies: Applies::Now,
+        previews: false,
+        read: |s| SettingValue::List(s.selection.quick_select_patterns.clone()),
+        write: |s, v| {
+            if let SettingValue::List(items) = v {
+                s.selection.quick_select_patterns.clone_from(items);
             }
         },
     },

@@ -322,6 +322,20 @@ A running terminal keeps the `kitty_protocol` it started with. See [keyboard](ke
 | Setting | Default | Range |
 |---|---|---|
 | `word_chars` | `":@-./_~?&=%+#"` | up to 256 bytes; the characters besides letters and digits that belong to a word |
+| `quick_select_patterns` | `[]` | up to 8 regular expressions of at most 256 bytes each |
+
+Add copy-only labels to [Quick Select](keyboard.md#shell-commands-and-quick-select) for text
+such as issue numbers. Built-in matches take priority. In Settings, enter each expression in
+single quotes with a space between expressions. In the file, use a TOML list.
+
+```toml
+[selection]
+quick_select_patterns = ['TASK-[0-9]+', 'INC[0-9]{6}']
+```
+
+Expressions that can match empty text or exceed the compiler's size limits are rejected.
+Matches are case sensitive unless the expression specifies otherwise. Type the label to
+copy its displayed text. Holding Shift shows a reminder that the match can only be copied.
 
 A double click selects the run of word characters under the pointer, so with the default it takes a whole URL with
 its query string, a path, `user@host:path` or `--flag=value`. One trailing `.`, `:` or `,` is left out (the end of a

@@ -318,6 +318,7 @@ impl Router {
             | ClientMsg::FrameDone { .. }
             | ClientMsg::Paste { .. }
             | ClientMsg::PasteRaw { .. }
+            | ClientMsg::DropPaths { .. }
             | ClientMsg::Resize { .. }
             | ClientMsg::Scroll { .. }
             | ClientMsg::ScrollToBottom { .. }
@@ -343,8 +344,10 @@ impl Router {
             | ClientMsg::SearchVisible { .. }
             | ClientMsg::ScrollTo { .. }
             | ClientMsg::ScrollToOffset { .. }
+            | ClientMsg::ScrollToTop { .. }
             | ClientMsg::MarkAllSeen
             | ClientMsg::MoveTerminalToNewWindow { .. }
+            | ClientMsg::QuickSelect { .. }
             | ClientMsg::LinkAt { .. }) => return self.terminal_command(w, other),
         };
         self.apply(fx);
@@ -365,6 +368,22 @@ impl Router {
             ClientMsg::Consent { adapter, choice } => self.consent(w, &adapter, choice),
             ClientMsg::Paste { term, text } => self.paste(w, term, &text),
             ClientMsg::PasteRaw { term, text } => self.paste_raw(w, term, &text),
+            ClientMsg::DropPaths { term, text } => self.drop_paths(w, term, &text),
+            ClientMsg::QuickSelect {
+                term,
+                request,
+                top,
+                patterns,
+            } => self.query(
+                w,
+                term,
+                "quick select",
+                Ask::Quick {
+                    request,
+                    top,
+                    patterns,
+                },
+            ),
             ClientMsg::Key { term, event } => self.key(w, term, &event),
             ClientMsg::Text { term, text } => self.text(w, term, &text),
             ClientMsg::FocusReport { term, focused } => self.focus_report(w, term, focused),
@@ -440,6 +459,9 @@ impl Router {
             ClientMsg::LinkAt { term, request, at } => self.link_at(w, term, request, at),
             ClientMsg::ScrollTo { term, at } => {
                 self.term_op(w, term.into(), TermAct::ScrollTo(at));
+            }
+            ClientMsg::ScrollToTop { term, at } => {
+                self.term_op(w, term.into(), TermAct::ScrollToTop(at));
             }
             ClientMsg::ScrollToOffset { term, offset } => {
                 self.term_op(w, term.into(), TermAct::ScrollToOffset(offset));
@@ -539,6 +561,9 @@ impl Router {
                     retitled |= self.reported_cwd(t, &host, path);
                 }
                 TermEvent::Shell(mark) => restatused |= self.shell_mark(t, mark),
+                TermEvent::Progress(p) => {
+                    restatused |= self.status.apply(t, StatusInput::Progress(p), now);
+                }
                 TermEvent::ProgramStatus(r) => {
                     // A full terminal reset clears the root program status.
                     if r.state == witty_core::ReportState::Clear && r.id.is_none() {
@@ -601,6 +626,7 @@ impl Router {
             TermAct::Scroll(_)
             | TermAct::ScrollToBottom
             | TermAct::ScrollTo(_)
+            | TermAct::ScrollToTop(_)
             | TermAct::ScrollToOffset(_) => self.owned(w, t),
         };
         if reaches.is_none() {

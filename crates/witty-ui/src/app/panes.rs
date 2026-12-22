@@ -97,6 +97,7 @@ impl ClientApp {
         let from_panel = self.draw_activity_panels(ui);
         let picked = self.pane_widgets(ui).or(from_panel);
         self.pointer(layer);
+        self.drop_files(layer);
         self.update_selection_ranges();
         self.mark_keyboard_pane();
         self.sync_link_view();
@@ -106,6 +107,7 @@ impl ClientApp {
         self.ime_output(ui, area, overview.as_ref().map(|(_, grid)| *grid));
         // Ending a preedit above put the program's cursor back over select mode's.
         self.update_select_cursor();
+        self.accessible_terminal(ui);
         LaidOut { overview, picked }
     }
 
@@ -195,6 +197,7 @@ impl ClientApp {
         self.draw_scratch_scrollbars(ui);
         self.draw_search_bar(ui);
         self.draw_select_hint(ui);
+        self.draw_quick_hints(ui);
         self.draw_notice(ui);
         self.draw_link_pill(ui);
         if let Some((rects, grid)) = laid.overview {

@@ -39,7 +39,14 @@ punctuation classes, and join soft-wrapped rows; a line span is whole rows of th
 
 **Marks are row metadata.** `ops::marks` sets them before the mark's event (A and N fresh-line first); the grid's row
 primitives and reflow move them with their row. Prompt navigation and command output read row metadata only, never
-cells.
+cells. The server uses `Terminal::mark_span` and `walk_marks` to release the terminal lock between row
+budgets. A walk stores positions for the next row, initial cursor and bottom row so output cannot extend it
+indefinitely. Prompt results name column zero. Previous and next skip the starting row, while command lookup
+includes it. Last output starts at the live cursor and steps back one command when the cursor is on a fresh
+prompt. A command needs a prompt and a distinct output row. The bounded query declines ambiguous output
+sharing the prompt row or having multiple output starts on different rows. A missing command never causes a
+search for an older command with output. The caller can discard the walk at any step.
+
 A mark with more than 16 `;`-separated fields is no mark: nothing is recorded and no event is sent, as for an OSC
 cut at the size cap. The fields are counted before any is copied.
 

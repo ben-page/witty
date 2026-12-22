@@ -40,6 +40,8 @@ pub use batch::{
 pub use encode::{RawRows, encode_rows};
 pub use events::{is_local_host, sanitize_title};
 pub use input::InputModes;
-pub use query::{Chunk, LinkOrigins, QueryError, RawHit, Search, SearchError, SpanStep, WordWalk};
+pub use query::{
+    Chunk, LinkOrigins, QueryError, QuickMatch, RawHit, Search, SearchError, SpanStep, SpanWalk,
+};
 pub use term::{DamageKind, TermEvent, TermState};
 pub use witty_vt::{LineText, TerminalColors};

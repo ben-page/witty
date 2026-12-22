@@ -208,11 +208,11 @@ fn span_resumes_with_the_given_row_budget() {
     let SpanStep::More(walk) = t.span(s[1], SpanKind::Word, "-", 1).expect("held") else {
         panic!("two more rows")
     };
-    let SpanStep::More(walk) = t.walk_word(&walk, "-", 1).expect("held") else {
+    let SpanStep::More(walk) = t.walk_span(&walk, "-", 1).expect("held") else {
         panic!("one more row")
     };
     assert_eq!(
-        t.walk_word(&walk, "-", 1),
+        t.walk_span(&walk, "-", 1),
         Ok(SpanStep::Done(PosRange::new(s[0], at(s[2], 11))))
     );
 }
@@ -697,4 +697,17 @@ fn grapheme_cells_keep_their_text_in_selection_and_updates() {
         encoded[0].zerowidth,
         vec![(0, "\u{200d}💻".to_owned()), (2, "\u{fe0f}".to_owned())]
     );
+}
+
+#[test]
+fn scroll_to_top_aligns_even_a_visible_row_and_clamps_to_live() {
+    let mut t = term(5, 3, 200, &fifty_lines("\r\n"));
+    let old = t.position_at_line(-30, 0).expect("held");
+    assert!(t.scroll_to(old));
+    assert!(t.scroll_to_top(old));
+    assert_eq!(row_starts(&t)[0], old);
+    assert!(!t.scroll_to_top(Pos::new(ScreenView::Alternate, 0, 0)));
+    assert_eq!(row_starts(&t)[0], old);
+    assert!(t.scroll_to_top(t.position_at_line(2, 0).expect("live")));
+    assert_eq!(t.viewport_offset(), 0);
 }

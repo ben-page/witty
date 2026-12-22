@@ -112,7 +112,10 @@ impl ClientApp {
         self.witty_mode
             && !self.ime.showing()
             && !self.dialog.is_open()
-            && !matches!(self.mode, KeyMode::Search(_) | KeyMode::Select(_))
+            && !matches!(
+                self.mode,
+                KeyMode::Search(_) | KeyMode::Select(_) | KeyMode::Quick(_)
+            )
     }
 
     /// The menu chords the surface under the keyboard keeps for itself: the

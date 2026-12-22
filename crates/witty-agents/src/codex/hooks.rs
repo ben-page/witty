@@ -287,6 +287,17 @@ impl Hooks {
         vec![AgentOutput::ActivityReset]
     }
 
+    // PreToolUse can race the first read of an empty or newly created rollout.
+    // Once its header matches, show only calls that are still running.
+    pub(super) fn activate(&mut self, out: &mut Vec<AgentOutput>) {
+        for call in &mut self.pending {
+            if !call.visible && call.output.is_none() {
+                call.visible = true;
+                out.push(call.start());
+            }
+        }
+    }
+
     pub(super) fn restore(&self, out: &mut Vec<AgentOutput>) {
         out.extend(self.pending.iter().filter(|c| c.visible).map(Call::start));
     }

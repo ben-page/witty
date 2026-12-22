@@ -273,6 +273,7 @@ fn policy_oscs() -> (String, Vec<TermEvent>, Vec<u8>) {
         mark(MarkKind::CommandStart, Some("n")),
         mark(MarkKind::CommandLine("x;y".into()), Some("n")),
         TermEvent::ProgramStatus(StatusReport {
+            progress: None,
             state: ReportState::Idle,
             id: None,
             app: None,
@@ -369,6 +370,7 @@ fn only_the_latest_title_and_cwd_survive() {
 
 fn report(n: u8) -> TermEvent {
     TermEvent::ProgramStatus(witty_core::StatusReport {
+        progress: None,
         state: witty_core::ReportState::Working,
         id: Some(format!("r{n}")),
         app: None,

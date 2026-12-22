@@ -37,6 +37,7 @@ impl ClientApp {
         // The selection and every request about it, in one: the new server
         // answers none of the old one's requests, and the queued paste goes.
         self.selection = SelectionState::default();
+        self.reset_navigation();
         // The new server has none of these presses to release; a separator's
         // ratio was for the old server's tab.
         self.end_every_drag();
@@ -131,6 +132,9 @@ impl ClientApp {
                 }
                 self.search_updated(&u);
                 self.drop_redrawn_link(&u);
+                if u.full || !u.changed.is_empty() || u.row_starts.is_some() {
+                    self.expire_quick(u.term);
+                }
                 let view = self.mirror.term_or_new(u.term);
                 if self
                     .selection
@@ -161,6 +165,11 @@ impl ClientApp {
                 request,
                 range,
             } => self.apply_span(term, request, range),
+            ServerMsg::QuickMatches {
+                term,
+                request,
+                matches,
+            } => self.quick_matches(term, request, matches.into_vec()),
             ServerMsg::Link {
                 term,
                 request,
@@ -341,6 +350,9 @@ impl ClientApp {
         if !self.selection.span_answered(term, request) {
             return;
         }
+        if self.apply_shell_span(term, request, range) {
+            return;
+        }
         let Some(sel) = self.selection.current_mut().filter(|s| s.term == term) else {
             return;
         };
@@ -421,6 +433,7 @@ impl ClientApp {
         }
         self.scratch_keyboard_after_view(change.scratch_shown);
         self.check_broadcast();
+        self.reconcile_shell_target();
         if change.workspace_changed {
             self.refresh_switcher();
         }

@@ -274,6 +274,7 @@ impl AgentMonitor for Monitor {
                 return out;
             }
             other => {
+                let active = self.rollout.active();
                 let replaying = self.rollout.replaying();
                 let mut out = self.rollout.handle(other);
                 for item in &mut out {
@@ -290,8 +291,12 @@ impl AgentMonitor for Monitor {
                         self.hooks.file_end(turn);
                     }
                 }
-                if replaying && !self.rollout.replaying() && self.rollout.active() {
-                    self.hooks.restore(&mut out);
+                if self.rollout.active() && !self.rollout.replaying() {
+                    if replaying {
+                        self.hooks.restore(&mut out);
+                    } else if !active {
+                        self.hooks.activate(&mut out);
+                    }
                 }
                 return out;
             }

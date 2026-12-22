@@ -396,6 +396,7 @@ mod tests {
         m.set_attention(b, Attention::Muted);
         let mut board = board_for(&m);
         let blocked = StatusInput::Report(StatusReport {
+            progress: None,
             state: ReportState::Blocked,
             id: None,
             app: None,
