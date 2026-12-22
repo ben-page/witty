@@ -20,6 +20,7 @@ pub(crate) fn resize(state: &mut State, size: Size) {
     }
     state.modes.set_dec(DecMode::Origin, false);
     state.config.size = size;
+    state.size_report_due = true;
     // Forget rows lost below the cursor before growing can reuse their logical positions.
     if state.graphics.has_placements() {
         state.graphics.collect(&state.screens);

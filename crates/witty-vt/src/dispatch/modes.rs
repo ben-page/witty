@@ -1,6 +1,6 @@
 //! The mode table: `CSI h` and `CSI l` store a mode's flag, or call the mode's hook, which owns the flag.
 
-use crate::ops::{Ctx, altscreen, cursor, modes, sync};
+use crate::ops::{Ctx, altscreen, cursor, modes, reply, sync};
 use crate::parser::Sequence;
 use crate::state::{AnsiMode, DecMode, Keypad};
 
@@ -55,6 +55,7 @@ fn set_dec_mode(ctx: &mut Ctx<'_>, mode: DecMode, on: bool) {
                 screen.cursor.clear_pending_wrap();
             }
         }
+        DecMode::SizeReports => reply::set_size_reports(ctx, on),
         DecMode::ReverseVideo => {
             if ctx.state.modes.dec(mode) != on {
                 ctx.state.modes.set_dec(mode, on);

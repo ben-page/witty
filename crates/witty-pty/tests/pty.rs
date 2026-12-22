@@ -860,3 +860,36 @@ fn input_waits_while_the_program_does_not_read_it() {
     assert!(!h.io.input_waiting(), "the writer is idle");
     h.io.kill();
 }
+
+/// The program reads its size from its input: no signal, and no output that would wake the reader.
+#[test]
+fn a_resize_reaches_an_idle_program_in_band() {
+    // ESC is shown as E, and each report ends its line.
+    let h = start(&[
+        "sh",
+        "-c",
+        "trap '' WINCH; stty raw -echo; printf '\\033[?2048h'; exec tr '\\033t' 'E\\n'",
+    ]);
+    wait_until("the first report", Duration::from_secs(5), || {
+        screen(&*h.io).contains("E[48;24;80;0;0")
+    });
+    let resize = |cols, rows, cell: (u16, u16)| {
+        // The reader looks at the foreground job up to 200 ms after output. Past that only a wake brings it back.
+        std::thread::sleep(Duration::from_millis(500));
+        h.io.shared()
+            .with(|s| {
+                s.set_cell_pixels(cell.0, cell.1);
+                h.io.resize(s, cols, rows)
+            })
+            .expect("resize");
+    };
+    resize(100, 30, (9, 18));
+    wait_until("the resize", Duration::from_secs(5), || {
+        screen(&*h.io).contains("E[48;30;100;540;900")
+    });
+    resize(100, 30, (10, 20));
+    wait_until("the new cell size", Duration::from_secs(5), || {
+        screen(&*h.io).contains("E[48;30;100;600;1000")
+    });
+    h.io.kill();
+}

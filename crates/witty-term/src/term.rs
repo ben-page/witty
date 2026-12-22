@@ -150,6 +150,9 @@ impl TermState {
     /// The events the parse makes (the title, the working directory, replayed shell marks) are dropped: whoever
     /// takes a terminal over knows them from elsewhere. A synchronized update the bytes begin holds the frame from
     /// `now`, as a fresh one would.
+    ///
+    /// A program with mode 2048 on is owed a size report, since the old host may have resized the terminal and let
+    /// go of it before it sent one.
     #[must_use]
     pub fn from_vt(
         cols: u16,
@@ -163,6 +166,7 @@ impl TermState {
         // Only a snapshot can carry the verdict. Never interpret this property in live output.
         state.pending_elsewhere = bytes.starts_with(PENDING_ELSEWHERE);
         state.feed(bytes, now, &mut EventBatch::new());
+        state.request_size_report();
         state
     }
 
@@ -203,7 +207,8 @@ impl TermState {
     /// OSC 99 notification chunks still being assembled are not carried: a notification in
     /// progress is transient, and the receiver starts with none.
     ///
-    /// Parsing the bytes makes the receiver's engine emit events, and no replies. The shell marks
+    /// Parsing the bytes makes the receiver's engine emit events, and no reply but the size report
+    /// that enabling mode 2048 gives. The shell marks
     /// (a command end with its exit status, a prompt as `OSC 133;P`) replay history. The title,
     /// the icon name and the working directory describe the restored state, and `TermState` has
     /// no getters for them, so a receiver reads them from these events.
@@ -254,6 +259,18 @@ impl TermState {
     /// Records the last resizing window's measured physical size per cell. Zero clears the measurement.
     pub fn set_cell_pixels(&mut self, width: u16, height: u16) {
         self.term.set_cell_pixels(width, height);
+    }
+
+    /// The in-band size report (mode 2048) the program is owed, if any. The terminal's reader takes it, once the PTY
+    /// has the new size, and queues it behind the replies it queued before.
+    #[must_use]
+    pub fn take_size_report(&mut self) -> Option<Vec<u8>> {
+        self.term.take_size_report()
+    }
+
+    /// Owes the program a size report if mode 2048 is on: the last one may not have reached it.
+    pub fn request_size_report(&mut self) {
+        self.term.request_size_report();
     }
 
     /// Visible image placements and their shared sources. Empty when the viewport has no images.

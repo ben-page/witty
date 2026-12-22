@@ -439,3 +439,21 @@ fn scripted_terminal_contract() {
     let scripts = ScriptedSpawner::new();
     witty_pty::testing::conformance::spawner(&*scripts, Some(&scripts));
 }
+
+#[test]
+fn a_resize_is_reported_in_band_to_a_subscriber() {
+    let (_spawner, h, script) = scripted();
+    let resize = |cols, rows| {
+        h.io.shared()
+            .with(|s| h.io.resize(s, cols, rows))
+            .expect("resize");
+    };
+    resize(10, 3);
+    assert_eq!(script.take_replies(), b"");
+    script.output(b"\x1b[?2048h");
+    assert_eq!(script.take_replies(), b"\x1b[48;3;10;0;0t");
+    resize(20, 4);
+    assert_eq!(script.take_replies(), b"\x1b[48;4;20;0;0t");
+    resize(20, 4);
+    assert_eq!(script.take_replies(), b"");
+}

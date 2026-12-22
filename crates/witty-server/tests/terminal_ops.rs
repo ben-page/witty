@@ -303,3 +303,26 @@ fn terminal_ops_count_against_the_queue_budget() {
     // Another window still works.
     type_reaches(&mut b, &f.spawner, b_term, "echo alive\n");
 }
+
+/// A new font size can keep the cell count. The program is told of the new pixels in band, once.
+#[test]
+fn new_cell_pixels_reach_a_program_that_reads_its_size_in_band() {
+    let f = Locking::start();
+    let (mut c, t) = attach(&f.server);
+    let resize_with = |cell_px| ClientMsg::Resize {
+        term: TerminalId::from(t),
+        cols: BIG.0,
+        rows: BIG.1,
+        cell_px,
+    };
+    c.send(&resize_with(None));
+    c.sync();
+    let program = script(&f.spawner, t);
+    program.output(b"\x1b[?2048h");
+    assert_eq!(program.take_replies(), b"\x1b[48;40;100;0;0t");
+    for cell_px in [Some((9, 18)), Some((9, 18)), None] {
+        c.send(&resize_with(cell_px));
+    }
+    c.sync();
+    assert_eq!(program.take_replies(), b"\x1b[48;40;100;720;900t");
+}

@@ -368,3 +368,17 @@ sources = [
 ]
 [case.expect]
 output = [ { reply = '\e_Gi=3;OK\e\\' }, { reply = '\e_Gi=3,r=2;OK\e\\' }, { reply = '\e_Gi=3;OK\e\\' } ]
+
+[[case]]
+name = "in_band_size_reports_answer_every_enable"
+covers = ["`DECSET 2048`", "`CSI 48 ; rows ; cols ; ph ; pw t`"]
+size = [10, 3]
+config = { cell_pixels = [9, 17] }
+steps = [ { bytes = '\e[?2048$p\e[?2048h\e[?2048h\e[?2048$p\e[?2048l\e[?2048$p' } ]
+principle = 4
+sources = [
+  "In-band resize notifications (https://gist.github.com/rockorager/e695fb2924d36b2bcf1fff4a3704bd83): \"When first enabled, the terminal MUST send a report of the current size.\"",
+  "In-band resize notifications (https://gist.github.com/rockorager/e695fb2924d36b2bcf1fff4a3704bd83): \"If the mode is already enabled, the terminal MUST immediately report the current size if an attempt is made to enable the feature.\"",
+]
+[case.expect]
+output = [ { reply = '\e[?2048;2$y' }, { reply = '\e[48;3;10;51;90t' }, { reply = '\e[48;3;10;51;90t' }, { reply = '\e[?2048;1$y' }, { reply = '\e[?2048;2$y' } ]

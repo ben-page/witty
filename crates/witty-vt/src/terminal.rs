@@ -149,7 +149,32 @@ impl Terminal {
 
     /// Records the physical size of a cell. A zero dimension means the host has no measurements.
     pub fn set_cell_pixels(&mut self, width: u16, height: u16) {
-        self.state.cell_pixels = (width != 0 && height != 0).then_some((width, height));
+        let cell = (width != 0 && height != 0).then_some((width, height));
+        if self.state.cell_pixels != cell {
+            self.state.cell_pixels = cell;
+            self.state.size_report_due = true;
+        }
+    }
+
+    /// The in-band size report (mode 2048) the program is owed, once: the current size, when the cells or their
+    /// pixels changed since the last report. Send it after the PTY has the new size, behind the replies of what was
+    /// fed before.
+    #[must_use]
+    pub fn take_size_report(&mut self) -> Option<Vec<u8>> {
+        let due = std::mem::take(&mut self.state.size_report_due);
+        (due && self.state.modes.dec(DecMode::SizeReports)
+            && self
+                .state
+                .config
+                .replies
+                .contains(crate::ReplyKind::TextAreaSize))
+        .then(|| ops::reply::size_report(&self.state))
+    }
+
+    /// Owes the program a size report if mode 2048 is on, even for the size it knows: for a host that cannot tell
+    /// whether the last report arrived.
+    pub fn request_size_report(&mut self) {
+        self.state.size_report_due = true;
     }
 
     /// Physical dimensions of the text area, absent until a window provides cell metrics.

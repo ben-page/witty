@@ -13,7 +13,7 @@ use common::{Call, ID, TestSink, screen, wait_until};
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use portable_pty::{Child, CommandBuilder, PtySize, native_pty_system};
 use witty_core::TerminalId;
-use witty_platform::{ProcessHandle, dup_master_fd, pty_size};
+use witty_platform::{ProcessHandle, dup_master_fd, pty_size, set_pty_size};
 use witty_pty::{EXIT_CODE_WAIT, PtySpawner};
 use witty_term::ports::{AdoptSpec, TerminalIo, TerminalSpawner};
 use witty_term::{EventBatch, TermState};
@@ -296,4 +296,33 @@ fn an_adopted_terminal_parses_its_screen_at_the_now_handed_over() {
 #[test]
 fn real_pty_terminal_contract() {
     witty_pty::testing::conformance::spawner(&PtySpawner, None);
+}
+
+/// The old server may have stopped between a resize and its report, so the new one sends the size, with the pixels
+/// the PTY kept, once it reads the terminal.
+#[test]
+fn an_adopted_subscriber_is_told_its_size_when_the_reader_resumes() {
+    let mut old = TermState::with_kitty_keyboard(80, 24, 100, true);
+    old.feed(b"\x1b[?2048h", Instant::now(), &mut EventBatch::new());
+    let mut o = orphan(
+        &[
+            "sh",
+            "-c",
+            "stty raw -echo; echo ready; exec tr '\\033t' 'E\\n'",
+        ],
+        80,
+        24,
+    );
+    read_until(&o.master, "ready");
+    set_pty_size(o.master.as_fd(), 80, 24, Some((720, 408))).expect("pixels");
+    o.spec.screen = Some(old.state_as_vt());
+    o.spec.paused = true;
+    let (io, _sink, _exited) = adopt(o.spec);
+    assert_eq!(io.shared().with(|s| s.text_pixels()), Some((720, 408)));
+    io.resume();
+    wait_until("the size report", PATIENCE, || {
+        screen(&*io).contains("E[48;24;80;408;720")
+    });
+    io.kill();
+    reap(&mut o.child);
 }

@@ -222,6 +222,7 @@ impl TerminalScript {
 
     /// Parses `bytes` as [`output`](Self::output) does, under the held script lock `life`.
     fn feed(&self, life: &mut Life, bytes: &[u8]) {
+        self.0.feeder.report_size();
         let mut src = Bytes(bytes, life.job);
         let mut buf = vec![0; bytes.len().min(BATCH)];
         while !src.0.is_empty() {
@@ -237,10 +238,15 @@ impl TerminalScript {
         std::mem::take(&mut self.drain().written)
     }
 
-    /// The emulator's replies to queries in the output since the last take.
+    /// The emulator's replies to queries in the output since the last take, and the size report a resize owes unless
+    /// the terminal is paused. A PTY terminal's reader sends that report on its own thread; there is none here, and
+    /// neither a resize nor [`TerminalIo::resume`] may wait for the terminal's lock.
     /// Taking them drains them, as a PTY terminal's writer does; until then
     /// they count against the pending replies' cap (64 KiB).
     pub fn take_replies(&self) -> Vec<u8> {
+        if !self.is_paused() {
+            self.0.feeder.report_size();
+        }
         std::mem::take(&mut self.drain().replies)
     }
 

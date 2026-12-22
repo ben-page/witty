@@ -65,11 +65,13 @@ pub enum DecMode {
     ReverseVideo,
     /// 2031: report changes to the color scheme.
     ThemeReports,
+    /// 2048: report the size of the text area when it changes.
+    SizeReports,
 }
 
 impl DecMode {
     /// Every mode, in declaration order.
-    pub const ALL: [DecMode; 28] = [
+    pub const ALL: [DecMode; 29] = [
         Self::CursorKeys,
         Self::Columns132,
         Self::Origin,
@@ -98,6 +100,7 @@ impl DecMode {
         Self::LeftRightMargins,
         Self::ReverseVideo,
         Self::ThemeReports,
+        Self::SizeReports,
     ];
 
     /// The mode with parameter number `n`, if the terminal knows it.
@@ -138,6 +141,7 @@ impl DecMode {
             Self::LeftRightMargins => 69,
             Self::ReverseVideo => 5,
             Self::ThemeReports => 2031,
+            Self::SizeReports => 2048,
         }
     }
 
@@ -539,7 +543,7 @@ mod tests {
             numbers,
             [
                 1, 3, 6, 7, 9, 12, 25, 47, 1000, 1002, 1003, 1004, 1005, 1006, 1007, 1042, 1047,
-                1048, 1049, 2004, 2026, 80, 8452, 1070, 2027, 69, 5, 2031
+                1048, 1049, 2004, 2026, 80, 8452, 1070, 2027, 69, 5, 2031, 2048
             ]
         );
         for unknown in [0, 2, 4, 1001, 1034, 2028, 9999] {

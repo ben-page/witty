@@ -59,6 +59,12 @@ queries unanswered. The engine accepts direct Kitty data, sixel and inline OSC 1
 immutable, encoded sources and viewport placements through `Terminal::visible_images`. See the
 [image decision](../../adr/0067-inline-images.md) for caps and lifecycle.
 
+**In-band size reports.** The PTY reader sends what mode 2048 owes, so a report follows the replies of the batch
+before it, and a resize wakes an idle reader. A resize holds the terminal's lock until the PTY has the new size, so the
+report never comes first. If the reply queue is full, the report stays owed. After a server upgrade the new server
+reads the cell size back from the PTY and sends each subscriber one report, since the old one may have stopped between
+a resize and its report.
+
 ### Over the wire
 
 **Images on the wire.** A newly visible terminal sends a full `TermUpdate::images` snapshot.

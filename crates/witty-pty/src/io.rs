@@ -112,6 +112,8 @@ pub(crate) struct Started {
     /// The emulator's size: the PTY's.
     pub(crate) cols: u16,
     pub(crate) rows: u16,
+    /// The size of a cell in physical pixels, if the PTY has one from an earlier window.
+    pub(crate) cell_pixels: Option<(u16, u16)>,
     pub(crate) emulator: EmulatorSettings,
     pub(crate) exit_code: ExitCode,
     /// The reader starts paused ([`TerminalIo::begin_pause`]).
@@ -213,6 +215,28 @@ pub(crate) fn io_err(id: TerminalId, op: &'static str, source: io::Error) -> Pty
     PtyError::Io { id, op, source }
 }
 
+/// The state a terminal starts with ([`Started`]): `screen`, or blank, at the PTY's size.
+fn first_state(
+    (cols, rows): (u16, u16),
+    cell_pixels: Option<(u16, u16)>,
+    emulator: &EmulatorSettings,
+    screen: Option<(Vec<u8>, Instant)>,
+) -> TermState {
+    let (scrollback, kitty_keyboard) = (emulator.scrollback, emulator.kitty_keyboard);
+    let mut state = match screen {
+        Some((vt, now)) => TermState::from_vt(cols, rows, scrollback, kitty_keyboard, &vt, now),
+        None => TermState::with_kitty_keyboard(cols, rows, scrollback, kitty_keyboard),
+    };
+    if let Some(colors) = emulator.colors {
+        // A fresh terminal has no earlier preference, so there is no change to report.
+        let _ = state.set_colors(colors);
+    }
+    if let Some((width, height)) = cell_pixels {
+        state.set_cell_pixels(width, height);
+    }
+    state
+}
+
 impl TerminalHandle {
     /// Starts `spec.shell` on a new PTY with its reader and writer threads.
     ///
@@ -255,6 +279,7 @@ impl TerminalHandle {
             program: Some(program.clone()),
             cols: spec.cols,
             rows: spec.rows,
+            cell_pixels: None,
             emulator: spec.emulator,
             // Until the reader calls this, the guard owns the child: if the
             // start fails, dropping it kills and reaps the child.
@@ -284,6 +309,7 @@ impl TerminalHandle {
             program,
             cols,
             rows,
+            cell_pixels,
             emulator,
             exit_code,
             paused,
@@ -308,14 +334,7 @@ impl TerminalHandle {
             Arc::new(Waker::new().map_err(|e| io_err(id, "create the reader's waker", e))?);
         let gate = Arc::new(Gate::new(paused));
 
-        let (scrollback, kitty_keyboard) = (emulator.scrollback, emulator.kitty_keyboard);
-        let state = SharedTerm::new(match screen {
-            Some((vt, now)) => TermState::from_vt(cols, rows, scrollback, kitty_keyboard, &vt, now),
-            None => TermState::with_kitty_keyboard(cols, rows, scrollback, kitty_keyboard),
-        });
-        if let Some(colors) = emulator.colors {
-            state.with(|s| s.set_colors(colors));
-        }
+        let state = SharedTerm::new(first_state((cols, rows), cell_pixels, &emulator, screen));
         let (writer_tx, writer_rx) = unbounded::<WriterMsg>();
         let pending_reply = Arc::new(AtomicUsize::new(0));
         let unwritten = Arc::new(Unwritten::default());
@@ -443,8 +462,11 @@ impl TerminalIo for TerminalHandle {
         // PTY first would let the redraw be parsed at the old size and
         // garble the screen.)
         state.resize(cols, rows);
-        set_pty_size(self.master.as_fd(), cols, rows, state.text_pixels())
-            .map_err(|e| io_err(self.id, "resize pty", e))
+        let resized = set_pty_size(self.master.as_fd(), cols, rows, state.text_pixels())
+            .map_err(|e| io_err(self.id, "resize pty", e));
+        // An idle reader sends the size report the program may be owed, once the caller lets go of the lock.
+        self.reader_waker.wake();
+        resized
     }
 
     fn foreground_is_shell(&self) -> bool {

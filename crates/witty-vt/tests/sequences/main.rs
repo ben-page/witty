@@ -12,6 +12,7 @@ mod modes;
 mod osc;
 mod replies;
 mod reset;
+mod size_reports;
 mod support;
 mod sync;
 mod titles;

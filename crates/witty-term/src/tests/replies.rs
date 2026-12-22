@@ -124,3 +124,16 @@ fn graphics_and_other_replies_preserve_input_order_at_every_split() {
         assert_eq!(reply, expected.as_bytes(), "split at {split}");
     }
 }
+
+/// The old server may have resized the terminal and stopped before it sent the report.
+#[test]
+fn a_restored_subscriber_is_owed_one_size_report() {
+    let restored =
+        |bytes: &[u8]| TermState::from_vt(20, 5, 50, false, bytes, std::time::Instant::now());
+    let mut old = term();
+    writes(&mut old, "\x1b[?2048h");
+    let mut new = restored(&old.state_as_vt());
+    assert_eq!(new.take_size_report(), Some(b"\x1b[48;5;20;0;0t".to_vec()));
+    assert_eq!(new.take_size_report(), None);
+    assert_eq!(restored(&term().state_as_vt()).take_size_report(), None);
+}

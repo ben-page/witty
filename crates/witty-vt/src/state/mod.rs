@@ -50,6 +50,8 @@ pub(crate) struct State {
     pub(crate) config: Config,
     /// Cell size of the most recent host resize in physical pixels.
     pub(crate) cell_pixels: Option<(u16, u16)>,
+    /// The size changed since the last in-band size report (mode 2048); read only while the mode is on.
+    pub(crate) size_report_due: bool,
     pub(crate) graphics: crate::ops::graphics::Graphics,
     pub(crate) colors: crate::colors::Colors,
     pub(crate) screens: Screens,
@@ -84,6 +86,7 @@ impl State {
     pub(crate) fn new(config: Config) -> Self {
         Self {
             cell_pixels: None,
+            size_report_due: false,
             graphics: crate::ops::graphics::Graphics::default(),
             colors: crate::colors::Colors::default(),
             screens: Screens::new(&config),
@@ -122,6 +125,7 @@ impl State {
         let Self {
             config: _,
             cell_pixels: _,
+            size_report_due,
             graphics,
             colors,
             screens,
@@ -136,6 +140,7 @@ impl State {
             viewport,
             cwd,
         } = self;
+        *size_report_due = false;
         colors.overrides = crate::ColorOverrides::default();
         screens.reset();
         graphics.reset();

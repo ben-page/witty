@@ -37,7 +37,7 @@
 //!   (`unix/time.rs`) and random nonces (`unix/random.rs`).
 //! - The PTY's descriptor (`unix/pty.rs`, feature `pty`, which only `witty-pty` enables): `dup_master_fd`,
 //!   the `Waker` the writer and the reader wait on, and the master's size and foreground group
-//!   (`pty_size`, `set_pty_size`, `pty_foreground_group`). Its signatures name a descriptor type, because a PTY
+//!   (`pty_size`, `pty_cell_pixels`, `set_pty_size`, `pty_foreground_group`). Its signatures name a descriptor type, because a PTY
 //!   master is nothing else; so do the keeper's socket's, whose packets carry descriptors, and
 //!   [`ProcessHandle::from_owned`] and [`ProcessHandle::try_clone`], which hand a pidfd across it.
 //! - Starting Witty's programs ([`launch`], std and `tracing` only, so it builds on every platform): the client's
@@ -189,7 +189,7 @@ pub use unix::programs::{UnixPrograms, login_shell_path_until};
 #[cfg(all(unix, target_os = "linux", feature = "pty"))]
 pub use unix::pty::{Waker, Writable, attach_pty, poll_writable_or_woken, pty_shell};
 #[cfg(all(unix, feature = "pty"))]
-pub use unix::pty::{dup_master_fd, pty_foreground_group, pty_size, set_pty_size};
+pub use unix::pty::{dup_master_fd, pty_cell_pixels, pty_foreground_group, pty_size, set_pty_size};
 #[cfg(unix)]
 pub use unix::random::random_nonce;
 #[cfg(all(unix, target_os = "linux"))]

@@ -2,7 +2,7 @@
 
 use crate::config::ReplyKind;
 use crate::ops::Ctx;
-use crate::state::{AnsiMode, DecMode, Modes, Screen};
+use crate::state::{AnsiMode, DecMode, Modes, Screen, State};
 
 /// The `Pm` value of a DECRPM reply.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -162,6 +162,24 @@ pub(crate) fn pixel_size(ctx: &mut Ctx<'_>, cell: bool) {
     };
     let text = format!("\x1b[{code};{height};{width}t");
     ctx.reply(ReplyKind::TextAreaSize, text.as_bytes());
+}
+
+/// Mode 2048. Every enable reports the size, also when the mode was on already, so what was owed is settled.
+pub(crate) fn set_size_reports(ctx: &mut Ctx<'_>, on: bool) {
+    ctx.state.modes.set_dec(DecMode::SizeReports, on);
+    if on {
+        ctx.state.size_report_due = false;
+        let report = size_report(ctx.state);
+        ctx.reply(ReplyKind::TextAreaSize, &report);
+    }
+}
+
+/// The in-band size report: `CSI 48 ; rows ; cols ; height ; width t`, with zero pixels while the host has no cell
+/// metrics.
+pub(crate) fn size_report(state: &State) -> Vec<u8> {
+    let size = state.config.size;
+    let (width, height) = state.text_pixels().unwrap_or_default();
+    format!("\x1b[48;{};{};{height};{width}t", size.rows(), size.cols()).into_bytes()
 }
 
 fn ansi_mode_report(modes: &Modes, mode: u16) -> ModeReport {

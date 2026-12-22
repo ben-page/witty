@@ -131,6 +131,19 @@ pub fn pty_size(master: BorrowedFd<'_>) -> io::Result<(u16, u16)> {
     Ok((size.ws_col, size.ws_row))
 }
 
+/// The size of one cell in physical pixels, `(width, height)`, from the drawable size [`set_pty_size`] gave the PTY.
+/// `None` when the PTY has none, or one that is no whole number of pixels per cell.
+///
+/// # Errors
+/// The `ioctl` failed.
+pub fn pty_cell_pixels(master: BorrowedFd<'_>) -> io::Result<Option<(u16, u16)>> {
+    let size = rustix::termios::tcgetwinsize(master)?;
+    let cell = |pixels: u16, cells: u16| {
+        (pixels > 0 && pixels.checked_rem(cells) == Some(0)).then(|| pixels / cells)
+    };
+    Ok(cell(size.ws_xpixel, size.ws_col).zip(cell(size.ws_ypixel, size.ws_row)))
+}
+
 /// Sets the PTY's size in cells (`TIOCSWINSZ` on the master); the kernel sends `SIGWINCH` to the PTY's
 /// foreground group when the size changes. The optional drawable size is in physical pixels,
 /// width first. Both fields stay zero when unknown or either dimension exceeds the kernel's 16 bits.
@@ -422,6 +435,27 @@ mod tests {
             assert_eq!(pty_size(fd.as_fd()).unwrap(), (100, 30));
             let size = rustix::termios::tcgetwinsize(fd.as_fd()).unwrap();
             assert_eq!((size.ws_xpixel, size.ws_ypixel), expected);
+        }
+        shell.kill().unwrap();
+        shell.wait().unwrap();
+    }
+
+    #[test]
+    fn cell_pixels_come_back_from_the_drawable_size() {
+        let (_master, fd, mut shell) = pty_with_shell();
+        for (cols, rows, pixels, cell) in [
+            (100, 30, Some((900, 540)), Some((9, 18))),
+            (100, 30, None, None),
+            (100, 30, Some((905, 540)), None),
+            (100, 30, Some((900, 541)), None),
+            (0, 0, Some((900, 540)), None),
+        ] {
+            set_pty_size(fd.as_fd(), cols, rows, pixels).unwrap();
+            assert_eq!(
+                pty_cell_pixels(fd.as_fd()).unwrap(),
+                cell,
+                "{cols}x{rows} {pixels:?}"
+            );
         }
         shell.kill().unwrap();
         shell.wait().unwrap();

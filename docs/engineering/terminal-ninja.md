@@ -126,7 +126,7 @@ Spaces between control names and parameters are for readability.
 | [Grapheme clustering](https://terminal.ninja/tools/linux-terminal-feature-support/#grapheme-clusters) `CSI ?2027$p` | Pass | `CSI ?2027;2$y` |
 | [Theme](https://terminal.ninja/tools/linux-terminal-feature-support/#colour-scheme-query) `CSI ?996n` | Pass | `CSI ?997;1n` (dark) |
 | [Theme notices](https://terminal.ninja/tools/linux-terminal-feature-support/#colour-scheme-updates) `CSI ?2031$p` | Pass | `CSI ?2031;2$y` |
-| [In-band resize](https://terminal.ninja/tools/linux-terminal-feature-support/#in-band-resize) `CSI ?2048$p` | Gap | `CSI ?2048;0$y` ([#785](https://github.com/ben-page/witty/issues/785)) |
+| [In-band resize](https://terminal.ninja/tools/linux-terminal-feature-support/#in-band-resize) `CSI ?2048$p` | Gap | `CSI ?2048;0$y` (added after this run, [#785](https://github.com/ben-page/witty/issues/785)) |
 | [Foreground and background](https://terminal.ninja/tools/linux-terminal-feature-support/#colour-queries) `OSC 10;? ST` and `OSC 11;? ST` | Pass | `OSC 10;rgb:dada/dada/dada ST` and `OSC 11;rgb:1b1b/1c1c/1f1f ST` |
 | [XTVERSION](https://terminal.ninja/tools/linux-terminal-feature-support/#xtversion) `CSI >q` | Pass | `DCS >\|Witty(0.1.0) ST` |
 | [XTGETTCAP](https://terminal.ninja/tools/linux-terminal-feature-support/#xtgettcap) `DCS +q544E ST` | Pass | `DCS 1+r544E=787465726D2D323536636F6C6F72 ST` (`TN` = `xterm-256color`) |

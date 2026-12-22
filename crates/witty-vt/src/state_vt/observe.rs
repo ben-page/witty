@@ -95,7 +95,8 @@ pub(crate) fn observe(t: &Terminal) -> Observed {
     let State {
         colors: crate::colors::Colors { overrides, base: _ }, // The host supplies the current base palette.
         config,
-        cell_pixels: _, // Supplied by the next window resize.
+        cell_pixels: _, // Supplied by the host, from the PTY or the next window resize.
+        size_report_due: _, // The new host requests one report.
         graphics: _,    // Encoded images and pending transfers expire at server upgrade.
         screens,
         modes,

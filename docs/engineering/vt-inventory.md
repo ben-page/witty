@@ -388,7 +388,7 @@ intermediates, and drop a sequence that overflows (engine behaviors table).
 | `DECSET 2029` · `2030` | Passive mouse, selection reports | N | N | rare | v3 | |
 | `DECSET 2031` | Theme change notifications | N | N | yes | v2 | |
 | `DECSET 2034` | Semantic block query | N | N | rare | won't | |
-| `DECSET 2048` | In-band resize reports | N | N | rare | v3 | |
+| `DECSET 2048` | In-band resize reports | N | N | rare | v3 | Every enable reports, even a repeated one. |
 | `DECSET 5522` | kitty paste events | N | N | rare | v3 | |
 | `DECSET 7727` | Application escape key | N | N | rare | v3 | |
 | `DECSET 8452` | Sixel cursor to the right | Y | N | rare | v3 | Images. |
@@ -528,7 +528,7 @@ intermediates, and drop a sequence that overflows (engine behaviors table).
 | `CSI 20 t` · `CSI 21 t` | Icon label, title reports | N | N | rare | won't | Decision 10. |
 | `CSI 22 ; 0\|1\|2 t` · `CSI 23 ; 0\|1\|2 t` | Push / pop title | P | P | yes | v1 | Both ignore Ps (icon vs window) and the optional slot. Depth 4096 in both. |
 | `CSI 1`-`10 t` · `CSI 8 ; h ; w t` · `CSI 24+ t` | Iconify, move, resize, raise, lower, maximize, full screen, DECSLPP | N | N | rare | won't | Decision 10. Consume. |
-| `CSI 48 ; rows ; cols ; ph ; pw t` | In-band resize report | N | N | rare | v3 | With DECSET 2048. |
+| `CSI 48 ; rows ; cols ; ph ; pw t` | In-band resize report | N | N | rare | v3 | With DECSET 2048. Unknown pixels are 0. |
 
 ### Input the program receives
 

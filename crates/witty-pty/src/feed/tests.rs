@@ -890,3 +890,42 @@ fn pause_waits_for_the_batch_in_flight() {
         assert_eq!(waits.load(Ordering::SeqCst), 2);
     });
 }
+
+/// The program turned mode 2048 on, and its first report was read.
+fn subscribed() -> Fixture {
+    let mut f = fixture();
+    let mut src = f.script(&[b"\x1b[?2048h"], false);
+    f.batch(&mut src);
+    assert_eq!(reply_bytes(&queued(&f)[0]), b"\x1b[48;24;80;0;0t");
+    f.feeder.pending_reply.store(0, Ordering::Relaxed);
+    f
+}
+
+#[test]
+fn the_reader_sends_the_size_report_a_resize_owes() {
+    let f = subscribed();
+    f.feeder.state.with(|s| s.resize(100, 30));
+    let mut src = f.waits(vec![step(0, Answer::End)]);
+    f.run(&mut src);
+    let msgs = queued(&f);
+    assert_eq!(msgs.len(), 1);
+    assert_eq!(reply_bytes(&msgs[0]), b"\x1b[48;30;100;0;0t");
+    assert_eq!(f.feeder.pending_reply.load(Ordering::Relaxed), 16);
+}
+
+/// The queue is full because the program does not read. It still learns its size once there is room.
+#[test]
+fn a_size_report_that_does_not_fit_is_owed_until_it_does() {
+    let f = subscribed();
+    f.feeder.state.with(|s| s.resize(100, 30));
+    f.feeder
+        .pending_reply
+        .store(MAX_PENDING_REPLY_BYTES, Ordering::Relaxed);
+    f.feeder.report_size();
+    assert_eq!(queued(&f).len(), 0);
+    f.feeder.pending_reply.store(0, Ordering::Relaxed);
+    f.feeder.report_size();
+    let msgs = queued(&f);
+    assert_eq!(msgs.len(), 1);
+    assert_eq!(reply_bytes(&msgs[0]), b"\x1b[48;30;100;0;0t");
+}

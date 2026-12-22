@@ -50,6 +50,7 @@ the width), not by their representation.
   screen's, so nothing observes them. The exception is the primary's row and column while the alternate screen is
   active, which a resize's reflow is anchored to; its pending wrap, pen and the rest are not carried.
 - The base palette comes from the current host profile. Mode 5 and theme subscriptions are carried with the modes.
+- The cell size and whether a size report is owed (mode 2048). `TermState::from_vt` owes every subscriber one report.
 - Host state a new server starts fresh: the viewport (at the bottom), damage (full), what the host last saw (`Seen`),
   a synchronized update's deadline (mode `?2026` itself is carried, so the receiver starts a fresh hold: a frozen
   frame for up to the hold limit after an upgrade), the interning tables' bookkeeping (styles and
@@ -69,7 +70,8 @@ the width), not by their representation.
 - A held row's start in its line (`Row::history_start`): `History`'s bookkeeping, not the row's content; `History`
   sets it again as each row is pushed into the receiver's history.
 
-**Events.** Parsing the bytes makes the receiver's engine emit events, and no replies (the writer writes no query).
+**Events.** Parsing the bytes makes the receiver's engine emit events. The one reply is the report that enabling mode
+2048 gives, which `TermState::from_vt` drops with the events (the writer writes no query).
 The shell marks (a command end with its exit status, a prompt as `OSC 133;P`) replay history. The title, the icon
 name and the working directory describe the restored state; neither `Terminal` nor `TermState` has getters for them,
 so a receiver reads them from these events. What to do with the events is the handoff's policy (#384).

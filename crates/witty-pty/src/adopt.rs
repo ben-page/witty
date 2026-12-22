@@ -3,8 +3,8 @@
 //! opened, which the keeper held, and the keeper hands over a copy of the master and a pidfd. The terminal runs on
 //! the same reader, writer and kill as a spawned one ([`TerminalHandle::start`]); only its start and its exit code
 //! differ:
-//! - its emulator starts at the PTY's size with the screen the old server handed over, parsed from VT; or blank,
-//!   and then its program is sent `SIGWINCH`, so a full-screen program redraws into it;
+//! - its emulator starts at the PTY's size, in cells and in pixels, with the screen the old server handed over, parsed
+//!   from VT; or blank, and then its program is sent `SIGWINCH`, so a full-screen program redraws into it;
 //! - in an upgrade its reader starts paused, and reads nothing until the old server has let go of the PTY
 //!   ([`TerminalIo::resume`](witty_term::ports::TerminalIo::resume));
 //! - its program is not this server's child, so its exit code comes from the keeper, which reaps it. After the end
@@ -16,7 +16,9 @@ use std::time::Duration;
 
 use crossbeam_channel::{Receiver, RecvTimeoutError};
 use witty_core::TerminalId;
-use witty_platform::{ProcessHandle, Signal, pty_size, set_pty_size, signal_group};
+use witty_platform::{
+    ProcessHandle, Signal, pty_cell_pixels, pty_size, set_pty_size, signal_group,
+};
 use witty_term::ports::{AdoptSpec, EmulatorSettings, PtyError, TerminalSink};
 
 use crate::io::{Started, TerminalHandle, io_err};
@@ -61,6 +63,8 @@ impl TerminalHandle {
             }
             Err(e) => return Err(io_err(id, "read the pty size", e)),
         };
+        let cell_pixels = pty_cell_pixels(master.as_fd())
+            .map_err(|e| io_err(id, "read the pty's cell size", e))?;
         let started = Started {
             master,
             pidfd: ProcessHandle::from_owned(pidfd),
@@ -68,6 +72,7 @@ impl TerminalHandle {
             program: None,
             cols,
             rows,
+            cell_pixels,
             emulator: EmulatorSettings {
                 colors: None,
                 scrollback,

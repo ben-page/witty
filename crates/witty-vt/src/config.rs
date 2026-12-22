@@ -100,7 +100,7 @@ pub enum ReplyKind {
     CursorPosition,
     /// The state of a mode (`DECRQM`).
     ModeReport,
-    /// Text area and cell dimensions (`CSI 14 t`, `CSI 16 t`, `CSI 18 t`).
+    /// Text area and cell dimensions (`CSI 14 t`, `CSI 16 t`, `CSI 18 t`, mode 2048).
     TextAreaSize,
     /// The kitty keyboard flags (`CSI ? u`).
     KittyKeyboard,

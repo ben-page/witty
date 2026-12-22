@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::Sender;
 use witty_core::TerminalId;
 use witty_term::ports::{SharedTerm, TerminalSink};
-use witty_term::{EventBatch, TermEvent};
+use witty_term::{EventBatch, TermEvent, TermState};
 
 use crate::gate::Gate;
 
@@ -154,6 +154,19 @@ impl Feeder {
         }
     }
 
+    /// Sends the size report a resize owes a program with mode 2048 on. Only the reader queues replies, so the
+    /// report follows those of the preceding batch, which may hold the old size. A resize holds the terminal's lock
+    /// until the PTY has the new size, so the program is never told of it early. A report the queue has no room for
+    /// stays owed.
+    pub(crate) fn report_size(&self) {
+        let report = self.state.with(TermState::take_size_report);
+        if let Some(report) = report
+            && !self.queue_replies(&report)
+        {
+            self.state.with(TermState::request_size_report);
+        }
+    }
+
     /// The reader's loop: reads batches until the stream ends, the child has
     /// exited and its output is drained, or a wait fails. Never writes to the
     /// PTY itself.
@@ -186,6 +199,7 @@ impl Feeder {
                 self.state.with(|s| s.set_pending_elsewhere(false));
             }
             self.apply_colors();
+            self.report_size();
             let timeout = deadline
                 .into_iter()
                 .chain(elsewhere.next_look())

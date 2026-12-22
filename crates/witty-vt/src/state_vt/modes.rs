@@ -30,6 +30,7 @@ fn is_plain(mode: DecMode) -> bool {
         | DecMode::BracketedPaste
         | DecMode::ReverseVideo
         | DecMode::ThemeReports
+        | DecMode::SizeReports
         | DecMode::SyncOutput => true,
         // Origin homes the cursor and autowrap changes how text prints (`write_origin`, `write_printing_modes`);
         // `?12` is one blink state with the cursor style's (`write_cursor_style`); setting `?1048` saves the cursor,

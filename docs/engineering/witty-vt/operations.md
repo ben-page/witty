@@ -66,6 +66,11 @@ Case rulings: `tools/vt-diff/corpus/03-*.toml`.
   ends at the first unknown name, which is echoed in hex without a value. The success flag describes the first
   name, as in xterm. A malformed request yields a negative reply with no reflected bytes. These two reply kinds
   are off in `V1_DEFAULT`. Witty enables both in the adapter. Conformance cases enable them with `config.replies_on` and use a fixed sample version.
+- **In-band size reports.** Mode 2048 ([specification](https://gist.github.com/rockorager/e695fb2924d36b2bcf1fff4a3704bd83))
+  sends `CSI 48 ; rows ; cols ; height ; width t`, with zero pixels while no window has measured a cell. Every enable
+  reports at once, in byte order with other replies. A change of the cells or of their pixels then owes one report of
+  the latest size, which the host takes with `Terminal::take_size_report`. Going back to the old size still owes one,
+  since the resizes may have moved or cut text. The `TextAreaSize` reply policy covers it.
 - **OSC payloads** sent to the host for validation include raw clipboard data and notification fields.
   The engine handles progress, cursor shape, [colors](#color-operations) and the bounded title stack
   (`MAX_TITLE_BYTES`, `TITLE_STACK_DEPTH`).
