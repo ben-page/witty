@@ -358,17 +358,25 @@ The window asks before it pastes when the text has a line break and the program 
 holds control characters, and says which. The questions are only asked of what you paste, never of what a program
 does.
 
-### Clipboard requests from a program
+## `[clipboard]`
 
-A program can ask Witty to replace or clear the clipboard with OSC 52. Only a focused terminal
-can ask. The dialog shows the terminal name and byte count. Choose **Allow once** for that one
-request or **Deny** to keep your clipboard unchanged. Changing focus or waiting 15 seconds denies
-the request. A program can set its own title, so check which terminal is asking.
+| Setting | Default | Range |
+|---|---|---|
+| `program_writes` | `"allow"` | `"allow"`, `"ask"` or `"deny"`; whether a program in the focused terminal can replace or clear the clipboard |
 
-Witty accepts up to 1 MiB of UTF-8 text. An empty value asks to clear the clipboard. Invalid
-base64, embedded NULs, larger values and requests for the primary selection are ignored.
-Witty never sends your clipboard contents to a program in response to OSC 52. The paste
-confirmation settings above apply only when you paste into the terminal.
+Programs that handle the mouse themselves, such as Claude Code, tmux and vim, copy by asking the terminal to
+set the clipboard (OSC 52). This also works over SSH. With `"allow"` the text goes straight to the clipboard, so
+any program in the focused terminal, a remote one included, can change what you paste next. If `config.toml` or this
+section can't be read when the server starts, Witty asks until it can.
+
+With `"ask"`, a dialog shows the terminal name and byte count. Choose **Allow once** for that one request or
+**Deny** to keep your clipboard unchanged. Changing focus or waiting 15 seconds denies the request. A program can
+set its own title, so check which terminal is asking.
+
+With any choice, Witty ignores a request from a terminal that isn't focused and never sends your clipboard
+contents to a program in response to OSC 52. It accepts up to 1 MiB of UTF-8 text, and an empty value clears the
+clipboard. Invalid base64, embedded NULs, larger values and requests for the primary selection are ignored. The
+`[paste]` questions above apply only when you paste into the terminal.
 
 ## `[shell_integration]`
 

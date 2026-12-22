@@ -58,7 +58,9 @@ mod upgrade;
 mod view;
 
 pub use client::QueueBudget;
-pub use config::{ExitWaits, LiveSettings, NoContext, NoLayouts, ServerConfig, ServerLocks};
+pub use config::{
+    ClipboardWrites, ExitWaits, LiveSettings, NoContext, NoLayouts, ServerConfig, ServerLocks,
+};
 pub use copy::MAX_SELECTION_BYTES;
 pub use error::ServerError;
 pub use helper::{HelperEnd, HelperExit, HelperLauncher};

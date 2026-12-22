@@ -68,7 +68,9 @@ impl Router {
             status,
             helper_wanted,
             schemes,
+            clipboard_writes,
         } = s;
+        self.clipboard.writes = clipboard_writes;
         let shell_changed = self.terminals.shell_program() != shell.first().map(String::as_str);
         self.terminals
             .set_shells(shell, fallback_shells, emulator, shell_integration);
@@ -118,6 +120,7 @@ mod tests {
             },
             helper_wanted: true,
             schemes: std::collections::HashMap::new(),
+            clipboard_writes: crate::ClipboardWrites::Ask,
         }
     }
 

@@ -1,8 +1,11 @@
-//! Only the focused terminal's window may release a single OSC 52 write.
-//! The server holds the bytes until Allow once. No question survives a
-//! disconnect, change of focus, upgrade or timeout.
+//! OSC 52 writes, from the focused terminal only. `[clipboard]
+//! program_writes` sends each to its window at once, asks first or drops it.
+//! Writes it allows are paced, so a program that floods them cannot fill the
+//! window's queue. When it asks, the server holds the bytes until Allow once, and no question
+//! survives a disconnect, change of focus, upgrade or timeout.
 
 use super::Router;
+use crate::ClipboardWrites;
 use std::{
     collections::HashMap,
     time::{Duration, Instant},
@@ -20,10 +23,22 @@ struct Question {
     until: Instant,
 }
 
+/// The least time between two writes sent to a window without a question.
+const PACE: Duration = Duration::from_millis(100);
+
+/// A window that was sent a write without a question less than [`PACE`] ago.
+struct Paced {
+    until: Instant,
+    /// The newest write since, sent at `until`.
+    held: Option<(TerminalId, WireText<MAX_CLIPBOARD_BYTES>)>,
+}
+
 #[derive(Default)]
 pub(super) struct Clipboard {
+    pub(super) writes: ClipboardWrites,
     next: u64,
     pending: HashMap<WindowId, Question>,
+    paced: HashMap<WindowId, Paced>,
 }
 
 impl Clipboard {
@@ -32,7 +47,12 @@ impl Clipboard {
     }
 
     pub(super) fn deadline(&self) -> Option<Instant> {
-        self.pending.values().map(|q| q.until).min()
+        let held = self.paced.values().filter(|p| p.held.is_some());
+        self.pending
+            .values()
+            .map(|q| q.until)
+            .chain(held.map(|p| p.until))
+            .min()
     }
 }
 
@@ -67,6 +87,7 @@ impl Router {
     }
 
     pub(super) fn expire_clipboard(&mut self) {
+        self.send_held_clipboard();
         if self.clipboard.pending.is_empty() {
             return;
         }
@@ -75,16 +96,77 @@ impl Router {
         self.clipboard.pending = pending;
     }
 
-    pub(super) fn ask_clipboard(&mut self, term: TerminalId, text: String) {
+    /// Sends each held write that is due, and drops those no longer allowed.
+    fn send_held_clipboard(&mut self) {
+        if self.clipboard.paced.is_empty() {
+            return;
+        }
+        let allowed = self.clipboard.writes == ClipboardWrites::Allow;
+        for (w, mut paced) in std::mem::take(&mut self.clipboard.paced) {
+            paced
+                .held
+                .take_if(|(term, _)| !allowed || !self.clipboard_target(w, *term));
+            if self.now.at < paced.until {
+                self.clipboard.paced.insert(w, paced);
+            } else if let Some((term, text)) = paced.held {
+                self.send_clipboard(w, term, text);
+            }
+        }
+    }
+
+    /// Sends an allowed write now, or holds it, in place of one already held,
+    /// while the last is less than [`PACE`] old.
+    fn send_clipboard(
+        &mut self,
+        w: WindowId,
+        term: TerminalId,
+        text: WireText<MAX_CLIPBOARD_BYTES>,
+    ) {
+        if let Some(paced) = self.clipboard.paced.get_mut(&w)
+            && self.now.at < paced.until
+        {
+            paced.held = Some((term, text));
+            return;
+        }
+        let until = self.now.at + PACE;
+        self.clipboard.paced.insert(w, Paced { until, held: None });
+        self.connections.send(
+            w,
+            ServerMsg::ClipboardWrite {
+                term: term.into(),
+                request: None,
+                text,
+            },
+        );
+    }
+
+    /// A program's write: sent, asked about or dropped, as the setting says.
+    pub(super) fn program_clipboard(&mut self, term: TerminalId, text: String) {
         let Some(w) = self.connections.holder_of(term) else {
             return;
         };
-        if self.clipboard.pending.contains_key(&w) || !self.clipboard_target(w, term) {
+        if !self.clipboard_target(w, term) {
             return;
         }
         let Ok(text) = WireText::try_new(text) else {
             return;
         };
+        match self.clipboard.writes {
+            ClipboardWrites::Allow => self.send_clipboard(w, term, text),
+            ClipboardWrites::Ask => self.ask_clipboard(w, term, text),
+            ClipboardWrites::Deny => {}
+        }
+    }
+
+    fn ask_clipboard(
+        &mut self,
+        w: WindowId,
+        term: TerminalId,
+        text: WireText<MAX_CLIPBOARD_BYTES>,
+    ) {
+        if self.clipboard.pending.contains_key(&w) {
+            return;
+        }
         let Ok(bytes) = u32::try_from(text.len()) else {
             return;
         };
@@ -126,7 +208,7 @@ impl Router {
                 w,
                 ServerMsg::ClipboardWrite {
                     term: q.term.into(),
-                    request,
+                    request: Some(request),
                     text: q.text,
                 },
             );

@@ -125,7 +125,7 @@ use crate::hook::{agent_adapters, agent_configs, hook_client};
 use crate::log::{
     Foreground, KeeperArg, TAKE_OVER_ARG, init_tracing, latency_trace, parse_foreground,
 };
-use crate::settings::{forward_reloads, live_settings, warn_settings_errors};
+use crate::settings::{forward_reloads, live_settings, load_at_start, warn_settings_errors};
 use crate::signals::spawn_signal_thread;
 use crate::state_lock::{LOCK_WAIT, pause_until, take_lock, take_state_lock};
 use crate::tray_helper::tray_launcher;
@@ -211,8 +211,7 @@ fn serve(run: &Foreground<'_>) -> anyhow::Result<()> {
     if let Err(e) = spawn_signal_thread(shutdown_tx) {
         tracing::warn!(error = %e, "SIGTERM will kill the server at once; the last saved layouts still restore");
     }
-    let loaded =
-        witty_config::load(&config, &witty_config::Settings::default()).defer_builtin_default();
+    let loaded = load_at_start(&config);
     warn_settings_errors(&loaded.errors);
     let dir = runtime_dir().context("runtime directory")?;
     let base = Base {

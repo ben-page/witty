@@ -7,6 +7,7 @@
 //! watches and writes the file.
 
 mod catalogue;
+mod clipboard;
 mod command;
 mod edit;
 mod file_read;
@@ -24,6 +25,7 @@ mod shortcuts;
 mod toml_table;
 
 pub use catalogue::{Applies, Category, Entry, Kind, entries, entry};
+pub use clipboard::{ClipboardSettings, ProgramWrites};
 pub use command::{CommandSplitError, join_command, split_command};
 #[cfg(test)]
 pub(crate) use edit::COMMENTED;

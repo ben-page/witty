@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::color::ColorScheme;
 use super::problem::Problem;
+use crate::schema::clipboard::ClipboardSettings;
 use crate::schema::keys;
 use crate::schema::links::LinksSettings;
 use crate::schema::notifications::{NotificationSettings, TraySettings};
@@ -737,6 +738,8 @@ impl Check for PasteSettings {
     }
 }
 
+impl Check for ClipboardSettings {}
+
 /// All user settings. Every field is optional in the file; missing ones take
 /// their defaults, and unknown keys are errors. [`load`](crate::load) reads each top-level
 /// key by itself.
@@ -802,6 +805,8 @@ pub struct Settings {
     pub links: LinksSettings,
     /// Paste confirmation and trim (`[paste]`).
     pub paste: PasteSettings,
+    /// What programs may do with the clipboard (`[clipboard]`).
+    pub clipboard: ClipboardSettings,
 }
 
 impl Default for Settings {
@@ -834,6 +839,7 @@ impl Default for Settings {
             panes: PaneSettings::default(),
             links: LinksSettings::default(),
             paste: PasteSettings::default(),
+            clipboard: ClipboardSettings::default(),
         }
     }
 }
@@ -920,6 +926,7 @@ impl Settings {
             panes,
             links,
             paste,
+            clipboard,
         } = self;
         let mut out = Vec::new();
         let mut add = |key, ps: Vec<Problem>| out.extend(ps.into_iter().map(|p| (key, p)));
@@ -950,6 +957,7 @@ impl Settings {
         add("panes", panes.problems());
         add("links", links.problems());
         add("paste", paste.problems());
+        add("clipboard", clipboard.problems());
         if let Some((pair, ps)) = Pair::ALL.iter().find_map(|r| {
             let ps = r.check(self);
             (!ps.is_empty()).then_some((r, ps))

@@ -422,7 +422,7 @@ intermediates, and drop a sequence that overflows (engine behaviors table).
 | `OSC 46` · `OSC 51` | Log file, Emacs | N | N | obsolete | won't | |
 | `OSC 50 ; font` | Set font | N | N | rare | won't | |
 | `OSC 50 ; CursorShape=N` | Konsole cursor shape | Y | Y | obsolete | v1 | |
-| `OSC 52 ; Pc ; base64` | Clipboard write | Y | Y | yes | v2 | Only c or the empty selector requests a clipboard write. An empty payload requests a clear. Both require consent. |
+| `OSC 52 ; Pc ; base64` | Clipboard write | Y | Y | yes | v2 | Only c or the empty selector requests a clipboard write. An empty payload requests a clear. `[clipboard] program_writes` allows both (default), asks or denies. |
 | `OSC 52 ; Pc ; ?` | Clipboard read | Y | Y | rare | v2 | Witty never answers clipboard reads. |
 | `OSC 52 ; Pc ; invalid` | Clear selection | N | N | rare | v2 | Witty drops invalid base64. Only an empty payload requests a clear. |
 | `OSC 60` · `61` · `62` | xterm allowed-feature queries (60 is also contour fonts) | N | N | rare | v3 | |

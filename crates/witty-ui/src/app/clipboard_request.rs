@@ -1,6 +1,7 @@
-//! An OSC 52 question and the short wait for its one authorized reply.
-//! Only the terminal's originating window can apply the reply. No text
-//! is sent to the window until the user approves.
+//! A program's clipboard write (OSC 52): applied at once when the settings
+//! allow it, else a question and the short wait for its one authorized reply.
+//! Only the terminal's originating window can apply either. When it asks, no
+//! text is sent to the window until the user approves.
 
 use super::{ClientApp, Dialog, dialog_frame};
 use crate::selection::CopyTarget;
@@ -31,7 +32,8 @@ impl Question {
 }
 
 impl ClientApp {
-    fn can_ask_clipboard(&self, term: TerminalId) -> bool {
+    /// Whether `term` has the keyboard in this focused window.
+    fn clipboard_focus(&self, term: TerminalId) -> bool {
         !self.upgrade.holds_input()
             && self.overview.is_none()
             && self.key_target() == Some(term)
@@ -50,7 +52,7 @@ impl ClientApp {
         self.expire_clipboard();
         let bytes = usize::try_from(bytes).unwrap_or(usize::MAX);
         if bytes <= MAX_CLIPBOARD_BYTES
-            && self.can_ask_clipboard(term)
+            && self.clipboard_focus(term)
             && !self.mode.is_on()
             && !self.dialog.is_open()
         {
@@ -102,7 +104,7 @@ impl ClientApp {
             return;
         };
         let remaining = q.until - self.ctx.input(|i| i.time);
-        if remaining <= 0.0 || !self.can_ask_clipboard(q.term) {
+        if remaining <= 0.0 || !self.clipboard_focus(q.term) {
             self.close_dialog();
         } else {
             // An earlier repaint (for example when the buttons arm)
@@ -112,7 +114,15 @@ impl ClientApp {
         }
     }
 
-    pub(super) fn apply_clipboard(&mut self, term: TerminalId, request: u64, text: String) {
+    /// Puts a program's text on the clipboard: the answer to `request`, or,
+    /// with none, a write the settings allow. That leaves any open question be.
+    pub(super) fn apply_clipboard(&mut self, term: TerminalId, request: Option<u64>, text: String) {
+        let Some(request) = request else {
+            if !text.contains('\0') && self.clipboard_focus(term) {
+                self.set_clipboard(CopyTarget::Clipboard, text);
+            }
+            return;
+        };
         let Some(Dialog::Clipboard(q)) = self.dialog.as_ref() else {
             return;
         };
@@ -121,7 +131,7 @@ impl ClientApp {
         }
         let valid = q.bytes == text.len()
             && !text.contains('\0')
-            && self.can_ask_clipboard(term)
+            && self.clipboard_focus(term)
             && self.ctx.input(|i| i.time) < q.until;
         self.close_answered_dialog();
         if valid {

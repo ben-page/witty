@@ -914,6 +914,8 @@ unfocused_dim = 0.4
 editor = \"nvim +{line} {file}\"
 [paste]
 confirm_over_kib = 0
+[clipboard]
+program_writes = \"ask\"
 ";
 
 #[test]
@@ -952,6 +954,7 @@ fn every_top_level_key_loads_into_its_field() {
         panes,
         links,
         paste,
+        clipboard,
     } = &l.settings;
     for (key, differs) in [
         ("font", *font != d.font),
@@ -984,6 +987,7 @@ fn every_top_level_key_loads_into_its_field() {
         ("panes", *panes != d.panes),
         ("links", *links != d.links),
         ("paste", *paste != d.paste),
+        ("clipboard", *clipboard != d.clipboard),
     ] {
         assert!(differs, "{key} kept its default");
     }

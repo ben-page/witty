@@ -26,6 +26,7 @@ fn base() -> LiveSettings {
         status: StatusThresholds::default(),
         helper_wanted: true,
         schemes: std::collections::HashMap::new(),
+        clipboard_writes: witty_server::ClipboardWrites::default(),
     }
 }
 

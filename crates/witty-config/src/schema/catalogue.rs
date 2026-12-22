@@ -662,6 +662,23 @@ static ENTRIES: &[Entry] = &[
         write: |s, v| set_bool(&mut s.paste.trim_final_line_break, v),
     },
     Entry {
+        key: "clipboard.program_writes",
+        category: Category::Terminal,
+        label: "Programs can copy",
+        hint: Some(
+            "A program in the focused terminal can replace the clipboard. Programs can never read it",
+        ),
+        kind: Kind::Choice(&[
+            ("allow", "Allow"),
+            ("ask", "Ask each time"),
+            ("deny", "Never"),
+        ]),
+        applies: Applies::Now,
+        previews: false,
+        read: |s| choice(s.clipboard.program_writes),
+        write: |s, v| set_choice(&mut s.clipboard.program_writes, v),
+    },
+    Entry {
         key: "shell_integration.enabled",
         category: Category::Terminal,
         label: "Shell integration",

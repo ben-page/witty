@@ -42,8 +42,8 @@ fn assert_bytes<T: serde::Serialize>(msg: &T, want: &str) {
 }
 
 #[test]
-fn proto_version_is_61() {
-    assert_eq!(PROTO_VERSION, 61);
+fn proto_version_is_62() {
+    assert_eq!(PROTO_VERSION, 62);
     assert_bytes(
         &ClientMsg::ArrangePane {
             tab: TabId(2),
@@ -301,7 +301,7 @@ fn client_messages_are_pinned() {
             proto: PROTO_VERSION,
             client_version: "witty".into(),
         },
-        "08 00 00 00 00 3d 05 77 69 74 74 79",
+        "08 00 00 00 00 3e 05 77 69 74 74 79",
     );
     // Appended in PROTO_VERSION 3: Attach is ClientMsg variant 20 (0x14),
     // ClaimDroppedTab variant 23 (0x17).
@@ -1508,7 +1508,7 @@ fn visible_images_are_pinned() {
 }
 
 #[test]
-fn clipboard_write_needs_a_question_and_an_explicit_answer() {
+fn clipboard_write_carries_the_answered_question_or_none() {
     let term = TerminalId::from(7);
     assert_bytes(
         &ServerMsg::ClipboardQuestion {
@@ -1528,10 +1528,19 @@ fn clipboard_write_needs_a_question_and_an_explicit_answer() {
     assert_bytes(
         &ServerMsg::ClipboardWrite {
             term,
-            request: 3,
+            request: Some(3),
             text: WireText::cut("hi"),
         },
-        "06 00 00 00 2b 07 03 02 68 69",
+        "07 00 00 00 2b 07 01 03 02 68 69",
+    );
+    // The settings allow the write: no question.
+    assert_bytes(
+        &ServerMsg::ClipboardWrite {
+            term,
+            request: None,
+            text: WireText::cut("hi"),
+        },
+        "06 00 00 00 2b 07 00 02 68 69",
     );
 }
 

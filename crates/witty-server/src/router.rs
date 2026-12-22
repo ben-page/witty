@@ -12,7 +12,7 @@
 //! This file keeps the router's state and startup. `serve` runs the loop,
 //! `dispatch` routes each message and `effects` applies the model's effects.
 //! `attach` handles windows coming and going and `refresh` sends views.
-//! `clipboard` holds OSC 52 writes until consent or expiry.
+//! `clipboard` sends OSC 52 writes, or holds them until consent or expiry.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};

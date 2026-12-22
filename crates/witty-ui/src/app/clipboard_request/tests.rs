@@ -24,7 +24,15 @@ fn question(n: u64, bytes: u32) -> ServerMsg {
 fn offer(id: u64, text: &str) -> ServerMsg {
     ServerMsg::ClipboardWrite {
         term: term(1),
-        request: id,
+        request: Some(id),
+        text: WireText::cut(text),
+    }
+}
+/// A write the settings allow without a question.
+fn unasked(n: u64, text: &str) -> ServerMsg {
+    ServerMsg::ClipboardWrite {
+        term: term(n),
+        request: None,
         text: WireText::cut(text),
     }
 }
@@ -138,4 +146,41 @@ fn an_idle_dialog_keeps_its_deadline_and_never_blocks_the_next_question() {
     a.frame(FrameIn::idle().after(7.1));
     assert_eq!(a.take_sent(), [answer(false)]);
     assert!(a.dialog.is_open());
+}
+
+#[test]
+fn an_allowed_write_sets_the_clipboard_with_no_dialog() {
+    for text in ["hi", ""] {
+        let mut a = app();
+        a.peer().deliver(unasked(1, text));
+        assert_eq!(
+            copies(&mut a, FrameIn::idle()),
+            [OutputCommand::CopyText(text.into())]
+        );
+        assert!(!a.dialog.is_open());
+        assert_eq!(a.take_sent(), []);
+    }
+}
+
+#[test]
+fn an_allowed_write_needs_the_focused_terminal_and_valid_text() {
+    for (n, text, focused) in [(2, "hi", true), (1, "hi", false), (1, "\0x", true)] {
+        let mut a = app();
+        a.peer().deliver(unasked(n, text));
+        assert_eq!(copies(&mut a, FrameIn::idle().focused(focused)), []);
+    }
+}
+
+#[test]
+fn an_allowed_write_does_not_answer_an_open_question() {
+    let mut a = app();
+    a.peer().deliver(question(1, 2));
+    a.frame(Vec::new());
+    a.peer().deliver(unasked(1, "hi"));
+    assert_eq!(
+        copies(&mut a, FrameIn::idle()),
+        [OutputCommand::CopyText("hi".into())]
+    );
+    assert!(a.dialog.is_open());
+    assert_eq!(a.take_sent(), []);
 }

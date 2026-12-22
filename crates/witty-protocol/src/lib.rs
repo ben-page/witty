@@ -163,4 +163,5 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 /// - 59: shell navigation, dropping paths in a local pane, quick selection and terminal progress.
 /// - 60: indexed terminal images and PNG payloads with a zlib wrapper.
 /// - 61: image snapshots include optional playback state and frame operations.
-pub const PROTO_VERSION: u32 = 61;
+/// - 62: `ServerMsg::ClipboardWrite::request` is optional: `None` for a write the settings allow without a question.
+pub const PROTO_VERSION: u32 = 62;

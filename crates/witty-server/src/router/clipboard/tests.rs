@@ -1,3 +1,4 @@
+use crate::ClipboardWrites;
 use crate::router::{
     RouterMsg,
     test_support::{RouterHarness as Harness, config},
@@ -6,8 +7,14 @@ use witty_core::{TerminalId, WindowId};
 use witty_protocol::{AttachTo, ClientMsg, ServerMsg};
 use witty_term::TermEvent;
 
+/// A server that asks before each write.
 fn setup() -> (Harness, TerminalId) {
-    let mut h = Harness::new(config());
+    setup_with(ClipboardWrites::Ask)
+}
+fn setup_with(writes: ClipboardWrites) -> (Harness, TerminalId) {
+    let mut cfg = config();
+    cfg.settings.clipboard_writes = writes;
+    let mut h = Harness::new(cfg);
     h.attach(1, AttachTo::Default);
     let t = h.r.connections.terms_of(WindowId::from(1))[0];
     h.sent(1);
@@ -127,4 +134,100 @@ fn an_unanswered_request_never_follows_a_reattachment() {
         m,
         ServerMsg::ClipboardWrite { .. } | ServerMsg::ClipboardQuestion { .. }
     )));
+}
+
+/// What the window is sent when `t`'s program writes `text`.
+fn write(h: &mut Harness, t: TerminalId, text: &str, at: u64) -> Vec<ServerMsg> {
+    h.r.terminals
+        .pending()
+        .merge(t, vec![TermEvent::ClipboardWrite(text.to_owned())]);
+    h.msg(RouterMsg::TermEvents(t), Harness::at(at));
+    h.sent(1)
+        .into_iter()
+        .filter(|m| {
+            matches!(
+                m,
+                ServerMsg::ClipboardQuestion { .. } | ServerMsg::ClipboardWrite { .. }
+            )
+        })
+        .collect()
+}
+fn unasked(t: TerminalId, text: &str) -> ServerMsg {
+    ServerMsg::ClipboardWrite {
+        term: t.into(),
+        request: None,
+        text: witty_protocol::WireText::cut(text),
+    }
+}
+
+#[test]
+fn an_allowed_write_reaches_the_focused_window_without_a_question() {
+    let (mut h, t) = setup_with(ClipboardWrites::default());
+    assert_eq!(write(&mut h, t, "unfocused", 0), []);
+    focus(&mut h, true, 1);
+    // An empty write clears.
+    for (at, text) in [(100, "one"), (200, "two"), (300, "")] {
+        assert_eq!(write(&mut h, t, text, at), [unasked(t, text)]);
+    }
+    focus(&mut h, false, 400);
+    assert_eq!(write(&mut h, t, "unfocused", 401), []);
+}
+
+#[test]
+fn a_denied_write_is_dropped_and_a_reload_changes_the_choice() {
+    let (mut h, t) = setup_with(ClipboardWrites::Deny);
+    focus(&mut h, true, 1);
+    assert_eq!(write(&mut h, t, "no", 2), []);
+    let mut settings = config().settings;
+    settings.clipboard_writes = ClipboardWrites::Allow;
+    h.reload(settings.clone(), Harness::at(3));
+    assert_eq!(write(&mut h, t, "yes", 4), [unasked(t, "yes")]);
+    settings.clipboard_writes = ClipboardWrites::Ask;
+    h.reload(settings, Harness::at(5));
+    assert!(ask(&mut h, t, "maybe", 6).is_some());
+}
+
+/// The clipboard messages of a turn that only the clock woke.
+fn tick(h: &mut Harness, at: u64) -> Vec<ServerMsg> {
+    h.tick(Harness::at(at));
+    h.sent(1)
+        .into_iter()
+        .filter(|m| matches!(m, ServerMsg::ClipboardWrite { .. }))
+        .collect()
+}
+
+#[test]
+fn a_flood_of_allowed_writes_sends_the_first_and_then_the_newest() {
+    let (mut h, t) = setup_with(ClipboardWrites::Allow);
+    focus(&mut h, true, 0);
+    assert_eq!(write(&mut h, t, "first", 0), [unasked(t, "first")]);
+    for at in 1..100 {
+        assert_eq!(write(&mut h, t, &format!("{at}"), at), []);
+    }
+    // The router wakes for the held write by itself.
+    let far = Harness::at(60_000).at;
+    assert_eq!(h.r.next_wake(far), Harness::at(100).at);
+    assert_eq!(tick(&mut h, 99), []);
+    assert_eq!(tick(&mut h, 100), [unasked(t, "99")]);
+    assert_eq!(tick(&mut h, 200), []);
+    // Idle again, so the next write goes at once.
+    assert_eq!(write(&mut h, t, "later", 201), [unasked(t, "later")]);
+}
+
+#[test]
+fn a_held_write_is_dropped_on_focus_loss_and_when_no_longer_allowed() {
+    let (mut h, t) = setup_with(ClipboardWrites::Allow);
+    focus(&mut h, true, 0);
+    write(&mut h, t, "sent", 0);
+    assert_eq!(write(&mut h, t, "held", 1), []);
+    focus(&mut h, false, 2);
+    focus(&mut h, true, 3);
+    assert_eq!(tick(&mut h, 100), []);
+
+    write(&mut h, t, "sent", 200);
+    assert_eq!(write(&mut h, t, "held", 201), []);
+    let mut settings = config().settings;
+    settings.clipboard_writes = ClipboardWrites::Deny;
+    h.reload(settings, Harness::at(202));
+    assert_eq!(tick(&mut h, 300), []);
 }

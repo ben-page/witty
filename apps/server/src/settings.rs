@@ -1,11 +1,12 @@
 //! The settings the server applies: the status engine's thresholds, what the router takes at start and on each
 //! reload, and the settings file's errors.
 
+use std::path::Path;
 use std::time::Duration;
 
-use witty_config::StatusSettings;
+use witty_config::{ProgramWrites, StatusSettings};
 use witty_core::StatusThresholds;
-use witty_server::{LiveSettings, shell_choice};
+use witty_server::{ClipboardWrites, LiveSettings, shell_choice};
 use witty_term::ports::EmulatorSettings;
 
 /// The status engine's time limits from the `[status]` settings.
@@ -62,7 +63,25 @@ pub(crate) fn live_settings(s: &witty_config::Settings) -> LiveSettings {
                 ))
             })
             .collect(),
+        clipboard_writes: clipboard_writes(s.clipboard.program_writes),
     }
+}
+
+fn clipboard_writes(w: ProgramWrites) -> ClipboardWrites {
+    match w {
+        ProgramWrites::Allow => ClipboardWrites::Allow,
+        ProgramWrites::Ask => ClipboardWrites::Ask,
+        // A choice added later is refused until it is mapped here.
+        _ => ClipboardWrites::Deny,
+    }
+}
+
+/// The settings file at `path` as the server starts, with no settings in use yet. A program's clipboard
+/// writes ask while the user's choice cannot be read, as it may be to deny them.
+pub(crate) fn load_at_start(path: &Path) -> witty_config::Loaded {
+    let mut base = witty_config::Settings::default();
+    base.clipboard.program_writes = ProgramWrites::Ask;
+    witty_config::load(path, &base).defer_builtin_default()
 }
 
 /// Logs each error in the settings file at `warn`, with the key it cost
@@ -118,6 +137,42 @@ mod tests {
         s.tray.enabled = false;
         s.notifications.enabled = true;
         assert!(live_settings(&s).helper_wanted);
+        for (choice, want) in [
+            (ProgramWrites::Allow, ClipboardWrites::Allow),
+            (ProgramWrites::Ask, ClipboardWrites::Ask),
+            (ProgramWrites::Deny, ClipboardWrites::Deny),
+        ] {
+            s.clipboard.program_writes = choice;
+            assert_eq!(live_settings(&s).clipboard_writes, want);
+        }
+    }
+
+    #[test]
+    fn an_unreadable_clipboard_choice_asks_at_start() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("config.toml");
+        let at_start = |text: &str| {
+            std::fs::write(&path, text).expect("write");
+            let s = load_at_start(&path).settings;
+            live_settings(&s).clipboard_writes
+        };
+        // The user may have chosen "deny" in a file or section that does not read.
+        assert_eq!(
+            at_start("[clipboard]\nprogram_writes = \"deny\"\nscrollback_lines = \n"),
+            ClipboardWrites::Ask
+        );
+        assert_eq!(
+            at_start("[clipboard]\nprogram_writes = \"never\"\n"),
+            ClipboardWrites::Ask
+        );
+        // An absent choice, another key's error and a missing file leave the default.
+        assert_eq!(at_start(""), ClipboardWrites::Allow);
+        assert_eq!(at_start("scrollback_lines = 0.5\n"), ClipboardWrites::Allow);
+        std::fs::remove_file(&path).expect("remove");
+        assert_eq!(
+            live_settings(&load_at_start(&path).settings).clipboard_writes,
+            ClipboardWrites::Allow
+        );
     }
 
     #[test]

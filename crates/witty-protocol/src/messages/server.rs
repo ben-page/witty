@@ -346,13 +346,14 @@ pub enum ServerMsg {
         /// Decoded UTF-8 bytes. Zero asks to clear.
         bytes: u32,
     },
-    /// A write the window approved and the server rechecked.
+    /// A program's clipboard write: one the window approved and the server
+    /// rechecked, or one the settings allow without a question.
     ClipboardWrite {
         /// Requesting terminal.
         term: TerminalId,
-        /// The answered question.
-        request: u64,
-        /// Approved text. An empty string clears the clipboard.
+        /// The answered question. `None` when none was asked.
+        request: Option<u64>,
+        /// The new text. An empty string clears the clipboard.
         text: WireText<{ crate::MAX_CLIPBOARD_BYTES }>,
     },
     /// The visible tokens for a quick selection. Empty if stale or superseded.

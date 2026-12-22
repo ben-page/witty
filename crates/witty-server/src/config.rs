@@ -168,11 +168,23 @@ impl ServerConfig {
     }
 }
 
+/// Whether a program in the focused terminal may write the clipboard (OSC 52).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ClipboardWrites {
+    /// Without asking.
+    #[default]
+    Allow,
+    /// The window asks before each write.
+    Ask,
+    /// Never.
+    Deny,
+}
+
 /// The settings of `config.toml` the server applies: given at start
 /// ([`ServerConfig::settings`]) and on each reload ([`ServerConfig::live`]),
 /// by the same code.
 ///
-/// `status` reaches every terminal at once; the rest applies to terminals started after the change.
+/// `status` and `clipboard_writes` reach every terminal at once; the rest applies to terminals started after the change.
 #[derive(Clone, Debug)]
 pub struct LiveSettings {
     /// Program and arguments started in new terminals (see [`crate::shell_choice`]).
@@ -195,6 +207,8 @@ pub struct LiveSettings {
     pub helper_wanted: bool,
     /// Opt-in per-profile terminal palettes in light, dark order.
     pub schemes: std::collections::HashMap<String, [witty_term::TerminalColors; 2]>,
+    /// `[clipboard] program_writes`. A question already asked keeps its answer.
+    pub clipboard_writes: ClipboardWrites,
 }
 
 impl LiveSettings {
@@ -214,6 +228,7 @@ impl LiveSettings {
             status: StatusThresholds::default(),
             helper_wanted: false,
             schemes: std::collections::HashMap::new(),
+            clipboard_writes: ClipboardWrites::default(),
         }
     }
 }

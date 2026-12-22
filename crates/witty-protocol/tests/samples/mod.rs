@@ -1382,7 +1382,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
             "ClipboardWrite",
             ServerMsg::ClipboardWrite {
                 term: term(1),
-                request: 3,
+                request: Some(3),
                 text: WireText::cut("hi"),
             },
         ),

@@ -573,7 +573,7 @@ impl Router {
                     reported = true;
                 }
                 TermEvent::Bell => restatused |= self.status.apply(t, StatusInput::Bell, now),
-                TermEvent::ClipboardWrite(text) => self.ask_clipboard(t, text),
+                TermEvent::ClipboardWrite(text) => self.program_clipboard(t, text),
                 TermEvent::Notification(n) => {
                     restatused |= self.program_notification(t, &n, now);
                 }
