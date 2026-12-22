@@ -63,7 +63,8 @@
 //! panes drawn: geometry, grids, paint, separators), `banner` (the banner's
 //! glue: its connection, its "Later", its drawing), `notice` (the notice line and
 //! the resize-mode hint), `render_changes` (what the renderer picks up when
-//! it is next locked), `scratch` (the drop-down scratch terminal), `windows`
+//! it is next locked), `ui_font` (live interface font loading),
+//! `scratch` (the drop-down scratch terminal), `windows`
 //! (opening windows, dragging tabs between them), `workspaces` (the workspace
 //! list, workspace commands, renaming, and the preferences the server needs),
 //! `workspace_manager` (saved folders, scan roots and live workspaces),
@@ -237,6 +238,7 @@ mod toasts;
 mod toolkit_tokens;
 #[cfg(test)]
 mod twin_tests;
+mod ui_font;
 mod upgrade;
 mod windows;
 mod workspace_manager;
@@ -411,6 +413,8 @@ pub struct ClientApp {
     dismissed_escape: bool,
     /// Input-method composition: the preedit and the terminal it belongs to.
     ime: crate::ime::ImeUi,
+    /// Live interface font selection, independent of the terminal atlas.
+    ui_font: ui_font::UiFont,
     /// The system's fonts for what the chrome's fonts lack, until egui has them.
     system_fonts: crate::system_fonts::SystemFonts,
     /// What the focus reports last sent to the server said.

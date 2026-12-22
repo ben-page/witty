@@ -22,10 +22,10 @@ use crate::schema::profiles::{MAX_PROFILE_ARGS, MAX_PROFILE_TEXT};
 use crate::schema::schemes;
 use crate::schema::selection::MAX_WORD_CHARS_BYTES;
 use crate::schema::settings::{
-    ACTIVITY_PANEL_WIDTH_MAX, ACTIVITY_PANEL_WIDTH_MIN, DEFAULT_EMOJI_FONT, MAX_FONT_FALLBACKS,
-    MAX_FONT_SIZE, MAX_OPACITY, MAX_SCROLLBACK, MAX_STATUS_SECS, MIN_FONT_SIZE, MIN_OPACITY,
-    Settings, TAB_MAX_WIDTH_MAX, TAB_MAX_WIDTH_MIN, emoji_font_or_default, family_or_default,
-    spelling,
+    ACTIVITY_PANEL_WIDTH_MAX, ACTIVITY_PANEL_WIDTH_MIN, DEFAULT_EMOJI_FONT, DEFAULT_UI_FONT,
+    FontSettings, MAX_FONT_FALLBACKS, MAX_FONT_SIZE, MAX_OPACITY, MAX_SCROLLBACK, MAX_STATUS_SECS,
+    MIN_FONT_SIZE, MIN_OPACITY, Settings, TAB_MAX_WIDTH_MAX, TAB_MAX_WIDTH_MIN,
+    emoji_font_or_default, family_or_default, spelling, ui_font_or_default,
 };
 
 /// A page of the settings dialog.
@@ -389,10 +389,10 @@ static ENTRIES: &[Entry] = &[
         key: "font.family",
         category: Category::Appearance,
         label: "Font",
-        hint: Some("Empty asks for the system's monospace font, else Noto Sans Mono"),
+        hint: Some("Empty uses bundled Monaspace Neon NF"),
         kind: Kind::Font {
             monospace: true,
-            empty: None,
+            empty: Some(FontSettings::DEFAULT_FAMILY),
         },
         applies: Applies::Now,
         previews: true,
@@ -471,6 +471,24 @@ static ENTRIES: &[Entry] = &[
         write: |s, v| {
             if let SettingValue::List(names) = v {
                 s.font.fallbacks.clone_from(names);
+            }
+        },
+    },
+    Entry {
+        key: "ui_font",
+        category: Category::Appearance,
+        label: "UI font",
+        hint: Some("Menus, tabs and dialogs. Empty uses bundled Inter"),
+        kind: Kind::Font {
+            monospace: false,
+            empty: Some(DEFAULT_UI_FONT),
+        },
+        applies: Applies::Now,
+        previews: true,
+        read: |s| name_or_none(s.ui_font.as_ref()),
+        write: |s, v| {
+            if let SettingValue::Str(name) = v {
+                s.ui_font = ui_font_or_default(name);
             }
         },
     },

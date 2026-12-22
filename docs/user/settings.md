@@ -143,6 +143,7 @@ Settings are in tables. Top-level keys come first in the file, before any `[tabl
 | Setting | Default | Range |
 |---|---|---|
 | `scrollback_lines` | `10000` | 0 to 1,000,000; lines of history per terminal; applies to terminals started after a change |
+| `ui_font` | `"Inter"` | family for menus, tabs and dialogs, at most 128 bytes with no NUL. Empty or unavailable uses bundled Inter |
 | `emoji_font` | `"Noto Color Emoji"` | a font family name, at most 128 bytes with no NUL; empty is the default |
 | `shell` | none (your login shell) | a list: the program, then its arguments; the program must not be empty; up to 256 entries, each up to 4096 bytes with no NUL; applies to terminals started after a change |
 | `default_profile` | none (the first profile) | the `name` of a configured or [built-in profile](#profiles) |
@@ -171,24 +172,25 @@ restores the text, except what new output pushed out while the terminal was narr
 
 | Setting | Default | Range |
 |---|---|---|
-| `family` | none (asks for the desktop's monospace font, then fontconfig's, else "Noto Sans Mono"; if it is not installed, an installed monospaced font nearest regular weight is used; a proportional font only if no monospaced font is installed) | a font family name, at most 128 bytes with no NUL; empty is the same as none |
+| `family` | `"Monaspace Neon NF"` | terminal font family, at most 128 bytes with no NUL. Empty uses bundled Monaspace Neon with Nerd Font icons |
 | `size_px` | `14.0` | 4.0 to 200.0 |
 | `fallbacks` | `[]` | up to 16 family names, each 1 to 128 bytes with no NUL |
 | `ligatures` | `false` | `true` or `false` |
 
-With no `family`, a window uses the system's monospace font. On Linux it tries, in order:
+Choose **Font** and **UI font** independently under **Settings → Appearance**. Both preview live.
+The terminal ships with Monaspace Neon NF in regular, bold, italic and bold italic. Menus, tabs and dialogs
+use Inter Regular and Medium. You can choose another installed family for either. Witty keeps Inter as a
+fallback for missing UI glyphs. In the file, put `ui_font` before any table header.
 
-1. The desktop's monospace font, as the XDG settings portal reports it (`org.gnome.desktop.interface`
-   `monospace-font-name`; GNOME's setting, and on KDE Plasma the fixed-width font of System Settings). The size and
-   then any style words (such as Bold, Italic, Medium or Condensed) are dropped from its name until it names an
-   installed font. The generic name "Monospace" counts as no answer.
-2. The font `fc-match monospace` names (fontconfig).
-3. "Noto Sans Mono".
+```toml
+ui_font = "DejaVu Sans"
 
-A name that is not installed, or that Witty cannot read, falls through to the next. Each window asks once, when it
-opens, whether or not `family` is set, so clearing `family` while it is open gives the same font. Both questions are
-asked at once and take at most 2 seconds together: the portal gets 1 second (no session bus, no portal or no answer in
-time is no answer) and `fc-match` 2 seconds.
+[font]
+family = "JetBrains Mono"
+```
+
+Clearing the terminal family restores Monaspace Neon NF. Only if the bundled font cannot load does Witty
+try the desktop's monospace font, then fontconfig's monospace match, then Noto Sans Mono.
 
 `fallbacks` are tried in order for a character the main family cannot draw, before the platform's own fallback. A family
 that is not installed is skipped, with a warning in the log. In the dialog, Fallback fonts on the Appearance page lists
@@ -197,7 +199,8 @@ that is not installed stays in the list as it is. When the dialog changes the li
 after the list stays, but comments inside a multi-line list are lost.
 
 `ligatures` joins runs of 2 to 16 punctuation characters with one style (`->`, `=>`, `!=`, `===`) into the font's
-ligature glyph, if the font has one (JetBrains Mono, Fira Code). Letters and digits never join (`fi`, `www`, `0x`),
+ligature glyph, if the font has one. For Monaspace Neon NF this enables its ten programming sets for these
+runs. Letters and digits never join (`fi`, `www`, `0x`),
 and a run with a wide character in it is drawn cell by cell. Selection, search tint and the cursor still work per
 cell. With `false`, or a font without ligatures, text is drawn as before. It follows the file live, with no restart.
 

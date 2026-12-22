@@ -10,7 +10,7 @@ use toml::de::{DeTable, DeValue, ValueDeserializer};
 use super::problem::{Problem, Seg};
 use super::sections::{
     Check, Pair, Settings, Tied, emoji_font_or_default, emoji_font_problems, no_rules,
-    scrollback_problems, shell_problems, tidy_font,
+    scrollback_problems, shell_problems, tidy_font, ui_font_or_default, ui_font_problems,
 };
 use crate::ConfigError;
 use crate::schema::profiles::{self, Profile};
@@ -226,6 +226,9 @@ impl<'a> Loader<'a> {
             "cursor" => take!(cursor),
             "keyboard" => take!(keyboard),
             "scrollback_lines" => take!(scrollback_lines, scrollback_problems),
+            "ui_font" => take!(ui_font, ui_font_problems, |name: Option<String>| name
+                .as_deref()
+                .and_then(ui_font_or_default)),
             "emoji_font" => take!(emoji_font, emoji_font_problems, emoji_font_or_default),
             "keys" => tie!(keys, Tied::Keys, Check::problems),
             "shell" => take!(shell, shell_problems),

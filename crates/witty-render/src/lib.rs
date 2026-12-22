@@ -33,7 +33,7 @@ mod raster;
 mod sheet;
 
 // What other crates use, and nothing else (standards §2).
-pub use families::FontFamilies;
+pub use families::{FontFamilies, UiFontFaces};
 pub use gpu_errors::{ValidationPolicy, device_lost_callback, uncaptured_error_handler};
 pub use grid::{GridView, LinkLook, PaneFocus, SelRange};
 pub use images::ImageLayer;

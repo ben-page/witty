@@ -47,15 +47,8 @@ fn font_name_problem(what: &str, name: &str) -> Option<String> {
 #[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct FontSettings {
-    /// Font family, at most [`MAX_FONT_FALLBACK_BYTES`] bytes with no NUL;
-    /// `None` asks for the family the system names for `monospace` (on
-    /// Linux, the desktop's monospace font from the settings portal, then
-    /// fontconfig's `fc-match monospace`, the first that is installed; asked
-    /// once when each window starts, set family or not, so a family cleared
-    /// later gets it too), else for "Noto Sans Mono". When that is not installed, an installed
-    /// monospaced font nearest regular weight is used (a proportional font
-    /// only if no monospaced font is installed). An empty name in the file
-    /// loads as `None` (`family_or_default`).
+    /// Terminal font family, at most [`MAX_FONT_FALLBACK_BYTES`] bytes with no NUL.
+    /// Empty or unset selects the bundled [`FontSettings::DEFAULT_FAMILY`].
     pub family: Option<String>,
     /// Size in pixels (4.0 to 200.0). Default 14.0.
     pub size_px: f32,
@@ -78,6 +71,11 @@ pub(crate) const MAX_FONT_SIZE: f64 = 200.0;
 pub const MAX_FONT_FALLBACKS: usize = 16;
 /// Longest [`FontSettings::fallbacks`] entry, in bytes.
 pub const MAX_FONT_FALLBACK_BYTES: usize = 128;
+
+impl FontSettings {
+    /// The bundled terminal family, including Nerd Font symbols.
+    pub const DEFAULT_FAMILY: &'static str = "Monaspace Neon NF";
+}
 
 impl Default for FontSettings {
     fn default() -> Self {
@@ -761,6 +759,8 @@ pub struct Settings {
     /// NUL. An empty name in the file loads as the default
     /// (`emoji_font_or_default`). Default `Noto Color Emoji`.
     pub emoji_font: String,
+    /// Interface font family. Empty, unset or unavailable uses bundled Inter.
+    pub ui_font: Option<String>,
     /// Key binding overrides.
     pub keys: KeyOverrides,
     /// Program and arguments to run instead of the login shell, within a
@@ -813,6 +813,7 @@ impl Default for Settings {
             cursor: CursorSettings::default(),
             keyboard: KeyboardSettings::default(),
             scrollback_lines: 10_000,
+            ui_font: None,
             emoji_font: DEFAULT_EMOJI_FONT.to_owned(),
             keys: KeyOverrides::default(),
             shell: None,
@@ -839,6 +840,14 @@ impl Default for Settings {
 
 /// Largest `scrollback_lines`.
 pub(crate) const MAX_SCROLLBACK: usize = 1_000_000;
+
+/// The bundled interface font.
+pub(crate) const DEFAULT_UI_FONT: &str = "Inter";
+
+/// The default and an empty name both reset the interface font.
+pub(crate) fn ui_font_or_default(name: &str) -> Option<String> {
+    (!name.is_empty() && name != DEFAULT_UI_FONT).then(|| name.to_owned())
+}
 
 /// The default `emoji_font`.
 pub(crate) const DEFAULT_EMOJI_FONT: &str = "Noto Color Emoji";
@@ -890,6 +899,7 @@ impl Settings {
             cursor,
             keyboard,
             scrollback_lines,
+            ui_font,
             emoji_font,
             keys,
             shell,
@@ -919,6 +929,7 @@ impl Settings {
         add("cursor", cursor.problems());
         add("keyboard", keyboard.problems());
         add("scrollback_lines", scrollback_problems(scrollback_lines));
+        add("ui_font", ui_font_problems(ui_font));
         add("emoji_font", emoji_font_problems(emoji_font));
         add("keys", keys.problems());
         add("shell", shell_problems(shell));
@@ -968,6 +979,17 @@ pub(super) fn scrollback_problems(lines: &usize) -> Vec<Problem> {
     vec![Problem::new(format!(
         "scrollback_lines {lines} exceeds the maximum of {MAX_SCROLLBACK}"
     ))]
+}
+
+/// Apply the same family name limits to the interface font.
+#[allow(clippy::ref_option)] // one shape for every key's rules
+pub(super) fn ui_font_problems(name: &Option<String>) -> Vec<Problem> {
+    name.as_deref()
+        .filter(|n| !n.is_empty())
+        .and_then(|n| font_name_problem("ui_font", n))
+        .map(Problem::new)
+        .into_iter()
+        .collect()
 }
 
 /// A non-empty `emoji_font` outside one [`FontSettings::fallbacks`] entry's

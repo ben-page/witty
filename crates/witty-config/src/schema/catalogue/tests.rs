@@ -307,7 +307,7 @@ fn a_value_of_the_wrong_kind_is_ignored() {
 
 #[test]
 fn empty_font_and_profile_mean_the_default() {
-    for key in ["font.family", "emoji_font", "default_profile"] {
+    for key in ["font.family", "ui_font", "emoji_font", "default_profile"] {
         let e = entry(key).unwrap();
         let mut s = Settings::default();
         let v = other_value(e, &s);
@@ -915,4 +915,25 @@ fn check_gives_the_loader_message() {
 
 fn items17() -> SettingValue {
     SettingValue::List(vec!["a".to_owned(); MAX_FONT_FALLBACKS + 1])
+}
+
+#[test]
+fn ui_font_previews_independently_and_falls_back_to_inter() {
+    let e = entry("ui_font").expect("UI font selector");
+    assert_eq!(
+        e.kind,
+        Kind::Font {
+            monospace: false,
+            empty: Some("Inter")
+        }
+    );
+    assert!(e.previews);
+    assert_eq!(e.category, Category::Appearance);
+    assert_eq!(e.applies, Applies::Now);
+    let mut s = load_text("ui_font = 'Example'\n[font]\nfamily='Terminal'\n").unwrap();
+    assert_eq!(e.read(&s), str_value("Example"));
+    e.write(&mut s, &str_value("Inter"));
+    assert_eq!(s.font.family.as_deref(), Some("Terminal"));
+    assert_eq!(e.read(&s), str_value(""));
+    assert!(load_text(&format!("ui_font = '{}'", "a".repeat(129))).is_err());
 }

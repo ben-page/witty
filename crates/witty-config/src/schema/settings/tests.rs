@@ -865,6 +865,7 @@ fn shell_arguments_are_capped() {
 const EVERY_KEY: &str = "\
 scrollback_lines = 500
 emoji_font = \"Twemoji\"
+ui_font = \"Example\"
 shell = [\"/bin/zsh\"]
 default_profile = \"B\"
 new_terminal = \"window\"
@@ -930,6 +931,7 @@ fn every_top_level_key_loads_into_its_field() {
         cursor,
         keyboard,
         scrollback_lines,
+        ui_font,
         emoji_font,
         keys,
         shell,
@@ -958,6 +960,7 @@ fn every_top_level_key_loads_into_its_field() {
         ("cursor", *cursor != d.cursor),
         ("keyboard", *keyboard != d.keyboard),
         ("scrollback_lines", *scrollback_lines != d.scrollback_lines),
+        ("ui_font", *ui_font != d.ui_font),
         ("emoji_font", *emoji_font != d.emoji_font),
         ("keys", *keys != d.keys),
         ("shell", *shell != d.shell),

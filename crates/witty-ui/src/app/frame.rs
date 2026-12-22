@@ -87,6 +87,11 @@ impl ClientApp {
         self.run_debug_actions();
         // Never waits: the provider arrives when its scan is done.
         self.system_fonts.install_when_ready(&self.ctx);
+        self.ui_font.update(
+            &self.ctx,
+            self.settings.get().ui_font.as_deref(),
+            frame.wgpu_render_state(),
+        );
         self.set_handed_text();
         // Before the key pass, which can end the cover (Escape closes the
         // Overview): the activity outputs read it when they draw (#579).

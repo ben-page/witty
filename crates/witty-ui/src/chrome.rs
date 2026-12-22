@@ -37,7 +37,7 @@ pub(crate) mod segmented;
 pub use self::colors::{ChromeColors, chrome_colors, link_colors};
 pub(crate) use self::contrast::{MIN_CONTRAST, color32, contrast32};
 
-/// The named font family holding Inter Medium (selected tab and similar).
+/// The medium UI weight (selected tab and similar). Defaults to Inter Medium.
 pub const MEDIUM: &str = "inter-medium";
 
 /// The bundled fonts: Inter Regular first in `Proportional`, egui's defaults
@@ -88,7 +88,23 @@ pub fn fonts() -> FontDefinitions {
     defs
 }
 
-/// Inter Medium at `size` points. The context must have [`fonts`] installed.
+/// Keeps Inter and the symbol fonts behind each selected UI weight.
+pub(crate) fn with_ui_font([regular, medium]: [FontData; 2]) -> FontDefinitions {
+    let mut defs = fonts();
+    for (family, name, data) in [
+        (FontFamily::Proportional, "ui-regular", regular),
+        (FontFamily::Name(MEDIUM.into()), "ui-medium", medium),
+    ] {
+        defs.font_data.insert(name.to_owned(), Arc::new(data));
+        defs.families
+            .entry(family)
+            .or_default()
+            .insert(0, name.to_owned());
+    }
+    defs
+}
+
+/// The medium UI weight at `size` points. The context must have [`fonts`] installed.
 #[must_use]
 pub fn medium(size: f32) -> FontId {
     static FAMILY: LazyLock<Arc<str>> = LazyLock::new(|| MEDIUM.into());

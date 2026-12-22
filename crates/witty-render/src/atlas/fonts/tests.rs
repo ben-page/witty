@@ -62,7 +62,7 @@ fn atlas_asking(family: Option<&str>, system_monospace: impl FnOnce() -> Vec<Str
 
 #[test]
 fn with_no_system_answer_an_unset_family_asks_for_the_documented_font() {
-    // The name the settings texts give (docs/user/settings.md, the `family` rustdoc and hint).
+    // Last resort for a database without bundled faces.
     let atlas = atlas_asking(None, Vec::new);
     assert_eq!(
         atlas.fonts.db().family_name(&Family::Monospace),
@@ -304,4 +304,64 @@ fn set_font_applies_the_fallback_list() {
     font.fallbacks = vec![cjk.to_owned()];
     atlas.set_font(&font, 1.0);
     assert_eq!(atlas.family_used("中").as_deref(), Some(cjk));
+}
+
+#[test]
+fn terminal_default_has_four_faces_and_six_icons_and_survives_a_live_reset() {
+    let mut a = Atlas::window_with_db(
+        FONT_DB_LOCALE.to_owned(),
+        test_font_db(),
+        &FontSettings::default(),
+        "Noto Color Emoji",
+        1.0,
+        || panic!("no desktop lookup with bundled fonts"),
+    );
+    let name = "Monaspace Neon NF";
+    assert_eq!(a.primary.as_deref(), Some(name));
+    assert!(a.font_families().monospace.iter().any(|n| n == name));
+    let mut faces = std::collections::HashSet::new();
+    for (bold, italic) in [(false, false), (true, false), (false, true), (true, true)] {
+        a.shape_cell("M", bold, italic);
+        let g = &a.scratch.layout_runs().next().unwrap().glyphs[0];
+        assert!(fallback::all_from(a.fonts.db(), &a.scratch, name));
+        faces.insert(g.font_id);
+    }
+    assert_eq!(faces.len(), 4);
+    // Only the opt-in ligature planner shapes these as whole runs.
+    for run in ["->", "=>", "!=", "===", "<=", ">=", "::"] {
+        assert!(a.joins(run, false, false), "{run}");
+    }
+    for icon in [
+        "\u{e0a0}", "\u{e0b0}", "\u{f09b}", "\u{e73c}", "\u{e7a8}", "\u{f179}",
+    ] {
+        a.shape_cell(icon, false, false);
+        assert!(
+            fallback::all_from(a.fonts.db(), &a.scratch, name),
+            "{icon:?}"
+        );
+        assert_ne!(
+            a.scratch.layout_runs().next().unwrap().glyphs[0].glyph_id,
+            0
+        );
+    }
+    let mut custom = FontSettings::default();
+    custom.family = Some(TEST_FAMILY.into());
+    a.set_font(&custom, 1.0);
+    assert_eq!(a.primary, custom.family);
+    a.set_font(&FontSettings::default(), 1.0);
+    assert_eq!(a.primary.as_deref(), Some(name));
+}
+
+#[test]
+fn ui_fonts_match_by_family_and_reuse_a_single_face() {
+    let atlas = Atlas::with_font_db(
+        test_font_db(),
+        &FontSettings::default(),
+        "Noto Color Emoji",
+        1.0,
+    );
+    assert!(atlas.ui_font("No such font").is_none());
+    let [regular, medium] = atlas.ui_font(TEST_FAMILY).unwrap().load().unwrap();
+    assert_eq!(regular.bytes(), TEST_FONT_DATA);
+    assert!(std::sync::Arc::ptr_eq(&regular.font, &medium.font));
 }

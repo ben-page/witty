@@ -51,3 +51,48 @@ impl FontFamilies {
         f
     }
 }
+
+/// Regular and medium faces selected from a window's font database. Selection
+/// copies metadata only. A worker can read the files after releasing the renderer.
+pub struct UiFontFaces {
+    regular: fontdb::FaceInfo,
+    medium: Option<fontdb::FaceInfo>,
+}
+
+impl UiFontFaces {
+    pub(crate) fn find(db: &fontdb::Database, family: &str) -> Option<Self> {
+        let face = |weight| {
+            let id = db.query(&fontdb::Query {
+                families: &[fontdb::Family::Name(family)],
+                weight,
+                ..Default::default()
+            })?;
+            db.face(id)
+        };
+        let regular = face(fontdb::Weight::NORMAL)?;
+        let medium = face(fontdb::Weight::MEDIUM).filter(|f| f.id != regular.id);
+        Some(Self {
+            regular: regular.clone(),
+            medium: medium.cloned(),
+        })
+    }
+
+    /// Reads the selected files on a worker, retaining collection indices.
+    /// If there is only one face both weights share its bytes.
+    #[must_use]
+    pub fn load(self) -> Option<[egui::FontData; 2]> {
+        let read = |face| {
+            let mut db = fontdb::Database::new();
+            let id = db.push_face_info(face);
+            db.with_face_data(id, |bytes, index| {
+                egui::FontData::from_blob(std::sync::Arc::new(bytes.to_vec()), index)
+            })
+        };
+        let regular = read(self.regular)?;
+        let medium = self
+            .medium
+            .and_then(read)
+            .unwrap_or_else(|| regular.clone());
+        Some([regular, medium])
+    }
+}

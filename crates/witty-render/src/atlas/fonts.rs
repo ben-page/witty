@@ -13,10 +13,8 @@ use std::collections::HashMap;
 use witty_config::FontSettings;
 
 impl Atlas {
-    /// Creates an atlas on the system's fonts for `font` at `scale` (pixels per point) using
-    /// `emoji` for emoji. `system_monospace` is called once, here, whether or not `font.family`
-    /// is set; an unset family, now or after [`Atlas::set_font`], asks for the first installed
-    /// family it names (see [`Atlas::monospace_family`]).
+    /// Creates a window atlas with the bundled terminal faces and the system's fonts.
+    /// The desktop is queried only if the default faces could not be registered.
     #[must_use]
     pub(crate) fn new(
         font: &FontSettings,
@@ -28,12 +26,31 @@ impl Atlas {
         // per-script fallbacks). Building the second `FontSystem` below only filters faces
         // already in memory.
         let (locale, db) = FontSystem::new().into_locale_and_db();
+        Self::window_with_db(locale, db, font, emoji, scale, system_monospace)
+    }
+
+    fn window_with_db(
+        locale: String,
+        mut db: fontdb::Database,
+        font: &FontSettings,
+        emoji: &str,
+        scale: f32,
+        system_monospace: impl FnOnce() -> Vec<String>,
+    ) -> Self {
+        for bytes in [
+            include_bytes!("../../../../assets/fonts/MonaspaceNeonNF-Regular.otf").as_slice(),
+            include_bytes!("../../../../assets/fonts/MonaspaceNeonNF-Bold.otf").as_slice(),
+            include_bytes!("../../../../assets/fonts/MonaspaceNeonNF-Italic.otf").as_slice(),
+            include_bytes!("../../../../assets/fonts/MonaspaceNeonNF-BoldItalic.otf").as_slice(),
+        ] {
+            db.load_font_source(fontdb::Source::Binary(std::sync::Arc::new(bytes)));
+        }
         Self::with_locale_and_db(locale, db, font, emoji, scale, system_monospace)
     }
 
     /// Creates an atlas that draws with the faces in `db` alone (no system font is read) for
     /// `font` at `scale` using `emoji` for emoji. An unset `font.family` asks for
-    /// [`DEFAULT_MONOSPACE_FAMILY`], as [`Atlas::new`] does with no system answer. cosmic-text's
+    /// [`DEFAULT_MONOSPACE_FAMILY`] if the bundled family is absent. cosmic-text's
     /// per-script fallbacks use the locale `en-US`, so the result does not depend on the
     /// machine's.
     #[must_use]
@@ -92,17 +109,15 @@ impl Atlas {
         a
     }
 
-    /// The family an unset `font.family` asks for in `db`: the first of the families
-    /// `system_monospace` names (the system's monospace font, in the order to try them) that
-    /// `db` holds, else [`DEFAULT_MONOSPACE_FAMILY`]. A name `db` does not hold (a font
-    /// fontconfig reads and fontdb cannot, such as a bitmap font, or a desktop's family name
-    /// with a style word in it) counts as no answer, and the next name is tried. Asked once,
-    /// whether or not `font.family` is set, so a family cleared later ([`Atlas::set_font`])
-    /// gets the same answer without asking again.
+    /// Keep the choice for live resets. Without the bundled family, try each desktop
+    /// name in order, skipping names that fontdb could not load.
     fn monospace_family(
         db: &fontdb::Database,
         system_monospace: impl FnOnce() -> Vec<String>,
     ) -> String {
+        if fallback::is_installed(db, FontSettings::DEFAULT_FAMILY) {
+            return FontSettings::DEFAULT_FAMILY.to_owned();
+        }
         system_monospace()
             .into_iter()
             .find(|name| fallback::is_installed(db, name))
@@ -178,6 +193,10 @@ impl Atlas {
     #[must_use]
     pub(crate) fn font_families(&self) -> FontFamilies {
         FontFamilies::from_db(self.fonts.db())
+    }
+
+    pub(crate) fn ui_font(&self, family: &str) -> Option<crate::UiFontFaces> {
+        crate::UiFontFaces::find(self.fonts.db(), family)
     }
 
     fn measure(&mut self) {

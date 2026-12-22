@@ -658,7 +658,7 @@ fn a_changed_entry_shows_its_dot() {
             .any(|p| p.x < l.left() && p.x > l.left() - 16.0 && p.y > l.top() && p.y < l.bottom())
     };
     assert!(has_dot("Ligatures"));
-    for label in ["Colour scheme", "Font", "Font size", "Cursor shape"] {
+    for label in ["Colour scheme", "Font", "Font size", "UI font"] {
         assert!(!has_dot(label), "{label}");
     }
 }

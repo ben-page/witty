@@ -366,7 +366,7 @@ fn font_hash(
     h.finish()
 }
 
-/// The font every title is measured in: Inter Medium at the `Button` size.
+/// The font every title is measured in: the medium UI weight at the `Button` size.
 /// Measuring in the widest weight keeps a tab's width the same whether it is
 /// selected (drawn medium) or not.
 pub(super) fn measure_font(style: &egui::Style) -> FontId {

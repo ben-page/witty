@@ -25,7 +25,7 @@ pub(super) struct PillCache {
     job: Arc<LayoutJob>,
 }
 
-/// `text` laid out as the pill shows it: the notice's text, its bold part in Inter Medium and the
+/// `text` laid out as the pill shows it: the notice's text, its bold part in the medium UI weight and the
 /// strong colour.
 fn pill_job(text: &PillText, style: &egui::Style, colors: &ChromeColors) -> LayoutJob {
     let body = TextStyle::Body.resolve(style);

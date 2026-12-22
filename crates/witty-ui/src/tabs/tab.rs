@@ -194,7 +194,7 @@ fn describe_tab(resp: &egui::Response, tab: &TabInput<'_>, pointed: Pointed) {
 }
 
 /// The font of a tab's title, and of the `×` of its close button, so the
-/// glyph has the title's weight: Inter Medium on the active tab, `font`
+/// glyph has the title's weight: the medium UI weight on the active tab, `font`
 /// (regular) on the others.
 pub(super) fn title_font(active: bool, font: &FontId) -> FontId {
     if active {

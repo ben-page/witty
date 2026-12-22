@@ -151,6 +151,7 @@ impl ClientApp {
             keys: crate::input_router::KeyRouter::default(),
             dismissed_escape: false,
             ime: crate::ime::ImeUi::default(),
+            ui_font: super::ui_font::UiFont::default(),
             system_fonts: p.system_fonts,
             broadcast: None,
             reported_focus: crate::focus_report::ReportedFocus::default(),

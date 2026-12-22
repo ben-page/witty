@@ -25,9 +25,7 @@ use std::collections::HashMap;
 pub(crate) use crate::families::FontFamilies;
 pub(crate) use crate::sheet::{INITIAL_SIZE, MAX_SIZE, Rect, Sheet};
 
-/// The family an unset `font.family` asks for when the system names no monospace family
-/// (cosmic-text's generic monospace, which `FontSystem::new` also names). When it is not
-/// installed, cosmic-text's fallback picks a face.
+/// Last resort in a database with neither the bundled family nor a desktop match.
 pub(crate) const DEFAULT_MONOSPACE_FAMILY: &str = "Noto Sans Mono";
 /// The locale of an atlas built by [`Atlas::with_font_db`].
 const FONT_DB_LOCALE: &str = "en-US";
@@ -190,7 +188,24 @@ impl Atlas {
                 .map_or(Family::Monospace, Family::Name)
         };
         let shape = |scratch: &mut Buffer, fonts: &mut FontSystem, family: Family<'_>| {
-            scratch.set_text(text, &attrs.clone().family(family), Shaping::Advanced, None);
+            let mut attrs = attrs.clone().family(family);
+            // Only the opt-in planner sends multi-cell ASCII runs. Monaspace
+            // groups its programming ligatures into ten stylistic sets. Their
+            // meanings are specific to that font, including during fallback.
+            if text.len() > 1
+                && text.is_ascii()
+                && fonts.db().family_name(&family) == witty_config::FontSettings::DEFAULT_FAMILY
+            {
+                for tag in [
+                    b"ss01", b"ss02", b"ss03", b"ss04", b"ss05", b"ss06", b"ss07", b"ss08",
+                    b"ss09", b"ss10",
+                ] {
+                    attrs
+                        .font_features
+                        .enable(cosmic_text::FeatureTag::new(tag));
+                }
+            }
+            scratch.set_text(text, &attrs, Shaping::Advanced, None);
             scratch.shape_until_scroll(fonts, false);
         };
         shape(&mut self.scratch, &mut self.fonts, primary);
@@ -260,7 +275,7 @@ impl Atlas {
 impl RunShaper for Atlas {
     /// Shapes each char of `text` alone, then `text` as one run, exactly as
     /// [`glyph`](Atlas::glyph) would (fallbacks included), and compares the glyphs (font and id)
-    /// in order. Runs only on the ligature planner's cache misses; allocates nothing.
+    /// in order. Runs only on the ligature planner's cache misses.
     fn joins(&mut self, text: &str, bold: bool, italic: bool) -> bool {
         type Shaped = Option<(cosmic_text::fontdb::ID, u16)>;
         fn only_glyph(scratch: &Buffer) -> Shaped {

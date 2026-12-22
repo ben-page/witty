@@ -71,9 +71,6 @@ impl ClientApp {
     // One straight-line setup of every field; splitting it would only scatter the borrows.
     #[allow(clippy::too_many_lines)]
     pub fn new(cc: &eframe::CreationContext<'_>, opts: AppOptions) -> Result<Self, AppError> {
-        // The system's monospace font, asked now so its wait overlaps the font scan below; answered
-        // once, when the atlas is built, set `font.family` or not: a later clear needs the answer.
-        let monospace = witty_platform::MonospaceFamilies::ask();
         let ctx = cc.egui_ctx.clone();
         // Ctrl+Plus/Minus/0 are font-size shortcuts here, not egui zoom.
         ctx.options_mut(|o| o.zoom_with_keyboard = false);
@@ -109,7 +106,7 @@ impl ClientApp {
             &s.colors,
             ppp,
             // The desktop's monospace font, then fontconfig's, each as a family name to try.
-            move || monospace.answer(),
+            || witty_platform::MonospaceFamilies::ask().answer(),
         );
         shared.set_cursor_style(s.cursor.style);
         let (link_hover, link_armed) = chrome::link_colors(&chrome, s.colors.background);
@@ -226,6 +223,7 @@ impl ClientApp {
             keys: KeyRouter::default(),
             dismissed_escape: false,
             ime: crate::ime::ImeUi::default(),
+            ui_font: super::ui_font::UiFont::default(),
             system_fonts: crate::system_fonts::SystemFonts::start(),
             broadcast: None,
             reported_focus: ReportedFocus::default(),

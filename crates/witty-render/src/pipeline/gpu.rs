@@ -125,11 +125,8 @@ impl RenderShared {
     /// `fonts`/`emoji_font` at `scale` (pixels per point), with ligatures on when
     /// `fonts.ligatures` says so.
     ///
-    /// `system_monospace` is called once, here, whether or not `fonts.family` is set, for the
-    /// families the system names for `monospace`, in the order to try them (empty: no answer);
-    /// the answer is kept for this value's life. An unset family, here or after
-    /// [`RenderShared::set_font`] clears it, asks for the first of them that is installed, else
-    /// for "Noto Sans Mono".
+    /// An unset family, including a live reset, selects the bundled terminal font.
+    /// If it cannot load, `system_monospace` supplies fallback names once at startup.
     #[must_use]
     pub fn new(
         device: &wgpu::Device,
@@ -286,6 +283,12 @@ impl RenderShared {
     /// Applies a new emoji font; all grids rebuild on their next `prepare` when the name changed.
     pub fn set_emoji_font(&mut self, emoji: &str) {
         self.cpu.set_emoji_font(emoji);
+    }
+
+    /// Selects the requested interface family without doing file I/O.
+    #[must_use]
+    pub fn ui_font(&mut self, family: &str) -> Option<crate::UiFontFaces> {
+        self.cpu.atlas_mut().ui_font(family)
     }
 
     /// The installed font families, read from the font database already in memory (no file

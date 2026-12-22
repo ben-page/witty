@@ -275,3 +275,30 @@ fn a_profile_named_as_the_empty_choice_is_still_listed() {
         .value(entry("default_profile").expect("entry"));
     assert_eq!(picked, SettingValue::Str("First profile".into()));
 }
+
+#[test]
+fn ui_font_previews_saves_and_resets_independently() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (mut app, path) = saving_app(dir.path(), None);
+    the_dialog(&mut app).fonts.all = vec!["Example".into(), "Inter".into()];
+    let out = app.show_dialog(big(), 4, Vec::new());
+    let button = control(&out, "UI font");
+    assert!(button.contains_rect(text(&out, "Inter").1));
+    click(&mut app, big(), button.center());
+    let out = app.show_dialog(big(), 1, Vec::new());
+    assert_eq!(first_row(&out, button).0, "Inter");
+    assert_eq!(drawn_below(&out, "Inter", button.bottom()).len(), 1);
+    click(&mut app, big(), text(&out, "Example").1.center());
+    app.show_dialog(big(), 2, Vec::new());
+    assert_eq!(app.settings.get().ui_font.as_deref(), Some("Example"));
+    assert_eq!(app.settings.get().font, Settings::default().font);
+    click(&mut app, big(), button.center());
+    let out = app.show_dialog(big(), 1, Vec::new());
+    click(&mut app, big(), text(&out, "Inter").1.center());
+    assert_eq!(app.settings.get().ui_font, None);
+    set(&mut app, "ui_font", SettingValue::Str("Example".into()));
+    click_button(&mut app, "Save");
+    assert!(closes(&mut app));
+    let written = std::fs::read_to_string(path).unwrap();
+    assert!(written.contains("ui_font = \"Example\""), "{written}");
+}

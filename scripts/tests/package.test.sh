@@ -226,7 +226,8 @@ STUB
   : >packaging/licenses/supplemental.txt
   cp -r "$HERE/assets/icons" assets/
   cp "$HERE/assets/fonts/OFL.txt" assets/fonts/
-  touch assets/fonts/Inter-Regular.ttf
+  cp "$HERE/assets/fonts/Monaspace-LICENSE.txt" assets/fonts/
+  touch assets/fonts/Inter-Regular.ttf assets/fonts/MonaspaceNeonNF-Regular.otf
   local folder pkg
   while read -r folder pkg; do
     mkdir -p "apps/$folder"

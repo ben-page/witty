@@ -188,7 +188,7 @@ pub fn picker_name<'a>(entries: &'a [SwitcherEntry], name: &'a str) -> &'a str {
         .map_or(name, |e| e.name.as_str())
 }
 
-/// The picker's font: the chrome's semibold, Inter Medium, at the `Button`
+/// The picker's font: the interface's medium weight at the `Button`
 /// size (the arrow comes from its fallbacks).
 fn picker_font(ui: &Ui) -> egui::FontId {
     crate::chrome::medium(TextStyle::Button.resolve(ui.style()).size)
@@ -1080,7 +1080,7 @@ mod tests {
                 );
             }
         }
-        // The name is in the chrome's semibold, Inter Medium.
+        // The name uses the interface's medium weight.
         let mut h = HeadlessUi::new(egui::vec2(800.0, 200.0));
         let entries = three();
         let mut drawn = h.frame(Vec::new(), |ui| {
