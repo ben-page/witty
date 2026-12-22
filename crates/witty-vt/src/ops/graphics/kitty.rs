@@ -1,7 +1,10 @@
 //! Kitty graphics direct transfers and placements. No operation opens a file or shared memory.
+mod delete;
+mod query;
+mod source;
 use super::{
-    Ctx, INVALID, ImageFormat, ImagePlacement, ImageSource, MAX_EDGE, MAX_SOURCE, MAX_TOTAL,
-    TOO_BIG, install, png_size,
+    Ctx, INVALID, ImagePlacement, ImageSource, MAX_EDGE, MAX_SOURCE, MAX_TOTAL, TOO_BIG, install,
+    png_size,
 };
 use crate::ReplyKind;
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -15,6 +18,12 @@ struct Command {
     more: u8,
     quiet: u8,
     id: u32,
+    number: u32,
+    feature: u8,
+    parent: u32,
+    parent_placement: u32,
+    delta: [i32; 2],
+    hint: u32,
     placement: u32,
     width: u32,
     height: u32,
@@ -39,50 +48,69 @@ pub(super) struct Transfer {
 impl Command {
     fn parse(header: &str) -> Option<Self> {
         let mut c = Self::default();
+        let probe =
+            header.split(',').any(|f| f.starts_with("e=")) && header.split(',').any(|f| f == "a=q");
         for field in header.split(',').filter(|f| !f.is_empty()) {
             let (key, value) = field.split_once('=')?;
-            let ch = || {
-                if value.len() == 1 {
-                    value.as_bytes().first().copied()
-                } else {
-                    None
-                }
-            };
-            match key {
-                "a" => c.action = ch()?,
-                "t" => c.medium = ch()?,
-                "f" => c.format = value.parse().ok()?,
-                "o" => c.compression = ch()?,
-                "m" => c.more = value.parse().ok()?,
-                "q" => c.quiet = value.parse().ok()?,
-                "i" => c.id = value.parse().ok()?,
-                "p" => c.placement = value.parse().ok()?,
-                "s" => c.width = value.parse().ok()?,
-                "v" => c.height = value.parse().ok()?,
-                "S" => c.size = value.parse().ok()?,
-                "c" => c.cols = value.parse().ok()?,
-                "r" => c.rows = value.parse().ok()?,
-                "C" => c.fixed = value.parse().ok()?,
-                "U" => c.virtual_placement = value.parse().ok()?,
-                "z" => c.z = value.parse().ok()?,
-                "d" => c.delete = ch()?,
-                "x" => c.crop[0] = value.parse().ok()?,
-                "y" => c.crop[1] = value.parse().ok()?,
-                "w" => c.crop[2] = value.parse().ok()?,
-                "h" => c.crop[3] = value.parse().ok()?,
-                "X" => c.offset[0] = value.parse().ok()?,
-                "Y" => c.offset[1] = value.parse().ok()?,
-                _ => c.unsupported = true,
+            // A feature probe may ask about valid protocol values outside our narrower
+            // geometry. Omit those fields without cancelling an in-flight transfer.
+            if c.set(key, value).is_none() && (!probe || matches!(key, "a" | "e" | "i" | "I" | "q"))
+            {
+                return None;
             }
         }
         Some(c)
     }
 
+    fn set(&mut self, key: &str, value: &str) -> Option<()> {
+        let ch = || {
+            if value.len() == 1 {
+                value.as_bytes().first().copied()
+            } else {
+                None
+            }
+        };
+        match key {
+            "a" => self.action = ch()?,
+            "t" => self.medium = ch()?,
+            "f" => self.format = value.parse().ok()?,
+            "o" => self.compression = ch()?,
+            "m" => self.more = value.parse().ok()?,
+            "q" => self.quiet = value.parse().ok()?,
+            "i" => self.id = value.parse().ok()?,
+            "I" => self.number = value.parse().ok()?,
+            "e" => self.feature = ch()?,
+            "P" => self.parent = value.parse().ok()?,
+            "Q" => self.parent_placement = value.parse().ok()?,
+            "H" => self.delta[0] = value.parse().ok()?,
+            "V" => self.delta[1] = value.parse().ok()?,
+            "N" => self.hint = value.parse().ok()?,
+            "p" => self.placement = value.parse().ok()?,
+            "s" => self.width = value.parse().ok()?,
+            "v" => self.height = value.parse().ok()?,
+            "S" => self.size = value.parse().ok()?,
+            "c" => self.cols = value.parse().ok()?,
+            "r" => self.rows = value.parse().ok()?,
+            "C" => self.fixed = value.parse().ok()?,
+            "U" => self.virtual_placement = value.parse().ok()?,
+            "z" => self.z = value.parse().ok()?,
+            "d" => self.delete = ch()?,
+            "x" => self.crop[0] = value.parse().ok()?,
+            "y" => self.crop[1] = value.parse().ok()?,
+            "w" => self.crop[2] = value.parse().ok()?,
+            "h" => self.crop[3] = value.parse().ok()?,
+            "X" => self.offset[0] = value.parse().ok()?,
+            "Y" => self.offset[1] = value.parse().ok()?,
+            _ => self.unsupported = true,
+        }
+        Some(())
+    }
+
     fn reply(&self, ctx: &mut Ctx<'_>, result: Result<(), &'static str>) {
-        if self.id == 0
+        if (self.id == 0 && self.number == 0)
             || self.quiet >= 2
             || (self.quiet == 1 && result.is_ok())
-            || self.action == b'd'
+            || (self.action == b'd' && result.is_ok())
         {
             return;
         }
@@ -91,10 +119,15 @@ impl Command {
         } else {
             format!(",p={}", self.placement)
         };
+        let id = match (self.id, self.number) {
+            (id, 0) => format!("i={id}"),
+            (0, number) => format!("I={number}"),
+            (id, number) => format!("i={id},I={number}"),
+        };
         let status = result.err().unwrap_or("OK");
         ctx.reply(
             ReplyKind::Status,
-            format!("\x1b_Gi={}{p};{status}\x1b\\", self.id).as_bytes(),
+            format!("\x1b_G{id}{p};{status}\x1b\\").as_bytes(),
         );
     }
 
@@ -135,14 +168,18 @@ impl Command {
             }
             (cols, 0) => {
                 let (cw, ch) = cell.ok_or(INVALID)?;
-                let rows = (u64::from(cols) * u64::from(cw) * u64::from(height))
-                    .div_ceil(u64::from(width) * u64::from(ch));
+                let pixels = u64::from(cols) * u64::from(cw) - u64::from(self.offset[0]);
+                let rows = ((pixels * u64::from(height)).div_ceil(u64::from(width))
+                    + u64::from(self.offset[1]))
+                .div_ceil(u64::from(ch));
                 (cols, u16::try_from(rows).map_err(|_| TOO_BIG)?)
             }
             (0, rows) => {
                 let (cw, ch) = cell.ok_or(INVALID)?;
-                let cols = (u64::from(rows) * u64::from(ch) * u64::from(width))
-                    .div_ceil(u64::from(height) * u64::from(cw));
+                let pixels = u64::from(rows) * u64::from(ch) - u64::from(self.offset[1]);
+                let cols = ((pixels * u64::from(width)).div_ceil(u64::from(height))
+                    + u64::from(self.offset[0]))
+                .div_ceil(u64::from(cw));
                 (u16::try_from(cols).map_err(|_| TOO_BIG)?, rows)
             }
             pair => pair,
@@ -164,53 +201,13 @@ impl Command {
             && let Some(cell) = cell
         {
             fit(&mut rect, cell, [width, height]).ok_or(TOO_BIG)?;
+            // Only a two-axis request creates a letterbox. For one axis,
+            // the rounded-up cell extent does not re-center the image.
+            if self.cols == 0 || self.rows == 0 {
+                rect.offset = self.offset;
+            }
         }
         Ok((self.placement, rect))
-    }
-
-    fn finish(&self, ctx: &mut Ctx<'_>, data: Vec<u8>) -> Result<(), &'static str> {
-        if data.is_empty() || (self.size != 0 && data.len() != self.size) {
-            return Err(INVALID);
-        }
-        let (format, width, height) = match self.format {
-            24 => (ImageFormat::Rgb, self.width, self.height),
-            0 | 32 => (ImageFormat::Rgba, self.width, self.height),
-            100 if self.compression == 0 => {
-                let (w, h) = png_size(&data).ok_or(INVALID)?;
-                (ImageFormat::Png, w, h)
-            }
-            _ => return Err(INVALID),
-        };
-        if !(1..=MAX_EDGE).contains(&width) || !(1..=MAX_EDGE).contains(&height) {
-            return Err(INVALID);
-        }
-        let compressed = self.compression == b'z';
-        if !compressed && format != ImageFormat::Png {
-            let channels = if format == ImageFormat::Rgb { 3 } else { 4 };
-            if usize::try_from(width * height * channels) != Ok(data.len()) {
-                return Err(INVALID);
-            }
-        }
-        if self.action == b'q' {
-            return Ok(());
-        }
-        let src = ImageSource {
-            id: 0,
-            width,
-            height,
-            format,
-            compressed,
-            data: data.into(),
-        };
-        let rect = if self.action == b'T' {
-            Some(self.rect(&src, ctx.state.cell_pixels)?)
-        } else {
-            None
-        };
-        if rect.is_none() && self.id == 0 {
-            return Ok(());
-        }
-        self.show(ctx, Some(src), rect)
     }
 
     fn show(
@@ -219,64 +216,63 @@ impl Command {
         source: Option<ImageSource>,
         placement: Option<(u32, ImagePlacement)>,
     ) -> Result<(), &'static str> {
-        if self.virtual_placement == 0 {
-            return install(ctx, self.id, source, placement, self.fixed == 0);
-        }
-        let (number, mut rect) = placement.ok_or(INVALID)?;
-        if self.id == 0 || self.virtual_placement != 1 {
+        let Some((number, mut rect)) = placement else {
+            return install(ctx, self.id, source, None, false);
+        };
+        let number = if self.id == 0 { 0 } else { number };
+        if self.parent == 0 && (self.parent_placement != 0 || self.delta != [0, 0]) {
             return Err(INVALID);
         }
-        let g = &ctx.state.graphics;
-        if g.virtuals.len() + g.placements.len() >= super::MAX_PLACEMENTS {
+        if self.virtual_placement == 0 && self.parent == 0 {
+            return install(ctx, self.id, source, Some((number, rect)), self.fixed == 0);
+        }
+        if self.virtual_placement != 0
+            && (self.id == 0 || self.virtual_placement != 1 || self.parent != 0)
+        {
+            return Err(INVALID);
+        }
+        let kind = ctx.state.screens.kind();
+        let g = &mut ctx.state.graphics;
+        g.collect(&ctx.state.screens);
+        if !g.room_for_placement(
+            g.named.get(&(kind, self.id)).copied(),
+            number,
+            source.is_some(),
+        ) {
             return Err(TOO_BIG);
         }
+        let parent = if self.parent == 0 {
+            None
+        } else {
+            Some(g.parent(
+                kind,
+                (self.parent, self.parent_placement),
+                (self.id, number),
+                source.is_some(),
+            )?)
+        };
         install(ctx, self.id, source, None, false)?;
         let g = &mut ctx.state.graphics;
-        let id = *g
-            .named
-            .get(&(ctx.state.screens.kind(), self.id))
-            .ok_or(INVALID)?;
+        let id = if self.id == 0 {
+            g.generation
+        } else {
+            *g.named.get(&(kind, self.id)).ok_or(INVALID)?
+        };
         rect.source = id;
-        g.virtuals.insert((id, number), rect);
+        let number = g.placement_key(id, number);
+        if let Some(parent) = parent {
+            g.relative.push(super::relative::Relative {
+                rect,
+                number,
+                parent,
+                delta: self.delta,
+                mask: super::mask::Mask::default(),
+            });
+        } else {
+            g.virtuals.insert((id, number), rect);
+        }
         ctx.screen().grid.mark_all();
         Ok(())
-    }
-
-    fn delete(&self, ctx: &mut Ctx<'_>) {
-        let screens = &ctx.state.screens;
-        let kind = screens.kind();
-        let g = &mut ctx.state.graphics;
-        let id = g.named.get(&(kind, self.id)).copied();
-        let all = matches!(self.delete, 0 | b'a' | b'A');
-        if !all && !matches!(self.delete, b'i' | b'I') {
-            return;
-        }
-        g.placements.retain(|p| {
-            if all {
-                return screens
-                    .locate(p.at)
-                    .is_none_or(|pt| pt.row + i64::from(p.rect.rows) <= 0);
-            }
-            Some(p.rect.source) != id || (self.placement != 0 && p.number != self.placement)
-        });
-        if !all {
-            g.virtuals.retain(|(src, number), _| {
-                Some(*src) != id || (self.placement != 0 && *number != self.placement)
-            });
-        }
-        if self.delete.is_ascii_uppercase() {
-            g.named.retain(|(screen, _), source| {
-                *screen != kind
-                    || (!all && Some(*source) != id)
-                    || g.virtuals
-                        .range((*source, 0)..=(*source, u32::MAX))
-                        .next()
-                        .is_some()
-                    || g.placements.iter().any(|p| p.rect.source == *source)
-            });
-        }
-        g.collect(screens);
-        ctx.screen().grid.mark_all();
     }
 }
 
@@ -286,7 +282,9 @@ impl Transfer {
         if c.unsupported
             || !matches!(c.medium, 0 | b'd')
             || !matches!(c.compression, 0 | b'z')
+            || c.feature != 0
             || c.fixed > 1
+            || c.quiet > 2
             || c.more > 1
         {
             return Err(INVALID);
@@ -315,8 +313,14 @@ impl Transfer {
         STANDARD
             .decode_vec(chunk, &mut self.data)
             .map_err(|_| INVALID)?;
-        if self.data.len() > MAX_SOURCE
-            || (c.more == 1 && self.data.len() + ctx.state.graphics.retained_bytes() > MAX_TOTAL)
+        let prefix = if c.format == 100 && c.compression == b'z' {
+            4
+        } else {
+            0
+        };
+        if self.data.len() + prefix > MAX_SOURCE
+            || (c.more == 1
+                && self.data.len() + prefix + ctx.state.graphics.retained_bytes() > MAX_TOTAL)
         {
             return Err(TOO_BIG);
         }
@@ -332,18 +336,35 @@ pub(crate) fn kitty(ctx: &mut Ctx<'_>, data: &[u8]) {
         return;
     };
     let (header, chunk) = body.split_once(';').unwrap_or((body, ""));
-    let previous = ctx.state.graphics.pending.take();
-    let Some(command) = Command::parse(header) else {
+    let Some(mut command) = Command::parse(header) else {
+        ctx.state.graphics.cancel_kitty();
         return;
     };
+    if command.feature != 0 && command.action == b'q' {
+        command.query(ctx);
+        return;
+    }
+    let previous = ctx.state.graphics.pending.take();
     let mut transfer = if let Some(mut transfer) = previous
         && header
             .split(',')
             .all(|s| s.starts_with("m=") || s.starts_with("q="))
     {
         transfer.command.more = command.more;
+        if header.split(',').any(|s| s.starts_with("q=")) {
+            transfer.command.quiet = command.quiet;
+        }
         transfer
     } else {
+        // The full-screen scroll path can evict a parent from history without
+        // touching this graph. Reap it before resolving a child's name again.
+        if !ctx.state.graphics.relative.is_empty() {
+            ctx.state.graphics.collect(&ctx.state.screens);
+        }
+        if let Err(e) = command.resolve(ctx) {
+            command.reply(ctx, Err(e));
+            return;
+        }
         if matches!(command.action, 0 | b't' | b'T' | b'q') {
             ctx.state.graphics.prepare_transfer(&ctx.state.screens);
         }

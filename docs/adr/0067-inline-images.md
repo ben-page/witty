@@ -49,3 +49,18 @@ an unchanged set of placements carries no source bytes.
 
 **Rejected.** Printed bytes cannot authorize a host file read, a shared-memory transfer, a download
 or URL retrieval. Animation is outside the static subset in [#56](https://github.com/ben-page/witty/issues/56).
+
+## Revision for direct Kitty graphics
+
+Use the locked flate2 implementation to read a 24-byte PNG header from at most 8,192
+bytes of compressed input in the terminal. The four-byte big-endian uncompressed size
+prefix counts against the source limit. Only the window inflates the full raster. It checks
+the exact output length, stream end and dimensions. The terminal retains palette indices
+for indexed images. Each window resolves the current terminal palette and discards stale
+textures after a palette change.
+
+Use cell rectangles to keep surviving parts of an erased placement. Bound each placement
+to 64 rectangles and include fragments in the existing placement budget. A relative
+placement follows at most eight parent links. Removing a parent removes its dependents.
+At the source count limit an incoming image can replace the oldest unused named source
+on that screen. The earlier byte limits still apply.

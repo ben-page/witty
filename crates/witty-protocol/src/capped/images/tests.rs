@@ -93,3 +93,23 @@ fn reject_mismatched_metadata_and_dangling_references() {
         assert!(validate(&[invalid], &[p]).is_err());
     }
 }
+
+#[test]
+fn indexed_sources_and_wrapped_png_lengths_are_bounded() {
+    for (format, bytes) in [
+        (ImageFormat::Indexed, &[248][..]),
+        (ImageFormat::IndexedAlpha, &[249, 90][..]),
+    ] {
+        let p = placement(1);
+        let source = pixel(format, bytes);
+        assert!(validate(std::slice::from_ref(&source), &[p]).is_ok());
+        assert!(validate(&[ImageSource { width: 2, ..source }], &[p]).is_err());
+    }
+    for (length, valid) in [(0_u32, false), (24, true), (16_777_217, false)] {
+        let mut payload = length.to_be_bytes().to_vec();
+        payload.extend_from_slice(&[0x78, 0x9c]);
+        let mut source = pixel(ImageFormat::Png, &payload);
+        source.compressed = true;
+        assert_eq!(validate(&[source], &[placement(1)]).is_ok(), valid);
+    }
+}

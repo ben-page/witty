@@ -82,6 +82,7 @@ pub(crate) fn repeat(ctx: &mut Ctx<'_>, n: NonZeroU16) {
 
 /// Fills the screen with `E` (DECALN) and resets the cursor, margins, pen and origin mode.
 pub(crate) fn alignment_test(ctx: &mut Ctx<'_>) {
+    super::graphics::erase(ctx, |_, _| ((0, 0), (u16::MAX, u16::MAX)));
     let elsewhere = ctx.state.elsewhere;
     ctx.state.modes.set_dec(DecMode::Origin, false);
     let screen = ctx.screen();

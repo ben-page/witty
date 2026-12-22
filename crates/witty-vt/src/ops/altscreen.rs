@@ -53,6 +53,8 @@ fn target(on: bool) -> ScreenKind {
 /// Switches to `to`, bringing the viewport back to the live screen, and reports the result in every flag.
 fn switch(ctx: &mut Ctx<'_>, to: ScreenKind) {
     if ctx.state.screens.switch_to(to) {
+        // An assigned image ID is reserved only on the screen where the first chunk arrived.
+        ctx.state.graphics.cancel_kitty();
         ctx.state.viewport.scroll_to_bottom();
     }
     report_active_screen(ctx);

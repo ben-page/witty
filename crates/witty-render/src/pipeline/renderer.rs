@@ -3,7 +3,7 @@
 
 use super::cpu::CpuState;
 use super::frame::{CursorCell, FrameMemory};
-use super::{GridLimit, INSTANCE_SIZE, PrepareStats, RenderShared, until_stable};
+use super::{GridLimit, GridPass, INSTANCE_SIZE, PrepareStats, RenderShared, until_stable};
 use crate::grid::{
     CURSOR_SLOTS, FG_SLOTS_PER_CELL, GridView, Instance, PaneFocus, RowLayers, RowLink, RowSearch,
     SLOTS_PER_CELL, build_row, cursor_instance, hollow_cursor, premul,
@@ -62,6 +62,8 @@ pub(crate) struct GridRenderer {
     rows: RowWriter,
     /// Instances drawn; 0 draws nothing.
     count: u32,
+    /// First glyph slot, after the clear and one background slot per drawn cell.
+    foreground: u32,
 }
 
 /// The GPU buffers of one terminal.
@@ -277,6 +279,7 @@ impl GridRenderer {
             buffers: GridBuffers::new(device),
             rows: RowWriter::default(),
             count: 0,
+            foreground: 0,
         }
     }
 
@@ -352,12 +355,18 @@ impl GridRenderer {
         stats.glyphs_rasterized = shared.cpu.atlas_mut().take_rasterized();
         shared.sync_atlas(device, queue);
         self.count = u32::try_from(slots).unwrap_or(u32::MAX);
+        self.foreground = 1 + u32::from(grid.cols()) * u32::from(drawn);
         stats.elapsed = start.elapsed();
         stats
     }
 
     /// Draws the grid into the egui pass.
-    pub(super) fn paint(&self, shared: &RenderShared, pass: &mut wgpu::RenderPass<'static>) {
+    pub(super) fn paint(
+        &self,
+        shared: &RenderShared,
+        pass: &mut wgpu::RenderPass<'static>,
+        part: GridPass,
+    ) {
         let Some(uniform_bg) = &self.buffers.uniform_bg else {
             return;
         };
@@ -373,7 +382,13 @@ impl GridRenderer {
                 .instances
                 .slice(..u64::from(self.count) * INSTANCE_SIZE),
         );
-        pass.draw(0..4, 0..self.count);
+        let instances = match part {
+            GridPass::Whole => 0..self.count,
+            GridPass::Clear => 0..1,
+            GridPass::Backgrounds => 1..self.foreground,
+            GridPass::Foreground => self.foreground..self.count,
+        };
+        pass.draw(0..4, instances);
     }
 }
 

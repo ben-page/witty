@@ -7,7 +7,10 @@ use flate2::{Decompress, FlushDecompress, Status};
 use image::{DynamicImage, ImageDecoder, ImageReader, Limits};
 use witty_protocol::{ImageFormat, ImageSource, MAX_IMAGE_EDGE};
 
-pub(super) fn decode(source: &ImageSource) -> Option<ColorImage> {
+pub(super) fn with_palette(
+    source: &ImageSource,
+    palette: Option<&super::ImagePalette>,
+) -> Option<ColorImage> {
     let (w, h) = (source.width, source.height);
     if !(1..=MAX_IMAGE_EDGE).contains(&w) || !(1..=MAX_IMAGE_EDGE).contains(&h) {
         return None;
@@ -15,9 +18,15 @@ pub(super) fn decode(source: &ImageSource) -> Option<ColorImage> {
     let size = [usize::try_from(w).ok()?, usize::try_from(h).ok()?];
     let bytes = source.data.as_ref();
     match source.format {
-        ImageFormat::Rgb | ImageFormat::Rgba => {
-            let rgb = source.format == ImageFormat::Rgb;
-            let len = size[0] * size[1] * if rgb { 3 } else { 4 };
+        ImageFormat::Rgb | ImageFormat::Rgba | ImageFormat::Indexed | ImageFormat::IndexedAlpha => {
+            let channels = match source.format {
+                ImageFormat::Rgb => 3,
+                ImageFormat::Rgba => 4,
+                ImageFormat::Indexed => 1,
+                ImageFormat::IndexedAlpha => 2,
+                _ => return None,
+            };
+            let len = size[0] * size[1] * channels;
             let inflated;
             let pixels = if source.compressed {
                 inflated = inflate(bytes, len)?;
@@ -28,13 +37,28 @@ pub(super) fn decode(source: &ImageSource) -> Option<ColorImage> {
             if pixels.len() != len {
                 return None;
             }
-            Some(if rgb {
-                ColorImage::from_rgb(size, pixels)
-            } else {
-                ColorImage::from_rgba_unmultiplied(size, pixels)
+            Some(match channels {
+                3 => ColorImage::from_rgb(size, pixels),
+                4 => ColorImage::from_rgba_unmultiplied(size, pixels),
+                _ => indexed(size, pixels, channels, palette?),
             })
         }
         ImageFormat::Png | ImageFormat::Jpeg => {
+            let inflated;
+            let bytes = if source.compressed {
+                if source.format != ImageFormat::Png {
+                    return None;
+                }
+                let (len, body) = bytes.split_first_chunk::<4>()?;
+                let len = usize::try_from(u32::from_be_bytes(*len)).ok()?;
+                if !(24..=witty_protocol::MAX_IMAGE_BYTES).contains(&len) {
+                    return None;
+                }
+                inflated = inflate(body, len)?;
+                &inflated[..len]
+            } else {
+                bytes
+            };
             let format = if source.format == ImageFormat::Png {
                 // Reject a contradictory IHDR before allocating even a scanline.
                 if bytes.get(16..20)? != w.to_be_bytes() || bytes.get(20..24)? != h.to_be_bytes() {
@@ -69,6 +93,22 @@ pub(super) fn decode(source: &ImageSource) -> Option<ColorImage> {
             Some(image)
         }
     }
+}
+
+fn indexed(
+    size: [usize; 2],
+    pixels: &[u8],
+    channels: usize,
+    colors: &super::ImagePalette,
+) -> ColorImage {
+    let pixels = pixels
+        .chunks_exact(channels)
+        .map(|sample| {
+            let witty_config::Rgb(r, g, b) = colors[usize::from(sample[0])];
+            egui::Color32::from_rgba_unmultiplied(r, g, b, sample.get(1).copied().unwrap_or(255))
+        })
+        .collect();
+    ColorImage::new(size, pixels)
 }
 
 fn inflate(bytes: &[u8], len: usize) -> Option<Vec<u8>> {

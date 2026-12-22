@@ -8,7 +8,7 @@
 use egui::{EventFilter, Frame, Id, Popup, Sense, Stroke, Ui, pos2, vec2};
 use witty_core::grid_dims;
 use witty_protocol::{ClientMsg, MouseMode};
-use witty_render::{PaneFocus, RenderResources, TermCallback, ViewKey};
+use witty_render::{PaneFocus, RenderResources, ViewKey};
 
 use super::ClientApp;
 use crate::chrome::EDGE_W;
@@ -162,23 +162,19 @@ impl ClientApp {
     fn paint_panes(&mut self, ui: &Ui) {
         for p in self.mirror.tab_panes() {
             if let Some(view) = self.mirror.term(p.term) {
-                ui.painter()
-                    .with_clip_rect(p.grid)
-                    .add(egui_wgpu::Callback::new_paint_callback(
-                        self.drawn(p),
-                        TermCallback {
-                            key: ViewKey::Terminal(p.term),
-                        },
-                    ));
-                if let Some(layer) = &view.images {
-                    let grid = self.drawn(p);
-                    self.graphics.paint(
-                        layer,
-                        &ui.painter().with_clip_rect(p.grid.intersect(grid)),
-                        grid.min,
-                        self.cell_px,
-                    );
-                }
+                let grid = self.drawn(p);
+                self.graphics.paint(
+                    Some(crate::app::graphics::ImageView {
+                        view,
+                        scheme: &self.settings.get().colors,
+                        chrome: &self.chrome,
+                    }),
+                    &ui.painter().with_clip_rect(p.grid),
+                    ViewKey::Terminal(p.term),
+                    grid,
+                    grid.min,
+                    self.cell_px,
+                );
             }
         }
     }

@@ -160,4 +160,5 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 ///   folder in both the workspace and Overview.
 /// - 58: palette snapshots, styled underlines, desktop theme and clipboard questions, writes and answers.
 /// - 59: shell navigation, dropping paths in a local pane, quick selection and terminal progress.
-pub const PROTO_VERSION: u32 = 59;
+/// - 60: indexed terminal images and PNG payloads with a zlib wrapper.
+pub const PROTO_VERSION: u32 = 60;

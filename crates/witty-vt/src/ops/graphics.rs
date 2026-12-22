@@ -1,14 +1,18 @@
 //! Retained, encoded images. Terminal geometry and replies cannot depend on a window decoding a source.
 
 mod iterm;
+mod mask;
+pub(super) use mask::{erase, erase_region};
 mod kitty;
 pub(super) mod motion;
 mod placeholders;
 #[cfg(test)]
 mod pressure;
+mod quota;
+mod relative;
 mod sixel;
 pub(crate) use iterm::iterm;
-pub(crate) use sixel::{end_sixel, sixel_byte, start_sixel};
+pub(crate) use sixel::{end_sixel, report, sixel_byte, start_sixel};
 
 use super::Ctx;
 use crate::{Point, Position, ScreenKind, state::Screens};
@@ -29,6 +33,10 @@ const TOO_BIG: &str = "E2BIG:image limit exceeded";
 /// Format of the source awaiting decoding by the host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageFormat {
+    /// A palette index per pixel, resolved against the window's current scheme.
+    Indexed,
+    /// A palette index and an alpha byte per pixel.
+    IndexedAlpha,
     /// Packed eight-bit RGB.
     Rgb,
     /// Packed eight-bit RGBA.
@@ -54,7 +62,8 @@ pub struct ImageSource {
     pub height: u32,
     /// Encoding.
     pub format: ImageFormat,
-    /// A zlib layer wraps the raw pixels.
+    /// A zlib layer wraps the source. For compressed PNG only, the declared
+    /// uncompressed length is stored as four big-endian bytes before the stream.
     pub compressed: bool,
     /// Transport-decoded source bytes.
     pub data: Arc<[u8]>,
@@ -88,28 +97,35 @@ pub struct ImagePlacement {
 pub struct ImageSnapshot {
     /// Source bytes shared with the terminal.
     pub sources: Vec<ImageSource>,
-    /// Visible placements in creation order.
+    /// Back-to-front by z-index and then Kitty image ID.
     pub placements: Vec<ImagePlacement>,
 }
 
 #[derive(Debug)]
 struct Placed {
     destination: Option<Point>,
+    mask: mask::Mask,
     at: Position,
-    number: u32,
+    number: u64,
     rect: ImagePlacement,
 }
 
 #[derive(Debug, Default)]
 pub(crate) struct Graphics {
     generation: u64,
+    assigned: u32,
+    anonymous: u64,
+    numbers: HashMap<u64, u32>,
     sources: HashMap<u64, ImageSource>,
     named: HashMap<(ScreenKind, u32), u64>,
-    virtuals: BTreeMap<(u64, u32), ImagePlacement>,
+    virtuals: BTreeMap<(u64, u64), ImagePlacement>,
     placements: Vec<Placed>,
+    relative: Vec<relative::Relative>,
+    scratch: relative::Origins,
     pending: Option<kitty::Transfer>,
     iterm: Option<iterm::Transfer>,
-    sixel: Option<(bool, Vec<u8>)>,
+    sixel: Option<sixel::Transfer>,
+    sixel_settings: sixel::Settings,
     sixel_palette: sixel::Palette,
     bytes: usize,
 }
@@ -125,7 +141,10 @@ impl Graphics {
 
     fn retained_bytes(&self) -> usize {
         self.bytes
-            + self.sixel.as_ref().map_or(0, |(_, data)| data.len())
+            + self
+                .sixel
+                .as_ref()
+                .map_or(0, |transfer| transfer.data.len())
             + self.iterm.as_ref().map_or(0, iterm::Transfer::len)
             + self.pending.as_ref().map_or(0, |p| p.data.len())
     }
@@ -153,18 +172,57 @@ impl Graphics {
             let Some(src) = self.sources.get(&p.rect.source) else {
                 continue;
             };
-            if seen.insert(src.id) {
-                snapshot.sources.push(src.clone());
-            }
             if let Ok(row) = i32::try_from(top) {
-                snapshot.placements.push(ImagePlacement {
-                    row,
-                    col: i32::from(point.col),
-                    ..p.rect
-                });
+                p.mask.visible(
+                    ImagePlacement {
+                        row,
+                        col: point.col.into(),
+                        ..p.rect
+                    },
+                    src,
+                    state,
+                    &mut snapshot,
+                    &mut seen,
+                );
             }
         }
+        let origins = self.origins(state, scroll, true);
+        for p in &self.relative {
+            let Some([x, y]) = p.position(&origins) else {
+                continue;
+            };
+            if y >= height
+                || y <= -i64::from(p.rect.rows)
+                || x >= i64::from(screens.active().grid.size().cols())
+                || x <= -i64::from(p.rect.cols)
+            {
+                continue;
+            }
+            let Some(src) = self.sources.get(&p.rect.source) else {
+                continue;
+            };
+            let (Ok(col), Ok(row)) = (i32::try_from(x), i32::try_from(y)) else {
+                continue;
+            };
+            p.mask.visible(
+                ImagePlacement { row, col, ..p.rect },
+                src,
+                state,
+                &mut snapshot,
+                &mut seen,
+            );
+        }
         placeholders::visible(state, &mut snapshot, &mut seen);
+        if snapshot.placements.len() > 1 {
+            let clients: HashMap<_, _> = self
+                .named
+                .iter()
+                .map(|(&(_, client), &id)| (id, client))
+                .collect();
+            snapshot
+                .placements
+                .sort_by_key(|p| (p.z, clients.get(&p.source).copied().unwrap_or(0)));
+        }
         snapshot
     }
 
@@ -180,9 +238,14 @@ impl Graphics {
     pub(super) fn collect(&mut self, screens: &Screens) {
         self.placements
             .retain(|p| screens.get(p.at.screen()).grid.locate(p.at.at()).is_some());
+        self.virtuals
+            .retain(|(id, _), _| self.sources.contains_key(id));
+        self.prune(&[]);
         let mut used: HashSet<_> = self.named.values().copied().collect();
         used.extend(self.placements.iter().map(|p| p.rect.source));
+        used.extend(self.relative.iter().map(|p| p.rect.source));
         self.virtuals.retain(|(id, _), _| used.contains(id));
+        self.numbers.retain(|id, _| used.contains(id));
         self.sources.retain(|id, s| {
             if used.contains(id) {
                 true
@@ -195,8 +258,10 @@ impl Graphics {
 
     fn remove(&mut self, id: u64) {
         self.named.retain(|_, value| *value != id);
+        self.numbers.remove(&id);
         self.virtuals.retain(|(src, _), _| *src != id);
         self.placements.retain(|p| p.rect.source != id);
+        self.relative.retain(|p| p.rect.source != id);
         if let Some(source) = self.sources.remove(&id) {
             self.bytes -= source.data.len();
         }
@@ -221,8 +286,7 @@ fn install(
         })
         .ok_or(INVALID)?;
     let g = &mut ctx.state.graphics;
-    let old = g.named.get(&key).copied();
-    if g.placements.len() + g.virtuals.len() >= MAX_PLACEMENTS
+    if g.count() >= MAX_PLACEMENTS
         || g.sources.len() >= MAX_SOURCES
         || source
             .as_ref()
@@ -230,22 +294,17 @@ fn install(
     {
         g.collect(screens);
     }
-    if placement.is_some() && g.placements.len() + g.virtuals.len() >= MAX_PLACEMENTS {
+    let old = g.named.get(&key).copied();
+    if let Some((pid, _)) = placement
+        && !g.room_for_placement(old, pid, source.is_some())
+    {
         return Err(TOO_BIG);
     }
     let id = if let Some(mut src) = source.take() {
-        let replaced = old
-            .and_then(|id| g.sources.get(&id))
-            .map_or(0, |s| s.data.len());
-        if src.data.len() > MAX_SOURCE
-            || g.retained_bytes() - replaced + src.data.len() > MAX_TOTAL
-            || (old.is_none() && g.sources.len() >= MAX_SOURCES)
-        {
-            return Err(TOO_BIG);
-        }
         let id = g.generation.checked_add(1).ok_or(TOO_BIG)?;
-        if let Some(previous) = old {
-            g.remove(previous);
+        g.retire_for_source(screens.kind(), old, src.data.len())?;
+        if old.is_some() && !g.relative.is_empty() {
+            g.collect(screens);
         }
         g.generation = id;
         src.id = id;
@@ -259,16 +318,14 @@ fn install(
         old.ok_or("ENOENT:no such image")?
     };
     if let Some((number, mut rect)) = placement {
-        if number != 0 {
-            g.placements
-                .retain(|p| p.rect.source != id || p.number != number);
-        }
+        let number = g.placement_key(id, number);
         rect.source = id;
         g.placements.push(Placed {
             at,
             number,
             rect,
             destination: None,
+            mask: mask::Mask::default(),
         });
         if advance {
             for _ in 1..rect.rows {
@@ -297,75 +354,19 @@ fn png_size(data: &[u8]) -> Option<(u32, u32)> {
     Some((width, height))
 }
 
-/// XTSMGRAPHICS reads: report the current grid clipped to the supported raster size.
-pub(crate) fn report(ctx: &mut Ctx<'_>, item: u16, action: u16) {
-    let value = match (item, action) {
-        (1, 1 | 4) => "0;256".to_owned(),
-        (2, 1) => {
-            let Some((w, h)) = ctx.state.text_pixels() else {
-                return;
-            };
-            format!("0;{};{}", w.min(MAX_EDGE), h.min(MAX_EDGE))
-        }
-        (2, 4) => format!("0;{MAX_EDGE};{MAX_EDGE}"),
-        (1 | 2, _) => "2".to_owned(),
-        _ => "1".to_owned(),
-    };
-    ctx.reply(
-        crate::ReplyKind::TextAreaSize,
-        format!("\x1b[?{item};{value}S").as_bytes(),
-    );
-}
-
 /// The alternate screen's sources are private to its session.
 pub(super) fn clear_alternate(ctx: &mut Ctx<'_>) {
     let g = &mut ctx.state.graphics;
+    let ids: HashSet<_> = g
+        .named
+        .iter()
+        .filter(|((kind, _), _)| *kind == ScreenKind::Alternate)
+        .map(|(_, &id)| id)
+        .collect();
+    g.virtuals.retain(|(id, _), _| !ids.contains(id));
     g.named
         .retain(|(kind, _), _| *kind != ScreenKind::Alternate);
     g.placements
         .retain(|p| p.at.screen() != ScreenKind::Alternate);
     g.collect(&ctx.state.screens);
-}
-
-/// Erasing any part of a placement removes it. Bounds are inclusive in screen order.
-pub(super) fn erase(ctx: &mut Ctx<'_>, region: impl FnOnce(u16, u16) -> ((u16, u16), (u16, u16))) {
-    let cursor = ctx.state.screens.active().cursor;
-    let (first, last) = region(cursor.row(), cursor.col());
-    erase_region(ctx.state, first, last);
-}
-
-pub(super) fn erase_region(
-    state: &mut crate::state::State,
-    (first, left): (u16, u16),
-    (last, right): (u16, u16),
-) {
-    let g = &mut state.graphics;
-    let before = g.placements.len();
-    if before == 0 {
-        return;
-    }
-    let screens = &state.screens;
-    let (first, last) = (i64::from(first), i64::from(last));
-    g.placements.retain(|p| {
-        let Some(at) = screens.locate(p.at) else {
-            return true;
-        };
-        let top = at.row.max(first);
-        let bottom = (at.row + i64::from(p.rect.rows) - 1).min(last);
-        if top > bottom {
-            return true;
-        }
-        let end = at.col.saturating_add(p.rect.cols - 1);
-        let first_misses = top == first && end < left;
-        let last_misses = bottom == last && at.col > right;
-        if top == bottom {
-            first_misses || last_misses
-        } else {
-            top + 1 == bottom && first_misses && last_misses
-        }
-    });
-    if before != g.placements.len() {
-        g.collect(screens);
-        state.screens.active_mut().grid.mark_all();
-    }
 }

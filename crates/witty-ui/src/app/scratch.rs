@@ -7,7 +7,7 @@
 use egui::{CornerRadius, Pos2, Rect, Stroke, Ui, pos2};
 use witty_core::{ClientState, ClientStateStore, NewerOnce};
 use witty_protocol::{ClientMsg, ScratchView, TerminalId, WorkspaceView};
-use witty_render::{TermCallback, ViewKey};
+use witty_render::ViewKey;
 
 use super::ClientApp;
 use crate::chrome::{EDGE_W, color32};
@@ -167,23 +167,19 @@ impl ClientApp {
             color32(self.settings.get().colors.background),
         );
         if let Some(view) = self.mirror.term(term) {
-            painter
-                .with_clip_rect(pane.grid)
-                .add(egui_wgpu::Callback::new_paint_callback(
-                    self.drawn(pane),
-                    TermCallback {
-                        key: ViewKey::Terminal(term),
-                    },
-                ));
-            if let Some(layer) = &view.images {
-                let grid = self.drawn(pane);
-                self.graphics.paint(
-                    layer,
-                    &painter.with_clip_rect(pane.grid.intersect(grid)),
-                    grid.min,
-                    self.cell_px,
-                );
-            }
+            let grid = self.drawn(pane);
+            self.graphics.paint(
+                Some(crate::app::graphics::ImageView {
+                    view,
+                    scheme: &self.settings.get().colors,
+                    chrome: &self.chrome,
+                }),
+                &painter.with_clip_rect(pane.grid),
+                ViewKey::Terminal(term),
+                grid,
+                grid.min,
+                self.cell_px,
+            );
         }
         let line = if self.scratch.has_keyboard {
             ui.visuals().selection.bg_fill

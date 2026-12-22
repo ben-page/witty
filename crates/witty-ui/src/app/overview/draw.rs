@@ -104,15 +104,23 @@ impl ClientApp {
             &look,
             preedit,
             |painter| {
-                if let Some(layer) = ov.screen(own).and_then(|view| view.images.as_deref()) {
-                    let (col, row) = ov.preview().origin();
-                    let offset = egui::vec2(
-                        f32::from(col) * self.cell_px.0,
-                        f32::from(row) * self.cell_px.1,
-                    ) / self.ppp;
-                    self.graphics
-                        .paint(layer, painter, grid.min - offset, self.cell_px);
-                }
+                let (col, row) = ov.preview().origin();
+                let offset = egui::vec2(
+                    f32::from(col) * self.cell_px.0,
+                    f32::from(row) * self.cell_px.1,
+                ) / self.ppp;
+                self.graphics.paint(
+                    ov.screen(own).map(|view| crate::app::graphics::ImageView {
+                        view,
+                        scheme: &self.settings.get().colors,
+                        chrome: &self.chrome,
+                    }),
+                    painter,
+                    preview_key(),
+                    grid,
+                    grid.min - offset,
+                    self.cell_px,
+                );
             },
         );
         if held {

@@ -5605,6 +5605,7 @@ version = "0.1.0"
 dependencies = [
  "base64",
  "criterion",
+ "flate2",
  "regex-automata",
  "thiserror 2.0.21",
  "unicode-segmentation",

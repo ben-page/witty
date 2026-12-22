@@ -1,4 +1,5 @@
 //! Terminal image geometry and source lifetimes. The window supplies ready textures.
+use crate::pipeline::{GridCallback, GridPass, TermCallback};
 use egui::{Color32, Painter, Pos2, Rect, TextureId, Vec2, pos2, vec2};
 use std::{collections::HashMap, sync::Arc};
 use witty_protocol::{ImagePlacement, ImageSnapshot, ImageSource};
@@ -27,32 +28,70 @@ impl ImageLayer {
             .collect();
         self.placements.clear();
         self.placements.extend_from_slice(&snapshot.placements);
+        // Stable for equal z. The terminal resolves those ties by Kitty image
+        // ID, which is independent of its source generation.
         self.placements.sort_by_key(|p| p.z);
     }
+}
 
-    /// Paint after the grid, in stable z order, inside the caller's clip.
-    /// `origin` is the first source cell in points, even for a cropped preview.
-    pub fn paint(
-        &self,
+impl TermCallback {
+    /// Enqueue this grid and its images in Kitty paint order. `grid` is the
+    /// prepared viewport. `origin` is the first source cell in points, even
+    /// for a cropped preview whose first visible cell is elsewhere.
+    pub fn enqueue(
+        self,
         painter: &Painter,
+        grid: Rect,
+        layer: Option<&ImageLayer>,
         origin: Pos2,
         cell_px: (f32, f32),
         mut texture: impl FnMut(&Arc<ImageSource>) -> Option<TextureId>,
     ) {
+        let draw = |part| {
+            painter.add(egui_wgpu::Callback::new_paint_callback(
+                grid,
+                GridCallback {
+                    key: self.key,
+                    part,
+                },
+            ));
+        };
+        let Some(layer) = layer else {
+            draw(GridPass::Whole);
+            return;
+        };
+        let clipped = painter.with_clip_rect(grid);
         let cell = vec2(cell_px.0, cell_px.1);
         let ppp = painter.ctx().pixels_per_point();
-        for place in &self.placements {
-            let Some(source) = self.sources.get(&place.source) else {
-                continue;
-            };
-            let (dest, uv) = rectangles(place, source, origin, cell, ppp);
-            if dest.is_positive()
-                && dest.intersects(painter.clip_rect())
-                && let Some(id) = texture(source)
-            {
-                painter.image(id, dest, uv, Color32::WHITE);
+        let mut images = |placements: &[ImagePlacement]| {
+            for place in placements {
+                let Some(source) = layer.sources.get(&place.source) else {
+                    continue;
+                };
+                let (dest, uv) = rectangles(place, source, origin, cell, ppp);
+                if dest.is_positive()
+                    && dest.intersects(clipped.clip_rect())
+                    && let Some(id) = texture(source)
+                {
+                    clipped.image(id, dest, uv, Color32::WHITE);
+                }
             }
+        };
+        let placements = &layer.placements;
+        let text = placements.partition_point(|p| p.z < 0);
+        if text == 0 {
+            draw(GridPass::Whole);
+        } else {
+            // The clear supplies the default background. Only explicit
+            // backgrounds (including selection tints) occupy cell slots.
+            let backgrounds = placements.partition_point(|p| p.z < i32::MIN / 2);
+            draw(GridPass::Clear);
+            images(&placements[..backgrounds]);
+            draw(GridPass::Backgrounds);
+            images(&placements[backgrounds..text]);
+            draw(GridPass::Foreground);
         }
+        images(&placements[text..]);
     }
 }
 

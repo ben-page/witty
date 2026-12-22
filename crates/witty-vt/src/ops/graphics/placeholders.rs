@@ -91,16 +91,16 @@ impl Tile {
         })
     }
 
-    fn prototype(self, state: &State, g: &Graphics) -> Option<ImagePlacement> {
+    fn prototype(self, state: &State, g: &Graphics) -> Option<((u64, u64), ImagePlacement)> {
         let number = color(self.foreground) | (u32::from(self.byte) << 24);
         let id = *g.named.get(&(state.screens.kind(), number))?;
-        let placement = color(self.underline);
-        let (_, &prototype) = if placement == 0 {
-            g.virtuals.range((id, 0)..=(id, u32::MAX)).next()?
+        let placement = u64::from(color(self.underline));
+        let (&key, &prototype) = if placement == 0 {
+            g.virtuals.range((id, 0)..=(id, u64::MAX)).next()?
         } else {
             g.virtuals.get_key_value(&(id, placement))?
         };
-        (self.col < prototype.cols && self.row < prototype.rows).then_some(prototype)
+        (self.col < prototype.cols && self.row < prototype.rows).then_some((key, prototype))
     }
 }
 
@@ -115,7 +115,7 @@ struct Block {
 }
 
 /// Intersect a placeholder run with the image after letterboxing and map it to source pixels.
-fn span(
+pub(super) fn span(
     start: u16,
     count: u16,
     cell: u16,
@@ -131,8 +131,11 @@ fn span(
     if first >= last {
         return None;
     }
-    let src_start = (first - origin) * source / pixels;
-    let src_end = ((last - origin) * source).div_ceil(pixels);
+    let src_start =
+        u32::try_from(u64::from(first - origin) * u64::from(source) / u64::from(pixels)).ok()?;
+    let src_end =
+        u32::try_from((u64::from(last - origin) * u64::from(source)).div_ceil(u64::from(pixels)))
+            .ok()?;
     Some((
         u16::try_from(first - begin).ok()?,
         last - first,
@@ -189,7 +192,7 @@ pub(super) fn visible(state: &State, snapshot: &mut ImageSnapshot, seen: &mut Ha
             let Some(tile) = left else {
                 continue;
             };
-            let Some(p) = tile.prototype(state, g) else {
+            let Some((_, p)) = tile.prototype(state, g) else {
                 continue;
             };
             if let Some(block) = blocks.last_mut()
@@ -242,5 +245,34 @@ pub(super) fn visible(state: &State, snapshot: &mut ImageSnapshot, seen: &mut Ha
             snapshot.sources.push(src.clone());
         }
         snapshot.placements.push(rect);
+    }
+}
+
+/// Relative placements use the minimum x and y independently, regardless of how
+/// the formatter split or cropped each run of placeholder cells.
+pub(super) fn origins(state: &State, viewport: bool, out: &mut super::relative::Origins) {
+    let g = &state.graphics;
+    if g.virtuals.is_empty() {
+        return;
+    }
+    let grid = &state.screens.active().grid;
+    for row in 0..grid.size().rows() {
+        let line = if viewport {
+            let Some(line) = state.viewport.row(grid, row) else {
+                continue;
+            };
+            line
+        } else {
+            &grid.rows()[usize::from(row)]
+        };
+        let mut left = None;
+        for col in 0..grid.size().cols() {
+            left = Tile::read(state, line, usize::from(col), left);
+            if let Some((key, _)) = left.and_then(|tile| tile.prototype(state, g)) {
+                let at = out.entry(key).or_insert([col.into(), row.into()]);
+                at[0] = at[0].min(col.into());
+                at[1] = at[1].min(row.into());
+            }
+        }
     }
 }

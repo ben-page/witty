@@ -123,6 +123,46 @@ impl TestGpu {
     /// per point), and returns each pixel's RGBA, row by row, over black.
     /// A view with no renderer paints nothing.
     pub(super) fn paint(&self, key: ViewKey, grid: Rect) -> Vec<Vec<[u8; 4]>> {
+        self.read_pixels(grid, |pass| {
+            self.with_resources(|res| res.paint_for_test(key, pass));
+        })
+    }
+
+    /// Replay the grid callbacks and interleaved image meshes in egui's actual
+    /// paint order, including the texture deltas from the same pass.
+    pub(super) fn terminal_pixels(
+        &self,
+        ctx: &egui::Context,
+        mut out: FullOutput,
+    ) -> Vec<Vec<[u8; 4]>> {
+        let rs = &self.rs;
+        let mut renderer = rs.renderer.write();
+        for (id, deltas) in &out.textures_delta.set {
+            for delta in deltas {
+                renderer.update_texture(&rs.device, &rs.queue, *id, delta);
+            }
+        }
+        out.textures_delta.clear();
+        let jobs = ctx.tessellate(out.shapes, out.pixels_per_point);
+        let area = super::test_support::AREA;
+        let screen = egui_wgpu::ScreenDescriptor {
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            size_in_pixels: [area.width() as u32, area.height() as u32],
+            pixels_per_point: out.pixels_per_point,
+        };
+        let mut enc = rs
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        let cmds = renderer.update_buffers(&rs.device, &rs.queue, &mut enc, &jobs, &screen);
+        rs.queue.submit(cmds.into_iter().chain([enc.finish()]));
+        self.read_pixels(area, |pass| renderer.render(pass, &jobs, &screen))
+    }
+
+    fn read_pixels(
+        &self,
+        grid: Rect,
+        paint: impl FnOnce(&mut wgpu::RenderPass<'static>),
+    ) -> Vec<Vec<[u8; 4]>> {
         let device = &self.rs.device;
         assert_eq!(
             self.rs.target_format,
@@ -175,7 +215,7 @@ impl TestGpu {
                     multiview_mask: None,
                 })
                 .forget_lifetime();
-            self.with_resources(|res| res.paint_for_test(key, &mut pass));
+            paint(&mut pass);
         }
         enc.copy_texture_to_buffer(
             tex.as_image_copy(),

@@ -16,6 +16,8 @@ pub(crate) fn to_wire(snapshot: witty_vt::ImageSnapshot) -> Option<Box<ImageSnap
             Some(ImageSource {
                 id: s.id,
                 format: match s.format {
+                    Format::Indexed => ImageFormat::Indexed,
+                    Format::IndexedAlpha => ImageFormat::IndexedAlpha,
                     Format::Rgb => ImageFormat::Rgb,
                     Format::Rgba => ImageFormat::Rgba,
                     Format::Png => ImageFormat::Png,

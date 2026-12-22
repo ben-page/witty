@@ -132,6 +132,29 @@ impl CellBg {
     }
 }
 
+impl crate::GridView {
+    /// Resolve Kitty palette indices and the special roles from this terminal's colors.
+    /// Witty uses the underlying cell for selection and cursor text, so use Kitty's
+    /// default background fallback for those roles.
+    #[must_use]
+    pub fn image_palette(&self, scheme: &ColorScheme, hover: Rgb) -> [Rgb; 256] {
+        let p = Palette::new(scheme);
+        let p = if let Some(colors) = &self.colors {
+            p.for_pane(colors)
+        } else {
+            p
+        };
+        std::array::from_fn(|index| match index {
+            248 | 251 | 253 => p.background,
+            249 | 255 => p.foreground,
+            250 => p.selection,
+            252 => p.cursor,
+            254 => hover,
+            _ => p.color(Color::Indexed(index as u8), true),
+        })
+    }
+}
+
 impl Palette {
     /// Builds a palette from the configured scheme.
     #[must_use]
@@ -234,6 +257,50 @@ impl Palette {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn image_indices_follow_the_panes_live_color_overrides() {
+        let mut grid = crate::GridView::new(2, 1);
+        let scheme = witty_config::scheme("crisp-dark").unwrap();
+        let hover = Rgb(20, 60, 80);
+        let mut overrides = witty_protocol::ScreenColors::default();
+        overrides.background = Some([2, 3, 4]);
+        overrides.foreground = Some([5, 6, 7]);
+        overrides.indexed = [(201, [30, 50, 70])].into();
+        grid.colors = Some(overrides.clone());
+        let table = grid.image_palette(&scheme, hover);
+        assert_eq!(table[248], Rgb(2, 3, 4));
+        assert_eq!(table[201], Rgb(30, 50, 70));
+        overrides.reverse = true;
+        grid.colors = Some(overrides);
+        assert_eq!(grid.image_palette(&scheme, hover)[248], Rgb(5, 6, 7));
+        grid.colors = None;
+        assert_eq!(grid.image_palette(&scheme, hover)[248], scheme.background);
+    }
+
+    #[test]
+    fn image_indices_follow_sgr_and_the_special_color_roles() {
+        let grid = crate::GridView::new(2, 2);
+        let scheme = witty_config::scheme("crisp-dark").unwrap();
+        let hover = Rgb(30, 50, 100);
+        let colors = grid.image_palette(&scheme, hover);
+        assert_eq!(colors[7], scheme.palette[7]);
+        assert_eq!(colors[21], Rgb(0, 0, 255));
+        assert_eq!(colors[247], Rgb(158, 158, 158));
+        assert_eq!(
+            &colors[248..],
+            &[
+                scheme.background,
+                scheme.foreground,
+                scheme.selection,
+                scheme.background,
+                scheme.cursor,
+                scheme.background,
+                hover,
+                scheme.foreground
+            ]
+        );
+    }
     use witty_protocol::flags;
     #[test]
     fn color_resolution_indexed_and_default() {

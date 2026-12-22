@@ -13,53 +13,58 @@ use crate::state::Screen;
 /// Erases from the cursor to the end of the display (`ED 0`).
 pub(crate) fn erase_below(ctx: &mut Ctx<'_>) {
     super::graphics::erase(ctx, |row, col| ((row, col), (u16::MAX, u16::MAX)));
-    let screen = ctx.screen();
-    let (rows, cols) = dimensions(screen);
-    let (row, col) = (screen.cursor.row(), screen.cursor.col());
-    erase_cells(screen, row, col..cols);
-    for below in row + 1..rows {
-        erase_cells(screen, below, 0..cols);
-    }
-    screen.cursor.clear_pending_wrap();
+    preserving_rows(ctx, |screen| {
+        let (rows, cols) = dimensions(screen);
+        let (row, col) = (screen.cursor.row(), screen.cursor.col());
+        erase_cells(screen, row, col..cols);
+        for below in row + 1..rows {
+            erase_cells(screen, below, 0..cols);
+        }
+        screen.cursor.clear_pending_wrap();
+    });
 }
 
 /// Erases from the start of the display to the cursor, inclusive (`ED 1`).
 pub(crate) fn erase_above(ctx: &mut Ctx<'_>) {
     super::graphics::erase(ctx, |row, col| ((0, 0), (row, col)));
-    let screen = ctx.screen();
-    let (_, cols) = dimensions(screen);
-    let (row, col) = (screen.cursor.row(), screen.cursor.col());
-    for above in 0..row {
-        erase_cells(screen, above, 0..cols);
-    }
-    erase_cells(screen, row, 0..col + 1);
+    preserving_rows(ctx, |screen| {
+        let (_, cols) = dimensions(screen);
+        let (row, col) = (screen.cursor.row(), screen.cursor.col());
+        for above in 0..row {
+            erase_cells(screen, above, 0..cols);
+        }
+        erase_cells(screen, row, 0..col + 1);
+    });
 }
 
 /// Erases from the cursor to the end of the line (`EL 0`).
 pub(crate) fn erase_line_right(ctx: &mut Ctx<'_>) {
     super::graphics::erase(ctx, |row, col| ((row, col), (row, u16::MAX)));
-    let screen = ctx.screen();
-    let (_, cols) = dimensions(screen);
-    let (row, col) = (screen.cursor.row(), screen.cursor.col());
-    erase_cells(screen, row, col..cols);
-    screen.cursor.clear_pending_wrap();
+    preserving_rows(ctx, |screen| {
+        let (_, cols) = dimensions(screen);
+        let (row, col) = (screen.cursor.row(), screen.cursor.col());
+        erase_cells(screen, row, col..cols);
+        screen.cursor.clear_pending_wrap();
+    });
 }
 
 /// Erases from the start of the line to the cursor, inclusive (`EL 1`).
 pub(crate) fn erase_line_left(ctx: &mut Ctx<'_>) {
     super::graphics::erase(ctx, |row, col| ((row, 0), (row, col)));
-    let screen = ctx.screen();
-    let (row, col) = (screen.cursor.row(), screen.cursor.col());
-    erase_cells(screen, row, 0..col + 1);
+    preserving_rows(ctx, |screen| {
+        let (row, col) = (screen.cursor.row(), screen.cursor.col());
+        erase_cells(screen, row, 0..col + 1);
+    });
 }
 
 /// Erases the whole line (`EL 2`).
 pub(crate) fn erase_line(ctx: &mut Ctx<'_>) {
     super::graphics::erase(ctx, |row, _| ((row, 0), (row, u16::MAX)));
-    let screen = ctx.screen();
-    let (_, cols) = dimensions(screen);
-    let row = screen.cursor.row();
-    erase_cells(screen, row, 0..cols);
+    preserving_rows(ctx, |screen| {
+        let (_, cols) = dimensions(screen);
+        let row = screen.cursor.row();
+        erase_cells(screen, row, 0..cols);
+    });
 }
 
 /// Erases `count` characters from the cursor without moving it (ECH); a count past the line erases to its end.
@@ -68,12 +73,20 @@ pub(crate) fn erase_chars(ctx: &mut Ctx<'_>, count: NonZeroU16) {
         ((row, col), (row, col.saturating_add(count.get() - 1)))
     });
     let count = count.get();
-    let screen = ctx.screen();
-    let (_, cols) = dimensions(screen);
-    let (row, col) = (screen.cursor.row(), screen.cursor.col());
-    let count = count.min(cols - col);
-    erase_cells(screen, row, col..col + count);
-    screen.cursor.clear_pending_wrap();
+    preserving_rows(ctx, |screen| {
+        let (_, cols) = dimensions(screen);
+        let (row, col) = (screen.cursor.row(), screen.cursor.col());
+        let count = count.min(cols - col);
+        erase_cells(screen, row, col..col + count);
+        screen.cursor.clear_pending_wrap();
+    });
+}
+
+/// Ending a soft wrap renumbers later logical lines, even below the erased area.
+/// Save and restore surviving anchors once per operation, including a multi-row ED.
+fn preserving_rows(ctx: &mut Ctx<'_>, erase: impl FnOnce(&mut Screen)) {
+    let last = ctx.state.screens.active().grid.size().rows() - 1;
+    super::graphics::motion::rotate(ctx.state, 0..=last, 0, erase);
 }
 
 fn dimensions(screen: &Screen) -> (u16, u16) {

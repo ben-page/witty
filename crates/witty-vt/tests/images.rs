@@ -206,7 +206,7 @@ fn independent_kitty_ids_and_illegal_interleaving() {
     let both = t.visible_images();
     assert_eq!(both.sources.len(), 2);
     assert_eq!(both.placements.len(), 3);
-    assert_eq!(both.placements[0].source, both.placements[2].source);
+    assert_eq!(both.placements[1].source, both.placements[2].source);
     assert_eq!(both.sources[0].data.as_ref(), [0, 255, 0]);
     assert_eq!(both.sources[1].data.as_ref(), [255, 0, 0]);
 }

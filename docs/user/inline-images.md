@@ -13,24 +13,37 @@ to preview the file. Sending a screenshot to an agent depends on the agent's own
 If a tool offers a choice, use direct output or a stream of image data. Some tools default to
 asking the terminal to open a temporary file. Witty refuses that request.
 
-- **Kitty graphics** accepts direct RGB and RGBA pixels, including zlib compression, and PNG
-  data. A program can send chunks, reuse an image, crop it and use Unicode placeholders.
-  Finish one transfer before starting another. Witty supports deletion by image ID or all visible
-  placements (`i`, `I`, `a`, `A`). Relative placements and the image-number selector are unsupported.
-- **Sixel** accepts raster data with repeats and palette definitions. Transparent backgrounds
-  show the terminal underneath. Opaque backgrounds start black. Each image has its own
-  palette unless the sender selects shared registers with mode 1070 reset.
+- **Kitty graphics** accepts direct RGB, RGBA, palette indices with optional alpha, and PNG.
+  All four pixel formats and PNG accept zlib compression. A compressed PNG needs the original
+  length in `S`. Its first 8 KiB of compressed data must yield the PNG header. Finish a chunked
+  transfer before starting another. Indexed images use the terminal's colors and follow color changes.
+- **Sixel** accepts raster data with repeats, pixel proportions and palette definitions. Transparent
+  backgrounds show the terminal underneath. Opaque backgrounds start black. Each image has its
+  own palette unless the sender selects shared registers with mode 1070 reset. Programs can
+  request up to 256 color registers. The window determines the reported geometry.
 - **iTerm2** accepts inline PNG and JPEG files, including multipart transfers. The sender must
   request inline display. Witty does not advertise the file download capability.
 
-Images share a layer above the text grid. Within the layer, lower z values draw first. Writing over
-or erasing part of an ordinary placement removes the whole placement. Kitty placeholders move and disappear
-with their text cells. Rewrapping a long line can shift an ordinary placement
-([#314](https://github.com/ben-page/witty/issues/314)). Follow
-[#56](https://github.com/ben-page/witty/issues/56) for finer placement controls. Animation
-is unsupported. A program that uses other protocol features may leave a blank area. Witty can
-acknowledge a transfer before the window finishes decoding. A corrupt image can still fail to
-display after that acknowledgement.
+## Placing and clearing Kitty images
+
+Programs can query supported features, choose image IDs or let Witty assign IDs by image
+number. They can reuse a picture, crop it, place it relative to another placement or use
+Unicode placeholders. A relative placement can follow up to eight parent links. A placeholder
+parent must be visible to position its children.
+
+A negative z value puts the image behind text. Below −1,073,741,824 it also goes behind cells
+with explicit backgrounds. At zero or higher the image covers text. Equal z values draw in
+image ID order. Programs can delete by ID, number, ID range, cursor, cell, row, column, layer
+or all visible placements.
+
+An erase clips ordinary images to the cells that remain. Text can be written over a
+negative layer. Crops round to source pixels. If cutting holes would leave more than 64
+pieces in one placement or exceed the terminal's 16,384 placement limit, Witty removes
+that placement. Placeholder images follow their text. A change to how a line wraps can
+still affect positions elsewhere on the screen ([#314](https://github.com/ben-page/witty/issues/314)).
+
+Animation is unsupported. Witty can acknowledge a transfer before the window finishes
+decoding. A corrupt image can still fail to display after that acknowledgement.
 
 ## How long images stay visible
 
@@ -39,6 +52,7 @@ the terminal still holds. A [server upgrade or restart](keep-terminals-running.m
 images. Ask the program to redraw them.
 
 Each image can be up to 4,096 pixels wide and high with at most 16 MiB of source data. A
-terminal holds up to 32 MiB of source data. Each window decodes one image at a time and keeps
+terminal holds up to 32 MiB of source data. At 4,096 sources a new image can evict
+the oldest unused image on the same screen. Each window decodes one image at a time and keeps
 up to 128 MiB of image textures. If several large pictures fill that budget, some may only
 appear after you scroll the others out of view.

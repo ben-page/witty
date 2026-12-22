@@ -3,7 +3,7 @@
 //! [`preview_key`]) on a rounded fill.
 
 use egui::{Color32, Rect, Ui};
-use witty_render::{TermCallback, ViewKey};
+use witty_render::ViewKey;
 
 use super::elided;
 
@@ -30,6 +30,7 @@ pub(super) fn draw(
     title: &str,
     has_keyboard: bool,
     (bg, edge): (Color32, Color32),
+    paint_grid: impl FnOnce(&egui::Painter),
 ) {
     let painter = ui.painter();
     let visuals = ui.visuals();
@@ -48,10 +49,7 @@ pub(super) fn draw(
     let pane = rect.expand(PREVIEW_PAD);
     let radius = egui::CornerRadius::same(8);
     painter.rect_filled(pane, radius, bg);
-    painter.add(egui_wgpu::Callback::new_paint_callback(
-        rect,
-        TermCallback { key: preview_key() },
-    ));
+    paint_grid(&painter.with_clip_rect(rect));
     let outline = if has_keyboard {
         visuals.selection.bg_fill
     } else {

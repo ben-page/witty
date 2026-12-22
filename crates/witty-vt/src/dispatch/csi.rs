@@ -44,7 +44,7 @@ pub(super) fn dispatch(ctx: &mut Ctx<'_>, seq: &Sequence<'_>) {
         (None, [], b'M') => edit::delete_lines(ctx, count(seq, 0)),
         (None, [], b'P') => edit::delete_chars(ctx, count(seq, 0)),
         (Some(b'?'), [], b'S') => {
-            ops::graphics::report(ctx, seq.params.value(0), seq.params.value(1));
+            ops::graphics::report(ctx, seq.params);
         }
         (None, [], b'S') => scroll::up(ctx, count(seq, 0)),
         // Five parameters make XTHIMOUSE, which is consumed.

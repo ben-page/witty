@@ -185,7 +185,37 @@ pub struct TermCallback {
     pub key: ViewKey,
 }
 
+/// The instance buffer is already ordered. Draw the same buffer in slices only
+/// for terminals with a negative-z placement.
+#[derive(Clone, Copy)]
+pub(crate) enum GridPass {
+    Whole,
+    Clear,
+    Backgrounds,
+    Foreground,
+}
+
+pub(crate) struct GridCallback {
+    pub key: ViewKey,
+    pub part: GridPass,
+}
+
 impl egui_wgpu::CallbackTrait for TermCallback {
+    fn paint(
+        &self,
+        info: egui::PaintCallbackInfo,
+        pass: &mut wgpu::RenderPass<'static>,
+        resources: &egui_wgpu::CallbackResources,
+    ) {
+        GridCallback {
+            key: self.key,
+            part: GridPass::Whole,
+        }
+        .paint(info, pass, resources);
+    }
+}
+
+impl egui_wgpu::CallbackTrait for GridCallback {
     fn paint(
         &self,
         info: egui::PaintCallbackInfo,
@@ -202,8 +232,10 @@ impl egui_wgpu::CallbackTrait for TermCallback {
             {
                 pass.set_viewport(x, y, w, h, 0.0, 1.0);
             }
-            r.paint(&res.shared, pass);
-            res.paint_stamp.stamp();
+            r.paint(&res.shared, pass, self.part);
+            if matches!(self.part, GridPass::Whole | GridPass::Foreground) {
+                res.paint_stamp.stamp();
+            }
         }
     }
 }
@@ -213,7 +245,7 @@ impl RenderResources {
     #[doc(hidden)]
     pub fn paint_for_test(&self, key: ViewKey, pass: &mut wgpu::RenderPass<'static>) {
         if let Some(r) = self.renderers.get(&key) {
-            r.paint(&self.shared, pass);
+            r.paint(&self.shared, pass, GridPass::Whole);
         }
     }
 }

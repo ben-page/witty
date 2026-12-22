@@ -75,6 +75,10 @@ pub enum ImageFormat {
     Sixel,
     /// Sixel DCS body with opaque black background.
     SixelOpaque,
+    /// One palette index per pixel, resolved by the window.
+    Indexed,
+    /// Each palette index followed by an alpha byte.
+    IndexedAlpha,
 }
 
 /// One immutable source, identified within one terminal. The decoder borrows its bytes until the
@@ -89,7 +93,7 @@ pub struct ImageSource<B = ImageBytes> {
     pub width: u32,
     /// Height in pixels.
     pub height: u32,
-    /// A zlib stream wraps packed pixels.
+    /// A zlib stream wraps packed pixels, or a PNG after its four-byte big-endian size.
     pub compressed: bool,
     /// Bytes after decoding the terminal transport's base64.
     pub data: B,
@@ -162,6 +166,10 @@ fn validate<B: AsRef<[u8]>>(
             });
         }
         let valid = match source.format {
+            ImageFormat::Indexed => source.compressed || usize::try_from(w * h) == Ok(bytes.len()),
+            ImageFormat::IndexedAlpha => {
+                source.compressed || usize::try_from(w * h * 2) == Ok(bytes.len())
+            }
             ImageFormat::Rgb | ImageFormat::Rgba => {
                 let channels = if source.format == ImageFormat::Rgb {
                     3
@@ -170,9 +178,15 @@ fn validate<B: AsRef<[u8]>>(
                 };
                 source.compressed || usize::try_from(w * h * channels) == Ok(bytes.len())
             }
+            ImageFormat::Png if source.compressed => {
+                bytes.split_first_chunk::<4>().is_some_and(|(len, body)| {
+                    !body.is_empty()
+                        && usize::try_from(u32::from_be_bytes(*len))
+                            .is_ok_and(|len| (24..=MAX_IMAGE_BYTES).contains(&len))
+                })
+            }
             ImageFormat::Png => {
-                !source.compressed
-                    && bytes.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR")
+                bytes.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR")
                     && bytes.get(16..20) == Some(w.to_be_bytes().as_slice())
                     && bytes.get(20..24) == Some(h.to_be_bytes().as_slice())
             }

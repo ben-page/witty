@@ -20,6 +20,10 @@ pub(crate) fn resize(state: &mut State, size: Size) {
     }
     state.modes.set_dec(DecMode::Origin, false);
     state.config.size = size;
+    // Forget rows lost below the cursor before growing can reuse their logical positions.
+    if state.graphics.has_placements() {
+        state.graphics.collect(&state.screens);
+    }
     // A view whose top text now sits on the live screen follows the live screen again.
     if state.viewport.offset(&state.screens.active().grid) == 0 {
         state.viewport.scroll_to_bottom();

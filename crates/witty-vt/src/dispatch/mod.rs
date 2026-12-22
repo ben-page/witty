@@ -85,7 +85,11 @@ impl Perform for Dispatcher<'_> {
         ops::edit::note_control(self.ctx.state);
         *self.hooked = dcs::hook(&self.ctx, header);
         if *self.hooked == Hooked::Sixel {
-            ops::graphics::start_sixel(&mut self.ctx, header.params.value(1) == 1);
+            ops::graphics::start_sixel(
+                &mut self.ctx,
+                header.params.value(1) == 1,
+                header.params.value(0),
+            );
         }
     }
 
