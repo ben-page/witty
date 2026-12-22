@@ -1079,3 +1079,31 @@ fn colors_are_retained_across_deltas_replaced_on_split_and_cleared_on_reset() {
     v.apply(&u);
     assert_eq!(v.grid.colors, Some(witty_protocol::ScreenColors::default()));
 }
+
+#[test]
+fn flag_letters_pair_across_a_soft_wrap_only() {
+    use witty_render::FlagLead::{First, Second, Unknown};
+    let leads = |v: &TermView| -> Vec<_> { (0..3).map(|r| v.grid.flag_lead(r)).collect() };
+    // Three flags in five columns: `🇬🇧🇫🇷🇩` then `🇪`.
+    let rows = |last: &str| vec![row(0, "🇬🇧🇫🇷🇩"), row(1, "🇪🇬🇧"), row(2, last)];
+    let mut v = TermView::default();
+    let mut u = update(5, 3, true, rows("🇬🇧"));
+    u.row_starts = Some(vec![p(7, 0), p(7, 5), p(8, 0)]);
+    v.apply(&u);
+    assert_eq!(leads(&v), [First, Second, First]);
+
+    // The program overwrites the end of the first row: the next one, not in the update, pairs
+    // from its own start and is drawn again.
+    v.grid.mark_clean();
+    v.apply(&update(5, 3, false, vec![row(0, "🇬🇧🇫🇷x")]));
+    assert_eq!(leads(&v), [First; 3]);
+    assert_eq!(v.grid.dirty_rows(), [0, 1]);
+
+    // The same rows as lines of their own, then scrolled so the top row began above.
+    u.row_starts = Some(vec![p(7, 0), p(8, 0), p(9, 0)]);
+    v.apply(&u);
+    assert_eq!(leads(&v), [First; 3]);
+    u.row_starts = Some(vec![p(7, 5), p(7, 10), p(8, 0)]);
+    v.apply(&u);
+    assert_eq!(leads(&v), [Unknown, Unknown, First]);
+}

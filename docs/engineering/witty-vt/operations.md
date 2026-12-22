@@ -20,15 +20,34 @@ a corpus case in `tools/vt-diff/corpus/01-*.toml` with the quotes.
 Mode 2027 opts into extended grapheme clusters. Witty checks the preceding cell and its
 stored scalars with the new character across feed boundaries. It uses the locked Unicode 17
 segmenter with the Unicode 18 width table. Newly assigned sequences may split differently.
-Legacy width remains the default. A selector or second regional indicator can promote a
-narrow cell to wide and wrap it at the right edge. The engine keeps at most 32 additional
-scalars in a cell. The wire carries up to 16. Copy reads the engine's text.
+Legacy width remains the default, with flags [drawn over two cells](#flags-in-legacy-widths).
+With the mode on, a selector or second regional indicator can promote a narrow cell to wide
+and wrap it at the right edge. The engine keeps at most 32 additional scalars in a cell.
+The wire carries up to 16. Copy reads the engine's text.
 
 Mode 69 (DECLRMM) enables DECSLRM (`CSI left ; right s`). With mode 69 off, `CSI s`
 saves the cursor. Origin mode makes the top left of the rectangle the origin. Backward
 and forward index (`ESC 6` and `ESC 9`) shift the region at its edges. Scrolling a
 partial-width rectangle leaves the side columns in place and adds no scrollback.
 Resize resets the margins. The state writer restores margins on handoff.
+
+### Flags in legacy widths
+
+`wcwidth` counts a flag's two regional indicators as one cell each, so one flag fits their two cells
+with no change of width. The engine and the wire keep the two cells. Cursor reports, copy, selection and
+overwrites see each indicator. Only `witty-render` joins them (`flag.rs`), so a program needs no mode 2027.
+
+- Indicators pair from the start of their run (UAX #29, GB12 and GB13). An odd one out stays a letter.
+  Pairing reads the cells as they are now, so it does not matter whether the two came in one write.
+- A run that wraps keeps its pairs. A pair the wrap splits shows as two letters, one on each row, and the
+  next row pairs from the indicator after it. At a hard line break pairing starts again.
+- When a run began above the top of the viewport, its indicators there show as letters until the run ends.
+  A guess could show another country's flag.
+- A pair the emoji font lacks shows as two letters. Noto Color Emoji's `?` flag for unknown pairs counts
+  as lacking.
+
+Other sequences, such as skin tones and families, need fewer cells than their `wcwidth` sum, so they still
+need mode 2027.
 
 ## Modes, replies, events and synchronized updates
 

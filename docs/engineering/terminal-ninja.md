@@ -3,7 +3,8 @@
 As of 2026-12-22, Witty at `48c9aca59` passed **31 of 37** [Linux matrix](https://terminal.ninja/tools/linux-terminal-feature-support/)
 rows with default settings. That includes 18 of 23 visual rows, both interactions and 11 of 12 protocol
 queries. Three rows reflect deliberate opt-ins for ligatures and emoji width. Three gaps remain in the
-default results for overline, flag rendering and in-band resize. The counts follow
+default results for overline, flag rendering and in-band resize. Flags have since been fixed
+([recheck](#flag-recheck)). The counts follow
 [Terminal Ninja’s data](https://terminal.ninja/data/linux-terminal-features.json)
 ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). The measurements below are Witty’s.
 
@@ -44,7 +45,7 @@ Each linked row counts once, including the three ramps that together test trueco
 | [Nerd Font](https://terminal.ninja/tools/linux-terminal-feature-support/#nerd-font) | Pass | All six icons were recognisable with the bundled font. |
 | [Simple emoji](https://terminal.ninja/tools/linux-terminal-feature-support/#emoji) | Pass | One colour thumb aligned with the ruler. |
 | [Skin tone](https://terminal.ninja/tools/linux-terminal-feature-support/#emoji-skin-tone) | Opt-in | A separate swatch followed the thumb. The next bar was two cells late. |
-| [Flag](https://terminal.ninja/tools/linux-terminal-feature-support/#emoji-flag) | Gap | Two indicators rendered as G and B. [#791](https://github.com/ben-page/witty/issues/791) tracks showing the flag at the same width. |
+| [Flag](https://terminal.ninja/tools/linux-terminal-feature-support/#emoji-flag) | Gap, since fixed | Two indicators rendered as G and B. See the [recheck](#flag-recheck). |
 | [Family](https://terminal.ninja/tools/linux-terminal-feature-support/#emoji-zwj) | Opt-in | Three people appeared separately, adding four more cells of drift. |
 | [CJK](https://terminal.ninja/tools/linux-terminal-feature-support/#cjk-width) | Pass | All bars aligned with the ruler. Each character occupied two cells. |
 | [Box and blocks](https://terminal.ninja/tools/linux-terminal-feature-support/#box-drawing) | Pass | The outline joined at all corners. The steps rose evenly and the three shades were distinct. |
@@ -74,7 +75,19 @@ column one, sent `CSI 6 n` and subtracted one from the reported column.
 
 With clustering on, a program summing `wcwidth` would predict a cursor position two columns too far
 right after the modified thumb and four after the family. Keeping clustering opt-in avoids that mismatch.
-The flag is a separate gap because the pair advances two cells either way.
+The flag was a separate gap because the pair advances two cells either way.
+
+### Flag recheck
+
+[#791](https://github.com/ben-page/witty/issues/791) joins the pair [when drawing](witty-vt/operations.md#flags-in-legacy-widths)
+and leaves the cells alone. On 2026-12-22 a branch build with that change ran on a private headless mutter
+display through Xwayland, with the bundled font and Noto Color Emoji. A probe printed the UK flag and a bar
+from column one, as the script's row does. The script itself was not run again, so the counts above stand
+as measured.
+
+With 2027 reset and with it set, one flag filled two cells, the bar followed in the third and `CSI 6 n`
+reported column 3. Three flags in a row reported column 7 in both modes. By default a lone indicator, and
+a pair the font lacks, showed as letters.
 
 ## Additional Linux matrix checks
 

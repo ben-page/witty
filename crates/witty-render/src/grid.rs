@@ -11,6 +11,7 @@
 use crate::atlas::{Atlas, CellMetrics, GlyphInfo};
 use crate::boxdraw::box_segments;
 use crate::color::{CellBg, Palette, cursor_color_over, mix};
+use crate::flag::{FlagLead, FlagPairs};
 use crate::ligature::{JoinedRun, LigaturePlanner, MAX_LIGATURE_RUN, run_text};
 use bytemuck::{Pod, Zeroable};
 use witty_config::{CursorStyle, Rgb};
@@ -141,6 +142,9 @@ pub struct GridView {
     dirty_rows: Vec<u16>,
     /// `marked[r]` is true while row `r` is in `dirty_rows`; `rows` long, sized by `resize`.
     marked: Vec<bool>,
+    /// Where each row's first cell stands in a run of flag letters; `rows` long, sized by
+    /// `resize`.
+    flag_leads: Vec<FlagLead>,
     /// Current selection, if any. Changing it needs no dirty-row bookkeeping.
     pub selection: Option<SelRange>,
     /// The search bar's current match, if visible. Changing it needs no dirty-row bookkeeping.
@@ -177,6 +181,8 @@ impl GridView {
         self.dirty_rows.extend(0..rows);
         self.marked.clear();
         self.marked.resize(usize::from(rows), true);
+        self.flag_leads.clear();
+        self.flag_leads.resize(usize::from(rows), FlagLead::First);
     }
 
     /// Columns.
@@ -215,11 +221,7 @@ impl GridView {
         let Some(row) = self.cells.get_mut(span).filter(|_| r < self.rows) else {
             return &mut [];
         };
-        if let Some(m) = self.marked.get_mut(usize::from(r))
-            && !std::mem::replace(m, true)
-        {
-            self.dirty_rows.push(r);
-        }
+        mark(&mut self.marked, &mut self.dirty_rows, r);
         row
     }
 
@@ -265,6 +267,15 @@ impl GridView {
     #[cfg(test)]
     pub(crate) fn cells_vec_for_test(&mut self) -> &mut Vec<DecodedCell> {
         &mut self.cells
+    }
+}
+
+/// Marks row `r` dirty, once.
+fn mark(marked: &mut [bool], dirty_rows: &mut Vec<u16>, r: u16) {
+    if let Some(m) = marked.get_mut(usize::from(r))
+        && !std::mem::replace(m, true)
+    {
+        dirty_rows.push(r);
     }
 }
 
@@ -526,15 +537,18 @@ impl GlyphPlan for Joined<'_> {
 }
 
 /// Appends exactly `cells.len()` background and `cells.len() * FG_SLOTS_PER_CELL` foreground
-/// instances for one row. `selected` is the selected column range `[c0, c1)` on this row;
+/// instances for one row. `lead` is where its first cell stands in a run of flag letters;
+/// `selected` is the selected column range `[c0, c1)` on this row;
 /// `search` the search highlights on it (the selection is drawn over them); `link` the link under
 /// the pointer, whose underline takes the underline slot (armed, it tints the text too). With
 /// ligatures on, a joined run draws one glyph in its first cell's slot; with them off this is one
 /// branch per row and no planner call.
+#[allow(clippy::too_many_arguments)] // The row and its overlays, each from its own source.
 pub(crate) fn build_row(
     ctx: &mut RowCtx<'_>,
     cells: &[DecodedCell],
     row: u16,
+    lead: FlagLead,
     selected: Option<(u16, u16)>,
     search: RowSearch<'_>,
     link: RowLink<'_>,
@@ -548,6 +562,7 @@ pub(crate) fn build_row(
             ctx.palette,
             cells,
             row,
+            lead,
             selected,
             search,
             link,
@@ -560,6 +575,7 @@ pub(crate) fn build_row(
             ctx.palette,
             cells,
             row,
+            lead,
             selected,
             search,
             link,
@@ -646,6 +662,7 @@ fn build_cells<P: GlyphPlan>(
     palette: &Palette,
     cells: &[DecodedCell],
     row: u16,
+    lead: FlagLead,
     selected: Option<(u16, u16)>,
     search: RowSearch<'_>,
     link: RowLink<'_>,
@@ -655,7 +672,12 @@ fn build_cells<P: GlyphPlan>(
     let m: CellMetrics = atlas.metrics;
     let y = f32::from(row) * m.h;
     let search = (!search.is_empty()).then_some(&search);
+    let mut pairs = FlagPairs::new(lead);
+    let mut joined = false;
     for (c, cell) in cells.iter().enumerate() {
+        let pair = pairs.at(cells, c);
+        // The cell before drew a flag over this one.
+        let covered = std::mem::take(&mut joined);
         let start = out.fg.len();
         out.fg
             .resize(start + FG_SLOTS_PER_CELL, Instance::default());
@@ -691,7 +713,16 @@ fn build_cells<P: GlyphPlan>(
         let fg_px = premul(fg, 1.0);
         let bold = cell.style.flags & flags::BOLD != 0;
         let italic = cell.style.flags & flags::ITALIC != 0;
+        // Both halves show, or neither joins: a hidden cell stays hidden.
+        let flag = pair
+            .filter(|_| cells[c + 1].style.flags & flags::HIDDEN == 0)
+            .and_then(|(first, second)| atlas.flag(first, second));
         match plan.at(c) {
+            CellGlyph::Own if covered => {}
+            CellGlyph::Own if let Some(g) = flag => {
+                slots[0] = glyph_instance(g, x, y, 2, &m, fg_px);
+                joined = true;
+            }
             CellGlyph::Own => {
                 let mut chars = cell.text.chars();
                 let single = chars.next().filter(|_| chars.next().is_none());
@@ -840,6 +871,8 @@ pub(crate) fn hollow_cursor(
 /// Test data shared with `benches/build_row.rs`, which pulls the file in with `#[path]`.
 #[cfg(test)]
 mod mixed_row;
+
+mod flag_leads;
 
 #[cfg(test)]
 mod background_tests;
@@ -1055,6 +1088,7 @@ mod tests {
             &mut ctx,
             &cells,
             1,
+            FlagLead::First,
             None,
             RowSearch::default(),
             RowLink::default(),
@@ -1079,6 +1113,7 @@ mod tests {
             &mut ctx,
             &cells,
             1,
+            FlagLead::First,
             Some((1, 3)),
             RowSearch::default(),
             RowLink::default(),
@@ -1107,6 +1142,7 @@ mod tests {
             &mut ctx,
             &cells,
             1,
+            FlagLead::First,
             Some((1, 3)),
             RowSearch::default(),
             RowLink::default(),
@@ -1166,6 +1202,7 @@ mod tests {
             &mut ctx,
             &cells,
             0,
+            FlagLead::First,
             Some((1, 2)),
             search,
             RowLink::default(),
@@ -1624,6 +1661,7 @@ mod tests {
             &mut ctx,
             g.row(1),
             1,
+            FlagLead::First,
             sel,
             RowSearch::default(),
             RowLink::default(),
@@ -1783,6 +1821,7 @@ mod tests {
                 &mut ctx,
                 &cells,
                 2,
+                FlagLead::First,
                 None,
                 RowSearch::default(),
                 link,

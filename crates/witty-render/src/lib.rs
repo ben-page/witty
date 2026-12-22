@@ -24,6 +24,7 @@ mod color;
 mod emoji;
 mod fallback;
 mod families;
+mod flag;
 mod gpu_errors;
 mod grid;
 mod images;
@@ -34,6 +35,7 @@ mod sheet;
 
 // What other crates use, and nothing else (standards §2).
 pub use families::{FontFamilies, UiFontFaces};
+pub use flag::FlagLead;
 pub use gpu_errors::{ValidationPolicy, device_lost_callback, uncaptured_error_handler};
 pub use grid::{GridView, LinkLook, PaneFocus, SelRange};
 pub use images::ImageLayer;

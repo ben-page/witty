@@ -3,6 +3,7 @@
 
 use crate::atlas::{Atlas, CellMetrics, FontFamilies};
 use crate::color::Palette;
+use crate::flag::FlagLead;
 use crate::grid::{DrawnShape, RowCtx, RowLayers, RowLink, RowSearch, build_row, cursor_shape_of};
 use crate::ligature::LigaturePlanner;
 use cosmic_text::fontdb;
@@ -211,6 +212,7 @@ impl RowBench {
             &mut self.cpu.row_ctx(),
             cells,
             row,
+            FlagLead::First,
             None,
             search,
             RowLink::default(),

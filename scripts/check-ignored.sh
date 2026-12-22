@@ -13,7 +13,7 @@
 #   wayland witty-client-app's tests/wayland_raise.rs (raising Witty's windows under headless mutter; needs mutter,
 #         dbus-run-session and lavapipe, and fails naming one that is missing); builds witty-server and witty-keeper
 #         first, as x11 does
-#   fonts system JetBrains Mono, DejaVu Sans Mono, Noto Sans Mono CJK SC and Noto Sans CJK JP
+#   fonts system JetBrains Mono, DejaVu Sans Mono, Noto Sans Mono CJK SC, Noto Sans CJK JP and Noto Color Emoji
 #   pty   20 s paste progress trace under output flood on a Linux PTY
 #   latency interactive Wayland desktop only. Needs PipeWire screen sharing, /dev/uinput and Alacritty.
 #         Builds the spike. Follow the capture prompt, then leave the keyboard and mouse alone.
@@ -106,7 +106,7 @@ for set in "${sets[@]}"; do
       run_build cargo build --locked -p witty-server-app -p witty-keeper-app
       run_command cargo test --locked -p witty-client-app --test wayland_raise -- --ignored
       ;;
-    fonts) run_command cargo test --locked -p witty-render --lib -- --ignored atlas::fonts::tests:: ;;
+    fonts) run_command cargo test --locked -p witty-render --lib -- --ignored atlas::fonts::tests:: flag::tests:: ;;
     pty) run_command cargo test --locked -p witty-pty --test pty -- --ignored --exact --nocapture large_paste_flood_progress_trace ;;
     latency) run_latency ;;
   esac

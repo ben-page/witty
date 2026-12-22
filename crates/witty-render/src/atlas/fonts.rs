@@ -97,6 +97,7 @@ impl Atlas {
                 strike_y: 0.0,
             },
             cache: HashMap::new(),
+            flags: HashMap::new(),
             sheet: Sheet::with_limits(INITIAL_SIZE, MAX_SIZE),
             epoch: 0,
             tmp: Vec::new(),

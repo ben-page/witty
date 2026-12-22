@@ -101,7 +101,7 @@ test --locked -p witty-client-app --test x11_raise -- --ignored
 test --locked -p witty-client-app --test x11_keys -- --ignored
 build --locked -p witty-server-app -p witty-keeper-app
 test --locked -p witty-client-app --test wayland_raise -- --ignored
-test --locked -p witty-render --lib -- --ignored atlas::fonts::tests::"
+test --locked -p witty-render --lib -- --ignored atlas::fonts::tests:: flag::tests::"
   [ $rc -eq 0 ] && [ "$(cat "$D/cargo.log")" = "$want" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$D/cargo.log") out=$out"
 }
 t_a_font_failure_alone_blocks_a_release() {
@@ -172,7 +172,7 @@ t_unknown_set_is_refused() {
 t_fonts_and_pty_run_the_system_fonts_and_print_the_trace() {
   sandbox fonts
   out="$(run fonts pty)"; rc=$?
-  want="test --locked -p witty-render --lib -- --ignored atlas::fonts::tests::
+  want="test --locked -p witty-render --lib -- --ignored atlas::fonts::tests:: flag::tests::
 test --locked -p witty-pty --test pty -- --ignored --exact --nocapture large_paste_flood_progress_trace"
   [ $rc -eq 0 ] && [ "$(cat "$D/cargo.log")" = "$want" ] && grep -q '^fonts: Passed: 8, Failed: 0' <<<"$out" \
     && grep -q '^pty: Passed: 1, Failed: 0' <<<"$out" && grep -q 'paste trace' <<<"$out" \

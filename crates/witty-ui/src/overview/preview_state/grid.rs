@@ -157,6 +157,8 @@ impl PreviewGrid {
             // Compare through the reading accessor: only a row that differs is taken for
             // writing, so an unchanged row stays clean and is not rebuilt on every frame.
             let src_row = &src.row(from)[from_col..];
+            // The crop may cut a run of flag letters, or show a row without the one above.
+            g.set_flag_lead(to, src.flag_lead_at(from, self.from));
             // A crop that starts on the second half of a wide character shows a blank there.
             let lead = src_row.first().is_some_and(|c| c.wide_spacer);
             let same = |i: usize, d: &DecodedCell, s: &DecodedCell| {

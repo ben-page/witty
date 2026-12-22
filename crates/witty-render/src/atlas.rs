@@ -30,6 +30,8 @@ pub(crate) const DEFAULT_MONOSPACE_FAMILY: &str = "Noto Sans Mono";
 /// The locale of an atlas built by [`Atlas::with_font_db`].
 const FONT_DB_LOCALE: &str = "en-US";
 
+/// The regional indicators `ZZ`: CLDR's code for an unknown region, so never a flag.
+const NO_REGION: &str = "\u{1F1FF}\u{1F1FF}";
 /// Glyph cache entries (blank ones included) before the cache is cleared and the epoch bumped.
 pub(crate) const MAX_CACHE_ENTRIES: usize = 65_536;
 /// Zero-width chars kept after a cell's base char; the rest are dropped before keying/shaping.
@@ -111,6 +113,9 @@ pub(crate) struct Atlas {
     /// Cell metrics for the current font and scale.
     pub metrics: CellMetrics,
     cache: HashMap<String, [Slot; 4]>,
+    /// Whether the emoji font draws a pair of regional indicators as one flag, per pair asked
+    /// (at most 26 * 26). Dropped with `cache`.
+    flags: HashMap<(char, char), bool>,
     /// The packed sheet.
     pub sheet: Sheet,
     epoch: u64,
@@ -140,6 +145,7 @@ impl Atlas {
 
     fn clear(&mut self) {
         self.cache.clear();
+        self.flags.clear();
         self.sheet.evict();
         self.epoch += 1;
     }
@@ -167,6 +173,35 @@ impl Atlas {
             Slot::Glyph(g) => Some(g),
             _ => None,
         }
+    }
+
+    /// The flag of the regional indicators `first` and `second` as one glyph; `None` when the
+    /// emoji font has no such flag, or only a placeholder. A flag has no bold or italic. Shapes only on a pair's first
+    /// use.
+    pub(crate) fn flag(&mut self, first: char, second: char) -> Option<GlyphInfo> {
+        let mut buf = [0; 8];
+        let mid = first.encode_utf8(&mut buf).len();
+        let end = mid + second.encode_utf8(&mut buf[mid..]).len();
+        let text = std::str::from_utf8(&buf[..end]).ok()?;
+        let one = if let Some(&known) = self.flags.get(&(first, second)) {
+            known
+        } else {
+            self.shape_cell(text, false, false);
+            let flag = only_glyph(&self.scratch);
+            // Glyph 0 is the font's box for a missing character. Noto Color Emoji also has a
+            // `?` flag for pairs it does not know, as it draws `ZZ`, no region's code.
+            self.shape_cell(NO_REGION, false, false);
+            let one = flag.is_some_and(|(_, id)| id != 0) && flag != only_glyph(&self.scratch);
+            self.flags.insert((first, second), one);
+            one
+        };
+        one.then(|| self.glyph(text, false, false)).flatten()
+    }
+
+    /// Test seam: counts the pair as a flag, whatever the font has.
+    #[cfg(test)]
+    pub(crate) fn pretend_flag(&mut self, first: char, second: char) {
+        self.flags.insert((first, second), true);
     }
 
     /// Shapes `text` into the scratch buffer (runs on cache misses only).
@@ -272,19 +307,23 @@ impl Atlas {
     }
 }
 
+/// A glyph's face and id.
+type Shaped = Option<(cosmic_text::fontdb::ID, u16)>;
+
+/// The glyph `scratch` was shaped into, when it is one alone.
+fn only_glyph(scratch: &Buffer) -> Shaped {
+    let mut glyphs = scratch.layout_runs().flat_map(|r| r.glyphs.iter());
+    match (glyphs.next(), glyphs.next()) {
+        (Some(g), None) => Some((g.font_id, g.glyph_id)),
+        _ => None,
+    }
+}
+
 impl RunShaper for Atlas {
     /// Shapes each char of `text` alone, then `text` as one run, exactly as
     /// [`glyph`](Atlas::glyph) would (fallbacks included), and compares the glyphs (font and id)
     /// in order. Runs only on the ligature planner's cache misses.
     fn joins(&mut self, text: &str, bold: bool, italic: bool) -> bool {
-        type Shaped = Option<(cosmic_text::fontdb::ID, u16)>;
-        fn only_glyph(scratch: &Buffer) -> Shaped {
-            let mut glyphs = scratch.layout_runs().flat_map(|r| r.glyphs.iter());
-            match (glyphs.next(), glyphs.next()) {
-                (Some(g), None) => Some((g.font_id, g.glyph_id)),
-                _ => None,
-            }
-        }
         let mut own: [Shaped; MAX_LIGATURE_RUN] = [None; MAX_LIGATURE_RUN];
         let mut n = 0;
         let mut utf8 = [0; 4];

@@ -11,7 +11,7 @@ use egui::{Id, Rect, Ui, UiBuilder, Vec2, vec2};
 use witty_protocol::{DecodedCell, Pos, ScreenView, flags};
 
 use super::{ClientApp, panes::terminal_widget_id, window_has_focus};
-use crate::term_view::TermView;
+use crate::term_view::continues;
 pub(super) use announcements::Announcer;
 use announcements::Screen;
 
@@ -90,7 +90,7 @@ impl ClientApp {
                 id: id.with(row),
                 rect: Rect::from_min_size(at, vec2(f32::from(cols) * cell.x, cell.y)),
                 cell,
-                newline: row + 1 < end && !wraps(view, row),
+                newline: row + 1 < end && !continues(&view.row_starts, row + 1),
             };
             let cursor = view.grid.cursor;
             let col = (cursor.visible && cursor.row == row && cursor.col < cols)
@@ -122,11 +122,6 @@ impl ClientApp {
         // A history view is readable, but isn't new output.
         (view.viewport_offset == 0).then_some(screen)
     }
-}
-
-fn wraps(view: &TermView, row: u16) -> bool {
-    let index = usize::from(row);
-    matches!(view.row_starts.get(index..=index+1),Some([a,b]) if a.screen == b.screen && a.line == b.line && a.offset < b.offset)
 }
 
 fn bounds(rect: Rect) -> accesskit::Rect {

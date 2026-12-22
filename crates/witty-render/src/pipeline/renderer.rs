@@ -253,6 +253,7 @@ impl RowWriter {
                 &mut ctx,
                 grid.row(r),
                 r,
+                grid.flag_lead(r),
                 sel,
                 search,
                 link,

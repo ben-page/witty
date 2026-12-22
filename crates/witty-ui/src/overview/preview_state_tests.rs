@@ -258,3 +258,26 @@ fn a_crop_starting_on_a_wide_character_keeps_it_whole() {
     assert_eq!(row[0].text, "漢");
     assert!(row[1].wide_spacer);
 }
+
+#[test]
+fn a_crop_through_a_flag_keeps_the_pairs_after_it() {
+    use witty_render::FlagLead::{First, Second};
+    // `🇬🇧🇫🇷` at columns 70..74, under a cursor that puts the crop's first column on `🇧`.
+    let mut src = wide(150);
+    for (c, text) in (70..).zip(["🇬", "🇧", "🇫", "🇷"]) {
+        src.row_mut(0)[c].text = text.into();
+    }
+    let mut p = PreviewGrid::default();
+    p.sync(t(3), &src, (80, 3), true, false);
+    assert_eq!(row_texts(p.grid(), 0)[0], "🇧");
+    assert_eq!(p.grid().flag_lead(0), Second);
+    assert_eq!(p.grid().flag_lead(1), First);
+
+    // The same cells once the half before them is gone: only the pairing changed.
+    p.grid_mut().mark_clean();
+    src.row_mut(0)[70].text = "x".into();
+    p.mark_stale();
+    p.sync(t(3), &src, (80, 3), true, false);
+    assert_eq!(p.grid().flag_lead(0), First);
+    assert_eq!(p.grid().dirty_rows(), [0]);
+}

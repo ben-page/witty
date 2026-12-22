@@ -68,6 +68,19 @@ fn blank_cell(cell: &mut DecodedCell) {
     cell.wide_spacer = false;
 }
 
+/// Whether viewport row `row` goes on with the line of the row above it: a soft wrap. For the top
+/// row, whether its line began above the viewport.
+pub(crate) fn continues(row_starts: &[Pos], row: u16) -> bool {
+    let row = usize::from(row);
+    let Some(start) = row_starts.get(row) else {
+        return false;
+    };
+    let above = row.checked_sub(1).and_then(|r| row_starts.get(r));
+    above.map_or(start.offset > 0, |a| {
+        a.screen == start.screen && a.line == start.line && a.offset < start.offset
+    })
+}
+
 impl TermView {
     /// Applies an update: a full update (or new dimensions) replaces the
     /// grid, changed rows are decoded into place and marked dirty. A preedit
@@ -140,6 +153,9 @@ impl TermView {
             self.row_starts.clone_from(starts);
         }
         self.oldest = u.oldest;
+        // From the terminal's own cells, before a preedit covers some.
+        let starts = &self.row_starts;
+        self.grid.set_flag_leads(|r| continues(starts, r));
         self.overlay.draw(&mut self.grid, u.cursor);
     }
 

@@ -25,6 +25,7 @@ fn bg_layer(
         &mut ctx,
         cells,
         1,
+        crate::flag::FlagLead::First,
         selected,
         RowSearch::default(),
         RowLink::default(),

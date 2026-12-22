@@ -567,7 +567,7 @@ paste text, focus changes and mouse events.
 | Overwriting half a wide char | | Y | P | — | v1 | Clear the other half. ala doesn't repair pairs split by ICH, DCH, ECH, EL. |
 | Combining and zero-width marks | Attach to the previous cell | Y | Y | — | v1 | rio caps 64 per cell; the wire caps 16. ala attaches at column 0 to the cell under the cursor. |
 | Variation selectors VS15/VS16 | | P | N | — | v1 | Without 2027 neither changes width; rio attaches them only after an emoji base. |
-| Grapheme clustering (2027 on) | UAX #29 clusters | Y | N | — | v2 | Decision 4. |
+| Grapheme clustering (2027 on) | UAX #29 clusters | Y | N | — | v2 | Decision 4. With 2027 off a flag keeps two cells and only its [drawing](witty-vt/operations.md#flags-in-legacy-widths) joins. |
 | Unprintable code points | Controls, surrogates (and unassigned, per rio's docs) | Y | Y | — | v1 | Dropped. |
 | Insert mode printing | | Y | Y | — | v1 | Neither repairs a wide pair pushed off the edge. |
 | Character sets | G0-G3, GL, saved with DECSC | Y | Y | — | v1 | GL is not saved by DECSC (both). |
