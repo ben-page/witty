@@ -229,7 +229,8 @@ You can use Quick Select without shell integration. Add copy-only labels with
   per row, cut at the block's columns; a wide character cut by an edge is copied whole.
 - **A finished mouse selection** becomes the primary selection, and a **middle click** pastes the primary selection.
 - **Programs that use the mouse** (vim with `mouse=a`, htop, tmux) get your clicks, drags and the wheel. Hold
-  **Shift** to select or middle-click paste yourself.
+  **Shift** to select or middle-click paste yourself. If the program has the mouse and Witty has
+  no selection to copy, the Copy shortcut shows a reminder to hold Shift while dragging.
 - **Ctrl+C and Ctrl+V** go to the program, as in any terminal, also with text selected in an
   [activity panel](agents.md#the-activity-panel)'s output. Copy is **Ctrl+Shift+C**; paste is **Ctrl+Shift+V** or
   **Shift+Insert**.

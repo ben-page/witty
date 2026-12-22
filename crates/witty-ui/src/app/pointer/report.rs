@@ -19,12 +19,14 @@ pub(super) const REPORTED_BUTTONS: [PointerButton; 3] = [
 ];
 
 impl ClientApp {
+    pub(in crate::app) fn reports_mouse(&self, term: TerminalId) -> bool {
+        self.mirror
+            .term(term)
+            .is_some_and(|v| v.modes.mouse != MouseMode::Off)
+    }
+
     pub(super) fn reporting(&self, term: TerminalId, mods: Modifiers) -> bool {
-        !mods.shift
-            && self
-                .mirror
-                .term(term)
-                .is_some_and(|v| v.modes.mouse != MouseMode::Off)
+        !mods.shift && self.reports_mouse(term)
     }
 
     pub(super) fn report(

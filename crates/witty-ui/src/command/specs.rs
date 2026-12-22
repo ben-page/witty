@@ -14,8 +14,8 @@ use witty_core::FocusDir;
 use witty_protocol::SplitDir;
 
 use super::rules::{
-    adjacent, arrange, focus, go_to, in_workspace, keys, only_tab_refusal, opens, promotable_pane,
-    swap, tab, tab_left, tab_right, tab_to_new_window,
+    adjacent, arrange, copy_refusal, focus, go_to, in_workspace, keys, only_tab_refusal, opens,
+    promotable_pane, swap, tab, tab_left, tab_right, tab_to_new_window,
 };
 use super::{Command, WindowFacts, only_tab};
 
@@ -231,7 +231,7 @@ commands! {
     /// Copy the selection.
     Copy: "Copy", Action::Copy,
         |f| (f.has_workspace && f.has_selection).then_some(Command::Copy) =>
-        letter('c');
+        refused(copy_refusal), letter('c');
     /// Paste into the keyboard's terminal.
     Paste: "Paste", Action::Paste, |f| keys(f).map(Command::Paste) =>
         letter('p');

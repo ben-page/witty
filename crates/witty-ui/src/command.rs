@@ -236,6 +236,8 @@ pub struct WindowFacts<'a> {
     pub tab_position: TabPosition,
     /// Whether there is a selection to copy.
     pub has_selection: bool,
+    /// Whether the terminal with keyboard focus takes ordinary mouse drags.
+    pub mouse_reporting: bool,
     /// The active tab, if any: what the tab commands act on (a tab's
     /// context menu: the tab clicked).
     pub active_tab: Option<TabId>,
@@ -290,6 +292,7 @@ impl WindowFacts<'static> {
             closed: &[],
             tab_position: TabPosition::default(),
             has_selection: false,
+            mouse_reporting: false,
             active_tab: None,
             tabs: &[],
             has_scratch: false,

@@ -147,6 +147,49 @@ fn ctrl_alt_drag_selects_a_block_and_copies_it_as_one() {
 }
 
 #[test]
+fn copy_explains_shift_drag_only_when_the_keyboard_terminal_reports_the_mouse() {
+    use crate::test_events::{press_with, release};
+    use egui::{Key, Modifiers};
+    use witty_protocol::MouseMode;
+
+    let mut app = stacked_with_panel();
+    app.mirror.term_mut(term(1)).unwrap().modes.mouse = MouseMode::Drag;
+    let copy = |app: &mut ClientApp| {
+        let mods = Modifiers::CTRL | Modifiers::SHIFT;
+        app.take_sent();
+        app.frame(vec![press_with(Key::C, mods), release(Key::C, mods)]);
+        app.take_sent()
+    };
+
+    app.mirror.focus(term(2));
+    copy(&mut app);
+    assert!(
+        app.notice.is_none(),
+        "only the other pane reports the mouse"
+    );
+
+    let from = cell_point(&app, 2, 1);
+    let to = cell_point(&app, 9, 1);
+    app.press_at(from);
+    app.move_to(to);
+    app.release_at(to);
+    assert!(copy(&mut app).is_empty());
+    assert_eq!(
+        app.notice.take().map(|(text, _)| text).as_deref(),
+        Some("Hold Shift while dragging to select terminal text.")
+    );
+
+    app.press_with(from, Modifiers::SHIFT);
+    app.move_to(to);
+    app.release_at(to);
+    assert!(matches!(
+        copy(&mut app).as_slice(),
+        [ClientMsg::SelectRange { term: id, .. }] if *id == term(1)
+    ));
+    assert!(app.notice.is_none(), "the selection copied normally");
+}
+
+#[test]
 fn a_plain_drag_still_copies_a_stream() {
     use witty_protocol::{Pos, PosRange, ScreenView};
     let mut app = stacked_with_panel();

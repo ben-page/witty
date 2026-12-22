@@ -85,6 +85,7 @@ fn full(f: &Fixture) -> WindowFacts<'_> {
         closed: &f.closed,
         tab_position: TabPosition::Top,
         has_selection: true,
+        mouse_reporting: false,
         active_tab: Some(TabId::from(1)),
         tabs: &f.tabs,
         has_scratch: true,

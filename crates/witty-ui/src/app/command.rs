@@ -287,9 +287,11 @@ impl ClientApp {
     /// What the menus and the palette need to know about the window.
     pub(super) fn window_facts(&self) -> WindowFacts<'_> {
         let ws = self.mirror.workspace();
+        let key_target = self.key_target();
         WindowFacts {
             focused: self.mirror.focused(),
-            key_target: self.key_target(),
+            key_target,
+            mouse_reporting: key_target.is_some_and(|term| self.reports_mouse(term)),
             home: self.profiles.home.as_deref(),
             closed: self.mirror.closed(),
             tab_position: self.settings.tab_position(),
@@ -332,20 +334,22 @@ impl ClientApp {
     /// activity panel.
     pub(super) fn window_facts_for_pane(&self, term: TerminalId) -> WindowFacts<'_> {
         let ws = self.mirror.workspace();
-        let window = self.window_facts();
+        let window = WindowFacts {
+            key_target: Some(term),
+            mouse_reporting: self.reports_mouse(term),
+            ..self.window_facts()
+        };
         if ws
             .and_then(|w| w.scratch.as_ref())
             .is_some_and(|s| s.term == term)
         {
             return WindowFacts {
-                key_target: Some(term),
                 scratch_has_keyboard: true,
                 ..window
             };
         }
         WindowFacts {
             focused: Some(term),
-            key_target: Some(term),
             scratch_has_keyboard: false,
             focused_alone: ws.is_some_and(|w| only_terminal(&w.tabs, term)),
             focused_alone_in_tab: ws.is_some_and(|w| alone_in_tab(&w.tabs, term)),
@@ -371,6 +375,7 @@ impl ClientApp {
             None => WindowFacts {
                 focused: None,
                 key_target: None,
+                mouse_reporting: false,
                 active_tab: view.map(|t| t.id),
                 scratch_has_keyboard: false,
                 ..self.window_facts()

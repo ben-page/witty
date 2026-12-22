@@ -7,7 +7,7 @@
 
 use egui::{EventFilter, Frame, Id, Popup, Sense, Stroke, Ui, pos2, vec2};
 use witty_core::grid_dims;
-use witty_protocol::{ClientMsg, MouseMode};
+use witty_protocol::ClientMsg;
 use witty_render::{PaneFocus, RenderResources, ViewKey};
 
 use super::ClientApp;
@@ -327,10 +327,7 @@ impl ClientApp {
                 });
             }
             let resp = ui.interact(outer, Id::unique(("witty-pane", term.0)), Sense::CLICK);
-            let reporting = self
-                .mirror
-                .term(term)
-                .is_some_and(|v| v.modes.mouse != MouseMode::Off);
+            let reporting = self.reports_mouse(term);
             let menu_id = Popup::default_response_id(&resp);
             // A program that reads the mouse gets the click, unless Shift is held; its pane's menu
             // stays once open.

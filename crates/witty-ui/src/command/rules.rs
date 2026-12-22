@@ -15,6 +15,12 @@ pub(super) fn keys(f: &WindowFacts<'_>) -> Option<TerminalId> {
     f.key_target.filter(|_| f.has_workspace)
 }
 
+/// A program can highlight text from a drag without giving Witty a selection.
+pub(super) fn copy_refusal(f: &WindowFacts<'_>) -> Option<&'static str> {
+    (keys(f).is_some() && f.mouse_reporting && !f.has_selection)
+        .then_some("Hold Shift while dragging to select terminal text.")
+}
+
 /// The focused pane, in a window with a workspace.
 pub(super) fn focus(f: &WindowFacts<'_>) -> Option<TerminalId> {
     f.focused.filter(|_| f.has_workspace)
