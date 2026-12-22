@@ -42,8 +42,59 @@ fn assert_bytes<T: serde::Serialize>(msg: &T, want: &str) {
 }
 
 #[test]
-fn proto_version_is_56() {
-    assert_eq!(PROTO_VERSION, 56);
+fn proto_version_is_57() {
+    assert_eq!(PROTO_VERSION, 57);
+    assert_bytes(
+        &ClientMsg::ArrangePane {
+            tab: TabId(2),
+            term: TerminalId(3),
+            action: witty_protocol::PaneAction::StackWith(TerminalId(4)),
+        },
+        "05 00 00 00 49 02 03 00 04",
+    );
+    assert_bytes(
+        &ClientMsg::OpenLayout {
+            workspace: WorkspaceId(2),
+            name: WireName::cut("A"),
+            nodes: [witty_protocol::LayoutLaunch::Pane {
+                layer: None,
+                spec: Box::default(),
+                activity: true,
+            }]
+            .into(),
+        },
+        "0e 00 00 00 48 02 01 41 01 00 00 00 00 00 00 00 00 01",
+    );
+    assert_bytes(
+        &ServerMsg::LayoutPanels {
+            workspace: WorkspaceId(2),
+            choices: [(TerminalId(3), true)].into(),
+        },
+        "05 00 00 00 29 02 01 03 01",
+    );
+    assert_bytes(
+        &ClientMsg::Broadcast {
+            tab: TabId(2),
+            focused: TerminalId(3),
+            members: [
+                (TerminalId(3), witty_protocol::BroadcastChoice::Selected),
+                (TerminalId(4), witty_protocol::BroadcastChoice::Selected),
+            ]
+            .into(),
+            input: witty_protocol::BroadcastInput::Text(witty_protocol::WireText::cut(
+                "a".to_owned(),
+            )),
+        },
+        "0b 00 00 00 47 02 03 02 03 02 04 02 01 01 61",
+    );
+    assert_bytes(
+        &ClientMsg::SwapPanes {
+            tab: TabId(2),
+            first: TerminalId(3),
+            second: TerminalId(4),
+        },
+        "04 00 00 00 46 02 03 04",
+    );
     assert_bytes(
         &witty_protocol::AgentView {
             icon: Some([[1, 2, 3, 4]; 8]),
@@ -250,7 +301,7 @@ fn client_messages_are_pinned() {
             proto: PROTO_VERSION,
             client_version: "witty".into(),
         },
-        "08 00 00 00 00 38 05 77 69 74 74 79",
+        "08 00 00 00 00 39 05 77 69 74 74 79",
     );
     // Appended in PROTO_VERSION 3: Attach is ClientMsg variant 20 (0x14),
     // ClaimDroppedTab variant 23 (0x17).
@@ -516,7 +567,7 @@ fn server_messages_are_pinned() {
     ws.resize_after_return = [TerminalId::from(9)].into();
     assert_bytes(
         &ServerMsg::Workspace(ws),
-        "22 00 00 00 02 07 00 00 00 00 01 09 01 07 2f 72 2f 2e 67 69 74 01 72 00 01 04 6d 61 69 6e 00 00 00 00 00 00 01 09",
+        "23 00 00 00 02 07 00 00 00 00 01 09 01 07 2f 72 2f 2e 67 69 74 01 72 00 01 04 6d 61 69 6e 00 00 00 00 00 00 00 01 09",
     );
     assert_bytes(
         &ServerMsg::RepoOffer {
@@ -544,7 +595,7 @@ fn agent_server_messages_are_pinned() {
     ws.tabs = [tab].into();
     assert_bytes(
         &ServerMsg::Workspace(ws),
-        "14 00 00 00 02 07 00 01 00 00 00 00 00 06 01 02 2f 72 01 00 00 00 00 00",
+        "15 00 00 00 02 07 00 01 00 00 00 00 00 06 01 02 2f 72 01 00 00 00 00 00 00",
     );
     // Activity is ServerMsg variant 13 (0x0d); Failed is EntryStateView
     // variant 2; 1000 is the varint e8 07.
@@ -654,12 +705,12 @@ fn overview_messages_are_pinned() {
     // crash_protection_off None (since PROTO_VERSION 33, last).
     assert_bytes(
         &ServerMsg::Overview(overview.clone()),
-        "24 00 00 00 11 01 07 01 77 00 01 e8 07 00 01 03 01 74 06 01 05 00 06 00 00 00 00 02 73 68 00 01 00 01 00 00 00 00 00 00",
+        "24 00 00 00 11 01 07 01 77 00 01 e8 07 00 01 03 01 74 06 01 05 00 06 00 00 00 00 00 02 73 68 01 00 01 00 00 00 00 00 00",
     );
     overview.truncated = true;
     assert_bytes(
         &ServerMsg::Overview(overview),
-        "24 00 00 00 11 01 07 01 77 00 01 e8 07 00 01 03 01 74 06 01 05 00 06 00 00 00 00 02 73 68 00 01 00 01 00 00 00 00 01 00",
+        "24 00 00 00 11 01 07 01 77 00 01 e8 07 00 01 03 01 74 06 01 05 00 06 00 00 00 00 00 02 73 68 01 00 01 00 00 00 00 01 00",
     );
 }
 
@@ -968,7 +1019,7 @@ fn held_commands_are_pinned() {
     ws.terminals = [term].into();
     assert_bytes(
         &ServerMsg::Workspace(ws),
-        "15 00 00 00 02 07 00 00 00 00 01 09 00 00 00 00 00 01 04 6d 61 6b 65 00 00",
+        "16 00 00 00 02 07 00 00 00 00 01 09 00 00 00 00 00 01 04 6d 61 6b 65 00 00 00",
     );
 }
 
@@ -1211,7 +1262,10 @@ fn git_tabs_and_requests_have_distinct_encodings() {
         source: Some(TerminalId::from(9)),
         page: GitPageView::Changes,
     };
-    assert_bytes(&tab, "0d 00 00 00 04 00 01 01 02 2f 72 01 09 01 00 00 00");
+    assert_bytes(
+        &tab,
+        "0e 00 00 00 04 00 01 01 02 2f 72 01 09 01 00 00 00 00",
+    );
 }
 
 #[test]

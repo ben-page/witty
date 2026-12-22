@@ -211,3 +211,40 @@ fn branch_and_tag_menu_actions_have_stable_wire_bytes() {
         &[2, 2, 1, b'x'],
     );
 }
+
+#[test]
+fn a_new_worktree_branch_accepts_local_or_remote_bases_only() {
+    use witty_core::git::Reference;
+    for (kind, name, named, unchanged) in [
+        (RefKind::Branch, "main", true, true),
+        (RefKind::RemoteBranch, "origin/main", true, false),
+        (RefKind::Tag, "release", false, false),
+        (RefKind::Stash, "stash@{0}", false, false),
+    ] {
+        let mut board = Snapshot::default();
+        let oid = "a".repeat(40);
+        board.references.push(Reference {
+            kind,
+            name: name.into(),
+            oid: Some(oid.clone()),
+        });
+        board.manage.refs.push(Some(core::Tip {
+            name: name.into(),
+            oid,
+        }));
+        let basis = Basis {
+            generation: 1,
+            board: board.into(),
+            patch: None,
+            ticket: None,
+        };
+        for (local, valid) in [(Some(Name::cut("topic")), named), (None, unchanged)] {
+            let request = Request::Add {
+                row: 0,
+                path: WirePath::new("/work/topic").unwrap(),
+                local,
+            };
+            assert_eq!(request.resolve(&basis, &Empty).is_ok(), valid, "{kind:?}");
+        }
+    }
+}

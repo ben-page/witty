@@ -165,3 +165,44 @@ fn rescanning_a_root_replaced_by_a_symlink_keeps_the_previous_snapshot() {
     assert_eq!(later.folders, original.folders);
     assert!(later.warning.is_some());
 }
+
+#[test]
+fn templates_merge_by_name_and_remain_independent_of_live_sessions() {
+    use witty_core::{SplitDir, TemplateNode::*};
+    let tmp = tempfile::tempdir().unwrap();
+    let a = JsonWorkspaceCatalog::new(tmp.path());
+    let b = JsonWorkspaceCatalog::new(tmp.path());
+    let pane = Pane {
+        layer: None,
+        profile: Some("Shell".into()),
+        folder: Some("/project".into()),
+        activity: true,
+    };
+    let tree = vec![
+        Split {
+            dir: SplitDir::Down,
+            ratio: 0.6,
+        },
+        pane.clone(),
+        pane.clone(),
+    ];
+    a.apply(SaveLayout("Build".into(), tree.clone())).unwrap();
+    b.apply(SaveLayout("Logs".into(), vec![pane.clone()]))
+        .unwrap();
+    let snapshot = a.apply(Load).unwrap();
+    assert_eq!(snapshot.layouts["Build"], tree);
+    assert_eq!(snapshot.layouts["Logs"], std::slice::from_ref(&pane));
+    assert!(a.apply(SaveLayout("Build".into(), vec![pane])).is_err());
+    assert_eq!(a.apply(Load).unwrap().layouts["Build"], tree);
+    let saved = fs::read_to_string(tmp.path().join("workspace-manager.json")).unwrap();
+    for forbidden in [
+        "command",
+        "terminal",
+        "session",
+        "agent",
+        "history",
+        "transcript",
+    ] {
+        assert!(!saved.contains(forbidden));
+    }
+}

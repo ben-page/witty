@@ -34,6 +34,7 @@ impl ClientApp {
     /// screen; off with none, and while the previewed one's is not known (see [`Self::previewed_bracketed`]).
     pub(super) fn paste_mode(&self, term: TerminalId, from: PasteFrom) -> bool {
         match from {
+            PasteFrom::Window if self.broadcast.is_some() => self.broadcast_bracketed(),
             PasteFrom::Window => self
                 .mirror
                 .term(term)
@@ -72,6 +73,16 @@ impl ClientApp {
         kind: PasteKind,
         text: WireText<MAX_PASTE>,
     ) {
+        if self.broadcast.is_some() {
+            self.send_broadcast(
+                term,
+                match kind {
+                    PasteKind::Plain => witty_protocol::BroadcastInput::Paste(text),
+                    PasteKind::Raw => witty_protocol::BroadcastInput::PasteRaw(text),
+                },
+            );
+            return;
+        }
         self.scroll_to_live(term);
         let msg = match kind {
             PasteKind::Plain => ClientMsg::Paste { term, text },

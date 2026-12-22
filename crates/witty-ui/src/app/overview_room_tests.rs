@@ -124,7 +124,7 @@ fn with_row_2(title: &str, status: StatusView, worktrees: Option<[&str; 2]>) -> 
     t.title = WireChars::cut(title);
     t.view.status = status;
     t.attention = AttentionView::Muted;
-    t.cwd = WirePath::new("/home/someone/projects/a-long-folder/of-a-repository");
+    t.view.cwd = WirePath::new("/home/someone/projects/a-long-folder/of-a-repository");
     let mut c = ContextView::default();
     c.repo = WirePath::new("/src/witty/.git").expect("fits");
     c.repo_name = WireChars::cut("witty");

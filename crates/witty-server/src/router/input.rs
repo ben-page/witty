@@ -3,6 +3,8 @@
 //! published as that lock was last let go. The router writes every input itself, one message at a time, so a
 //! program reads input whole and in the order the router got it.
 
+mod broadcast;
+
 use witty_core::{StatusInput, TerminalId as CoreTerminalId, WindowId};
 use witty_protocol::{KeyEvent, KeyKind, MouseEvent, TerminalId};
 use witty_term::InputModes;

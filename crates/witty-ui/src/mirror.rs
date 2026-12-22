@@ -93,6 +93,8 @@ pub(crate) struct Mirror {
     /// The active tab's layout as a core layout (ratio overrides applied).
     active_layout: Option<witty_core::Layout>,
     focused: Option<TerminalId>,
+    /// Temporary projection in this window. The complete tab remains authoritative.
+    zoomed: Option<TerminalId>,
     terms: HashMap<TerminalId, TermView>,
     closed: Vec<SessionView>,
     /// How many terminals need the user across every workspace (0 until the
@@ -183,6 +185,14 @@ impl Mirror {
         };
         let tab = active_tab(&ws);
         self.focused = tab.and_then(TabView::focused);
+        if self.zoomed.is_some()
+            && (change.workspace_changed
+                || self.zoomed != self.focused
+                || prev.and_then(active_tab).map(|t| (t.id, t.layout()))
+                    != tab.map(|t| (t.id, t.layout())))
+        {
+            self.zoomed = None;
+        }
         self.active_layout = tab.and_then(|t| match witty_core::Layout::try_from(t.layout()?) {
             Ok(l) => Some(l),
             Err(e) => {
@@ -260,8 +270,26 @@ impl Mirror {
     /// caller tells the server).
     pub(crate) fn focus(&mut self, term: TerminalId) -> bool {
         let changed = self.focused != Some(term);
+        if changed {
+            self.restore_panes();
+        }
         self.focused = Some(term);
         changed
+    }
+
+    pub(crate) fn zoomed(&self) -> Option<TerminalId> {
+        self.zoomed
+    }
+
+    pub(crate) fn restore_panes(&mut self) {
+        if self.zoomed.take().is_some() {
+            self.invalidate_layout();
+        }
+    }
+
+    pub(crate) fn zoom_focused(&mut self) {
+        self.zoomed = self.focused;
+        self.invalidate_layout();
     }
 
     /// The active tab's layout as a core layout, ratio overrides applied;
@@ -752,6 +780,24 @@ mod tests {
                 (m.scroll_fades.len(), m.statuses.seen_sent.len()),
             )
         )
+    }
+
+    #[test]
+    fn zoom_does_not_mark_a_hidden_pane_seen() {
+        let mut m = Mirror::default();
+        let ws = split(SplitDir::Right, term(1), term(2));
+        let ws = workspace(ws.tabs.to_vec(), None, &[term(1), term(2)]);
+        m.set_workspace(ws, &Settings::default());
+        m.zoom_focused();
+        assert_eq!(
+            m.seen_to_send(true),
+            [witty_protocol::ClientMsg::MarkSeen { term: term(1) }]
+        );
+        m.restore_panes();
+        assert_eq!(
+            m.seen_to_send(true),
+            [witty_protocol::ClientMsg::MarkSeen { term: term(2) }]
+        );
     }
 
     #[test]

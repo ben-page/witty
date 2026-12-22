@@ -44,6 +44,7 @@ fn held_layout() -> SavedLayout {
             directory: None,
             repo: None,
             tabs: vec![SavedTab {
+                layers: Vec::new(),
                 id: None,
                 content: witty_core::TabContent::Terminals {
                     layout: SavedPane::Leaf(SavedTerminal {
@@ -277,6 +278,7 @@ impl SessionStore for OneClosed {
 /// A workspace of two tabs: an agent's terminal with a session to resume, and terminal 5.
 fn agent_layout() -> SavedLayout {
     let tab = |leaf: SavedTerminal| SavedTab {
+        layers: Vec::new(),
         id: None,
         content: witty_core::TabContent::Terminals {
             layout: SavedPane::Leaf(leaf),

@@ -153,7 +153,10 @@ impl ClientApp {
             None
         };
         match next {
-            Some(tab) => self.enter_mode(KeyMode::Resize(tab)),
+            Some(tab) => {
+                self.mirror.restore_panes();
+                self.enter_mode(KeyMode::Resize(tab));
+            }
             None if on => self.end_mode(),
             None => {}
         }

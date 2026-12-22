@@ -175,6 +175,7 @@ fn read_loop(
             | ServerMsg::Installed { .. }
             | ServerMsg::GitExpired { .. }
             | ServerMsg::GitEvent { .. }
+            | ServerMsg::LayoutPanels { .. }
             | ServerMsg::HostingResult { .. }
             | ServerMsg::Placed { .. }
             // Nothing in the bench sends `Sync`.

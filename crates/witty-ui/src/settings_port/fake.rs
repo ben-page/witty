@@ -110,6 +110,7 @@ impl SettingsPort for FilePort {
 /// What a [`TestPort`] shares with the handles the test keeps.
 #[derive(Default)]
 struct Shared {
+    login: Mutex<Option<bool>>,
     /// Reads the test fed, taken before the file's own.
     fed: Mutex<VecDeque<FileRead>>,
     /// Every edit given to `save`, in order.
@@ -145,6 +146,13 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl TestPort {
+    pub(crate) fn offer_login_start(&self) {
+        *lock(&self.0.login) = Some(false);
+    }
+    pub(crate) fn login_enabled(&self) -> bool {
+        *lock(&self.0.login) == Some(true)
+    }
+
     /// Queues `read` as the file's thread's next read, after the reads
     /// already queued, and calls the port's wake.
     pub(crate) fn send(&self, read: FileRead) {
@@ -259,6 +267,17 @@ impl TestPort {
 }
 
 impl SettingsPort for TestPort {
+    fn login_start(&self, want: Option<bool>) -> Option<crate::LoginReply> {
+        let mut login = lock(&self.0.login);
+        let enabled = login.as_mut()?;
+        if let Some(new) = want {
+            *enabled = new;
+        }
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        tx.send(Ok(*enabled)).expect("reply");
+        Some(rx)
+    }
+
     fn discover(&self, installed: witty_config::Installed) {
         if self.is_running()
             && let Some(file) = lock(&self.0.file).as_ref()

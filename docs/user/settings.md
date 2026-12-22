@@ -33,10 +33,13 @@ takes); text it does not touch, an error included, stays as you wrote it.
 
 Open it with File > Settings..., Ctrl+, or Open Settings in the command palette. Look-related changes preview in this
 window as you make them: colours, fonts, cursor, opacity, pane dimming, tabs, the menu bar's position, Overview rows and
-the activity panel. Everything else (workspace preferences, keyboard, notifications, tray and server settings) applies
+the activity panel. Other config file changes (workspace preferences, keyboard, notifications, tray and server settings) apply
 at Save. Save writes the file and every window follows. The GPU applies at Save too, but only to windows opened after
 it. Cancel or Escape puts this window back; with edits made, it asks "Discard changes?" first. In a text field, the
 first Escape leaves the field (the search box also clears, and a number being typed is abandoned); the next one closes.
+
+On Linux, **Workspaces › [Start Witty server at login](keep-terminals-running.md#start-at-desktop-login-on-linux)**
+changes a separate desktop entry immediately. Cancel leaves that choice in place.
 
 While it saves, Witty holds a hidden `.config.toml.witty-lock` beside the file so that two windows (or a window and the
 tray) saving at once both land; the file stays afterwards and is safe to leave in place.

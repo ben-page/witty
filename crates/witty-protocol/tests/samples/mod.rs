@@ -216,7 +216,7 @@ fn overview_view() -> OverviewView {
     let mut overview_term = OverviewTerminal::default();
     overview_term.view = terminal_view();
     overview_term.title = witty_protocol::WireName::cut("zsh");
-    overview_term.cwd = Some(witty_protocol::WirePath::new("/home").expect("fits"));
+    overview_term.view.cwd = Some(witty_protocol::WirePath::new("/home").expect("fits"));
     overview_term.attention = AttentionView::Watched;
     overview_term.looking = true;
     overview_term.busy = true;
@@ -674,6 +674,50 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
             },
         ),
         m("MarkAllSeen", ClientMsg::MarkAllSeen),
+        m(
+            "OpenLayout",
+            ClientMsg::OpenLayout {
+                workspace: workspace_id(2),
+                name: witty_protocol::WireName::cut("Build"),
+                nodes: [witty_protocol::LayoutLaunch::Pane {
+                    layer: None,
+                    spec: Box::default(),
+                    activity: true,
+                }]
+                .into(),
+            },
+        ),
+        m(
+            "ArrangePane",
+            ClientMsg::ArrangePane {
+                tab: tab(2),
+                term: term(3),
+                action: witty_protocol::PaneAction::StackWith(term(4)),
+            },
+        ),
+        m(
+            "Broadcast",
+            ClientMsg::Broadcast {
+                tab: tab(2),
+                focused: term(3),
+                members: [
+                    (term(3), witty_protocol::BroadcastChoice::Selected),
+                    (term(4), witty_protocol::BroadcastChoice::Selected),
+                ]
+                .into(),
+                input: witty_protocol::BroadcastInput::Text(witty_protocol::WireText::cut(
+                    "a".to_owned(),
+                )),
+            },
+        ),
+        m(
+            "SwapPanes",
+            ClientMsg::SwapPanes {
+                tab: tab(1),
+                first: term(2),
+                second: term(3),
+            },
+        ),
         m("PromotePane", ClientMsg::PromotePane { term: term(3) }),
         m(
             "EndWorkspace",
@@ -863,6 +907,10 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
             ("GitAction", 67),
             ("RescanInstalled", 68),
             ("Hosting", 69),
+            ("SwapPanes", 70),
+            ("Broadcast", 71),
+            ("OpenLayout", 72),
+            ("ArrangePane", 73),
         ],
         samples,
         labels: labels!(
@@ -938,6 +986,10 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
                 ClientMsg::GitAction{..}=>"GitAction",
                 ClientMsg::RescanInstalled => "RescanInstalled",
                 ClientMsg::Hosting { .. } => "Hosting",
+                ClientMsg::SwapPanes { .. } => "SwapPanes",
+                ClientMsg::Broadcast { .. } => "Broadcast",
+                ClientMsg::OpenLayout { .. } => "OpenLayout",
+                ClientMsg::ArrangePane { .. } => "ArrangePane",
             ]
         ),
     }
@@ -1236,6 +1288,13 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
             },
         ),
         m(
+            "LayoutPanels",
+            ServerMsg::LayoutPanels {
+                workspace: workspace_id(2),
+                choices: [(term(3), true)].into(),
+            },
+        ),
+        m(
             "HostingResult",
             ServerMsg::HostingResult {
                 workspace: workspace_id(2),
@@ -1289,6 +1348,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
             ("GitExpired", 38),
             ("Installed", 39),
             ("HostingResult", 40),
+            ("LayoutPanels", 41),
         ],
         samples,
         labels: labels!(
@@ -1335,6 +1395,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
                 ServerMsg::GitExpired {..} => "GitExpired",
                 ServerMsg::Installed {..} => "Installed",
                 ServerMsg::HostingResult { .. } => "HostingResult",
+                ServerMsg::LayoutPanels { .. } => "LayoutPanels",
             ]
         ),
     }

@@ -43,6 +43,10 @@ pub(super) struct Geometry {
     area: Rect,
     /// The active tab's panes.
     panes: Vec<PaneRect>,
+    /// Stack selectors and floating-pane title bars.
+    headers: Vec<(TerminalId, Rect)>,
+    /// All split rectangles before zoom or activity panels, in reading order.
+    split: Vec<(witty_core::TerminalId, witty_core::Rect)>,
     /// The shown scratch terminal's pane, over the top of the area.
     scratch: Option<PaneRect>,
     /// Split separators.
@@ -59,6 +63,8 @@ impl Default for Geometry {
         Self {
             area: Rect::NOTHING,
             panes: Vec::new(),
+            headers: Vec::new(),
+            split: Vec::new(),
             scratch: None,
             seps: Vec::new(),
             panels: Vec::new(),
@@ -119,6 +125,8 @@ impl Mirror {
         let g = &mut self.geom;
         g.area = area;
         g.panes.clear();
+        g.headers.clear();
+        g.split.clear();
         g.panels.clear();
         g.seps.clear();
         g.valid = true;
@@ -133,9 +141,36 @@ impl Mirror {
         };
         let ap = input.panel;
         let min_grid = min_grid_width(input.cell_px.0, input.ppp);
-        for (t, r) in layout.rects(core) {
+        let Some(tab) = self.ws.as_ref().and_then(active_tab) else {
+            return;
+        };
+        let layers = &tab.layers;
+        let tiles = if layers.is_empty() {
+            None
+        } else {
+            let content = layers
+                .iter()
+                .map(|&(t, l)| (t.into(), l.into()))
+                .collect::<Vec<_>>();
+            witty_core::visible_tiles(layout, &content)
+        };
+        let mut split = tiles.as_ref().unwrap_or(layout).rects(core);
+        if !layers.is_empty() {
+            append_floats(&mut split, tab, core);
+        }
+        for &(t, r) in &split {
             let term: TerminalId = t.into();
-            let pane = Rect::from_min_size(pos2(r.x, r.y), vec2(r.w, r.h));
+            let mut pane = match self.zoomed {
+                Some(zoom) if zoom != term => continue,
+                Some(_) => area,
+                None => Rect::from_min_size(pos2(r.x, r.y), vec2(r.w, r.h)),
+            };
+            if tab.layer(term).is_some() && self.zoomed.is_none() {
+                let mut header = pane;
+                header.set_height(25.0_f32.min(pane.height() * 0.4));
+                pane.set_top(header.bottom());
+                self.geom.headers.push((term, header));
+            }
             let open = self.activity.open.is_open(
                 term,
                 &self.statuses.terminals,
@@ -153,14 +188,22 @@ impl Mirror {
                 self.geom.panels.push((term, p));
             }
         }
-        if let Some(view) = self
-            .ws
-            .as_ref()
-            .and_then(active_tab)
-            .and_then(|tab| tab.layout())
-        {
-            self.geom.seps = separators(view, core);
+        self.geom.split = split;
+        if self.zoomed.is_none() {
+            if let Some(projected) = tiles {
+                self.geom.seps = separators(&witty_protocol::LayoutView::from(&projected), core);
+            } else if let Some(view) = tab.layout() {
+                self.geom.seps = separators(view, core);
+            }
         }
+    }
+
+    pub(crate) fn headers(&self) -> &[(TerminalId, Rect)] {
+        &self.geom.headers
+    }
+
+    pub(crate) fn split_rects(&self) -> &[(witty_core::TerminalId, witty_core::Rect)] {
+        &self.geom.split
     }
 
     fn lay_out_scratch(&mut self, input: &LayoutInput<'_>) {
@@ -213,6 +256,11 @@ impl Mirror {
     /// The topmost pane whose whole rect contains `pos` (the scratch
     /// terminal, if shown there).
     pub(crate) fn top_pane(&self, pos: Pos2) -> Option<&PaneRect> {
+        if self.geom.headers.iter().any(|(_, r)| r.contains(pos))
+            && !self.scratch_rect().is_some_and(|r| r.contains(pos))
+        {
+            return None;
+        }
         self.geom
             .scratch
             .iter()
@@ -227,7 +275,15 @@ impl Mirror {
 
     /// The separator under `pos`; none under the scratch terminal.
     pub(crate) fn separator_at(&self, pos: Pos2) -> Option<Separator> {
-        if self.scratch_rect().is_some_and(|r| r.contains(pos)) {
+        if self.scratch_rect().is_some_and(|r| r.contains(pos))
+            || self.headers().iter().any(|(_, r)| r.contains(pos))
+            || self.top_pane(pos).is_some_and(|pane| {
+                matches!(
+                    self.active_tab().and_then(|tab| tab.layer(pane.term)),
+                    Some(witty_protocol::PaneLayer::Float { .. })
+                )
+            })
+        {
             return None;
         }
         self.geom.seps.iter().copied().find(|s| {
@@ -239,5 +295,37 @@ impl Mirror {
     /// `(terminal, panel rect)`: the active tab's open activity panels.
     pub(crate) fn panels(&self) -> &[(TerminalId, Rect)] {
         &self.geom.panels
+    }
+}
+
+/// A tab owns its floats. Stagger their title bars and constrain each one
+/// to the tab even in a tiny window. Pinned panes always paint last.
+fn append_floats(
+    split: &mut Vec<(witty_core::TerminalId, witty_core::Rect)>,
+    tab: &witty_protocol::TabView,
+    area: witty_core::Rect,
+) {
+    let mut floats = tab
+        .layers
+        .iter()
+        .filter_map(|&(id, l)| match l {
+            witty_protocol::PaneLayer::Float { pinned, order } => Some((pinned, order, id)),
+            witty_protocol::PaneLayer::Stack { .. } => None,
+        })
+        .collect::<Vec<_>>();
+    floats.sort_by_key(|&(pinned, order, _)| (pinned, order));
+    let w = area.w * 0.6;
+    let h = area.h * 0.6;
+    for (i, (_, _, id)) in floats.into_iter().enumerate() {
+        let offset = f32::from(u16::try_from(i % 5).unwrap_or(0));
+        split.push((
+            id.into(),
+            witty_core::Rect {
+                x: area.x + area.w * (0.12 + 0.055 * offset),
+                y: area.y + area.h * (0.10 + 0.07 * offset),
+                w,
+                h,
+            },
+        ));
     }
 }

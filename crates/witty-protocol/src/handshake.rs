@@ -168,6 +168,7 @@ where
         | ServerMsg::GitChanged { .. }
         | ServerMsg::Installed { .. }
         | ServerMsg::GitExpired { .. }
+        | ServerMsg::LayoutPanels { .. }
         | ServerMsg::HostingResult { .. }
         | ServerMsg::Placed { .. } => Err(HandshakeError::NotWelcome),
     }

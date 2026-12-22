@@ -285,10 +285,14 @@ impl ActivityPanel {
 /// in this window.
 #[derive(Debug, Default)]
 pub struct PanelOpen {
+    templates: HashMap<TerminalId, bool>,
     overrides: HashMap<TerminalId, bool>,
 }
 
 impl PanelOpen {
+    pub(crate) fn set_layout_open(&mut self, term: TerminalId, open: bool) {
+        self.templates.insert(term, open);
+    }
     /// Whether `term`'s panel is open; `terminals` are the window's
     /// terminal views (the agent detection), `panels` its activity panels.
     #[must_use]
@@ -299,6 +303,9 @@ impl PanelOpen {
         panels: &HashMap<TerminalId, ActivityPanel, P>,
         open_for_agents: bool,
     ) -> bool {
+        if let Some(&open) = self.templates.get(&term) {
+            return open;
+        }
         if has_agent(term, terminals) {
             return open_for_agents && commands(term, panels) > 0;
         }
@@ -317,6 +324,10 @@ impl PanelOpen {
         open_for_agents: bool,
     ) -> Option<bool> {
         let open = self.is_open(term, terminals, panels, open_for_agents);
+        if let Some(choice) = self.templates.get_mut(&term) {
+            *choice = !open;
+            return None;
+        }
         if has_agent(term, terminals) {
             return Some(!open);
         }
@@ -326,6 +337,7 @@ impl PanelOpen {
 
     /// Forgets the toggles of terminals that left the window.
     pub fn retain(&mut self, live: impl Fn(TerminalId) -> bool) {
+        self.templates.retain(|t, _| live(*t));
         self.overrides.retain(|t, _| live(*t));
     }
 }

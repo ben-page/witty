@@ -190,6 +190,9 @@ impl ClientApp {
     fn show_own_frame_dialog(&mut self, armed: bool, focus_safe: bool) -> bool {
         match self.dialog.as_ref() {
             Some(Dialog::WorkspaceManager(_)) => self.show_workspace_manager(),
+            Some(Dialog::Stack(..)) => self.show_stack(focus_safe),
+            Some(Dialog::Layout(_)) => self.show_layout(focus_safe),
+            Some(Dialog::Broadcast(_)) => self.show_broadcast(focus_safe),
             Some(Dialog::Palette(_)) => self.show_palette(),
             Some(Dialog::Settings(_)) => self.show_settings_dialog(),
             Some(Dialog::Held { .. }) => self.show_held_dialog(armed, focus_safe),
@@ -247,7 +250,10 @@ impl ClientApp {
                 }
             }
             // Shown above.
-            Dialog::Palette(_)
+            Dialog::Stack(..)
+            | Dialog::Layout(_)
+            | Dialog::Broadcast(_)
+            | Dialog::Palette(_)
             | Dialog::WorkspaceManager(_)
             | Dialog::Settings(_)
             | Dialog::Held { .. }

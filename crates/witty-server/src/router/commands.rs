@@ -202,6 +202,33 @@ impl Router {
             },
             // Only within the client's own workspace (`ws`): the model looks
             // the tab up there.
+            ClientMsg::OpenLayout {
+                workspace,
+                name,
+                nodes,
+            } => {
+                if WorkspaceId::from(workspace) == ws {
+                    self.open_layout(w, ws, name.as_str(), nodes.into_vec());
+                }
+                return;
+            }
+            ClientMsg::Broadcast {
+                tab,
+                focused,
+                members,
+                input,
+            } => {
+                self.broadcast_input(w, tab, focused, &members, &input);
+                return;
+            }
+            ClientMsg::ArrangePane { tab, term, action } => {
+                self.model
+                    .arrange_pane(ws, tab.into(), term.into(), action.into())
+            }
+            ClientMsg::SwapPanes { tab, first, second } => {
+                self.model
+                    .swap_panes(ws, tab.into(), first.into(), second.into())
+            }
             ClientMsg::SetRatio { tab, a, b, ratio } => {
                 self.model
                     .set_ratio(ws, tab.into(), a.into(), b.into(), ratio)
@@ -437,6 +464,10 @@ impl Router {
             | ClientMsg::ReopenClosed { .. }
             | ClientMsg::QuitAll
             | ClientMsg::Detach
+            | ClientMsg::Broadcast { .. }
+            | ClientMsg::OpenLayout { .. }
+            | ClientMsg::ArrangePane { .. }
+            | ClientMsg::SwapPanes { .. }
             | ClientMsg::SetRatio { .. }
             | ClientMsg::Attach { .. }
             | ClientMsg::MoveTabToNewWindow { .. }

@@ -76,6 +76,7 @@ pub(super) struct State {
     name: String,
     reason: String,
     path: String,
+    pub(super) draft: super::checkout::Draft,
     protected: Option<(Name, bool)>,
 }
 
@@ -115,7 +116,12 @@ impl State {
         short.clone_into(&mut self.name);
     }
 
-    pub(super) fn draw(&mut self, ui: &mut Ui, cx: &Context<'_>) -> Option<Intent> {
+    pub(super) fn draw(
+        &mut self,
+        ui: &mut Ui,
+        cx: &Context<'_>,
+        profiles: &[witty_config::Profile],
+    ) -> Option<Intent> {
         let page = self.page?;
         let (intent, dismiss) = ui
             .push_id(("manage", cx.tab), |ui| {
@@ -154,7 +160,7 @@ impl State {
                             Page::Worktrees => self.trees(ui, cx),
                             Page::Save => self.save.draw(ui, cx, footer),
                             Page::Create | Page::NewTag => self.create(ui, cx, page, footer),
-                            Page::Add => self.add(ui, cx, footer),
+                            Page::Add => self.add(ui, cx, footer, profiles),
                             Page::Detach => self.blocker(ui, cx),
                         }
                     },

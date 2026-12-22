@@ -327,6 +327,10 @@ fn read_loop(
             | ClientMsg::ReopenClosed { .. }
             | ClientMsg::QuitAll
             | ClientMsg::Detach
+            | ClientMsg::Broadcast { .. }
+            | ClientMsg::OpenLayout { .. }
+            | ClientMsg::ArrangePane { .. }
+            | ClientMsg::SwapPanes { .. }
             | ClientMsg::SetRatio { .. }
             | ClientMsg::MoveTabToNewWindow { .. }
             | ClientMsg::DropTabOutside { .. }

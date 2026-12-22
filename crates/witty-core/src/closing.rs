@@ -75,6 +75,7 @@ mod tests {
                     _ => leaf(terms[0]),
                 };
                 Tab {
+                    layers: Vec::new(),
                     id: tab(terms[0]),
                     content: crate::TabContent::Terminals {
                         layout,

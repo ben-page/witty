@@ -124,6 +124,9 @@ impl GitUi {
             view.receive(id, &query, answer);
             if fresh {
                 if let Some(state) = self.edits.get_mut(&(ws, tab, view.folder.clone())) {
+                    if let Some(launch) = &mut state.checkout {
+                        launch.checked(&view.board.as_ref()?.data);
+                    }
                     state.after_fetch(view);
                 }
                 return Some(&view.board.as_ref()?.data);

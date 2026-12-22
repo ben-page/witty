@@ -33,9 +33,11 @@ impl Mirror {
         };
         let visible = &mut self.statuses.visible;
         visible.clear();
-        if let Some(tab) = active_tab(ws) {
+        if let Some(term) = self.zoomed {
+            visible.push(term);
+        } else if let Some(tab) = active_tab(ws) {
             visible.extend(tab.nodes().iter().filter_map(|n| match n {
-                LayoutNode::Leaf(t) => Some(*t),
+                LayoutNode::Leaf(t) => (!tab.hidden_member(*t)).then_some(*t),
                 LayoutNode::Split { .. } => None,
             }));
         }

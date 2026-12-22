@@ -91,6 +91,8 @@ enum Row {
     ActivityPanel,
     /// A line between groups.
     Separator,
+    /// Directional commands for the clicked pane.
+    Directions(&'static str, [CommandId; 4]),
     /// A submenu: split the target pane with each profile.
     SplitWithProfile,
     /// A submenu: where the target tab can move.
@@ -128,6 +130,19 @@ const PANE_MENU: &[Row] = &[
     Id(C::SplitRight),
     Id(C::SplitDown),
     Row::SplitWithProfile,
+    Id(C::ZoomPane),
+    Id(C::StackWith),
+    Id(C::FloatPane),
+    Id(C::PinPane),
+    Id(C::DockPane),
+    Row::Directions(
+        "Focus Pane",
+        [C::FocusLeft, C::FocusRight, C::FocusUp, C::FocusDown],
+    ),
+    Row::Directions(
+        "Swap Pane",
+        [C::SwapLeft, C::SwapRight, C::SwapUp, C::SwapDown],
+    ),
     Id(C::PromotePane),
     Row::MovePaneToWorkspace,
     Row::ActivityPanel,
@@ -169,6 +184,17 @@ fn context_menu(
                     picked = command;
                 }
             }
+            Row::Directions(title, items) => list_submenu(ui, title, styles, |ui| {
+                for id in items {
+                    if let Some(Offer { spec, command }) = id.offer(cx)
+                        && ui
+                            .add_enabled(command.is_some(), Button::new(spec.label))
+                            .clicked()
+                    {
+                        picked = command;
+                    }
+                }
+            }),
             Row::ActivityPanel => {
                 let Some(Offer { command, .. }) = C::ToggleActivityPanel.offer(cx) else {
                     continue;

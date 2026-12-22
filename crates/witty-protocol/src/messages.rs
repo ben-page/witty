@@ -13,7 +13,7 @@ mod server;
 mod term;
 mod views;
 
-pub use client::ClientMsg;
+pub use client::{BroadcastChoice, BroadcastInput, ClientMsg, LayoutLaunch, PaneAction, PaneLayer};
 pub use git::{
     GitAnswer, GitCommit, GitFile, GitOpen, GitOperationView, GitPageView, GitQuery, GitRefKind,
     GitReference, GitSnapshot, GitWorktree, TabContentView,

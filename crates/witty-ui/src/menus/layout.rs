@@ -116,6 +116,32 @@ const PANE: &[Item] = &[
     Id(C::SplitDown),
     Item::List(List::SplitWithProfile),
     Id(C::ResizeMode),
+    Id(C::ZoomPane),
+    Id(C::StackWith),
+    Id(C::FloatPane),
+    Id(C::PinPane),
+    Id(C::DockPane),
+    Id(C::BroadcastInput),
+    Item::Submenu(
+        "Focus Pane",
+        'f',
+        &[
+            Id(C::FocusLeft),
+            Id(C::FocusRight),
+            Id(C::FocusUp),
+            Id(C::FocusDown),
+        ],
+    ),
+    Item::Submenu(
+        "Swap Pane",
+        'n',
+        &[
+            Id(C::SwapLeft),
+            Id(C::SwapRight),
+            Id(C::SwapUp),
+            Id(C::SwapDown),
+        ],
+    ),
     Sep,
     Id(C::PromotePane),
     Item::List(List::MovePaneToWorkspace),
@@ -158,6 +184,8 @@ const TAB: &[Item] = &[
 /// another; the scratch terminal, which belongs to the workspace (ADR-0014).
 const WORKSPACE: &[Item] = &[
     Id(C::NewWorkspace),
+    Id(C::SaveLayout),
+    Id(C::OpenLayout),
     Id(C::RenameWorkspace),
     Id(C::EndWorkspace),
     Item::List(List::SwitchToWorkspace),

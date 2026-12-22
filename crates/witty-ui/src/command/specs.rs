@@ -14,8 +14,8 @@ use witty_core::FocusDir;
 use witty_protocol::SplitDir;
 
 use super::rules::{
-    focus, go_to, in_workspace, keys, only_tab_refusal, opens, promotable_pane, tab, tab_left,
-    tab_right, tab_to_new_window,
+    adjacent, arrange, focus, go_to, in_workspace, keys, only_tab_refusal, opens, promotable_pane,
+    swap, tab, tab_left, tab_right, tab_to_new_window,
 };
 use super::{Command, WindowFacts, only_tab};
 
@@ -212,16 +212,16 @@ commands! {
         letter('d');
     /// Focus the pane to the left.
     FocusLeft: "Focus Left", Action::FocusLeft,
-        |f| focus(f).map(|_| Command::FocusPane(FocusDir::Left));
+        |f| adjacent(f,FocusDir::Left).map(Command::FocusPane) => letter('l');
     /// Focus the pane to the right.
     FocusRight: "Focus Right", Action::FocusRight,
-        |f| focus(f).map(|_| Command::FocusPane(FocusDir::Right));
+        |f| adjacent(f,FocusDir::Right).map(Command::FocusPane) => letter('r');
     /// Focus the pane above.
     FocusUp: "Focus Up", Action::FocusUp,
-        |f| focus(f).map(|_| Command::FocusPane(FocusDir::Up));
+        |f| adjacent(f,FocusDir::Up).map(Command::FocusPane) => letter('u');
     /// Focus the pane below.
     FocusDown: "Focus Down", Action::FocusDown,
-        |f| focus(f).map(|_| Command::FocusPane(FocusDir::Down));
+        |f| adjacent(f,FocusDir::Down).map(Command::FocusPane) => letter('d');
     /// Go to the next tab.
     NextTab: "Next Tab", Action::NextTab,
         |f| (f.has_workspace && f.tabs.len() > 1).then_some(Command::CycleTab { forward: true });
@@ -275,6 +275,37 @@ commands! {
     PromoteScratch: "Promote Scratch to Tab", Action::PromoteScratch,
         |f| (f.has_workspace && f.has_scratch).then_some(Command::PromoteScratch) =>
         short("Promote to Tab"), letter('p');
+    /// Review a current-tab broadcast or stop one in progress.
+    BroadcastInput: "Broadcast Input…", Action::BroadcastInput,
+        |f| promotable_pane(f).map(|_| Command::BroadcastInput) => letter('b');
+    /// Pick a peer in this tab.
+    StackWith: "Stack with…", Action::StackWith,
+        |f| promotable_pane(f).map(Command::StackWith) => letter('t');
+    /// Raise a pane over the tiled area.
+    FloatPane: "Float", Action::FloatPane,
+        |f| arrange(f,witty_protocol::PaneAction::Float) => letter('o');
+    /// Keep a floating pane above the other floats.
+    PinPane: "Pin", Action::PinPane,
+        |f| arrange(f,witty_protocol::PaneAction::Pin) => letter('i');
+    /// Restore the original split position.
+    DockPane: "Dock", Action::DockPane,
+        |f| arrange(f,witty_protocol::PaneAction::Dock) => letter('k');
+    /// Temporarily show the keyboard's split pane alone.
+    ZoomPane: "Zoom Pane", Action::ZoomPane,
+        |f| promotable_pane(f).map(Command::ZoomPane) =>
+        letter('z');
+    /// Exchange the selected pane with its neighbor.
+    SwapLeft: "Swap Left", Action::SwapLeft,
+        |f| swap(f,FocusDir::Left) => letter('l');
+    /// Exchange the selected pane with its neighbor.
+    SwapRight: "Swap Right", Action::SwapRight,
+        |f| swap(f,FocusDir::Right) => letter('r');
+    /// Exchange the selected pane with its neighbor.
+    SwapUp: "Swap Up", Action::SwapUp,
+        |f| swap(f,FocusDir::Up) => letter('u');
+    /// Exchange the selected pane with its neighbor.
+    SwapDown: "Swap Down", Action::SwapDown,
+        |f| swap(f,FocusDir::Down) => letter('d');
     /// Turn the keyboard's pane into a tab: not the scratch terminal, not a
     /// pane alone in its tab.
     PromotePane: "Promote Pane to Tab", Action::PromotePane,
@@ -374,6 +405,12 @@ commands! {
     /// Manage workspace folders across windows.
     WorkspaceManager: "Workspace Manager…", Action::WorkspaceManager,
         |_| Some(Command::WorkspaceManager) => letter('a');
+    /// Save terminal tabs and profile references.
+    SaveLayout: "Save Layout…", Action::SaveLayout,
+        |f| in_workspace(f,Command::SaveLayout) => letter('l');
+    /// Start a fresh workspace from a reviewed layout.
+    OpenLayout: "Open Layout…", Action::OpenLayout,
+        |f| in_workspace(f,Command::OpenLayout) => letter('u');
     /// Rename this window's workspace.
     RenameWorkspace: "Rename Workspace…", Action::RenameWorkspace,
         |f| in_workspace(f, Command::RenameWorkspace) =>

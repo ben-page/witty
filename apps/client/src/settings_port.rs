@@ -23,6 +23,8 @@ type WakeSlot = Arc<Mutex<Option<SharedWake>>>;
 /// could not start, which is logged) it saves nothing and is not running, so
 /// the window says so at its first Save and lets the port go.
 pub struct SettingsFilePort {
+    #[cfg(target_os = "linux")]
+    config: PathBuf,
     file: Option<SettingsFile>,
     state_dir: PathBuf,
     wake: WakeSlot,
@@ -56,6 +58,8 @@ impl SettingsFilePort {
             .inspect_err(|e| tracing::warn!(error = %e, "settings changes will not be saved"))
             .ok();
         Self {
+            #[cfg(target_os = "linux")]
+            config: path.to_owned(),
             file,
             state_dir,
             wake,
@@ -64,6 +68,11 @@ impl SettingsFilePort {
 }
 
 impl SettingsPort for SettingsFilePort {
+    #[cfg(target_os = "linux")]
+    fn login_start(&self, want: Option<bool>) -> Option<witty_ui::LoginReply> {
+        Some(crate::autostart::request(self.config.clone(), want))
+    }
+
     fn discover(&self, installed: witty_config::Installed) {
         if let Some(file) = &self.file {
             file.discover(installed, self.state_dir.clone());
@@ -224,6 +233,8 @@ mod tests {
         // A port with no file never had a thread: it accepts no save and is
         // not running.
         let none = SettingsFilePort {
+            #[cfg(target_os = "linux")]
+            config: path,
             file: None,
             state_dir: PathBuf::default(),
             wake: WakeSlot::default(),

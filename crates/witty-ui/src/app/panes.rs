@@ -188,6 +188,7 @@ impl ClientApp {
     fn pane_overlays(&mut self, ui: &mut Ui, laid: LaidOut) {
         self.draw_lines(ui);
         self.draw_tab_scrollbars(ui);
+        self.draw_layers(ui);
         // The scratch terminal covers the tab's bars under it; its own bar
         // comes after, over its fill.
         self.draw_scratch(ui);

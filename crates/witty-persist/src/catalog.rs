@@ -2,6 +2,7 @@
 //! Each root owns its own results so overlapping roots and direct entries can be removed independently.
 
 mod scan;
+mod templates;
 #[cfg(test)]
 mod tests;
 
@@ -18,6 +19,8 @@ use crate::versioned::{JsonFormat, VersionedJsonFile, no_older_version};
 
 #[derive(Default, Serialize, Deserialize)]
 struct Index {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    layouts: BTreeMap<String, Vec<templates::Node>>,
     roots: BTreeMap<String, BTreeSet<String>>,
     manual: BTreeSet<String>,
     hidden: BTreeSet<String>,
@@ -30,6 +33,11 @@ impl Index {
             self.manual.append(entries);
         }
         WorkspaceCatalog {
+            layouts: self
+                .layouts
+                .into_iter()
+                .map(|(name, nodes)| (name, nodes.into_iter().map(Into::into).collect()))
+                .collect(),
             roots: self.roots.into_keys().collect(),
             folders: self.manual,
             hidden: self.hidden,
@@ -96,6 +104,7 @@ impl JsonWorkspaceCatalog {
         let mut warning = None;
         let index = match request {
             Request::Load => self.load()?,
+            Request::SaveLayout(name, nodes) => self.save_layout(name, nodes)?,
             Request::AddRoot(path) => {
                 let root = scan::directory(&path)?;
                 let previous = self.load()?;

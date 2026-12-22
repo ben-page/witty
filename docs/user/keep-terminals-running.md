@@ -16,6 +16,20 @@ Witty never saves the screen or scrollback in the layout. **Upgrade…** can pas
 server. Crash protection requires `witty-keeper` to be installed, to have started the server and to still be
 running. Without it, a crash ends programs and you get fresh shells on restart.
 
+## Start at desktop login on Linux
+
+In **Settings › Workspaces**, select **Start Witty server at login**. This is off by default.
+Changing the checkbox takes effect immediately, even if you later cancel edits to the settings
+file. The next time you log in, your desktop starts the server without opening a window.
+Saved terminals start fresh shells. Their shell startup files run as usual. Commands from
+the layout wait for you to review them. If there are no terminals to restore and no window
+connects during the startup wait, the server exits.
+
+Clear the checkbox to remove the entry. This leaves running terminals alone. Witty manages
+only its own `autostart/witty-server.desktop` under your desktop configuration folder,
+usually `~/.config`. If you edit that file or move Witty, check the entry yourself. Witty
+leaves a different entry in place.
+
 ## Run this again?
 
 When a fresh shell replaces a command or agent, Witty holds the command for you. For a known Claude Code

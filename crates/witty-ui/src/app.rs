@@ -43,7 +43,7 @@
 //! window's facts for them), `close` (closing tabs, panes and an Overview row's
 //! terminal, and the question the server's answer asks), `profiles` (starting a launch), `requests`
 //! (asking the server for the selected text and the word at a click),
-//! `dialog` (the modal dialogs' type), `dialogs` (their dispatcher),
+//! `layers` (stack and float controls), `layouts` (workspace templates), `broadcast` (current-tab input review and delivery), `dialog` (the modal dialogs' type), `dialogs` (their dispatcher),
 //! `dialog_slot` (the one owner of opening and closing them), `dialog_frame`
 //! (the frame they share), `help` (the Help menu's dialogs), `tab_markers`
 //! (the Tab markers legend), `consent`, `held_dialog`, `name_dialog`,
@@ -107,6 +107,7 @@ mod activity;
 mod activity_tests;
 mod banner;
 mod bindings;
+mod broadcast;
 mod chrome;
 mod client_state;
 mod close;
@@ -153,6 +154,8 @@ mod key_text_tests;
 #[cfg(test)]
 mod keypad_tests;
 mod keys;
+mod layers;
+mod layouts;
 mod link_pill;
 mod link_worker;
 mod links;
@@ -432,6 +435,8 @@ pub struct ClientApp {
     /// Whether a refusal to save over a newer client-state file has been warned about.
     client_state_newer: Arc<witty_core::NewerOnce>,
 
+    /// The reviewed panes, only during an active broadcast.
+    broadcast: Option<broadcast::Review>,
     /// The open dialog: opened and closed only through `dialog_slot`.
     dialog: dialog_slot::DialogSlot,
     /// About's icon, loaded the first time About opens.
@@ -569,6 +574,7 @@ impl ClientApp {
     /// (tokens, launches, a dropped tab, the title) read neither. The tests'
     /// harness's hidden and shown window passes run it through `logic_frame`.
     fn frame_free_logic(&mut self, ctx: &egui::Context, now: Instant) {
+        self.check_broadcast();
         self.refresh_overview();
         self.send_seen(ctx, now);
         self.report_window_focus(ctx);

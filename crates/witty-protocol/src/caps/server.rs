@@ -116,7 +116,24 @@ pub fn validate_server_msg(msg: &ServerMsg) -> Result<(), CapError> {
         ServerMsg::GitEvent {
             operation, event, ..
         } => check_git_event(*operation, event),
-        ServerMsg::Workspace(w) => w.terminals.iter().try_for_each(check_terminal_view),
+        ServerMsg::Workspace(w) => {
+            // Each terminal has at most one layer entry and one leaf. Its
+            // binary split tree has fewer internal nodes than leaves.
+            let layers = w.tabs.iter().map(|t| t.layers.len()).sum();
+            let nodes = w
+                .tabs
+                .iter()
+                .filter_map(crate::TabView::layout)
+                .map(|layout| layout.nodes.len())
+                .sum();
+            check_len(
+                "workspace pane layers",
+                layers,
+                crate::MAX_WORKSPACE_TERMINALS,
+            )?;
+            check_len("workspace layout nodes", nodes, crate::MAX_LAYOUT_NODES)?;
+            w.terminals.iter().try_for_each(check_terminal_view)
+        }
         ServerMsg::Overview(view) => check_overview(view),
         // Each field of these caps itself; no rule spans fields.
         ServerMsg::Raise { .. }
@@ -161,6 +178,7 @@ pub fn validate_server_msg(msg: &ServerMsg) -> Result<(), CapError> {
         | ServerMsg::GitChanged { .. }
         | ServerMsg::Installed { .. }
         | ServerMsg::GitExpired { .. }
+        | ServerMsg::LayoutPanels { .. }
         | ServerMsg::HostingResult { .. }
         | ServerMsg::Placed { .. } => Ok(()),
     }

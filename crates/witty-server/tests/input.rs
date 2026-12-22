@@ -161,3 +161,64 @@ fn updates_carry_row_starts() {
             && u.oldest.screen == ScreenView::Primary
     });
 }
+
+#[test]
+fn broadcast_checks_the_review_and_encodes_each_recipient_once() {
+    use common::{leaves, script, written};
+    use witty_protocol::{BroadcastChoice::*, BroadcastInput, SplitDir, StatusView, WireText};
+    let (server, spawner) = TestServer::scripted();
+    let (mut c, first) = attach(&server);
+    c.send(&ClientMsg::Split {
+        term: TerminalId(first),
+        dir: SplitDir::Right,
+    });
+    let view = c.wait_workspace(|w| leaves(&w.tabs[0]).len() == 2);
+    let second = leaves(&view.tabs[0])[1];
+    let panes = [
+        (TerminalId(first), Selected),
+        (TerminalId(second), Selected),
+    ];
+    let msg = |members: [_; 2], input| ClientMsg::Broadcast {
+        tab: view.tabs[0].id,
+        focused: view.tabs[0].focused().expect("focused pane"),
+        members: members.into(),
+        input,
+    };
+    let typed = || BroadcastInput::Text(WireText::cut("a".to_owned()));
+    let (mut other, _) = attach(&server);
+    other.send(&ClientMsg::WindowFocused { focused: true });
+    other.send(&msg(panes, typed()));
+    other.sync();
+    c.send(&ClientMsg::WindowFocused { focused: false });
+    c.send(&msg(panes, typed()));
+    c.send(&ClientMsg::WindowFocused { focused: true });
+    c.send(&msg([panes[0], panes[0]], typed()));
+    c.send(&msg([panes[0], (panes[1].0, Unchecked)], typed()));
+    script(&spawner, first).output(b"\x1b[?2004hready");
+    c.wait_screen(first, "ready");
+    // The first program has stopped reading. The router must still
+    // deliver every event to the second before we drain the first.
+    script(&spawner, first).stall_input();
+    c.send(&msg(panes, typed()));
+    c.send(&msg(panes, BroadcastInput::Key(key('b'))));
+    c.send(&msg(
+        panes,
+        BroadcastInput::Paste(WireText::cut("xyz".to_owned())),
+    ));
+    c.sync();
+    assert_eq!(written(&spawner, second), "abxyz");
+    assert_eq!(written(&spawner, first), "ab\x1b[200~xyz\x1b[201~");
+
+    script(&spawner, first).output(b"\x1b]7501;state=blocked:app=demo\x1b\\");
+    c.wait_workspace(|w| w.tabs[0].status == StatusView::NeedsYou);
+    c.send(&msg(panes, typed()));
+    c.send(&ClientMsg::Split {
+        term: TerminalId(second),
+        dir: SplitDir::Down,
+    });
+    c.wait_workspace(|w| leaves(&w.tabs[0]).len() == 3);
+    c.send(&msg(panes, typed()));
+    c.sync();
+    assert_eq!(written(&spawner, first), "");
+    assert_eq!(written(&spawner, second), "");
+}

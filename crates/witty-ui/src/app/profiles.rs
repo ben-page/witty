@@ -9,6 +9,16 @@ use crate::profiles::{Launch, launch_spec, profile_of, split_launch};
 impl ClientApp {
     /// Starts what a launch command asked for.
     pub(super) fn start(&mut self, l: Launch) {
+        if matches!(
+            l,
+            Launch::Split { .. }
+                | Launch::Terminal {
+                    place: LaunchPlace::Split { .. },
+                    ..
+                }
+        ) {
+            self.mirror.restore_panes();
+        }
         match l {
             Launch::Terminal {
                 profile,

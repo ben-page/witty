@@ -39,6 +39,7 @@ pub(super) fn workspace(
         tabs: tabs
             .into_iter()
             .map(|t| SavedTab {
+                layers: Vec::new(),
                 id: None,
                 content: witty_core::TabContent::Terminals {
                     layout: SavedPane::Leaf(t),

@@ -46,11 +46,14 @@ mod promote;
 mod restore;
 mod scratch;
 mod start;
+mod swap;
+mod templates;
 mod windows;
 mod workspaces;
 
 use names::NameGen;
 pub use restore::{LATE_ID_ROOM, Taken};
+pub use templates::LaunchNode;
 pub use workspaces::WorkspaceDest;
 
 /// A side effect the adapter layer must carry out after a model change.
@@ -634,6 +637,7 @@ impl Model {
                         layout.terminals()[0]
                     };
                 }
+                tab.normalize_layers();
             }
             Removal::WasLast => {
                 wk.tabs.remove(idx);
@@ -917,6 +921,7 @@ impl Model {
             if let TabContent::Terminals { focused, .. } = &mut wk.tabs[idx].content {
                 *focused = t;
             }
+            wk.tabs[idx].raise_member(t);
             wk.active_tab = idx;
             vec![Effect::WorkspaceChanged(ws)]
         })

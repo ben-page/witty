@@ -77,15 +77,21 @@ fn every_action_is_in_one_group() {
             Action::QuitAll
         ]
     );
-    // The actions no menu places, in `Action::ALL` order; the tab style
-    // ones moved here when the Tab menu dropped its Tab Style submenu.
+    for action in [
+        Action::FocusLeft,
+        Action::FocusRight,
+        Action::FocusUp,
+        Action::FocusDown,
+    ] {
+        assert!(
+            groups[2].actions.contains(&action),
+            "{action:?} belongs to Pane"
+        );
+    }
+    // The actions no menu places, in `Action::ALL` order.
     assert_eq!(
         groups[6].actions,
         [
-            Action::FocusLeft,
-            Action::FocusRight,
-            Action::FocusUp,
-            Action::FocusDown,
             Action::NextTab,
             Action::PrevTab,
             Action::ScrollPageUp,

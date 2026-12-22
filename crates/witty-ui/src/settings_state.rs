@@ -207,8 +207,7 @@ impl SettingsState {
         self.port.is_some()
     }
 
-    /// The port, until the window let it go: for a test to reach its fake.
-    #[cfg(test)]
+    /// The settings adapter until the window let it go.
     pub(crate) fn port(&self) -> Option<&dyn SettingsPort> {
         self.port.as_deref()
     }

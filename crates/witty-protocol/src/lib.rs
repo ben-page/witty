@@ -42,15 +42,16 @@ pub use caps::{
 pub use framing::{FrameReader, cap_refusal, encoded_len, write_client_msg, write_msg};
 pub use keys::{KeyCode, KeyEvent, KeyKind, KeyName};
 pub use messages::{
-    ActivityEntryView, AgentView, AttachTo, AttentionView, BranchView, ClientEnv, ClientMsg,
-    ClientPrefs, CloseTarget, ConsentChoice, ConsentView, ContextView, CrashProtectionOffView,
-    CursorShape, CursorView, DesktopServicesView, EntryStateView, GitAnswer, GitCommit, GitFile,
-    GitOpen, GitOperationView, GitPageView, GitQuery, GitRefKind, GitReference, GitSnapshot,
-    GitWorktree, HandoffRequest, InstalledAgent, InstalledShell, LAUNCH_TOKEN_VAR, LaunchCwd,
-    LaunchPlace, LaunchSpec, LayoutError, LayoutNode, LayoutView, LinkTargetView, LinkView,
-    MAX_INSTALLED, MAX_LAYOUT_DEPTH, Modes, MouseEvent, MouseKind, MouseMode, NotificationView,
-    NotifySourceView, OccasionView, OverviewRequest, OverviewTab, OverviewTerminal, OverviewView,
-    OverviewWorkspace, PlacedView, ScratchView, ServerMsg, SessionId, SessionView, SplitDir,
+    ActivityEntryView, AgentView, AttachTo, AttentionView, BranchView, BroadcastChoice,
+    BroadcastInput, ClientEnv, ClientMsg, ClientPrefs, CloseTarget, ConsentChoice, ConsentView,
+    ContextView, CrashProtectionOffView, CursorShape, CursorView, DesktopServicesView,
+    EntryStateView, GitAnswer, GitCommit, GitFile, GitOpen, GitOperationView, GitPageView,
+    GitQuery, GitRefKind, GitReference, GitSnapshot, GitWorktree, HandoffRequest, InstalledAgent,
+    InstalledShell, LAUNCH_TOKEN_VAR, LaunchCwd, LaunchPlace, LaunchSpec, LayoutError,
+    LayoutLaunch, LayoutNode, LayoutView, LinkTargetView, LinkView, MAX_INSTALLED,
+    MAX_LAYOUT_DEPTH, Modes, MouseEvent, MouseKind, MouseMode, NotificationView, NotifySourceView,
+    OccasionView, OverviewRequest, OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace,
+    PaneAction, PaneLayer, PlacedView, ScratchView, ServerMsg, SessionId, SessionView, SplitDir,
     StatusView, TabContentView, TabId, TabView, TermUpdate, TerminalId, TerminalView, UrgencyView,
     WindowId, WindowModeView, WorkspaceId, WorkspaceSummary, WorkspaceTarget, WorkspaceView,
 };
@@ -152,4 +153,6 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 /// - 54: missing upstreams, folder deletions and repository fetch preferences.
 /// - 55: reviewed Trash action for a standalone nested repository.
 /// - 56: `ClientMsg::Resize` includes the measured physical cell size. `TermUpdate` can carry visible images.
-pub const PROTO_VERSION: u32 = 56;
+/// - 57: pane layers, swaps, broadcasts and reviewed layout launches. The terminal view now carries the
+///   folder in both the workspace and Overview.
+pub const PROTO_VERSION: u32 = 57;

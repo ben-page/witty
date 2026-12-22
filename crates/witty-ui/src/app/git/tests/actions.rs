@@ -697,3 +697,103 @@ fn rejected_publication_offers_a_reviewed_fetch_before_comparing() {
     assert_eq!(range.range.from.as_deref(), Some("a".repeat(40).as_str()));
     assert_eq!(range.range.to.as_str(), "b".repeat(40));
 }
+
+#[test]
+fn retry_a_profile_rechecks_the_checkout_without_repeating_the_git_write() {
+    use witty_protocol::{GitRefKind, GitReference, GitWorktree, write::manage};
+    let mut app = ready();
+    let tab = TabId(9);
+    let workspace = app.git.workspace.unwrap();
+    let path = WirePath::new("/agent").unwrap();
+    let mut profile = witty_config::Profile::default();
+    profile.name = "Editor".into();
+    app.settings.get_mut().profiles = vec![profile.clone()];
+    let view = app.git.views.get_mut(&tab).unwrap();
+    let data = &mut view.board.as_mut().unwrap().data;
+    data.references = [GitReference {
+        kind: GitRefKind::Branch,
+        name: WireText::cut("feature"),
+        oid: Some(WireText::cut("a".repeat(40))),
+    }]
+    .into();
+    let mut checked = data.clone();
+    checked.worktrees = [GitWorktree {
+        path: path.clone(),
+        branch: WireText::cut("feature"),
+        locked: false,
+        prunable: false,
+    }]
+    .into();
+    let state = app
+        .git
+        .edits
+        .get_mut(&(workspace, tab, view.folder.clone()))
+        .unwrap();
+    state.manage.draft.choose(&profile, None);
+    app.git_action(
+        write::Intent::Manage(manage::Request::Add {
+            row: 0,
+            path: path.clone(),
+            local: None,
+        })
+        .into(),
+        1.,
+    );
+    let request = action(&app).0;
+    event(
+        &mut app,
+        request,
+        Event::Review(Box::new(Review {
+            folder: WirePath::new("/repo").unwrap(),
+            title: WireText::cut("Create linked worktree"),
+            description: WireText::cut("/agent"),
+            confirm: WireText::cut("Create"),
+            destructive: false,
+        })),
+    );
+    app.frame(FrameIn::idle());
+    click(&mut app, "Create");
+    assert_eq!(action(&app).2, Command::Confirm(55));
+    event(
+        &mut app,
+        request,
+        Event::Finished(Box::new(Outcome {
+            success: true,
+            refresh: true,
+            open: Some(path.clone()),
+            ..Outcome::default()
+        })),
+    );
+    app.frame(FrameIn::idle());
+    for attempt in 0..2 {
+        if attempt == 1 {
+            click(&mut app, "Retry Editor");
+        }
+        let (refresh, query) = read_sent(&app);
+        assert_eq!(query, GitQuery::Refresh);
+        app.handle(ServerMsg::GitResult {
+            workspace,
+            tab,
+            request: refresh,
+            answer: GitAnswer::Snapshot(checked.clone()),
+        });
+        app.frame(FrameIn::idle());
+        app.frame(FrameIn::idle());
+        let sent = app.take_sent();
+        assert!(
+            !sent
+                .iter()
+                .any(|m| matches!(m, ClientMsg::GitAction { .. }))
+        );
+        let launches: Vec<_> = sent
+            .iter()
+            .filter_map(|m| match m {
+                ClientMsg::Launch { spec, .. } => Some(spec),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(launches.len(), 1, "{sent:?}");
+        assert_eq!(launches[0].profile.as_str(), "Editor");
+        assert_eq!(launches[0].cwd, LaunchCwd::Path(path.clone()));
+    }
+}

@@ -48,6 +48,13 @@ impl Held {
     /// once for `w`. Dropping the rest, not only what does not fit, keeps a later command from running without one sent
     /// before it.
     pub(in crate::router) fn hold(&mut self, w: WindowId, msg: ClientMsg) {
+        // Broadcast requires live ownership and focus. Never replay one after a handoff.
+        if matches!(
+            msg,
+            ClientMsg::Broadcast { .. } | ClientMsg::OpenLayout { .. }
+        ) {
+            return;
+        }
         let text = text_len(&msg);
         let h = self.windows.entry(w).or_default();
         if h.full || h.commands >= HELD_COMMANDS || h.text.saturating_add(text) > MAX_PASTE {

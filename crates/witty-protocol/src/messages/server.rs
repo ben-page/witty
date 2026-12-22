@@ -330,6 +330,13 @@ pub enum ServerMsg {
         /// Bounded hosting answer.
         answer: Box<crate::hosting::HostingAnswer>,
     },
+    /// Apply a template's panel choices to the new terminals only.
+    LayoutPanels {
+        /// New workspace.
+        workspace: WorkspaceId,
+        /// Launch order and per-terminal activity panel setting.
+        choices: crate::WireVec<(TerminalId, bool), { crate::MAX_WORKSPACE_TERMINALS }>,
+    },
 }
 
 impl ServerMsg {

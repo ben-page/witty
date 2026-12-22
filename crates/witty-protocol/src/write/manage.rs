@@ -92,7 +92,7 @@ pub enum Request {
         row: u32,
         /// New absolute folder.
         path: WirePath,
-        /// New tracking branch when starting from a remote.
+        /// New local branch from this base. Tracks its source only for a remote branch.
         local: Option<Name>,
     },
     /// Update a linked checkout.
@@ -303,11 +303,11 @@ impl Request {
                 row: reference(
                     basis,
                     *row,
-                    &[if local.is_some() {
-                        RemoteBranch
+                    if local.is_some() {
+                        &[Branch, RemoteBranch]
                     } else {
-                        Branch
-                    }],
+                        &[Branch]
+                    },
                 )?,
                 path: path.to_string(),
                 local: local.as_ref().map(ToString::to_string),

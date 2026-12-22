@@ -76,6 +76,8 @@ impl ClientApp {
             Command::FileBrowser(term) => self.open_repository(term, true),
             Command::CloseTerminal(term) => self.close_terminal(term),
             Command::WorkspaceManager => self.open_workspace_manager(),
+            Command::SaveLayout => self.layout_picker(true),
+            Command::OpenLayout => self.layout_picker(false),
             Command::OpenOverview => self.toggle_overview(),
             Command::CloseWindow => {
                 if !self.guard_window_close() {
@@ -91,6 +93,9 @@ impl ClientApp {
             Command::OpenSettings => self.open_settings(),
             Command::ToggleScratch => self.send(ClientMsg::ToggleScratch),
             Command::PromoteScratch => self.promote_scratch(),
+            Command::StackWith(term) => self.pick_stack(term),
+            Command::ArrangePane(term, action) => self.arrange_pane(term, action),
+            Command::ZoomPane(term) => self.zoom_pane(term),
             Command::PromotePane(term) => self.promote_pane(term),
             Command::MoveTabToNewWindow(tab) => self.move_tab_to_new_window(tab),
             Command::ResizeMode => self.toggle_resize_mode(),
@@ -135,12 +140,32 @@ impl ClientApp {
             | Command::MoveTabToWorkspace(..)
             | Command::MovePaneToWorkspace(..) => self.run_workspace_command(cmd),
             Command::ToggleActivityPanel(term) => self.toggle_activity_panel(term),
-            Command::FocusPane(dir) => self.move_focus(dir),
+            Command::FocusPane(term) => self.focus_pane(term),
+            Command::SwapPanes(tab, first, second) => self.swap_panes(tab, first, second),
+            Command::BroadcastInput => self.toggle_broadcast(),
             Command::CycleTab { forward } => self.cycle_tab(forward),
             Command::ScrollPage { term, up } => self.scroll_page(term, up),
             Command::ToggleMenuMode => self.toggle_menu_mode(),
             Command::ToggleWittyMode => self.toggle_witty_mode(),
             Command::RenameTab(tab) => self.ask_rename_tab(tab),
+        }
+    }
+
+    fn focus_pane(&mut self, term: TerminalId) {
+        if self
+            .mirror
+            .active_tab()
+            .is_some_and(|tab| crate::command::tab_terms(tab).any(|t| t == term))
+        {
+            self.focus(term);
+        }
+    }
+
+    fn swap_panes(&mut self, tab: TabId, first: TerminalId, second: TerminalId) {
+        if self.mirror.active_tab_id() == Some(tab) {
+            self.stop_broadcast();
+            self.mirror.restore_panes();
+            self.send(ClientMsg::SwapPanes { tab, first, second });
         }
     }
 
@@ -274,6 +299,7 @@ impl ClientApp {
             focused_alone: ws
                 .zip(self.mirror.focused())
                 .is_some_and(|(w, t)| only_terminal(&w.tabs, t)),
+            split_rects: self.mirror.split_rects(),
             focused_alone_in_tab: ws
                 .zip(self.mirror.focused())
                 .is_some_and(|(w, t)| alone_in_tab(&w.tabs, t)),
@@ -461,6 +487,94 @@ mod tests {
         app.run(Command::SelectAll(t(1)));
         let r = ranges(app.take_sent());
         assert_eq!(r[0].start, Pos::new(ScreenView::Alternate, 0, 40));
+    }
+
+    #[test]
+    fn zoom_pane_preserves_the_tree_and_restores_both_rectangles() {
+        let mut app = ClientApp::keyboard_on_1();
+        app.relayout();
+        let initial = app.mirror.panes().copied().collect::<Vec<_>>();
+        let layout = app.mirror.active_layout().cloned();
+        app.run_action(Action::ZoomPane);
+        app.relayout();
+        assert_eq!(app.mirror.panes().count(), 1);
+        assert_eq!(app.mirror.panes().next().unwrap().outer, app.mirror.area());
+        assert_eq!(app.mirror.separators().len(), 0);
+        assert_eq!(app.mirror.active_layout(), layout.as_ref());
+        let view = app.mirror.workspace().unwrap().clone();
+        app.show(view);
+        assert_eq!(app.mirror.panes().count(), 1);
+        app.run(Command::ZoomPane(t(1)));
+        app.relayout();
+        assert_eq!(app.mirror.panes().copied().collect::<Vec<_>>(), initial);
+        assert_eq!(app.mirror.separators().len(), 1);
+    }
+
+    #[test]
+    fn zoom_pane_targets_an_existing_pane_and_ends_on_directional_focus() {
+        let mut app = ClientApp::keyboard_on_1();
+        app.zoom_pane(t(99));
+        app.relayout();
+        assert_eq!(app.mirror.panes().count(), 2);
+        app.zoom_pane(t(2));
+        app.relayout();
+        assert_eq!(app.mirror.focused(), Some(t(2)));
+        assert_eq!(app.mirror.panes().next().unwrap().term, t(2));
+        app.run_action(Action::FocusLeft);
+        app.relayout();
+        assert_eq!(app.mirror.focused(), Some(t(1)));
+        assert_eq!(app.mirror.panes().count(), 2);
+    }
+
+    #[test]
+    fn zoom_pane_ends_on_membership_and_tab_changes() {
+        let mut app = ClientApp::keyboard_on_1();
+        app.zoom_pane(t(1));
+        app.relayout();
+        assert_eq!(app.mirror.panes().count(), 1);
+        app.show(split(SplitDir::Right, t(1), t(3)));
+        assert_eq!(app.mirror.panes().count(), 2);
+        app.zoom_pane(t(1));
+        let original = app.mirror.workspace().unwrap().clone();
+        app.show(ws(&[&[4, 5]]));
+        app.show(original);
+        assert_eq!(app.mirror.panes().count(), 2);
+    }
+
+    #[test]
+    fn zoom_pane_restores_from_the_visible_button() {
+        use super::super::test_support::{FrameIn, text};
+        let mut app = ClientApp::keyboard_on_1();
+        app.run_action(Action::ZoomPane);
+        app.frame(FrameIn::idle());
+        let out = app.frame(FrameIn::idle());
+        let at = text(&out, "Restore Panes").1.center();
+        app.frame(vec![egui::Event::PointerMoved(at)]);
+        for pressed in [true, false] {
+            app.frame(FrameIn::new(vec![crate::test_events::primary(at, pressed)]).after(0.1));
+        }
+        assert_eq!(app.mirror.zoomed(), None);
+        assert_eq!(app.mirror.panes().count(), 2);
+    }
+
+    #[test]
+    fn swap_pane_checks_the_edge_and_restores_the_split_without_changing_focus() {
+        let mut app = ClientApp::keyboard_on_1();
+        app.take_sent();
+        app.run_action(Action::SwapLeft);
+        assert_eq!(app.take_sent(), []);
+        app.run_action(Action::ZoomPane);
+        app.run_action(Action::SwapRight);
+        assert_eq!(app.mirror.zoomed(), None);
+        assert_eq!(app.mirror.focused(), Some(t(1)));
+        assert_eq!(
+            app.take_sent(),
+            [ClientMsg::SwapPanes {
+                tab: app.mirror.active_tab_id().unwrap(),
+                first: t(1),
+                second: t(2),
+            }]
+        );
     }
 
     #[test]

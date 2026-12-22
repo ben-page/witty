@@ -119,6 +119,9 @@ pub(super) fn pane(
             } else {
                 let c = d.category;
                 page_title(ui, c, chrome);
+                if c == Category::Workspaces {
+                    d.login.show(ui);
+                }
                 let mut cx = RowCtx {
                     draft: &mut d.draft,
                     fields: &mut d.fields,

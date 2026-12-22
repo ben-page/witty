@@ -481,6 +481,7 @@ fn widest_terminal_view() -> crate::TerminalView {
         }),
         profile: Some(widest_name()),
         held_command: Some(text_at()),
+        cwd: Some(longest_path()),
     }
 }
 
@@ -502,7 +503,6 @@ fn the_largest_server_views_fit_the_frame() {
     let terminal = crate::OverviewTerminal {
         view: widest_terminal_view(),
         title: widest_name(),
-        cwd: Some(longest_path()),
         attention: crate::AttentionView::Watched,
         looking: true,
         busy: true,
@@ -536,8 +536,19 @@ fn the_largest_server_views_fit_the_frame() {
     let len = framed_len(&overview);
     assert!(len <= MAX_SERVER_FRAME, "the Overview is {len} bytes");
 
-    // The workspace view at every cap: as many tabs and terminals as it may carry, each tab's layout at the node cap.
+    // The workspace view at every cap: as many tabs and terminals as it may carry, the combined layout and layer lists at their caps.
     let tab = crate::TabView {
+        layers: crate::WireVec::try_new(vec![
+            (
+                crate::TerminalId(u64::MAX),
+                crate::PaneLayer::Float {
+                    pinned: true,
+                    order: u16::MAX
+                }
+            );
+            MAX_WORKSPACE_TERMINALS
+        ])
+        .expect("within layer cap"),
         cwd: Some(longest_path()),
         custom_title: true,
         id: crate::TabId(u64::MAX),
@@ -556,10 +567,15 @@ fn the_largest_server_views_fit_the_frame() {
         },
         status: crate::StatusView::NeedsYou,
     };
+    let mut extra_tab = tab.clone();
+    extra_tab.layers = crate::WireVec::default();
+    extra_tab.layout_mut().expect("terminal tab").nodes = crate::WireVec::default();
+    let mut tabs = vec![extra_tab; MAX_WORKSPACE_TABS];
+    tabs[0] = tab;
     let workspace = ServerMsg::Workspace(crate::WorkspaceView {
         id: crate::WorkspaceId(u64::MAX),
         name: widest_name(),
-        tabs: crate::WireVec::try_new(vec![tab; MAX_WORKSPACE_TABS]).expect("within the cap"),
+        tabs: crate::WireVec::try_new(tabs).expect("within the cap"),
         active_tab: u32::MAX,
         scratch: Some(crate::ScratchView {
             term: crate::TerminalId(u64::MAX),
@@ -922,4 +938,53 @@ fn resize_metrics_need_two_nonzero_dimensions() {
     assert!(ok(Some((1, u16::MAX))).is_ok());
     assert!(ok(Some((0, 18))).is_err());
     assert!(ok(Some((9, 0))).is_err());
+}
+
+#[test]
+fn workspace_pane_limits_apply_across_tabs() {
+    let mut tab = crate::TabView {
+        layers: crate::WireVec::try_new(vec![
+            (
+                crate::TerminalId(1),
+                crate::PaneLayer::Float {
+                    pinned: false,
+                    order: 0
+                }
+            );
+            MAX_WORKSPACE_TERMINALS
+        ])
+        .expect("one tab fits"),
+        ..Default::default()
+    };
+    let doubled = |tab: crate::TabView| {
+        ServerMsg::Workspace(crate::WorkspaceView {
+            tabs: [tab.clone(), tab].into(),
+            ..Default::default()
+        })
+    };
+    assert!(matches!(
+        validate_server_msg(&doubled(tab.clone())),
+        Err(CapError::TooLarge {
+            field: "workspace pane layers",
+            ..
+        })
+    ));
+    tab.layers = crate::WireVec::default();
+    tab.content = crate::TabContentView::Terminals {
+        layout: crate::LayoutView {
+            nodes: crate::WireVec::try_new(vec![
+                crate::LayoutNode::Leaf(crate::TerminalId(1));
+                MAX_LAYOUT_NODES
+            ])
+            .expect("one tab fits"),
+        },
+        focused: crate::TerminalId(1),
+    };
+    assert!(matches!(
+        validate_server_msg(&doubled(tab)),
+        Err(CapError::TooLarge {
+            field: "workspace layout nodes",
+            ..
+        })
+    ));
 }

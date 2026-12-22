@@ -259,6 +259,7 @@ fn saved_workspace(name: &str, tabs: usize) -> SavedWorkspace {
         b: Box::new(leaf(SavedTerminal::default())),
     };
     let mut all = vec![SavedTab {
+        layers: Vec::new(),
         id: None,
         content: crate::TabContent::Terminals {
             layout: split,
@@ -267,6 +268,7 @@ fn saved_workspace(name: &str, tabs: usize) -> SavedWorkspace {
         custom_title: Some("servers".to_owned()),
     }];
     all.extend((1..tabs).map(|i| SavedTab {
+        layers: Vec::new(),
         id: None,
         content: crate::TabContent::Terminals {
             layout: leaf(SavedTerminal {

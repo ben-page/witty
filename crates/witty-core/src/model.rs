@@ -199,6 +199,8 @@ pub enum TabContent<L = Layout, F = TerminalId> {
 /// A tab in a workspace.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tab {
+    /// Alternative presentation for members of the canonical split tree.
+    pub layers: Vec<(TerminalId, crate::PaneLayer)>,
     /// The tab's id.
     pub id: TabId,
     /// The tab's contents.
@@ -210,6 +212,7 @@ pub struct Tab {
 impl Tab {
     pub(crate) fn single(id: TabId, focused: TerminalId) -> Self {
         Self {
+            layers: Vec::new(),
             id,
             content: TabContent::Terminals {
                 layout: Layout::leaf(focused),

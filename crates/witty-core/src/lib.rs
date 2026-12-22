@@ -13,6 +13,7 @@ mod elsewhere;
 pub mod git;
 pub mod hosting;
 mod ids;
+mod layers;
 mod layout;
 mod lifecycle;
 mod links;
@@ -39,7 +40,9 @@ pub use agent::{
     IntegrationError, LaunchPlan, LaunchRequest, MAX_ADAPTER_ID, MAX_FIND_DEPTH, MAX_HOOK_PAYLOAD,
     MAX_KEY_LEN, MonitorContext,
 };
-pub use catalog::{CatalogPort, CatalogRequest, WorkspaceCatalog};
+pub use catalog::{
+    CatalogPort, CatalogRequest, TemplateNode, WorkspaceCatalog, valid_template_shape,
+};
 pub use client_state::{
     ClientState, DEFAULT_SCRATCH_HEIGHT, MAX_SCRATCH_HEIGHT, MIN_SCRATCH_HEIGHT, OverviewGrouping,
     OverviewLayout, WorkspacePreferences,
@@ -58,11 +61,12 @@ pub use context::{
 };
 pub use elsewhere::{may_run_elsewhere, runs_elsewhere};
 pub use ids::{ID_LIMIT, IdGen, SessionId, TabId, TerminalId, WindowId, WorkspaceId};
+pub use layers::{PaneAction, PaneLayer, visible_tiles};
 pub use layout::{
     FocusDir, Layout, MAX_SPLIT_DEPTH, MAX_SPLIT_RATIO, MIN_SPLIT_RATIO, Rect, Removal, SplitDir,
     grid_dims,
 };
-pub use lifecycle::{DEFAULT_TITLE, Effect, LATE_ID_ROOM, Model, Taken, WorkspaceDest};
+pub use lifecycle::{DEFAULT_TITLE, Effect, LATE_ID_ROOM, LaunchNode, Model, Taken, WorkspaceDest};
 pub use links::{
     Base, Detected, DetectedKind, LinkTarget, MAX_URI_BYTES, RawLink, Refusal,
     detect as detect_link, host_is_remote, resolve as resolve_link,

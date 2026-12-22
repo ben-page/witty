@@ -64,18 +64,25 @@ pub(super) fn add(
     let from = reference(
         task,
         row,
-        &[if local.is_some() {
-            RemoteBranch
+        if local.is_some() {
+            &[Branch, RemoteBranch]
         } else {
-            Branch
-        }],
+            &[Branch]
+        },
     )?;
     let description = if let Some(name) = local {
         checked::new_name(&task.read, "heads", name)?;
-        format!(
-            "Check out a new local branch {name} at {} in {path}. It will track {}.",
-            from.oid, from.full
-        )
+        if from.kind == RemoteBranch {
+            format!(
+                "Check out a new local branch {name} at {} in {path}. It will track {}.",
+                from.oid, from.full
+            )
+        } else {
+            format!(
+                "Create local branch {name} from {} at {} and check it out in {path}.",
+                from.full, from.oid
+            )
+        }
     } else {
         from.available(task, false)?;
         from.unambiguous(&task.read)?;
@@ -246,16 +253,30 @@ pub(super) fn apply(task: &Task<'_>, request: &Request) -> Result<Success, Probl
             let from = reference(
                 task,
                 *row,
-                &[if local.is_some() {
-                    RemoteBranch
+                if local.is_some() {
+                    &[Branch, RemoteBranch]
                 } else {
-                    Branch
-                }],
+                    &[Branch]
+                },
             )?;
             if let Some(name) = local {
-                task.run(&[
-                    "worktree", "add", "--track", "-b", name, "--", path, &from.full,
-                ])?;
+                if from.kind == RemoteBranch {
+                    task.run(&[
+                        "worktree", "add", "--track", "-b", name, "--", path, &from.full,
+                    ])?;
+                } else {
+                    // Pin the reviewed commit even if the local branch moves while Git starts.
+                    task.run(&[
+                        "worktree",
+                        "add",
+                        "--no-track",
+                        "-b",
+                        name,
+                        "--",
+                        path,
+                        from.oid,
+                    ])?;
+                }
             } else {
                 task.run(&["worktree", "add", "--", path, from.name])?;
             }

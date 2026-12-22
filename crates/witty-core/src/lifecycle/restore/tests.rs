@@ -31,6 +31,7 @@ fn saved_ids_workspace(id: u64, tab_id: u64, terminal: u64) -> SavedWorkspace {
         ..workspace(
             &format!("w{id}"),
             vec![SavedTab {
+                layers: Vec::new(),
                 id: Some(tab_id.into()),
                 ..tab(SavedPane::Leaf(adopted_leaf(terminal, "/a")))
             }],
@@ -263,6 +264,7 @@ fn workspace(name: &str, tabs: Vec<SavedTab>) -> SavedWorkspace {
 
 fn tab(tree: SavedPane) -> SavedTab {
     SavedTab {
+        layers: Vec::new(),
         id: None,
         content: crate::TabContent::Terminals {
             layout: tree,

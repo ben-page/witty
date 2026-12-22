@@ -87,12 +87,15 @@ order:
   **q**.
 - **Edit**: Copy **c**, Paste **p**, Paste Raw **r**, Select All **a**, Find **f**, Select Mode **m**, Font Bigger
   **b**, Font Smaller **s**, Font Reset **0**, Save Font Size as Default **d**, Witty Mode **w**.
-- **Pane**: Split Right **s**, Split Down **d**, Split with Profile **w**, Resize Panes **r**, Promote Pane to Tab
-  **p**, Move Pane to Workspace **m**, Activity panel **a**, Close Pane **c**.
+- In **Pane**, use Split Right **s**, Split Down **d**, Split with Profile **w**, Resize Panes **r**,
+  Zoom Pane **z**, Stack with **t**, Float **o**, Pin **i**, Dock **k**, Broadcast Input **b**,
+  Focus Pane **f**, Swap Pane **n**, Promote Pane to Tab **p**,
+  Move Pane to Workspace **m**, Activity panel **a** or Close Pane **c**.
+  In Focus Pane and Swap Pane use Left **l**, Right **r**, Up **u** or Down **d**.
 - **Tab**: New Tab **n**, New Tab with Profile **w**, Rename Tab **r**, Close Tab **c**, Close Other Tabs **o**, Move
   Tab Left **h**, Move Tab Right **l**, Move Tab to New Window **m**, Go to Tab **g**, Reopen Last Closed **e**,
   Recently Closed **y**, Tab Position **p**.
-- **Workspace**: New Workspace **n**, Rename Workspace **r**, End Workspace **e**, Switch to Workspace **w**,
+- **Workspace**: New Workspace **n**, Save Layout **l**, Open Layout **u**, Rename Workspace **r**, End Workspace **e**, Switch to Workspace **w**,
   Workspace Manager **a**, Open Overview **o**, Move Tab to Workspace **m**, Scratch Terminal **s**, Promote Scratch to Tab **p**.
 - **Help**: Keyboard Shortcuts **k**, User Guides **u**, Tab markers **m**, About Witty **a**.
 
@@ -229,11 +232,12 @@ The menus are by noun.
   its shortcut Ctrl+Comma), Close Window, Quit and End Everything.
 - **Edit**: Copy, Paste, Paste Raw, Select All, Find, Select Mode, Font Bigger, Font Smaller, Font Reset, Save Font
   Size as Default, Witty Mode (checked while on).
-- **Pane**: Split Right, Split Down, Split with Profile, Resize Panes, Promote Pane to Tab (moves the pane out of its
-  split into a new tab after its own), Move Pane to Workspace, Activity panel, Close Pane.
+- **Pane** includes Split Right, Split Down, Split with Profile, Resize Panes,
+  [Zoom Pane, Focus Pane and Swap Pane](workspaces.md#zoom-and-swap-panes), Stack with, Float, Pin, Dock, Broadcast Input, Promote Pane to Tab
+  (moves the pane into a new tab after its own), Move Pane to Workspace, Activity panel and Close Pane.
 - **Tab**: New Tab, New Tab with Profile, Rename Tab, Close Tab, Close Other Tabs, Move Tab Left, Move Tab Right, Move
   Tab to New Window, Go to Tab (marks the active tab), Reopen Last Closed, Recently Closed, Tab Position.
-- **Workspace**: New Workspace, Rename Workspace, End Workspace, Switch to Workspace, Workspace Manager,
+- **Workspace**: New Workspace, Save Layout, Open Layout, Rename Workspace, End Workspace, Switch to Workspace, Workspace Manager,
   Open Overview, Move Tab to Workspace, Scratch Terminal, Promote Scratch to Tab.
 - **Help**: Keyboard Shortcuts (a dialog listing the shortcuts, with a row "Menu chords" for Ctrl or Alt plus a
   menu's letter, shown unless `chord_modifiers` is `[]`, and a row "In the Overview" for the Overview's keys; single
@@ -311,9 +315,9 @@ alternate file) in some terminals. While the second or sixth profile exists, Wit
 still send those keys. To give a chord back to programs, give the profile in that place its own `shortcut`.
 
 These actions have no shortcut until you bind one: `paste_raw` (paste with control characters kept),
-`promote_scratch`, `promote_pane`, `move_tab_to_new_window`, `close_window`, `quit_all`, `resize_left`,
+`promote_scratch`, `stack_with`, `float_pane`, `pin_pane`, `dock_pane`, `broadcast_input`, `zoom_pane`, `swap_left`, `swap_right`, `swap_up`, `swap_down`, `promote_pane`, `move_tab_to_new_window`, `close_window`, `quit_all`, `resize_left`,
 `resize_right`, `resize_up`, `resize_down`, `close_tab`, `rename_tab`,
-`rename_workspace`, `end_workspace` (ends this window's workspace, after asking; see
+`save_layout`, `open_layout`, `rename_workspace`, `end_workspace` (ends this window's workspace, after asking; see
 [ending a workspace](workspaces.md#ending-a-workspace)), `show_shortcuts`, `open_user_guides`,
 `show_tab_markers` (the Tab markers legend), `show_about`, `save_font_size`, `close_other_tabs`, `tab_style_wrap`,
 `tab_style_scroll`, `tab_position_top`, `tab_position_bottom`.

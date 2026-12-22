@@ -72,6 +72,8 @@
 //! variable.
 
 mod args;
+#[cfg(target_os = "linux")]
+mod autostart;
 mod gpu;
 mod handoff;
 mod logging;

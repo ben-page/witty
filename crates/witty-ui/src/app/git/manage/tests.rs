@@ -102,7 +102,7 @@ impl Window {
             if let Some((page, row)) = open {
                 self.state.open(&cx, page, row);
             }
-            action = self.state.draw(ui, &cx);
+            action = self.state.draw(ui, &cx, &[]);
         });
         out.textures_delta.clear();
         (out, action)
@@ -194,4 +194,29 @@ fn polished_branch_form_labels_the_base_and_keeps_actions_together() {
         w.click("Review branch"),
         Some(Intent::Manage(Request::Branch { switch: false, .. }))
     ));
+}
+
+#[test]
+fn checked_out_base_accepts_a_distinct_local_branch_and_reviews_the_commit() {
+    let mut window = Window::new();
+    let out = window.show(Page::Add, 0);
+    text(&out, "Based on");
+    text(&out, "New local branch");
+    window.state.name = "feature/agent".into();
+    window.state.path = "/work/feature".into();
+    let Some(Intent::Manage(Request::Add { row, path, local })) = window.click("Review worktree")
+    else {
+        panic!("expected a new branch");
+    };
+    assert_eq!(row, 0);
+    assert_eq!(path.as_str(), "/work/feature");
+    assert_eq!(local.as_deref(), Some("feature/agent"));
+}
+
+#[test]
+fn new_worktree_offers_profile_selection_but_defaults_to_creation_only() {
+    let mut window = Window::new();
+    let out = window.show(Page::Add, 0);
+    text(&out, "After creation");
+    text(&out, "Create only");
 }

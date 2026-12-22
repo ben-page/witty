@@ -55,6 +55,7 @@ fn terminal_view(id: u64) -> TerminalView {
             session_id: Some(witty_protocol::WireText::cut("s1")),
         }),
         profile: Some(witty_protocol::WireName::cut("Claude Code here")),
+        cwd: None,
         held_command: Some(witty_protocol::WireText::cut("make")),
     }
 }
@@ -63,7 +64,6 @@ fn overview_terminal(id: u64) -> OverviewTerminal {
     OverviewTerminal {
         view: terminal_view(id),
         title: witty_protocol::WireName::cut("zsh"),
-        cwd: Some(witty_protocol::WirePath::new("/home").unwrap()),
         attention: AttentionView::Muted,
         looking: true,
         busy: true,
@@ -124,6 +124,7 @@ fn server_builds_a_workspace_and_its_list() {
         id: WorkspaceId(7),
         name: witty_protocol::WireName::cut("witty"),
         tabs: [TabView {
+            layers: witty_protocol::WireVec::default(),
             id: TabId(1),
             title: witty_protocol::WireName::cut("zsh"),
             content: witty_protocol::TabContentView::Terminals {

@@ -52,6 +52,7 @@ pub(super) type Target = (witty_protocol::WorkspaceId, TabId, Option<WirePath>);
 pub(super) struct State {
     pub stage: super::stage::State,
     pub manage: super::manage::State,
+    pub(super) checkout: Option<super::checkout::Launch>,
     pub integration: super::integration::State,
     pub rewrite: super::rewrite::State,
     pub recovery: super::recovery::State,
@@ -249,6 +250,13 @@ impl State {
                 } else {
                     self.publication_error()
                 };
+                if self
+                    .checkout
+                    .as_mut()
+                    .is_some_and(|launch| !launch.finish(&out))
+                {
+                    self.checkout = None;
+                }
                 self.finished(out.success);
                 refresh = out.refresh;
                 let declined = self.declined_review && !out.refresh && !out.uncertain;

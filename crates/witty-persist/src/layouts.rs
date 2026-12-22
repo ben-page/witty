@@ -31,12 +31,12 @@ impl JsonLayoutStore {
 
 const FILE_NAME: &str = "layouts.json";
 
-/// `layouts.json`, at version 5. Version 2 added each terminal's `id` (ADR-0037); version 3 added each workspace's
+/// `layouts.json`, at version 6. Version 2 added each terminal's `id` (ADR-0037); version 3 added each workspace's
 /// and tab's; version 4 added each workspace's `shown`; version 5 added Git tabs.
 struct LayoutFormat;
 
 impl JsonFormat for LayoutFormat {
-    const VERSION: u32 = 5;
+    const VERSION: u32 = 6;
     const SAVES_BESIDE: bool = true;
     type Body = BodyDto;
 
@@ -48,7 +48,8 @@ impl JsonFormat for LayoutFormat {
             // Version 3 added a workspace's and a tab's optional `id`, which version 2 never wrote: the same.
             // Version 4 added a workspace's `shown`, which defaults to false: an older layout has nothing shown.
             // Version 5 preserves the original terminal representation and adds Git as a separate tab kind.
-            1..=4 => serde_json::to_value(BodyDto::deserialize(body)?),
+            // Version 6 adds optional per-tab pane layers.
+            1..=5 => serde_json::to_value(BodyDto::deserialize(body)?),
             // Version 1 is the first: no older version exists.
             _ => Err(no_older_version(from)),
         }
@@ -83,7 +84,34 @@ struct WorkspaceDto {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum LayerDto {
+    Stack { group: u16, active: bool },
+    Float { pinned: bool, order: u16 },
+}
+
+impl From<witty_core::PaneLayer> for LayerDto {
+    fn from(l: witty_core::PaneLayer) -> Self {
+        match l {
+            witty_core::PaneLayer::Stack { group, active } => Self::Stack { group, active },
+            witty_core::PaneLayer::Float { pinned, order } => Self::Float { pinned, order },
+        }
+    }
+}
+
+impl From<LayerDto> for witty_core::PaneLayer {
+    fn from(l: LayerDto) -> Self {
+        match l {
+            LayerDto::Stack { group, active } => Self::Stack { group, active },
+            LayerDto::Float { pinned, order } => Self::Float { pinned, order },
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
 struct TabDto {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    layers: Vec<(usize, LayerDto)>,
     /// Since version 3.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     id: Option<u64>,
@@ -187,6 +215,11 @@ impl From<&SavedWorkspace> for WorkspaceDto {
 impl From<&SavedTab> for TabDto {
     fn from(t: &SavedTab) -> Self {
         Self {
+            layers: t
+                .layers
+                .iter()
+                .map(|(index, l)| (*index, (*l).into()))
+                .collect(),
             id: t.id.map(TabId::get),
             content: match &t.content {
                 TabContent::Terminals { layout, focused } => TabDtoContent::Terminals {
@@ -290,6 +323,11 @@ impl From<WorkspaceDto> for SavedWorkspace {
 impl From<TabDto> for SavedTab {
     fn from(t: TabDto) -> Self {
         Self {
+            layers: t
+                .layers
+                .into_iter()
+                .map(|(index, l)| (index, l.into()))
+                .collect(),
             id: keep_id(t.id, TabId::from),
             content: match t.content {
                 TabDtoContent::Terminals { tree, focused } => TabContent::Terminals {

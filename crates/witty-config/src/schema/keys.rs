@@ -77,6 +77,16 @@ actions! {
     OpenSettings => "open_settings", "Open the settings.";
     ToggleScratch => "toggle_scratch", "Show or hide the scratch terminal.";
     PromoteScratch => "promote_scratch", "Promote the scratch terminal to a tab.";
+    BroadcastInput => "broadcast_input", "Review or stop broadcast input in the current tab (unbound by default).";
+    StackWith => "stack_with", "Choose a pane to stack with (unbound by default).";
+    FloatPane => "float_pane", "Float a pane in its tab (unbound by default).";
+    PinPane => "pin_pane", "Toggle a floating pane's pin (unbound by default).";
+    DockPane => "dock_pane", "Restore a pane's original slot (unbound by default).";
+    ZoomPane => "zoom_pane", "Zoom a pane or restore the split (unbound by default).";
+    SwapLeft => "swap_left", "Swap the focused pane with the adjacent pane left (unbound by default).";
+    SwapRight => "swap_right", "Swap the focused pane with the adjacent pane right (unbound by default).";
+    SwapUp => "swap_up", "Swap the focused pane with the adjacent pane up (unbound by default).";
+    SwapDown => "swap_down", "Swap the focused pane with the adjacent pane down (unbound by default).";
     PromotePane => "promote_pane", "Turn the focused pane into a new tab (unbound by default).";
     MoveTabToNewWindow => "move_tab_to_new_window", "Move the current tab to a new window.";
     CloseWindow => "close_window", "Close this window.";
@@ -109,6 +119,8 @@ actions! {
     TabPositionBottom => "tab_position_bottom", "Put the tab bar at the bottom of the window (unbound by default).";
     NewWorkspace => "new_workspace", "Start a new workspace.";
     WorkspaceManager => "workspace_manager", "Manage saved and running workspaces.";
+    SaveLayout => "save_layout", "Save a workspace layout (unbound by default).";
+    OpenLayout => "open_layout", "Open a reviewed workspace layout (unbound by default).";
     RenameWorkspace => "rename_workspace", "Rename this window's workspace (unbound by default).";
     EndWorkspace => "end_workspace", "End this window's workspace (unbound by default).";
     ToggleActivityPanel => "toggle_activity_panel", "Show or hide the focused terminal's activity panel.";
@@ -633,7 +645,7 @@ mod tests {
             .collect();
         assert_eq!(default_bindings(), expected);
         assert_eq!(bindings(&KeyOverrides::default()).unwrap(), expected);
-        assert_eq!(Action::ALL.len(), 69);
+        assert_eq!(Action::ALL.len(), 81);
         assert!(
             "open_git"
                 .parse::<Action>()

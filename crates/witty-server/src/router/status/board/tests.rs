@@ -20,6 +20,7 @@ fn tab_status_is_loudest_terminal() {
     let mut layout = Layout::leaf(a);
     assert!(layout.split(a, SplitDir::Right, b));
     let tab = Tab {
+        layers: Vec::new(),
         id: TabId::from(1),
         content: witty_core::TabContent::Terminals { layout, focused: a },
         custom_title: None,

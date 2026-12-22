@@ -152,6 +152,7 @@ impl ClientApp {
             dismissed_escape: false,
             ime: crate::ime::ImeUi::default(),
             system_fonts: p.system_fonts,
+            broadcast: None,
             reported_focus: crate::focus_report::ReportedFocus::default(),
             selection: crate::selection::SelectionState::default(),
             pointer: crate::pointer::PointerState::default(),

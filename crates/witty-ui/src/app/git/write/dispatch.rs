@@ -66,6 +66,13 @@ impl GitUi {
         let command = state.command(intent)?;
         let (request, generation) = match command {
             Command::Reply { .. } | Command::Confirm(_) | Command::Cancel(_) => {
+                if let Some(launch) = &mut state.checkout {
+                    match command {
+                        Command::Confirm(id) if id == state.operation => launch.confirm(),
+                        Command::Cancel(_) => state.checkout = None,
+                        _ => {}
+                    }
+                }
                 state.direct_index = false;
                 state.declined_review =
                     state.review.is_some() && matches!(command, Command::Cancel(_));
@@ -167,6 +174,12 @@ impl State {
     }
 
     fn begin(&mut self, request: u64, view: &View, command: &Command) {
+        self.checkout = match (command, view.board.as_ref()) {
+            (Command::Prepare(Request::Manage(req)), Some(board)) => {
+                self.manage.draft.prepare(&board.data, req)
+            }
+            _ => None,
+        };
         self.generation = view.generation;
         self.recovered = true;
         self.direct_index = index_edit(command);
@@ -187,6 +200,9 @@ impl State {
 
     fn leave(&mut self) {
         self.comparing = None;
+        if let Some(launch) = &mut self.checkout {
+            launch.leave();
+        }
         self.review = None;
         self.prompt = None;
         self.rewrite.reset();
@@ -199,6 +215,7 @@ impl State {
         self.integration.reset();
     }
     pub(in crate::app::git) fn detach(&mut self) {
+        self.checkout = None;
         self.direct_index = false;
         self.recovered = false;
         self.request = None;

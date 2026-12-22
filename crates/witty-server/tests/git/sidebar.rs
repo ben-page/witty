@@ -337,3 +337,58 @@ fn file_browser_picker_stays_separate_from_open_git_for_the_same_root() {
     let git = client.wait_workspace(|w| shows(w, 2, &path));
     assert_eq!(git.tabs[2].title.as_str(), "Git · repo");
 }
+
+#[test]
+fn linked_profiles_survive_a_failed_launch_retry_and_reattach() {
+    use common::{active_terms, args, cwd_of, script};
+    use witty_protocol::{LaunchCwd, LaunchPlace, LaunchSpec, WireName};
+
+    let (_tmp, base) = common::canonical_tempdir();
+    let (api, docs, context) = linked_checkouts(std::path::Path::new(&base));
+    let (server, spawner) = TestServer::scripted_with(|cfg| cfg.context = Box::new(context));
+    let (mut client, _) = attach(&server);
+    let launch = |client: &mut TestClient, path: &std::path::Path, profile: &str| {
+        let cwd = WirePath::new(path.to_str().expect("path")).expect("fits");
+        let tabs = client.workspace.as_ref().expect("workspace").tabs.len();
+        client.send(&ClientMsg::Launch {
+            spec: LaunchSpec {
+                cwd: LaunchCwd::Path(cwd),
+                command: args(&[profile]),
+                profile: WireName::cut(profile),
+                ..LaunchSpec::default()
+            },
+            place: LaunchPlace::NewTab,
+        });
+        let next = client.wait_workspace(|ws| ws.tabs.len() == tabs + 1);
+        active_terms(&next)[0]
+    };
+    let first = launch(&mut client, &api, "Implement");
+    let failed = launch(&mut client, &docs, "Missing");
+    script(&spawner, failed).exit(Some(127));
+    client.wait_workspace(|ws| ws.tabs.len() == 2);
+    assert_eq!(
+        fs::read_to_string(docs.join("file")).expect("staged file"),
+        "docs change\n"
+    );
+    let second = launch(&mut client, &docs, "Document");
+    let id = client.workspace.as_ref().expect("workspace").id;
+    client.send(&ClientMsg::Detach);
+    client.wait_eof();
+    let mut returned = server.connect();
+    let view = returned.wait_workspace(|ws| ws.id == id);
+    assert_eq!(view.tabs.len(), 3);
+    assert_eq!(active_terms(&view), [second]);
+    for (id, profile, folder) in [(first, "Implement", &api), (second, "Document", &docs)] {
+        let terminal = view
+            .terminals
+            .iter()
+            .find(|t| t.id.0 == id)
+            .expect("same terminal");
+        assert_eq!(
+            terminal.profile.as_ref().map(WireName::as_str),
+            Some(profile)
+        );
+        assert_eq!(cwd_of(&spawner, id).as_deref(), folder.to_str());
+    }
+    assert_eq!(spawner.specs().len(), 4, "no extra launch on reattach");
+}

@@ -433,7 +433,7 @@ fn overview_view(workspaces: u64, tabs: u64) -> OverviewView {
             term.view.id = TerminalId::from(n);
             term.view.status = StatusView::Working;
             term.title = WireName::cut(format!("cargo test -p crate-{t}"));
-            term.cwd = WirePath::new(format!("/home/user/src/project-{ws}/crate-{t}"));
+            term.view.cwd = WirePath::new(format!("/home/user/src/project-{ws}/crate-{t}"));
             let mut tab = OverviewTab::default();
             tab.id = TabId::from(n);
             tab.title = term.title.clone();

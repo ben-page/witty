@@ -14,6 +14,7 @@ fn saved_workspace(name: &str, leaves: Vec<SavedTerminal>) -> SavedWorkspace {
         tabs: leaves
             .into_iter()
             .map(|t| SavedTab {
+                layers: Vec::new(),
                 id: None,
                 content: crate::TabContent::Terminals {
                     layout: SavedPane::Leaf(t),

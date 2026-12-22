@@ -46,6 +46,8 @@ pub struct SavedWorkspace {
 /// One saved tab.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SavedTab {
+    /// Layer metadata by leaf index. Never reuse a restored terminal id as a position.
+    pub layers: Vec<(usize, crate::PaneLayer)>,
     /// Its id when it was saved; a restore keeps it. `None` in a layout saved before ids were kept.
     pub id: Option<TabId>,
     /// Split tree and focused leaf index or a Git target with no terminal state.
@@ -416,6 +418,7 @@ mod tests {
                 };
             }
             SavedTab {
+                layers: Vec::new(),
                 id: None,
                 content: crate::TabContent::Terminals {
                     layout: tree,

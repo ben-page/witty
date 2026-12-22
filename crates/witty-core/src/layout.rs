@@ -252,10 +252,20 @@ impl Layout {
     /// to the first in reading order). `None` at the edge or if `from` is absent.
     #[must_use]
     pub fn neighbor(&self, from: TerminalId, dir: FocusDir, area: Rect) -> Option<TerminalId> {
-        let rects = self.rects(area);
+        Self::neighbor_in(&self.rects(area), from, dir)
+    }
+
+    /// Find the same neighbor using the result of [`Self::rects`]. A window
+    /// checking the availability of several actions can reuse its last layout.
+    #[must_use]
+    pub fn neighbor_in(
+        rects: &[(TerminalId, Rect)],
+        from: TerminalId,
+        dir: FocusDir,
+    ) -> Option<TerminalId> {
         let (_, f) = rects.iter().find(|(id, _)| *id == from)?;
         let mut best: Option<(TerminalId, f32)> = None;
-        for (id, r) in &rects {
+        for (id, r) in rects {
             if *id == from {
                 continue;
             }

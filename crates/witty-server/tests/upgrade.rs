@@ -1278,3 +1278,54 @@ mod held;
 mod ops;
 #[path = "upgrade/stop.rs"]
 mod stop;
+
+#[test]
+fn takeover_keeps_the_active_stack_member_and_the_pinned_pane_with_their_shells() {
+    use witty_core::PaneLayer;
+    use witty_protocol::{PaneAction, SplitDir, TerminalId};
+    let older = Older::start(LIVENESS);
+    let mut c = older.server.connect();
+    let (first, _) = first_terminal(&mut c);
+    for _ in 0..2 {
+        c.send(&ClientMsg::Split {
+            term: TerminalId(first),
+            dir: SplitDir::Right,
+        });
+    }
+    let view = c.wait_workspace(|w| w.terminals.len() == 3);
+    let tab = &view.tabs[0];
+    let ids = leaves(tab);
+    let arrange = |i: usize, action| ClientMsg::ArrangePane {
+        tab: tab.id,
+        term: TerminalId(ids[i]),
+        action,
+    };
+    c.send(&arrange(1, PaneAction::StackWith(TerminalId(ids[0]))));
+    c.send(&arrange(2, PaneAction::Float));
+    c.send(&arrange(2, PaneAction::Pin));
+    c.sync();
+    let mut peer = older.request();
+    let state = peer.take_state();
+    let layout = decode_layout(&state.layout).expect("decode transferred layout");
+    let tab = &layout.workspaces[0].tabs[0];
+    let saved = tab
+        .terminals()
+        .into_iter()
+        .filter_map(|t| t.id.map(witty_core::TerminalId::get))
+        .collect::<Vec<_>>();
+    assert_eq!(saved, ids);
+    assert!(ids.iter().all(|id| state.screens.contains_key(id)));
+    let layer = |slot| tab.layers.iter().find(|(i, _)| *i == slot).map(|(_, l)| l);
+    assert!(matches!(
+        layer(0),
+        Some(PaneLayer::Stack { active: false, .. })
+    ));
+    assert!(matches!(
+        layer(1),
+        Some(PaneLayer::Stack { active: true, .. })
+    ));
+    assert!(matches!(
+        layer(2),
+        Some(PaneLayer::Float { pinned: true, .. })
+    ));
+}

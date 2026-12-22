@@ -41,6 +41,7 @@ impl ClientApp {
     /// when last closed in this window; already open, a Quit and End
     /// Everything request raises its list there.
     pub(super) fn open_overview(&mut self, request: OverviewRequest) {
+        self.stop_broadcast();
         if let Some(ov) = &mut self.overview {
             ov.request(request);
         } else {

@@ -50,6 +50,12 @@ pub(super) enum Dialog {
         /// The text being edited.
         text: String,
     },
+    /// Choose a tab member for stacking or direct focus.
+    Stack(TabId, TerminalId),
+    /// Saving or opening a reusable workspace layout.
+    Layout(Box<super::layouts::Picker>),
+    /// The current tab's reviewed recipients.
+    Broadcast(super::broadcast::Review),
     /// The command palette.
     Palette(Palette),
     /// The keyboard shortcuts, as (what, keys) rows built when it opened.

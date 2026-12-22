@@ -61,6 +61,7 @@ impl ClientApp {
             w.scratch.as_ref().is_none_or(|s| s.term != term) && !alone_in_tab(&w.tabs, term)
         });
         if promotable {
+            self.mirror.restore_panes();
             self.send(ClientMsg::PromotePane { term });
         }
     }
@@ -86,6 +87,7 @@ impl ClientApp {
     /// pane (which leaves the scratch shown).
     pub(super) fn give_keyboard(&mut self, term: TerminalId) {
         if self.shown_scratch().is_some_and(|s| s.term == term) {
+            self.stop_broadcast();
             self.scratch.has_keyboard = true;
         } else {
             self.scratch.has_keyboard = false;

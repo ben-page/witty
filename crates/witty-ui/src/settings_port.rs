@@ -11,6 +11,9 @@ use std::any::Any;
 
 use witty_config::{ConfigError, FileRead, SettingEdit};
 
+/// One read or change of the desktop login entry. The window only polls it.
+pub type LoginReply = std::sync::mpsc::Receiver<Result<bool, String>>;
+
 /// Saves the window's settings choices and hands back every read of the
 /// config file.
 ///
@@ -18,6 +21,12 @@ use witty_config::{ConfigError, FileRead, SettingEdit};
 /// `witty_ui::conformance::settings_port_conformance` (the `conformance`
 /// feature).
 pub trait SettingsPort: Any {
+    /// Read the login entry or apply an explicit choice independently of the
+    /// settings file. Unsupported desktops return no receiver.
+    fn login_start(&self, _want: Option<bool>) -> Option<LoginReply> {
+        None
+    }
+
     /// Queues `edits`; they are written together after the adapter's delay,
     /// the last edit of each key winning.
     fn save(&self, edits: Vec<SettingEdit>);

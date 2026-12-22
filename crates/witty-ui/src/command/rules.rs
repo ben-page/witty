@@ -59,6 +59,41 @@ pub(super) fn promotable_pane(f: &WindowFacts<'_>) -> Option<TerminalId> {
     keys(f).filter(|_| !f.scratch_has_keyboard && !f.focused_alone_in_tab)
 }
 
+pub(super) fn arrange(f: &WindowFacts<'_>, action: witty_protocol::PaneAction) -> Option<Command> {
+    use witty_protocol::{PaneAction, PaneLayer};
+    let term = promotable_pane(f)?;
+    let current = f.tabs.iter().find(|t| Some(t.id) == f.active_tab)?;
+    let layer = current.layer(term);
+    let floating = matches!(layer, Some(PaneLayer::Float { .. }));
+    let allowed = match action {
+        PaneAction::Dock => layer.is_some(),
+        PaneAction::Pin => floating,
+        PaneAction::Float => {
+            !floating
+                && super::tab_terms(current).any(|t| {
+                    t != term && !matches!(current.layer(t), Some(PaneLayer::Float { .. }))
+                })
+        }
+        PaneAction::StackWith(_) => false,
+    };
+    allowed.then_some(Command::ArrangePane(term, action))
+}
+
+/// A context menu aims these at the pane clicked. The shortcut and palette
+/// use the keyboard's pane. Both operations share the exact same edge rule.
+pub(super) fn adjacent(f: &WindowFacts<'_>, dir: witty_core::FocusDir) -> Option<TerminalId> {
+    let from = promotable_pane(f)?;
+    witty_core::Layout::neighbor_in(f.split_rects, from.into(), dir).map(Into::into)
+}
+
+pub(super) fn swap(f: &WindowFacts<'_>, dir: witty_core::FocusDir) -> Option<Command> {
+    Some(Command::SwapPanes(
+        tab(f)?,
+        promotable_pane(f)?,
+        adjacent(f, dir)?,
+    ))
+}
+
 /// Move the active tab one place left, unless it is the first.
 pub(super) fn tab_left(f: &WindowFacts<'_>) -> Option<Command> {
     let (tab, from) = tab_at(f)?;

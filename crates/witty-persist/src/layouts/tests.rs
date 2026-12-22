@@ -50,6 +50,7 @@ pub(super) fn sample() -> SavedLayout {
                 directory: None,
                 repo: None,
                 tabs: vec![SavedTab {
+                    layers: Vec::new(),
                     id: None,
                     content: witty_core::TabContent::Terminals {
                         layout: SavedPane::Leaf(term("/home")),
@@ -69,6 +70,7 @@ pub(super) fn sample() -> SavedLayout {
                 repo: Some(RepoId::new("/w/.git".into())),
                 tabs: vec![
                     SavedTab {
+                        layers: Vec::new(),
                         id: None,
                         content: witty_core::TabContent::Terminals {
                             layout: SavedPane::Split {
@@ -87,6 +89,7 @@ pub(super) fn sample() -> SavedLayout {
                         custom_title: Some("servers".into()),
                     },
                     SavedTab {
+                        layers: Vec::new(),
                         id: None,
                         content: witty_core::TabContent::Terminals {
                             layout: SavedPane::Leaf(term("/w/docs")),
@@ -134,7 +137,7 @@ fn the_file_is_versioned_and_holds_no_screen_contents() {
     let v: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(dir.path().join("layouts.json")).unwrap())
             .unwrap();
-    assert_eq!(v["version"], 5);
+    assert_eq!(v["version"], 6);
     let tab = &v["workspaces"][1]["tabs"][0];
     assert_eq!(tab["tree"]["split"]["dir"], "right");
     let leaf = &tab["tree"]["split"]["a"]["leaf"];
@@ -313,7 +316,7 @@ fn a_version_1_layout_migrates_with_no_ids() {
     // Saved again, it is the current version.
     store.save(&loaded).unwrap();
     let v: serde_json::Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
-    assert_eq!(v["version"], 5);
+    assert_eq!(v["version"], 6);
     assert_eq!(store.load().unwrap(), loaded);
 }
 
@@ -375,19 +378,19 @@ fn a_previous_version_layout_migrates_without_ids() {
 
 #[test]
 fn decode_refuses_a_newer_version() {
-    let newer = br#"{"version":6,"workspaces":[]}"#;
+    let newer = br#"{"version":7,"workspaces":[]}"#;
     assert!(matches!(
         decode_layout(newer),
         Err(StoreError::Newer {
-            found: 6,
-            supported: 5,
+            found: 7,
+            supported: 6,
             ..
         })
     ));
     // A log line names what was refused as the saved layout.
     let why = decode_layout(newer).unwrap_err().to_string();
     assert!(
-        why.starts_with("the saved layout is store version 6"),
+        why.starts_with("the saved layout is store version 7"),
         "{why}"
     );
     assert!(matches!(
@@ -401,7 +404,7 @@ fn encode_then_decode_is_identity() {
     let layout = with_ids();
     assert_eq!(decode_layout(&encode_layout(&layout)).unwrap(), layout);
     let v: serde_json::Value = serde_json::from_slice(&encode_layout(&layout)).unwrap();
-    assert_eq!(v["version"], 5);
+    assert_eq!(v["version"], 6);
     assert_eq!(v["workspaces"][0]["id"], 7);
     assert_eq!(v["workspaces"][0]["tabs"][0]["id"], 56);
 }
@@ -415,10 +418,10 @@ fn the_layout_codec_round_trips_and_tells_newer_from_corrupt() {
     assert_eq!(codec.encode(&layout), encode_layout(&layout));
     assert_eq!(codec.decode(&codec.encode(&layout)), Ok(layout));
     assert_eq!(
-        codec.decode(br#"{"version":6,"workspaces":[]}"#),
+        codec.decode(br#"{"version":7,"workspaces":[]}"#),
         Err(LayoutDecodeError::Newer {
-            found: 6,
-            supported: 5
+            found: 7,
+            supported: 6
         })
     );
     assert!(matches!(
@@ -435,7 +438,7 @@ fn shown_round_trips() {
     assert_eq!(back, layout);
     assert!(back.workspaces[0].shown);
     let v: serde_json::Value = serde_json::from_slice(&encode_layout(&layout)).unwrap();
-    assert_eq!(v["version"], 5);
+    assert_eq!(v["version"], 6);
 }
 
 #[test]
@@ -458,6 +461,7 @@ fn git_tabs_round_trip_without_terminal_ids_and_previous_layouts_stay_terminal_t
         (Some("/repo/linked".into()), witty_core::GitPage::Browser),
     ] {
         let tab = SavedTab {
+            layers: Vec::new(),
             id: None,
             content: witty_core::TabContent::Git(witty_core::GitTab {
                 source: None,
@@ -472,6 +476,25 @@ fn git_tabs_round_trip_without_terminal_ids_and_previous_layouts_stay_terminal_t
     let bytes = encode_layout(&layout);
     assert_eq!(decode_layout(&bytes).unwrap(), layout);
     let v: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(v["version"], 5);
+    assert_eq!(v["version"], 6);
     assert!(v["workspaces"][0]["tabs"][2].get("tree").is_none());
+}
+
+#[test]
+fn layers_round_trip_with_the_layout_and_default_to_tiles_in_v5() {
+    let mut layout = sample();
+    let tab = &mut layout.workspaces[0].tabs[0];
+    tab.layers.push((
+        0,
+        witty_core::PaneLayer::Float {
+            pinned: true,
+            order: 1,
+        },
+    ));
+    assert_eq!(decode_layout(&encode_layout(&layout)).unwrap(), layout);
+    let before = decode_layout(
+        br#"{"version":5,"workspaces":[{"name":"w","tabs":[{"tree":{"leaf":{"cwd":"/work"}}}]}]}"#,
+    )
+    .unwrap();
+    assert_eq!(before.workspaces[0].tabs[0].layers, []);
 }

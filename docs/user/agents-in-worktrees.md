@@ -12,6 +12,22 @@ git worktree add -b docs/api-guide ../harbor-api-guide
 git worktree add -b feat/rate-limits ../harbor-rate-limits
 ```
 
+You can also create each checkout and start an agent from Witty.
+
+1. Choose **File → Open Git**. Right-click **Worktrees** and choose **New worktree…**.
+2. Under **Based on**, select the local branch to start from. Enter a new name such as
+   `docs/api-guide` and an unused folder such as `~/harbor-api-guide`. To check out an
+   available local branch unchanged, leave the new name blank.
+3. Under **After creation**, choose your agent profile. If its normal folder differs, confirm
+   **Use … for this launch only**. Your saved profile keeps its usual folder.
+4. Choose **Review worktree**, check the base commit, branch, destination and profile, then
+   choose **Create**. Keep the Git tab open while Witty verifies the new checkout.
+
+If the agent fails to start, the checkout is still available. In the original Git tab, open
+**More → Last Git result…** and choose **Retry** followed by the profile name. Witty checks
+the branch, commit, folder and profile again. Retry never creates another worktree.
+If you selected **Create only**, start an agent manually as described below.
+
 ## Start one agent per tab
 
 Press [Ctrl+Shift+T](keyboard.md#default-shortcuts) to open a tab for the API guide. Run these commands there.
@@ -35,6 +51,16 @@ the same coloured marker because the [worktrees belong to one repository](worksp
 Run `claude` directly. Without shell integration, Witty's [close check](workspaces.md#known-limits)
 misses `exec claude`. Witty can't [detect Claude Code by process](agents.md#claude-code) inside tmux,
 though tmux can pass status reports through.
+
+### Start from a Git tab
+
+Choose **New Terminal Here** on the worktree you want. Check the folder with `pwd` before
+starting your agent. If the agent fails to start, the worktree is still there. Use that
+same checkout when you retry.
+
+If you use **New Tab** with a profile instead, check its [starting folder](settings.md#profiles).
+A fixed folder takes precedence. With the default folder, a configured workspace directory
+also takes precedence over the Git tab’s checkout. See [Git tabs](workspaces.md#git-tabs).
 
 ## Review the changes
 

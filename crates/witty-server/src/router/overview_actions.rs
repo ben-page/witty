@@ -55,6 +55,10 @@ pub(super) fn is_row_action(msg: &ClientMsg) -> bool {
         | ClientMsg::ReopenClosed { .. }
         | ClientMsg::QuitAll
         | ClientMsg::Detach
+        | ClientMsg::Broadcast { .. }
+        | ClientMsg::OpenLayout { .. }
+        | ClientMsg::ArrangePane { .. }
+        | ClientMsg::SwapPanes { .. }
         | ClientMsg::SetRatio { .. }
         | ClientMsg::Attach { .. }
         | ClientMsg::DropTabOutside { .. }

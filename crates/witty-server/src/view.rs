@@ -51,6 +51,12 @@ pub(crate) fn tab_cwd<'a>(tab: &Tab, model: &'a Model) -> Option<&'a str> {
 
 fn tab_view(tab: &Tab, wk: &Workspace, model: &Model, inputs: &ViewInputs<'_>) -> TabView {
     TabView {
+        layers: WireVec::cut(
+            tab.layers
+                .iter()
+                .map(|(id, l)| ((*id).into(), (*l).into()))
+                .collect(),
+        ),
         id: tab.id.into(),
         title: WireName::cut(tab_title(tab, wk, model, inputs)),
         cwd: tab_cwd(tab, model).and_then(WirePath::new),
@@ -108,6 +114,7 @@ fn status_terminal_view(t: TerminalId, model: &Model, status: &StatusBoard) -> T
             .map(AgentView::from),
         profile: None,
         // Core holds only commands within the wire's cap; a command is never cut (Run would type another).
+        cwd: terminal_cwd(t, model).and_then(WirePath::new),
         held_command: model
             .terminal(t)
             .and_then(|i| i.held.as_deref())

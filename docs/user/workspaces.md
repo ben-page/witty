@@ -43,6 +43,10 @@ applies to every open window. An unknown value or key is an error, like every ot
 
 ## Splits
 
+Use **Alt+Left**, **Alt+Right**, **Alt+Up** or **Alt+Down** to focus a neighboring pane. When two
+panes share an edge with the one you are leaving, Witty picks the longer shared edge. A tie goes
+to the first pane in reading order. Focus stops at the edge of the tab.
+
 A split (Split Right, Split Down, their shortcuts) opens a shell in the same place: in the focused terminal's folder.
 
 - When the focused terminal was started from a profile that runs a shell (no `command`, no `agent`), the split
@@ -323,8 +327,11 @@ refresh, Witty checks again after the limit expires. A failed local read retries
 Hover over **!** to see a refresh warning or click it to retry.
 
 After a successful command, choose **More (⋯) → Last Git result** to read its message and any
-details. Command failures appear in a dialog. A newly created worktree offers shortcuts
-to open it or start a terminal.
+details. Command failures appear in a dialog. A newly created worktree offers **Open in Next Tab**
+and **New Terminal Here**. You can also [start a profile as part of creation](agents-in-worktrees.md#make-two-worktrees).
+Choose **Create only** to leave the new checkout idle. When starting a profile, the new checkout
+takes precedence over the workspace folder. A profile with a different fixed folder requires
+confirmation for that launch. Use **Retry** in the result to request another launch in the same checkout.
 
 A workspace can have up to 128 Git tabs. Its Git tabs stay open when its last shell exits. Closing a Git
 tab adds nothing to Recently Closed. Closing the last tab still checks a running scratch terminal.
@@ -850,6 +857,72 @@ off. The same [lookup timeout](#auto-workspace-per-repo) applies. Existing tabs 
 The selection survives a restart and stays fixed when a shell changes directory. An explicit selection
 takes priority over automatic grouping. If two chosen directories share a Git repository, the first
 workspace keeps the repository. Leave **Directory** blank to use the usual profile and terminal folder rules.
+
+### Zoom and swap panes
+
+Use **Pane → Zoom Pane** or right-click a pane and choose **Zoom Pane**. The pane fills the
+tab until you choose **Restore Panes** on the tab bar or run **Zoom Pane** again. Escape still
+goes to the terminal. The other programs keep running, and the tab and Overview still show
+attention indicators.
+
+To focus a neighbor, use **Alt+Arrow** or **Pane → Focus Pane**. **Pane → Swap Pane** exchanges
+two positions and keeps focus on the same terminal. The pane menu and each pane’s context menu
+offer the same directions. When several panes share an edge, the longest overlap wins, with
+ties settled in reading order. Directions with no neighbor are unavailable.
+
+Changing tabs, splitting, swapping or focusing a different pane ends zoom. A reconnect restores
+the split layout. [Assign shortcuts](keyboard.md) to zoom and swap if you use them often.
+
+### Stacks and floating panes
+
+Use **Pane → Stack with…** and choose **Stack** next to another terminal in the tab.
+The members share one slot. Select a name on the strip to switch members. A dot and
+status text mark a member that needs attention. The dialog also offers **Focus** to
+reach another pane directly, including a hidden member or a floating terminal.
+
+Choose **Pane → Float** to keep a terminal over the tiled area of this tab. A floating
+pane has **Pin** and **Dock** controls. Witty gives it 60% of the tab's width and height
+and staggers the first five title bars. Additional panes reuse those positions. Choose
+**Pane → Stack with…** and **Focus** to reach a covered pane. Focus raises it within its group.
+Pinned panes stay above unpinned ones while you work in the tab. Use **Unpin** to undo
+that choice. Moving an individual terminal out of the tab clears its pin. Scratch stays
+separate from these panes.
+
+Choose **Pane → Dock** to return a floating pane or a stack member to its original split
+position. Closing a member leaves the other programs running. A stack of one returns to
+an ordinary pane.
+
+### Save and open a layout
+
+**Workspace → Save Layout…** saves the workspace's terminal tabs under a new name.
+The preview shows how each tab splits, its profiles and folders, stack and floating
+members and which activity panels open. Scratch and Git tabs stay outside the template.
+
+Choose **Workspace → Open Layout…**, select a name and choose **Review…**. Check the
+folders before selecting **Start workspace**. Witty opens a fresh workspace in this
+window. Your previous workspace is still available in the workspace list.
+
+- Witty looks up profile names in your current settings. Restore a missing profile
+  before opening the layout. A pane without a profile starts a plain shell.
+- A saved working folder takes precedence for this launch. The saved profile stays
+  unchanged. When the folder was unknown the profile or default folder applies.
+- Each launch starts fresh programs. No transcript, pending command, agent session ID
+  or profile environment is saved in the template.
+
+### Broadcast input in a split tab
+
+Choose **Pane → Broadcast Input…** and check at least two panes. Each row shows its
+position in reading order, terminal ID and profile when known. No pane starts selected.
+Select **Start broadcast** to send typing and pastes to exactly those panes. Use the
+**Stop broadcast** button above the tabs to go back to ordinary typing.
+
+Each program receives input in its own terminal mode. If any selected pane requires a paste
+warning, review the paste once before sending it to the group. A terminal that needs you
+or holds a command for review is unavailable. Scratch, hidden panes and other tabs are
+outside the group. Restore a zoomed split before starting.
+
+Changing focus, opening the Overview, changing the pane list or reconnecting ends the
+broadcast. A new permission request also cancels the group. Review a fresh list to resume.
 
 ### Moving tabs and panes
 

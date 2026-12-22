@@ -30,34 +30,42 @@ impl State {
         ui: &mut Ui,
         cx: &Context<'_>,
         footer: &mut Footer<'_>,
+        profiles: &[witty_config::Profile],
     ) -> Option<Intent> {
-        ui.label("Select a local or remote-tracking branch.");
+        ui.label("Based on");
         let row = self.picker.draw(ui, cx, Page::Add)?;
         let r = cx.data.references.get(row as usize)?;
         ui.strong(r.name.as_str());
-        if r.kind == GitRefKind::Branch
-            && let Some(w) = cx
-                .data
-                .worktrees
-                .iter()
-                .find(|w| w.branch == r.name && !w.prunable)
-        {
+        if let Some(id) = &r.oid {
+            ui.monospace(id.as_str());
+        }
+        let occupied = cx
+            .data
+            .worktrees
+            .iter()
+            .find(|w| r.kind == GitRefKind::Branch && w.branch == r.name && !w.prunable);
+        if let Some(w) = occupied {
             ui.weak("Already checked out in");
             ui.label(crate::home_path::shorten(&w.path, cx.home).as_ref())
                 .on_hover_text(w.path.as_str());
-            return ui
-                .button("Open checkout")
-                .clicked()
-                .then(|| Intent::Open(w.path.clone()));
+            if ui.button("Open checkout").clicked() {
+                return Some(Intent::Open(w.path.clone()));
+            }
         }
-        let local = if r.kind == GitRefKind::RemoteBranch {
-            field(ui, cx, &mut self.name, "New local tracking branch");
-            short_name(ui, &self.name)
+        let required = occupied.is_some() || r.kind == GitRefKind::RemoteBranch;
+        let hint = if r.kind == GitRefKind::RemoteBranch {
+            "New local tracking branch"
+        } else if required {
+            "New local branch"
         } else {
-            None
+            "New local branch (leave blank to check out the selected branch)"
         };
+        field(ui, cx, &mut self.name, hint);
+        let local = short_name(ui, &self.name);
         let path = destination(ui, cx, &mut self.path);
-        let enabled = path.is_some() && (local.is_some() || r.kind == GitRefKind::Branch);
+        let profile = self.draft.draw(ui, profiles, path.as_ref(), cx.home);
+        let enabled =
+            profile && r.oid.is_some() && (local.is_some() || (!required && self.name.is_empty()));
         footer.review(
             "Review worktree",
             path.filter(|_| enabled)

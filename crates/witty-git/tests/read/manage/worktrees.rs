@@ -238,3 +238,54 @@ fn detached_removal_needs_a_branch_or_tag_that_keeps_the_tip() {
         "keep this"
     );
 }
+
+#[test]
+fn local_base_creates_a_new_branch_at_the_reviewed_commit() {
+    let repo = Repo::new();
+    let branch = git(&repo.dir, &["branch", "--show-current"]);
+    let row = repo.row(RefKind::Branch, &branch);
+    let path = dir(&repo, "agent");
+    let action = Action::Add {
+        row,
+        path: path.clone(),
+        local: Some("feature/agent".into()),
+    };
+    let plan = confirmed(repo.preview(action.clone()).unwrap());
+    assert!(plan.description.contains(&repo.head()));
+    assert!(plan.description.contains(&path));
+    assert!(plan.description.contains("feature/agent"));
+    assert!(plan.description.contains(&format!("refs/heads/{branch}")));
+    assert_eq!(repo.run(action.clone()).unwrap().open, Some(path.clone()));
+    let linked = std::path::Path::new(&path);
+    assert_eq!(git(linked, &["branch", "--show-current"]), "feature/agent");
+    assert_eq!(git(linked, &["rev-parse", "HEAD"]), repo.head());
+    assert_eq!(git(&repo.dir, &["branch", "--show-current"]), branch);
+    assert!(repo.preview(action).is_err());
+    assert!(
+        repo.preview(Action::Add {
+            row,
+            path: dir(&repo, "other"),
+            local: Some("feature/agent".into())
+        })
+        .is_err()
+    );
+}
+
+#[test]
+fn local_base_moving_after_review_prevents_the_checkout() {
+    let repo = Repo::new();
+    let branch = git(&repo.dir, &["branch", "--show-current"]);
+    let path = dir(&repo, "agent");
+    let (id, board) = snapshot(&repo.reader, &repo.dir);
+    let base = basis(&board);
+    let req = request(Action::Add {
+        row: row(&board, RefKind::Branch, &branch),
+        path: path.clone(),
+        local: Some("feature/agent".into()),
+    });
+    let plan = confirmed(prepare(&repo.reader, &id, &base, &req).unwrap());
+    repo.change("new head");
+    git(&repo.dir, &["commit", "-am", "changed"]);
+    assert!(apply(&repo.reader, &id, &base, &req, &plan).is_err());
+    assert!(!std::path::Path::new(&path).exists());
+}

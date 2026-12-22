@@ -29,7 +29,7 @@ fn overview_folders(sent: &[ServerMsg], t: TerminalId) -> Vec<(&str, &str)> {
                 .find(|o| o.view.id == t.into())
                 .expect("terminal in Overview");
             Some((
-                term.cwd.as_ref().expect("folder").as_str(),
+                term.view.cwd.as_ref().expect("folder").as_str(),
                 term.title.as_str(),
             ))
         })

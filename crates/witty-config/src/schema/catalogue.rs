@@ -91,6 +91,7 @@ impl Category {
         match self {
             Self::Shortcuts => &["shortcut", "key", "binding"],
             Self::Profiles => &["profile", "launch"],
+            Self::Workspaces => &["login", "autostart", "startup"],
             _ => &[],
         }
     }

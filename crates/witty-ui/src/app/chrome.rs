@@ -19,6 +19,39 @@ use crate::workspaces::{PickerMoves, picker_name, workspace_switcher, workspace_
 /// What the menu bar draws of menu mode while it is off.
 static MENU_OFF: MenuBarMode = MenuBarMode::Off;
 
+/// The tab strip reserves a place for this control while a pane is zoomed.
+fn restore_button(ui: &Ui, rect: egui::Rect, colors: &crate::chrome::ChromeColors) -> bool {
+    const LABEL: &str = "Restore Panes";
+    let button = ui.interact(
+        rect,
+        egui::Id::unique("restore-panes"),
+        egui::Sense::click(),
+    );
+    button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), LABEL));
+    let fill = if button.hovered() || button.has_focus() {
+        colors.picker_hover
+    } else {
+        colors.picker
+    };
+    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+    painter.rect(
+        rect,
+        4.,
+        fill,
+        egui::Stroke::new(crate::chrome::EDGE_W, colors.picker_edge),
+        egui::StrokeKind::Inside,
+    );
+    crate::kept_text::paint(
+        &painter,
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        LABEL,
+        &egui::TextStyle::Button.resolve(ui.style()),
+        colors.strong,
+    );
+    button.clicked()
+}
+
 impl ClientApp {
     /// The menu bar, the banner and the tab bar. The menu bar's panel is
     /// drawn first, so it is the window's outermost strip on its side.
@@ -65,6 +98,7 @@ impl ClientApp {
         }
 
         self.draw_banner(ui);
+        self.broadcast_banner(ui);
 
         if let Some(c) = self.tab_panel(ui) {
             picked = Some(c);
@@ -188,13 +222,28 @@ impl ClientApp {
                 // it sits in the window says which way the picker's list
                 // opens.
                 let bar_rect = ui.clip_rect();
-                let width =
+                let zoom = self.mirror.zoomed();
+                let picker =
                     switcher.then(|| workspace_switcher_width(ui, picker_name(entries, &ws.name)));
+                let width = zoom.map_or(picker, |_| Some(picker.unwrap_or_default() + 116.0));
                 let mut chosen = None;
                 let mut draw = |ui: &mut Ui, rect: egui::Rect| {
+                    let mut picker_rect = rect;
+                    if let Some(term) = zoom {
+                        let mut restore = rect;
+                        restore.set_left((rect.right() - 112.).max(rect.left()));
+                        picker_rect.set_right(restore.left() - 4.);
+                        if restore_button(ui, restore, &self.chrome) {
+                            chosen = Some(Command::ZoomPane(term));
+                            return;
+                        }
+                    }
+                    if picker.is_none() {
+                        return;
+                    }
                     chosen = workspace_switcher(
                         ui,
-                        rect,
+                        picker_rect,
                         bar_rect,
                         entries,
                         &ws.name,

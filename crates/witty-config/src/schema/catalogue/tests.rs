@@ -556,14 +556,21 @@ fn categories_are_in_order_and_profiles_is_empty() {
 }
 
 #[test]
-fn only_the_hand_drawn_pages_have_search_terms() {
+fn only_pages_with_hand_drawn_rows_have_search_terms() {
     assert_eq!(
         Category::Shortcuts.search_terms(),
         ["shortcut", "key", "binding"]
     );
     assert_eq!(Category::Profiles.search_terms(), ["profile", "launch"]);
+    assert_eq!(
+        Category::Workspaces.search_terms(),
+        ["login", "autostart", "startup"]
+    );
     for &c in Category::ALL {
-        if !matches!(c, Category::Shortcuts | Category::Profiles) {
+        if !matches!(
+            c,
+            Category::Shortcuts | Category::Profiles | Category::Workspaces
+        ) {
             assert!(c.search_terms().is_empty(), "{c:?}");
         }
     }

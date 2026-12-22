@@ -347,6 +347,7 @@ impl Outbox {
             | ServerMsg::GitChanged { .. }
             | ServerMsg::Installed { .. }
             | ServerMsg::GitExpired { .. }
+            | ServerMsg::LayoutPanels { .. }
             | ServerMsg::HostingResult { .. }
             | ServerMsg::Placed { .. }) => {
                 drop(slot);

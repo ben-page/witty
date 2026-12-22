@@ -47,6 +47,7 @@ impl Model {
                     return vec![Effect::GitTabsFull(ws)];
                 }
                 let tab = Tab {
+                    layers: Vec::new(),
                     id: self.ids.next(),
                     content: TabContent::Git(target),
                     custom_title: None,

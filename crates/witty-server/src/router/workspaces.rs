@@ -434,6 +434,76 @@ impl Router {
                 return;
             }
         };
+        self.finish_switch(w, cur, other, fx);
+    }
+
+    pub(super) fn open_layout(
+        &mut self,
+        w: WindowId,
+        cur: WorkspaceId,
+        name: &str,
+        nodes: Vec<witty_protocol::LayoutLaunch>,
+    ) {
+        use witty_core::LaunchNode;
+        use witty_protocol::LayoutLaunch;
+        if self.refuse_detach(w) {
+            return;
+        }
+        let now = self.now.unix;
+        let mut flags = Vec::new();
+        let nodes = nodes
+            .into_iter()
+            .map(|n| match n {
+                LayoutLaunch::Split { dir, ratio } => LaunchNode::Split {
+                    dir: dir.into(),
+                    ratio,
+                },
+                LayoutLaunch::Pane {
+                    spec,
+                    activity,
+                    layer,
+                } => {
+                    flags.push(activity);
+                    LaunchNode::Pane {
+                        layer: layer.map(Into::into),
+                        launch: model_launch(&spec),
+                        cwd: super::launch::path_of(&spec),
+                    }
+                }
+            })
+            .collect();
+        let Some((ws, fx)) =
+            self.new_named_workspace(Some(name), |m| m.switch_to_layout(w, nodes, now))
+        else {
+            return;
+        };
+        let choices = WireVec::cut(
+            fx.iter()
+                .filter_map(|e| match e {
+                    Effect::SpawnTerminal { id, .. } => Some((*id).into()),
+                    _ => None,
+                })
+                .zip(flags)
+                .collect(),
+        );
+        self.set_client_workspace(w, ws);
+        self.finish_switch(w, cur, None, fx);
+        self.connections.send(
+            w,
+            ServerMsg::LayoutPanels {
+                workspace: ws.into(),
+                choices,
+            },
+        );
+    }
+
+    fn finish_switch(
+        &mut self,
+        w: WindowId,
+        cur: WorkspaceId,
+        other: Option<WindowId>,
+        fx: Vec<Effect>,
+    ) {
         // A drop from either window named a tab of the workspace it showed.
         self.cancel_drop_from(w);
         if let Some(w2) = other {

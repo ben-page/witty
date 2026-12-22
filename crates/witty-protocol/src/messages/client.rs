@@ -534,6 +534,170 @@ pub enum ClientMsg {
         /// Bounded hosting query or action.
         query: Box<crate::hosting::HostingQuery>,
     },
+    /// Exchange two panes of the attached window's active tab.
+    SwapPanes {
+        /// The tab that supplied both terminal IDs.
+        tab: TabId,
+        /// First pane.
+        first: TerminalId,
+        /// Second pane.
+        second: TerminalId,
+    },
+    /// One input event for a reviewed set of panes in the active tab.
+    Broadcast {
+        /// Tab and keyboard focus at review time.
+        tab: TabId,
+        /// Active pane, whether selected or not.
+        focused: TerminalId,
+        /// Every pane, in layout order. Fail closed on any difference.
+        members: crate::WireVec<(TerminalId, BroadcastChoice), { crate::MAX_WORKSPACE_TERMINALS }>,
+        /// One unencoded event for the selected terminals.
+        input: BroadcastInput,
+    },
+    /// Open a reviewed terminal layout in a new workspace.
+    OpenLayout {
+        /// The workspace the user reviewed leaving.
+        workspace: WorkspaceId,
+        /// The new workspace's name.
+        name: WireName,
+        /// Each complete tree starts a new tab. No live ids or command histories.
+        nodes: crate::WireVec<LayoutLaunch, { crate::MAX_LAYOUT_NODES }>,
+    },
+    /// Arrange one pane in the active tab.
+    ArrangePane {
+        /// Tab at selection time.
+        tab: TabId,
+        /// Target.
+        term: TerminalId,
+        /// Explicit action.
+        action: PaneAction,
+    },
+}
+
+/// A tab-scoped arrangement action.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PaneAction {
+    /// Join a stack with the target.
+    StackWith(TerminalId),
+    /// Float over this tab.
+    Float,
+    /// Toggle the pin above other floats.
+    Pin,
+    /// Return to the original split position.
+    Dock,
+}
+
+impl From<PaneAction> for witty_core::PaneAction {
+    fn from(a: PaneAction) -> Self {
+        match a {
+            PaneAction::StackWith(t) => Self::StackWith(t.into()),
+            PaneAction::Float => Self::Float,
+            PaneAction::Pin => Self::Pin,
+            PaneAction::Dock => Self::Dock,
+        }
+    }
+}
+
+/// Optional presentation for one leaf of a tab's canonical layout.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PaneLayer {
+    /// Shared split slot.
+    Stack {
+        /// Tab-local label.
+        group: u16,
+        /// Is this member visible?
+        active: bool,
+    },
+    /// Floating pane.
+    Float {
+        /// Keep above unpinned floats.
+        pinned: bool,
+        /// Position in its layer.
+        order: u16,
+    },
+}
+
+impl From<PaneLayer> for witty_core::PaneLayer {
+    fn from(l: PaneLayer) -> Self {
+        match l {
+            PaneLayer::Stack { group, active } => Self::Stack { group, active },
+            PaneLayer::Float { pinned, order } => Self::Float { pinned, order },
+        }
+    }
+}
+
+impl From<witty_core::PaneLayer> for PaneLayer {
+    fn from(l: witty_core::PaneLayer) -> Self {
+        match l {
+            witty_core::PaneLayer::Stack { group, active } => Self::Stack { group, active },
+            witty_core::PaneLayer::Float { pinned, order } => Self::Float { pinned, order },
+        }
+    }
+}
+
+impl crate::TabView {
+    /// The layer of the named pane, or ordinary tile.
+    #[must_use]
+    pub fn layer(&self, id: TerminalId) -> Option<PaneLayer> {
+        self.layers
+            .iter()
+            .find(|(t, _)| *t == id)
+            .map(|(_, layer)| *layer)
+    }
+
+    /// Whether another member of this pane's stack is active.
+    #[must_use]
+    pub fn hidden_member(&self, term: TerminalId) -> bool {
+        matches!(
+            self.layer(term),
+            Some(PaneLayer::Stack { active: false, .. })
+        )
+    }
+}
+
+/// Flat preorder nodes resolved from a reusable template by the reviewing window.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub enum LayoutLaunch {
+    /// A new terminal.
+    Pane {
+        /// Freshly resolved profile settings.
+        spec: Box<LaunchSpec>,
+        /// A stack or floating panel in this tab.
+        layer: Option<PaneLayer>,
+        /// Start with activity open.
+        activity: bool,
+    },
+    /// A branch followed by its two children.
+    Split {
+        /// Placement of the second child.
+        dir: SplitDir,
+        /// Fraction for the first child.
+        ratio: f32,
+    },
+}
+
+/// Whether one reviewed pane may receive a broadcast.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BroadcastChoice {
+    /// A held command or a program waiting for attention.
+    Excluded,
+    /// Eligible, but left out of the reviewed set.
+    Unchecked,
+    /// Explicitly selected for this broadcast.
+    Selected,
+}
+
+/// Input is encoded separately using each recipient's current modes.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub enum BroadcastInput {
+    /// A physical key transition.
+    Key(KeyEvent),
+    /// Committed text, including input methods.
+    Text(WireText<MAX_INPUT>),
+    /// A checked plain paste.
+    Paste(WireText<MAX_PASTE>),
+    /// A checked paste retaining controls.
+    PasteRaw(WireText<MAX_PASTE>),
 }
 
 #[cfg(test)]

@@ -139,6 +139,7 @@ struct SshAndShell;
 impl LayoutStore for SshAndShell {
     fn load(&self) -> Result<SavedLayout, StoreError> {
         let tab = |id: u64, command: &[&str]| SavedTab {
+            layers: Vec::new(),
             id: None,
             content: witty_core::TabContent::Terminals {
                 layout: SavedPane::Leaf(SavedTerminal {

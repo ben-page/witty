@@ -80,6 +80,7 @@ fn rich_agent_terminal(id: u64) -> TerminalView {
             icon: Some(SAMPLE_ICON),
         }),
         profile: Some(WireName::cut("Agent")),
+        cwd: None,
         held_command: Some(WireText::cut("claude --resume=sess-9a8b7c")),
     }
 }
@@ -97,6 +98,7 @@ fn plain_shell_terminal(id: u64, status: StatusView) -> TerminalView {
         status_msg: None,
         agent: None,
         profile: Some(WireName::cut("Zsh")),
+        cwd: None,
         held_command: None,
     }
 }

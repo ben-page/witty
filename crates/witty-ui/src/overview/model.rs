@@ -172,7 +172,13 @@ fn terminal_matches(
             .context
             .as_ref()
             .and_then(|c| branch_label(&c.branch));
-        matches(query, title, &ws.name, t.cwd.as_deref(), branch.as_deref())
+        matches(
+            query,
+            title,
+            &ws.name,
+            t.view.cwd.as_deref(),
+            branch.as_deref(),
+        )
     }
 }
 
@@ -208,7 +214,7 @@ fn terminal_row(
         tab,
         title: title.to_owned(),
         ws_name: ws.name.to_string(),
-        folder: t.cwd.as_deref().map(str::to_owned),
+        folder: t.view.cwd.as_deref().map(str::to_owned),
         status: t.view.status,
         branch: t
             .view

@@ -5,10 +5,10 @@ use witty_core::{Model, Tab, TerminalId, Workspace};
 use witty_protocol::{
     AttentionView, CrashProtectionOffView, DesktopServicesView, MAX_OVERVIEW_TERMINALS,
     MAX_WORKSPACES, OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace, WireName,
-    WirePath, WireVec,
+    WireVec,
 };
 
-use crate::view::{ViewInputs, tab_title, terminal_cwd, terminal_title, terminal_view};
+use crate::view::{ViewInputs, tab_title, terminal_title, terminal_view};
 
 /// Per-terminal answers the Overview needs from the router.
 struct Facts<'a> {
@@ -142,7 +142,6 @@ fn terminal(t: TerminalId, model: &Model, facts: &Facts<'_>) -> OverviewTerminal
     OverviewTerminal {
         view: terminal_view(t, model, inputs.status),
         title: WireName::cut(terminal_title(t, model, inputs)),
-        cwd: terminal_cwd(t, model).and_then(WirePath::new),
         attention: model
             .terminal(t)
             .map_or(AttentionView::Normal, |i| i.attention.into()),
@@ -424,7 +423,7 @@ mod tests {
         assert!(ta.busy);
         assert_eq!(tb.view.status, StatusView::Idle);
         assert_eq!(tb.title, "www");
-        assert_eq!(tb.cwd.as_deref(), Some("/srv/www"));
+        assert_eq!(tb.view.cwd.as_deref(), Some("/srv/www"));
         assert_eq!(tb.attention, AttentionView::Muted);
         assert!(tb.looking);
         assert!(!tb.busy);

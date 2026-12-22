@@ -94,6 +94,7 @@ fn full(f: &Fixture) -> WindowFacts<'_> {
         workspaces: &f.workspaces,
         focused_alone: false,
         focused_alone_in_tab: false,
+        split_rects: &[],
         activity_panel: PanelItem {
             open: true,
             too_narrow: false,
@@ -862,18 +863,14 @@ fn every_entry_with_an_action_shows_its_shortcut() {
             );
         }
     }
-    // Every table command the bar places (45) was asked about.
-    assert_eq!(asked, 45);
+    // Every table command the bar places (61) was asked about.
+    assert_eq!(asked, 61);
 }
 
 /// The table commands no bar menu offers: the palette and shortcuts run
-/// them (focus, tab cycling, scrolling, resize steps, going to a tab by
+/// them (tab cycling, scrolling, resize steps, going to a tab by
 /// number, and menu mode itself).
 const PALETTE_ONLY: &[CommandId] = &[
-    CommandId::FocusLeft,
-    CommandId::FocusRight,
-    CommandId::FocusUp,
-    CommandId::FocusDown,
     CommandId::NextTab,
     CommandId::PrevTab,
     CommandId::ScrollPageUp,
@@ -2264,6 +2261,36 @@ fn the_pane_menu_without_a_selection_cannot_copy() {
         MenuRig::new().click("Paste", &mut menu),
         Some(Command::Paste(term()))
     );
+}
+
+#[test]
+fn the_pane_menu_swaps_only_toward_an_existing_neighbor() {
+    let f = fixture();
+    let right = TerminalId::from(2);
+    let rect = witty_core::Rect {
+        x: 0.,
+        y: 0.,
+        w: 180.,
+        h: 100.,
+    };
+    let positions = [
+        (term().into(), rect),
+        (right.into(), witty_core::Rect { x: 180., ..rect }),
+    ];
+    let mut facts = pane_facts(&f, PANE);
+    facts.split_rects = &positions;
+    let mut menu = |ui: &mut Ui, styles: &crate::chrome::MenuStyles| pane_menu(ui, &facts, styles);
+    for (label, expected) in [
+        ("Swap Left", None),
+        (
+            "Swap Right",
+            Some(Command::SwapPanes(TabId(1), term(), right)),
+        ),
+    ] {
+        let mut rig = MenuRig::new();
+        assert_eq!(rig.click("Swap Pane", &mut menu), None);
+        assert_eq!(rig.click(label, &mut menu), expected);
+    }
 }
 
 #[test]

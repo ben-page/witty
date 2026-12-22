@@ -7,6 +7,27 @@ use witty_protocol::{ClientMsg, TerminalId};
 use super::super::ClientApp;
 
 impl ClientApp {
+    /// Zoom only a pane in the current split. Context menus may target a
+    /// different pane, in which case focus follows that pane first.
+    pub(in crate::app) fn zoom_pane(&mut self, term: TerminalId) {
+        self.stop_broadcast();
+        if self.mirror.zoomed() == Some(term) {
+            self.mirror.restore_panes();
+        } else if matches!(
+            self.mirror.active_layout(),
+            Some(witty_core::Layout::Split { .. })
+        ) && self
+            .mirror
+            .active_tab()
+            .is_some_and(|tab| crate::command::tab_terms(tab).any(|t| t == term))
+        {
+            self.drop_scratch_keyboard();
+            self.focus(term);
+            self.mirror.zoom_focused();
+        }
+        self.ctx.request_repaint();
+    }
+
     /// Moves the focused pane's edge `cells` cells towards `dir` (the
     /// innermost split across that axis), sending the new ratio.
     pub(in crate::app) fn nudge_pane(&mut self, dir: FocusDir, cells: u16) {
@@ -41,31 +62,10 @@ impl ClientApp {
         }
     }
 
-    /// Moves pane focus; does nothing while the scratch terminal has the
-    /// keyboard.
-    pub(in crate::app) fn move_focus(&mut self, dir: FocusDir) {
-        if self.scratch_has_keyboard() {
-            return;
-        }
-        let (Some(layout), Some(from)) = (self.mirror.active_layout(), self.mirror.focused())
-        else {
-            return;
-        };
-        let a = self.mirror.area();
-        let area = witty_core::Rect {
-            x: a.left(),
-            y: a.top(),
-            w: a.width().max(1.0),
-            h: a.height().max(1.0),
-        };
-        if let Some(to) = layout.neighbor(from.into(), dir, area) {
-            self.focus(to.into());
-        }
-    }
-
     /// Focuses `term` now and tells the server.
     pub(in crate::app) fn focus(&mut self, term: TerminalId) {
         if self.mirror.focus(term) {
+            self.stop_broadcast();
             self.send(ClientMsg::Focus { term });
         }
     }

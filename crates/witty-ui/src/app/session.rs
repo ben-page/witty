@@ -28,6 +28,7 @@ impl ClientApp {
         self.wait_for_connection(rx);
         // The model, the layout and every per-terminal map, in one: the
         // needs-you count is 0 until the new server says.
+        self.stop_broadcast();
         self.removed.extend(self.mirror.reset());
         self.git.reset();
         self.activity_outputs = super::activity::OutputCache::default();
@@ -256,6 +257,11 @@ impl ClientApp {
                     self.send(recover);
                 }
             }
+            ServerMsg::LayoutPanels { workspace, choices } => {
+                if self.mirror.workspace().is_some_and(|w| w.id == workspace) {
+                    self.mirror.apply_layout_panels(&choices);
+                }
+            }
             ServerMsg::HostingResult {
                 workspace,
                 tab,
@@ -400,6 +406,7 @@ impl ClientApp {
             self.pointer.end_selection_drag();
         }
         self.scratch_keyboard_after_view(change.scratch_shown);
+        self.check_broadcast();
         if change.workspace_changed {
             self.refresh_switcher();
         }

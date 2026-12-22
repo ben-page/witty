@@ -1,3 +1,4 @@
+//! The `login` module manages the optional desktop startup entry.
 //! The settings dialog's state, and the one way settings reach the window.
 //!
 //! A file reload, a preview of the dialog's draft and Cancel each change the
@@ -43,6 +44,7 @@ mod controls;
 mod draw;
 mod drop_down;
 mod editors;
+mod login;
 mod menu_keys;
 mod numbers;
 mod page;
@@ -66,6 +68,7 @@ pub(super) const NOT_CONNECTED_FOR_CONFIG: &str =
 
 /// The open settings dialog.
 pub(super) struct SettingsDialog {
+    login: login::Login,
     /// The edits, over the settings last loaded from the file.
     pub(super) draft: Draft,
     /// What the pages last read from `draft` ([`Self::snapshot`]).
@@ -128,6 +131,7 @@ impl SettingsDialog {
     /// `font_px`, on the Appearance page.
     pub(super) fn new(settings: Settings, font_px: f32) -> Self {
         Self {
+            login: login::Login::default(),
             draft: Draft::new(settings),
             snapshots: SnapshotCache::default(),
             opened_font_px: font_px,
@@ -231,6 +235,7 @@ impl ClientApp {
         }
         let mut d = SettingsDialog::new(self.settings.get().clone(), self.settings.font_px());
         d.login_shell.clone_from(&self.login_shell);
+        d.login.request(self.settings.port(), None);
         if self.open_dialog(Dialog::Settings(Box::new(d))) {
             self.want_font_list();
         }
@@ -263,6 +268,7 @@ impl ClientApp {
         let Some(Dialog::Settings(d)) = self.dialog.as_mut() else {
             return;
         };
+        d.login.poll(&self.ctx);
         let was_showing_profiles = d.showing_profiles();
         let outcome = show_settings(
             &self.ctx,
@@ -271,6 +277,9 @@ impl ClientApp {
             &self.chrome,
             self.settings.errors(),
         );
+        if let Some(enabled) = d.login.change.take() {
+            d.login.request(self.settings.port(), Some(enabled));
+        }
         let opened_profiles = !was_showing_profiles && d.showing_profiles();
         match outcome {
             SettingsOutcome::Changed => self.preview_settings(),

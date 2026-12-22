@@ -21,6 +21,15 @@ impl Mirror {
         )
     }
 
+    pub(crate) fn apply_layout_panels(&mut self, choices: &[(TerminalId, bool)]) {
+        for &(term, open) in choices {
+            if self.in_workspace(term) {
+                self.activity.open.set_layout_open(term, open);
+            }
+        }
+        self.invalidate_layout();
+    }
+
     /// Every terminal's activity panel model.
     pub(crate) fn activity_panels(&self) -> &HashMap<TerminalId, ActivityPanel> {
         &self.activity.panels

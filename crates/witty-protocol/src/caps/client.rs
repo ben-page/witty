@@ -437,6 +437,38 @@ pub fn validate_client_msg(msg: &ClientMsg) -> Result<(), CapError> {
             }
         }
         ClientMsg::Key { event, .. } => check_key(event),
+        ClientMsg::OpenLayout { nodes, .. } => {
+            if !witty_core::valid_template_shape(nodes.iter().map(|node| match node {
+                crate::LayoutLaunch::Pane { .. } => None,
+                crate::LayoutLaunch::Split { ratio, .. } => Some(*ratio),
+            })) {
+                return Err(CapError::BadNumber {
+                    field: "layout shape",
+                });
+            }
+            for node in nodes {
+                if let crate::LayoutLaunch::Pane { spec, .. } = node {
+                    check_launch_spec(spec)?;
+                    match &spec.cwd {
+                        LaunchCwd::Default => {}
+                        LaunchCwd::Path(path)
+                            if std::path::Path::new(path.as_str()).is_absolute() => {}
+                        LaunchCwd::Path(_) | LaunchCwd::FromTerminal(_) => {
+                            return Err(CapError::BadText {
+                                field: "layout folder",
+                            });
+                        }
+                    }
+                }
+            }
+            Ok(())
+        }
+        ClientMsg::Broadcast { input, .. } => match input {
+            crate::BroadcastInput::Key(event) => check_key(event),
+            crate::BroadcastInput::Text(_)
+            | crate::BroadcastInput::Paste(_)
+            | crate::BroadcastInput::PasteRaw(_) => Ok(()),
+        },
         ClientMsg::Resize {
             cols,
             rows,
@@ -527,6 +559,8 @@ pub fn validate_client_msg(msg: &ClientMsg) -> Result<(), CapError> {
         | ClientMsg::ScrollToOffset { .. }
         | ClientMsg::MarkAllSeen
         | ClientMsg::Sync { .. }
+        | ClientMsg::ArrangePane { .. }
+        | ClientMsg::SwapPanes { .. }
         | ClientMsg::PromotePane { .. }
         | ClientMsg::EndWorkspace { .. }
         | ClientMsg::AnswerHeld { .. }

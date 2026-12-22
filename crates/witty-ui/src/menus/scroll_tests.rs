@@ -197,7 +197,7 @@ fn only_the_lists_a_window_has_are_marked_as_lists() {
             "Move Tab to Workspace",
         ]
     );
-    assert_eq!(fixed, ["Tab Position"]);
+    assert_eq!(fixed, ["Focus Pane", "Swap Pane", "Tab Position"]);
     // An entry is not a list unless it is made one.
     assert!(!Entry::submenu("More", vec![]).list);
 }

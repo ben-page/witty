@@ -117,6 +117,14 @@ pub enum Command {
     ToggleScratch,
     /// Turn the scratch terminal into a tab.
     PromoteScratch,
+    /// Choose recipients in the current tab or end an active broadcast.
+    BroadcastInput,
+    /// Choose a second member in this tab.
+    StackWith(TerminalId),
+    /// Set the presentation of a pane.
+    ArrangePane(TerminalId, witty_protocol::PaneAction),
+    /// Fill this window with one pane, or restore the split.
+    ZoomPane(TerminalId),
     /// Move a pane out of its split into a new tab after its own.
     PromotePane(TerminalId),
     /// Move a tab into a new window (with one tab, a notice says so
@@ -137,6 +145,10 @@ pub enum Command {
     /// Start a new workspace: in switcher mode this window shows it, in
     /// window mode a new window opens for it.
     NewWorkspace,
+    /// Save the current terminal layout as a named template.
+    SaveLayout,
+    /// Open a reviewed layout in a fresh workspace.
+    OpenLayout,
     /// Start renaming this window's workspace.
     RenameWorkspace,
     /// Ask, then end this workspace and every terminal in it.
@@ -155,7 +167,9 @@ pub enum Command {
     ToggleActivityPanel(TerminalId),
     /// Move pane focus this way (not while the scratch terminal has the
     /// keyboard).
-    FocusPane(FocusDir),
+    FocusPane(TerminalId),
+    /// Swap two panes of this tab, preserving focus by terminal ID.
+    SwapPanes(TabId, TerminalId, TerminalId),
     /// Go to the next tab (`forward`) or the previous one, wrapping round.
     CycleTab {
         /// Next, not previous.
@@ -231,6 +245,8 @@ pub struct WindowFacts<'a> {
     /// Whether the focused pane is its tab's only terminal (it cannot be
     /// promoted to a tab).
     pub focused_alone_in_tab: bool,
+    /// Full split rectangles for directional actions, including panes hidden by zoom.
+    pub split_rects: &'a [(witty_core::TerminalId, witty_core::Rect)],
     /// The focused pane's activity panel.
     pub activity_panel: PanelItem,
     /// Whether the window shows a workspace (a window showing only the
@@ -271,6 +287,7 @@ impl WindowFacts<'static> {
             workspaces: &[],
             focused_alone: false,
             focused_alone_in_tab: false,
+            split_rects: &[],
             activity_panel: PanelItem::default(),
             has_workspace: false,
             window_mode: WindowMode::default(),

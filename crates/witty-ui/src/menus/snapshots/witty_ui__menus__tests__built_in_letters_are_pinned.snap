@@ -34,6 +34,22 @@ Pane (p)
     1 >_  Shell
     2 *  Claude Code here
   r Resize Panes [Ctrl+Shift+R]
+  z Zoom Pane
+  t Stack with…
+  o Float (disabled)
+  i Pin (disabled)
+  k Dock (disabled)
+  b Broadcast Input…
+  f Focus Pane ›
+    l Focus Left [Alt+Left] (disabled)
+    r Focus Right [Alt+Right] (disabled)
+    u Focus Up [Alt+Up] (disabled)
+    d Focus Down [Alt+Down] (disabled)
+  n Swap Pane ›
+    l Swap Left (disabled)
+    r Swap Right (disabled)
+    u Swap Up (disabled)
+    d Swap Down (disabled)
   ---
   p Promote Pane to Tab
   m Move Pane to Workspace ›
@@ -70,6 +86,8 @@ Tab (t)
     b Bottom
 Workspace (w)
   n New Workspace… [Ctrl+Shift+D]
+  l Save Layout…
+  u Open Layout…
   r Rename Workspace…
   e End Workspace…
   w Switch to Workspace ›

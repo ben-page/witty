@@ -278,7 +278,7 @@ fn status_list(query: &str) -> ListOptions {
 }
 
 fn at(mut t: OverviewTerminal, cwd: &str) -> OverviewTerminal {
-    t.cwd = Some(witty_protocol::WirePath::new(cwd.to_owned()).expect("fits"));
+    t.view.cwd = Some(witty_protocol::WirePath::new(cwd.to_owned()).expect("fits"));
     t
 }
 

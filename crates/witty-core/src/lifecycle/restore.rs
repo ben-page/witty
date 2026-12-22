@@ -118,7 +118,18 @@ impl Model {
                         ..git.clone()
                     }),
                 };
+                let order = tab.terminals();
                 Some(SavedTab {
+                    layers: tab
+                        .layers
+                        .iter()
+                        .filter_map(|(term, layer)| {
+                            order
+                                .iter()
+                                .position(|id| id == term)
+                                .map(|index| (index, *layer))
+                        })
+                        .collect(),
                     id: Some(tab.id),
                     content,
                     custom_title: tab.custom_title.clone(),
@@ -348,11 +359,20 @@ impl Model {
                         }
                     }
                 };
-                Tab {
+                let mut tab = Tab {
+                    layers: Vec::new(),
                     id: self.restored_tab_id(st.id, r),
                     content,
                     custom_title: st.custom_title,
-                }
+                };
+                let order = tab.terminals();
+                tab.layers = st
+                    .layers
+                    .into_iter()
+                    .filter_map(|(index, layer)| order.get(index).map(|id| (*id, layer)))
+                    .collect();
+                tab.normalize_layers();
+                tab
             })
             .collect();
         let scratch = saved_scratch.map(|t| Scratch {

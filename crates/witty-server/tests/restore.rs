@@ -137,7 +137,7 @@ fn closing_a_window_keeps_its_layout_saved() {
 #[test]
 fn an_older_build_keeps_its_layouts_beside_a_newer_file() {
     let state = tempfile::tempdir().expect("state dir");
-    let newer = r#"{"version":6,"generation":3,"workspaces":[],"windows":[]}"#;
+    let newer = r#"{"version":7,"generation":3,"workspaces":[],"windows":[]}"#;
     let file = state.path().join("layouts.json");
     std::fs::write(&file, newer).expect("write");
 
@@ -161,7 +161,7 @@ fn an_older_build_keeps_its_layouts_beside_a_newer_file() {
 #[test]
 fn an_older_build_stopped_unused_leaves_only_the_newer_file() {
     let state = tempfile::tempdir().expect("state dir");
-    let newer = r#"{"version":6,"generation":3,"workspaces":[],"windows":[]}"#;
+    let newer = r#"{"version":7,"generation":3,"workspaces":[],"windows":[]}"#;
     let file = state.path().join("layouts.json");
     std::fs::write(&file, newer).expect("write");
 
@@ -446,4 +446,22 @@ fn detached_git_only_layout_survives_idle_exit_and_restores_no_shell() {
             page: GitPageView::History
         }
     );
+}
+
+/// The desktop entry starts a normal server with no window. A missing
+/// layout or an unreadable one must leave no program or listener behind.
+#[test]
+fn login_without_a_valid_layout_exits_without_starting_a_shell() {
+    for invalid in [false, true] {
+        let state = tempfile::tempdir().expect("state");
+        if invalid {
+            std::fs::write(state.path().join("layouts.json"), b"{broken").expect("bad layout");
+        }
+        let (mut server, spawner) = TestServer::scripted_in(state.path(), |config| {
+            config.exit_waits.no_client = Duration::ZERO;
+        });
+        server.wait_exit();
+        assert!(spawner.specs().is_empty());
+        assert!(!server.sock.exists());
+    }
 }

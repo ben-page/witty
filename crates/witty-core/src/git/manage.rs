@@ -110,7 +110,7 @@ pub enum Request {
         row: u32,
         /// New absolute folder.
         path: String,
-        /// New tracking branch when starting from a remote.
+        /// New local branch from this base. Tracks its source only for a remote branch.
         local: Option<String>,
     },
     /// Update a linked checkout.

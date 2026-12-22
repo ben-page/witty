@@ -166,8 +166,26 @@ how to run it: `docs/rules/process/releasing.md`.
 - Drag tabs to reorder them. Drag a tab out to make a new window. Drop a tab on another window to merge it there.
 - A setting controls whether new terminals open in a new tab or a new window by default.
 - A workspace picker at the start of the tab bar's first row (when window mode is "switcher" or "single", §7.7).
+- **Pane navigation** (#64). The Pane menu, context menu and palette offer Zoom Pane, directional
+  focus and directional swaps. Only Alt+arrows for focus have default bindings. The longest shared
+  edge wins, with ties in reading order. A swap exchanges terminal IDs in the two leaves and
+  preserves focus and ratios. Zoom is local to the window. Restore Panes in the tab bar, a second
+  zoom, another pane, a changed split, a tab switch or detachment restores the full layout.
+- **Stacks and floating panes** (#35). Stack with, Float, Pin and Dock operate within one
+  tab. The split positions survive for docking. Selecting a stack member makes it visible.
+  Pin keeps a float above other floats in its tab. Keyboard focus raises a floating pane.
+  Moving a single pane clears its layer. [ADR-0068](../../adr/0068-workspace-templates-layers-and-broadcast.md)
+  describes the saved layout and reviewed input.
+- **Workspace templates**. Save Layout and Open Layout keep named profile references, folders,
+  split ratios, layers and panel choices in the workspace catalog. Opening requires review,
+  checks current profile settings and starts a fresh workspace. Missing profiles block launch.
+- **Broadcast Input** is an unbound Pane action. Explicitly select at least two visible panes
+  in the active tab. Exclude held commands and programs asking for attention. A persistent
+  Stop broadcast button ends the group. Cancel on focus, membership, eligibility, ownership,
+  Overview or connection changes. The router rechecks the complete review per event and
+  encodes input separately for each program. A paste uses the strictest applicable warning.
 - Split panes, resizable by dragging. A split is a shell in the same place: in the focused terminal's folder, it starts the focused terminal's profile again when that profile runs a shell (no command, no agent), else the default profile; it never starts a second agent. A profile's `split = "duplicate" | "default"` overrides that (an ssh profile can connect again). "Split with Profile" picks the profile. The client learns each terminal's profile from `TerminalView.profile` (protocol 19).
-- **Scratch terminal** (owner decision, issue #17; replaces floating panes in v1): one drop-down terminal per window, Quake/Yakuake-style, toggled by a shortcut (F12), dropping over the current tab below the tab bar at ~40% height, resizable, kept running while hidden, "Promote to tab" from its context menu. Per-tab floating layers may come later.
+- **Scratch terminal** (owner decision, issue #17; replaces floating panes in v1): one drop-down terminal per window, Quake/Yakuake-style, toggled by a shortcut (F12), dropping over the current tab below the tab bar at ~40% height, resizable, kept running while hidden, "Promote to tab" from its context menu.
 - **One client process per window** (owner decision): each OS window is its own client process and server connection; dragging a tab out opens a new client process.
 - **Menu bar:** drawn by egui (Linux now; Windows later). Native on macOS via `muda` when macOS support arrives. Menus: File, Edit, View, Workspace, Window, Help.
 - Right-click menus on tabs, terminals, and Overview rows.
@@ -355,8 +373,12 @@ how to run it: `docs/rules/process/releasing.md`.
 
 ## 8. Version 2 — worktree and agent conveniences
 - **Restore after reboot**, browser-style (§9; built, ADR-0034), plus optional server start at login.
-- **New agent in new worktree:** enter a branch name; the terminal creates the worktree (location configurable) and launches an agent profile in it, in the repo's workspace. One-click removal of a worktree when done, with a warning about uncommitted changes.
-- **Changed-files view** per worktree, beside the activity feed. It may use `delta` for diff rendering if it's installed.
+- **New agent in new worktree.** Choose a base branch, optional new branch, destination and optional
+  profile. A conflicting fixed profile folder requires a one-run override. Review the commit and
+  checkout before creation. Confirm the resulting branch, checkout and profile on a fresh snapshot
+  before launching. Retry requests only the launch. Removal retains the Git review and dirty checks.
+- **Changed files** use the checkout’s Working Copy in the Git tab beside the agent’s tab.
+  Go to Terminal returns to the agent.
 - **Ctrl/Cmd+click file paths** (`src/pty.rs:42`) in output to open them in the configured editor at that line. URLs are clickable too.
   - Ctrl+click opens paths, URLs and OSC 8 links ([ADR-0036](../../adr/0036-links-window-asks-server.md),
     [user guide](../../user/links.md)). Hold Ctrl over a local media path to see file details and,

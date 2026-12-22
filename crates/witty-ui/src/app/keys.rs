@@ -233,6 +233,7 @@ impl ClientApp {
     /// now, and what the tagger drains next may be from before the change
     /// ([`Self::tag_keys`] drops it).
     pub(super) fn lose_window_focus(&mut self) {
+        self.stop_broadcast();
         self.key_tags.forget();
         self.window_focus_lost = true;
         self.media.lose_focus();
@@ -309,7 +310,11 @@ impl ClientApp {
         if event.kind != KeyKind::Release && !is_modifier(&event) {
             self.start_typing(term);
         }
-        self.send(ClientMsg::Key { term, event });
+        if self.broadcast.is_some() {
+            self.send_broadcast(term, witty_protocol::BroadcastInput::Key(event));
+        } else {
+            self.send(ClientMsg::Key { term, event });
+        }
     }
 
     /// Sends text with no key behind it (a compose result, an input
@@ -321,7 +326,11 @@ impl ClientApp {
         match WireText::try_new(text) {
             Ok(text) => {
                 self.start_typing(term);
-                self.send(ClientMsg::Text { term, text });
+                if self.broadcast.is_some() {
+                    self.send_broadcast(term, witty_protocol::BroadcastInput::Text(text));
+                } else {
+                    self.send(ClientMsg::Text { term, text });
+                }
             }
             Err(e) => self.show_notice(format!("Not typed: {e}")),
         }
@@ -543,11 +552,11 @@ new_window             NewWindow              NewWindow              NewWindow  
 close_pane             -                      -                      CloseTerminal(t(1))            CloseTerminal(t(1))            CloseTerminal(t(1))            CloseTerminal(t(99))            CloseTerminal(t(1))            CloseTerminal(t(1))            CloseTerminal(t(1))
 split_right            -                      -                      Split(t(1),Right)              Split(t(1),Right)              Split(t(1),Right)              Split(t(1),Right)               Split(t(1),Right)              Split(t(1),Right)              Split(t(1),Right)
 split_down             -                      -                      Split(t(1),Down)               Split(t(1),Down)               Split(t(1),Down)               Split(t(1),Down)                Split(t(1),Down)               Split(t(1),Down)               Split(t(1),Down)
-# FocusPane requires a focused pane.
-focus_left             -                      -                      FocusPane(Left)                FocusPane(Left)                FocusPane(Left)                FocusPane(Left)                 FocusPane(Left)                FocusPane(Left)                FocusPane(Left)
-focus_right            -                      -                      FocusPane(Right)               FocusPane(Right)               FocusPane(Right)               FocusPane(Right)                FocusPane(Right)               FocusPane(Right)               FocusPane(Right)
-focus_up               -                      -                      FocusPane(Up)                  FocusPane(Up)                  FocusPane(Up)                  FocusPane(Up)                   FocusPane(Up)                  FocusPane(Up)                  FocusPane(Up)
-focus_down             -                      -                      FocusPane(Down)                FocusPane(Down)                FocusPane(Down)                FocusPane(Down)                 FocusPane(Down)                FocusPane(Down)                FocusPane(Down)
+# FocusPane and SwapPanes require a neighbor in the requested direction.
+focus_left - - - - - - - - -
+focus_right - - - - FocusPane(t(2)) - - - -
+focus_up - - - - - - - - -
+focus_down - - - - - - - - -
 # CycleTab requires at least two tabs.
 next_tab               -                      -                      -                              CycleTab{forward:true}         -                              -                               CycleTab{forward:true}         -                              -
 prev_tab               -                      -                      -                              CycleTab{forward:false}        -                              -                               CycleTab{forward:false}        -                              -
@@ -572,6 +581,16 @@ toggle_scratch         -                      -                      ToggleScrat
 promote_scratch        -                      -                      -                              -                              -                              PromoteScratch                  -                              -                              -
 # Promote Pane row: with the scratch terminal holding the keyboard, nothing (promote_pane refused t(99)).
 # A pane alone in its tab: nothing (promote_pane refused it); the one predicate, not a listed row.
+broadcast_input - - - - BroadcastInput - - - -
+stack_with - - - - StackWith(t(1)) - - - -
+float_pane - - - - ArrangePane(t(1),Float) - - - -
+pin_pane - - - - - - - - -
+dock_pane - - - - - - - - -
+zoom_pane           -                      -                      -                              -                              ZoomPane(t(1))              -                               -                              -                              -
+swap_left - - - - - - - - -
+swap_right - - - - SwapPanes(tab(0),t(1),t(2)) - - - -
+swap_up - - - - - - - - -
+swap_down - - - - - - - - -
 promote_pane           -                      -                      -                              -                              PromotePane(t(1))              -                               -                              -                              -
 # Only-tab row: `refusal` shows the notice the executor showed.
 move_tab_to_new_window -                      -                      Notice(ONLY_ONE_TAB)           MoveTabToNewWindow(tab(1))     Notice(ONLY_ONE_TAB)           Notice(ONLY_ONE_TAB)            -                              Notice(ONLY_ONE_TAB)           Notice(ONLY_ONE_TAB)
@@ -608,6 +627,8 @@ tab_position_bottom    SetTabPosition(Bottom) SetTabPosition(Bottom) SetTabPosit
 new_workspace          NewWorkspace           NewWorkspace           NewWorkspace                   NewWorkspace                   NewWorkspace                   NewWorkspace                    NewWorkspace                   NewWorkspace                   NewWorkspace
 workspace_manager      WorkspaceManager       WorkspaceManager       WorkspaceManager               WorkspaceManager               WorkspaceManager               WorkspaceManager                WorkspaceManager               WorkspaceManager               WorkspaceManager
 # #130, last row: with no workspace, nothing (the executor did nothing).
+save_layout - - SaveLayout SaveLayout SaveLayout SaveLayout SaveLayout SaveLayout SaveLayout
+open_layout - - OpenLayout OpenLayout OpenLayout OpenLayout OpenLayout OpenLayout OpenLayout
 rename_workspace       -                      -                      RenameWorkspace                RenameWorkspace                RenameWorkspace                RenameWorkspace                 RenameWorkspace                RenameWorkspace                RenameWorkspace
 end_workspace          -                      -                      EndWorkspace(w(0))             EndWorkspace(w(0))             EndWorkspace(w(0))             EndWorkspace(w(0))              EndWorkspace(w(0))             EndWorkspace(w(0))             EndWorkspace(w(0))
 toggle_activity_panel  -                      -                      ToggleActivityPanel(t(1))      ToggleActivityPanel(t(1))      ToggleActivityPanel(t(1))      ToggleActivityPanel(t(1))       ToggleActivityPanel(t(1))      ToggleActivityPanel(t(1))      ToggleActivityPanel(t(1))

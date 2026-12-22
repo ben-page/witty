@@ -7,7 +7,7 @@
 //! The `write` module coordinates `stage`, `manage`, `remote` and `integration` actions.
 //! History tools live in `rewrite` and `recovery`. Repository tools live in `extensions` and `local`.
 //! GitHub and GitLab hosting views live in `hosting`.
-//! Row actions live in `context`.
+//! Row actions live in `context`. The `checkout` module binds profiles to reviewed worktrees.
 //! Shared list feedback is in `row`. The `state` module tracks requests and selection identities.
 
 use std::collections::HashMap;
@@ -21,6 +21,7 @@ use witty_protocol::{
 
 use super::{ClientApp, icons};
 
+mod checkout;
 mod context;
 mod diff;
 mod explore;
@@ -68,6 +69,7 @@ enum Action {
     Open(GitOpen, bool),
     Focus(TerminalId),
     Shell(WirePath),
+    StartProfile(Box<LaunchSpec>),
     Issue(String),
     Hosting(witty_protocol::hosting::HostingQuery),
     OpenHostingUrl { url: String, host: String },
@@ -155,7 +157,7 @@ impl GitUi {
         area: Rect,
         mirror: &crate::mirror::Mirror,
         colors: &crate::chrome::ChromeColors,
-        home: Option<&str>,
+        inputs: checkout::Inputs<'_>,
         enabled: bool,
     ) -> Option<Action> {
         let tab = self.active?;
@@ -188,8 +190,8 @@ impl GitUi {
                     if !enabled {
                         ui.disable();
                     }
-                    let action = panel::draw(ui, mirror, tab, view, colors, state, home);
-                    if enabled && let Some(a) = state.overlay(ui, tab, view, colors, home) {
+                    let action = panel::draw(ui, mirror, tab, view, colors, state, inputs.home);
+                    if enabled && let Some(a) = state.overlay(ui, tab, view, colors, inputs) {
                         return Some(a);
                     }
                     action
@@ -299,7 +301,10 @@ impl ClientApp {
             area,
             &self.mirror,
             &self.chrome,
-            self.profiles.home.as_deref(),
+            checkout::Inputs {
+                home: self.profiles.home.as_deref(),
+                settings: self.settings.get(),
+            },
             enabled,
         );
         if let Some(view) = self.git.views.get(&tab) {
@@ -481,6 +486,10 @@ impl ClientApp {
                     ClientMsg::Focus { term }
                 }
             }
+            Action::StartProfile(spec) => ClientMsg::Launch {
+                spec: *spec,
+                place: LaunchPlace::NewTab,
+            },
             Action::Shell(path) => ClientMsg::Launch {
                 spec: LaunchSpec {
                     cwd: LaunchCwd::Path(path),

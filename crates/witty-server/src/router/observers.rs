@@ -146,6 +146,10 @@ impl Router {
             | ClientMsg::MoveTab { .. }
             | ClientMsg::RenameTab { .. }
             | ClientMsg::QuitAll
+            | ClientMsg::Broadcast { .. }
+            | ClientMsg::OpenLayout { .. }
+            | ClientMsg::ArrangePane { .. }
+            | ClientMsg::SwapPanes { .. }
             | ClientMsg::SetRatio { .. }
             | ClientMsg::Attach { .. }
             | ClientMsg::MoveTabToNewWindow { .. }
@@ -253,6 +257,10 @@ impl Router {
             | ClientMsg::RenameTab { .. }
             | ClientMsg::ReopenClosed { .. }
             | ClientMsg::Detach
+            | ClientMsg::Broadcast { .. }
+            | ClientMsg::OpenLayout { .. }
+            | ClientMsg::ArrangePane { .. }
+            | ClientMsg::SwapPanes { .. }
             | ClientMsg::SetRatio { .. }
             | ClientMsg::Attach { .. }
             | ClientMsg::MoveTabToNewWindow { .. }

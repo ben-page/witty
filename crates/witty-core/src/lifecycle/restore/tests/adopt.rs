@@ -319,6 +319,7 @@ fn a_saved_workspace_or_tab_id_that_is_live_zero_or_past_the_limit_is_not_kept()
             workspaces: vec![workspace(
                 "w",
                 vec![SavedTab {
+                    layers: Vec::new(),
                     id: Some(bad.into()),
                     ..tab(leaf("/a"))
                 }],

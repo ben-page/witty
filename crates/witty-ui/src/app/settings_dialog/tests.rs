@@ -1764,3 +1764,21 @@ fn the_banner_with_ten_errors_has_no_count_line() {
     let (listed, more) = banner_lines(10);
     assert_eq!((listed, more), (10, Vec::new()));
 }
+
+#[test]
+fn login_start_is_explicit_and_independent_of_config_edits() {
+    let mut app = ClientApp::for_test();
+    let port = crate::settings_port::fake::TestPort::default();
+    port.offer_login_start();
+    app.settings.set_port(Box::new(port.clone()));
+    app.open_settings();
+    the_dialog(&mut app).category = Category::Workspaces;
+    assert!(!port.login_enabled());
+    for expected in [true, false] {
+        let out = app.show_dialog(big(), 8, Vec::new());
+        let (_, label) = text(&out, "Start Witty server at login");
+        click(&mut app, big(), label.center());
+        assert_eq!(port.login_enabled(), expected);
+        assert!(!the_dialog(&mut app).draft.is_dirty());
+    }
+}

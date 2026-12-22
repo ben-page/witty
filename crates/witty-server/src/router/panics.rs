@@ -160,6 +160,10 @@ fn command_terminal(msg: &ClientMsg) -> Option<TerminalId> {
         | ClientMsg::ReopenClosed { .. }
         | ClientMsg::QuitAll
         | ClientMsg::Detach
+        | ClientMsg::Broadcast { .. }
+        | ClientMsg::OpenLayout { .. }
+        | ClientMsg::ArrangePane { .. }
+        | ClientMsg::SwapPanes { .. }
         | ClientMsg::SetRatio { .. }
         | ClientMsg::Attach { .. }
         | ClientMsg::MoveTabToNewWindow { .. }
@@ -237,6 +241,10 @@ fn command_window(msg: &ClientMsg, w: WindowId) -> Option<WindowId> {
         | ClientMsg::ReopenClosed { .. }
         | ClientMsg::QuitAll
         | ClientMsg::Detach
+        | ClientMsg::Broadcast { .. }
+        | ClientMsg::OpenLayout { .. }
+        | ClientMsg::ArrangePane { .. }
+        | ClientMsg::SwapPanes { .. }
         | ClientMsg::SetRatio { .. }
         | ClientMsg::Attach { .. }
         | ClientMsg::MoveTabToNewWindow { .. }

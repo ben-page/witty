@@ -24,6 +24,8 @@ pub struct TabView {
     pub cwd: Option<WirePath>,
     /// A user-supplied title takes precedence over a compact label in the tab bar.
     pub custom_title: bool,
+    /// Layered members of the split tree, in stack and float order.
+    pub layers: WireVec<(TerminalId, crate::PaneLayer), MAX_WORKSPACE_TERMINALS>,
 }
 
 /// A workspace, as shown to clients. Sent in full on every change.
@@ -97,6 +99,8 @@ pub struct TerminalView {
     /// The command it holds behind the re-run prompt (at most [`MAX_COMMAND`](crate::MAX_COMMAND) bytes): a restored
     /// terminal's, until [`ClientMsg::AnswerHeld`](crate::ClientMsg::AnswerHeld) runs or drops it (ADR-0034).
     pub held_command: Option<WireText<MAX_COMMAND>>,
+    /// Last local working folder known for a workspace pane.
+    pub cwd: Option<WirePath>,
 }
 
 /// One workspace in the list of every workspace.
@@ -381,8 +385,6 @@ pub struct OverviewTerminal {
     pub view: TerminalView,
     /// Its title (at most 256 chars).
     pub title: WireName,
-    /// Its working directory (at most 4096 bytes).
-    pub cwd: Option<WirePath>,
     /// Its attention setting.
     pub attention: AttentionView,
     /// Shown in a focused window's active tab, or previewed in a focused window's open Overview.

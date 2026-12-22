@@ -104,6 +104,12 @@ impl Command {
             | Self::OpenSettings
             | Self::ToggleScratch
             | Self::PromoteScratch
+            | Self::SaveLayout
+            | Self::OpenLayout
+            | Self::BroadcastInput
+            | Self::StackWith(_)
+            | Self::ArrangePane(..)
+            | Self::ZoomPane(_)
             | Self::PromotePane(_)
             | Self::MoveTabToNewWindow(_)
             | Self::ResizeMode
@@ -113,6 +119,7 @@ impl Command {
             | Self::ShowTabMarkers
             | Self::ShowAbout
             | Self::ToggleActivityPanel(_)
+            | Self::SwapPanes(..)
             | Self::FocusPane(_)
             | Self::CycleTab { .. }
             | Self::ScrollPage { .. }
@@ -125,7 +132,6 @@ impl Command {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use witty_core::FocusDir;
     use witty_protocol::SessionId;
 
     fn tab(n: u64) -> TabId {
@@ -188,7 +194,7 @@ mod tests {
             (Command::MoveTabToNewWindow(tab(0)), Other),
             (Command::ToggleScratch, Other),
             (Command::PromoteScratch, Other),
-            (Command::FocusPane(FocusDir::Left), Other),
+            (Command::FocusPane(t(1)), Other),
             (Command::CycleTab { forward: true }, Other),
             (Command::ToggleMenuMode, Other),
             (Command::ToggleWittyMode, Other),

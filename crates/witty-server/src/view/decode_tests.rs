@@ -197,7 +197,7 @@ fn check_overview(case: &Case) {
     let term = &w.tabs[0].terminals[0];
     assert_eq!(term.view.id, t.into());
     assert_eq!(term.title.as_str(), "日".repeat(MAX_TITLE));
-    assert_eq!(term.cwd.as_deref(), case.path_seen());
+    assert_eq!(term.view.cwd.as_deref(), case.path_seen());
 }
 
 fn check_closed_sessions(case: &Case) {

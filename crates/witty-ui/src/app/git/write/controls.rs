@@ -160,8 +160,9 @@ impl State {
         tab: TabId,
         view: &View,
         c: &ChromeColors,
-        home: Option<&str>,
+        inputs: super::super::checkout::Inputs<'_>,
     ) -> Option<Action> {
+        let home = inputs.home;
         if self.operation != 0 {
             if let Some(question) = &mut self.prompt {
                 return question.ask(ui, self.operation, c).map(Action::from);
@@ -171,14 +172,34 @@ impl State {
                 if self.direct_index && !review.destructive {
                     return Some(Intent::Control(Command::Confirm(self.operation)).into());
                 }
-                return decision(ui, review, self.operation, &mut self.review_page, c, home)
-                    .map(Action::from);
+                return decision(
+                    ui,
+                    review,
+                    self.operation,
+                    &mut self.review_page,
+                    c,
+                    home,
+                    self.checkout.as_ref(),
+                )
+                .map(Action::from);
             }
         }
         if self.running {
             return None;
         }
         if self.show_details {
+            if let Some(launch) = &mut self.checkout {
+                if view.error.is_some() || !view.authorized {
+                    launch.leave();
+                } else if view.pending.is_none()
+                    && let Some(spec) = launch.take(
+                        &inputs.settings.profiles,
+                        inputs.settings.shell_integration.enabled,
+                    )
+                {
+                    return Some(Action::StartProfile(Box::new(spec)));
+                }
+            }
             return self
                 .details(ui, c, view.pending.is_none() && view.board.is_some())
                 .map(Action::from);
@@ -204,7 +225,7 @@ impl State {
             } else if self.integration.active() {
                 self.integration.draw(ui, &cx)
             } else if self.manage.active() {
-                self.manage.draw(ui, &cx)
+                self.manage.draw(ui, &cx, &inputs.settings.profiles)
             } else {
                 self.remote.draw(ui, &cx)
             }
@@ -240,6 +261,11 @@ impl State {
                     return Some(Intent::Shell(path.clone()));
                 }
             }
+            if let Some(launch) = &mut self.checkout
+                && launch.result(ui, ready)
+            {
+                return Some(Intent::Review(super::super::review::Intent::Refresh));
+            }
             if let Some(push) = &self.failed_push {
                 ui.weak(format!(
                     "Compare {} with {}/{} after fetching.",
@@ -257,7 +283,10 @@ impl State {
             }
             None
         });
-        if dismiss || action.is_some() {
+        if dismiss || (action.is_some() && !matches!(action, Some(Intent::Review(_)))) {
+            if let Some(launch) = &mut self.checkout {
+                launch.leave();
+            }
             self.show_details = false;
         }
         if matches!(action, Some(Intent::Remote(_))) {
@@ -275,6 +304,7 @@ fn decision(
     page: &mut usize,
     c: &ChromeColors,
     home: Option<&str>,
+    checkout: Option<&super::super::checkout::Launch>,
 ) -> Option<Intent> {
     let (choice, dismiss) = modal(ui, "git-review", c, 740., |ui, footer| {
         ui.heading(
@@ -287,6 +317,9 @@ fn decision(
         ui.weak(crate::home_path::shorten(&review.folder, home))
             .on_hover_text(review.folder.as_str());
         crate::app::dialog_frame::inset(ui).show(ui, |ui| paged(ui, &review.description, page));
+        if let Some(launch) = checkout {
+            launch.review(ui);
+        }
         footer.close = "Cancel";
         footer.destructive = review.destructive;
         footer.review(
