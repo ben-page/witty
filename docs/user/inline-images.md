@@ -25,7 +25,9 @@ asking the terminal to open a temporary file. Witty refuses that request.
 
 Images share a layer above the text grid. Within the layer, lower z values draw first. Writing over
 or erasing part of an ordinary placement removes the whole placement. Kitty placeholders move and disappear
-with their text cells. Rewrapping a long line can shift an ordinary placement. Animation
+with their text cells. Rewrapping a long line can shift an ordinary placement
+([#314](https://github.com/ben-page/witty/issues/314)). Follow
+[#56](https://github.com/ben-page/witty/issues/56) for finer placement controls. Animation
 is unsupported. A program that uses other protocol features may leave a blank area. Witty can
 acknowledge a transfer before the window finishes decoding. A corrupt image can still fail to
 display after that acknowledgement.

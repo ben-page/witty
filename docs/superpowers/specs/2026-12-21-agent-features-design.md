@@ -3,7 +3,8 @@
 This phase covers the interactive features in [product spec sections 8 and 9](2026-12-04-agent-terminal-design.md#8-version-2--worktree-and-agent-conveniences),
 the [engine inventory's v2 tier](../../engineering/vt-inventory.md) and inline graphics (#56) from §11.
 Agent orchestration through MCP (#136) and CLI automation (part of #19) are outside this phase.
-[Local media previews](../../user/links.md#inspect-local-media) cover #155. Inline graphics follow.
+[Local media previews](../../user/links.md#inspect-local-media) cover #155.
+[Static inline graphics](../../user/inline-images.md) cover direct transfers. Finer placement controls remain in #56.
 This is feature work, separate from the performance campaign. The order below is a recommendation.
 Confirm changes to defaults and new dependencies with the owner. Hook installation requires user consent.
 
@@ -21,7 +22,6 @@ Confirm changes to defaults and new dependencies with the owner. Hook installati
 
 | Plan and suggested worktree | Coverage | Dependencies |
 |---|---|---|
-| [Inline images](../plans/2026-12-21-inline-images.md) · `inline-images` | #56, geometry, placement, transport, rendering | Independent of local file access |
 | [Agent input and output](../plans/2026-12-21-agent-io.md) · `agent-io` | #62, #63, #65, #66, #67, #69, #105, #709, #743, #748 | Use prompt boundaries before accessible prompt navigation |
 | [Terminal compatibility](../plans/2026-12-21-terminal-compatibility.md) · `terminal-compatibility` | v2 inventory, #68, #61 verification | Coordinate image and theme queries with the same reply policy |
 | [Workspaces and panes](../plans/2026-12-21-workspaces-panes.md) · `workspaces-panes` | #19, #35, #64 | Decide layout semantics before persistence and broadcast |
