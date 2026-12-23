@@ -193,6 +193,7 @@ impl ClientApp {
             links: crate::links::LinkState::default(),
             link_pill: None,
             media: super::media::Media::default(),
+            text_preview: super::text_preview::Preview::default(),
             link_press: false,
             server,
             chrome,

@@ -937,3 +937,12 @@ fn ui_font_previews_independently_and_falls_back_to_inter() {
     assert_eq!(e.read(&s), str_value(""));
     assert!(load_text(&format!("ui_font = '{}'", "a".repeat(129))).is_err());
 }
+
+#[test]
+fn text_previews_default_on_and_can_be_disabled() {
+    let e = entry("links.open_text_file_previews").expect("text previews switch");
+    let mut settings = Settings::default();
+    assert_eq!((e.read)(&settings), SettingValue::Bool(true));
+    (e.write)(&mut settings, &SettingValue::Bool(false));
+    assert_eq!((e.read)(&settings), SettingValue::Bool(false));
+}

@@ -81,7 +81,7 @@
 //! and the overlay), `select_mode` (keyboard select-and-copy: its keys,
 //! cursor and hint), `links` (the link under the pointer: its requests,
 //! underline and hand pointer), `link_pill` (the pill under an armed link),
-//! `media` (media cards and their worker),
+//! `media` (media cards and their worker), `text_preview` (the text side panel),
 //! `link_worker` (the thread that checks a link's file, asks the desktop,
 //! opens links and the user guides, and runs an upgrade's relaunch),
 //! `upgrade` (the glue of an upgrade's two window sides: Upgrade… and the
@@ -234,6 +234,7 @@ mod tab_markers;
 mod test_gpu;
 #[cfg(test)]
 mod test_support;
+mod text_preview;
 mod toasts;
 mod toolkit_tokens;
 #[cfg(test)]
@@ -340,6 +341,7 @@ pub struct ClientApp {
     /// The armed link's pill, as last laid out.
     link_pill: Option<link_pill::PillCache>,
     media: media::Media,
+    text_preview: text_preview::Preview,
     /// A Ctrl+click opened a link: its primary release is Witty's too, never reported or ending a
     /// selection.
     link_press: bool,

@@ -345,3 +345,25 @@ fn pdf_headers_take_priority_over_utf8_but_a_name_is_not_a_header() {
     assert_eq!(kind_of("fake.pdf", b"%PDF-notes"), FileKind::Text);
     assert_eq!(kind_of("fake.pdf", b"\x7fELF\x00"), FileKind::Other);
 }
+
+#[test]
+fn text_preview_checks_the_open_file_and_stops_at_a_character_boundary() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("notes.md");
+    let mut source = "a".repeat(TEXT_LIMIT - 1);
+    source.push('é');
+    std::fs::write(&path, &source).unwrap();
+    let preview = LocalFiles.text_preview(&path).unwrap().unwrap();
+    assert!(preview.truncated);
+    assert_eq!(preview.text, &source[..TEXT_LIMIT - 1]);
+
+    for invalid in [b"bad\x00".as_slice(), b"bad\xff", b"%PDF-1.7\n"] {
+        std::fs::write(&path, invalid).unwrap();
+        assert!(LocalFiles.text_preview(&path).unwrap().is_none());
+    }
+    std::fs::write(&path, "hello 🦀").unwrap();
+    let preview = LocalFiles.text_preview(&path).unwrap().unwrap();
+    assert_eq!(preview.text, "hello 🦀");
+    assert!(!preview.truncated);
+    assert!(LocalFiles.text_preview(dir.path()).unwrap().is_none());
+}

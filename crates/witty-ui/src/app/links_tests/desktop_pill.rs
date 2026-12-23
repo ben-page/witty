@@ -69,7 +69,7 @@ fn a_file_that_became_a_script_after_the_hover_is_refused_on_click() {
     script(&files, "/home/u/notes.txt");
     let click = click_hover(app, &desktop);
     assert_eq!(
-        click.pill.text, "Open · ~/notes.txt",
+        click.pill.text, "Open in org.example.notes.desktop · ~/notes.txt",
         "as the hover found it"
     );
     assert_eq!(click.opened, [], "no Path call");

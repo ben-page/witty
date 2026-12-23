@@ -4,7 +4,7 @@
 //!
 //! Plain hover only underlines. With Ctrl held the link is armed: its text and underline take the
 //! accent, the pointer is a hand, and a pill under its first cell says what Ctrl+click will open.
-//! Ctrl+click opens it ([`ClientApp::open_link`]) by the same plan the pill showed, through the
+//! Ctrl+click previews text when enabled. External opens ([`ClientApp::open_link`]) go through the
 //! worker; a terminal editor's new tab (a `Launch`) is sent once the worker has checked its file.
 //! The `editor` module chooses the launch directory and verifies the source.
 //! Nothing here touches the file system or the desktop: the worker does.
@@ -163,7 +163,7 @@ impl ClientApp {
                         };
                     }
                     if let Some(link) = self.take_quick_file(term, request) {
-                        self.open_link(&Hover {
+                        self.activate_link(Hover {
                             term,
                             link,
                             facts,
@@ -321,7 +321,17 @@ impl ClientApp {
         }
     }
 
-    /// Opens `hover`'s link (a Ctrl+click on it), as its pill says:
+    /// Ctrl+click and Quick Select have the same destination. The preview’s
+    /// editor button skips this choice and uses the external opener directly.
+    pub(super) fn activate_link(&mut self, hover: Hover) {
+        if self.previews_text(&hover) {
+            self.preview_text(hover);
+        } else {
+            self.open_link(&hover);
+        }
+    }
+
+    /// Opens a link externally:
     /// - a URL: the browser, through the worker;
     /// - a text file: the plan's editor in a new tab in the clicked terminal's folder (sent once the
     ///   worker has checked the file), or detached through the worker, or the desktop opener through

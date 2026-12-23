@@ -122,6 +122,7 @@ impl ClientApp {
             link_worker: p.link_worker,
             link_pill: None,
             media: super::media::Media::default(),
+            text_preview: super::text_preview::Preview::default(),
             link_press: false,
             server: p.server,
             new_shortcuts: NewShortcuts::new(&bindings),

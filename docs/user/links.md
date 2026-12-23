@@ -7,7 +7,7 @@ Witty makes links of the URLs and file paths in terminal output, and of the link
 
 - **Point at a link** and it gets a quiet underline. Nothing else happens: no pop-up, no pointer change.
 - **Hold Ctrl** over a link to arm it. It turns the accent colour, the pointer becomes a hand, and a pill under the link
-  says what a click will do, for example "Open in **Kate** · ~/src/main.rs, line 42" or
+  says what a click will do, for example "Preview in **Witty** · ~/src/main.rs, line 42" or
   "Open **https://example.org**". The pill always shows the full target, so link text can't hide where it goes.
 - **Ctrl+click** an armed link to open it.
 
@@ -15,6 +15,22 @@ Ctrl+click belongs to Witty only over an armed link. Anywhere else a Ctrl+click 
 the program has mouse reporting on (vim, htop, a full-screen agent). Shift+click is unchanged: it selects, even over
 a link, and so does Ctrl+Shift+click. Links work in the scrollback too, but not while you drag a selection or while a
 program holds a mouse button.
+
+## Preview text
+
+**Ctrl+click** a local text file to read it beside the terminal. Drag the panel’s left edge to resize
+it. Click **×** to close it. Opening another text link replaces the preview.
+
+- Witty displays UTF-8 files such as source code, logs, JSON and configuration files as text.
+- Markdown files (`.md`, `.markdown`, `.mdown` and `.mkd`) show formatted headings, lists, emphasis
+  and code. Links and images show their labels. Witty fetches nothing and displays HTML as text.
+- A link with a line number shows the source at that line, including for Markdown. A preview shows
+  at most the first 128 KiB. Choose **Open in** followed by the editor’s name to open the whole file
+  with the original line and column when the editor supports them.
+
+To go straight to your editor on Ctrl+click, turn off **Settings → Terminal → Open text file previews**
+or set [`open_text_file_previews = false`](settings.md#links) under `[links]`. Hold Ctrl over a path
+to see where it will open. If Witty can’t identify a desktop viewer, the tooltip says **Open**.
 
 ## Inspect local media
 
@@ -41,7 +57,7 @@ card. Witty checks the file again before opening it. Pointing at a URL never dow
 | Link | Ctrl+click opens it in |
 |---|---|
 | `http://` or `https://` URL | the browser, through the desktop opener (`xdg-open`) |
-| text file | your editor, at the link's line and column when it has them ([`[links] editor`](settings.md#links)) |
+| text file | the [side preview](#preview-text) or your [configured editor](settings.md#links) |
 | PDF, image, audio or video file | the desktop's default app for its type |
 | folder | the file manager, through the desktop opener |
 | any other file (a binary, an archive) | nothing; the pill says Witty opens text, PDFs and media only |
@@ -108,7 +124,9 @@ document:
 - when `xdg-mime` is missing, fails or takes over 2 seconds, or a type has no default app, nothing goes to the
   desktop opener.
 
-The pill warns you before you click a PDF or text file the desktop won't take. For an image, audio or video file
+The pill warns you if the desktop refuses a PDF or a text file going straight to the desktop.
+You can still preview text in Witty. When the desktop refuses it and no editor is configured,
+the preview disables the editor button. For an image, audio or video file
 the card disables the button and says "Desktop opening unavailable". Ctrl+click on a refused link does
 nothing. Witty checks again on opening, so it can still refuse a file that changed since you pointed
 at it or that it could not read then. A notice explains why. An editor still opens scripts and other text files.

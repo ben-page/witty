@@ -82,8 +82,26 @@ pub enum PreviewError {
     },
 }
 
+/// The bounded UTF-8 prefix of a local file.
+#[derive(Debug, PartialEq, Eq)]
+pub struct TextPreview {
+    /// Source text, ending on a character boundary.
+    pub text: String,
+    /// Whether the file has more bytes than the preview shows.
+    pub truncated: bool,
+}
+
 /// Checks and sniffs paths.
 pub trait FileReader: Send + Sync {
+    /// Read a bounded text preview on a worker thread. A missing, unsupported
+    /// or non-text file yields `None`. This may block on file I/O.
+    ///
+    /// # Errors
+    /// [`PreviewError::Io`] if the file could not be read.
+    fn text_preview(&self, _path: &Path) -> Result<Option<TextPreview>, PreviewError> {
+        Ok(None)
+    }
+
     /// Inspect media on the window's preview worker. May block on file I/O. The worker owns
     /// the cache and serializes reads. A missing file or unsupported source yields `None`.
     ///

@@ -424,7 +424,8 @@ or pane toggle it. For a terminal without an agent, they change only that termin
 
 | Setting | Default | Range |
 |---|---|---|
-| `editor` | `"auto"` | `auto`, or a command template; how a Ctrl+clicked text file opens; applies at once |
+| `open_text_file_previews` | `true` | `true` or `false`. Ctrl+click opens a [side preview](links.md#preview-text) when enabled, or the editor when disabled. Applies at once. |
+| `editor` | `"auto"` | `auto` or a command template for the editor. Applies at once. |
 | `editor_in_tab` | `false` | `true` or `false`; with a template, `true` runs it in a new tab even when Witty doesn't know its program as a terminal editor; no effect with `auto`; applies at once |
 
 With `auto`, Witty tries these in order: `$VISUAL`, then `$EDITOR`, then the desktop's default text editor (found

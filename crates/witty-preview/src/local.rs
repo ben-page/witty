@@ -13,11 +13,41 @@ mod canonical;
 /// How much of a file is sniffed.
 pub(super) const SNIFF_BYTES: u64 = 8192;
 
+/// The text panel never reads a whole large file.
+const TEXT_LIMIT: usize = 128 * 1024;
+
 /// Reads facts from the local file system.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct LocalFiles;
 
 impl FileReader for LocalFiles {
+    fn text_preview(&self, path: &Path) -> Result<Option<crate::TextPreview>, PreviewError> {
+        let Some(file) = regular(path)? else {
+            return Ok(None);
+        };
+        let mut bytes = Vec::new();
+        file.take(TEXT_LIMIT as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|source| PreviewError::Io {
+                path: path.display().to_string(),
+                source,
+            })?;
+        let truncated = bytes.len() > TEXT_LIMIT;
+        bytes.truncate(TEXT_LIMIT);
+        if pdf_header(&bytes) || bytes.contains(&0) {
+            return Ok(None);
+        }
+        if let Err(e) = std::str::from_utf8(&bytes) {
+            if !truncated || e.error_len().is_some() {
+                return Ok(None);
+            }
+            bytes.truncate(e.valid_up_to());
+        }
+        Ok(String::from_utf8(bytes)
+            .ok()
+            .map(|text| crate::TextPreview { text, truncated }))
+    }
+
     fn preview(
         &self,
         path: &Path,

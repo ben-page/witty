@@ -7,7 +7,9 @@ use serde::Deserialize;
 #[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct LinksSettings {
-    /// How a Ctrl+clicked text file opens: `"auto"` (find an editor) or a command template whose program is
+    /// Show text links in Witty on Ctrl+click, with an action for the editor.
+    pub open_text_file_previews: bool,
+    /// How the external editor opens text files: `"auto"` (find an editor) or a command template whose program is
     /// a plain word and that holds `{file}` as an argument of its own (`{file}`, `{file}:{line}:{col}`,
     /// `--option={file}` or `file://{file}`); other words may hold `{line}` and `{col}`. Default `"auto"`.
     pub editor: String,
@@ -19,6 +21,7 @@ pub struct LinksSettings {
 impl Default for LinksSettings {
     fn default() -> Self {
         Self {
+            open_text_file_previews: true,
             editor: "auto".to_owned(),
             editor_in_tab: false,
         }

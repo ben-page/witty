@@ -105,6 +105,8 @@ pub(crate) fn not_for_desktop_notice(path: &str, text: bool, home: Option<&str>)
 /// What opens a file a link names, as the pill says it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Opener<'a> {
+    /// Witty's text panel.
+    Preview,
     /// The editor `plan_open` chose for a text file; it opens at the link's line.
     Editor(&'a str),
     /// The desktop's default app for a PDF, image, audio or video file.
@@ -142,6 +144,11 @@ pub(crate) fn pill_text(
     }
     let mut p = PillText::default();
     let open_with = |p: &mut PillText| match opener {
+        Opener::Preview => {
+            p.push("Preview in ", false);
+            p.push("Witty", true);
+            p.push(" · ", false);
+        }
         Opener::Editor(name) | Opener::App(name) => {
             p.push("Open in ", false);
             p.push(name, true);
@@ -161,8 +168,8 @@ pub(crate) fn pill_text(
                 Some(FileKind::Text) => {
                     open_with(&mut p);
                     p.push(&shown, false);
-                    // Only an editor opens at the line; the desktop opener opens the file.
-                    if let (Some(n), Opener::Editor(_)) = (line, opener) {
+                    // Both previews and editors open at the line; the desktop opener opens the file.
+                    if let (Some(n), Opener::Editor(_) | Opener::Preview) = (line, opener) {
                         p.push(&format!(", line {n}"), false);
                     }
                 }

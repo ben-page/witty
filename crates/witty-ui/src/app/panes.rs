@@ -41,6 +41,7 @@ pub(super) fn terminal_widget_id() -> Id {
 impl ClientApp {
     /// The panes area.
     pub(super) fn central(&mut self, ui: &mut Ui, rs: Option<&egui_wgpu::RenderState>) {
+        self.draw_text_preview(ui);
         // Premultiplied, like the grid's clear: the default background only.
         let bg = crate::chrome::color32(self.settings.get().colors.background)
             .gamma_multiply(self.window_opacity());

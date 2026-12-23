@@ -21,6 +21,7 @@ witty-core.workspace = true
 witty-render.workspace = true
 # Checking and sniffing a link's file (on the window's link worker).
 witty-preview.workspace = true
+pulldown-cmark.workspace = true
 egui.workspace = true
 egui-wgpu.workspace = true
 eframe.workspace = true

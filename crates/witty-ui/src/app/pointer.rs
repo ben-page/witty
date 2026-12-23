@@ -181,7 +181,7 @@ impl ClientApp {
             && !mods.shift
             && let Some(hover) = self.armed_link_at(term, cell).cloned()
         {
-            self.open_link(&hover);
+            self.activate_link(hover);
             self.link_press = true;
             // It ends a click count, so the next click on this cell is a single click.
             self.pointer.forget_clicks();

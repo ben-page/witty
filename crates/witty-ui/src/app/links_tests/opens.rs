@@ -464,3 +464,32 @@ fn pdf_links_require_the_desktop_pdf_type_and_a_safe_document() {
         assert_eq!(opened(&desktop), want);
     }
 }
+
+#[test]
+fn ctrl_click_previews_text_and_the_editor_button_preserves_the_line() {
+    use super::super::test_support::button;
+    let (mut app, files, desktop) =
+        app_with(&[("/a.md", Some(facts(FileKind::Text, "text/plain")))]);
+    app.settings.get_mut().links = witty_config::LinksSettings::default();
+    app.files = files;
+    app.editor_env.visual = Some("nvim".into());
+    hovering(&mut app, file_target("/a.md", Some(4)));
+    let width = app.pane_rects(term(1)).0.width();
+    assert_eq!(shown_pill(&app).text, "Preview in Witty · /a.md, line 4");
+    app.take_sent();
+    ctrl_click(&mut app, 5, 2);
+    let out = app.frame(FrameIn::idle());
+    assert!(app.pane_rects(term(1)).0.width() < width);
+    assert_eq!(launches(&app.take_sent()), []);
+    assert_eq!(opened(&desktop), []);
+    let pos = button(&out, "Open in nvim").center();
+    app.move_to(pos);
+    for pressed in [true, false] {
+        app.frame(FrameIn::new(vec![crate::test_events::primary(pos, pressed)]).after(0.1));
+    }
+    app.flush_worker();
+    assert_eq!(
+        launches(&app.take_sent()),
+        [(launch_of(["nvim", "+4", "/a.md"]), LaunchPlace::NewTab)]
+    );
+}

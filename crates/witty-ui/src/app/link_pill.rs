@@ -20,7 +20,7 @@ const PILL_GAP: f32 = 4.0;
 /// so an armed frame copies nothing.
 pub(super) struct PillCache {
     generation: u64,
-    editor: String,
+    links: witty_config::LinksSettings,
     colors: ChromeColors,
     job: Arc<LayoutJob>,
 }
@@ -62,6 +62,14 @@ impl ClientApp {
     /// media the desktop's app, and for a file the desktop won't take
     /// ([`Self::refused_for_desktop`]) why not.
     pub(super) fn hover_pill_text(&self, hover: &Hover) -> PillText {
+        if self.previews_text(hover) {
+            return pill_text(
+                &hover.link.target,
+                hover.facts.as_ref(),
+                Opener::Preview,
+                self.profiles.home.as_deref(),
+            );
+        }
         let kind = hover.facts.as_ref().map(|f| f.kind);
         let app_name = hover.app.as_ref().map(|a| a.name.as_str());
         let editor = match self.text_plan(hover) {
@@ -79,7 +87,13 @@ impl ClientApp {
             (None, Some(FileKind::Text), Some(name), _) => Opener::Editor(name),
             (
                 None,
-                Some(FileKind::Pdf | FileKind::Image | FileKind::Audio | FileKind::Video),
+                Some(
+                    FileKind::Text
+                    | FileKind::Pdf
+                    | FileKind::Image
+                    | FileKind::Audio
+                    | FileKind::Video,
+                ),
                 _,
                 Some(name),
             ) => Opener::App(name),
@@ -99,14 +113,14 @@ impl ClientApp {
         let generation = self.links.generation();
         let fresh = self.link_pill.as_ref().is_some_and(|p| {
             p.generation == generation
-                && p.editor == self.settings.get().links.editor
+                && p.links == self.settings.get().links
                 && p.colors == self.chrome
         });
         if !fresh {
             let text = self.hover_pill_text(hover);
             self.link_pill = Some(PillCache {
                 generation,
-                editor: self.settings.get().links.editor.clone(),
+                links: self.settings.get().links.clone(),
                 colors: self.chrome,
                 job: Arc::new(pill_job(&text, style, &self.chrome)),
             });

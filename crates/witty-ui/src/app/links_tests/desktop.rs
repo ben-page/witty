@@ -7,7 +7,10 @@ fn a_plain_text_file_still_opens_with_the_desktop() {
     let click = desktop_click("/home/u/notes.txt", |_, d| {
         file_type(d, "/home/u/notes.txt", "text/plain");
     });
-    assert_eq!(click.pill.text, "Open · ~/notes.txt");
+    assert_eq!(
+        click.pill.text,
+        "Open in org.example.notes.desktop · ~/notes.txt"
+    );
     assert_eq!(
         click.opened,
         [DesktopCall::Path("/home/u/notes.txt".into())]
