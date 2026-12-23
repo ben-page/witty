@@ -107,7 +107,7 @@ pub(crate) fn not_for_desktop_notice(path: &str, text: bool, home: Option<&str>)
 pub(crate) enum Opener<'a> {
     /// The editor `plan_open` chose for a text file; it opens at the link's line.
     Editor(&'a str),
-    /// The desktop's default app for an image, audio or video file.
+    /// The desktop's default app for a PDF, image, audio or video file.
     App(&'a str),
     /// The desktop opener: `plan_open` found no editor, the type's app is unknown, or the target is
     /// not a file. It cannot open at a line.
@@ -166,7 +166,7 @@ pub(crate) fn pill_text(
                         p.push(&format!(", line {n}"), false);
                     }
                 }
-                Some(FileKind::Image | FileKind::Audio | FileKind::Video) => {
+                Some(FileKind::Pdf | FileKind::Image | FileKind::Audio | FileKind::Video) => {
                     open_with(&mut p);
                     p.push(&shown, false);
                 }
@@ -177,7 +177,7 @@ pub(crate) fn pill_text(
                 // `Other`, and no facts (never hovered).
                 _ => {
                     p.push(&shown, false);
-                    p.push(" · Witty opens text and media files only", false);
+                    p.push(" · Witty opens text, PDFs and media only", false);
                 }
             }
         }

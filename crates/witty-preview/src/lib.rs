@@ -1,4 +1,4 @@
-//! What a path is, for links: a folder, text, an image, audio, video or something else.
+//! What a path is, for links: a folder, text, a PDF, an image, audio, video or something else.
 //!
 //! Read on a worker thread. A FIFO or a device is never opened for its content and is never a link. The reader
 //! is a trait so a remote client (#137) can answer for files on another machine.
@@ -28,7 +28,7 @@ pub use media::{MediaPreview, PreviewCache, Thumbnail};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-pub use desktop::{DesktopRefusal, desktop_refusal, media_desktop_refusal};
+pub use desktop::{DesktopRefusal, desktop_refusal, media_desktop_refusal, pdf_desktop_refusal};
 pub use local::LocalFiles;
 
 /// What a path holds.
@@ -38,6 +38,8 @@ pub enum FileKind {
     Folder,
     /// Valid UTF-8 with no NUL in its first 8 KiB (an empty file counts).
     Text,
+    /// A PDF document with a version header.
+    Pdf,
     /// An image, by its first bytes.
     Image,
     /// Audio, by its first bytes.

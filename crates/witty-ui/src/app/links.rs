@@ -316,7 +316,7 @@ impl ClientApp {
             FileKind::Text => {
                 matches!(self.text_plan(hover), Some(OpenPlan::Desktop)).then_some(true)
             }
-            FileKind::Image | FileKind::Audio | FileKind::Video => Some(false),
+            FileKind::Pdf | FileKind::Image | FileKind::Audio | FileKind::Video => Some(false),
             FileKind::Folder | FileKind::Other => None,
         }
     }
@@ -326,7 +326,7 @@ impl ClientApp {
     /// - a text file: the plan's editor in a new tab in the clicked terminal's folder (sent once the
     ///   worker has checked the file), or detached through the worker, or the desktop opener through
     ///   the worker (never for a script, a `.desktop` file or an executable);
-    /// - an image, audio or video file, or a folder: the desktop opener, through the worker;
+    /// - a PDF, image, audio or video file, or a folder: the desktop opener, through the worker;
     /// - a file the pill says the desktop won't take ([`Self::refused_for_desktop`]), any other file,
     ///   or a refused link: nothing.
     ///
@@ -348,7 +348,11 @@ impl ClientApp {
             (
                 LinkTargetView::File { path, .. },
                 Some(
-                    kind @ (FileKind::Image | FileKind::Audio | FileKind::Video | FileKind::Folder),
+                    kind @ (FileKind::Pdf
+                    | FileKind::Image
+                    | FileKind::Audio
+                    | FileKind::Video
+                    | FileKind::Folder),
                 ),
             ) => Open::Path {
                 deadline,

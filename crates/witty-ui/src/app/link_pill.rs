@@ -77,9 +77,12 @@ impl ClientApp {
             // The same predicate as Ctrl+click's, which then sends nothing.
             (Some(text), ..) => Opener::NotForDesktop { text },
             (None, Some(FileKind::Text), Some(name), _) => Opener::Editor(name),
-            (None, Some(FileKind::Image | FileKind::Audio | FileKind::Video), _, Some(name)) => {
-                Opener::App(name)
-            }
+            (
+                None,
+                Some(FileKind::Pdf | FileKind::Image | FileKind::Audio | FileKind::Video),
+                _,
+                Some(name),
+            ) => Opener::App(name),
             _ => Opener::Desktop,
         };
         pill_text(

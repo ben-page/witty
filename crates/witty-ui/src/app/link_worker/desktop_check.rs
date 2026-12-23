@@ -73,7 +73,7 @@ impl WorkerCore {
         let kind = found.facts.kind;
         let wanted = match kind {
             FileKind::Text => asked,
-            FileKind::Image | FileKind::Audio | FileKind::Video => true,
+            FileKind::Pdf | FileKind::Image | FileKind::Audio | FileKind::Video => true,
             FileKind::Folder | FileKind::Other => false,
         };
         if !wanted {
@@ -107,6 +107,7 @@ impl WorkerCore {
     /// - Text: no execute bit, no `#!`, no `.desktop` name or `[Desktop Entry]` line, and an `xdg-mime` type
     ///   whose default app is the default `text/plain` app (a hover can use the [`APPS_TTL`] cache);
     ///   [`desktop_refusal`]. A head that is gone fails: "it is no longer there".
+    /// - PDF: require the header, application/pdf and safe document permissions and name.
     /// - Image, audio or video: no `.desktop` name, and an `xdg-mime` type of `kind`'s own top type, not
     ///   `image/svg+xml`; [`media_desktop_refusal`]. No execute-bit check (FAT and NTFS mark every file so).
     /// - A folder, or another file: `None` (a folder goes as it is; another file never gets here).
@@ -124,7 +125,7 @@ impl WorkerCore {
             .file_name()
             .map_or_else(Default::default, |n| n.to_string_lossy());
         match kind {
-            FileKind::Text => {
+            FileKind::Text | FileKind::Pdf => {
                 let reading = Instant::now();
                 let head = self
                     .head(&found.canonical, type_app)?
@@ -133,6 +134,13 @@ impl WorkerCore {
                 // A timeout must not hide a refusal the mode, head, name or type already decides.
                 let query = self.queries.file_type(Path::new(path), deadline);
                 let mime = query.as_ref().ok().and_then(|t| t.as_deref());
+                if kind == FileKind::Pdf {
+                    let refusal = witty_preview::pdf_desktop_refusal(&head, &name, mime);
+                    if refusal == Some(DesktopRefusal::UnknownType) {
+                        query?;
+                    }
+                    return Ok(refusal);
+                }
                 if let Some(why) = desktop_refusal(head.mode, &head.head, &name, mime, None, None)
                     && why != DesktopRefusal::UnknownType
                 {
@@ -210,7 +218,9 @@ impl WorkerCore {
         let mime = match facts.kind {
             // The editor table keys on the default text app, whatever the file's own type.
             FileKind::Text => "text/plain",
-            FileKind::Image | FileKind::Audio | FileKind::Video => facts.mime.as_deref()?,
+            FileKind::Pdf | FileKind::Image | FileKind::Audio | FileKind::Video => {
+                facts.mime.as_deref()?
+            }
             FileKind::Folder | FileKind::Other => return None,
         };
         self.default_app(mime, now, deadline).unwrap_or_default()

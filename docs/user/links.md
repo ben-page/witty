@@ -42,9 +42,9 @@ card. Witty checks the file again before opening it. Pointing at a URL never dow
 |---|---|
 | `http://` or `https://` URL | the browser, through the desktop opener (`xdg-open`) |
 | text file | your editor, at the link's line and column when it has them ([`[links] editor`](settings.md#links)) |
-| image, audio or video file | the desktop's default app for its type |
+| PDF, image, audio or video file | the desktop's default app for its type |
 | folder | the file manager, through the desktop opener |
-| any other file (a binary, an archive) | nothing; the pill says Witty opens text and media files only |
+| any other file (a binary, an archive) | nothing; the pill says Witty opens text, PDFs and media only |
 | another scheme (`ssh:`, `mailto:`, ...) | nothing; the pill names the scheme |
 | a `file://` URL naming another machine | nothing; the pill names the machine |
 
@@ -101,12 +101,14 @@ document:
   filetype`, then `xdg-mime query default`) is the desktop's default app for plain text, so the desktop would open
   it in the text editor anyway. A Python file whose type opens in an interpreter or an IDE is refused; a TOML or
   JSON file whose type opens in the text editor goes. HTML and desktop types are always refused;
+- a PDF needs a PDF version header and the desktop type `application/pdf`. Witty refuses files with
+  execute permission, a `.desktop` name or a `[Desktop Entry]` line in the first 8 KiB.
 - an image, audio or video file goes to it only when the desktop's type for it matches what its bytes are (an
   `image/` type for an image, and so on) and isn't `image/svg+xml`, and it isn't named `….desktop`;
 - when `xdg-mime` is missing, fails or takes over 2 seconds, or a type has no default app, nothing goes to the
   desktop opener.
 
-The pill warns you before you click a text file the desktop won't take. For an image, audio or video file
+The pill warns you before you click a PDF or text file the desktop won't take. For an image, audio or video file
 the card disables the button and says "Desktop opening unavailable". Ctrl+click on a refused link does
 nothing. Witty checks again on opening, so it can still refuse a file that changed since you pointed
 at it or that it could not read then. A notice explains why. An editor still opens scripts and other text files.

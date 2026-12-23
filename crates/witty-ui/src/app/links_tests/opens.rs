@@ -436,3 +436,31 @@ fn quick_shift_open_rechecks_the_range_and_declines_refused_targets() {
         assert_eq!(opened(&desktop).len(), usize::from(expect));
     }
 }
+
+#[test]
+fn pdf_links_require_the_desktop_pdf_type_and_a_safe_document() {
+    for (path, mime, mode, opens) in [
+        ("/a.pdf", "application/pdf", 0o644, true),
+        ("/a.pdf", "application/pdf", 0o755, false),
+        ("/a.pdf", "application/postscript", 0o644, false),
+        ("/a.desktop", "application/pdf", 0o644, false),
+        ("/a.pdf", "", 0o644, false),
+    ] {
+        let pdf = facts(FileKind::Pdf, "application/pdf");
+        let (mut app, files, desktop) = app_with(&[(path, Some(pdf))]);
+        files.set_head(path, mode, b"%PDF-1.7\n");
+        if !mime.is_empty() {
+            file_type(&desktop, path, mime);
+        }
+        default_app(&desktop, "application/pdf", NOTES);
+        hovering(&mut app, file_target(path, None));
+        let pill = app.hover_pill_text(app.links.hover().unwrap());
+        assert_eq!(pill.text.starts_with("Open in "), opens, "{pill:?}");
+        ctrl_click(&mut app, 5, 2);
+        let want: Vec<_> = opens
+            .then(|| DesktopCall::Path(path.into()))
+            .into_iter()
+            .collect();
+        assert_eq!(opened(&desktop), want);
+    }
+}

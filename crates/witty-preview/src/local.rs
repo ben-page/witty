@@ -146,10 +146,24 @@ fn regular(path: &Path) -> Result<Option<std::fs::File>, PreviewError> {
     Ok(Some(file))
 }
 
-/// Classifies the first bytes of a regular file. Text wins over magic numbers: infer's weak matchers take
+/// PDF headers can be followed entirely by ASCII. Require a version, not just the letters PDF.
+pub(super) fn pdf_header(head: &[u8]) -> bool {
+    matches!(
+        head.strip_prefix(b"%PDF-"),
+        Some([b'1' | b'2', b'.', b'0'..=b'9', b'\n' | b'\r', ..])
+    )
+}
+
+/// Classifies the first bytes of a regular file. After PDFs, text wins over magic numbers: infer's weak matchers take
 /// any `BM` or `ID3` prefix, so only a head that is not text goes to infer for media. A `#!` file is never
 /// media.
 pub(super) fn sniff(head: &[u8]) -> FileFacts {
+    if pdf_header(head) {
+        return FileFacts {
+            kind: FileKind::Pdf,
+            mime: Some("application/pdf".into()),
+        };
+    }
     if is_text(head, head.len() as u64 == SNIFF_BYTES) {
         return FileFacts {
             kind: FileKind::Text,

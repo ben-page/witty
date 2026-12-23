@@ -1,6 +1,6 @@
 # 0036. Links: the window asks the server; the engine keeps the folder per mark; file checks and opens run in the window's worker
 
-- Status: Accepted (2026-12-11); revised 2026-12-14 (#254, #410); revised 2026-12-15 (#257, #264, #629, #656); revised 2026-12-17 (#263); revised 2026-12-18 (#682)
+- Status: Accepted (2026-12-11); revised 2026-12-14 (#254, #410); revised 2026-12-15 (#257, #264, #629, #656); revised 2026-12-17 (#263); revised 2026-12-18 (#682); revised 2026-12-23 (#792)
 - Date: 2026-12-09
 - Deciders: owner, Claude session
 
@@ -113,6 +113,9 @@ The forces:
   `xdg-mime`'s type has the sniffed kind's top type (`image/`, `audio/`, `video/`), isn't `image/svg+xml`, and the
   name isn't `.desktop`. An unknown type or default app (no `xdg-mime`, a failure, a timeout) refuses. Only `http`,
   `https` and `file` links open; editors still open scripts, as text.
+- **PDFs open through the desktop.** Check the PDF version header before testing for text, since the
+  first 8 KiB can be ASCII. Require the desktop to agree on `application/pdf` and apply the same execute-bit
+  and desktop entry checks as for text. Check again on click.
 - **Ctrl+click is Witty's only over an armed link.** Over one, neither the press nor the release reaches a program
   with mouse reporting on; elsewhere the click is reported as before. Shift wins over Ctrl.
 
@@ -255,3 +258,6 @@ The forces:
   > killed with its process group and reaped on a thread of its own, as one stuck on a hung mount outlives the kill; its
   > output is read with the same deadline, so a child it left holding the pipe can't stall the worker. The render loop
   > only sends jobs and reads replies.
+
+- 2026-12-23 (#792): Added the PDF rule in Decision. A PDF can look like text or an unsupported binary.
+  The existing text and media rules still apply to those types.

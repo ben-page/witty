@@ -39,6 +39,22 @@ pub fn desktop_refusal(
     filetype_app: Option<&str>,
     text_app: Option<&str>,
 ) -> Option<DesktopRefusal> {
+    if let Some(reason) = document_refusal(mode, head, file_name) {
+        return Some(reason);
+    }
+    let Some(t) = filetype.map(|t| t.trim().to_ascii_lowercase()) else {
+        return Some(DesktopRefusal::UnknownType);
+    };
+    if t.is_empty() || t == "text/html" || t.contains("desktop") {
+        return Some(DesktopRefusal::FileType);
+    }
+    let (Some(own), Some(text)) = (filetype_app, text_app) else {
+        return Some(DesktopRefusal::UnknownType);
+    };
+    (own != text).then_some(DesktopRefusal::FileType)
+}
+
+fn document_refusal(mode: u32, head: &[u8], file_name: &str) -> Option<DesktopRefusal> {
     if mode & 0o111 != 0 {
         return Some(DesktopRefusal::Executable);
     }
@@ -52,16 +68,28 @@ pub fn desktop_refusal(
     if desktop_name || entry_line {
         return Some(DesktopRefusal::DesktopEntry);
     }
-    let Some(t) = filetype.map(|t| t.trim().to_ascii_lowercase()) else {
-        return Some(DesktopRefusal::UnknownType);
-    };
-    if t.is_empty() || t == "text/html" || t.contains("desktop") {
+    None
+}
+
+/// A PDF requires a matching header and desktop MIME type. Apply the same
+/// permission and launcher checks as for text before handing it off.
+#[must_use]
+pub fn pdf_desktop_refusal(
+    head: &crate::FileHead,
+    file_name: &str,
+    filetype: Option<&str>,
+) -> Option<DesktopRefusal> {
+    if let Some(reason) = document_refusal(head.mode, &head.head, file_name) {
+        return Some(reason);
+    }
+    if !crate::local::pdf_header(&head.head) {
         return Some(DesktopRefusal::FileType);
     }
-    let (Some(own), Some(text)) = (filetype_app, text_app) else {
-        return Some(DesktopRefusal::UnknownType);
-    };
-    (own != text).then_some(DesktopRefusal::FileType)
+    match filetype {
+        None => Some(DesktopRefusal::UnknownType),
+        Some(t) if t.trim().eq_ignore_ascii_case("application/pdf") => None,
+        Some(_) => Some(DesktopRefusal::FileType),
+    }
 }
 
 /// Why a file whose bytes were sniffed as `kind` (an image, audio or video) and named `file_name` may not go
@@ -86,7 +114,7 @@ pub fn media_desktop_refusal(
         FileKind::Image => "image/",
         FileKind::Audio => "audio/",
         FileKind::Video => "video/",
-        FileKind::Text | FileKind::Folder | FileKind::Other => {
+        FileKind::Pdf | FileKind::Text | FileKind::Folder | FileKind::Other => {
             return Some(DesktopRefusal::FileType);
         }
     };

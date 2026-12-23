@@ -315,7 +315,7 @@ impl WorkerCore {
         if kind == FileKind::Other {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "Witty opens text and media files and folders only",
+                "Witty opens text, PDFs, media and folders only",
             ));
         }
         self.facts.remove(path);

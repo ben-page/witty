@@ -131,7 +131,7 @@ fn pill_text_for_each_target() {
     let bin = facts(FileKind::Other, "application/x-executable");
     assert_eq!(
         plain(&file_target("/home/u/bin/tool", None), Some(&bin)),
-        pill("~/bin/tool · Witty opens text and media files only", None),
+        pill("~/bin/tool · Witty opens text, PDFs and media only", None),
         "another file type"
     );
     assert_eq!(

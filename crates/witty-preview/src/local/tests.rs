@@ -334,3 +334,14 @@ fn a_media_file_replaced_with_a_fifo_cannot_block_preview() {
     });
     assert!(rx.recv_timeout(STUCK).expect("preview blocked").unwrap());
 }
+
+#[test]
+fn pdf_headers_take_priority_over_utf8_but_a_name_is_not_a_header() {
+    for bytes in [b"%PDF-1.7\n%\xff\x00".as_slice(), b"%PDF-2.0\r\n%%EOF"] {
+        let facts = sniff(bytes);
+        assert_eq!(facts.kind, FileKind::Pdf);
+        assert_eq!(facts.mime.as_deref(), Some("application/pdf"));
+    }
+    assert_eq!(kind_of("fake.pdf", b"%PDF-notes"), FileKind::Text);
+    assert_eq!(kind_of("fake.pdf", b"\x7fELF\x00"), FileKind::Other);
+}
