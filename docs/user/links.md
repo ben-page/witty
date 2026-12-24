@@ -22,8 +22,9 @@ program holds a mouse button.
 it. Click **×** to close it. Opening another text link replaces the preview.
 
 - Witty displays UTF-8 files such as source code, logs, JSON and configuration files as text.
-- Markdown files (`.md`, `.markdown`, `.mdown` and `.mkd`) show formatted headings, lists, emphasis
-  and code. Links and images show their labels. Witty fetches nothing and displays HTML as text.
+- Markdown files (`.md`, `.markdown`, `.mdown` and `.mkd`) show formatted headings, nested lists,
+  quotes and emphasis. Witty shades inline code and code blocks to match your color scheme.
+  Links and images show their labels. Witty fetches nothing and displays HTML as text.
 - A link with a line number shows the source at that line, including for Markdown. A preview shows
   at most the first 128 KiB. Choose **Open in** followed by the editor’s name to open the whole file
   with the original line and column when the editor supports them.

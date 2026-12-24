@@ -9,6 +9,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::chrome::ChromeColors;
 use crate::galley_cache::{AtlasState, LayoutCache, LayoutKey};
 use crossbeam_channel::{Receiver, Sender, TryRecvError, bounded};
 use egui::text::{LayoutJob, TextWrapping};
@@ -208,8 +209,8 @@ impl ClientApp {
             .resizable(true)
             .default_size((ui.available_width() * 0.42).clamp(300., 580.))
             .size_range(240_f32.min(max)..=max)
-            .frame(Frame::new().fill(self.chrome.well).inner_margin(12.))
-            .show(ui, |ui| side.show(ui))
+            .frame(Frame::new().fill(self.chrome.well))
+            .show(ui, |ui| side.show(ui, &self.chrome))
             .inner;
         match action {
             Action::Close => {
@@ -282,7 +283,7 @@ impl Side {
             .clone()
     }
 
-    fn show(&mut self, ui: &mut Ui) -> Action {
+    fn header(&mut self, ui: &mut Ui) -> Action {
         self.header.begin_frame(|| AtlasState::of(ui.ctx()));
         let mut action = Action::None;
         ui.horizontal(|ui| {
@@ -313,7 +314,17 @@ impl Side {
         });
         ui.label(self.label(ui, Label::Path));
         self.header.end_frame(|| AtlasState::of(ui.ctx()));
-        ui.add_space(8.);
+        action
+    }
+
+    fn show(&mut self, ui: &mut Ui, colors: &ChromeColors) -> Action {
+        let action = Frame::new()
+            .inner_margin(egui::Margin {
+                bottom: 8,
+                ..egui::Margin::same(12)
+            })
+            .show(ui, |ui| self.header(ui))
+            .inner;
         if let Content::Loading { reply, deadline } = &self.content {
             let remaining = deadline - ui.input(|i| i.time);
             self.content = Content::Ready(match reply.try_recv() {
@@ -325,15 +336,15 @@ impl Side {
                 Err(TryRecvError::Empty) => {
                     ui.ctx()
                         .request_repaint_after(Duration::from_secs_f64(remaining));
-                    ui.label("Loading…");
+                    ui.indent("loading", |ui| ui.label("Loading…"));
                     return action;
                 }
             });
         }
         match &mut self.content {
-            Content::Ready(Ok(doc)) => doc.show(ui),
+            Content::Ready(Ok(doc)) => doc.show(ui, colors),
             Content::Ready(Err(e)) => {
-                ui.label(*e);
+                ui.indent("error", |ui| ui.label(*e));
             }
             Content::Loading { .. } => {}
         }
