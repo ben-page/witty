@@ -54,7 +54,7 @@ pub fn desktop_refusal(
     (own != text).then_some(DesktopRefusal::FileType)
 }
 
-fn document_refusal(mode: u32, head: &[u8], file_name: &str) -> Option<DesktopRefusal> {
+pub(crate) fn document_refusal(mode: u32, head: &[u8], file_name: &str) -> Option<DesktopRefusal> {
     if mode & 0o111 != 0 {
         return Some(DesktopRefusal::Executable);
     }

@@ -36,6 +36,22 @@ To go straight to your editor on Ctrl+click, turn off **Settings → Terminal �
 or set [`open_text_file_previews = false`](settings.md#links) under `[links]`. Hold Ctrl over a path
 to see where it will open. If Witty can’t identify a desktop viewer, the tooltip says **Open**.
 
+## Open a local HTML document
+
+Ctrl+click opens the source when text previews are on. Check the full path, then choose
+**Open in browser** to launch it immediately. Scripts can run and contact websites. Only open
+documents you trust. The agent name and link label tell you nothing about the safety of the code.
+
+The button requires a local, regular UTF-8 `.html` or `.htm` file up to 8 MiB. Witty checks the
+whole file even when only the first 128 KiB are visible. Paths through symbolic links, abbreviated
+or escaped names, executable files, shebangs and desktop entries are ineligible. The desktop must
+identify the file as HTML and use the same app for HTML and HTTPS. If the file or handler changes,
+preview the path again. The usual editor action remains separate.
+
+Ask the agent for a complete page starting with `<!doctype html>` and a link to that file,
+or a link to its generated viewer. A fragment can depend on missing scripts or styles, and some
+desktops classify it as plain text. An error message without a destination gives Witty nothing to open.
+
 ## Inspect local media
 
 Hold Ctrl over the path to an image, audio file or video. A card shows the path, file type, size and
@@ -116,11 +132,12 @@ full path shown when you hold Ctrl before opening a file.
 The desktop opener (`xdg-open`) may run what it's given, so Witty hands it a file only when the file is plainly a
 document:
 
-- a text file goes to it only when it has no execute bit (user, group or other), doesn't start with `#!`, isn't named
-  `….desktop`, has no `[Desktop Entry]` line, and the desktop's default app for its type (`xdg-mime query
+- the ordinary text action sends a file only when it has no execute bit (user, group or other),
+  doesn't start with `#!`, isn't named `….desktop`, has no `[Desktop Entry]` line, and the desktop's default app for its type (`xdg-mime query
   filetype`, then `xdg-mime query default`) is the desktop's default app for plain text, so the desktop would open
   it in the text editor anyway. A Python file whose type opens in an interpreter or an IDE is refused; a TOML or
-  JSON file whose type opens in the text editor goes. HTML and desktop types are always refused;
+  JSON file whose type opens in the text editor goes. HTML and desktop types are always refused by this action.
+  Only the [browser button](#open-a-local-html-document) can send a local HTML document to the desktop.
 - a PDF needs a PDF version header and the desktop type `application/pdf`. Witty refuses files with
   execute permission, a `.desktop` name or a `[Desktop Entry]` line in the first 8 KiB.
 - an image, audio or video file goes to it only when the desktop's type for it matches what its bytes are (an

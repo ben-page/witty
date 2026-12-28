@@ -224,3 +224,102 @@ fn long_code_has_padding_only_at_the_ends_of_the_block() {
     assert!((last.top() - second.rect.top()).abs() < 1.);
     assert!((second.rect.bottom() - last.bottom() - 12.).abs() < 1.);
 }
+
+fn open_preview(path: &Path, desktop: &crate::app::test_support::FakeDesktop) -> ClientApp {
+    use crate::app::test_support::{tabs, term, term_view};
+    use witty_protocol::{LinkView, WireText};
+
+    let mut app = ClientApp::for_test();
+    crate::chrome::install_fonts(&app.ctx);
+    app.show(tabs(&[(1, 1)], 0));
+    app.add_term(term(1), term_view(80, 24, 0, 0));
+    app.settle();
+    app.files = Arc::new(witty_preview::LocalFiles);
+    app.text_preview = Preview::new(Arc::new(desktop.clone()));
+    app.link_worker =
+        crate::app::link_worker::LinkWorker::inline(app.files.clone(), Arc::new(desktop.clone()));
+    app.activate_link(Hover {
+        term: term(1),
+        link: LinkView::new(
+            vec![],
+            LinkTargetView::File {
+                path: WireText::cut(path.to_str().unwrap()),
+                line: None,
+                col: None,
+            },
+        ),
+        facts: app.files.facts(path).unwrap(),
+        app: None,
+        desktop: crate::links::DesktopCheck::Refused,
+        armed: true,
+        cells: vec![],
+    });
+    let side = app.text_preview.panel.as_mut().expect("side preview");
+    let Content::Loading { reply, .. } = &side.content else {
+        panic!("worker")
+    };
+    side.content = Content::Ready(reply.recv_timeout(Duration::from_secs(10)).unwrap());
+    app.settle();
+    app
+}
+
+fn click_action(app: &mut ClientApp, label: &str) {
+    use crate::app::test_support::{FrameIn, button};
+    let pos = button(&app.frame(FrameIn::idle()), label).center();
+    app.move_to(pos);
+    for pressed in [true, false] {
+        app.frame(FrameIn::new(vec![crate::test_events::primary(pos, pressed)]).after(0.1));
+    }
+    app.flush_worker();
+}
+
+#[test]
+fn browser_action_checks_the_target_and_handler_again() {
+    use crate::app::test_support::{DesktopCall, FakeDesktop};
+    use witty_platform::DesktopApp;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a counter.html");
+    let desktop = FakeDesktop::default();
+    let handler = DesktopApp {
+        name: "Browser".into(),
+        id: "browser.desktop".into(),
+    };
+    desktop
+        .file_types
+        .lock()
+        .unwrap()
+        .push((path.to_str().unwrap().into(), "text/html".into()));
+    for mime in ["text/html", "x-scheme-handler/https"] {
+        desktop
+            .apps
+            .lock()
+            .unwrap()
+            .push((mime.into(), handler.clone()));
+    }
+    std::fs::write(&path, "<button>Count</button>").unwrap();
+    let mut app = open_preview(&path, &desktop);
+    let opens = || {
+        desktop
+            .calls()
+            .into_iter()
+            .filter(|call| {
+                matches!(
+                    call,
+                    DesktopCall::Path(_) | DesktopCall::Spawn(_) | DesktopCall::Url(_)
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(opens(), []);
+    click_action(&mut app, "Open in browser");
+    assert_eq!(opens(), [DesktopCall::Path(path.clone())]);
+    desktop.apps.lock().unwrap()[0].1.id = "other.desktop".into();
+    click_action(&mut app, "Open in browser");
+    desktop.apps.lock().unwrap()[0].1 = handler;
+    desktop.file_types.lock().unwrap()[0].1 = "text/plain".into();
+    click_action(&mut app, "Open in browser");
+    desktop.file_types.lock().unwrap()[0].1 = "text/html".into();
+    std::fs::write(&path, "<button>Replacement</button>").unwrap();
+    click_action(&mut app, "Open in browser");
+    assert_eq!(opens(), [DesktopCall::Path(path)]);
+}

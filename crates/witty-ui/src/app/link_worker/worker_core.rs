@@ -248,6 +248,17 @@ impl WorkerCore {
             Open::Url(_) => Err(OpenFailure::Failed(
                 "Witty opens http and https addresses only".to_owned(),
             )),
+            Open::Browser {
+                path,
+                stamp,
+                handler,
+                deadline,
+            } => {
+                self.check_again(path, FileKind::Text, now, *deadline)?;
+                self.check_browser(path, *stamp, handler, *deadline)?;
+                in_time(*deadline)?;
+                Ok(self.desktop.open_path(Path::new(path), failed)?)
+            }
             Open::Path {
                 path,
                 kind,

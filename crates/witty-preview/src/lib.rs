@@ -82,6 +82,17 @@ pub enum PreviewError {
     },
 }
 
+/// A candidate name for the browser action. Only [`FileReader::html_preview`]
+/// and a fresh desktop check can establish eligibility.
+#[must_use]
+pub fn html_path(path: &Path) -> bool {
+    path.is_absolute()
+        && path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm"))
+}
+
 /// The bounded UTF-8 prefix of a local file.
 #[derive(Debug, PartialEq, Eq)]
 pub struct TextPreview {
@@ -99,6 +110,19 @@ pub trait FileReader: Send + Sync {
     /// # Errors
     /// [`PreviewError::Io`] if the file could not be read.
     fn text_preview(&self, _path: &Path) -> Result<Option<TextPreview>, PreviewError> {
+        Ok(None)
+    }
+
+    /// Source and identity of an eligible local HTML document. Only the explicit
+    /// browser action uses this. The desktop must independently confirm the type
+    /// and handler. Readers without a local browser destination decline.
+    ///
+    /// # Errors
+    /// [`PreviewError::Io`] if reading the document failed.
+    fn html_preview(
+        &self,
+        _path: &Path,
+    ) -> Result<Option<(TextPreview, witty_platform::FileStamp)>, PreviewError> {
         Ok(None)
     }
 

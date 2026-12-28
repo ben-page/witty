@@ -367,3 +367,41 @@ fn text_preview_checks_the_open_file_and_stops_at_a_character_boundary() {
     assert!(!preview.truncated);
     assert!(LocalFiles.text_preview(dir.path()).unwrap().is_none());
 }
+
+#[test]
+fn browser_source_is_bound_to_the_checked_document() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("counter.HTM");
+    let html = "<button>Count</button>";
+    std::fs::write(&path, html).unwrap();
+    let (source, before) = LocalFiles.html_preview(&path).unwrap().unwrap();
+    assert_eq!(source.text, html);
+    std::fs::write(&path, "x".repeat(TEXT_LIMIT + 10)).unwrap();
+    let (source, after) = LocalFiles.html_preview(&path).unwrap().unwrap();
+    assert_ne!(before, after);
+    assert!(source.truncated);
+    assert_eq!(source.text.len(), TEXT_LIMIT);
+    for bad in [
+        b"#! /bin/sh\n".as_slice(),
+        b"a\0",
+        b"[Desktop Entry]\n",
+        b"%PDF-1.7\n",
+    ] {
+        std::fs::write(&path, bad).unwrap();
+        assert!(LocalFiles.html_preview(&path).unwrap().is_none());
+    }
+    let mut data = vec![b'a'; TEXT_LIMIT + 4];
+    data.push(255);
+    std::fs::write(&path, data).unwrap();
+    assert!(LocalFiles.html_preview(&path).unwrap().is_none());
+    std::fs::write(&path, html).unwrap();
+    let link = dir.path().join("other.html");
+    std::os::unix::fs::symlink(&path, &link).unwrap();
+    assert!(LocalFiles.html_preview(&link).unwrap().is_none());
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o651)).unwrap();
+    assert!(LocalFiles.html_preview(&path).unwrap().is_none());
+    let text = dir.path().join("counter.txt");
+    std::fs::write(&text, html).unwrap();
+    assert!(LocalFiles.html_preview(&text).unwrap().is_none());
+}

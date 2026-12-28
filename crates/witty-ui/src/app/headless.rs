@@ -55,6 +55,7 @@ pub(super) struct Parts {
     pub(super) connect: Connect,
     /// Checks files and asks the desktop for links.
     pub(super) link_worker: LinkWorker,
+    pub(super) desktop: Arc<dyn Desktop>,
     pub(super) files: Arc<dyn FileReader>,
     /// Saves the client state.
     pub(super) client_state_store: Arc<dyn ClientStateStore>,
@@ -122,7 +123,7 @@ impl ClientApp {
             link_worker: p.link_worker,
             link_pill: None,
             media: super::media::Media::default(),
-            text_preview: super::text_preview::Preview::default(),
+            text_preview: super::text_preview::Preview::new(p.desktop),
             link_press: false,
             server: p.server,
             new_shortcuts: NewShortcuts::new(&bindings),
@@ -220,7 +221,7 @@ impl ClientApp {
         let wake = ctx.clone();
         let link_worker = LinkWorker::spawn(
             ports.files.clone(),
-            ports.desktop,
+            ports.desktop.clone(),
             ports.mounts,
             false,
             move || {
@@ -236,6 +237,7 @@ impl ClientApp {
             connect: Arc::new(|_| Ok(Connection::pair().0)),
             link_worker,
             files: ports.files,
+            desktop: ports.desktop,
             client_state_store: ports.client_state_store,
             // As `ClientApp::new` starts them: the frame gives them to egui
             // once their scan is done.

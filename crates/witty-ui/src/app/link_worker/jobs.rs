@@ -29,6 +29,13 @@ const PANIC_TEXT_MAX: usize = 120;
 pub(in crate::app) enum Open {
     /// An address, in the browser. Only `http://` and `https://` reach the desktop.
     Url(String),
+    /// The source panel's explicit HTML action. A new file or handler invalidates the offer.
+    Browser {
+        path: String,
+        stamp: witty_platform::FileStamp,
+        handler: String,
+        deadline: Instant,
+    },
     /// A file or folder the link's check found to be `kind`, with the desktop's opener. The worker
     /// checks it again first: it must still be there and still be `kind`, and never `Other`.
     Path {
@@ -69,7 +76,7 @@ impl Open {
     pub(in crate::app) fn target(&self) -> &str {
         match self {
             Self::Url(url) => url,
-            Self::Path { path, .. } => path,
+            Self::Path { path, .. } | Self::Browser { path, .. } => path,
             Self::Editor { file, .. } | Self::InTab { file, .. } => file,
         }
     }

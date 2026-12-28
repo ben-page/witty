@@ -105,6 +105,7 @@ impl ClientApp {
             server: Server::Failed(String::new()),
             connect: Arc::new(|_| Ok(Connection::pair().0)),
             files: FakeFiles::with(&[]),
+            desktop: Arc::new(FakeDesktop::default()),
             link_worker: super::link_worker::LinkWorker::inline(
                 FakeFiles::with(&[]),
                 Arc::new(FakeDesktop::default()),

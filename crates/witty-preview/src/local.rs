@@ -48,6 +48,54 @@ impl FileReader for LocalFiles {
             .map(|text| crate::TextPreview { text, truncated }))
     }
 
+    fn html_preview(
+        &self,
+        path: &Path,
+    ) -> Result<Option<(crate::TextPreview, witty_platform::FileStamp)>, PreviewError> {
+        use witty_platform::FileStamp;
+        // A document may be larger than the visible source. Validate every byte
+        // before handing it to an interpreter, with a separate hard read limit.
+        const LIMIT: u64 = 8 * 1024 * 1024;
+        if !crate::html_path(path) {
+            return Ok(None);
+        }
+        let io_err = |source| PreviewError::Io {
+            path: path.display().to_string(),
+            source,
+        };
+        if std::fs::canonicalize(path).map_err(io_err)? != path {
+            return Ok(None);
+        }
+        let Some(mut file) = regular(path)? else {
+            return Ok(None);
+        };
+        let meta = file.metadata().map_err(io_err)?;
+        if meta.len() > LIMIT {
+            return Ok(None);
+        }
+        let stamp = FileStamp::of(&meta);
+        let mut bytes = Vec::new();
+        (&mut file)
+            .take(LIMIT + 1)
+            .read_to_end(&mut bytes)
+            .map_err(io_err)?;
+        if bytes.len() as u64 != meta.len()
+            || stamp != FileStamp::of(&file.metadata().map_err(io_err)?)
+            || crate::desktop::document_refusal(mode_bits(&meta), &bytes, &path.to_string_lossy())
+                .is_some()
+            || bytes.contains(&0)
+            || pdf_header(&bytes)
+        {
+            return Ok(None);
+        }
+        let Ok(mut text) = String::from_utf8(bytes) else {
+            return Ok(None);
+        };
+        let truncated = text.len() > TEXT_LIMIT;
+        text.truncate(text.floor_char_boundary(TEXT_LIMIT));
+        Ok(Some((crate::TextPreview { text, truncated }, stamp)))
+    }
+
     fn preview(
         &self,
         path: &Path,

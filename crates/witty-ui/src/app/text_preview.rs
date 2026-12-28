@@ -1,21 +1,25 @@
 //! One read-only preview beside the active terminal tab. A new click replaces
 //! the previous panel and drops its reply channel, including any late answer.
-//! `document` prepares text and Markdown off the UI thread and lays out visible chunks.
+//! `worker` reads source and checks browser eligibility off the UI thread.
+//! `document` prepares text and Markdown and lays out visible chunks.
 mod document;
+mod worker;
+use worker::Worker;
 #[cfg(test)]
 mod tests;
 
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use super::link_worker::{Job, OPEN_TIMEOUT, Open, Origin};
 use crate::chrome::ChromeColors;
 use crate::galley_cache::{AtlasState, LayoutCache, LayoutKey};
 use crossbeam_channel::{Receiver, Sender, TryRecvError, bounded};
 use egui::text::{LayoutJob, TextWrapping};
-use egui::{Color32, Context, Frame, Galley, Panel, TextStyle, Ui};
-use witty_platform::OpenPlan;
-use witty_preview::{FileKind, FileReader};
+use egui::{Color32, Frame, Galley, Panel, TextStyle, Ui};
+use witty_platform::{Desktop, FileStamp, OpenPlan};
+use witty_preview::FileKind;
 use witty_protocol::LinkTargetView;
 
 use super::ClientApp;
@@ -23,7 +27,18 @@ use crate::links::{Hover, push_shown};
 use document::Document;
 
 const TIMEOUT: Duration = Duration::from_secs(3);
-type Answer = Result<Document, &'static str>;
+type Answer = Result<Loaded, &'static str>;
+
+struct Browser {
+    stamp: FileStamp,
+    handler: String,
+    warning: String,
+}
+
+struct Loaded {
+    doc: Document,
+    browser: Option<Box<Browser>>,
+}
 
 struct Read {
     path: String,
@@ -31,62 +46,20 @@ struct Read {
     reply: Sender<Answer>,
 }
 
-impl Read {
-    fn load(&self, files: &dyn FileReader) -> Answer {
-        let path = Path::new(&self.path);
-        let source = files
-            .text_preview(path)
-            .map_err(|_| "Couldn’t read this file.")?
-            .ok_or("This file is missing or no longer contains UTF-8 text.")?;
-        let markdown = path
-            .extension()
-            .and_then(|s| s.to_str())
-            .is_some_and(|ext| {
-                ["md", "markdown", "mdown", "mkd"]
-                    .iter()
-                    .any(|s| ext.eq_ignore_ascii_case(s))
-            });
-        // A line number refers to the source, including blank lines and markup.
-        Ok(Document::new(
-            &source,
-            markdown && self.line.is_none(),
-            self.line,
-        ))
-    }
-}
-
-/// One active read and at most one pending path per window, even on a stuck mount.
-struct Worker {
-    jobs: Sender<Read>,
-    pending: Receiver<Read>,
-}
-
-impl Worker {
-    fn spawn(files: Arc<dyn FileReader>, ctx: Context) -> Option<Self> {
-        let (jobs, pending) = bounded::<Read>(1);
-        let rx = pending.clone();
-        std::thread::Builder::new()
-            .name("witty-text-preview".into())
-            .spawn(move || {
-                for read in rx {
-                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        read.load(&*files)
-                    }))
-                    .unwrap_or(Err("Couldn’t prepare this preview."));
-                    if read.reply.send(result).is_ok() {
-                        ctx.request_repaint();
-                    }
-                }
-            })
-            .ok()?;
-        Some(Self { jobs, pending })
-    }
-}
-
-#[derive(Default)]
 pub(super) struct Preview {
+    desktop: Arc<dyn Desktop>,
     worker: Option<Worker>,
     panel: Option<Box<Side>>,
+}
+
+impl Preview {
+    pub(super) fn new(desktop: Arc<dyn Desktop>) -> Self {
+        Self {
+            desktop,
+            worker: None,
+            panel: None,
+        }
+    }
 }
 
 struct Side {
@@ -128,10 +101,12 @@ impl ClientApp {
             reply,
         };
         let mut shown = String::new();
-        push_shown(
-            &mut shown,
-            &crate::home_path::shorten(path, self.profiles.home.as_deref()),
-        );
+        let display = if witty_preview::html_path(Path::new(path.as_str())) {
+            std::borrow::Cow::Borrowed(path.as_str())
+        } else {
+            crate::home_path::shorten(path, self.profiles.home.as_deref())
+        };
+        push_shown(&mut shown, &display);
         let mut title = String::new();
         let name = Path::new(path.as_str())
             .file_name()
@@ -144,7 +119,11 @@ impl ClientApp {
         }
         let worker = &mut self.text_preview.worker;
         if worker.is_none() {
-            *worker = Worker::spawn(Arc::clone(&self.files), self.ctx.clone());
+            *worker = Worker::spawn(
+                Arc::clone(&self.files),
+                self.text_preview.desktop.clone(),
+                self.ctx.clone(),
+            );
         }
         if let Some(worker) = worker {
             let _ = worker.pending.try_recv();
@@ -218,6 +197,21 @@ impl ClientApp {
                 return;
             }
             Action::Open => self.open_link(&side.hover),
+            Action::Browser => {
+                if let Some(browser) = side.content.browser()
+                    && let LinkTargetView::File { path, .. } = &side.hover.link.target
+                {
+                    self.link_worker.send(Job::Open {
+                        open: Open::Browser {
+                            path: path.to_string(),
+                            stamp: browser.stamp,
+                            handler: browser.handler.clone(),
+                            deadline: Instant::now() + OPEN_TIMEOUT,
+                        },
+                        origin: Origin::Link,
+                    });
+                }
+            }
             Action::None => {}
         }
         self.text_preview.panel = Some(side);
@@ -228,6 +222,7 @@ enum Action {
     None,
     Close,
     Open,
+    Browser,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -235,7 +230,18 @@ enum Label {
     Title,
     Path,
     Editor,
+    Browser,
+    Warning,
     Close,
+}
+
+impl Content {
+    fn browser(&self) -> Option<&Browser> {
+        match self {
+            Content::Ready(Ok(loaded)) => loaded.browser.as_deref(),
+            _ => None,
+        }
+    }
 }
 
 impl Side {
@@ -256,6 +262,12 @@ impl Side {
                 TextStyle::Button,
                 Color32::PLACEHOLDER,
             ),
+            Label::Browser => ("Open in browser", TextStyle::Button, Color32::PLACEHOLDER),
+            Label::Warning => (
+                self.content.browser().map_or("", |b| b.warning.as_str()),
+                TextStyle::Body,
+                ui.visuals().weak_text_color(),
+            ),
             Label::Close => ("×", TextStyle::Button, Color32::PLACEHOLDER),
         };
         let font = style.resolve(ui.style());
@@ -275,7 +287,7 @@ impl Side {
         self.header
             .get_or_layout(label, key, || {
                 let mut job = LayoutJob::simple(text.to_owned(), font, color, width);
-                if label != Label::Path {
+                if !matches!(label, Label::Path | Label::Warning) {
                     job.wrap = TextWrapping::truncate_at_width(width);
                 }
                 ui.painter().layout_job(job)
@@ -313,18 +325,19 @@ impl Side {
             });
         });
         ui.label(self.label(ui, Label::Path));
+        if self.content.browser().is_some() {
+            ui.horizontal_wrapped(|ui| {
+                if ui.button(self.label(ui, Label::Browser)).clicked() {
+                    action = Action::Browser;
+                }
+                ui.label(self.label(ui, Label::Warning));
+            });
+        }
         self.header.end_frame(|| AtlasState::of(ui.ctx()));
         action
     }
 
-    fn show(&mut self, ui: &mut Ui, colors: &ChromeColors) -> Action {
-        let action = Frame::new()
-            .inner_margin(egui::Margin {
-                bottom: 8,
-                ..egui::Margin::same(12)
-            })
-            .show(ui, |ui| self.header(ui))
-            .inner;
+    fn poll(&mut self, ui: &Ui) {
         if let Content::Loading { reply, deadline } = &self.content {
             let remaining = deadline - ui.input(|i| i.time);
             self.content = Content::Ready(match reply.try_recv() {
@@ -336,17 +349,29 @@ impl Side {
                 Err(TryRecvError::Empty) => {
                     ui.ctx()
                         .request_repaint_after(Duration::from_secs_f64(remaining));
-                    ui.indent("loading", |ui| ui.label("Loading…"));
-                    return action;
+                    return;
                 }
             });
         }
+    }
+
+    fn show(&mut self, ui: &mut Ui, colors: &ChromeColors) -> Action {
+        self.poll(ui);
+        let action = Frame::new()
+            .inner_margin(egui::Margin {
+                bottom: 8,
+                ..egui::Margin::same(12)
+            })
+            .show(ui, |ui| self.header(ui))
+            .inner;
         match &mut self.content {
-            Content::Ready(Ok(doc)) => doc.show(ui, colors),
+            Content::Ready(Ok(loaded)) => loaded.doc.show(ui, colors),
             Content::Ready(Err(e)) => {
                 ui.indent("error", |ui| ui.label(*e));
             }
-            Content::Loading { .. } => {}
+            Content::Loading { .. } => {
+                ui.indent("loading", |ui| ui.label("Loading…"));
+            }
         }
         action
     }

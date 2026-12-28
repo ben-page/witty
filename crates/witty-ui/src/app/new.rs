@@ -180,7 +180,7 @@ impl ClientApp {
             files: opts.files.clone(),
             link_worker: link_worker::LinkWorker::spawn(
                 opts.files,
-                opts.desktop,
+                opts.desktop.clone(),
                 opts.mounts,
                 ask_login_shell,
                 {
@@ -193,7 +193,7 @@ impl ClientApp {
             links: crate::links::LinkState::default(),
             link_pill: None,
             media: super::media::Media::default(),
-            text_preview: super::text_preview::Preview::default(),
+            text_preview: super::text_preview::Preview::new(opts.desktop),
             link_press: false,
             server,
             chrome,

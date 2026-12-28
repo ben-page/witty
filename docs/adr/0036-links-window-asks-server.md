@@ -1,6 +1,6 @@
 # 0036. Links: the window asks the server; the engine keeps the folder per mark; file checks and opens run in the window's worker
 
-- Status: Accepted (2026-12-11); revised 2026-12-14 (#254, #410); revised 2026-12-15 (#257, #264, #629, #656); revised 2026-12-17 (#263); revised 2026-12-18 (#682); revised 2026-12-23 (#792)
+- Status: Accepted (2026-12-11); revised 2026-12-14 (#254, #410); revised 2026-12-15 (#257, #264, #629, #656); revised 2026-12-17 (#263); revised 2026-12-18 (#682); revised 2026-12-23 (#792); revised 2026-12-28 (HTML browser action)
 - Date: 2026-12-09
 - Deciders: owner, Claude session
 
@@ -109,10 +109,19 @@ The forces:
 - **The desktop opener is guarded in layers.** A text file goes to it only with no execute bit, no `#!` start, no
   `.desktop` name, no `[Desktop Entry]` line, and an `xdg-mime query filetype` answer whose default app
   (`xdg-mime query default`, asked afresh) is the default `text/plain` app, whatever its top type: the desktop
-  would open it as text anyway. `text/html` and desktop types refuse even then. A media file goes to it only when
+  would open it as text anyway. The ordinary text action refuses `text/html` and desktop types even then.
+  A media file goes to it only when
   `xdg-mime`'s type has the sniffed kind's top type (`image/`, `audio/`, `video/`), isn't `image/svg+xml`, and the
   name isn't `.desktop`. An unknown type or default app (no `xdg-mime`, a failure, a timeout) refuses. Only `http`,
   `https` and `file` links open; editors still open scripts, as text.
+- **The source panel alone can request an HTML browser launch.** Hover and link activation keep HTML
+  inert. The user sees the full path and a script and network warning before choosing Open in browser.
+  The button is consent for this launch. A separate worker request checks for a regular, canonical
+  local `.html` or `.htm` file with no execute bits, shebang or desktop entry. Require UTF-8 without
+  NUL throughout, with an 8 MiB limit on the full read. Require the desktop type `text/html` and
+  matching HTML and HTTPS handler IDs. Check again within the click deadline and reject a change
+  of handler or file stamp since the source read. The external browser can run scripts. The desktop
+  reopens the path, so a replacement after dispatch can still affect what it loads.
 - **PDFs open through the desktop.** Check the PDF version header before testing for text, since the
   first 8 KiB can be ASCII. Require the desktop to agree on `application/pdf` and apply the same execute-bit
   and desktop entry checks as for text. Check again on click.
@@ -261,3 +270,7 @@ The forces:
 
 - 2026-12-23 (#792): Added the PDF rule in Decision. A PDF can look like text or an unsupported binary.
   The existing text and media rules still apply to those types.
+
+- 2026-12-28. Added the browser action and narrowed the wording in Decision, “The desktop opener
+  is guarded in layers”. The owner chose the button itself as consent for this separate request.
+  > `text/html` and desktop types refuse even then.

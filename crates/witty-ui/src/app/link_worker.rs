@@ -45,8 +45,9 @@
 //! as a [`Reply::Opened`]. An opener that started and then fails within 10 s is answered by a second [`Reply::Opened`]
 //! with its failure, sent from the opener's own reaper thread ([`LateReplies`]). Before a file opens the worker checks
 //! it again ([`Open`]), so a file deleted or changed since its hover fails with an error instead of opening; a text
-//! file reaches the desktop opener only if it is no script, `.desktop` file or executable, and its type's default app
-//! is the text app ([`desktop_refusal`](witty_preview::desktop_refusal)). A terminal editor's tab is checked here too,
+//! file needs safe permissions, name and contents. The ordinary open also requires the default text app
+//! ([`desktop_refusal`](witty_preview::desktop_refusal)). The explicit HTML action goes through `browser`
+//! to verify the handler and the file seen in the panel. A terminal editor's tab is checked here too,
 //! and the window sends its `Launch` on the reply. A relaunch's `exec` ends the window, and only its failure comes
 //! back. A new window's process starts through the window's [`OpenWindow`](super::OpenWindow), and its outcome comes
 //! back as a [`Reply::Launched`]; only the launches still queued when the window exits start on the exiting thread
@@ -78,6 +79,8 @@ use witty_platform::probe::{PROBE_TIMEOUT, ProbeGuard, Prober};
 use witty_platform::{Desktop, DesktopApp, DesktopQueries, MountTable, ShellEditor};
 use witty_preview::FileReader;
 
+mod browser;
+pub(super) use browser::html_browser;
 mod checks;
 mod desktop_check;
 mod facts_cache;
