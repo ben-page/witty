@@ -199,12 +199,13 @@ fn innermost(l: &Layout, t: TerminalId, want: SplitDir, next: &mut usize) -> (bo
 pub(crate) const MIN_GRID_COLS: f32 = 20.0;
 
 /// The least width, in points, a pane keeps for its terminal beside a
-/// panel: [`MIN_GRID_COLS`] cells of `cell_w_px` physical pixels at `ppp`
+/// panel: at least [`MIN_GRID_COLS`] cells of `cell_w_px` physical pixels at `ppp`
 /// pixels per point, plus the pane padding on both sides, the scrollbar
 /// lane and one physical pixel that snapping the grid rect to pixels may
 /// take.
-pub(crate) fn min_grid_width(cell_w_px: f32, ppp: f32) -> f32 {
-    (MIN_GRID_COLS * cell_w_px + 1.0) / ppp + 2.0 * PANE_PAD + SCROLL_LANE
+pub(crate) fn min_grid_width(cell_w_px: f32, ppp: f32, native_preview_columns: Option<u16>) -> f32 {
+    let columns = MIN_GRID_COLS.max(f32::from(native_preview_columns.unwrap_or_default()));
+    (columns * cell_w_px + 1.0) / ppp + 2.0 * PANE_PAD + SCROLL_LANE
 }
 
 /// The grid rect of a pane whose whole rect is `outer`: inset by the pane

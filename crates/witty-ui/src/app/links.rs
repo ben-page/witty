@@ -231,7 +231,20 @@ impl ClientApp {
         {
             self.links.drop_hover();
         }
-        let want = self.links.hover().map(|h| (h.term, &h.cells, h.look()));
+        // A program with a native preview owns the ordinary click and
+        // its decoration. Keep the hover ready for Ctrl without another lookup.
+        let want = self
+            .links
+            .hover()
+            .filter(|h| {
+                h.armed
+                    || !h.facts.as_ref().is_some_and(|f| f.kind == FileKind::Text)
+                    || !self.reports_mouse(h.term)
+                    || mirror
+                        .agent_panel(h.term)
+                        .is_none_or(|p| p.native_preview_columns.is_none())
+            })
+            .map(|h| (h.term, &h.cells, h.look()));
         for (t, v) in self.mirror.terms_mut() {
             let want = want.filter(|(term, _, _)| *term == t);
             let same = match (&v.grid.link, want) {

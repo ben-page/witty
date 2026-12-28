@@ -11,6 +11,9 @@ Witty makes links of the URLs and file paths in terminal output, and of the link
   "Open **https://example.org**". The pill always shows the full target, so link text can't hide where it goes.
 - **Ctrl+click** an armed link to open it.
 
+When [Codex](agents.md#codex) handles the mouse, it draws its own file links and receives plain clicks.
+For local text files Witty waits until you hold Ctrl to add its underline.
+
 Ctrl+click belongs to Witty only over an armed link. Anywhere else a Ctrl+click goes to the program, as before, when
 the program has mouse reporting on (vim, htop, a full-screen agent). Shift+click is unchanged: it selects, even over
 a link, and so does Ctrl+Shift+click. Links work in the scrollback too, but not while you drag a selection or while a

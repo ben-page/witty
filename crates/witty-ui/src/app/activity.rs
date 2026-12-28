@@ -84,7 +84,7 @@ impl ClientApp {
     /// Whether `term`'s activity panel is open in this window.
     pub(super) fn activity_panel_open(&self, term: TerminalId) -> bool {
         self.mirror
-            .activity_panel_open(term, self.settings.get().activity_panel.open_for_agents)
+            .activity_panel_open(term, &self.settings.get().activity_panel)
     }
 
     /// The panel's menu state and the menu bar count for either state.
@@ -108,16 +108,15 @@ impl ClientApp {
         }
     }
 
-    /// Opens or closes `term`'s activity panel. For a terminal with an
-    /// agent that is the choice for every agent terminal: set here and saved
-    /// to `activity_panel.open_for_agents`, so every window and a reattach
-    /// follow it. The scratch terminal has none.
+    /// Agent choices follow that adapter across windows and reattaches.
+    /// Shell and layout overrides stay local. Scratch has no panel.
     pub(super) fn toggle_activity_panel(&mut self, term: TerminalId) {
         let chosen = self
             .mirror
-            .toggle_activity_panel(term, self.settings.get().activity_panel.open_for_agents);
+            .toggle_activity_panel(term, &self.settings.get().activity_panel);
         if let Some(open) = chosen {
-            self.settings.set_panel_open_for_agents(open);
+            self.settings
+                .set_panel_open(self.mirror.agent_panel(term), open);
         }
     }
 
@@ -348,7 +347,7 @@ mod tests {
         for ppp in [1.0, 1.25, 1.5, 1.75, 2.0] {
             for cell_w in [7.0_f32, 8.4, 9.6, 17.0] {
                 for x in [0.0, 0.3, 100.37, 513.9] {
-                    let min_grid = min_grid_width(cell_w, ppp);
+                    let min_grid = min_grid_width(cell_w, ppp, None);
                     // The narrowest pane that keeps a panel (0.01 pt for
                     // the float error of `(x + w) - x`).
                     let w = 360.0 + min_grid + 0.01;

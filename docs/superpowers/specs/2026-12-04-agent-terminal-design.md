@@ -235,7 +235,7 @@ how to run it: `docs/rules/process/releasing.md`.
 - A collapsible column beside an agent's pane (right side by default; side and width configurable). Toggle it from a menu, a shortcut, or the tab's right-click menu.
 - Shows the **shell commands the agent ran and their output**: one entry per command with a pass/fail mark, duration, and a "running" state. Newest is at the bottom, with auto-scroll unless the user has scrolled up. Click an entry to expand its full output.
 - v1 shows shell commands only. Showing other tool calls (file edits, reads) is a later setting.
-- *Note (2026-12-10, owner-approved recommendations):* the panel no longer opens by itself (`open_for_agents` defaults to false): opening at the agent's first command shrank its terminal mid-turn while it streamed. A quiet "N commands" pill in the menu bar opens it for the focused pane when space permits. Opening or closing an agent's panel is one choice for every agent terminal, saved to `open_for_agents`, so it holds in every window and after a reattach.
+- Activity starts closed to avoid shrinking a streaming terminal. The **N commands** button in the menu bar toggles the focused pane's panel. Save this choice across windows and reattaches separately for Claude Code, Codex and Antigravity. Claude Code and Antigravity inherit `open_for_agents` until the user chooses. Codex starts closed and keeps 100 columns beside the activity panel for its own preview. When Codex handles mouse input, leave plain file clicks to Codex and keep Ctrl+click for Witty.
 
 ```
 ┌─ claude: fix-auth-tests ──────────┬─ Agent activity ─────────────┐

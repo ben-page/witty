@@ -75,6 +75,11 @@ fn hold_pending(mut new: Settings, old: &Settings, pending: impl Fn(&str) -> boo
     if pending(PANEL_WIDTH) {
         new.activity_panel.width_px = old.activity_panel.width_px;
     }
+    for panel in witty_config::AGENT_PANELS {
+        if pending(panel.entry.key) {
+            panel.copy_choice(&old.activity_panel, &mut new.activity_panel);
+        }
+    }
     if pending(PANEL_OPEN) {
         new.activity_panel.open_for_agents = old.activity_panel.open_for_agents;
     }

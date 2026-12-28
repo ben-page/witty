@@ -578,7 +578,7 @@ mod tests {
         // `None`: no agent (the panel opens for `t` alone), or the scratch
         // terminal (it has no panel to open).
         assert_eq!(
-            m.toggle_activity_panel(t, false),
+            m.toggle_activity_panel(t, &witty_config::ActivityPanelSettings::default()),
             None,
             "no agent, or the scratch terminal"
         );
@@ -594,7 +594,7 @@ mod tests {
             m.statuses().contains_key(&t),
             m.statuses.seen_sent.contains_key(&t),
             m.activity_panels().contains_key(&t),
-            m.activity_panel_open(t, false),
+            m.activity_panel_open(t, &witty_config::ActivityPanelSettings::default()),
             m.last_resize(t).is_some(),
             m.scroll_fades.contains_key(&t),
         ]
@@ -776,7 +776,10 @@ mod tests {
                 ),
                 (m.active_layout().is_some(), m.last_resize(term(1))),
                 (m.term(term(1)).is_some(), m.in_workspace(term(1))),
-                (m.activity_panel_open(term(1), false), m.shown_scratch()),
+                (
+                    m.activity_panel_open(term(1), &witty_config::ActivityPanelSettings::default()),
+                    m.shown_scratch()
+                ),
                 (m.scroll_fades.len(), m.statuses.seen_sent.len()),
             )
         )

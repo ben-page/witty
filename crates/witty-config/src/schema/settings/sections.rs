@@ -573,6 +573,19 @@ pub const ACTIVITY_PANEL_WIDTH_MIN: f32 = 160.0;
 /// The widest activity panel the loader accepts, in points.
 pub const ACTIVITY_PANEL_WIDTH_MAX: f32 = 1200.0;
 
+/// How a particular agent opens its activity panel after its first command.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+#[non_exhaustive]
+pub enum PanelChoice {
+    /// Follow the shared setting.
+    Inherit,
+    /// Open when the pane has room.
+    Open,
+    /// Leave closed.
+    Closed,
+}
+
 /// The activity panel beside agent terminals (`[activity_panel]`).
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -582,10 +595,14 @@ pub struct ActivityPanelSettings {
     pub side: PanelSide,
     /// Its width in points ([`ACTIVITY_PANEL_WIDTH_MIN`]..=[`ACTIVITY_PANEL_WIDTH_MAX`]). Default 360.0.
     pub width_px: f32,
-    /// Whether it is open for terminals with a detected agent. Default
-    /// `false`: opening by itself mid-turn shrinks the agent's terminal
-    /// while it streams. Opening or closing an agent's panel sets it.
+    /// Default for agents without an explicit choice.
     pub open_for_agents: bool,
+    /// Claude Code initially follows the shared setting.
+    pub claude_code: PanelChoice,
+    /// Codex starts closed to leave room for its own file preview.
+    pub codex: PanelChoice,
+    /// Antigravity initially follows the shared setting.
+    pub antigravity: PanelChoice,
 }
 
 impl Default for ActivityPanelSettings {
@@ -594,6 +611,9 @@ impl Default for ActivityPanelSettings {
             side: PanelSide::Right,
             width_px: 360.0,
             open_for_agents: false,
+            claude_code: PanelChoice::Inherit,
+            codex: PanelChoice::Closed,
+            antigravity: PanelChoice::Inherit,
         }
     }
 }

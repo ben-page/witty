@@ -273,16 +273,8 @@ impl ActivityPanel {
     }
 }
 
-/// Which terminals' panels are open in this window. A terminal with a
-/// detected agent follows one choice for every agent terminal,
-/// `open_for_agents` (default off, so a panel never opens by itself
-/// mid-turn): its panel is open when that is set and it has at least one
-/// activity entry (an agent found only by its status app has no activity
-/// source, and an empty panel would only take width from the terminal).
-/// Toggling an agent's panel changes that choice, which the caller saves
-/// to the settings, so it holds in every window and after a reattach. A
-/// terminal without an agent opens its panel for itself only, while it stays
-/// in this window.
+/// A detected agent follows its saved choice once a command is available.
+/// Layout choices take precedence, and shell toggles stay in this window.
 #[derive(Debug, Default)]
 pub struct PanelOpen {
     templates: HashMap<TerminalId, bool>,
@@ -301,19 +293,19 @@ impl PanelOpen {
         term: TerminalId,
         terminals: &HashMap<TerminalId, TerminalView, S>,
         panels: &HashMap<TerminalId, ActivityPanel, P>,
-        open_for_agents: bool,
+        agent_preference: bool,
     ) -> bool {
         if let Some(&open) = self.templates.get(&term) {
             return open;
         }
         if has_agent(term, terminals) {
-            return open_for_agents && commands(term, panels) > 0;
+            return agent_preference && commands(term, panels) > 0;
         }
         self.overrides.get(&term).copied().unwrap_or(false)
     }
 
     /// Opens a closed panel or closes an open one. For a terminal with an
-    /// agent, returns the new `open_for_agents` for the caller to set and
+    /// agent, returns the new `agent_preference` for the caller to set and
     /// save; for any other, opens or closes its own panel and returns `None`.
     #[must_use]
     pub fn toggle<S: BuildHasher, P: BuildHasher>(
@@ -321,9 +313,9 @@ impl PanelOpen {
         term: TerminalId,
         terminals: &HashMap<TerminalId, TerminalView, S>,
         panels: &HashMap<TerminalId, ActivityPanel, P>,
-        open_for_agents: bool,
+        agent_preference: bool,
     ) -> Option<bool> {
-        let open = self.is_open(term, terminals, panels, open_for_agents);
+        let open = self.is_open(term, terminals, panels, agent_preference);
         if let Some(choice) = self.templates.get_mut(&term) {
             *choice = !open;
             return None;
@@ -682,7 +674,7 @@ mod tests {
         );
         assert!(!open.is_open(t(1), &terminals, &panels, false));
 
-        // Toggling an agent's panel is the choice for every agent terminal:
+        // The caller saves the preference for this agent:
         // the new value goes back to the caller, nothing is kept here.
         assert_eq!(open.toggle(t(1), &terminals, &panels, true), Some(false));
         assert_eq!(open.toggle(t(1), &terminals, &panels, false), Some(true));

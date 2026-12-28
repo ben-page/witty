@@ -81,3 +81,99 @@ fn activity_resizes_the_agent_once_only_when_its_panel_opens_or_closes() {
         }
     }
 }
+
+fn detect(app: &mut ClientApp, id: u64, adapter: &str) {
+    app.mirror.insert_status(witty_protocol::TerminalView {
+        id: term(id),
+        agent: Some(witty_protocol::AgentView {
+            adapter: witty_protocol::WireText::cut(adapter),
+            ..Default::default()
+        }),
+        ..Default::default()
+    });
+    app.mirror.invalidate_layout();
+}
+
+#[test]
+fn agent_panels_follow_the_adapter_across_changes_in_one_terminal() {
+    let mut app = agent_beside_a_shell(1);
+    app.settings.get_mut().activity_panel.open_for_agents = true;
+    for (agent, open) in [
+        ("claude-code", true),
+        ("antigravity", true),
+        ("codex", false),
+    ] {
+        detect(&mut app, 1, agent);
+        assert_eq!(app.activity_panel_open(term(1)), open, "{agent}");
+    }
+    for (agent, key, choice) in [
+        ("codex", "activity_panel.codex", "open"),
+        ("claude-code", "activity_panel.claude_code", "closed"),
+        ("antigravity", "activity_panel.antigravity", "closed"),
+    ] {
+        detect(&mut app, 1, agent);
+        app.toggle_activity_panel(term(1));
+        assert_eq!(
+            app.take_saved(),
+            [ClientApp::catalogue_edit(
+                key,
+                &witty_config::SettingValue::Str(choice.into())
+            )]
+        );
+    }
+    for (agent, open) in [
+        ("claude-code", false),
+        ("codex", true),
+        ("antigravity", false),
+        ("generic", true),
+    ] {
+        detect(&mut app, 1, agent);
+        assert_eq!(app.activity_panel_open(term(1)), open, "{agent}");
+    }
+}
+
+#[test]
+fn agent_panels_in_a_split_do_not_resize_other_agents() {
+    let mut app = agent_beside_a_shell(1);
+    detect(&mut app, 1, "claude-code");
+    detect(&mut app, 2, "codex");
+    app.activity_message(
+        term(2),
+        &witty_protocol::ServerMsg::Activity {
+            term: term(2),
+            reset: true,
+            entries: [witty_protocol::ActivityEntryView::default()].into(),
+        },
+    );
+    app.settle();
+    app.toggle_activity_panel(term(1));
+    let sent = resizes(&mut app);
+    assert_eq!(sent, [resize(term(1), pane_size(&app, term(1)))]);
+    detect(&mut app, 2, "claude-code");
+    let sent = resizes(&mut app);
+    assert_eq!(sent, [resize(term(2), pane_size(&app, term(2)))]);
+}
+
+#[test]
+fn agent_panels_keep_room_for_the_native_preview_on_open_and_drag() {
+    let mut app = agent_beside_a_shell(1);
+    detect(&mut app, 1, "codex");
+    app.settings.get_mut().activity_panel.width_px = 450.;
+    app.settle();
+    app.toggle_activity_panel(term(1));
+    assert_eq!(resizes(&mut app), []);
+    assert!(app.activity_panel_item(term(1)).too_narrow);
+    app.settings.get_mut().activity_panel.width_px = 300.;
+    app.mirror.invalidate_layout();
+    app.settle();
+    assert!(!app.activity_panel_item(term(1)).too_narrow);
+    let edge =
+        crate::panes::panel_edge(app.panel_rect(term(1)), witty_config::PanelSide::Right).center();
+    app.press_at(edge);
+    let far = egui::pos2(200., edge.y);
+    app.move_to(far);
+    app.release_at(far);
+    app.settle();
+    assert_eq!(pane_size(&app, term(1)).0, 100);
+    assert!(!app.activity_panel_item(term(1)).too_narrow);
+}

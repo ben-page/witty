@@ -12,7 +12,7 @@ use egui::{CursorIcon, LayerId, Pos2};
 use witty_protocol::{ClientMsg, TabId, TerminalId};
 
 use super::ClientApp;
-use crate::panes::{Separator, min_grid_width, panel_edge, panel_width_at};
+use crate::panes::{Separator, panel_edge, panel_width_at};
 use crate::pointer::{Ended, SepDrag};
 
 impl ClientApp {
@@ -132,7 +132,8 @@ impl ClientApp {
             outer.union(panel),
             ap.side,
             pos.x,
-            min_grid_width(self.cell_px.0, self.ppp),
+            self.mirror
+                .min_terminal_width(drag.term, self.cell_px.0, self.ppp),
             ap.width_px,
         );
         if self.settings.drag_panel_width(width) {

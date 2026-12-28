@@ -93,19 +93,25 @@ pointer above or below it while dragging to keep scrolling; the farther, the fas
 Edit › Copy copies the selection. Ctrl+C still goes to the program in the terminal. **Escape**, or a press elsewhere on
 the panes, ends the selection; a press on the menu bar or the tab bar keeps it.
 
-- **It stays closed until you open it**, so it never takes width from an agent's terminal in the middle of a turn.
-  Once the agent in the focused pane runs a shell command, click **"N commands"** in the menu bar to open or close the panel.
-  The count sits to the left of **Witty mode** and disappears if the bar runs out of room.
+- **The panel starts closed.** Once the agent in the focused pane runs a shell command, click
+  **N commands** in the menu bar to open or close it. The count disappears if the bar runs out of room.
 - **Show or hide it** with Pane › Activity panel, **Ctrl+Shift+Y** (`toggle_activity_panel`), or the
-  right-click menu of a tab or a pane. For an agent, Witty remembers your choice for every agent terminal, in every
-  window and after you reattach or restart: it saves `[activity_panel] open_for_agents` in `config.toml`. For a
-  terminal without an agent, it changes that terminal's panel in this window only.
-- **Side and width:** `[activity_panel] side` and `width_px`, or drag the panel's edge.
-- A pane too narrow to keep 20 columns of terminal beside the panel shows no panel.
+  right-click menu of a tab or pane. Witty remembers your choice separately for Claude Code, Codex and
+  Antigravity across windows, reattaches and restarts. Change these choices in
+  [Settings → Agents](settings.md#activity_panel). A saved layout can override the choice for one pane.
+  A shell's toggle affects only that terminal in this window.
+- **Side and width** are shared. Set `[activity_panel]` `side` and `width_px`, or drag the panel's edge.
+  Witty hides the panel if it would leave fewer than 20 columns for the terminal, or 100 for Codex.
+  Widen the pane to show it again.
 - The panel lists shell commands only, not file edits, reads or other tool calls, and not the commands of an agent's
   subagents. The scratch terminal has a status but no panel.
 
 ## Codex
+
+When Codex handles the mouse, **click** one of its file links for the native preview.
+**Ctrl+click** a path Witty recognizes to use [Witty's preview or your editor](links.md#preview-text).
+Codex activity starts closed even if you enabled the shared default. Opening it leaves at least
+100 terminal columns for the [Codex CLI split view](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/tui/src/app/side_pane.rs#L150-L166).
 
 After a restart, Witty can offer `codex resume <id>` for the conversation in each terminal. Review the command
 and choose **Run** to continue. Several tabs can use the same project.

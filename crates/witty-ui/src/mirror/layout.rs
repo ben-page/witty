@@ -111,6 +111,16 @@ impl Mirror {
         self.lay_out_scratch(input);
     }
 
+    /// Layout and panel drags must leave the same number of columns.
+    pub(crate) fn min_terminal_width(&self, term: TerminalId, cell_w: f32, ppp: f32) -> f32 {
+        min_grid_width(
+            cell_w,
+            ppp,
+            self.agent_panel(term)
+                .and_then(|p| p.native_preview_columns),
+        )
+    }
+
     fn pane_rect(&self, term: TerminalId, outer: Rect, ppp: f32) -> PaneRect {
         // Keep the primary grid stable as scrollback grows and the bar fades.
         let grid = if self.term(term).is_some_and(|v| v.modes.alt_screen) {
@@ -140,7 +150,6 @@ impl Mirror {
             h: area.height(),
         };
         let ap = input.panel;
-        let min_grid = min_grid_width(input.cell_px.0, input.ppp);
         let Some(tab) = self.ws.as_ref().and_then(active_tab) else {
             return;
         };
@@ -171,13 +180,8 @@ impl Mirror {
                 pane.set_top(header.bottom());
                 self.geom.headers.push((term, header));
             }
-            let open = self.activity.open.is_open(
-                term,
-                &self.statuses.terminals,
-                &self.activity.panels,
-                ap.open_for_agents,
-            );
-            let (outer, panel) = if open {
+            let (outer, panel) = if self.activity_panel_open(term, ap) {
+                let min_grid = self.min_terminal_width(term, input.cell_px.0, input.ppp);
                 panel_split(pane, ap.side, ap.width_px, min_grid)
             } else {
                 (pane, None)

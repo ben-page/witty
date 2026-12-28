@@ -24,7 +24,7 @@ mod settings;
 mod shortcuts;
 mod toml_table;
 
-pub use catalogue::{Applies, Category, Entry, Kind, entries, entry};
+pub use catalogue::{AGENT_PANELS, AgentPanel, Applies, Category, Entry, Kind, entries, entry};
 pub use clipboard::{ClipboardSettings, ProgramWrites};
 pub use command::{CommandSplitError, join_command, split_command};
 #[cfg(test)]
@@ -54,8 +54,8 @@ pub use settings::{
     ACTIVITY_PANEL_WIDTH_MAX, ACTIVITY_PANEL_WIDTH_MIN, ActivityPanelSettings, ChordModifier,
     ColorScheme, CursorSettings, CursorStyle, FontSettings, GpuSettings, KeyOverrides,
     KeyboardSettings, Loaded, MAX_FONT_FALLBACK_BYTES, MAX_FONT_FALLBACKS, MenuHints, MenuPosition,
-    MenuSettings, NewTerminal, OverviewSettings, PanelSide, PowerPreference, ProfileProblem,
-    RepoMarker, Rgb, RowLayout, Settings, ShellIntegrationSettings, StatusSettings,
+    MenuSettings, NewTerminal, OverviewSettings, PanelChoice, PanelSide, PowerPreference,
+    ProfileProblem, RepoMarker, Rgb, RowLayout, Settings, ShellIntegrationSettings, StatusSettings,
     TAB_MAX_WIDTH_DEFAULT, TAB_MAX_WIDTH_MAX, TAB_MAX_WIDTH_MIN, TabPosition, TabSettings,
     TabStyle, WindowMode, WindowSettings, WorkspaceSettings, profile_problems,
 };

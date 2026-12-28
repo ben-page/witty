@@ -2,7 +2,7 @@
 //! whether panels open for agents, and an activity panel's width, each set in
 //! the window at once and queued for the file by catalogue key.
 
-use witty_config::{Settings, TabPosition, TabStyle, entry};
+use witty_config::{AgentPanel, Settings, TabPosition, TabStyle, entry};
 
 use super::{FONT_SIZE, PANEL_OPEN, PANEL_WIDTH, SettingsState, TAB_POSITION, TAB_STYLE};
 
@@ -76,11 +76,16 @@ impl SettingsState {
         }
     }
 
-    /// The user opened or closed an agent's panel: the choice for every
-    /// agent terminal, set at once and queued for the file.
-    pub(crate) fn set_panel_open_for_agents(&mut self, open: bool) {
-        self.shown_mut().activity_panel.open_for_agents = open;
-        self.save_key(PANEL_OPEN, self.get());
+    /// Save just the detected adapter's choice. Other agents share the default.
+    pub(crate) fn set_panel_open(&mut self, panel: Option<&AgentPanel>, open: bool) {
+        let key = if let Some(panel) = panel {
+            panel.set_open(&mut self.shown_mut().activity_panel, open);
+            panel.entry.key
+        } else {
+            self.shown_mut().activity_panel.open_for_agents = open;
+            PANEL_OPEN
+        };
+        self.save_key(key, self.get());
     }
 
     /// The activity panel's width during a drag of its edge: shown at once,

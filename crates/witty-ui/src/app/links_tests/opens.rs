@@ -493,3 +493,38 @@ fn ctrl_click_previews_text_and_the_editor_button_preserves_the_line() {
         [(launch_of(["nvim", "+4", "/a.md"]), LaunchPlace::NewTab)]
     );
 }
+
+#[test]
+fn agent_panels_leave_plain_file_links_to_codex_and_ctrl_click_to_witty() {
+    let text = facts(FileKind::Text, "text/plain");
+    let (mut app, _, _) = app_with(&[("/r/main.rs", Some(text))]);
+    app.settings.get_mut().links.open_text_file_previews = true;
+    app.mirror.insert_status(witty_protocol::TerminalView {
+        id: term(1),
+        agent: Some(witty_protocol::AgentView {
+            adapter: WireText::cut("codex"),
+            ..Default::default()
+        }),
+        ..Default::default()
+    });
+    app.mirror.term_mut(term(1)).unwrap().modes.mouse = MouseMode::Drag;
+    hovering(&mut app, file_target("/r/main.rs", Some(42)));
+    assert!(
+        grid_link(&mut app).is_none(),
+        "leave the native link decoration alone"
+    );
+    app.take_sent();
+    click_with(&mut app, 5, 2, Modifiers::NONE);
+    assert_eq!(
+        reports(&app.take_sent()),
+        [(MouseKind::Press, 5, 2, 0), (MouseKind::Release, 5, 2, 0)]
+    );
+    let here = at(&app, 5, 2);
+    app.hover_with(next(&app), here, Modifiers::CTRL);
+    assert_eq!(grid_link(&mut app).unwrap().1, LinkLook::Armed);
+    let before = app.pane_rects(term(1)).0.width();
+    ctrl_click(&mut app, 5, 2);
+    app.frame(FrameIn::idle());
+    assert_eq!(reports(&app.take_sent()), []);
+    assert!(app.pane_rects(term(1)).0.width() < before);
+}

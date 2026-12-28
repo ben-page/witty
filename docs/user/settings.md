@@ -408,11 +408,18 @@ A change to `[status]` applies at once, to every terminal, including a command a
 |---|---|---|
 | `side` | `"right"` | `left` or `right` of the terminal |
 | `width_px` | `360.0` | 160.0 to 1200.0, or drag the panel's edge |
-| `open_for_agents` | `false` | `true` or `false`; agents' panels are open, from a detected agent's first command |
+| `open_for_agents` | `false` | `true` or `false` for agents that use the default |
+| `claude_code` | `"inherit"` | `"inherit"`, `"open"` or `"closed"` for Claude Code |
+| `codex` | `"closed"` | `"inherit"`, `"open"` or `"closed"` for Codex |
+| `antigravity` | `"inherit"` | `"inherit"`, `"open"` or `"closed"` for Antigravity (`agy`) |
 
-Opening or closing a detected agent's panel sets `open_for_agents` for every agent terminal in every window.
-Click "N commands" in the menu bar to open or close it. Pane > Activity panel, Ctrl+Shift+Y and the right-click menu of a tab
-or pane toggle it. For a terminal without an agent, they change only that terminal's panel in this window.
+In **Settings → Agents**, choose **Use default** (`"inherit"`) to follow **Open activity by default**
+(`open_for_agents`). **Open** shows the panel from the agent's first command when the pane has room.
+**Closed** keeps the commands available from the menu bar.
+
+Click **N commands** or press **Ctrl+Shift+Y** to save **Open** or **Closed** for that agent across
+windows. Other agents without a separate setting share `open_for_agents`. A shell or a pane with a
+saved layout choice keeps its own toggle in this window. See [Activity panel](agents.md#the-activity-panel).
 
 ## `[overview]`
 

@@ -22,10 +22,10 @@ use crate::schema::profiles::{MAX_PROFILE_ARGS, MAX_PROFILE_TEXT};
 use crate::schema::schemes;
 use crate::schema::selection::MAX_WORD_CHARS_BYTES;
 use crate::schema::settings::{
-    ACTIVITY_PANEL_WIDTH_MAX, ACTIVITY_PANEL_WIDTH_MIN, DEFAULT_EMOJI_FONT, DEFAULT_UI_FONT,
-    FontSettings, MAX_FONT_FALLBACKS, MAX_FONT_SIZE, MAX_OPACITY, MAX_SCROLLBACK, MAX_STATUS_SECS,
-    MIN_FONT_SIZE, MIN_OPACITY, Settings, TAB_MAX_WIDTH_MAX, TAB_MAX_WIDTH_MIN,
-    emoji_font_or_default, family_or_default, spelling, ui_font_or_default,
+    ACTIVITY_PANEL_WIDTH_MAX, ACTIVITY_PANEL_WIDTH_MIN, ActivityPanelSettings, DEFAULT_EMOJI_FONT,
+    DEFAULT_UI_FONT, FontSettings, MAX_FONT_FALLBACKS, MAX_FONT_SIZE, MAX_OPACITY, MAX_SCROLLBACK,
+    MAX_STATUS_SECS, MIN_FONT_SIZE, MIN_OPACITY, PanelChoice, Settings, TAB_MAX_WIDTH_MAX,
+    TAB_MAX_WIDTH_MIN, emoji_font_or_default, family_or_default, spelling, ui_font_or_default,
 };
 
 /// A page of the settings dialog.
@@ -266,6 +266,104 @@ pub fn entries() -> &'static [Entry] {
 pub fn entry(key: &str) -> Option<&'static Entry> {
     ENTRIES.iter().find(|e| e.key == key)
 }
+
+/// Settings for one adapter, identified by the id the server reports.
+/// Each choice has its own key so concurrent windows can edit different agents.
+#[non_exhaustive]
+pub struct AgentPanel {
+    /// Adapter id, independent of a profile's name or launch command.
+    pub adapter: &'static str,
+    /// The catalogue entry for this adapter's choice.
+    pub entry: Entry,
+    /// Columns to keep for a program with its own side-by-side file preview.
+    pub native_preview_columns: Option<u16>,
+    choice: fn(&ActivityPanelSettings) -> PanelChoice,
+    set: fn(&mut ActivityPanelSettings, PanelChoice),
+}
+
+impl AgentPanel {
+    /// Set an explicit choice for this agent only.
+    pub fn set_open(&self, settings: &mut ActivityPanelSettings, open: bool) {
+        (self.set)(
+            settings,
+            if open {
+                PanelChoice::Open
+            } else {
+                PanelChoice::Closed
+            },
+        );
+    }
+
+    /// Copy this agent's choice while a write is pending.
+    pub fn copy_choice(&self, from: &ActivityPanelSettings, to: &mut ActivityPanelSettings) {
+        (self.set)(to, (self.choice)(from));
+    }
+
+    /// Whether to show activity once a command is available.
+    #[must_use]
+    pub fn is_open(&self, settings: &ActivityPanelSettings) -> bool {
+        match (self.choice)(settings) {
+            PanelChoice::Inherit => settings.open_for_agents,
+            PanelChoice::Open => true,
+            PanelChoice::Closed => false,
+        }
+    }
+}
+
+// Keep the typed access used in layout and the file key used by the
+// settings dialog tied to the same field.
+macro_rules! agent_panel {
+    ($field:ident, $id:literal, $label:literal, $columns:expr, $hint:expr) => {
+        AgentPanel {
+            adapter: $id,
+            native_preview_columns: $columns,
+            choice: |s| s.$field,
+            set: |s, choice| s.$field = choice,
+            entry: Entry {
+                key: concat!("activity_panel.", stringify!($field)),
+                category: Category::Agents,
+                label: $label,
+                hint: $hint,
+                kind: Kind::Choice(&[
+                    ("inherit", "Use default"),
+                    ("open", "Open"),
+                    ("closed", "Closed"),
+                ]),
+                applies: Applies::Now,
+                previews: false,
+                read: |s| choice(s.activity_panel.$field),
+                write: |s, v| set_choice(&mut s.activity_panel.$field, v),
+            },
+        }
+    };
+}
+
+const CLAUDE: AgentPanel = agent_panel!(
+    claude_code,
+    "claude-code",
+    "Claude Code activity",
+    None,
+    None
+);
+// Codex CLI 0.180.0, tui/src/app/side_pane.rs, MIN_SPLIT_WIDTH.
+const CODEX: AgentPanel = agent_panel!(
+    codex,
+    "codex",
+    "Codex activity",
+    Some(100),
+    Some("Keeps 100 columns for Codex and its file preview")
+);
+const ANTIGRAVITY: AgentPanel = agent_panel!(
+    antigravity,
+    "antigravity",
+    "Antigravity activity",
+    None,
+    None
+);
+
+/// Per-agent panel preferences. Agents without a dedicated setting share
+/// `activity_panel.open_for_agents`.
+pub const AGENT_PANELS: &[AgentPanel] = &[CLAUDE, CODEX, ANTIGRAVITY];
 
 fn set_bool(field: &mut bool, v: &SettingValue) {
     if let SettingValue::Bool(b) = v {
@@ -1012,14 +1110,17 @@ static ENTRIES: &[Entry] = &[
     Entry {
         key: "activity_panel.open_for_agents",
         category: Category::Agents,
-        label: "Open the panel for agents",
-        hint: Some("Agents' panels are open; opening or closing one sets this"),
+        label: "Open activity by default",
+        hint: Some("Applies to agents that use the default"),
         kind: Kind::Switch,
         applies: Applies::Now,
         previews: false,
         read: |s| SettingValue::Bool(s.activity_panel.open_for_agents),
         write: |s, v| set_bool(&mut s.activity_panel.open_for_agents, v),
     },
+    CLAUDE.entry,
+    CODEX.entry,
+    ANTIGRAVITY.entry,
     Entry {
         key: "status.long_running_secs",
         category: Category::Agents,

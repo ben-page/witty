@@ -67,7 +67,7 @@ fn a_reload_keeps_a_value_whose_write_is_pending() {
     // held while its write is pending; a hand edit of another key applies.
     assert!(ws.zoom(20.0));
     ws.save_font_size();
-    ws.set_panel_open_for_agents(!older.activity_panel.open_for_agents);
+    ws.set_panel_open(None, !older.activity_panel.open_for_agents);
     let mut edited = older.clone();
     edited.font.size_px = 22.0;
     edited.activity_panel.open_for_agents = older.activity_panel.open_for_agents;
@@ -462,4 +462,18 @@ fn save_font_size_writes_it() {
     let (mut ws, _port) = window();
     assert!(ws.drop_port());
     ws.save_font_size();
+}
+
+#[test]
+fn agent_panels_hold_only_the_pending_choice() {
+    let mut old = Settings::default();
+    let mut new = Settings::default();
+    let codex = entry("activity_panel.codex").unwrap();
+    let claude = entry("activity_panel.claude_code").unwrap();
+    let open = SettingValue::Str("open".into());
+    codex.write(&mut old, &open);
+    claude.write(&mut new, &open);
+    let held = hold_pending(new, &old, |k| k == codex.key);
+    assert_eq!(codex.read(&held), open);
+    assert_eq!(claude.read(&held), open);
 }
