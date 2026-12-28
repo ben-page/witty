@@ -1,6 +1,6 @@
 # 0036. Links: the window asks the server; the engine keeps the folder per mark; file checks and opens run in the window's worker
 
-- Status: Accepted (2026-12-11); revised 2026-12-14 (#254, #410); revised 2026-12-15 (#257, #264, #629, #656); revised 2026-12-17 (#263); revised 2026-12-18 (#682); revised 2026-12-23 (#792); revised 2026-12-28 (HTML browser action)
+- Status: Accepted (2026-12-11); revised 2026-12-14 (#254, #410); revised 2026-12-15 (#257, #264, #629, #656); revised 2026-12-17 (#263); revised 2026-12-18 (#682); revised 2026-12-23 (#792); revised 2026-12-28 (HTML browser action and image previews)
 - Date: 2026-12-09
 - Deciders: owner, Claude session
 
@@ -114,6 +114,11 @@ The forces:
   `xdg-mime`'s type has the sniffed kind's top type (`image/`, `audio/`, `video/`), isn't `image/svg+xml`, and the
   name isn't `.desktop`. An unknown type or default app (no `xdg-mime`, a failure, a timeout) refuses. Only `http`,
   `https` and `file` links open; editors still open scripts, as text.
+- **Local PNG and JPEG files can open in the side panel.** Ctrl+click and Quick Select use
+  `[links] open_image_file_previews`, on by default. The panel worker reads a regular file
+  independently of the hover thumbnail and checks its identity through the read. It uses the
+  same decoder and resource limits with a separate texture of at most 4,096 pixels per side.
+  External opening from either surface still goes through the desktop checks.
 - **The source panel alone can request an HTML browser launch.** Hover and link activation keep HTML
   inert. The user sees the full path and a script and network warning before choosing Open in browser.
   The button is consent for this launch. A separate worker request checks for a regular, canonical
@@ -164,7 +169,7 @@ The forces:
   text under it changes (its base chars and zero-width chars; style is ignored), when its rows move, or when the
   terminal scrolls, resizes or changes its viewport offset. So an OSC 8 target swapped under the same text keeps the
   old target until the pointer moves; the pill names what opens.
-- Harder: without `xdg-mime`, media never opens from a link, and text opens only through an editor. Text files on
+- Harder: without `xdg-mime`, external media opens are unavailable and external text opens require an editor. Text files on
   FAT or NTFS mounts (every execute bit set) need an editor.
 - Must do: the follow-ups filed from the plans (#253 to #264, #410, #656, #657), Windows and macOS openers (#435), the
   owner's hand check in a real window (#409), and the upstream request for tools to recognise `TERM_PROGRAM=witty`

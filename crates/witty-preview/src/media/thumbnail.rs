@@ -9,8 +9,27 @@ use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
 use super::{TIMEOUT, Thumbnail};
 
 const MAX_PIXELS: u64 = 50_000_000;
-const MAX_WIDTH: u32 = 240;
-const MAX_HEIGHT: u32 = 180;
+const CARD: (u32, u32) = (240, 180);
+
+/// One pane holds at most 64 MiB of RGBA pixels, independently of the
+/// thumbnail cache. Check the same open handle before and after decoding.
+pub(crate) fn panel(file: &mut File, max_side: usize) -> Option<crate::ImagePreview> {
+    use witty_platform::FileStamp;
+    let side = u32::try_from(max_side.min(4096)).ok()?;
+    if side == 0 {
+        return None;
+    }
+    let before = FileStamp::of(&file.metadata().ok()?);
+    let mut dimensions = None;
+    let pixels = read(file, &mut dimensions, (side, side))?;
+    if FileStamp::of(&file.metadata().ok()?) != before {
+        return None;
+    }
+    Some(crate::ImagePreview {
+        dimensions: dimensions?,
+        pixels,
+    })
+}
 
 pub(super) fn source_fits(len: u64) -> bool {
     len <= 64 * 1024 * 1024
@@ -23,6 +42,14 @@ fn fits(width: u32, height: u32) -> bool {
 /// Use the already verified handle. A file growing during the read cannot
 /// expand the allocation. The caller checks the stamp once more before caching.
 pub(super) fn file(file: &mut File, dimensions: &mut Option<(u32, u32)>) -> Option<Thumbnail> {
+    read(file, dimensions, CARD)
+}
+
+fn read(
+    file: &mut File,
+    dimensions: &mut Option<(u32, u32)>,
+    bounds: (u32, u32),
+) -> Option<Thumbnail> {
     let started = Instant::now();
     let len = file.metadata().ok()?.len();
     if !source_fits(len) {
@@ -31,17 +58,18 @@ pub(super) fn file(file: &mut File, dimensions: &mut Option<(u32, u32)>) -> Opti
     file.rewind().ok()?;
     let mut input = vec![0; usize::try_from(len).ok()?];
     file.read_exact(&mut input).ok()?;
-    decode(&input, started, dimensions)
+    decode(&input, started, dimensions, bounds)
 }
 
 pub(super) fn bytes(input: &[u8]) -> Option<Thumbnail> {
-    decode(input, Instant::now(), &mut None)
+    decode(input, Instant::now(), &mut None, CARD)
 }
 
 fn decode(
     input: &[u8],
     started: Instant,
     dimensions: &mut Option<(u32, u32)>,
+    (max_width, max_height): (u32, u32),
 ) -> Option<Thumbnail> {
     if !source_fits(input.len() as u64) || started.elapsed() >= TIMEOUT {
         return None;
@@ -75,8 +103,8 @@ fn decode(
     if started.elapsed() >= TIMEOUT {
         return None;
     }
-    let small = if w > MAX_WIDTH || h > MAX_HEIGHT {
-        full.thumbnail(MAX_WIDTH, MAX_HEIGHT)
+    let small = if w > max_width || h > max_height {
+        full.thumbnail(max_width, max_height)
     } else {
         full
     };

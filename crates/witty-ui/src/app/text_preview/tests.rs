@@ -264,8 +264,10 @@ fn open_preview(path: &Path, desktop: &crate::app::test_support::FakeDesktop) ->
 }
 
 fn click_action(app: &mut ClientApp, label: &str) {
-    use crate::app::test_support::{FrameIn, button};
-    let pos = button(&app.frame(FrameIn::idle()), label).center();
+    use crate::app::test_support::{AREA, FrameIn, button_in, term};
+    let mut panel = AREA;
+    panel.min.x = app.pane_rects(term(1)).0.right();
+    let pos = button_in(&app.frame(FrameIn::idle()), label, panel).center();
     app.move_to(pos);
     for pressed in [true, false] {
         app.frame(FrameIn::new(vec![crate::test_events::primary(pos, pressed)]).after(0.1));
@@ -321,5 +323,66 @@ fn browser_action_checks_the_target_and_handler_again() {
     desktop.file_types.lock().unwrap()[0].1 = "text/html".into();
     std::fs::write(&path, "<button>Replacement</button>").unwrap();
     click_action(&mut app, "Open in browser");
+    assert_eq!(opens(), [DesktopCall::Path(path)]);
+}
+
+#[test]
+fn image_previews_fit_zoom_and_leave_external_open_explicit() {
+    use crate::app::test_support::{DesktopCall, FakeDesktop, FrameIn, shapes, text};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("map.png");
+    image::RgbaImage::new(800, 400).save(&path).unwrap();
+    let desktop = FakeDesktop::default();
+    desktop
+        .file_types
+        .lock()
+        .unwrap()
+        .push((path.to_str().unwrap().into(), "image/png".into()));
+    let mut app = open_preview(&path, &desktop);
+    let out = app.frame(FrameIn::idle());
+    text(&out, "800 × 400");
+    let width = |app: &mut ClientApp| {
+        let out = app.frame(FrameIn::idle());
+        shapes(&out)
+            .into_iter()
+            .find_map(|shape| match shape {
+                egui::Shape::Mesh(mesh) if mesh.texture_id != egui::TextureId::default() => {
+                    let rect = mesh.calc_bounds();
+                    assert!((rect.width() - rect.height() * 2.).abs() < 1.);
+                    Some(rect.width())
+                }
+                _ => None,
+            })
+            .expect("drawn image")
+    };
+    let fit = width(&mut app);
+    assert!(fit > 0. && fit < 800.);
+    click_action(&mut app, "+");
+    assert!(width(&mut app) > fit);
+    click_action(&mut app, "−");
+    assert!((width(&mut app) - fit).abs() < 1.);
+    let percent = format!("{}%", (fit / 8.).round());
+    click_action(&mut app, &percent);
+    assert_eq!(width(&mut app), 800.);
+    text(&app.frame(FrameIn::idle()), "100%");
+    click_action(&mut app, "Fit");
+    assert!((width(&mut app) - fit).abs() < 1.);
+    let opens = || {
+        desktop
+            .calls()
+            .into_iter()
+            .filter(|c| matches!(c, DesktopCall::Path(_)))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(opens(), []);
+    click_action(&mut app, "Open externally");
+    assert_eq!(opens(), [], "desktop refused");
+    let side = app.text_preview.panel.as_mut().unwrap();
+    side.hover.desktop = crate::links::DesktopCheck::Opens;
+    side.enabled = true;
+    click_action(&mut app, "Open externally");
+    assert_eq!(opens(), [DesktopCall::Path(path.clone())]);
+    std::fs::write(&path, "no longer an image").unwrap();
+    click_action(&mut app, "Open externally");
     assert_eq!(opens(), [DesktopCall::Path(path)]);
 }

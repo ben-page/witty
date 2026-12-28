@@ -10,6 +10,8 @@
 //! at most 16 entries and 2 MiB of variable-sized data.
 //!
 //! `image` decodes only PNG and JPEG, including embedded covers. Thumbnails fit 240 by 180 pixels.
+//! The separate image pane reads on demand, outside the cache, with an additional
+//! limit of 4,096 pixels per side or the renderer's texture limit, whichever is smaller.
 //! Sources over 64 MiB, images over 50 million pixels and reads taking two seconds or more yield no
 //! thumbnail. Lofty reads local audio metadata with a 4 MiB per-allocation limit, 8 MiB of total
 //! input and 65,536 I/O operations. The MP4/MOV reader visits up to 1,024 atom headers and skips
@@ -93,6 +95,14 @@ pub fn html_path(path: &Path) -> bool {
             .is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm"))
 }
 
+/// The original dimensions and a bounded raster for the image pane.
+pub struct ImagePreview {
+    /// Original width and height in pixels.
+    pub dimensions: (u32, u32),
+    /// Decoded PNG or JPEG, scaled down if needed for display.
+    pub pixels: Thumbnail,
+}
+
 /// The bounded UTF-8 prefix of a local file.
 #[derive(Debug, PartialEq, Eq)]
 pub struct TextPreview {
@@ -123,6 +133,19 @@ pub trait FileReader: Send + Sync {
         &self,
         _path: &Path,
     ) -> Result<Option<(TextPreview, witty_platform::FileStamp)>, PreviewError> {
+        Ok(None)
+    }
+
+    /// Read a PNG or JPEG for the side pane on a worker. The texture must
+    /// fit within `max_side` pixels on each axis. Never fetch a URL.
+    ///
+    /// # Errors
+    /// [`PreviewError::Io`] if opening the file failed.
+    fn image_preview(
+        &self,
+        _path: &Path,
+        _max_side: usize,
+    ) -> Result<Option<ImagePreview>, PreviewError> {
         Ok(None)
     }
 

@@ -946,3 +946,13 @@ fn text_previews_default_on_and_can_be_disabled() {
     (e.write)(&mut settings, &SettingValue::Bool(false));
     assert_eq!((e.read)(&settings), SettingValue::Bool(false));
 }
+
+#[test]
+fn image_previews_can_be_disabled_independently() {
+    let switch = entry("links.open_image_file_previews").expect("image previews switch");
+    let mut settings = Settings::default();
+    assert_eq!(switch.read(&settings), SettingValue::Bool(true));
+    (switch.write)(&mut settings, &SettingValue::Bool(false));
+    assert_eq!(switch.read(&settings), SettingValue::Bool(false));
+    assert!(settings.links.open_text_file_previews);
+}

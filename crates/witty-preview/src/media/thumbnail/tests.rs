@@ -64,7 +64,7 @@ fn malformed_art_or_a_late_decode_leaves_the_thumbnail_empty() {
     let expired = std::time::Instant::now()
         .checked_sub(std::time::Duration::from_secs(3))
         .unwrap();
-    assert!(decode(&png, expired, &mut None).is_none());
+    assert!(decode(&png, expired, &mut None, CARD).is_none());
 }
 
 #[test]
@@ -87,4 +87,31 @@ fn jpeg_size_after_a_large_application_segment_survives_downscaling() {
         .unwrap();
     assert_eq!(card.thumbnail.as_ref().unwrap().size, [240, 60]);
     assert_eq!(card.dimensions, Some((300, 75)));
+}
+
+#[test]
+fn image_previews_respect_texture_limits_and_verify_content() {
+    use crate::{FileReader, LocalFiles};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("map.png");
+    for format in [ImageFormat::Png, ImageFormat::Jpeg] {
+        std::fs::write(&path, picture(600, 300, format)).unwrap();
+        let panel = LocalFiles.image_preview(&path, 512).unwrap().unwrap();
+        assert_eq!(panel.dimensions, (600, 300));
+        assert_eq!(panel.pixels.size, [512, 256]);
+        assert_eq!(
+            LocalFiles
+                .image_preview(&path, 1024)
+                .unwrap()
+                .unwrap()
+                .pixels
+                .size,
+            [600, 300]
+        );
+        assert!(LocalFiles.image_preview(&path, 0).unwrap().is_none());
+    }
+    for data in [b"GIF89a".as_slice(), b"not an image", b"\x89PNG\r\n"] {
+        std::fs::write(&path, data).unwrap();
+        assert!(LocalFiles.image_preview(&path, 512).unwrap().is_none());
+    }
 }

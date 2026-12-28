@@ -528,3 +528,27 @@ fn agent_panels_leave_plain_file_links_to_codex_and_ctrl_click_to_witty() {
     assert_eq!(reports(&app.take_sent()), []);
     assert!(app.pane_rects(term(1)).0.width() < before);
 }
+
+#[test]
+fn image_previews_route_png_and_jpeg_only() {
+    for (path, mime, preview) in [
+        ("/a.png", "image/png", true),
+        ("/a.jpg", "image/jpeg", true),
+        ("/a.gif", "image/gif", false),
+    ] {
+        let (mut app, files, desktop) = app_with(&[(path, Some(facts(FileKind::Image, mime)))]);
+        app.settings.get_mut().links = witty_config::LinksSettings::default();
+        app.files = files;
+        file_type(&desktop, path, mime);
+        hovering(&mut app, file_target(path, None));
+        let width = app.pane_rects(term(1)).0.width();
+        assert_eq!(
+            shown_pill(&app).text.starts_with("Preview in Witty"),
+            preview
+        );
+        ctrl_click(&mut app, 5, 2);
+        app.frame(FrameIn::idle());
+        assert_eq!(app.pane_rects(term(1)).0.width() < width, preview);
+        assert_eq!(opened(&desktop).is_empty(), preview);
+    }
+}

@@ -54,6 +54,7 @@ fn app() -> ClientApp {
     let mut app = ClientApp::for_test();
     // Exercise direct editor and desktop dispatch unless a test requests the preview.
     app.settings.get_mut().links.open_text_file_previews = false;
+    app.settings.get_mut().links.open_image_file_previews = false;
     app.show(one_pane());
     app.add_term(term(1), term_view(80, 24, 10, 0));
     // A frame lays the window out (its chrome included), as positions are read from it; what

@@ -96,6 +96,14 @@ impl FileReader for LocalFiles {
         Ok(Some((crate::TextPreview { text, truncated }, stamp)))
     }
 
+    fn image_preview(
+        &self,
+        path: &Path,
+        max_side: usize,
+    ) -> Result<Option<crate::ImagePreview>, PreviewError> {
+        Ok(regular(path)?.and_then(|mut file| crate::media::thumbnail::panel(&mut file, max_side)))
+    }
+
     fn preview(
         &self,
         path: &Path,

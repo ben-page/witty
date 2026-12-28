@@ -335,10 +335,10 @@ impl ClientApp {
     }
 
     /// Ctrl+click and Quick Select have the same destination. The preview’s
-    /// editor button skips this choice and uses the external opener directly.
+    /// external button skips this choice and uses the external opener directly.
     pub(super) fn activate_link(&mut self, hover: Hover) {
-        if self.previews_text(&hover) {
-            self.preview_text(hover);
+        if self.previews_file(&hover) {
+            self.preview_file(hover);
         } else {
             self.open_link(&hover);
         }

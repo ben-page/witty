@@ -431,6 +431,7 @@ saved layout choice keeps its own toggle in this window. See [Activity panel](ag
 
 | Setting | Default | Range |
 |---|---|---|
+| `open_image_file_previews` | `true` | Ctrl+click opens PNG and JPEG files in the [image preview](links.md#preview-an-image). Set to `false` for the desktop viewer. Applies at once. |
 | `open_text_file_previews` | `true` | `true` or `false`. Ctrl+click opens a [side preview](links.md#preview-text) when enabled, or the editor when disabled. Applies at once. |
 | `editor` | `"auto"` | `auto` or a command template for the editor. Applies at once. |
 | `editor_in_tab` | `false` | `true` or `false`; with a template, `true` runs it in a new tab even when Witty doesn't know its program as a terminal editor; no effect with `auto`; applies at once |

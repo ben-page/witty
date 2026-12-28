@@ -81,7 +81,7 @@
 //! and the overlay), `select_mode` (keyboard select-and-copy: its keys,
 //! cursor and hint), `links` (the link under the pointer: its requests,
 //! underline and hand pointer), `link_pill` (the pill under an armed link),
-//! `media` (media cards and their worker), `text_preview` (the text side panel),
+//! `media` (media cards and their worker), `text_preview` (the document and image side panel),
 //! `link_worker` (the thread that checks a link's file, asks the desktop,
 //! opens links and the user guides, and runs an upgrade's relaunch),
 //! `upgrade` (the glue of an upgrade's two window sides: Upgrade… and the

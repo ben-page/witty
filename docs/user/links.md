@@ -52,6 +52,22 @@ Ask the agent for a complete page starting with `<!doctype html>` and a link to 
 or a link to its generated viewer. A fragment can depend on missing scripts or styles, and some
 desktops classify it as plain text. An error message without a destination gives Witty nothing to open.
 
+## Preview an image
+
+Ctrl+click a local PNG or JPEG to see it beside the terminal. **Fit** keeps the whole image
+in view as you resize the pane. Use **−** and **+** to zoom, then scroll to inspect details.
+Click the percentage for actual size. **Open externally** sends the file to the desktop viewer
+after the usual checks. The **×** closes the pane.
+
+Witty reads the file again for the pane. The [thumbnail limits](#inspect-local-media) also
+apply here. The pane keeps the original proportions and shows the original dimensions, but
+scales the preview down when either side exceeds 4,096 pixels or the renderer’s texture limit.
+Use the external viewer for full detail in a larger image.
+
+To go straight to the desktop viewer, turn off **Settings → Terminal → Open image file previews**
+or set [`open_image_file_previews = false`](settings.md#links) under `[links]`.
+The hover card still works.
+
 ## Inspect local media
 
 Hold Ctrl over the path to an image, audio file or video. A card shows the path, file type, size and
@@ -78,7 +94,8 @@ card. Witty checks the file again before opening it. Pointing at a URL never dow
 |---|---|
 | `http://` or `https://` URL | the browser, through the desktop opener (`xdg-open`) |
 | text file | the [side preview](#preview-text) or your [configured editor](settings.md#links) |
-| PDF, image, audio or video file | the desktop's default app for its type |
+| PNG or JPEG | the [image preview](#preview-an-image) or the desktop viewer |
+| PDF, other image, audio or video file | the desktop's default app for its type |
 | folder | the file manager, through the desktop opener |
 | any other file (a binary, an archive) | nothing; the pill says Witty opens text, PDFs and media only |
 | another scheme (`ssh:`, `mailto:`, ...) | nothing; the pill names the scheme |

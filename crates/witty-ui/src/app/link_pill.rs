@@ -62,7 +62,7 @@ impl ClientApp {
     /// media the desktop's app, and for a file the desktop won't take
     /// ([`Self::refused_for_desktop`]) why not.
     pub(super) fn hover_pill_text(&self, hover: &Hover) -> PillText {
-        if self.previews_text(hover) {
+        if self.previews_file(hover) {
             return pill_text(
                 &hover.link.target,
                 hover.facts.as_ref(),

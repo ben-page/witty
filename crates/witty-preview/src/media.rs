@@ -1,7 +1,7 @@
 //! Local media on the window's preview worker. Cache hits still check the open file's identity.
 mod audio;
 mod header;
-mod thumbnail;
+pub(super) mod thumbnail;
 mod video;
 use header::dimensions;
 use std::collections::VecDeque;

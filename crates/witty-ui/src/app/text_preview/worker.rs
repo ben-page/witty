@@ -11,8 +11,16 @@ use witty_platform::{Desktop, DesktopQueries};
 use witty_preview::FileReader;
 
 impl Read {
-    fn load(&self, files: &dyn FileReader, queries: &mut DesktopQueries) -> Answer {
+    fn load(&self, files: &dyn FileReader, queries: &mut DesktopQueries, ctx: &Context) -> Answer {
         let path = Path::new(&self.path);
+        if self.image {
+            let limit = ctx.input(|i| i.max_texture_side);
+            let image = files
+                .image_preview(path, limit)
+                .map_err(|_| "Couldn’t read this image.")?
+                .ok_or("Couldn’t preview this image. It may be missing, damaged or too large.")?;
+            return Ok(Loaded::Image(super::picture::Picture::new(ctx, &image)));
+        }
         if let Ok(Some((source, stamp))) = files.html_preview(path) {
             let mut shown = String::new();
             push_shown(&mut shown, &self.path);
@@ -34,7 +42,7 @@ impl Read {
                         warning,
                     })
                 });
-            return Ok(Loaded {
+            return Ok(Loaded::Text {
                 doc: Document::new(&source, false, self.line),
                 browser,
             });
@@ -52,7 +60,7 @@ impl Read {
                     .any(|s| ext.eq_ignore_ascii_case(s))
             });
         // A line number refers to the source, including blank lines and markup.
-        Ok(Loaded {
+        Ok(Loaded::Text {
             browser: None,
             doc: Document::new(&source, markdown && self.line.is_none(), self.line),
         })
@@ -79,7 +87,7 @@ impl Worker {
                 let mut queries = DesktopQueries::new(desktop);
                 for read in rx {
                     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        read.load(&*files, &mut queries)
+                        read.load(&*files, &mut queries, &ctx)
                     }))
                     .unwrap_or(Err("Couldn’t prepare this preview."));
                     if read.reply.send(result).is_ok() {

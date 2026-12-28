@@ -9,6 +9,8 @@ use serde::Deserialize;
 pub struct LinksSettings {
     /// Show text links in Witty on Ctrl+click, with an action for the editor.
     pub open_text_file_previews: bool,
+    /// Show PNG and JPEG links beside the terminal on Ctrl+click.
+    pub open_image_file_previews: bool,
     /// How the external editor opens text files: `"auto"` (find an editor) or a command template whose program is
     /// a plain word and that holds `{file}` as an argument of its own (`{file}`, `{file}:{line}:{col}`,
     /// `--option={file}` or `file://{file}`); other words may hold `{line}` and `{col}`. Default `"auto"`.
@@ -22,6 +24,7 @@ impl Default for LinksSettings {
     fn default() -> Self {
         Self {
             open_text_file_previews: true,
+            open_image_file_previews: true,
             editor: "auto".to_owned(),
             editor_in_tab: false,
         }

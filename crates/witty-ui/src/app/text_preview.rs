@@ -1,8 +1,10 @@
 //! One read-only preview beside the active terminal tab. A new click replaces
 //! the previous panel and drops its reply channel, including any late answer.
-//! `worker` reads source and checks browser eligibility off the UI thread.
+//! `worker` reads files and checks browser eligibility off the UI thread.
+//! `picture` fits and zooms a decoded PNG or JPEG.
 //! `document` prepares text and Markdown and lays out visible chunks.
 mod document;
+mod picture;
 mod worker;
 use worker::Worker;
 #[cfg(test)]
@@ -35,12 +37,16 @@ struct Browser {
     warning: String,
 }
 
-struct Loaded {
-    doc: Document,
-    browser: Option<Box<Browser>>,
+enum Loaded {
+    Text {
+        doc: Document,
+        browser: Option<Box<Browser>>,
+    },
+    Image(picture::Picture),
 }
 
 struct Read {
+    image: bool,
     path: String,
     line: Option<u32>,
     reply: Sender<Answer>,
@@ -82,22 +88,28 @@ enum Content {
 }
 
 impl ClientApp {
-    pub(super) fn previews_text(&self, hover: &Hover) -> bool {
-        self.settings.get().links.open_text_file_previews
-            && hover
-                .facts
-                .as_ref()
-                .is_some_and(|f| f.kind == FileKind::Text)
+    pub(super) fn previews_file(&self, hover: &Hover) -> bool {
+        let links = &self.settings.get().links;
+        hover.facts.as_ref().is_some_and(|facts| match facts.kind {
+            FileKind::Text => links.open_text_file_previews,
+            FileKind::Image => {
+                links.open_image_file_previews
+                    && matches!(facts.mime.as_deref(), Some("image/png" | "image/jpeg"))
+            }
+            _ => false,
+        })
     }
 
-    pub(super) fn preview_text(&mut self, hover: Hover) {
+    pub(super) fn preview_file(&mut self, hover: Hover) {
         let LinkTargetView::File { path, line, .. } = &hover.link.target else {
             return;
         };
         let (reply, rx) = bounded(1);
+        let image = is_image(&hover);
         let read = Read {
+            image,
             path: path.to_string(),
-            line: *line,
+            line: line.filter(|_| !image),
             reply,
         };
         let mut shown = String::new();
@@ -113,7 +125,7 @@ impl ClientApp {
             .and_then(|s| s.to_str())
             .unwrap_or(path);
         push_shown(&mut title, name);
-        if let Some(line) = line {
+        if let Some(line) = read.line {
             use std::fmt::Write;
             let _ = write!(title, " · line {line}");
         }
@@ -147,6 +159,9 @@ impl ClientApp {
     }
 
     fn editor_label(&self, hover: &Hover) -> String {
+        if is_image(hover) {
+            return "Open externally".into();
+        }
         let mut label = String::from("Open in ");
         match self.text_plan(hover) {
             Some(OpenPlan::InTab { name, .. } | OpenPlan::Detached { name, .. }) => {
@@ -218,6 +233,13 @@ impl ClientApp {
     }
 }
 
+fn is_image(hover: &Hover) -> bool {
+    hover
+        .facts
+        .as_ref()
+        .is_some_and(|f| f.kind == FileKind::Image)
+}
+
 enum Action {
     None,
     Close,
@@ -238,7 +260,7 @@ enum Label {
 impl Content {
     fn browser(&self) -> Option<&Browser> {
         match self {
-            Content::Ready(Ok(loaded)) => loaded.browser.as_deref(),
+            Content::Ready(Ok(Loaded::Text { browser, .. })) => browser.as_deref(),
             _ => None,
         }
     }
@@ -312,9 +334,11 @@ impl Side {
                         self.enabled,
                         egui::Button::new(self.label(ui, Label::Editor)),
                     )
-                    .on_disabled_hover_text(
-                        "Desktop opening unavailable. Set an editor in Terminal settings.",
-                    )
+                    .on_disabled_hover_text(if is_image(&self.hover) {
+                        "Desktop opening unavailable."
+                    } else {
+                        "Desktop opening unavailable. Set an editor in Terminal settings."
+                    })
                     .clicked()
                 {
                     action = Action::Open;
@@ -365,7 +389,8 @@ impl Side {
             .show(ui, |ui| self.header(ui))
             .inner;
         match &mut self.content {
-            Content::Ready(Ok(loaded)) => loaded.doc.show(ui, colors),
+            Content::Ready(Ok(Loaded::Text { doc, .. })) => doc.show(ui, colors),
+            Content::Ready(Ok(Loaded::Image(picture))) => picture.show(ui),
             Content::Ready(Err(e)) => {
                 ui.indent("error", |ui| ui.label(*e));
             }

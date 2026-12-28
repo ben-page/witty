@@ -810,6 +810,17 @@ static ENTRIES: &[Entry] = &[
         write: |s, v| set_bool(&mut s.links.open_text_file_previews, v),
     },
     Entry {
+        key: "links.open_image_file_previews",
+        category: Category::Terminal,
+        label: "Open image file previews",
+        hint: Some("Ctrl+click to preview PNG and JPEG images beside the terminal"),
+        kind: Kind::Switch,
+        applies: Applies::Now,
+        previews: false,
+        read: |s| SettingValue::Bool(s.links.open_image_file_previews),
+        write: |s, v| set_bool(&mut s.links.open_image_file_previews, v),
+    },
+    Entry {
         key: "links.editor",
         category: Category::Terminal,
         label: "Open files in",
