@@ -23,6 +23,20 @@ Pasting a screenshot path sends the path as text. An image-only clipboard suppli
 Codex 0.179.0 lists `-i` in `codex --help` for an image file supplied with the initial prompt.
 For example, `codex -i "/path/to/screen shot.png" "Describe this screen"`.
 
+## Viewing images in Codex CLI
+
+If Codex CLI 0.180.0 says “Image preview unavailable in this terminal” in its sidebar,
+try this in a local shell directly inside Witty.
+
+```sh
+env TERM_PROGRAM=witty+kitty codex
+```
+
+This version checks terminal names before sending [Kitty graphics](inline-images.md).
+The extra hint affects this launch and its child processes. Other programs can also interpret
+it as a terminal name, so keep it out of global shell settings. Use plain `codex` to launch
+without it. HTML visualizations need a [document link](links.md#open-a-local-html-document).
+
 ## Status markers
 
 | Marker | Status | Means |
