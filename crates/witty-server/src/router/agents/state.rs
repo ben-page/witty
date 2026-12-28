@@ -122,6 +122,15 @@ impl Agents {
         self.service.send(cmd);
     }
 
+    /// Fixed words before a profile's command, if any.
+    pub(crate) fn launch_prefix(
+        &self,
+        adapter: &AdapterId,
+        argv: &[String],
+    ) -> &'static [&'static str] {
+        self.service.launch_prefix(adapter, argv)
+    }
+
     /// `adapter`'s launch plan for `req`, if it has one.
     pub(crate) fn launch_plan(
         &self,

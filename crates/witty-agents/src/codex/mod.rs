@@ -23,6 +23,9 @@ use index::Index;
 use process::local_cli;
 
 const ADAPTER_ID: &str = "codex";
+// Codex CLI 0.180.0 selects Kitty graphics by terminal name. Keep the
+// hint inside the login shell so only the CLI and its children inherit it.
+const GRAPHICS: &[&str] = &["/usr/bin/env", "TERM_PROGRAM=witty+kitty"];
 const SESSION_INDEX: &str = "session_index.jsonl";
 const SESSIONS: &str = "sessions";
 
@@ -141,8 +144,28 @@ impl AgentAdapter for CodexAdapter {
         Some(vec!["codex".into()])
     }
 
+    fn launch_prefix(&self, argv: &[String]) -> &'static [&'static str] {
+        // Never let env interpret the executable as an option or assignment.
+        if let Some((exe, args)) = argv.split_first()
+            && !exe.starts_with('-')
+            && !exe.contains('=')
+            && process::interactive_cli(exe, args)
+        {
+            GRAPHICS
+        } else {
+            &[]
+        }
+    }
+
     fn resume_command(&self, session: &AgentSessionId) -> Option<Vec<String>> {
-        uuid(session.as_str()).then(|| vec!["codex".into(), "resume".into(), session.to_string()])
+        uuid(session.as_str()).then(|| {
+            GRAPHICS
+                .iter()
+                .copied()
+                .chain(["codex", "resume", session.as_str()])
+                .map(str::to_owned)
+                .collect()
+        })
     }
 }
 

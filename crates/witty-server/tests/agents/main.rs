@@ -278,6 +278,68 @@ fn activity_snapshot_follows_a_moved_tab() {
 }
 
 #[test]
+fn only_direct_interactive_codex_profiles_get_the_graphics_hint() {
+    use std::sync::Arc;
+    use witty_agents::{AgentHost, AgentHostConfig, CodexAdapter, GenericAdapter, SystemProcesses};
+
+    let state = tempfile::tempdir().expect("state");
+    let (server, spawner) = common::TestServer::scripted_with(|cfg| {
+        cfg.agents = AgentHost::start(
+            vec![
+                Arc::new(CodexAdapter::new(None)),
+                Arc::new(GenericAdapter::new()),
+            ],
+            Box::new(witty_persist::JsonConsentStore::new(state.path())),
+            None,
+            Arc::new(cfg.inbox.agent_events()),
+            Box::new(SystemProcesses::default()),
+            AgentHostConfig::default(),
+        )
+        .expect("agent host");
+    });
+    let (mut client, shell) = attach(&server);
+    assert_eq!(env_value(&spec_of(&spawner, shell), "TERM_PROGRAM"), None);
+    let cases: &[(Option<&str>, &[&str], bool)] = &[
+        (Some("codex"), &["codex"], true),
+        (
+            Some("codex"),
+            &["/opt/my apps/codex", "-m", "demo", "don't run $x"],
+            true,
+        ),
+        (Some("codex"), &["codex", "resume", "--last"], true),
+        (Some("codex"), &["codex", "exec", "task"], false),
+        (Some("codex"), &["codex", "--remote=example"], false),
+        (Some("codex"), &["sh", "-c", "codex"], false),
+        (
+            Some("codex"),
+            &["env", "TERM_PROGRAM=custom", "codex"],
+            false,
+        ),
+        (Some("codex"), &["x=y/codex", "sh"], false),
+        (Some("generic"), &["codex"], false),
+        (None, &["codex"], false),
+    ];
+    for (index, &(agent, argv, hint)) in cases.iter().enumerate() {
+        let mut spec = LaunchSpec::default();
+        spec.command = common::args(argv);
+        spec.agent = agent.map(witty_protocol::WireText::cut);
+        client.send(&ClientMsg::Launch {
+            spec,
+            place: LaunchPlace::NewTab,
+        });
+        let view = client.wait_workspace(|ws| ws.tabs.len() == index + 2);
+        let launched = spec_of(&spawner, active_terms(&view)[0]);
+        let mut expected = Vec::new();
+        if hint {
+            expected.extend(["/usr/bin/env", "TERM_PROGRAM=witty+kitty"]);
+        }
+        expected.extend_from_slice(argv);
+        assert_eq!(launched.shell[5..], expected, "{agent:?} {argv:?}");
+        assert_eq!(env_value(&launched, "TERM_PROGRAM"), None);
+    }
+}
+
+#[test]
 fn profile_launch_gets_hook_settings() {
     let settings = "{\"hooks\":{}}".to_owned();
     let plan = LaunchPlan {

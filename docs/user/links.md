@@ -173,6 +173,7 @@ Set `[links] editor` (or `$VISUAL`) if your desktop has no text editor Witty kno
 
 ## Programs see Witty
 
-Every program Witty starts gets `TERM_PROGRAM=witty` and `TERM_PROGRAM_VERSION`, so tools that check can send links.
+Witty starts each terminal with `TERM_PROGRAM=witty` and `TERM_PROGRAM_VERSION` so tools can recognize it.
+[Codex launches](agents.md#viewing-images-in-codex-cli) get a graphics hint for that command and its children.
 Witty doesn't set `FORCE_HYPERLINK`: children inherit it, and tools would then write link escapes into pipes and
 files.

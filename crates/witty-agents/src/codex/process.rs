@@ -18,6 +18,10 @@ pub(super) fn local_cli(p: &ForegroundProcess) -> bool {
         return false;
     }
     let exe = p.exe.as_deref().unwrap_or(&p.name);
+    interactive_cli(exe, args)
+}
+
+pub(super) fn interactive_cli(exe: &str, args: &[String]) -> bool {
     match Path::new(exe).file_name().and_then(OsStr::to_str) {
         Some("codex") => interactive(args),
         Some("node" | "nodejs") => node_launcher_args(args).is_some_and(interactive),

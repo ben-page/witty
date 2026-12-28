@@ -68,6 +68,10 @@ pub enum AgentCmd {
 pub trait AgentService: Send + Sync {
     /// Queues a command for the host thread. Never blocks.
     fn send(&self, cmd: AgentCmd);
+    /// Fixed words before this profile command. Pure and fast on the router thread.
+    fn launch_prefix(&self, _adapter: &AdapterId, _argv: &[String]) -> &'static [&'static str] {
+        &[]
+    }
     /// The named adapter's launch plan, if any; `None` too when the adapter panics. Pure and fast:
     /// callable on the router thread.
     fn launch_plan(&self, adapter: &AdapterId, req: &LaunchRequest) -> Option<LaunchPlan>;

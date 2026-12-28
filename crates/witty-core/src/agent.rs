@@ -306,6 +306,11 @@ pub trait AgentAdapter: Send + Sync {
     fn launch_command(&self) -> Option<Vec<String>> {
         None
     }
+    /// Fixed words before the profile command, inside the login shell. Applied
+    /// only at execution, independently of discovery and launch hooks.
+    fn launch_prefix(&self, _argv: &[String]) -> &'static [&'static str] {
+        &[]
+    }
     /// Extra arguments and environment for launching the agent, if any.
     fn launch_plan(&self, _req: &LaunchRequest) -> Option<LaunchPlan> {
         None

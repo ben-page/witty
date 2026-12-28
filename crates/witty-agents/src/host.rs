@@ -285,6 +285,14 @@ impl AgentService for AgentHost {
         let _ = self.tx.send(HostMsg::Cmd(cmd));
     }
 
+    fn launch_prefix(&self, adapter: &AdapterId, argv: &[String]) -> &'static [&'static str] {
+        self.adapters
+            .iter()
+            .find(|a| a.id == *adapter)
+            .and_then(|a| guarded("launch prefix", || a.adapter.launch_prefix(argv)))
+            .unwrap_or_default()
+    }
+
     fn launch_plan(&self, adapter: &AdapterId, req: &LaunchRequest) -> Option<LaunchPlan> {
         let a = self.adapters.iter().find(|a| a.id == *adapter)?;
         guarded("launch plan", || a.adapter.launch_plan(req)).flatten()

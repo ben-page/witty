@@ -318,7 +318,9 @@ fn codex_resume_tracks_the_named_thread_even_with_other_threads_in_the_same_fold
     };
     assert_eq!(
         saved.held_command(&|_, id| a.resume_command(id)),
-        Some(format!("codex resume {B}"))
+        Some(format!(
+            "/usr/bin/env TERM_PROGRAM=witty+kitty codex resume {B}"
+        ))
     );
     for bad in [
         "--last",

@@ -25,17 +25,22 @@ For example, `codex -i "/path/to/screen shot.png" "Describe this screen"`.
 
 ## Viewing images in Codex CLI
 
-If Codex CLI 0.180.0 says “Image preview unavailable in this terminal” in its sidebar,
-try this in a local shell directly inside Witty.
+The **Codex here** profile automatically sets `TERM_PROGRAM=witty+kitty` for Codex
+and its child processes. Codex CLI 0.180.0 checks the terminal name before sending
+[Kitty graphics](inline-images.md) for the sidebar and transcript. The hint also applies
+to a profile with `agent = "codex"` when Witty recognizes a direct local interactive CLI
+command, and to the resume command Witty builds for a saved thread.
+
+Shell tabs keep `TERM_PROGRAM=witty`. If you type `codex` yourself or use a custom wrapper
+and see “Image preview unavailable in this terminal”, try this for one launch.
 
 ```sh
 env TERM_PROGRAM=witty+kitty codex
 ```
 
-This version checks terminal names before sending [Kitty graphics](inline-images.md).
-The extra hint affects this launch and its child processes. Other programs can also interpret
-it as a terminal name, so keep it out of global shell settings. Use plain `codex` to launch
-without it. HTML visualizations need a [document link](links.md#open-a-local-html-document).
+Keep the hint out of global shell settings. For a [Witty image preview](links.md#preview-an-image)
+you can also Ctrl+click a PNG or JPEG link. HTML visualizations need a
+[document link](links.md#open-a-local-html-document).
 
 ## Status markers
 
@@ -127,7 +132,7 @@ When Codex handles the mouse, **click** one of its file links for the native pre
 Codex activity starts closed even if you enabled the shared default. Opening it leaves at least
 100 terminal columns for the [Codex CLI split view](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/tui/src/app/side_pane.rs#L150-L166).
 
-After a restart, Witty can offer `codex resume <id>` for the conversation in each terminal. Review the command
+After a restart, Witty can offer `/usr/bin/env TERM_PROGRAM=witty+kitty codex resume <id>` for the conversation in each terminal. Review the command
 and choose **Run** to continue. Several tabs can use the same project.
 
 Witty recognizes a profile with `agent = "codex"`, a local interactive Codex process, a Codex hook or a

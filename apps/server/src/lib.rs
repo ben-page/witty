@@ -351,7 +351,12 @@ mod tests {
                 .find(|a| &a.id() == adapter)?
                 .resume_command(session)
         });
-        assert_eq!(held, Some(format!("codex resume {id}")));
+        assert_eq!(
+            held,
+            Some(format!(
+                "/usr/bin/env TERM_PROGRAM=witty+kitty codex resume {id}"
+            ))
+        );
     }
 
     #[test]

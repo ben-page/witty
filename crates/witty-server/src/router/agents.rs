@@ -81,10 +81,8 @@ impl Router {
         ));
     }
 
-    /// The launch-plan hook: for a profile's command (`argv`, before the
-    /// login-shell wrap) launched for `adapter`, appends the adapter's plan
-    /// arguments to `argv` and its environment to `env`. No adapter, or no
-    /// plan, changes nothing.
+    /// The prefix and hook plan both see the original profile command.
+    /// Apply them only to the copy sent to the login shell.
     pub(super) fn agent_launch(
         &self,
         terminal: TerminalId,
@@ -99,6 +97,10 @@ impl Router {
             terminal,
             argv: argv.clone(),
         };
+        let prefix = self.agents.launch_prefix(adapter, argv);
+        if !prefix.is_empty() {
+            argv.splice(..0, prefix.iter().map(|word| (*word).to_owned()));
+        }
         if let Some(plan) = self.agents.launch_plan(adapter, &req) {
             argv.extend(plan.args);
             env.extend(plan.env);
