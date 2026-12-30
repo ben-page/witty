@@ -333,12 +333,12 @@ impl Mailbox {
     /// notified, so none is announced twice. A closed or turned-off agent gets no notice, nor does one
     /// that `can_wake` refuses: its mail stays [`Delivery::Waiting`].
     ///
-    /// Name only parties that a notice can be handed to at once. A notified message stays so through a
-    /// restart of the server and is not announced again to the same process: that process may have had
-    /// the notice and left the message unread, and must not be woken for it once more. If the notice
-    /// was lost on its way, the message stays unread until the agent reads its mail for another
-    /// reason, such as the notice of a later message, or its session comes back in a new process,
-    /// which is announced again.
+    /// A notified message stays so through a restart of the server and is not announced again to the
+    /// same process: that process may have had the notice and left the message unread, and must not be
+    /// woken for it once more. A notice that never arrived is reported with
+    /// [`notice_lost`](Self::notice_lost), in two cases: writing it to the agent's waiter failed, or a
+    /// waiter reconnected. A waiter exits once it has a notice, so one that reconnects never got it. A
+    /// new waiter, from the hook that runs when a turn ends (`Stop`), is not such a case.
     pub fn due_notices(
         &mut self,
         now: UnixMillis,
@@ -394,6 +394,14 @@ impl Mailbox {
             let party = self.party(p).filter(|p| p.enabled && can_wake(p))?;
             Some((p, party.terminal.filter(|_| self.is_open(p))?))
         })
+    }
+
+    /// The last notice for `p` never reached it ([`due_notices`](Self::due_notices) says when that is
+    /// so): what it announced waits for a notice again. Does nothing if `p` is not open.
+    pub fn notice_lost(&mut self, p: PartyId) {
+        if self.is_open(p) {
+            self.announce_again(p);
+        }
     }
 
     /// Waking `p` failed for good: the messages it had a notice of fail, and their senders are told.

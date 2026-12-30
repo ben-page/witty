@@ -329,7 +329,8 @@ impl Mailbox {
         self.tidy();
     }
 
-    fn announce_again(&mut self, p: PartyId) {
+    /// Makes the notified mail of `p` wait for a notice again.
+    pub(super) fn announce_again(&mut self, p: PartyId) {
         for m in &mut self.messages {
             if m.to == p && m.state == Delivery::Notified {
                 m.state = Delivery::Waiting;
