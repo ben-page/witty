@@ -38,6 +38,10 @@ pub const MAX_UNREAD: usize = 20;
 pub const MAX_KEPT_MESSAGES: usize = 500;
 /// Longest reason kept for a failed wake, in characters.
 pub const MAX_WAKE_REASON: usize = 256;
+/// Most agents kept only because the user stopped a pair they are in: they are not open, and no kept
+/// message names them. The ones in the fewest stopped pairs go first, the oldest of them before the
+/// others, and their stops with them.
+const MAX_DEPARTED: usize = 200;
 /// A notice is held until this long after the user's last key in the terminal, in milliseconds.
 const KEY_HOLD_MS: u64 = 5_000;
 
@@ -50,8 +54,9 @@ struct Held {
 
 /// Every message, the agents they are between, and what the user allowed.
 ///
-/// Invariants: the parties of every message and pair are known, a [`Delivery::NotSent`] message has
-/// one open question, and `messages` is in id order.
+/// Invariants, between calls: the parties of every message and pair are known, and `messages` is in id
+/// order. A [`Delivery::NotSent`] message has one open question, its sender is open, and a pair has at
+/// most one. A party that is not open never has the session of exactly one that is.
 #[derive(Debug)]
 pub struct Mailbox {
     pause_after: u8,
@@ -226,6 +231,15 @@ impl Mailbox {
         }
     }
 
+    /// Whether the user's Yes may continue the pair.
+    fn may_continue(&self, from: PartyId, to: PartyId) -> Result<(), SendError> {
+        self.may_write(from, to)?;
+        match self.pairs.get(&pair::key(from, to)).and_then(|p| p.stopped) {
+            Some(PairStop::View) => Err(SendError::PairStopped),
+            Some(PairStop::Asked(_)) | None => Ok(()),
+        }
+    }
+
     /// Unread messages to `p` from agents, with those held for a question: a held one keeps its
     /// place. Messages from Witty are left out, so a full mailbox still learns of a failure.
     fn mail_from_agents(&self, p: PartyId) -> usize {
@@ -240,7 +254,8 @@ impl Mailbox {
     ///
     /// # Errors
     /// `UnknownMessage` if `q` is not open. After `Continue`, `UnknownAgent` or `TurnedOff` if the
-    /// message can no longer be sent; it then counts as failed.
+    /// message can no longer be sent, or `PairStopped` if the user stopped the pair in Witty's views
+    /// meanwhile, since only the views lift that; the message then counts as failed.
     pub fn answer(
         &mut self,
         q: QuestionId,
@@ -251,8 +266,8 @@ impl Mailbox {
             .questions
             .iter()
             .find(|h| h.id == q)
-            .and_then(|h| self.question(h).map(|asked| (h.message, asked)));
-        let Some((message, Question { from, to, .. })) = question else {
+            .and_then(|h| Some((h.message, self.between(h)?)));
+        let Some((message, (from, to))) = question else {
             return Err(SendError::UnknownMessage);
         };
         self.questions.retain(|h| h.id != q);
@@ -267,7 +282,7 @@ impl Mailbox {
                 self.pair_mut(from, to).stop(PairStop::Asked(from));
                 Ok(None)
             }
-            Answer::Continue => match self.may_write(from, to) {
+            Answer::Continue => match self.may_continue(from, to) {
                 Ok(()) => {
                     let pair = self.pair_mut(from, to);
                     (pair.count, pair.stopped) = (1, None);
@@ -278,10 +293,10 @@ impl Mailbox {
                     Ok(Some(message))
                 }
                 Err(e) => {
-                    let why = if e == SendError::TurnedOff {
-                        Undelivered::UserStopped
-                    } else {
+                    let why = if e == SendError::UnknownAgent {
                         Undelivered::Closed
+                    } else {
+                        Undelivered::UserStopped
                     };
                     self.set_state(message, failed(why));
                     Err(e)
@@ -317,7 +332,8 @@ impl Mailbox {
         let Some(p) = self.party_at(t).map(|p| p.id) else {
             return;
         };
-        if self.questions().any(|q| q.from == p) {
+        let mut asking = self.questions.iter().filter_map(|h| self.between(h));
+        if asking.any(|(from, _)| from == p) {
             return;
         }
         for pair in self.pairs.values_mut().filter(|pair| pair.has(p)) {
@@ -460,21 +476,30 @@ impl Mailbox {
     }
 
     fn question(&self, held: &Held) -> Option<Question> {
-        let m = self.message(held.message)?;
-        let Sender::Agent(from) = m.from else {
-            return None;
-        };
+        let (from, to) = self.between(held)?;
+        let text = self.message(held.message)?.text.clone();
         Some(Question {
             id: held.id,
             from,
-            to: m.to,
-            text: m.text.clone(),
+            to,
+            text,
         })
     }
 
+    /// The sender and the receiver of a held message.
+    fn between(&self, held: &Held) -> Option<(PartyId, PartyId)> {
+        let m = self.message(held.message)?;
+        match m.from {
+            Sender::Agent(from) => Some((from, m.to)),
+            Sender::Witty => None,
+        }
+    }
+
     fn is_asking(&self, a: PartyId, b: PartyId) -> bool {
-        self.questions()
-            .any(|q| pair::key(q.from, q.to) == pair::key(a, b))
+        self.questions
+            .iter()
+            .filter_map(|h| self.between(h))
+            .any(|(from, to)| pair::key(from, to) == pair::key(a, b))
     }
 
     fn pair_mut(&mut self, a: PartyId, b: PartyId) -> &mut Pair {
@@ -521,22 +546,46 @@ impl Mailbox {
         }
     }
 
-    /// Ends the questions that `which` picks, failing their messages with `why`.
-    fn end_questions(&mut self, why: &Undelivered, which: impl Fn(&Question) -> bool) {
-        let ended: Vec<(QuestionId, MessageId)> = self
-            .questions
-            .iter()
-            .filter(|h| self.question(h).is_none_or(|q| which(&q)))
-            .map(|h| (h.id, h.message))
-            .collect();
-        for (q, message) in ended {
-            self.questions.retain(|h| h.id != q);
+    /// Ends the questions whose sender and receiver `which` picks, failing their messages with `why`.
+    fn end_questions(&mut self, why: &Undelivered, which: impl Fn(PartyId, PartyId) -> bool) {
+        let mut ended = Vec::new();
+        let mut questions = std::mem::take(&mut self.questions);
+        questions.retain(|h| {
+            let ends = self.between(h).is_none_or(|(from, to)| which(from, to));
+            if ends {
+                ended.push(h.message);
+            }
+            !ends
+        });
+        self.questions = questions;
+        for message in ended {
             self.set_state(message, Delivery::Failed(why.clone()));
         }
     }
 
-    /// Drops messages past the cap, then the parties and pairs that nothing needs any more.
+    /// Of several questions about one pair, which a join can leave, keeps the oldest.
+    fn end_repeated_questions(&mut self) {
+        let mut asked = HashSet::new();
+        let mut repeated = Vec::new();
+        for h in &self.questions {
+            if let Some((from, to)) = self.between(h)
+                && !asked.insert(pair::key(from, to))
+            {
+                repeated.push(h.message);
+            }
+        }
+        self.questions.retain(|h| !repeated.contains(&h.message));
+        for message in repeated {
+            self.set_state(message, Delivery::Failed(Undelivered::UserStopped));
+        }
+    }
+
+    /// Restores the invariants after a change, and drops what is past the caps or needed no more.
     fn tidy(&mut self) {
+        // The dialog went with the agent that showed it.
+        let open: HashSet<PartyId> = self.open_parties().map(|p| p.id).collect();
+        self.end_questions(&Undelivered::UserStopped, |from, _| !open.contains(&from));
+        self.join_twins();
         self.trim_messages();
         let named: HashSet<PartyId> = self
             .messages
@@ -549,11 +598,7 @@ impl Mailbox {
                 from.into_iter().chain([m.to])
             })
             .collect();
-        self.drop_parties(&named);
-        let parties = &self.parties;
-        self.pairs.retain(|(a, b), pair| {
-            !pair.is_blank() && parties.contains_key(a) && parties.contains_key(b)
-        });
+        self.drop_unneeded(&named);
     }
 
     /// Keeps at most [`MAX_KEPT_MESSAGES`]: the oldest read or failed ones go first, then the oldest

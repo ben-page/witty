@@ -1,8 +1,9 @@
 //! The agents: who is in which terminal, how one is followed through new processes and sessions, and
 //! how it is addressed.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
+use super::MAX_DEPARTED;
 use super::message::shown_id;
 use super::{Delivery, Mailbox, Pair, PairStop, SendError, Sender, Undelivered, pair};
 use crate::activation_token::is_format;
@@ -142,8 +143,10 @@ impl Mailbox {
     ///
     /// An agent is followed by its process first, then by its session. So it keeps its mail through a
     /// new session id in the same process, and a session that is opened again, in any terminal, finds
-    /// its mail. If that session has a party of its own that is not running elsewhere, the two become
-    /// one under the older id, with the messages, open questions, higher count and any stop of both.
+    /// its mail. Its process and session can become known one by one and in any order. When one of
+    /// them shows that the agent has a party already, the two become one under the older id, with the
+    /// messages, open questions, higher count and any stop of both. A session that also runs in
+    /// another terminal has a party for each, until only one is left.
     ///
     /// Any other agent is a new party. The mail of the terminal's earlier one stays unread until the
     /// new agent's session is known, and fails if it is a different session.
@@ -151,64 +154,84 @@ impl Mailbox {
         let t = seen.terminal;
         let current = self.current(&seen);
         // What a detail that isn't known this time falls back to.
-        let known = current
-            .and_then(|p| self.party(p))
-            .filter(|p| p.adapter == seen.adapter);
-        let session = seen
-            .session
-            .or_else(|| known.and_then(|p| p.session.clone()));
-        let returning = self.returning(&seen.adapter, session.as_ref(), t, current);
-        let process = seen.process.or_else(|| {
-            current
-                .or(returning.first().copied())
-                .and_then(|p| self.party(p)?.process)
+        let known = current.and_then(|p| self.party(p));
+        let session = seen.session.clone().or_else(|| {
+            known
+                .filter(|p| p.adapter == seen.adapter)
+                .and_then(|p| p.session.clone())
         });
-        for &p in &returning {
-            // Its notice went to a process that has ended.
-            if seen.process.is_some() && self.party(p).is_some_and(|p| p.process != seen.process) {
-                self.announce_again(p);
-            }
+        let returning = self.returning(&seen.adapter, session.as_ref(), t, current);
+        let process = seen
+            .process
+            .or_else(|| known.and_then(|p| p.process))
+            .or_else(|| returning.iter().find_map(|p| self.party(*p)?.process));
+        let ended: Vec<PartyId> = returning
+            .iter()
+            .copied()
+            .filter(|p| {
+                self.parties.get(p).is_some_and(|e| {
+                    let only_unknown = e.is_open_in(t) && e.party.process.is_none();
+                    e.party.process != process && !only_unknown
+                })
+            })
+            .collect();
+        for p in ended {
+            self.process_ended(p);
         }
+        let same: BTreeSet<PartyId> = current
+            .into_iter()
+            .chain(self.unidentified(&seen, session.as_ref()))
+            .chain(returning)
+            .collect();
         let enabled = self
             .parties
             .values()
             .map(|e| &e.party)
-            .filter(|p| match current {
-                Some(c) => p.id == c || returning.contains(&p.id),
-                None => p.terminal == Some(t) || returning.contains(&p.id),
-            })
+            .filter(|p| same.contains(&p.id) || (current.is_none() && p.terminal == Some(t)))
             .all(|p| p.enabled);
 
-        let same: Vec<PartyId> = current.into_iter().chain(returning).collect();
-        let id = same
-            .iter()
-            .copied()
-            .min()
-            .unwrap_or_else(|| self.party_ids.next());
-        for old in same.into_iter().filter(|p| *p != id) {
-            self.join(old, id);
-        }
         let agent_name = clean_line(&seen.agent_name, MAX_DISPLAY_NAME);
         let mut name = clean_name(&seen.name);
         if name.is_empty() {
             name.clone_from(&agent_name);
         }
-        let party = Party {
-            id,
-            adapter: seen.adapter,
-            agent_name,
-            name,
-            tab_name: clean_tab_name(seen.tab_name.as_deref()),
-            session,
-            process,
-            terminal: Some(t),
-            enabled,
-        };
-        let presence = Presence::Open;
-        self.parties.insert(id, Entry { party, presence });
+        let id = same
+            .first()
+            .copied()
+            .unwrap_or_else(|| self.party_ids.next());
+        self.open_as(
+            &same,
+            Party {
+                id,
+                adapter: seen.adapter,
+                agent_name,
+                name,
+                tab_name: clean_tab_name(seen.tab_name.as_deref()),
+                session,
+                process,
+                terminal: Some(t),
+                enabled,
+            },
+        );
         self.replace_others_in(t, id, now);
         self.tidy();
         id
+    }
+
+    /// Makes the parties in `same` one: `party`, which is open.
+    fn open_as(&mut self, same: &BTreeSet<PartyId>, party: Party) {
+        for old in same.iter().filter(|p| **p != party.id) {
+            self.join(*old, party.id);
+        }
+        let presence = Presence::Open;
+        self.parties.insert(party.id, Entry { party, presence });
+    }
+
+    /// The process that `p` ran in is gone, though its session goes on in another: a notice went with
+    /// it, and so did the dialog of a question.
+    fn process_ended(&mut self, p: PartyId) {
+        self.announce_again(p);
+        self.end_questions(&Undelivered::UserStopped, |from, _| from == p);
     }
 
     /// The party that is certainly the agent seen: the one with its process, else the one open in its
@@ -229,6 +252,22 @@ impl Mailbox {
                 })
             })
             .map(|e| e.party.id)
+    }
+
+    /// The party opened in the terminal before the process of the agent seen was known, unless its
+    /// session is a different one: the same agent.
+    fn unidentified(&self, seen: &SeenAgent, session: Option<&AgentSessionId>) -> Option<PartyId> {
+        seen.process?;
+        self.parties
+            .values()
+            .filter(|e| e.is_open_in(seen.terminal))
+            .map(|e| &e.party)
+            .find(|p| {
+                p.adapter == seen.adapter
+                    && p.process.is_none()
+                    && (p.session.is_none() || p.session.as_ref() == session)
+            })
+            .map(|p| p.id)
     }
 
     /// The parties with this session, other than `current`, that are not open in another terminal,
@@ -264,7 +303,7 @@ impl Mailbox {
             }
             e.presence = Presence::Away;
             if session_known {
-                // The same session would have been joined.
+                // One of the same session would have been joined.
                 e.presence = Presence::Closed;
                 e.party.terminal = None;
                 lost.push(e.party.id);
@@ -273,14 +312,18 @@ impl Mailbox {
         self.fail_closed(&lost, &Undelivered::SessionChanged, now);
     }
 
-    /// The agent in terminal `t` exited. Its mail waits for the same process or session.
+    /// The agent in terminal `t` exited. Its mail waits for the same process or session, or goes to
+    /// the one other terminal where the session runs. A question it asked ends as if withdrawn, so
+    /// [`answer`](Self::answer) no longer knows it.
     pub fn agent_left(&mut self, t: TerminalId) {
         for e in self.parties.values_mut().filter(|e| e.is_open_in(t)) {
             e.presence = Presence::Away;
         }
+        self.tidy();
     }
 
-    /// Terminal `t` closed: unread mail of the agents that were in it fails, and its senders are told.
+    /// Terminal `t` closed: unread mail of the agents that were in it fails, and its senders are told,
+    /// unless the session runs in one other terminal, which then takes the mail.
     /// Call it for every terminal that closes, with or without an agent.
     pub fn terminal_closed(&mut self, t: TerminalId, now: UnixMillis) {
         self.last_keys.remove(&t);
@@ -299,10 +342,39 @@ impl Mailbox {
 
     /// Fails what is unread by, or held for a question of, the parties in `closed`.
     fn fail_closed(&mut self, closed: &[PartyId], why: &Undelivered, now: UnixMillis) {
-        self.end_questions(why, |q| closed.contains(&q.from));
+        self.end_questions(why, |from, _| closed.contains(&from));
+        self.join_twins();
         for &p in closed {
-            self.fail_mail(p, why, now, Delivery::is_unread);
+            // One that is open again has become one with its twin, under this id.
+            if !self.is_open(p) {
+                self.fail_mail(p, why, now, Delivery::is_unread);
+            }
         }
+    }
+
+    /// Joins each party that is not open to the one that is open with the same session, if there is
+    /// exactly one.
+    pub(super) fn join_twins(&mut self) {
+        while let Some((gone, mut party)) = self.twin() {
+            if self.party(gone).is_some_and(|p| p.process != party.process) {
+                self.process_ended(gone);
+            }
+            let same = BTreeSet::from([gone, party.id]);
+            party.id = party.id.min(gone);
+            self.open_as(&same, party);
+        }
+    }
+
+    /// A party that is not open, and the only open one with its session.
+    fn twin(&self) -> Option<(PartyId, Party)> {
+        self.parties
+            .values()
+            .filter(|e| e.presence != Presence::Open)
+            .find_map(|e| {
+                let session = e.party.session.as_ref()?;
+                let twin = self.party_of_session(&e.party.adapter, session).ok()?;
+                Some((e.party.id, twin.clone()))
+            })
     }
 
     /// Checks the restored agents against the terminals that still run. Call it once after
@@ -362,7 +434,8 @@ impl Mailbox {
                 ..pair
             });
         }
-        self.end_questions(&Undelivered::UserStopped, |q| q.from == q.to);
+        self.end_questions(&Undelivered::UserStopped, |from, to| from == to);
+        self.end_repeated_questions();
         self.parties.remove(&old);
     }
 
@@ -376,20 +449,53 @@ impl Mailbox {
         }
     }
 
-    /// Drops the parties that nothing needs: not open, in no message of `named`, and not the last
-    /// agent of a terminal that still runs.
-    pub(super) fn drop_parties(&mut self, named: &HashSet<PartyId>) {
-        let taken: HashSet<TerminalId> = self
+    /// Drops the parties and pairs that nothing needs. A party that is not open stays while a message
+    /// in `named` names it, while it is the last agent of its terminal, or while it could come back to
+    /// a pair the user stopped.
+    pub(super) fn drop_unneeded(&mut self, named: &HashSet<PartyId>) {
+        loop {
+            let before = self.parties.len();
+            let needed = self.needed(named);
+            self.parties.retain(|id, _| needed.contains(id));
+            self.pairs.retain(|(a, b), pair| {
+                !pair.is_blank() && needed.contains(a) && needed.contains(b)
+            });
+            // A pair that went may have been all that kept its other party.
+            if self.parties.len() == before {
+                return;
+            }
+        }
+    }
+
+    fn needed(&self, named: &HashSet<PartyId>) -> HashSet<PartyId> {
+        let taken: HashSet<TerminalId> = self.open_parties().filter_map(|p| p.terminal).collect();
+        let mut needed: HashSet<PartyId> = self
             .parties
-            .values()
-            .filter(|e| e.presence == Presence::Open)
-            .filter_map(|e| e.party.terminal)
+            .iter()
+            .filter(|(id, e)| {
+                e.presence == Presence::Open
+                    || named.contains(id)
+                    || e.party.terminal.is_some_and(|t| !taken.contains(&t))
+            })
+            .map(|(id, _)| *id)
             .collect();
-        self.parties.retain(|id, e| {
-            e.presence == Presence::Open
-                || named.contains(id)
-                || e.party.terminal.is_some_and(|t| !taken.contains(&t))
-        });
+        // Few stops first, then the oldest: an agent that many were kept apart from goes last, since
+        // all those stops would go with it.
+        let mut stops: BTreeMap<PartyId, usize> = BTreeMap::new();
+        for pair in self.pairs.values().filter(|p| p.stopped.is_some()) {
+            for p in [pair.a, pair.b] {
+                *stops.entry(p).or_default() += 1;
+            }
+        }
+        let mut departed: Vec<(usize, PartyId)> = stops
+            .into_iter()
+            .filter(|(p, _)| !needed.contains(p))
+            .filter(|(p, _)| self.party(*p).is_some_and(|p| p.session.is_some()))
+            .map(|(p, stops)| (stops, p))
+            .collect();
+        departed.sort_unstable();
+        needed.extend(departed.iter().rev().take(MAX_DEPARTED).map(|(_, p)| *p));
+        needed
     }
 
     /// The agent running in terminal `t`.

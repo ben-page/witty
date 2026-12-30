@@ -285,6 +285,102 @@ fn a_question_ends_with_its_senders_terminal() {
     assert_eq!(m.questions().count(), 0);
 }
 
+#[test]
+fn a_question_ends_when_its_sender_exits_or_is_replaced() {
+    type Step = fn(&mut Mailbox);
+    let exits: [(&str, Step); 4] = [
+        ("exits", |m| m.agent_left(term(1))),
+        ("a new process of the same session", |m| {
+            m.agent_seen(seen(1, "Encounters", 301, "s-a"), NOW);
+        }),
+        ("a new process, session unknown", |m| {
+            m.agent_seen(seen(1, "Encounters", 301, ""), NOW);
+        }),
+        ("the server's terminals are checked", |m| {
+            m.keep_terminals(|_| false);
+        }),
+    ];
+    for (label, exit) in exits {
+        let (mut m, a, b, _) = three();
+        six(&mut m, a, b);
+        let q = asked(&mut m, a, b);
+        let held = newest(&m).id;
+        exit(&mut m);
+        assert_eq!(m.questions().count(), 0, "{label}");
+        assert_eq!(
+            state(&m, held),
+            Delivery::Failed(Undelivered::UserStopped),
+            "{label}"
+        );
+        assert_eq!(
+            m.answer(q.id, Answer::Continue, NOW),
+            Err(SendError::UnknownMessage)
+        );
+        // Back again: Enter counts, and nobody is told that the user is being asked.
+        assert_eq!(m.agent_seen(seen(1, "Encounters", 301, "s-a"), NOW), a);
+        assert_eq!(m.agent_seen(seen(2, "Level map", 102, "s-b"), NOW), b);
+        m.user_typed(term(1), true, NOW);
+        assert_eq!(m.pairs().count(), 0, "{label}");
+        sent(&mut m, b, a);
+        sent(&mut m, a, b);
+    }
+}
+
+#[test]
+fn a_process_learned_while_asking_keeps_the_question() {
+    let (mut m, a, ..) = three();
+    let p = m.agent_seen(seen(5, "Five", 0, "s-5"), NOW);
+    six(&mut m, p, a);
+    let q = asked(&mut m, p, a);
+    assert_eq!(m.agent_seen(seen(5, "Five", 105, "s-5"), NOW), p);
+    assert!(m.answer(q.id, Answer::Continue, NOW).unwrap().is_some());
+
+    // After an upgrade, in a new session: the process shows that it is an agent known before.
+    let (mut m, a, b, _) = three();
+    sent(&mut m, a, b);
+    let mut m = Mailbox::restore(m.saved(), 6);
+    m.keep_terminals(|_| true);
+    m.agent_seen(seen(1, "Encounters", 101, "s-a"), NOW);
+    let new = m.agent_seen(seen(2, "Level map", 0, "s-new"), NOW);
+    m.read(a);
+    six(&mut m, new, a);
+    let q = asked(&mut m, new, a);
+    assert_eq!(m.agent_seen(seen(2, "Level map", 102, "s-new"), NOW), b);
+    assert!(m.answer(q.id, Answer::Continue, NOW).unwrap().is_some());
+}
+
+#[test]
+fn a_join_leaves_one_question_for_a_pair() {
+    let (mut m, a, b, _) = three();
+    six(&mut m, a, b);
+    let first = asked(&mut m, a, b);
+    m.agent_left(term(2));
+    let new = m.agent_seen(seen(2, "Claude", 202, ""), NOW);
+    six(&mut m, a, new);
+    let second = asked(&mut m, a, new);
+    let held = newest(&m).id;
+    assert_eq!(m.agent_seen(seen(2, "Level map", 202, "s-b"), NOW), b);
+    let open: Vec<_> = m.questions().map(|q| (q.id, q.from, q.to)).collect();
+    assert_eq!(open, [(first.id, a, b)]);
+    assert_ne!(first.id, second.id);
+    assert_eq!(state(&m, held), Delivery::Failed(Undelivered::UserStopped));
+}
+
+#[test]
+fn continue_does_not_lift_a_stop_from_the_view() {
+    let (mut m, a, b, _) = three();
+    six(&mut m, a, b);
+    let q = asked(&mut m, a, b);
+    let held = newest(&m).id;
+    m.set_pair_stopped(a, b, true);
+    assert_eq!(
+        m.answer(q.id, Answer::Continue, NOW),
+        Err(SendError::PairStopped)
+    );
+    assert_eq!(state(&m, held), Delivery::Failed(Undelivered::UserStopped));
+    assert_eq!(send(&mut m, a, b), Err(SendError::PairStopped));
+}
+
 // Names and ids.
 
 #[test]
@@ -751,6 +847,82 @@ fn joining_keeps_a_stop_from_either_side() {
     }
 }
 
+/// What is learned about an agent after an upgrade, in every order.
+const ORDERS: [&[(u32, &str)]; 5] = [
+    &[(102, "")],
+    &[(102, ""), (102, "s-b")],
+    &[(102, "s-b")],
+    &[(0, "s-b")],
+    &[(0, "s-b"), (102, "s-b")],
+];
+
+#[test]
+fn an_agent_seen_before_its_process_and_session_is_the_same_agent() {
+    for order in ORDERS {
+        let (mut m, a, b, _) = three();
+        let old = sent(&mut m, a, b);
+        let mut m = Mailbox::restore(m.saved(), 6);
+        m.keep_terminals(|_| true);
+        m.agent_seen(seen(1, "Encounters", 101, "s-a"), NOW);
+        let new = m.agent_seen(seen(2, "Level map", 0, ""), NOW);
+        assert_ne!(new, b);
+        let mut mail = vec![old];
+        mail.extend((0..5).map(|_| sent(&mut m, a, new)));
+        m.set_pair_stopped(a, new, true);
+        for &(pid, session) in order {
+            assert_eq!(
+                m.agent_seen(seen(2, "Level map", pid, session), NOW),
+                b,
+                "{order:?}"
+            );
+        }
+        assert!(m.party(new).is_none(), "{order:?}");
+        assert_eq!(send(&mut m, a, b), Err(SendError::PairStopped), "{order:?}");
+        assert_eq!(m.pairs().next().unwrap().count, 5, "{order:?}");
+        assert_eq!(ids(&m.read(b)), mail, "{order:?}");
+        assert_eq!(m.read(a), [], "{order:?}");
+    }
+}
+
+#[test]
+fn an_agent_of_another_session_is_not_joined_by_a_process() {
+    let (mut m, a, b, _) = three();
+    sent(&mut m, a, b);
+    m.read(b);
+    // Suspended, another agent runs, and the first is back in front.
+    m.agent_left(term(2));
+    let other = m.agent_seen(seen(2, "Other", 0, "s-other"), NOW);
+    let id = sent(&mut m, a, other);
+    for session in ["", "s-b"] {
+        assert_eq!(m.agent_seen(seen(2, "Level map", 102, session), NOW), b);
+    }
+    assert_eq!(state(&m, id), Delivery::Failed(Undelivered::SessionChanged));
+    assert_eq!(m.read(b), []);
+}
+
+#[test]
+fn a_session_back_in_a_new_process_is_announced_again_in_every_order() {
+    let orders: [&[(u32, &str)]; 4] = [
+        &[(202, "s-b")],
+        &[(202, ""), (0, "s-b")],
+        &[(202, ""), (202, "s-b")],
+        &[(0, ""), (0, "s-b"), (202, "s-b")],
+    ];
+    for order in orders {
+        let (mut m, a, b, _) = three();
+        let id = sent(&mut m, a, b);
+        m.due_notices(NOW, |_| true);
+        m.agent_left(term(2));
+        for &(pid, session) in order {
+            m.agent_seen(seen(2, "Level map", pid, session), NOW);
+        }
+        assert_eq!(state(&m, id), Delivery::Waiting, "{order:?}");
+        assert_eq!(m.due_notices(NOW, |_| true), [b], "{order:?}");
+        m.agent_seen(seen(2, "Level map", 202, "s-b"), NOW);
+        assert_eq!(m.due_notices(NOW, |_| true), [], "{order:?}");
+    }
+}
+
 #[test]
 fn a_stop_follows_the_agent_that_asked_through_a_join() {
     let (mut m, a, b, _) = three();
@@ -810,12 +982,84 @@ fn one_session_open_twice_is_never_guessed() {
     assert_eq!(m.read(twin), []);
     assert_eq!(state(&m, id), Delivery::Waiting);
     m.agent_left(term(2));
-    assert_eq!(m.party_of_session(&claude(), &sid("s-b")).unwrap().id, twin);
+    let left = m.party_of_session(&claude(), &sid("s-b")).unwrap();
+    assert_eq!((left.id, left.terminal), (b, Some(term(9))));
     let other = AdapterId::new("codex").unwrap();
     assert_eq!(
         m.party_of_session(&other, &sid("s-b")),
         Err(SendError::UnknownAgent)
     );
+}
+
+#[test]
+fn when_one_of_two_with_a_session_goes_the_other_takes_its_mail_and_stop() {
+    type Step = fn(&mut Mailbox);
+    let ways: [(&str, Step); 4] = [
+        ("exits", |m| m.agent_left(term(2))),
+        ("closes", |m| m.terminal_closed(term(2), NOW)),
+        ("replaced by another session", |m| {
+            m.agent_seen(seen(2, "New", 302, "s-new"), NOW);
+        }),
+        ("replaced by an unknown one", |m| {
+            m.agent_seen(seen(2, "New", 302, ""), NOW);
+        }),
+    ];
+    for (label, go) in ways {
+        for goes_first in [false, true] {
+            let mut m = Mailbox::new(6);
+            let a = m.agent_seen(seen(1, "Encounters", 101, "s-a"), NOW);
+            // The one that goes is the older of the two, or the newer.
+            let (goes, stays) = if goes_first {
+                let goes = m.agent_seen(seen(2, "Level map", 102, "s-b"), NOW);
+                (goes, m.agent_seen(seen(9, "Level map", 109, "s-b"), NOW))
+            } else {
+                let stays = m.agent_seen(seen(9, "Level map", 109, "s-b"), NOW);
+                (m.agent_seen(seen(2, "Level map", 102, "s-b"), NOW), stays)
+            };
+            let (one, two) = (sent(&mut m, a, goes), sent(&mut m, a, stays));
+            assert_eq!(m.due_notices(NOW, |_| true).len(), 2);
+            m.set_pair_stopped(a, goes, true);
+            go(&mut m);
+            let joined = m.party_at(term(9)).unwrap().clone();
+            assert_eq!(joined.id, goes.min(stays), "{label}");
+            assert_eq!(joined.process, Some(process(109)), "{label}");
+            assert_eq!(
+                (state(&m, one), state(&m, two)),
+                (Delivery::Waiting, Delivery::Notified),
+                "{label}: only what the other was told is announced again"
+            );
+            assert_eq!(send(&mut m, a, joined.id), Err(SendError::PairStopped));
+            assert_eq!(ids(&m.read(joined.id)), [one, two], "{label}");
+            assert_eq!(m.read(a), [], "{label}: nothing failed");
+        }
+    }
+}
+
+#[test]
+fn with_three_of_one_session_its_mail_waits_until_one_is_left() {
+    let (mut m, a, b, _) = three();
+    let id = sent(&mut m, a, b);
+    for t in [8, 9] {
+        m.agent_seen(
+            seen(t, "Level map", 100 + u32::try_from(t).unwrap(), "s-b"),
+            NOW,
+        );
+    }
+    m.agent_left(term(2));
+    assert!(!m.is_open(b), "either of two could be meant");
+    // The one in terminal 8 goes on with another session.
+    m.agent_seen(seen(8, "Level map", 108, "s-8"), NOW);
+    assert_eq!(m.party_at(term(9)).unwrap().id, b);
+    assert_eq!(ids(&m.read(b)), [id]);
+}
+
+#[test]
+fn a_twin_keeps_its_own_terminals_choice() {
+    let (mut m, _, b, _) = three();
+    m.agent_seen(seen(9, "Level map", 109, "s-b"), NOW);
+    m.set_enabled(b, false);
+    m.agent_left(term(2));
+    assert!(m.party_at(term(9)).unwrap().enabled);
 }
 
 #[test]
@@ -856,21 +1100,103 @@ fn parties_do_not_pile_up() {
     assert_eq!(m.saved().parties.len(), 0);
 }
 
+/// Fills the mailbox with read messages between two agents, so that every older one is dropped.
+fn push_out(m: &mut Mailbox, from: PartyId, to: PartyId) {
+    let t = m.party(from).unwrap().terminal.unwrap();
+    for _ in 0..MAX_KEPT_MESSAGES {
+        m.user_typed(t, true, NOW);
+        sent(m, from, to);
+        m.read(to);
+    }
+}
+
 #[test]
 fn a_party_goes_with_its_last_message() {
     let (mut m, a, b, c) = three();
     sent(&mut m, b, a);
     m.read(a);
-    m.set_pair_stopped(a, b, true);
     m.terminal_closed(term(2), NOW);
     assert!(m.party(b).is_some());
-    for _ in 0..500 {
-        m.user_typed(term(1), true, NOW);
-        sent(&mut m, a, c);
-        m.read(c);
-    }
+    push_out(&mut m, a, c);
     assert!(m.party(b).is_none());
     assert!(m.pairs().all(|p| p.a != b && p.b != b));
+}
+
+#[test]
+fn a_stop_outlives_the_messages() {
+    for by_view in [false, true] {
+        for cold in [false, true] {
+            let (mut m, a, b, mut c) = three();
+            six(&mut m, a, b);
+            let q = asked(&mut m, b, a);
+            m.answer(q.id, Answer::Stop, NOW).unwrap();
+            if by_view {
+                m.set_pair_stopped(a, b, true);
+            }
+            if cold {
+                m = Mailbox::restore(m.saved(), 6);
+                m.keep_terminals(|_| false);
+                assert_eq!(m.agent_seen(seen(1, "Back", 401, "s-a"), NOW), a);
+                c = m.agent_seen(seen(3, "Back", 403, "s-c"), NOW);
+            } else {
+                m.terminal_closed(term(2), NOW);
+            }
+            push_out(&mut m, c, a);
+            assert!(m.messages().iter().all(|m| m.to != b));
+            let saved = m.saved();
+            let mut m = Mailbox::restore(saved.clone(), 6);
+            assert_eq!(m.saved(), saved);
+            m.keep_terminals(|_| true);
+            m.agent_seen(seen(1, "Back", 401, "s-a"), NOW);
+            assert_eq!(m.agent_seen(seen(5, "Level map", 501, "s-b"), NOW), b);
+            assert_eq!(send(&mut m, a, b), Err(SendError::PairStopped));
+            assert_eq!(send(&mut m, b, a), Err(SendError::PairStopped));
+            m.user_typed(term(5), true, NOW);
+            assert_eq!(send(&mut m, b, a).is_ok(), !by_view, "as any stop");
+        }
+    }
+}
+
+#[test]
+fn at_most_200_departed_agents_are_kept_for_a_stop() {
+    let (mut m, a, b, c) = three();
+    let mut departed = Vec::new();
+    for i in 0..203 {
+        let p = m.agent_seen(seen(100 + i, "Gone", 0, &format!("s-gone-{i}")), NOW);
+        sent(&mut m, p, a);
+        m.read(a);
+        m.set_pair_stopped(p, a, true);
+        m.terminal_closed(term(100 + i), NOW);
+        departed.push(p);
+    }
+    push_out(&mut m, b, c);
+    let kept: Vec<PartyId> = departed
+        .iter()
+        .copied()
+        .filter(|p| m.party(*p).is_some())
+        .collect();
+    assert_eq!(kept, departed[3..], "the oldest go first");
+    assert_eq!(m.pairs().filter(|p| p.stopped.is_some()).count(), 200);
+    let saved = m.saved();
+    assert_eq!(Mailbox::restore(saved.clone(), 6).saved(), saved);
+    // The agent they were all kept apart from departs last of all. One of them makes room for it.
+    m.agent_seen(seen(1, "Claude", 301, ""), NOW);
+    assert!(m.party(a).is_some() && m.party(departed[3]).is_none());
+    assert_eq!(m.pairs().filter(|p| p.stopped.is_some()).count(), 199);
+}
+
+#[test]
+fn a_stop_with_an_agent_that_cannot_come_back_is_dropped() {
+    let (mut m, a, b, c) = three();
+    let p = m.agent_seen(seen(5, "Five", 105, ""), NOW);
+    sent(&mut m, p, b);
+    m.read(b);
+    m.set_pair_stopped(p, b, true);
+    m.terminal_closed(term(5), NOW);
+    m.terminal_closed(term(2), NOW);
+    push_out(&mut m, a, c);
+    assert!(m.party(p).is_none() && m.party(b).is_none());
+    assert_eq!(m.pairs().filter(|p| p.stopped.is_some()).count(), 0);
 }
 
 // Reading, replying, failing.
@@ -1173,10 +1499,21 @@ fn an_upgrade_does_not_announce_mail_twice() {
     m.due_notices(NOW, |_| true);
     let mut m = Mailbox::restore(m.saved(), 6);
     m.keep_terminals(|_| true);
-    m.agent_seen(seen(2, "Level map", 0, "s-b"), NOW);
-    m.agent_seen(seen(2, "Level map", 102, "s-b"), NOW);
-    assert_eq!(m.due_notices(NOW, |_| true), []);
-    assert_eq!(m.read(b).len(), 1);
+    let saved = m.saved();
+    for order in ORDERS {
+        for unknown_first in [false, true] {
+            let mut m = Mailbox::restore(saved.clone(), 6);
+            m.keep_terminals(|_| true);
+            if unknown_first {
+                m.agent_seen(seen(2, "Level map", 0, ""), NOW);
+            }
+            for &(pid, session) in order {
+                m.agent_seen(seen(2, "Level map", pid, session), NOW);
+            }
+            assert_eq!(m.due_notices(NOW, |_| true), [], "{order:?}");
+            assert_eq!(m.read(b).len(), 1);
+        }
+    }
 }
 
 #[test]
@@ -1285,6 +1622,28 @@ fn a_damaged_file_is_tolerated() {
 }
 
 #[test]
+fn ids_issued_after_a_damaged_file_survive_the_next_restore() {
+    for last in [ID_LIMIT - 1, ID_LIMIT - 2, ID_LIMIT / 2 + 1] {
+        let mut m = Mailbox::restore(
+            SavedMailbox {
+                last_party: last,
+                last_message: last,
+                ..SavedMailbox::default()
+            },
+            6,
+        );
+        let a = m.agent_seen(seen(1, "Encounters", 101, "s-a"), NOW);
+        let b = m.agent_seen(seen(2, "Level map", 102, "s-b"), NOW);
+        let id = sent(&mut m, a, b);
+        let saved = m.saved();
+        assert_eq!(saved.messages.len(), 1);
+        let again = Mailbox::restore(saved.clone(), 6);
+        assert_eq!(again.saved(), saved, "last id {last}");
+        assert!(again.message(id).is_some());
+    }
+}
+
+#[test]
 fn an_empty_file_restores_an_empty_mailbox() {
     let mut m = Mailbox::restore(SavedMailbox::default(), 6);
     m.keep_terminals(|_| true);
@@ -1382,6 +1741,17 @@ fn check(m: &Mailbox) {
         .iter()
         .filter(|m| m.state == Delivery::NotSent);
     assert_eq!(held.count(), m.questions().count());
+    let asked: Vec<_> = m.questions().collect();
+    assert!(asked.iter().all(|q| m.is_open(q.from)));
+    let between: BTreeSet<_> = asked.iter().map(|q| pair::key(q.from, q.to)).collect();
+    assert_eq!(between.len(), asked.len(), "one question for a pair");
+    for (id, e) in &m.parties {
+        let twins = m
+            .open_parties()
+            .filter(|p| p.session.is_some())
+            .filter(|p| p.adapter == e.party.adapter && p.session == e.party.session);
+        assert!(m.is_open(*id) || twins.count() != 1, "joined at once");
+    }
     for message in &saved.messages {
         assert!(m.party(message.to).is_some());
         if let Sender::Agent(p) = message.from {

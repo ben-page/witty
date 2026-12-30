@@ -27,15 +27,19 @@ pub struct SavedMailbox {
     pub last_message: u64,
 }
 
-/// The greatest id seen in a file. Damaged ones, at [`ID_LIMIT`] or above, are left out: skipping past
-/// one would leave no id to issue that the next restore accepts.
+/// The greatest id taken from a file. A greater one is damage, since Witty never gets near it, and is
+/// left out: issuing ids just past a damaged one near [`ID_LIMIT`] would soon give ids that the next
+/// restore drops as damaged.
+const MAX_SAVED_ID: u64 = ID_LIMIT / 2;
+
+/// The greatest id seen in a file, damaged ones left out.
 #[derive(Default)]
 struct Last(u64);
 
 impl Last {
     /// Notes `id`; whether a record may have it.
     fn see(&mut self, id: u64) -> bool {
-        let good = (1..ID_LIMIT).contains(&id);
+        let good = (1..=MAX_SAVED_ID).contains(&id);
         if good {
             self.0 = self.0.max(id);
         }
