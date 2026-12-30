@@ -4,7 +4,7 @@ expression: out
 ---
 File (f)
   n New Window [Ctrl+Shift+N]
-  g Open Git [Ctrl+Shift+G]
+  g Git Client [Ctrl+Shift+G]
   b File Browser [Ctrl+Shift+B]
   ---
   p Command Palette… [Ctrl+Shift+P]

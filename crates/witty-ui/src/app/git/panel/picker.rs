@@ -84,7 +84,7 @@ fn approval(ui: &mut Ui, view: &View, c: &ChromeColors) -> Option<Action> {
         ui.heading(if view.page() == witty_protocol::GitPageView::Browser {
             "File Browser"
         } else {
-            "Open Git"
+            "Git Client"
         });
         ui.label("Choose a worktree in this workspace or enter a repository root.");
         return None;

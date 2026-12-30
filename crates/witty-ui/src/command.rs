@@ -370,6 +370,8 @@ pub struct SwitcherEntry {
     pub here: bool,
     /// Another window shows it.
     pub elsewhere: bool,
+    /// How many of its terminals need the user (muted ones do not count).
+    pub needs_you: u32,
 }
 
 /// Whether a window in `mode` offers the entries that open another window

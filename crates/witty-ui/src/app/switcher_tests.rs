@@ -69,6 +69,7 @@ impl Setup {
             here: id == here,
             name: name.to_owned(),
             elsewhere: false,
+            needs_you: 0,
         };
         app.workspaces.switcher = std::iter::once(entry(here, self.here))
             .chain(

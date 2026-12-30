@@ -190,8 +190,8 @@ commands! {
     /// Open a tab.
     NewTab: "New Tab", Action::NewTab, |_| Some(Command::NewTab) =>
         letter('n');
-    /// Open Git at the keyboard's terminal or pick a folder.
-    OpenGit: "Open Git", Action::OpenGit, |f| in_workspace(f, Command::OpenGit(keys(f))) =>
+    /// Open the Git client at the keyboard's terminal or pick a folder.
+    OpenGit: "Git Client", Action::OpenGit, |f| in_workspace(f, Command::OpenGit(keys(f))) =>
         letter('g');
     /// Browse committed files in a new tab.
     FileBrowser: "File Browser", Action::FileBrowser, |f| in_workspace(f, Command::FileBrowser(keys(f))) =>

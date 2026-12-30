@@ -28,6 +28,7 @@ fn conformance<S: PaletteSource>(source: &S, full: &[PaletteTarget], single: &[P
         name: "Other".into(),
         here: false,
         elsewhere: false,
+        needs_you: 0,
     }];
     let populated = WindowFacts {
         workspace: Some(WorkspaceId::from(1)),

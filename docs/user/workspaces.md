@@ -28,6 +28,16 @@ auto_per_repo = false       # true or false (default)
 You can also change these options in Settings. Witty reloads the file as you save it, and a change
 applies to every open window. An unknown value or key is an error, like every other setting.
 
+## The workspace switcher
+
+The button at the start of the tab bar shows this window's workspace. Its list holds:
+
+- **Every workspace.** An amber dot before a name means a terminal there needs you, the same
+  [Needs you](agents.md#status-markers) the tabs show. Rest the mouse on the row to see how many. The workspace's
+  scratch terminal counts. Muted terminals don't.
+- **Workspace Manager…**, **Git Client** and **File Browser**. The last two open in this window's workspace.
+- **New Workspace…**, **Move Workspace to New Window** when the window holds more than one, and **End Workspace…**.
+
 ## The tab bar
 
 - In **Scroll** style, click the left or right arrow to see more tabs without changing the active tab. Each arrow
@@ -36,7 +46,7 @@ applies to every open window. An unknown value or key is an error, like every ot
 - In **Wrap** style, tabs can shrink by up to 15% if that keeps them all on one row. Otherwise each row that wraps
   fills the available width. Tabs with clipped text get extra space first. The last row keeps its usual widths.
 - **The New button** has two halves. **+** (**+ New** in the Scroll tab
-  style) opens a tab with the default profile. **▾** lists the profiles, then New Window, Open Git, File Browser, Split Right and Split Down.
+  style) opens a tab with the default profile. **▾** lists the profiles, then New Window, Git Client, File Browser, Split Right and Split Down.
   The splits act on the focused terminal; with no focused terminal they are disabled. With the Scroll tab style the
   tabs scroll and the button stays put at their right; with Wrap (the default) it follows the last tab, on the bottom
   row.
@@ -231,8 +241,8 @@ Upgrade… falls back a step at a time rather than failing:
 ## Git tabs
 
 Click the branch on a terminal tab to review that worktree. On [agent tabs](#branch-label-and-repo-marker) the
-branch link is hidden by default. Press **Ctrl+Shift+G** or choose **File → Open Git**,
-**▾ → Open Git**, or **Open Git** in the command palette or a terminal's right-click menu. In the
+branch link is hidden by default. Press **Ctrl+Shift+G** or choose **File → Git Client**,
+**▾ → Git Client**, or **Git Client** in the command palette or a terminal's right-click menu. In the
 Overview, right-click a worktree in the current workspace. In a split, the focused pane supplies the folder.
 If there's no local Git context, choose a known worktree or enter a repository path under
 **Open Folder**. You can use `~` for your home directory, as in `~/projects/api`. Witty expands it
@@ -978,7 +988,7 @@ Ending a workspace ends all its terminals: every tab's, then its scratch termina
 Closed with its last folder and the command it was running, as when you close a tab. The workspace is gone from the
 switcher, the menus and the Overview.
 
-- **Where.** **Workspace → End Workspace…** and the palette's End Workspace end this window's workspace. The workspace picker has **End Workspace…** after New Workspace, for this window's workspace too. In the
+- **Where.** **Workspace → End Workspace…** and the palette's End Workspace end this window's workspace. The workspace switcher has **End Workspace…** at its end, for this window's workspace too. In the
   Overview, every workspace row's menu has **End Workspace**, whether the workspace is in this window, in another
   window or detached.
 - **Witty always asks first.** The question names the workspace and lists what ends: its tabs (from the Overview, its

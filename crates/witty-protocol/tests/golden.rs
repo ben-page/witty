@@ -42,8 +42,8 @@ fn assert_bytes<T: serde::Serialize>(msg: &T, want: &str) {
 }
 
 #[test]
-fn proto_version_is_63() {
-    assert_eq!(PROTO_VERSION, 63);
+fn proto_version_is_64() {
+    assert_eq!(PROTO_VERSION, 64);
     assert_bytes(
         &ClientMsg::ArrangePane {
             tab: TabId(2),
@@ -301,7 +301,7 @@ fn client_messages_are_pinned() {
             proto: PROTO_VERSION,
             client_version: "witty".into(),
         },
-        "08 00 00 00 00 3f 05 77 69 74 74 79",
+        "08 00 00 00 00 40 05 77 69 74 74 79",
     );
     // Appended in PROTO_VERSION 3: Attach is ClientMsg variant 20 (0x14),
     // ClaimDroppedTab variant 23 (0x17).
@@ -463,6 +463,21 @@ fn optional_row_starts_are_pinned() {
     );
 }
 
+/// A workspace summary with every field set.
+fn workspace_summary() -> WorkspaceSummary {
+    let mut sum = WorkspaceSummary::default();
+    sum.id = WorkspaceId::from(7);
+    sum.name = WireName::cut("witty");
+    sum.shown = true;
+    sum.repo = Some(WirePath::new("/r/.git").expect("fits"));
+    sum.tabs = 2;
+    sum.owner = Some(witty_protocol::WindowId::from(5));
+    sum.has_git = true;
+    sum.directory = WirePath::new("/r");
+    sum.needs_you = 3;
+    sum
+}
+
 #[test]
 fn server_messages_are_pinned() {
     let mut style = Style::default();
@@ -535,18 +550,9 @@ fn server_messages_are_pinned() {
         "02 00 00 00 0a 05",
     );
     // Appended in PROTO_VERSION 7: Workspaces is variant 11 (0x0b), RepoOffer 12 (0x0c).
-    let mut sum = WorkspaceSummary::default();
-    sum.id = WorkspaceId::from(7);
-    sum.name = WireName::cut("witty");
-    sum.shown = true;
-    sum.repo = Some(WirePath::new("/r/.git").expect("fits"));
-    sum.tabs = 2;
-    sum.owner = Some(witty_protocol::WindowId::from(5));
-    sum.has_git = true;
-    sum.directory = WirePath::new("/r");
     assert_bytes(
-        &ServerMsg::Workspaces([sum].into()),
-        "1b 00 00 00 0b 01 07 05 77 69 74 74 79 01 01 07 2f 72 2f 2e 67 69 74 02 01 05 01 01 02 2f 72",
+        &ServerMsg::Workspaces([workspace_summary()].into()),
+        "1c 00 00 00 0b 01 07 05 77 69 74 74 79 01 01 07 2f 72 2f 2e 67 69 74 02 01 05 01 01 02 2f 72 03",
     );
     // The workspace gains `terminals` and `repo` after `scratch`; a terminal is
     // `id`, then `context: Option<ContextView { repo, repo_name, worktree, branch }>`,

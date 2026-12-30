@@ -1063,6 +1063,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
     summary.directory = witty_protocol::WirePath::new("/r");
     summary.tabs = 2;
     summary.has_git = true;
+    summary.needs_you = 3;
     let mut session = SessionView::default();
     session.id = SessionId::from(5);
     session.title = witty_protocol::WireName::cut("vim");

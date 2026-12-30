@@ -1663,6 +1663,7 @@ fn commands_without_a_shortcut_are_listed() {
         name: name.to_owned(),
         here,
         elsewhere: false,
+        needs_you: 0,
     };
     app.workspaces.switcher = vec![entry(5, "main", true), entry(7, "notes", false)];
     app.palette_sources

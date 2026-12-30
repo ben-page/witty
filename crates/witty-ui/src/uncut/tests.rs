@@ -64,6 +64,7 @@ impl Lists {
             name: name.to_owned(),
             here: id == 1,
             elsewhere,
+            needs_you: 0,
         };
         let closed = |id: u64, title: &str, cwd: &str| {
             let mut s = SessionView::default();
@@ -345,7 +346,7 @@ fn the_workspace_picker_s_list_shows_a_cut_name_whole() {
             ui,
             button,
             tab_bar,
-            &lists.workspaces,
+            &lists.facts(),
             "witty",
             &colors,
             crate::workspaces::PickerMoves::default(),

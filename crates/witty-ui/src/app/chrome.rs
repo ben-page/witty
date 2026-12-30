@@ -245,7 +245,7 @@ impl ClientApp {
                         ui,
                         picker_rect,
                         bar_rect,
-                        entries,
+                        &model.facts,
                         &ws.name,
                         &self.chrome,
                         PickerMoves {

@@ -51,7 +51,7 @@ macro_rules! actions {
 
 actions! {
     NewTab => "new_tab", "Open a new tab.";
-    OpenGit => "open_git", "Open Git in the current workspace.";
+    OpenGit => "open_git", "Open the Git client in the current workspace.";
     FileBrowser => "file_browser", "Browse committed files in a new tab.";
     NewWindow => "new_window", "Open a new window on a new workspace.";
     ClosePane => "close_pane", "Close the focused pane.";

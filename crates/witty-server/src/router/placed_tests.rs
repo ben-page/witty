@@ -630,7 +630,8 @@ fn a_directory_workspace_receives_tabs_from_an_external_worktree_with_auto_off()
     answers(&mut h, 0);
     let wk = h.r.model.workspace(ws).unwrap();
     assert_eq!(wk.directory.as_deref(), Some("/b"));
-    let (list, _) = super::workspaces::workspace_summaries(&h.r.model);
+    let (list, _) =
+        super::workspaces::workspace_summaries(&h.r.model, &std::collections::BTreeMap::new());
     let entry = list.iter().find(|entry| entry.id == ws.into()).unwrap();
     assert_eq!(entry.directory.as_deref(), Some("/b"));
     assert_eq!(wk.name, "Project");

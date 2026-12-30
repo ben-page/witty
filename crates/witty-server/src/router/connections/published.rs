@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use witty_core::WindowId;
+use witty_core::{WindowId, WorkspaceId};
 use witty_protocol::{
     DesktopServicesView, MAX_WORKSPACES, OverviewView, ServerMsg, WireVec, WorkspaceSummary,
 };
@@ -109,6 +109,15 @@ impl Connections {
             c.link.out.workspaces(list.clone());
         }
         self.published.workspaces = list;
+    }
+
+    /// Whether the workspace list last published has these needs-you `counts` (a workspace left out
+    /// has none).
+    pub(in crate::router) fn lists_needs_you(&self, counts: &BTreeMap<WorkspaceId, u32>) -> bool {
+        self.published.workspaces.iter().all(|w| {
+            let count = counts.get(&w.id.into()).copied().unwrap_or_default();
+            w.needs_you == count
+        })
     }
 
     /// Gives window `w` the workspace list last published (a window that

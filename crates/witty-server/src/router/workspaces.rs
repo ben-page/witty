@@ -16,6 +16,7 @@
 
 mod ownership;
 
+use std::collections::BTreeMap;
 use std::time::Instant;
 
 use witty_core::{
@@ -61,9 +62,11 @@ fn reattach_notice(name: &str, more: usize) -> String {
 }
 
 /// Every workspace, in id order, as the list clients show, and whether it was cut: the list stops at
-/// [`MAX_WORKSPACES`] (#123).
+/// [`MAX_WORKSPACES`] (#123). `needs_you` counts each workspace's terminals that need the user
+/// ([`needs_you_by_workspace`](Router::needs_you_by_workspace)).
 pub(super) fn workspace_summaries(
     model: &Model,
+    needs_you: &BTreeMap<WorkspaceId, u32>,
 ) -> (WireVec<WorkspaceSummary, MAX_WORKSPACES>, bool) {
     let mut all = model.workspaces();
     let list: Vec<WorkspaceSummary> = all
@@ -78,6 +81,7 @@ pub(super) fn workspace_summaries(
             directory: wk.directory.as_deref().and_then(WirePath::new),
             repo: wk.repo.as_ref().and_then(|r| WirePath::new(r.as_str())),
             tabs: u32::try_from(wk.tabs.len()).unwrap_or(u32::MAX),
+            needs_you: needs_you.get(&wk.id).copied().unwrap_or_default(),
         })
         .collect();
     let cut = all.next().is_some();
@@ -349,7 +353,7 @@ impl Router {
         self.placement
             .directories
             .retain(|_, id| self.model.workspace(*id).is_some());
-        let (list, cut) = workspace_summaries(&self.model);
+        let (list, cut) = workspace_summaries(&self.model, &self.needs_you_by_workspace());
         self.overview.note_workspaces_cut(cut);
         self.connections.publish_workspaces(list);
     }
@@ -734,6 +738,8 @@ mod placement_tests;
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use witty_core::{Launch, Model, WindowId};
     use witty_protocol::MAX_WORKSPACES;
 
@@ -745,9 +751,9 @@ mod tests {
         let (ws, _) = m
             .attach_window_to_new(WindowId::from(7), None, Launch::default())
             .expect("attached");
-        assert!(!workspace_summaries(&m).0[0].has_git);
+        assert!(!workspace_summaries(&m, &BTreeMap::new()).0[0].has_git);
         let _ = m.open_git(ws, witty_core::GitTab::new(None, None), false);
-        assert!(workspace_summaries(&m).0[0].has_git);
+        assert!(workspace_summaries(&m, &BTreeMap::new()).0[0].has_git);
     }
 
     #[test]
@@ -756,7 +762,7 @@ mod tests {
         for w in 1..=MAX_WORKSPACES {
             let _ = m.attach_window_to_new(WindowId::from(w as u64), None, Launch::default());
         }
-        let (at, cut) = workspace_summaries(&m);
+        let (at, cut) = workspace_summaries(&m, &BTreeMap::new());
         assert!(!cut, "at the cap nothing is cut");
         assert_eq!(at.len(), MAX_WORKSPACES);
         // One over: the list stops at the cap, in id order.
@@ -764,7 +770,7 @@ mod tests {
         let (late, _) = m
             .attach_window_to_new(over, None, Launch::default())
             .expect("attached");
-        let (list, cut) = workspace_summaries(&m);
+        let (list, cut) = workspace_summaries(&m, &BTreeMap::new());
         assert!(cut);
         assert_eq!(list, at);
         assert!(list.iter().all(|s| s.id != late.into()));

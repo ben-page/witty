@@ -41,6 +41,7 @@ fn workspace(id: u64, name: &str, here: bool) -> SwitcherEntry {
         name: name.to_owned(),
         here,
         elsewhere: !here,
+        needs_you: 0,
     }
 }
 

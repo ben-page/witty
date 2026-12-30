@@ -10,21 +10,24 @@
 use std::borrow::Cow;
 
 use egui::{
-    Align2, CornerRadius, Id, Popup, PopupCloseBehavior, Rect, RectAlign, Role, ScrollArea, Sense,
-    Stroke, StrokeKind, TextStyle, TextWrapMode, Ui, WidgetInfo, pos2,
+    Align2, Atom, Button, CornerRadius, Id, Popup, PopupCloseBehavior, Rect, RectAlign, Response,
+    Role, ScrollArea, Sense, Stroke, StrokeKind, TextStyle, TextWrapMode, Ui, Vec2, WidgetInfo,
+    pos2,
 };
 use witty_config::{Settings, WindowMode};
 use witty_protocol::{
-    AttachTo, ClientMsg, ClientPrefs, LaunchSpec, TerminalId, WindowModeView, WireName,
+    AttachTo, ClientMsg, ClientPrefs, LaunchSpec, StatusView, TerminalId, WindowModeView, WireName,
     WorkspaceId, WorkspaceSummary,
 };
 
 use crate::chrome::ChromeColors;
-use crate::command::{Command, SwitcherEntry, WindowFacts, WorkspaceChoice};
+use crate::command::{Command, CommandId, SwitcherEntry, WindowFacts, WorkspaceChoice};
 use crate::elide::{Short, short_name};
 use crate::kept_text::{self, CutText};
 use crate::menus::{opens_upward, popup_wanted};
 use crate::palette::{PaletteEntry, PaletteRow, PaletteSource, PaletteTarget};
+use crate::status::marker;
+use crate::tabs::draw_marker;
 use crate::uncut::{Uncut, whole_tooltip};
 
 /// The entries for the server's workspace list, in the server's order;
@@ -46,6 +49,7 @@ pub fn switcher_entries(
                 name: w.name.to_string(),
                 here,
                 elsewhere: !here && (w.shown || (w.owner.is_some() && owner != w.owner)),
+                needs_you: w.needs_you,
             }
         })
         .collect()
@@ -237,9 +241,9 @@ pub struct PickerMoves {
 
 /// The workspace picker, drawn into `rect` (as wide as
 /// [`workspace_switcher_width`] and a tab high, at the start of the tab
-/// bar's first row): this window's workspace, listing every workspace and
-/// New Workspace. `name` is shown while this window's workspace is not in
-/// `entries` (see [`picker_name`]). Returns the command picked this frame,
+/// bar's first row): this window's workspace, listing `facts`' workspaces
+/// and what opens, starts, moves and ends one. `name` is shown while this window's
+/// workspace is not among them (see [`picker_name`]). Returns the command picked this frame,
 /// if any.
 ///
 /// A raised button: filled in `picker` and bordered in `picker_edge`, with
@@ -256,11 +260,12 @@ pub fn workspace_switcher(
     ui: &mut Ui,
     rect: Rect,
     bar: Rect,
-    entries: &[SwitcherEntry],
+    facts: &WindowFacts<'_>,
     name: &str,
     colors: &ChromeColors,
     moves: PickerMoves,
 ) -> Option<Command> {
+    let entries = facts.workspaces;
     let current = picker_name(entries, name);
     // One picker per window: an id that does not follow where the bar puts
     // it (inside Wrap style's rows, beside Scroll style's), so a change of
@@ -308,7 +313,7 @@ pub fn workspace_switcher(
                     // A row is as wide as its text, as in egui's
                     // ComboBox, so the list may be wider than the button.
                     ui.style_mut().wrap_mode = Some(TextWrapMode::Extend);
-                    switcher_rows(ui, entries, &mut picked, moves);
+                    switcher_rows(ui, facts, &mut picked, moves);
                 });
         });
     if shown.is_some() {
@@ -349,21 +354,23 @@ fn paint_picker(ui: &Ui, rect: Rect, name: &str, hot: bool, colors: &ChromeColor
     );
 }
 
-/// The switcher list's rows: every workspace (this window's selected),
-/// then New Workspace…, Workspace Manager… and, when this window's workspace is listed, End
-/// Workspace…; the one clicked sets `picked`. A hovered workspace whose name
-/// was cut shows it whole.
+/// The switcher list's rows: every workspace (this window's selected, one that needs the user
+/// marked), then what opens beside them (Workspace Manager…, Git Client, File Browser), then what
+/// starts, moves and ends one (New Workspace… and, when this window's workspace is listed, End
+/// Workspace…); the one clicked sets `picked`. A hovered workspace says how many of its terminals
+/// need the user, and its whole name when that was cut.
 fn switcher_rows(
     ui: &mut Ui,
-    entries: &[SwitcherEntry],
+    facts: &WindowFacts<'_>,
     picked: &mut Option<Command>,
     moves: PickerMoves,
 ) {
+    let entries = facts.workspaces;
     for e in entries {
         let label = entry_label(e);
         let row = if moves.here && e.elsewhere {
             ui.horizontal(|ui| {
-                let row = ui.selectable_label(false, label.text);
+                let row = list_row(ui, false, &label.text, e.needs_you);
                 if ui.small_button("Move here").clicked() {
                     *picked = Some(Command::MoveWorkspace(e.id, false));
                 }
@@ -371,38 +378,77 @@ fn switcher_rows(
             })
             .inner
         } else {
-            ui.selectable_label(e.here, label.text)
+            list_row(ui, e.here, &label.text, e.needs_you)
         };
-        if label.cut {
+        if label.cut || e.needs_you > 0 {
             whole_tooltip(&row, Uncut::Workspace(e.id), || {
-                Some(Cow::Borrowed(&e.name))
+                match (label.cut, needs_you_words(e.needs_you)) {
+                    (true, Some(words)) => Some(Cow::Owned(format!("{}\n{words}", e.name))),
+                    (true, None) => Some(Cow::Borrowed(e.name.as_str())),
+                    (false, words) => words.map(Cow::Owned),
+                }
             });
         }
         if row.clicked() {
             *picked = Some(Command::OpenWorkspace(e.id));
         }
     }
+    let mut command = |ui: &mut Ui, label: &str, command: Command| {
+        if list_row(ui, false, label, 0).clicked() {
+            *picked = Some(command);
+        }
+    };
     ui.separator();
-    if ui.selectable_label(false, "New Workspace…").clicked() {
-        *picked = Some(Command::NewWorkspace);
+    for id in [
+        CommandId::WorkspaceManager,
+        CommandId::OpenGit,
+        CommandId::FileBrowser,
+    ] {
+        if let Some(run) = id.offer(facts).and_then(|o| o.command) {
+            command(ui, id.spec().label, run);
+        }
     }
-    if ui.selectable_label(false, "Workspace Manager…").clicked() {
-        *picked = Some(Command::WorkspaceManager);
+    ui.separator();
+    command(ui, "New Workspace…", Command::NewWorkspace);
+    if let Some(here) = entries.iter().find(|e| e.here) {
+        if moves.new_window {
+            let to_new = Command::MoveWorkspace(here.id, true);
+            command(ui, "Move Workspace to New Window", to_new);
+        }
+        command(ui, "End Workspace…", Command::EndWorkspace(here.id));
     }
-    if moves.new_window
-        && let Some(here) = entries.iter().find(|e| e.here)
-        && ui
-            .selectable_label(false, "Move Workspace to New Window")
-            .clicked()
-    {
-        *picked = Some(Command::MoveWorkspace(here.id, true));
+}
+
+/// The width kept before every row's text for its Needs you dot, so a dot appearing moves nothing.
+const ROW_MARK_W: f32 = 8.0;
+
+/// A row of the switcher's list: `text` after the room for a dot, which is drawn when `needs_you`
+/// of the row's terminals need the user.
+fn list_row(ui: &mut Ui, selected: bool, text: &str, needs_you: u32) -> Response {
+    let mark = (needs_you > 0)
+        .then(|| marker(StatusView::NeedsYou))
+        .flatten();
+    let slot = Atom::paint(Vec2::splat(ROW_MARK_W), move |ui, args| {
+        if let Some(mark) = &mark {
+            draw_marker(ui.painter(), args.rect, mark);
+        }
+    });
+    let row = ui.add(Button::selectable(selected, (slot, text)));
+    if let Some(words) = needs_you_words(needs_you) {
+        row.widget_info(|| {
+            let label = format!("{text}, {words}");
+            WidgetInfo::selected(Role::Button, ui.is_enabled(), selected, label)
+        });
     }
-    if let Some(here) = entries.iter().find(|e| e.here)
-        && ui
-            .selectable_label(false, "End Workspace\u{2026}")
-            .clicked()
-    {
-        *picked = Some(Command::EndWorkspace(here.id));
+    row
+}
+
+/// What a row says of `count` terminals that need the user; `None` for none.
+fn needs_you_words(count: u32) -> Option<String> {
+    match count {
+        0 => None,
+        1 => Some("1 terminal needs you".to_owned()),
+        n => Some(format!("{n} terminals need you")),
     }
 }
 
@@ -542,6 +588,7 @@ mod tests {
             name: name.to_owned(),
             here,
             elsewhere,
+            needs_you: 0,
         }
     }
 
@@ -942,6 +989,15 @@ mod tests {
         name: &str,
         colors: &ChromeColors,
     ) -> Option<Command> {
+        let bindings = default_bindings();
+        let facts = WindowFacts {
+            bindings: &bindings,
+            workspaces: entries,
+            workspace: Some(id(1)),
+            key_target: Some(TerminalId::from(7)),
+            has_workspace: true,
+            ..WindowFacts::empty()
+        };
         let mut picked = None;
         in_top_bar(ui, |ui| {
             let bar = ui.clip_rect();
@@ -954,7 +1010,7 @@ mod tests {
                 ui,
                 rect,
                 bar,
-                entries,
+                &facts,
                 name,
                 colors,
                 super::PickerMoves::default(),
@@ -1223,11 +1279,141 @@ mod tests {
         (picked, egui::Popup::is_any_open(&h.ctx))
     }
 
+    /// The switcher over `entries` with its list open.
+    fn open_list(entries: &[SwitcherEntry]) -> crate::test_frame::Drawn {
+        let colors = crate::chrome::chrome_colors(&witty_config::ColorScheme::default());
+        let mut h = HeadlessUi::new(egui::vec2(800.0, 600.0));
+        // A second a frame: the list has faded in by the last one.
+        let mut time = 0.0;
+        let mut frame = |events| {
+            time += 1.0;
+            h.frame_at(time, events, |ui| {
+                crate::chrome::apply_style_to(ui.style_mut(), &colors);
+                let _ = picker_in_bar(ui, entries, "main", &colors);
+            })
+        };
+        for _ in 0..2 {
+            frame(Vec::new());
+        }
+        let at = frame(Vec::new()).text_rect("witty").center();
+        frame(vec![egui::Event::PointerMoved(at)]);
+        frame(crate::test_events::click_at(at));
+        for _ in 0..2 {
+            frame(Vec::new());
+        }
+        frame(Vec::new())
+    }
+
+    /// The centres of the Needs you dots drawn.
+    fn dots(drawn: &crate::test_frame::Drawn) -> Vec<egui::Pos2> {
+        let circle = |s: &egui::epaint::ClippedShape| match &s.shape {
+            egui::Shape::Circle(c) if c.fill == crate::status::colours::NEEDS_YOU => Some(c.center),
+            _ => None,
+        };
+        drawn.shapes.iter().filter_map(circle).collect()
+    }
+
+    #[test]
+    fn the_list_groups_its_commands_under_the_workspaces() {
+        let drawn = open_list(&three());
+        let rows = [
+            "scratch",
+            "Workspace Manager…",
+            "Git Client",
+            "File Browser",
+            "New Workspace…",
+            "End Workspace…",
+        ]
+        .map(|row| drawn.text_rect(row));
+        let gaps: Vec<f32> = rows.windows(2).map(|w| w[1].top() - w[0].top()).collect();
+        assert!(gaps.iter().all(|g| *g > 0.0), "in this order: {gaps:?}");
+        // A divider is more room: before the first group and between the two.
+        let row = gaps[1];
+        let divided: Vec<bool> = gaps.iter().map(|g| *g > row + 2.0).collect();
+        assert_eq!(divided, [true, false, false, true, false], "{gaps:?}");
+        let left = rows[0].left();
+        assert!(
+            rows.iter().all(|r| (r.left() - left).abs() < 0.5),
+            "one left edge: {rows:?}"
+        );
+    }
+
+    #[test]
+    fn a_workspace_that_needs_you_has_a_dot_and_moves_nothing() {
+        let quiet = open_list(&three());
+        assert_eq!(dots(&quiet), Vec::<egui::Pos2>::new());
+        let mut entries = three();
+        entries[0].needs_you = 1;
+        entries[2].needs_you = 2;
+        let asking = open_list(&entries);
+        // The last "witty" drawn is the list's row; the first is the picker's name.
+        let row = |d: &crate::test_frame::Drawn, name: &str| {
+            let text = |s: &egui::epaint::ClippedShape| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == name => {
+                    Some(Rect::from_min_size(t.pos, t.galley.size()))
+                }
+                _ => None,
+            };
+            d.shapes.iter().filter_map(text).next_back()
+        };
+        let marks = dots(&asking);
+        assert_eq!(marks.len(), 2, "{marks:?}");
+        for (dot, name) in marks.iter().zip(["witty", "scratch"]) {
+            let text = row(&asking, name).expect("the row is drawn");
+            assert!(
+                (dot.y - text.center().y).abs() < 1.5,
+                "{name}: {dot:?} {text:?}"
+            );
+            assert!(dot.x < text.left(), "{name}: before the name");
+        }
+        for name in [
+            "witty",
+            "notes (in another window)",
+            "scratch",
+            "Git Client",
+        ] {
+            assert_eq!(row(&asking, name), row(&quiet, name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_row_that_needs_you_says_so_to_assistive_technology() {
+        let mut h = HeadlessUi::new(egui::vec2(400.0, 200.0));
+        h.ctx.enable_accesskit();
+        let mut drawn = crate::test_frame::Drawn::default();
+        for _ in 0..2 {
+            drawn = h.frame(Vec::new(), |ui| {
+                let _ = list_row(ui, true, "api", 2);
+                let _ = list_row(ui, false, "notes", 0);
+            });
+        }
+        let mut labels: Vec<&str> = drawn.labels.iter().map(|l| l.0.as_str()).collect();
+        labels.sort_unstable();
+        assert_eq!(labels, ["api, 2 terminals need you", "notes"]);
+    }
+
+    #[test]
+    fn a_row_s_words_say_how_many_need_you() {
+        let mut e = entry(1, "api", true, false);
+        assert_eq!(needs_you_words(e.needs_you), None);
+        e.needs_you = 1;
+        assert_eq!(
+            needs_you_words(e.needs_you).as_deref(),
+            Some("1 terminal needs you")
+        );
+        assert_eq!(needs_you_words(2).as_deref(), Some("2 terminals need you"));
+    }
+
     #[test]
     fn a_row_picked_in_the_switcher_gives_its_command_and_closes_the_list() {
         for (row, want) in [
             ("scratch", Command::OpenWorkspace(id(3))),
             ("notes (in another window)", Command::OpenWorkspace(id(2))),
+            ("Git Client", Command::OpenGit(Some(TerminalId::from(7)))),
+            (
+                "File Browser",
+                Command::FileBrowser(Some(TerminalId::from(7))),
+            ),
             ("New Workspace…", Command::NewWorkspace),
             ("Workspace Manager…", Command::WorkspaceManager),
             ("End Workspace\u{2026}", Command::EndWorkspace(id(1))),

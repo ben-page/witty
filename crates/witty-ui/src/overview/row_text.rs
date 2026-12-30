@@ -327,7 +327,7 @@ pub(super) fn action_label(
     homes: &[WorkspaceSummary],
 ) -> String {
     match a {
-        RowAction::OpenGit => "Open Git".to_owned(),
+        RowAction::OpenGit => "Git Client".to_owned(),
         RowAction::Open | RowAction::OpenWorkspace => "Open".to_owned(),
         RowAction::MoveToNewWindow => "Move to New Window".to_owned(),
         RowAction::MoveToWorkspace(id) => {

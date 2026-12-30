@@ -137,6 +137,8 @@ pub struct WorkspaceSummary {
     pub has_git: bool,
     /// Folder explicitly chosen at creation, independent of current terminal directories.
     pub directory: Option<WirePath>,
+    /// How many of its terminals, the scratch terminal included, need the user and are not muted.
+    pub needs_you: u32,
 }
 
 /// How a window shows its workspaces (mirrors the client setting).

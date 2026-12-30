@@ -14,7 +14,7 @@ git worktree add -b feat/rate-limits ../harbor-rate-limits
 
 You can also create each checkout and start an agent from Witty.
 
-1. Choose **File → Open Git**. Right-click **Worktrees** and choose **New worktree…**.
+1. Choose **File → Git Client**. Right-click **Worktrees** and choose **New worktree…**.
 2. Under **Based on**, select the local branch to start from. Enter a new name such as
    `docs/api-guide` and an unused folder such as `~/harbor-api-guide`. To check out an
    available local branch unchanged, leave the new name blank.
@@ -64,7 +64,7 @@ also takes precedence over the Git tab’s checkout. See [Git tabs](workspaces.m
 
 ## Review the changes
 
-Select the first tab and choose **File → Open Git**. Check that the [Git tab](workspaces.md#git-tabs) points
+Select the first tab and choose **File → Git Client**. Check that the [Git tab](workspaces.md#git-tabs) points
 to `~/harbor-api-guide` before trusting it. Pick an unstaged file under **Working Copy**, then pick a
 commit in **History**. **Go to Terminal** takes you back to the same agent.
 

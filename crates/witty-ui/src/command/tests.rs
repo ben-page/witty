@@ -109,7 +109,7 @@ fn a_binding_of_a_command_without_a_default_chord_runs_it() {
 /// `name` cannot drift.
 const ACTION_NAMES: &[(Action, &str)] = &[
     (Action::NewTab, "New Tab"),
-    (Action::OpenGit, "Open Git"),
+    (Action::OpenGit, "Git Client"),
     (Action::FileBrowser, "File Browser"),
     (Action::NewWindow, "New Window"),
     (Action::ClosePane, "Close Pane"),

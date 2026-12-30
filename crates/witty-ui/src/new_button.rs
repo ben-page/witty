@@ -1,6 +1,6 @@
 //! The tab bar's split new-tab control ([`new_tab_control`]): the main half
 //! opens a tab with the default profile, `▾` lists the profiles, New Window
-//! (outside single window mode), Open Git, File Browser and the splits.
+//! (outside single window mode), Git Client, File Browser and the splits.
 //!
 //! One unit after the last tab, dressed as a resting tab: its fill and
 //! border, with a divider in the border's colour between the halves. Only

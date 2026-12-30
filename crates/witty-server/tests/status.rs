@@ -15,7 +15,7 @@ use std::time::Duration;
 use common::{PROGRAM, TestClient, TestServer, attach, leaves, script, shell_server};
 use witty_protocol::{
     AttentionView, ClientMsg, LaunchPlace, LaunchSpec, NotifySourceView, ServerMsg, StatusView,
-    TerminalId,
+    TerminalId, WorkspaceId, WorkspaceTarget,
 };
 use witty_pty::testing::ScriptedSpawner;
 
@@ -100,6 +100,60 @@ fn closing_a_needs_you_terminal_updates_every_windows_count() {
     b.send(&ClientMsg::CloseTab { tab });
     a.wait_until("NeedsYou 1", |c| c.needs_you == Some(1));
     b.wait_until("NeedsYou 1", |c| c.needs_you == Some(1));
+}
+
+/// How many terminals `c`'s last workspace list says need the user in `ws`; `None` when it does not list `ws`.
+fn listed(c: &TestClient, ws: WorkspaceId) -> Option<u32> {
+    let list = c.workspaces.as_ref()?;
+    list.iter().find(|w| w.id == ws).map(|w| w.needs_you)
+}
+
+#[test]
+fn each_workspace_lists_how_many_of_its_terminals_need_you() {
+    let (server, spawner) = TestServer::scripted();
+    let (mut a, t) = attach(&server);
+    let asking = a.wait_workspace(|_| true).id;
+    let mut b = server.connect();
+    let quiet = b.wait_workspace(|_| true).id;
+    assert_ne!(asking, quiet);
+    script(&spawner, t).output(&osc7501("state=blocked:app=demo"));
+    for c in [&mut a, &mut b] {
+        c.wait_until("the asking workspace alone", |c| {
+            (listed(c, asking), listed(c, quiet)) == (Some(1), Some(0))
+        });
+    }
+    // Muting leaves the count, as it leaves the total.
+    let set = |attention| ClientMsg::SetAttention {
+        term: TerminalId::from(t),
+        attention,
+    };
+    b.send(&set(AttentionView::Muted));
+    b.wait_until("muted", |c| listed(c, asking) == Some(0));
+    b.send(&set(AttentionView::Watched));
+    b.wait_until("watched", |c| listed(c, asking) == Some(1));
+    // A window that attaches later is told at once.
+    let mut late = server.connect();
+    late.wait_until("on attach", |c| listed(c, asking) == Some(1));
+    script(&spawner, t).output(&osc7501("state=clear:app=demo"));
+    b.wait_until("cleared", |c| listed(c, asking) == Some(0));
+}
+
+#[test]
+fn a_moved_tab_takes_its_needs_you_to_its_new_workspace() {
+    let (server, spawner) = TestServer::scripted();
+    let (mut a, mut b, _, tab) = two_needing_you(&server, &spawner);
+    let from = a.wait_workspace(|_| true).id;
+    let to = b.wait_workspace(|_| true).id;
+    a.wait_until("both in one", |c| listed(c, from) == Some(2));
+    a.send(&ClientMsg::MoveTabToWorkspace {
+        tab,
+        to: WorkspaceTarget::Existing(to),
+    });
+    for c in [&mut a, &mut b] {
+        c.wait_until("one in each", |c| {
+            (listed(c, from), listed(c, to)) == (Some(1), Some(1))
+        });
+    }
 }
 
 #[test]

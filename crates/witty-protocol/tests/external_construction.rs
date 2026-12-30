@@ -157,6 +157,7 @@ fn server_builds_a_workspace_and_its_list() {
         shown: true,
         owner: None,
         has_git: false,
+        needs_you: 0,
         repo: None,
         tabs: 1,
     };

@@ -14,6 +14,7 @@
 //! [`StatusTracker`]'s (`tracker`); the board's engines are in `board`. What
 //! is here reads the terminals and the model and sends what changed.
 
+use std::collections::BTreeMap;
 use std::time::Instant;
 
 use witty_core::{Attention, StatusInput, TerminalId, TerminalNotification, WindowId, WorkspaceId};
@@ -51,24 +52,43 @@ impl Router {
     /// rule `witty-tray` applies to the Overview). Counts across every
     /// workspace, so moving a terminal between workspaces does not change it.
     pub(super) fn needs_you_count(&self) -> u32 {
-        let n = self
-            .status
-            .board()
-            .needs_you()
-            .filter(|t| {
-                self.model
-                    .terminal(*t)
-                    .is_some_and(|i| i.attention != Attention::Muted)
-            })
-            .count();
-        u32::try_from(n).unwrap_or(u32::MAX)
+        u32::try_from(self.needing_you().count()).unwrap_or(u32::MAX)
+    }
+
+    /// The live terminals that need the user and are not muted.
+    fn needing_you(&self) -> impl Iterator<Item = TerminalId> + '_ {
+        self.status.board().needs_you().filter(|t| {
+            self.model
+                .terminal(*t)
+                .is_some_and(|i| i.attention != Attention::Muted)
+        })
+    }
+
+    /// [`needs_you_count`](Self::needs_you_count) by workspace, a scratch terminal under its own;
+    /// a workspace with none is left out. Nothing is allocated while no terminal needs the user.
+    pub(super) fn needs_you_by_workspace(&self) -> BTreeMap<WorkspaceId, u32> {
+        let mut counts = BTreeMap::new();
+        for ws in self
+            .needing_you()
+            .filter_map(|t| self.model.workspace_of(t))
+        {
+            *counts.entry(ws).or_default() += 1;
+        }
+        counts
     }
 
     /// Gives every window the needs-you count when it differs from the one
-    /// last sent.
+    /// last sent, and the workspace list when a workspace's count does. The list is
+    /// built only then: this runs after every turn with output.
     pub(super) fn publish_needs_you(&mut self) {
         let count = self.needs_you_count();
         self.connections.publish_needs_you(count);
+        if !self
+            .connections
+            .lists_needs_you(&self.needs_you_by_workspace())
+        {
+            self.publish_workspaces();
+        }
     }
 
     /// Gives window `w` the current count (one that just attached gets it

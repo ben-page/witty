@@ -39,6 +39,7 @@ fn workspaces(n: u64) -> Vec<SwitcherEntry> {
         name,
         here,
         elsewhere: false,
+        needs_you: 0,
     };
     std::iter::once(entry(1, "here".to_owned(), true))
         .chain((0..n).map(|i| entry(i + 2, format!("workspace {i}"), false)))

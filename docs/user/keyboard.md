@@ -83,7 +83,7 @@ greyed, not removed, so its letter stays. The built-in letters are pinned by a t
 Menu letters: File **f**, Edit **e**, Pane **p**, Tab **t**, Workspace **w**, Help **h**. Entries, in the menu's
 order:
 
-- **File**: New Window **n**, Open Git **g**, File Browser **b**, Command Palette **p**, Settings **s**, Close Window **c**, Quit and End Everything
+- **File**: New Window **n**, Git Client **g**, File Browser **b**, Command Palette **p**, Settings **s**, Close Window **c**, Quit and End Everything
   **q**.
 - **Edit**: Copy **c**, Paste **p**, Paste Raw **r**, Select All **a**, Find **f**, Select Mode **m**,
   Previous Prompt **v**, Next Prompt **n**, Scroll Command to Top **t**, Select Command Output **u**,
@@ -136,7 +136,7 @@ menu_mode = "f10"
 
 ## Reviewing Git changes
 
-Press **Ctrl+Shift+G** for Open Git or **Ctrl+Shift+B** for File Browser.
+Press **Ctrl+Shift+G** for Git Client or **Ctrl+Shift+B** for File Browser.
 Both commands are also in the File menu and command palette.
 In a [Git tab](workspaces.md#git-tabs), search and filter fields take text directly.
 A hidden terminal does not receive it.
@@ -270,7 +270,7 @@ from the window toolkit.
 
 The menus are by noun.
 
-- **File**: New Window, [Open Git](workspaces.md#git-tabs), File Browser, Command Palette, Settings (the [Settings dialog](settings.md#the-settings-dialog), shown with
+- **File**: New Window, [Git Client](workspaces.md#git-tabs), File Browser, Command Palette, Settings (the [Settings dialog](settings.md#the-settings-dialog), shown with
   its shortcut Ctrl+Comma), Close Window, Quit and End Everything.
 - **Edit**: Copy, Paste, Paste Raw, Select All, Find, Select Mode, Previous Prompt, Next Prompt, Scroll Command to Top,
   Select Command Output, Copy Last Output, Quick Select, Font Bigger, Font Smaller, Font Reset, Save Font
