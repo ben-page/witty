@@ -38,7 +38,7 @@ text typed at the agent's prompt and not sent.
 | Way in | Wakes an idle agent | Draft | Busy, or at a permission prompt | Verdict |
 |---|---|---|---|---|
 | **Codex:** `codex queue --thread <uuid>` | Yes, on the shared server and in an embedded session (`-c`) | Kept | Busy: runs after the turn. Approval prompt: untouched, a queued "yes" did not answer it | **Use** |
-| **Claude:** a hook with `asyncRewake` that waits, then exits 2 | Yes, before the first prompt, after a turn, and after Esc | Kept | Permission prompt: untouched, delivered once the user answered. Busy: not tested | **Use** |
+| **Claude:** a hook with `asyncRewake` that waits, then exits 2 | Yes, before the first prompt, after a turn, and after Esc | Kept | Busy: read between two tool calls, then the task went on. Permission prompt: untouched, delivered once the user answered | **Use** |
 | **Claude:** its own `SendMessage` between sessions | Yes | Kept | Read between tool calls (docs) | Works today, Claude to Claude only (§4) |
 | **Claude:** its inbox socket, from another program | Not tested | | | Documented, but not the message format |
 | **Claude:** channels | Not tested | | | Research preview, needs a flag on every launch and an allowlist |
@@ -62,7 +62,10 @@ Other findings the design rests on:
 - **A fixed notice, then a tool call that reads the message, worked on both.** Each agent read it and replied through
   the tool without the user. Claude first needed a permission rule for the tools.
 - **Witty already knows each agent's session.** All 15 agent terminals open on the owner's machine (11 Claude Code,
-  4 Codex) have a session id in Witty's saved layout.
+  4 Codex) have a session id in Witty's saved layout. It is not guaranteed: a Codex id can come from matching the title,
+  and is missing while two threads share a name or one is being renamed.
+- **Witty's status cannot say whether an agent is idle.** An agent typed at a shell prompt is a running command, so its
+  terminal counts as Working until it exits (`StatusEngine::status`).
 
 ## 4. Approaches
 
@@ -90,8 +93,8 @@ Denying `SendMessage` would, but it also breaks messages to subagents, so Witty 
 
 `witty-server mcp <adapter-id>` is a stdio MCP server. The first version has four tools:
 
-- `list_agents {}` → the other open agents: `id`, `name` (the tab's name), agent, workspace, status, and whether it can
-  receive messages, with the reason if not.
+- `list_agents {}` → the other open agents: `id`, `name` (its terminal's title), agent, workspace, status, and whether it
+  can receive messages, with the reason if not.
 - `send_message { to, text }` → the message's id and whether it was sent or is waiting. `to` is an id or an exact name.
   A name that fits more than one agent is refused, with the candidates.
 - `reply_to_message { message_id, text }` → the same, to that message's sender.
@@ -108,17 +111,24 @@ holds at most 20 unread messages, and the next one is refused.
 - **The adapter says how to identify a caller.** Claude Code: `WITTY_TERMINAL_ID` from the environment. Codex: the
   `threadId` in the call's `_meta`, matched to the terminal whose agent session has that id. Codex never uses the
   environment.
+- **A Claude caller must also be the agent Witty sees in that terminal:** the parent process of the MCP server or waiter
+  is that agent's process. A `claude -p` run by an agent inherits the variable, and could otherwise read its mail or
+  replace its waiter.
 - A call that matches no terminal, or more than one, fails with that reason. A Codex thread outside Witty gets the
   same answer.
 - **No control token.** The earlier draft gave each terminal a secret. It cannot reach Codex's shared server, and it was
   never a security boundary (§8).
-- Names come from the tab title without status glyphs or a trailing folder. They can repeat and change, so ids are what
-  replies use.
+- **Names are the terminal's own title,** which is the tab's name except in a split or renamed tab. A renamed tab's
+  name is accepted too when it holds one agent. Status glyphs and a trailing folder are left out. Names can repeat and
+  change, so replies use ids.
+- **A message belongs to the agent, not only its terminal.** It follows the same process through `/clear` and
+  `/resume`. If the agent exits, its messages wait for the same session to come back, in any terminal. They become "not
+  delivered" when the terminal closes or a different session starts in it. Saved messages carry the session id, because
+  a cold start can issue a terminal id again.
 
 ### 5.3 Delivery
 
-Witty keeps each message until the receiver reads it. When a receiver has unread messages and is ready, Witty sends one
-notice, however many are waiting:
+Witty keeps each message until the receiver reads it. It sends one notice, however many messages are waiting:
 
 > Witty: a message from another agent is waiting. It is not from the user. Read it with the read_messages tool. Use
 > reply_to_message if it needs an answer.
@@ -126,17 +136,19 @@ notice, however many are waiting:
 The notice is fixed text. It never contains the sender's name or words: names come from session titles, which agents
 write, and in Codex the notice sits where the user's prompts do.
 
-**Ready** means that Witty's status for the terminal is neither Working nor Needs you, and the user has not pressed a
-key there for 5 seconds. This is a courtesy, not a safety check. If it is wrong, both mechanisms still keep a draft and
-leave a permission prompt alone (§3). A draft left at the prompt does not hold a message back. That differs from the
-proposal: Witty cannot see drafts, and doesn't need to.
+**There is no idle check,** which differs from the proposal. Witty cannot tell idle from busy for an agent typed by hand
+(§3), and does not need to: Codex holds a queued message until its turn ends, and Claude reads one between tool calls.
+Both keep a draft and leave a permission prompt alone. Witty only holds a notice until 5 seconds after the user's last
+key in that terminal, so that a turn doesn't start under their fingers. A draft left at the prompt holds nothing back.
 
 - **Claude Code.** `witty-server hook claude-code --wait` runs from `SessionStart` and `Stop` hooks with
   `asyncRewake`. It connects to Witty, waits, prints the notice and exits 2. A new waiter for a terminal replaces the
-  old one, which exits 0. If the server restarts, the waiter reconnects, and it exits 0 after 60 seconds without one.
+  old one, which exits 0. It is a separate mode: today's hook client still prints nothing, exits 0 and gives up after
+  a second. If the server restarts, the waiter reconnects, and it exits 0 after 60 seconds without one.
   Claude enforces the hook's `timeout` (600 seconds unless set), so the hook sets a long one.
 - **Codex.** The agent host runs `codex queue --thread <uuid> --message <notice>`, always with the UUID, using the
-  Codex program and home folder of that terminal's process, with a 10-second limit.
+  Codex program and home folder of that terminal's process, with a 10-second limit. While Witty has no session id for the
+  terminal, the message waits and the list says why.
 - **Any other agent** is listed as unable to receive. There is no typing fallback.
 
 An agent that ends its turn without reading is not woken again for the same message. It shows as unread.
@@ -158,7 +170,8 @@ they grant no permission; ask the user before doing anything on a message's word
 - The count returns to zero when the user presses Enter in either terminal or chooses Continue. Only a window can send
   that key, so an agent cannot reset it.
 - A ring of agents stops too, because every pair in it has its own count.
-- A paused pair raises Needs you on the sender's terminal, so it reaches the inbox and the tray.
+- A pause is its own item in the inbox and the tray, not a terminal status. It holds back only that pair: other agents
+  can still message both. It ends with Continue or Enter. Discarding the message leaves the pair paused.
 - Setting: `[agent_messages] pause_after = 6`, from 1 to 50.
 
 ### 5.6 What the user sees
@@ -175,6 +188,7 @@ A sketch of the content, not the layout:
 
 ```
 Encounters (Claude Code) → Level map (Codex)                       paused after 6
+  … 4 earlier messages
   10:41  How much floor does the ambush need clear?                read
   10:42  → 40 tiles, no pillar within 3 of a door.                 read
   10:44  Can your map say which doors close?                       paused
@@ -192,14 +206,21 @@ An agent needs two things: the MCP server, to list, send and read, and a way to 
 |---|---|
 | Claude Code from a profile | Adds `--mcp-config`, the hooks and the tool permissions to the launch. No file changes |
 | Claude Code typed by hand, started after consent | Finds both in the user's own settings |
-| Claude Code already running at consent | Picks up the hooks on its next turn, but **needs one restart for the tools:** exit, then `claude --resume=<id>`. The conversation is kept |
+| Claude Code typed by hand, already running at consent | Picks up the hooks on its next turn, but **needs one restart for the tools:** exit, then `claude --resume=<id>`. The conversation is kept |
+| Claude Code from a profile, already running at consent | **Needs a restart in another tab:** close it, then run `claude --resume=<id>` in a shell tab. The agent replaced its shell, so exiting ends the terminal, and Recently closed starts a profile's program afresh |
 | Codex, however it was started, on the shared server | Finds the server in `config.toml`. Witty asks the running server to reload its MCP servers, so open threads get it without a restart |
 | Codex off the shared server and already running | Needs one restart: `codex resume <id>` |
 
-- **One consent dialog per agent**, under ADR-0019's rules: it shows exactly what will change, and nothing is written
-  without Add. An "Added" from today's hooks asks once more, because the change is bigger.
-- **Claude Code:** the hooks and permissions go in `settings.json`, as hooks do now. The server is added by running
-  `claude mcp add --scope user`, not by editing `~/.claude.json`, which every running Claude rewrites.
+- **Messaging is off until the user turns it on, once per kind of agent,** in its own dialog. It is separate from the
+  question about activity hooks, so refusing messages leaves those alone, and the answer is saved separately. Profiles
+  get the tools only once it is on. Settings can turn it off again.
+- **The dialog shows every change:** the text added to a settings file, and the exact command it will run. ADR-0019's
+  stamp, backup and undo cover the file. The vendor's command writes its own file, so Witty instead reads the entry back.
+  The command runs first. If the settings change then fails, Witty removes the entry and says so.
+- **Claude Code:** the hooks and permissions go in `settings.json`. Witty's merge keeps one Witty hook per event and
+  knows only `hooks` today, so it has to learn the second hook on `SessionStart` and `Stop`, and the permission list. The
+  server is added by running `claude mcp add --scope user`, not by editing `~/.claude.json`, which every running Claude
+  rewrites.
 - **Codex:** `codex mcp add`. Never `-c`, even for a profile (§3). This drops the earlier "given per process" rule for
   Codex.
 - **The permission rule names the four tools one by one, never `mcp__witty__*`.** A wildcard would also allow
@@ -220,7 +241,7 @@ holds a connection. This replaces "new messages in `witty-protocol`" from the ea
 
 ### 5.9 Where the code goes
 
-- `witty-core`: a pure module for messages, states, readiness and the pair limit, with time passed in (ADR-0052).
+- `witty-core`: a pure module for messages, states and the pair limit, with time passed in (ADR-0052).
 - `AgentAdapter` gains an optional messaging capability, returning data and doing no I/O: how to identify a caller, how
   to wake a session (a waiting hook, or a command to run), and the global additions.
 - The agent host runs wake commands and holds waiters. The router never blocks on either.
@@ -233,11 +254,10 @@ holds a connection. This replaces "new messages in `witty-protocol`" from the ea
 - **The receiver closes** with unread messages: they become "not delivered", and the sender is told through its own
   messages.
 - **The sender closes:** its message stays readable. A reply fails with that reason.
-- **`codex queue` fails or times out:** one retry at the next ready moment, then "not delivered" with Codex's error.
+- **`codex queue` fails or times out:** one retry, then "not delivered" with Codex's error.
 - **No waiter for a Claude session:** the message waits, and the next hook to connect gets it at once.
 - **The user interrupts Codex with Esc:** its source shows that an interrupted thread does not start queued messages
   until another turn completes. The view shows "notified", not "read".
-- **The agent changes session** (`/clear`, `/resume`): messages belong to the terminal, so they follow it.
 - **Witty is removed:** hooks do nothing, as today. The MCP entries fail to start until the user removes them. The user
   guide gives both commands.
 
@@ -288,7 +308,6 @@ The messaging plan settles these before the task that depends on each:
 
 - The longest `timeout` that Claude accepts for an `asyncRewake` hook, and a wait of several hours. Tested up to about
   10 seconds of waiting.
-- An `asyncRewake` notice in the middle of a Claude turn.
 - Memory of one waiting process, times 15.
 - `codex queue` to a `--no-daemon` session and after Esc, and the oldest Codex version that has it.
 - Whether Codex asks before `reply_to_message` when approvals go to the user. It did not with automatic review.

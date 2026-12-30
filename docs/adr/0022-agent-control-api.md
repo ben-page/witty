@@ -21,11 +21,17 @@ agent status and knows each agent's session (ADR-0019), so it is the natural own
 - **Each agent is woken by its own mechanism, supplied by its adapter:** `codex queue` for Codex, a waiting
   `asyncRewake` hook for Claude Code. Witty never types a message at a prompt.
 - **The adapter identifies the caller:** the terminal's environment for Claude Code, the call's thread id for Codex,
-  whose terminals share one server process and its environment.
+  whose terminals share one server process and its environment. A Claude caller must be a child of the agent Witty sees in
+  that terminal.
 - **A pair of agents pauses after a set number of messages** until the user presses Enter in either terminal or
   continues it.
 - **Permission prompts belong to the user.** No operation answers one, and a message grants nothing.
-- **The tools are added globally through the consent dialog,** and per process for Claude Code profiles. Never per
+- **Witty does not check whether the receiver is idle.** Its status cannot tell for an agent typed by hand, and both
+  mechanisms are safe while an agent works or waits at a prompt.
+- **Messaging has its own consent, off until given.** It amends ADR-0019: the change can include a vendor's command
+  (`claude mcp add`, `codex mcp add`), shown in full, checked by reading the entry back and undone if a later step fails.
+  The waiting hook is a second hook client mode, which prints and exits 2.
+- **The tools are added globally through that dialog,** and per process for Claude Code profiles. Never per
   process for Codex: a `-c` override takes the session off its shared server. The permission rule names each tool, never
   a wildcard.
 - **Witty implements MCP itself,** on `serde_json` with threads and blocking I/O, and checks it against Claude Code and
