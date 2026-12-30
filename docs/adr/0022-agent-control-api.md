@@ -31,8 +31,8 @@ agent status and knows each agent's session (ADR-0019), so it is the natural own
 - **Messaging has its own consent, off until given.** It amends ADR-0019: the change can include a vendor's command
   (`claude mcp add`, `codex mcp add`), shown in full, checked by reading the entry back and undone if a later step fails.
   The waiting hook is a second hook client mode, which prints and exits 2.
-- **The tools are added globally through that dialog,** and per process for Claude Code profiles. Never per
-  process for Codex: a `-c` override takes the session off its shared server. The permission rule names each tool, never
+- **The tools are added globally through that dialog,** never per process: a profile finds them in the user's settings,
+  and for Codex a `-c` override takes the session off its shared server. The permission rule names each tool, never
   a wildcard.
 - **Witty implements MCP itself,** on `serde_json` with threads and blocking I/O, and checks it against Claude Code and
   Codex each release.

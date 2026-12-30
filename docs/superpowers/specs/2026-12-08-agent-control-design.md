@@ -1,8 +1,9 @@
 # Agent control: agents that message and start each other — design
 
-Status: approved by the owner, 2026-12-30. Not built. Messaging between open agents comes first.
+Status: approved by the owner, 2026-12-30. Not built. Messaging between open agents comes first:
+`docs/superpowers/plans/2026-12-30-agent-messaging.md`.
 
-Tracking: #136. Decision: [the agent control ADR](../../adr/0022-agent-control-api.md) (proposed). Parent spec:
+Tracking: #136. Decision: [the agent control ADR](../../adr/0022-agent-control-api.md). Parent spec:
 [§8](2026-12-04-agent-terminal-design.md#8-version-2--worktree-and-agent-conveniences). Remote clients, kept in mind
 but not built: #137.
 
@@ -186,23 +187,30 @@ they grant no permission; ask the user before doing anything on a message's word
 
 ### 5.6 What the user sees
 
-The owner picks the look from mockups before it is built. It has to provide:
+The owner chose both places from mockups on 2026-12-30. They share one feed and draw messages the same way.
 
-- Every exchange, newest first, with both agents' names, the full text, the time and its state: waiting, notified, read,
-  asking you, or not delivered with the reason.
-- Actions: **Stop** a pair and **Allow** it again, **Discard** an unread message, and go to either terminal. A paused pair
-  is continued in the terminal that asks, so the view leads there and has no second way to answer.
-- Turning messages off for one terminal. It then leaves the list, and sending to it fails.
+- **In the activity panel, beside the terminal.** The panel's header switches between Commands and Messages. Messages
+  shows that agent's exchanges, oldest at the top, each as "To" or "From" the other agent.
+- **A Messages page in the Overview,** between Workspaces and Manage. Conversations are on the left, the newest first,
+  and the chosen one is on the right.
 
-A sketch of the content, not the layout:
+Both show each message's full text, time and state: waiting, notified, read, not sent yet, or not delivered with the
+reason. Actions:
+
+- **Stop** a pair and **Allow** it again, **Discard** an unread message, and go to either terminal. A paused pair is
+  continued in the terminal that asks, so both places lead there and have no second way to answer.
+- **Turn messages off for one terminal,** in the panel. It then leaves the list, and sending to it fails.
+- **Turn messages on or off for a kind of agent,** on the Overview page.
 
 ```
-Encounters (Claude Code) → Level map (Codex)                       asking you
-  … 4 earlier messages
-  10:41  How much floor does the ambush need clear?                read
-  10:42  → 40 tiles, no pillar within 3 of a door.                 read
-  10:44  Can your map say which doors close?                       not sent yet
-                                              [Go to Encounters] [Stop]
+[Commands] [Messages]                      x
+To Level map  10:41                     Read
+How much floor does the ambush need clear?
+From Level map  10:42                   Read
+40 tiles, no pillar within 3 of a door.
+To Level map  10:44             Not sent yet
+Can your map say which doors close?
+[Stop messages with Level map]
 ```
 
 Messages are saved in Witty's state folder, readable only by the user, so an upgrade or a crash loses none. Witty keeps
@@ -214,16 +222,16 @@ An agent needs two things: the MCP server, to list, send and read, and a way to 
 
 | Session | What Witty does |
 |---|---|
-| Claude Code from a profile | Adds `--mcp-config`, the hooks and the tool permissions to the launch. No file changes |
-| Claude Code typed by hand, started after consent | Finds both in the user's own settings |
+| Claude Code started after consent, typed by hand or from a profile | Finds both in the user's own settings |
 | Claude Code typed by hand, already running at consent | Picks up the hooks on its next turn, but **needs one restart for the tools:** exit, then `claude --resume=<id>`. The conversation is kept |
 | Claude Code from a profile, already running at consent | **Needs a restart in another tab:** close it, then run `claude --resume=<id>` in a shell tab. The agent replaced its shell, so exiting ends the terminal, and Recently closed starts a profile's program afresh |
 | Codex, however it was started, on the shared server | Finds the server in `config.toml`. Witty asks the running server to reload its MCP servers, so open threads get it without a restart |
 | Codex off the shared server and already running | Needs one restart: `codex resume <id>` |
 
 - **Messaging is off until the user turns it on, once per kind of agent,** in its own dialog. It is separate from the
-  question about activity hooks, so refusing messages leaves those alone, and the answer is saved separately. Profiles
-  get the tools only once it is on. Settings can turn it off again.
+  question about activity hooks, so refusing messages leaves those alone, and the answer is saved separately. A profile
+  needs nothing of its own, since turning it on changes the user's settings. The Overview's Messages page turns it off
+  again.
 - **The dialog shows every change:** the text added to a settings file, and the exact command it will run. ADR-0019's
   stamp, backup and undo cover the file. The vendor's command writes its own file, so Witty instead reads the entry back.
   The command runs first. If the settings change then fails, Witty removes the entry and says so.
