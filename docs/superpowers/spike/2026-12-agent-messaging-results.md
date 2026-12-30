@@ -7,7 +7,7 @@ Measured 2026-12-30 on Linux with Claude Code 2.1.358 and codex-cli 0.180.0, for
 
 - **`timeout` 604800 and 86400 are both accepted,** and an `asyncRewake` waiter that exits 2 wakes the session. Larger values: not tried.
 - The timeout is enforced: with 20 seconds the waiter got SIGTERM, nothing was shown and the session did not wake.
-- A wait of 3 hours: PENDING. Alive after 2 hours, checked every 5 minutes.
+- **A wait of 3 hours works:** the waiter exited 2 after 10,800 seconds, and the idle session woke within 2 seconds and read its message.
 - `async` and `asyncRewake` hooks on one event both run. A replaced waiter that exits 0 shows nothing.
 - `claude --settings <hooks>` still loads the user's and the project's hooks and MCP servers.
 - Memory of today's hook client while it waits: 4.6 MB resident each, 10.4 MB proportional for 15. No `sh` stays (bash as `sh`; dash NOT MEASURED).
