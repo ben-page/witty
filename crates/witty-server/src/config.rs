@@ -9,9 +9,10 @@ use std::time::Duration;
 
 use crossbeam_channel::Receiver;
 use witty_agents::AgentService;
+use witty_core::messaging::{DEFAULT_PAUSE_AFTER, SavedMailbox};
 use witty_core::{
     ContextFolder, ContextKey, ContextService, ContextSink, ContextSpawner, LayoutCodec,
-    LayoutStore, SavedLayout, SessionStore, StatusThresholds, StoreError, TerminalId,
+    LayoutStore, MailboxStore, SavedLayout, SessionStore, StatusThresholds, StoreError, TerminalId,
 };
 use witty_protocol::CrashProtectionOffView;
 use witty_pty::IntegrationDir;
@@ -32,6 +33,8 @@ pub struct ServerConfig {
     pub store: Box<dyn SessionStore>,
     /// Where the workspace layouts are saved, and restored from at start (ADR-0034).
     pub layouts: Box<dyn LayoutStore>,
+    /// Where the messages between agents are saved (ADR-0022); [`NoMailbox`] for none.
+    pub mailbox: Box<dyn MailboxStore>,
     /// Starts terminals.
     pub spawner: Arc<dyn TerminalSpawner>,
     /// What one client may have queued before it is dropped
@@ -126,7 +129,7 @@ impl ServerConfig {
     /// A server that keeps Recently closed in `store`, starts terminals with
     /// `spawner` and applies `settings` at start. Every other field has its
     /// production default; the composition root, a tool or a test sets the
-    /// fields it needs: no saved layouts, no shell integration scripts, no
+    /// fields it needs: no saved layouts or messages, no shell integration scripts, no
     /// host name, no context, no agents, no tray helper, no keeper (and nothing said of it), no reloads, no locks or
     /// layout codec to hand over, and no takeover hold.
     #[must_use]
@@ -139,6 +142,7 @@ impl ServerConfig {
             settings,
             store,
             layouts: Box::new(NoLayouts),
+            mailbox: Box::new(NoMailbox),
             spawner,
             queue_budget: QueueBudget::default(),
             integration_dir: None,
@@ -209,6 +213,8 @@ pub struct LiveSettings {
     pub schemes: std::collections::HashMap<String, [witty_term::TerminalColors; 2]>,
     /// `[clipboard] program_writes`. A question already asked keeps its answer.
     pub clipboard_writes: ClipboardWrites,
+    /// Messages a pair of agents exchanges before the user is asked whether they may continue.
+    pub pause_after: u8,
 }
 
 impl LiveSettings {
@@ -230,6 +236,7 @@ impl LiveSettings {
             helper_wanted: false,
             schemes: std::collections::HashMap::new(),
             clipboard_writes: ClipboardWrites::default(),
+            pause_after: DEFAULT_PAUSE_AFTER,
         }
     }
 }
@@ -281,6 +288,20 @@ impl LayoutStore for NoLayouts {
     }
 }
 
+/// A [`MailboxStore`] that keeps nothing: no messages are saved or restored. For tests and tools that do not need
+/// them.
+pub struct NoMailbox;
+
+impl MailboxStore for NoMailbox {
+    fn load(&self) -> Result<SavedMailbox, StoreError> {
+        Ok(SavedMailbox::default())
+    }
+
+    fn save(&self, _mailbox: &SavedMailbox) -> Result<(), StoreError> {
+        Ok(())
+    }
+}
+
 /// A [`ContextSpawner`] whose service resolves nothing: terminals never get
 /// a context. For tests and tools that do not need one.
 pub struct NoContext;
@@ -300,6 +321,12 @@ impl ContextService for NoContextService {
     fn refresh(&self, _terminal: TerminalId) {}
 
     fn forget(&self, _terminal: TerminalId) {}
+}
+
+#[test]
+fn no_mailbox_meets_the_store_contract() {
+    use witty_core::conformance::{Retention, mailbox_store_conformance};
+    mailbox_store_conformance(|| NoMailbox, Retention::Discards);
 }
 
 #[test]

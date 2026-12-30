@@ -1,4 +1,4 @@
-//! Recently closed and the saved workspace layouts are written on their own
+//! Recently closed, the saved workspace layouts and the messages between agents are written on their own
 //! thread: a slow disk (`fsync`, rename) must never stall the router
 //! (standards §1.4).
 
@@ -9,25 +9,29 @@ use std::thread;
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
-use witty_core::{LayoutStore, NewerOnce, SavedLayout, SessionRecord, SessionStore, StoreError};
+use witty_core::messaging::SavedMailbox;
+use witty_core::{
+    LayoutStore, MailboxStore, NewerOnce, SavedLayout, SessionRecord, SessionStore, StoreError,
+};
 
 use crate::join::{Joined, join_within};
 
-/// How long a finishing server waits for its last saves of Recently closed and the layouts.
+/// How long a finishing server waits for its last saves of Recently closed, the layouts and the messages.
 pub const STORE_WAIT: Duration = Duration::from_secs(5);
 
 /// One save for the writer thread.
 enum Save {
     Recent(Vec<SessionRecord>),
     Layout(SavedLayout),
+    Mailbox(SavedMailbox),
     /// Answered once every save queued before it is written.
     Flush(Sender<()>),
     /// Answered with the layouts on disk, once every save queued before it is written.
     Load(Sender<Result<SavedLayout, StoreError>>),
 }
 
-/// Writes Recently closed lists to a [`SessionStore`] and saved workspace
-/// layouts to a [`LayoutStore`] on the `witty-persist` thread. Saves queue
+/// Writes Recently closed lists to a [`SessionStore`], saved workspace layouts to a [`LayoutStore`] and the
+/// messages between agents to a [`MailboxStore`] on the `witty-persist` thread. Saves queue
 /// without blocking; a newer save of a kind replaces an older one of that
 /// kind that has not been written yet.
 pub(crate) struct PersistWriter {
@@ -42,7 +46,7 @@ pub(crate) struct PersistWriter {
 }
 
 impl PersistWriter {
-    /// Starts the writer thread, which owns `store` and `layouts`.
+    /// Starts the writer thread, which owns `store`, `layouts` and `mailbox`.
     /// [`finish`](Self::finish) waits at most `wait` for the last saves.
     ///
     /// # Errors
@@ -50,6 +54,7 @@ impl PersistWriter {
     pub(crate) fn spawn(
         store: Box<dyn SessionStore>,
         layouts: Box<dyn LayoutStore>,
+        mailbox: Box<dyn MailboxStore>,
         wait: Duration,
     ) -> io::Result<Self> {
         let (tx, rx) = unbounded::<Save>();
@@ -59,17 +64,20 @@ impl PersistWriter {
             .spawn(move || {
                 // Dropped last, also on a panic: the store has gone first.
                 let _ended = ended_tx;
-                let (store, layouts) = (store, layouts);
+                let (store, layouts, mailbox) = (store, layouts, mailbox);
                 let (newer, newer_layouts) = (NewerOnce::new(), NewerOnce::new());
+                let newer_mailbox = NewerOnce::new();
                 // `recv` fails once the queue is closed and empty.
                 while let Ok(first) = rx.recv() {
                     // Only the newest save of each kind matters.
                     let (mut recent, mut layout, mut flushes) = (None, None, Vec::new());
+                    let mut mail = None;
                     let mut loads = Vec::new();
                     for save in std::iter::once(first).chain(rx.try_iter()) {
                         match save {
                             Save::Recent(items) => recent = Some(items),
                             Save::Layout(l) => layout = Some(l),
+                            Save::Mailbox(m) => mail = Some(m),
                             Save::Flush(done) => flushes.push(done),
                             Save::Load(answer) => loads.push(answer),
                         }
@@ -79,6 +87,9 @@ impl PersistWriter {
                     }
                     if let Some(l) = layout {
                         save_layout_logged(&*layouts, &newer_layouts, &l);
+                    }
+                    if let Some(m) = mail {
+                        save_mailbox_logged(&*mailbox, &newer_mailbox, &m);
                     }
                     for done in flushes {
                         let _ = done.send(());
@@ -105,6 +116,15 @@ impl PersistWriter {
     /// Queues the workspace layouts to be written. Never blocks.
     pub(crate) fn save_layout(&self, layout: SavedLayout) {
         self.queue(Save::Layout(layout));
+    }
+
+    /// Queues the messages between agents to be written. Never blocks.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the router holds no mailbox yet")
+    )]
+    pub(crate) fn save_mailbox(&self, mailbox: SavedMailbox) {
+        self.queue(Save::Mailbox(mailbox));
     }
 
     /// A receiver that gets one message once every save queued before this call is written (or failed, logged).
@@ -144,7 +164,7 @@ impl PersistWriter {
             Joined::Ended { panicked: false } => {}
             Joined::TimedOut => tracing::error!(
                 wait = ?self.wait,
-                "the last save did not finish in time; Recently closed or the layouts may be stale"
+                "the last save did not finish in time; Recently closed, the layouts or the messages may be stale"
             ),
         }
     }
@@ -198,6 +218,17 @@ fn save_layout_logged(store: &dyn LayoutStore, newer: &NewerOnce, layout: &Saved
     }
 }
 
+/// Saves `mailbox`; a refusal is logged as [`save_logged`] logs one.
+fn save_mailbox_logged(store: &dyn MailboxStore, newer: &NewerOnce, mailbox: &SavedMailbox) {
+    if let Err(e) = store.save(mailbox) {
+        if newer.is_first(&e) {
+            tracing::warn!(error = %e, "could not save the messages between agents");
+        } else {
+            tracing::debug!(error = %e, "could not save the messages between agents");
+        }
+    }
+}
+
 impl Drop for PersistWriter {
     fn drop(&mut self) {
         self.finish();
@@ -214,6 +245,7 @@ mod tests {
     use witty_core::{SavedWorkspace, SessionId, StoreError, UnixSeconds};
 
     use super::*;
+    use crate::NoMailbox;
     use crate::router::test_support::{LIVENESS, capture_logs};
 
     type Seen = Arc<Mutex<Vec<Vec<SessionRecord>>>>;
@@ -305,8 +337,13 @@ mod tests {
     fn layouts_coalesce_beside_recently_closed() {
         let (store, seen, started, gate) = store();
         let layouts = Layouts::default();
-        let mut w =
-            PersistWriter::spawn(Box::new(store), Box::new(layouts.clone()), LONG).expect("spawn");
+        let mut w = PersistWriter::spawn(
+            Box::new(store),
+            Box::new(layouts.clone()),
+            Box::new(NoMailbox),
+            LONG,
+        )
+        .expect("spawn");
         w.save(rec(1));
         started.recv().expect("first save started");
         w.save_layout(layout("a"));
@@ -324,8 +361,13 @@ mod tests {
     fn flushed_answers_once_what_was_queued_before_is_written() {
         let (store, seen, started, gate) = store();
         let layouts = Layouts::default();
-        let mut w =
-            PersistWriter::spawn(Box::new(store), Box::new(layouts.clone()), LONG).expect("spawn");
+        let mut w = PersistWriter::spawn(
+            Box::new(store),
+            Box::new(layouts.clone()),
+            Box::new(NoMailbox),
+            LONG,
+        )
+        .expect("spawn");
         // Declared after the writer, so a failing assert drops it first: the writer's drop waits for the save it holds.
         let gate = gate;
         w.save(rec(1));
@@ -342,6 +384,52 @@ mod tests {
             w.flushed().recv_timeout(LIVENESS).is_err(),
             "a finished writer answers nothing"
         );
+    }
+
+    /// Records every mailbox save.
+    #[derive(Clone, Default)]
+    struct Mailboxes(Arc<Mutex<Vec<SavedMailbox>>>);
+
+    impl MailboxStore for Mailboxes {
+        fn load(&self) -> Result<SavedMailbox, StoreError> {
+            Ok(SavedMailbox::default())
+        }
+        fn save(&self, mailbox: &SavedMailbox) -> Result<(), StoreError> {
+            self.0.lock().expect("mailboxes").push(mailbox.clone());
+            Ok(())
+        }
+    }
+
+    fn mailbox(last_message: u64) -> SavedMailbox {
+        SavedMailbox {
+            last_message,
+            ..SavedMailbox::default()
+        }
+    }
+
+    #[test]
+    fn flushed_waits_for_the_mailbox() {
+        let (store, _seen, started, gate) = store();
+        let mailboxes = Mailboxes::default();
+        let mut w = PersistWriter::spawn(
+            Box::new(store),
+            Box::new(Layouts::default()),
+            Box::new(mailboxes.clone()),
+            LONG,
+        )
+        .expect("spawn");
+        // Declared after the writer, as above.
+        let gate = gate;
+        w.save(rec(1));
+        started.recv().expect("first save started");
+        w.save_mailbox(mailbox(1));
+        w.save_mailbox(mailbox(2));
+        let flushed = w.flushed();
+        assert!(flushed.try_recv().is_err(), "answered before the save ran");
+        gate.send(()).expect("release");
+        assert_eq!(flushed.recv_timeout(LIVENESS), Ok(()));
+        assert_eq!(*mailboxes.0.lock().expect("mailboxes"), vec![mailbox(2)]);
+        w.finish();
     }
 
     /// Refuses every layout save as a newer file refuses it.
@@ -404,8 +492,13 @@ mod tests {
     #[test]
     fn saves_coalesce_to_the_latest() {
         let (store, seen, started, gate) = store();
-        let mut w = PersistWriter::spawn(Box::new(store), Box::new(Layouts::default()), LONG)
-            .expect("spawn");
+        let mut w = PersistWriter::spawn(
+            Box::new(store),
+            Box::new(Layouts::default()),
+            Box::new(NoMailbox),
+            LONG,
+        )
+        .expect("spawn");
         w.save(rec(1));
         started.recv().expect("first save started");
         w.save(rec(2));
@@ -419,8 +512,13 @@ mod tests {
     fn finish_writes_the_last_save() {
         let (store, seen, _started, gate) = store();
         gate.send(()).expect("pre-release");
-        let mut w = PersistWriter::spawn(Box::new(store), Box::new(Layouts::default()), LONG)
-            .expect("spawn");
+        let mut w = PersistWriter::spawn(
+            Box::new(store),
+            Box::new(Layouts::default()),
+            Box::new(NoMailbox),
+            LONG,
+        )
+        .expect("spawn");
         w.save(rec(1));
         w.finish();
         w.finish();
@@ -433,6 +531,7 @@ mod tests {
         let w = PersistWriter::spawn(
             Box::new(store),
             Box::new(Layouts::default()),
+            Box::new(NoMailbox),
             Duration::from_millis(50),
         )
         .expect("spawn");
@@ -448,8 +547,13 @@ mod tests {
     #[test]
     fn finish_waits_for_a_save_that_ends_within_the_wait() {
         let (store, seen, started, gate) = store();
-        let w = PersistWriter::spawn(Box::new(store), Box::new(Layouts::default()), LONG)
-            .expect("spawn");
+        let w = PersistWriter::spawn(
+            Box::new(store),
+            Box::new(Layouts::default()),
+            Box::new(NoMailbox),
+            LONG,
+        )
+        .expect("spawn");
         w.save(rec(1));
         started.recv().expect("first save started");
         w.save(rec(2));
@@ -493,8 +597,13 @@ mod tests {
     fn writes_despite(failure: fn() -> StoreError) -> Vec<&'static str> {
         let (writes, seen) = unbounded();
         let fault = Fault { writes, failure };
-        let w = PersistWriter::spawn(Box::new(fault.clone()), Box::new(fault), LIVENESS)
-            .expect("spawn");
+        let w = PersistWriter::spawn(
+            Box::new(fault.clone()),
+            Box::new(fault),
+            Box::new(NoMailbox),
+            LIVENESS,
+        )
+        .expect("spawn");
         w.save(rec(1));
         w.save_layout(layout("first"));
         assert_eq!(w.flushed().recv_timeout(LIVENESS), Ok(()));

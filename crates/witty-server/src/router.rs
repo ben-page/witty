@@ -259,12 +259,10 @@ impl Router {
         let context = cfg
             .context
             .start(Arc::new(ContextToRouter { tx: tx.clone() }));
-        let persist =
-            PersistWriter::spawn(cfg.store, cfg.layouts, waits.store).map_err(|source| {
-                ServerError::Thread {
-                    what: "persist",
-                    source,
-                }
+        let persist = PersistWriter::spawn(cfg.store, cfg.layouts, cfg.mailbox, waits.store)
+            .map_err(|source| ServerError::Thread {
+                what: "persist",
+                source,
             })?;
         // The settings are applied below, by `apply_settings` as on a reload:
         // until then the helper is not wanted, no terminal has a shell and

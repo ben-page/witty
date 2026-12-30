@@ -110,7 +110,7 @@ use std::time::Instant;
 
 use anyhow::Context;
 use crossbeam_channel::Receiver;
-use witty_persist::{JsonLayoutCodec, JsonLayoutStore, JsonSessionStore};
+use witty_persist::{JsonLayoutCodec, JsonLayoutStore, JsonMailboxStore, JsonSessionStore};
 use witty_platform::{
     Listener, PlatformError, ServerLock, StateLock, config_path, connect_at, listen_at,
     lock_server, runtime_dir, socket_path_in, state_dir,
@@ -385,6 +385,7 @@ fn run_server(
     );
     cfg.layouts = Box::new(JsonLayoutStore::new(&base.state));
     cfg.layout_codec = Some(Arc::new(JsonLayoutCodec));
+    cfg.mailbox = Box::new(JsonMailboxStore::new(&base.state));
     cfg.integration_dir = integration_dir;
     cfg.host_name = witty_platform::host_name();
     cfg.context = context;

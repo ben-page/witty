@@ -8,6 +8,7 @@ use crate::agent::{AdapterId, AgentEvent, ForegroundProcess};
 use crate::client_state::ClientState;
 use crate::context::{ContextAnswer, ContextFact, ContextFolder, ContextKey};
 use crate::ids::TerminalId;
+use crate::messaging::SavedMailbox;
 use crate::saved::SavedLayout;
 use crate::session::SessionRecord;
 
@@ -21,7 +22,8 @@ pub mod store_conformance;
 /// or `PathBuf` type: the adapter boxes its own cause, and passes the path as text.
 pub type StoreCause = Box<dyn std::error::Error + Send + Sync>;
 
-/// Errors from the store ports ([`SessionStore`], [`ClientStateStore`], [`ConsentStore`], [`LayoutStore`]).
+/// Errors from the store ports ([`SessionStore`], [`ClientStateStore`], [`ConsentStore`], [`LayoutStore`],
+/// [`MailboxStore`]).
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
     /// The underlying storage failed. The one-line message is `<action> <path>: <cause>`.
@@ -351,6 +353,40 @@ pub trait ConsentStore: Send {
     /// # Errors
     /// Returns [`StoreError`] if the store cannot be written, or only over a newer file.
     fn save(&self, items: &[(AdapterId, ConsentState)]) -> Result<(), StoreError>;
+}
+
+/// Persistence of the messages between agents (ADR-0022). A missing store loads empty.
+///
+/// The content is what agents wrote to each other: a store keeps it readable by the user only, temporary and
+/// set-aside copies included, and logs no message text or name.
+///
+/// Contract, for every implementation:
+/// - **Thread.** The `witty-persist` writer thread owns the store and calls `save` there. The store is moved there,
+///   so it is [`Send`].
+/// - **Blocking.** Either call may block on storage. Neither may be called where blocking is unwelcome.
+/// - **`save`** replaces the whole content. A reader sees the old content or the new, never a mix, and a failed
+///   save leaves the old content whole.
+/// - **`load`** returns what was saved, or an empty [`SavedMailbox`] when nothing was. It may clean up: remove
+///   leftover temp files of crashed saves, or move an unreadable file aside and report [`StoreError::Corrupt`];
+///   the next `load` is then empty.
+/// - **A newer file** is never changed by a build that cannot read it, nor moved aside. `load` gives the latest
+///   mailbox this build reads, or an empty one, and `save` writes beside the newer file. [`StoreError::Newer`] is
+///   for a store that cannot keep them apart, and either call may return it.
+/// - **An unread file.** What `load` found but could not read is left as it is by `load`, and kept, set aside, by
+///   the next `save`.
+/// - **Order.** `load` comes before the first `save`.
+pub trait MailboxStore: Send {
+    /// Loads the saved mailbox. [`Mailbox::restore`](crate::messaging::Mailbox::restore) checks what it holds.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] if the store cannot be read, is corrupt, or cannot be kept apart from a newer file.
+    fn load(&self) -> Result<SavedMailbox, StoreError>;
+
+    /// Replaces the saved mailbox with `mailbox`.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] if the store cannot be written, or only over a newer file.
+    fn save(&self, mailbox: &SavedMailbox) -> Result<(), StoreError>;
 }
 
 #[cfg(test)]

@@ -85,7 +85,7 @@ pub use panic_text::{panic_message, panic_text};
 pub use ports::{
     AgentSink, ClientStateStore, ConsentState, ConsentStore, ContextProvider, ContextRetry,
     ContextService, ContextSink, ContextSpawner, LayoutCodec, LayoutDecodeError, LayoutStore,
-    NewerOnce, ProcessLookup, SessionStore, StoreCause, StoreError,
+    MailboxStore, NewerOnce, ProcessLookup, SessionStore, StoreCause, StoreError,
 };
 pub use saved::{
     SavedAgent, SavedLayout, SavedPane, SavedTab, SavedTerminal, SavedWorkspace, shell_line,
@@ -107,6 +107,6 @@ pub mod conformance {
     };
     pub use crate::ports::store_conformance::{
         Retention, client_state_store_conformance, consent_store_conformance,
-        layout_store_conformance, session_store_conformance,
+        layout_store_conformance, mailbox_store_conformance, session_store_conformance,
     };
 }

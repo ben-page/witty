@@ -28,6 +28,7 @@ fn base() -> LiveSettings {
         helper_wanted: true,
         schemes: std::collections::HashMap::new(),
         clipboard_writes: witty_server::ClipboardWrites::default(),
+        pause_after: 6,
     }
 }
 

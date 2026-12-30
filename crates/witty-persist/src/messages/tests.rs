@@ -1,0 +1,246 @@
+use super::*;
+use std::fs;
+use std::os::unix::fs::PermissionsExt as _;
+use witty_core::messaging::{
+    AgentMessage, AgentProcess, Delivery, Pair, PairStop, Party, PartyId, SavedMailbox, Sender,
+    Undelivered,
+};
+use witty_core::{AdapterId, AgentSessionId, MailboxStore, StoreError, TerminalId, UnixMillis};
+
+const FILE: &str = "agent-messages.json";
+
+/// Two agents, a message each way and a stopped pair: every field set in one record or the other.
+fn sample() -> SavedMailbox {
+    SavedMailbox {
+        parties: vec![
+            Party {
+                id: PartyId::from(1),
+                adapter: AdapterId::new("claude-code").unwrap(),
+                agent_name: "Claude Code".to_owned(),
+                name: "build the parser".to_owned(),
+                tab_name: Some("parser".to_owned()),
+                session: Some(AgentSessionId::new("0f3c-ab12").unwrap()),
+                process: Some(AgentProcess {
+                    pid: 41,
+                    start_ticks: 9000,
+                }),
+                terminal: Some(TerminalId::from(3)),
+                enabled: true,
+            },
+            Party {
+                id: PartyId::from(2),
+                adapter: AdapterId::new("codex").unwrap(),
+                agent_name: "Codex".to_owned(),
+                name: "review".to_owned(),
+                tab_name: None,
+                session: None,
+                process: None,
+                terminal: None,
+                enabled: false,
+            },
+        ],
+        messages: vec![
+            AgentMessage {
+                id: 1.into(),
+                from: Sender::Agent(PartyId::from(1)),
+                to: PartyId::from(2),
+                text: "is the grammar done?".to_owned(),
+                at: UnixMillis(1_798_000_000_000),
+                reply_to: None,
+                state: Delivery::Failed(Undelivered::Wake("no queue".to_owned())),
+            },
+            AgentMessage {
+                id: 2.into(),
+                from: Sender::Witty,
+                to: PartyId::from(1),
+                text: "not delivered".to_owned(),
+                at: UnixMillis(1_798_000_000_001),
+                reply_to: Some(1.into()),
+                state: Delivery::Waiting,
+            },
+        ],
+        pairs: vec![Pair {
+            a: PartyId::from(1),
+            b: PartyId::from(2),
+            count: 6,
+            stopped: Some(PairStop::Asked(PartyId::from(1))),
+        }],
+        last_party: 4,
+        last_message: 9,
+    }
+}
+
+fn mode(path: &Path) -> u32 {
+    fs::metadata(path).unwrap().permissions().mode() & 0o777
+}
+
+/// Every file in `dir`, by name.
+fn files(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn the_json_mailbox_store_meets_the_store_contract() {
+    use witty_core::conformance::{Retention, mailbox_store_conformance};
+    let mut dirs = Vec::new();
+    mailbox_store_conformance(
+        || {
+            let dir = tempfile::tempdir().unwrap();
+            let store = JsonMailboxStore::new(dir.path());
+            dirs.push(dir);
+            store
+        },
+        Retention::Keeps,
+    );
+}
+
+#[test]
+fn messages_round_trip() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = JsonMailboxStore::new(dir.path());
+    assert_eq!(store.load().unwrap(), SavedMailbox::default(), "missing");
+
+    store.save(&sample()).unwrap();
+
+    assert_eq!(JsonMailboxStore::new(dir.path()).load().unwrap(), sample());
+    let v: serde_json::Value =
+        serde_json::from_slice(&fs::read(dir.path().join(FILE)).unwrap()).unwrap();
+    assert_eq!(
+        v,
+        serde_json::json!({"version": 1, "generation": 1,
+            "parties": [
+                {"id": 1, "adapter": "claude-code", "agent_name": "Claude Code",
+                 "name": "build the parser", "tab_name": "parser", "session": "0f3c-ab12",
+                 "process": {"pid": 41, "start_ticks": 9000}, "terminal": 3, "enabled": true},
+                {"id": 2, "adapter": "codex", "agent_name": "Codex", "name": "review",
+                 "tab_name": null, "session": null, "process": null, "terminal": null,
+                 "enabled": false},
+            ],
+            "messages": [
+                {"id": 1, "from": {"agent": 1}, "to": 2, "text": "is the grammar done?",
+                 "at": 1_798_000_000_000_u64, "reply_to": null,
+                 "state": {"failed": {"wake": "no queue"}}},
+                {"id": 2, "from": "witty", "to": 1, "text": "not delivered",
+                 "at": 1_798_000_000_001_u64, "reply_to": 1, "state": "waiting"},
+            ],
+            "pairs": [{"a": 1, "b": 2, "count": 6, "stopped": {"asked": 1}}],
+            "last_party": 4,
+            "last_message": 9,
+        })
+    );
+}
+
+#[test]
+fn the_file_is_readable_only_by_the_user() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("state");
+    let store = JsonMailboxStore::new(&folder);
+    let file = folder.join(FILE);
+
+    store.save(&sample()).unwrap();
+    assert_eq!(mode(&file), 0o600, "new file");
+
+    // A save replaces the file, and does not take over looser bits.
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+    store.save(&sample()).unwrap();
+    assert_eq!(mode(&file), 0o600, "replaced file");
+
+    // Moved aside, a damaged file of Witty's keeps its mode.
+    fs::write(&file, "{ not json").unwrap();
+    assert!(matches!(store.load(), Err(StoreError::Corrupt(_))));
+
+    // Beside a newer version's file.
+    fs::write(&file, r#"{"version": 2}"#).unwrap();
+    store.load().unwrap();
+    store.save(&sample()).unwrap();
+
+    let names = files(&folder);
+    assert_eq!(names.len(), 3, "{names:?}");
+    for name in names.iter().filter(|n| *n != FILE) {
+        assert_eq!(mode(&folder.join(name)), 0o600, "{name}");
+    }
+}
+
+#[test]
+fn a_corrupt_file_is_moved_aside() {
+    for content in [
+        "{ not json",
+        r#"{"version": 0}"#,
+        r#"{"version": 1, "parties": []}"#,
+        r#"{"version": 1, "parties": [], "messages": [], "pairs": [{"a": 1, "b": 2,
+            "count": -1, "stopped": null}], "last_party": 2, "last_message": 0}"#,
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let store = JsonMailboxStore::new(dir.path());
+        fs::write(dir.path().join(FILE), content).unwrap();
+
+        assert!(
+            matches!(store.load(), Err(StoreError::Corrupt(_))),
+            "{content}"
+        );
+
+        let names = files(dir.path());
+        assert_eq!(names.len(), 1, "{content}: {names:?}");
+        assert!(
+            names[0].starts_with("agent-messages.json.corrupt-"),
+            "{names:?}"
+        );
+        assert_eq!(
+            fs::read_to_string(dir.path().join(&names[0])).unwrap(),
+            content
+        );
+        assert_eq!(store.load().unwrap(), SavedMailbox::default(), "{content}");
+    }
+}
+
+#[test]
+fn a_value_core_rejects_drops_only_what_holds_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = JsonMailboxStore::new(dir.path());
+    store.save(&sample()).unwrap();
+    let file = dir.path().join(FILE);
+    let good = fs::read_to_string(&file).unwrap();
+    let damaged = good
+        .replace(r#""adapter": "codex""#, r#""adapter": "Secret Adapter""#)
+        .replace("0f3c-ab12", "secret\\nsession");
+    assert_ne!(damaged, good);
+    fs::write(&file, &damaged).unwrap();
+
+    let (loaded, log) = crate::test_logs::capture(|| store.load().unwrap());
+
+    let mut expected = sample();
+    expected.parties.pop();
+    expected.parties[0].session = None;
+    assert_eq!(loaded, expected);
+    assert_eq!(fs::read_to_string(&file).unwrap(), damaged, "kept");
+    assert_eq!(log.matches("WARN").count(), 2, "{log}");
+    for private in [
+        "Secret Adapter",
+        "secret",
+        "review",
+        "build the parser",
+        "grammar",
+    ] {
+        assert!(!log.contains(private), "{private}: {log}");
+    }
+}
+
+#[test]
+fn a_newer_file_is_left_alone_and_messages_are_saved_beside_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join(FILE);
+    let newer = r#"{"version": 2, "generation": 5}"#;
+    fs::write(&file, newer).unwrap();
+    let store = JsonMailboxStore::new(dir.path());
+
+    assert_eq!(store.load().unwrap(), SavedMailbox::default());
+    store.save(&sample()).unwrap();
+
+    assert_eq!(fs::read_to_string(&file).unwrap(), newer);
+    assert_eq!(JsonMailboxStore::new(dir.path()).load().unwrap(), sample());
+}

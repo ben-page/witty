@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use witty_config::{ProgramWrites, StatusSettings};
 use witty_core::StatusThresholds;
+use witty_core::messaging::DEFAULT_PAUSE_AFTER;
 use witty_server::{ClipboardWrites, LiveSettings, shell_choice};
 use witty_term::ports::EmulatorSettings;
 
@@ -65,6 +66,7 @@ pub(crate) fn live_settings(s: &witty_config::Settings) -> LiveSettings {
             })
             .collect(),
         clipboard_writes: clipboard_writes(s.clipboard.program_writes),
+        pause_after: DEFAULT_PAUSE_AFTER,
     }
 }
 

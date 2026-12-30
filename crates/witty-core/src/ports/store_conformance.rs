@@ -1,5 +1,5 @@
 //! The contract every store port implementation must meet: [`SessionStore`], [`ConsentStore`],
-//! [`ClientStateStore`] and [`LayoutStore`].
+//! [`ClientStateStore`], [`LayoutStore`] and [`MailboxStore`].
 //!
 //! These are test helpers: they panic (assert) on a violation, which is their purpose. They exist under
 //! `cfg(test)` and the `conformance` feature, for adapter crates' own tests. The contract is the rustdoc on
@@ -20,10 +20,13 @@
     reason = "a test helper: it panics on a contract violation, by design"
 )]
 
-use crate::time::UnixSeconds;
+use crate::time::{UnixMillis, UnixSeconds};
 use std::fmt::Debug;
 
-use super::{ClientStateStore, ConsentState, ConsentStore, LayoutStore, SessionStore, StoreError};
+use super::{
+    ClientStateStore, ConsentState, ConsentStore, LayoutStore, MailboxStore, SessionStore,
+    StoreError,
+};
 use crate::agent::{AdapterId, AgentSessionId};
 use crate::client_state::{
     ClientState, DEFAULT_SCRATCH_HEIGHT, MAX_SCRATCH_HEIGHT, MIN_SCRATCH_HEIGHT,
@@ -31,6 +34,10 @@ use crate::client_state::{
 use crate::context::RepoId;
 use crate::ids::{SessionId, TerminalId};
 use crate::layout::SplitDir;
+use crate::messaging::{
+    AgentMessage, AgentProcess, Delivery, Pair, PairStop, Party, PartyId, SavedMailbox, Sender,
+    Undelivered,
+};
 use crate::saved::{SavedAgent, SavedLayout, SavedPane, SavedTab, SavedTerminal, SavedWorkspace};
 use crate::session::{AgentSessionRef, RECENTLY_CLOSED_CAP, SessionRecord};
 
@@ -316,6 +323,121 @@ pub fn layout_store_conformance<S: LayoutStore>(mut new: impl FnMut() -> S, rete
         &|| store.load(),
         &|v| store.save(v),
         &SavedLayout::default(),
+        &samples,
+        retention,
+    );
+}
+
+/// A party with every optional field set, text a store might mangle, and the largest numbers.
+fn full_party(id: u64) -> Party {
+    Party {
+        id: PartyId::from(id),
+        adapter: AdapterId::new("claude-code").expect("adapter id"),
+        agent_name: "Claude Code".to_owned(),
+        name: "\"quoted\" \\ back\\slash \u{2713} \u{1F680} name".to_owned(),
+        tab_name: Some("servers \u{e9}t\u{e9}".to_owned()),
+        session: Some(AgentSessionId::new("0f3c-ab 12~").expect("valid session id")),
+        process: Some(AgentProcess {
+            pid: u32::MAX,
+            start_ticks: u64::MAX,
+        }),
+        terminal: Some(TerminalId::from(1 << 40)),
+        enabled: true,
+    }
+}
+
+/// A party with no optional field and empty names.
+fn bare_party(id: u64) -> Party {
+    Party {
+        id: PartyId::from(id),
+        adapter: AdapterId::generic(),
+        agent_name: String::new(),
+        name: String::new(),
+        tab_name: None,
+        session: None,
+        process: None,
+        terminal: None,
+        enabled: false,
+    }
+}
+
+/// A message in every state a message can be in, from an agent and from Witty, with and without the message it
+/// answers. Ids do not ascend, so a store that sorts is caught.
+fn saved_messages() -> Vec<AgentMessage> {
+    let states = [
+        Delivery::NotSent,
+        Delivery::Waiting,
+        Delivery::Notified,
+        Delivery::Read,
+        Delivery::Failed(Undelivered::Closed),
+        Delivery::Failed(Undelivered::SessionChanged),
+        Delivery::Failed(Undelivered::Discarded),
+        Delivery::Failed(Undelivered::UserStopped),
+        Delivery::Failed(Undelivered::Wake("no \"socket\" \u{2713}".to_owned())),
+    ];
+    (0_u64..)
+        .zip(states)
+        .map(|(i, state)| AgentMessage {
+            id: (100 - i).into(),
+            from: if i % 3 == 2 {
+                Sender::Witty
+            } else {
+                Sender::Agent(PartyId::from(7))
+            },
+            to: PartyId::from(2),
+            text: format!("line one\n\t\"line two\" \\ \u{0} \u{1F680} {i}"),
+            at: UnixMillis(u64::MAX - i),
+            reply_to: (i % 2 == 0).then(|| (i + 1).into()),
+            state,
+        })
+        .collect()
+}
+
+/// Asserts that the stores `new` makes meet the [`MailboxStore`] contract. A new store loads an empty mailbox.
+/// See [`session_store_conformance`].
+///
+/// # Panics
+/// On any contract violation.
+pub fn mailbox_store_conformance<S: MailboxStore>(
+    mut new: impl FnMut() -> S,
+    retention: Retention,
+) {
+    let store = new();
+    let pair = |a: u64, b: u64, count, stopped| Pair {
+        a: a.into(),
+        b: b.into(),
+        count,
+        stopped,
+    };
+    let samples = vec![
+        SavedMailbox {
+            parties: vec![full_party(7), bare_party(2), full_party(5)],
+            messages: saved_messages(),
+            pairs: vec![
+                pair(5, 7, u32::MAX, Some(PairStop::Asked(PartyId::from(7)))),
+                pair(2, 7, 0, Some(PairStop::View)),
+                pair(2, 5, 3, None),
+            ],
+            last_party: u64::MAX,
+            last_message: u64::MAX - 1,
+        },
+        SavedMailbox {
+            parties: vec![bare_party(2)],
+            last_party: 7,
+            last_message: 100,
+            ..SavedMailbox::default()
+        },
+        // Ids outlive the records they were issued to.
+        SavedMailbox {
+            last_party: 8,
+            last_message: 101,
+            ..SavedMailbox::default()
+        },
+    ];
+    check(
+        &|| store.load(),
+        &|v| store.save(v),
+        &SavedMailbox::default(),
         &samples,
         retention,
     );

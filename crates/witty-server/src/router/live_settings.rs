@@ -70,6 +70,8 @@ impl Router {
             helper_wanted,
             schemes,
             clipboard_writes,
+            // Nothing here holds a mailbox yet.
+            pause_after: _,
         } = s;
         self.clipboard.writes = clipboard_writes;
         let shell_changed = self.terminals.shell_program() != shell.first().map(String::as_str);
@@ -123,6 +125,7 @@ mod tests {
             helper_wanted: true,
             schemes: std::collections::HashMap::new(),
             clipboard_writes: crate::ClipboardWrites::Ask,
+            pause_after: 3,
         }
     }
 

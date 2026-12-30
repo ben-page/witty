@@ -62,7 +62,7 @@ pub struct SeenAgent {
     /// Its session, if known.
     pub session: Option<AgentSessionId>,
     /// Its process, if known. Give it whenever it is: only the process proves that a new session id
-    /// belongs to the same agent.
+    /// belongs to the same agent. The caller reports the process no later than the session.
     pub process: Option<AgentProcess>,
     /// Its terminal.
     pub terminal: TerminalId,

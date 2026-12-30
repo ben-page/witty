@@ -59,7 +59,8 @@ mod view;
 
 pub use client::QueueBudget;
 pub use config::{
-    ClipboardWrites, ExitWaits, LiveSettings, NoContext, NoLayouts, ServerConfig, ServerLocks,
+    ClipboardWrites, ExitWaits, LiveSettings, NoContext, NoLayouts, NoMailbox, ServerConfig,
+    ServerLocks,
 };
 pub use copy::MAX_SELECTION_BYTES;
 pub use error::ServerError;

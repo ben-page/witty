@@ -34,6 +34,8 @@ pub use saved::SavedMailbox;
 use dialog::Dialog;
 use party::Entry;
 
+/// Messages a pair of agents exchanges before the user is asked, unless a setting says otherwise.
+pub const DEFAULT_PAUSE_AFTER: u8 = 6;
 /// Longest message text, in bytes.
 pub const MAX_MESSAGE_TEXT: usize = 16 * 1024;
 /// Most unread messages one agent holds from other agents.
@@ -109,8 +111,8 @@ impl Mailbox {
     /// Sends `text` from one open agent to another.
     ///
     /// # Errors
-    /// Any [`SendError`] but `Ambiguous`, `UnknownMessage` and `SenderGone`. Nothing is kept of a
-    /// refused message.
+    /// Any [`SendError`] but `Ambiguous`, `UnknownMessage`, `TooLate` and `SenderGone`. Nothing is kept
+    /// of a refused message.
     pub fn send(
         &mut self,
         from: PartyId,
