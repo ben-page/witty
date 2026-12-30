@@ -12,6 +12,7 @@ mod replies;
 mod state;
 #[cfg(test)]
 mod tests;
+mod waiters;
 
 use std::time::{Duration, Instant};
 

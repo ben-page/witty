@@ -1,17 +1,18 @@
 //! What the router keeps for messages between agents: the mailbox, the agents that run now, the open questions and the
-//! waiters. No router access here; the glue is in the parent.
+//! waiters (in [`waiters`](super::waiters)). No router access here; the glue is in the parent.
 
 use std::collections::HashMap;
 use std::time::Instant;
 
 use crossbeam_channel::{Receiver, Sender, TryRecvError};
-use witty_agents::{ConnectionId, ControlCall, ControlReply, ControlSink, ReplySender};
+use witty_agents::{ConnectionId, ControlCall, ControlSink, ReplySender};
 use witty_core::messaging::{
-    AgentProcess, Answer, Mailbox, Party, PartyId, QuestionId, SavedMailbox, SeenAgent,
+    AgentProcess, Answer, Mailbox, Party, QuestionId, SavedMailbox, SeenAgent,
 };
-use witty_core::{AdapterId, AgentSessionId, CallerId, MESSAGE_NOTICE, TerminalId, UnixMillis};
+use witty_core::{AdapterId, AgentSessionId, CallerId, TerminalId, UnixMillis};
 
 use super::replies::Refusal;
+use super::waiters::Waiters;
 use crate::router::RouterMsg;
 
 /// The control socket's [`ControlSink`] into the server: a sender into the router's inbox, from
@@ -92,15 +93,6 @@ impl OpenQuestion {
     }
 }
 
-/// A connection that waits for an agent's next notice.
-struct Waiter {
-    connection: ConnectionId,
-    terminal: TerminalId,
-    process: AgentProcess,
-    reply: ReplySender,
-    gone: Receiver<()>,
-}
-
 /// Whether the connection that `gone` belongs to has ended.
 pub(super) fn is_gone(gone: &Receiver<()>) -> bool {
     gone.try_recv() == Err(TryRecvError::Disconnected)
@@ -112,18 +104,13 @@ pub(in crate::router) struct Messages {
     pub(super) kinds: HashMap<AdapterId, Kind>,
     agents: HashMap<TerminalId, Agent>,
     questions: HashMap<ConnectionId, OpenQuestion>,
-    /// At most one for each process. One of a process that is not (yet) the agent seen in its terminal is told nothing.
-    waiters: Vec<Waiter>,
-    /// The waiter that took the last notice in each terminal, in case the notice never reaches it.
-    noticed: HashMap<TerminalId, (ConnectionId, AgentProcess)>,
-    /// The processes whose last notice was lost while the agent was not seen: the mailbox is told once it is.
-    lost: HashMap<TerminalId, AgentProcess>,
+    pub(super) waiters: Waiters,
     /// Something changed that a notice may be due for.
-    stale: bool,
+    pub(super) stale: bool,
     /// When a notice that is held for the user's keys is due.
-    wake_at: Option<Instant>,
+    pub(super) wake_at: Option<Instant>,
     /// Something changed since the last save.
-    unsaved: bool,
+    pub(super) unsaved: bool,
     phase: Phase,
 }
 
@@ -144,9 +131,7 @@ impl Messages {
             kinds: HashMap::new(),
             agents: HashMap::new(),
             questions: HashMap::new(),
-            waiters: Vec::new(),
-            noticed: HashMap::new(),
-            lost: HashMap::new(),
+            waiters: Waiters::default(),
             stale: false,
             wake_at: None,
             unsaved: false,
@@ -309,7 +294,8 @@ impl Messages {
         self.withdraw(now, Some(&Refusal::exited()), |q| {
             q.terminal == t && q.process.is_none_or(|p| p == old)
         });
-        self.dismiss(&Refusal::exited(), |w| w.terminal == t && w.process == old);
+        self.waiters
+            .dismiss(&Refusal::exited(), |w| w.terminal == t && w.process == old);
     }
 
     pub(super) fn session(&mut self, t: TerminalId, session: Option<AgentSessionId>) {
@@ -358,11 +344,11 @@ impl Messages {
         let Some(process) = process else {
             return;
         };
-        if self.lost.remove(&t) == Some(process) {
+        if self.waiters.take_lost(t) == Some(process) {
             self.mailbox.notice_lost(p);
         }
         // They waited for an agent that turned out to be another process.
-        self.dismiss(&Refusal::not_the_agent(), |w| {
+        self.waiters.dismiss(&Refusal::not_the_agent(), |w| {
             w.terminal == t && w.process != process
         });
     }
@@ -370,10 +356,10 @@ impl Messages {
     /// Terminal `t` closed.
     pub(in crate::router) fn terminal_closed(&mut self, t: TerminalId, now: UnixMillis) {
         self.agents.remove(&t);
-        self.noticed.remove(&t);
-        self.lost.remove(&t);
+        self.waiters.forget(t);
         self.withdraw(now, Some(&Refusal::exited()), |q| q.terminal == t);
-        self.dismiss(&Refusal::exited(), |w| w.terminal == t);
+        self.waiters
+            .dismiss(&Refusal::exited(), |w| w.terminal == t);
         // Before a restart nothing is told: the same sessions come back after it.
         if self.phase != Phase::Frozen {
             self.mailbox.terminal_closed(t, now);
@@ -393,7 +379,8 @@ impl Messages {
                 .collect();
             let off = Refusal::kind_off();
             self.withdraw(now, Some(&off), |q| terminals.contains(&q.terminal));
-            self.dismiss(&off, |w| terminals.contains(&w.terminal));
+            self.waiters
+                .dismiss(&off, |w| terminals.contains(&w.terminal));
             for t in terminals {
                 self.mailbox.agent_left(t);
             }
@@ -439,167 +426,5 @@ impl Messages {
         if !self.questions.is_empty() {
             self.withdraw(now, None, |q| is_gone(&q.gone));
         }
-    }
-
-    // The waiters and their notices.
-
-    /// `call`, from `process` in terminal `t`, waits for the agent's next notice. With `reconnecting` it never got the
-    /// last one: a waiter that has a notice does not wait again. An older waiter of the process gives way.
-    ///
-    /// The agent may not have been seen yet: a waiter starts with it, or comes back before a restarted server looked.
-    pub(super) fn wait(
-        &mut self,
-        t: TerminalId,
-        process: AgentProcess,
-        call: (ConnectionId, ReplySender, Receiver<()>),
-        reconnecting: bool,
-    ) {
-        self.waiters.retain(|w| !is_gone(&w.gone));
-        for old in self
-            .waiters
-            .extract_if(.., |w| w.terminal == t && w.process == process)
-        {
-            let _ = old.reply.send(ControlReply::Replaced);
-        }
-        let (connection, reply, gone) = call;
-        self.waiters.push(Waiter {
-            connection,
-            terminal: t,
-            process,
-            reply,
-            gone,
-        });
-        if reconnecting {
-            self.notice_lost(t, process);
-        }
-        self.stale = true;
-    }
-
-    /// Ends the waiters `which` picks, telling each `why`.
-    fn dismiss(&mut self, why: &Refusal, which: impl Fn(&Waiter) -> bool) {
-        for w in self.waiters.extract_if(.., |w| which(w)) {
-            let _ = w.reply.send(why.reply());
-        }
-    }
-
-    /// The last notice for `process`, the agent of terminal `t`, never reached it. If it is not seen now, that is
-    /// remembered until it is.
-    fn notice_lost(&mut self, t: TerminalId, process: AgentProcess) {
-        match self.mailbox.party_at(t) {
-            Some(p) if p.process == Some(process) => {
-                let id = p.id;
-                self.mailbox.notice_lost(id);
-                self.touch();
-            }
-            _ => {
-                self.lost.insert(t, process);
-            }
-        }
-    }
-
-    /// The last reply on `connection` was not written.
-    pub(super) fn undelivered(&mut self, connection: ConnectionId) {
-        let notice = self
-            .noticed
-            .iter()
-            .find(|(_, (c, _))| *c == connection)
-            .map(|(t, (_, process))| (*t, *process));
-        if let Some((t, process)) = notice {
-            self.noticed.remove(&t);
-            self.notice_lost(t, process);
-        }
-    }
-
-    /// The connection the last notice for terminal `t` went to.
-    #[cfg(test)]
-    pub(super) fn last_noticed(&self, t: TerminalId) -> Option<ConnectionId> {
-        self.noticed.get(&t).map(|(c, _)| *c)
-    }
-
-    #[cfg(test)]
-    pub(super) fn has_waiter(&self, t: TerminalId) -> bool {
-        self.waiters.iter().any(|w| w.terminal == t)
-    }
-
-    /// Gives every notice due at `now`: to an agent's waiter, or through `wake`. A notice waits until its agent can be
-    /// reached.
-    pub(super) fn give_notices(
-        &mut self,
-        now: (Instant, UnixMillis),
-        wake: impl Fn(TerminalId, AgentSessionId),
-    ) {
-        if !self.stale && self.wake_at.is_none_or(|at| at > now.0) {
-            return;
-        }
-        self.stale = false;
-        let due = self
-            .mailbox
-            .due_notices(now.1, reachable(&self.kinds, &self.waiters));
-        for p in due {
-            self.unsaved = true;
-            self.give_notice(p, &wake);
-        }
-        self.wake_at = self
-            .mailbox
-            .next_due(reachable(&self.kinds, &self.waiters))
-            .and_then(|due| {
-                let wait = std::time::Duration::from_millis(due.0.saturating_sub(now.1.0));
-                now.0.checked_add(wait)
-            });
-    }
-
-    fn give_notice(&mut self, p: PartyId, wake: impl Fn(TerminalId, AgentSessionId)) {
-        let Some(party) = self.mailbox.party(p) else {
-            return;
-        };
-        let (Some(t), Some(kind)) = (party.terminal, self.kind_of(party)) else {
-            return;
-        };
-        if !kind.waits {
-            if let Some(session) = party.session.clone() {
-                wake(t, session);
-            }
-            return;
-        }
-        let Some(i) = self.waiters.iter().position(|w| w.is_for(party)) else {
-            return;
-        };
-        // It exits with its notice, so nothing more is sent to it.
-        let w = self.waiters.swap_remove(i);
-        let notice = ControlReply::Notice {
-            text: MESSAGE_NOTICE.to_owned(),
-        };
-        if w.reply.send(notice).is_ok() {
-            self.noticed.insert(t, (w.connection, w.process));
-        } else {
-            self.mailbox.notice_lost(p);
-        }
-    }
-
-    /// When a notice is due next.
-    pub(in crate::router) fn deadline(&self) -> Option<Instant> {
-        self.wake_at
-    }
-}
-
-impl Waiter {
-    fn is_for(&self, p: &Party) -> bool {
-        p.terminal == Some(self.terminal) && p.process == Some(self.process)
-    }
-}
-
-/// Whether a notice for a party would reach it now.
-fn reachable<'a>(
-    kinds: &'a HashMap<AdapterId, Kind>,
-    waiters: &'a [Waiter],
-) -> impl Fn(&Party) -> bool + 'a {
-    move |p| {
-        kinds.get(&p.adapter).is_some_and(|k| {
-            k.on && if k.waits {
-                waiters.iter().any(|w| w.is_for(p))
-            } else {
-                p.session.is_some()
-            }
-        })
     }
 }
