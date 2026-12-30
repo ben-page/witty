@@ -18,8 +18,8 @@
 //!
 //! # Sending again
 //!
-//! A client may send a request again after a failed connect or the `restarting` error: it was not taken. After any
-//! other end of the connection it may have been carried out, so a message must not be sent again then. `List` and
+//! A client may send a request again after a failed connect, or a `restarting` or `busy` error: it was not taken. After
+//! any other end without a reply it may have been carried out, so a message must not be sent again then. `List` and
 //! `Wait` change nothing and can always be repeated.
 
 use std::path::{Path, PathBuf};
