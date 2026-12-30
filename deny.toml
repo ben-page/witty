@@ -93,13 +93,10 @@ skip = [
     { crate = "hashbrown", reason = "wgpu/naga 30 and egui-side crates use different hashbrown, foldhash and rustc-hash releases" },
     { crate = "foldhash", reason = "wgpu/naga 30 and egui-side crates use different hashbrown, foldhash and rustc-hash releases" },
     { crate = "rustc-hash", reason = "wgpu/naga 30 and egui-side crates use different hashbrown, foldhash and rustc-hash releases" },
-    # build-time tools (bindgen, libspa-sys, system-deps, criterion) pin older itertools, nom, shlex, toml and winnow
-    { crate = "itertools", reason = "build-time tools (bindgen, libspa-sys, system-deps, criterion) pin older itertools, nom, shlex, toml and winnow" },
-    { crate = "nom", reason = "build-time tools (bindgen, libspa-sys, system-deps, criterion) pin older itertools, nom, shlex, toml and winnow" },
-    { crate = "shlex", reason = "build-time tools (bindgen, libspa-sys, system-deps, criterion) pin older itertools, nom, shlex, toml and winnow" },
-    { crate = "toml", reason = "build-time tools (bindgen, libspa-sys, system-deps, criterion) pin older itertools, nom, shlex, toml and winnow" },
-    { crate = "toml_datetime", reason = "build-time tools (bindgen, libspa-sys, system-deps, criterion) pin older itertools, nom, shlex, toml and winnow" },
-    { crate = "winnow", reason = "build-time tools (bindgen, libspa-sys, system-deps, criterion) pin older itertools, nom, shlex, toml and winnow" },
+    # build-time tools (bindgen, libspa-sys, system-deps, criterion) pin older itertools, nom and shlex
+    { crate = "itertools", reason = "build-time tools (bindgen, libspa-sys, system-deps, criterion) pin older itertools, nom and shlex" },
+    { crate = "nom", reason = "build-time tools (bindgen, libspa-sys, system-deps, criterion) pin older itertools, nom and shlex" },
+    { crate = "shlex", reason = "build-time tools (bindgen, libspa-sys, system-deps, criterion) pin older itertools, nom and shlex" },
     # ahash, rand_core 0.9 and tempfile use getrandom 0.3 while ashpd uses 0.4
     { crate = "getrandom", reason = "ahash, rand_core 0.9 and tempfile use getrandom 0.3 while ashpd uses 0.4" },
     # png 0.18 pulls miniz_oxide 0.8 itself and 0.9 through flate2
