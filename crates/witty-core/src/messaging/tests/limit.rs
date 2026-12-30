@@ -224,10 +224,11 @@ fn a_question_ends_when_its_sender_exits_or_is_replaced() {
             Delivery::Failed(Undelivered::UserStopped),
             "{label}"
         );
-        assert_eq!(
-            m.answer(q.id, Answer::Continue, NOW),
-            Err(SendError::UnknownMessage)
-        );
+        // An agent that only left can still have its dialog on screen; the others can't.
+        let late = m.answer(q.id, Answer::Continue, NOW);
+        let left = label == "exits";
+        let want = [SendError::UnknownMessage, SendError::TooLate][usize::from(left)].clone();
+        assert_eq!(late, Err(want), "{label}");
         // Back again: Enter counts, and nobody is told that the user is being asked.
         assert_eq!(m.agent_seen(seen(1, "Encounters", 301, "s-a"), NOW), a);
         assert_eq!(m.agent_seen(seen(2, "Level map", 102, "s-b"), NOW), b);
@@ -291,4 +292,252 @@ fn continue_does_not_lift_a_stop_from_the_view() {
     );
     assert_eq!(state(&m, held), Delivery::Failed(Undelivered::UserStopped));
     assert_eq!(send(&mut m, a, b), Err(SendError::PairStopped));
+}
+
+/// `Encounters`, already stopped with `Loot`, has a dialog about `Level map` on screen. Its terminal
+/// stops being seen for a moment, so the held message fails.
+fn dialog_without_its_message() -> (Mailbox, [PartyId; 3], QuestionId) {
+    let (mut m, a, b, c) = three();
+    six(&mut m, a, c);
+    let q = asked(&mut m, a, c);
+    m.answer(q.id, Answer::Stop, NOW).unwrap();
+    six(&mut m, a, b);
+    let q = asked(&mut m, a, b);
+    let held = newest(&m).id;
+    m.agent_left(term(1));
+    assert_eq!(state(&m, held), Delivery::Failed(Undelivered::UserStopped));
+    assert_eq!(m.agent_seen(seen(1, "Encounters", 101, "s-a"), NOW), a);
+    assert_eq!(m.questions().count(), 0);
+    (m, [a, b, c], q.id)
+}
+
+#[test]
+fn no_in_a_dialog_whose_message_failed_still_stops_the_pair() {
+    let (mut m, [a, b, c], q) = dialog_without_its_message();
+    m.user_typed(term(1), true, NOW);
+    assert_eq!(m.answer(q, Answer::Stop, NOW), Ok(None));
+    assert_eq!(send(&mut m, a, b), Err(SendError::PairStopped));
+    assert_eq!(send(&mut m, b, a), Err(SendError::PairStopped));
+    assert_eq!(send(&mut m, a, c), Err(SendError::PairStopped));
+    // The dialog has gone: this Enter is meant for the agent.
+    m.user_typed(term(1), true, NOW);
+    sent(&mut m, a, b);
+    sent(&mut m, a, c);
+}
+
+#[test]
+fn no_given_while_the_agent_is_not_seen_stops_the_pair() {
+    let (mut m, a, b, _) = three();
+    six(&mut m, a, b);
+    let q = asked(&mut m, a, b);
+    m.agent_left(term(1));
+    assert_eq!(m.answer(q.id, Answer::Stop, NOW), Ok(None));
+    m.agent_seen(seen(1, "Encounters", 101, "s-a"), NOW);
+    assert_eq!(send(&mut m, a, b), Err(SendError::PairStopped));
+}
+
+#[test]
+fn no_in_a_dialog_that_a_join_made_redundant_stops_the_joined_pair() {
+    let (mut m, a, b, c) = three();
+    six(&mut m, a, b);
+    let first = asked(&mut m, a, b);
+    m.agent_left(term(2));
+    let new = m.agent_seen(seen(2, "Claude", 202, ""), NOW);
+    six(&mut m, new, c);
+    let q = asked(&mut m, new, c);
+    m.answer(q.id, Answer::Stop, NOW).unwrap();
+    six(&mut m, new, a);
+    let second = asked(&mut m, new, a);
+    assert_eq!(m.agent_seen(seen(2, "Level map", 202, "s-b"), NOW), b);
+    assert_eq!(m.questions().map(|q| q.id).collect::<Vec<_>>(), [first.id]);
+
+    m.user_typed(term(2), true, NOW);
+    assert_eq!(m.answer(second.id, Answer::Stop, NOW), Ok(None));
+    m.answer(first.id, Answer::Withdrawn, NOW).unwrap();
+    assert_eq!(send(&mut m, b, a), Err(SendError::PairStopped));
+    assert_eq!(send(&mut m, a, b), Err(SendError::PairStopped));
+    assert_eq!(send(&mut m, b, c), Err(SendError::PairStopped));
+}
+
+#[test]
+fn a_late_yes_sends_nothing_and_the_next_send_asks() {
+    let (mut m, [a, b, c], q) = dialog_without_its_message();
+    let before = m.messages().to_vec();
+    let refused = m.answer(q, Answer::Continue, NOW);
+    assert_eq!(refused, Err(SendError::TooLate));
+    assert!(refused.unwrap_err().to_string().contains("Send it again"));
+    assert_eq!(m.messages(), before);
+    asked(&mut m, a, b);
+    assert_eq!(send(&mut m, a, c), Err(SendError::PairStopped));
+}
+
+#[test]
+fn a_late_withdrawal_clears_the_dialog() {
+    let (mut m, [a, b, c], q) = dialog_without_its_message();
+    assert_eq!(m.answer(q, Answer::Withdrawn, NOW), Ok(None));
+    assert_eq!(
+        m.answer(q, Answer::Withdrawn, NOW),
+        Err(SendError::UnknownMessage)
+    );
+    let again = asked(&mut m, a, b);
+    m.answer(again.id, Answer::Withdrawn, NOW).unwrap();
+    m.user_typed(term(1), true, NOW);
+    sent(&mut m, a, b);
+    sent(&mut m, a, c);
+}
+
+#[test]
+fn a_dialog_whose_message_failed_does_not_block_a_new_question() {
+    let (mut m, [a, b, c], old) = dialog_without_its_message();
+    let new = asked(&mut m, b, a);
+    assert_eq!(send(&mut m, a, b), Err(SendError::AlreadyAsking));
+    m.answer(new.id, Answer::Continue, NOW).unwrap().unwrap();
+    // The old one is still on screen.
+    m.user_typed(term(1), true, NOW);
+    assert_eq!(send(&mut m, a, c), Err(SendError::PairStopped));
+    m.answer(old, Answer::Stop, NOW).unwrap();
+    assert_eq!(send(&mut m, b, a), Err(SendError::PairStopped));
+}
+
+#[test]
+fn a_dialog_goes_with_its_process() {
+    type Step = fn(&mut Mailbox);
+    let ends: [(&str, Step); 4] = [
+        ("another process of the session", |m| {
+            m.agent_seen(seen(1, "Encounters", 301, "s-a"), NOW);
+        }),
+        ("another process, then its session", |m| {
+            m.agent_seen(seen(1, "Encounters", 301, ""), NOW);
+            m.agent_seen(seen(1, "Encounters", 301, "s-a"), NOW);
+        }),
+        ("the session in another terminal", |m| {
+            m.agent_left(term(1));
+            m.agent_seen(seen(7, "Encounters", 0, "s-a"), NOW);
+        }),
+        ("the terminal closes", |m| {
+            m.terminal_closed(term(1), NOW);
+            m.agent_seen(seen(1, "Encounters", 301, "s-a"), NOW);
+        }),
+    ];
+    for (label, end) in ends {
+        let (mut m, [a, b, c], q) = dialog_without_its_message();
+        end(&mut m);
+        let t = m.party(a).unwrap().terminal.unwrap();
+        m.user_typed(t, true, NOW);
+        sent(&mut m, a, b);
+        sent(&mut m, a, c);
+        assert_eq!(
+            m.answer(q, Answer::Stop, NOW),
+            Err(SendError::UnknownMessage),
+            "{label}"
+        );
+    }
+}
+
+#[test]
+fn a_dialog_stays_while_its_process_may_still_run() {
+    let orders: [&[(u32, &str)]; 3] = [
+        &[(0, ""), (101, "s-a")],
+        &[(0, "s-a")],
+        // `/clear`: the same process in a new session.
+        &[(101, "s-new")],
+    ];
+    for order in orders {
+        let (mut m, [a, b, c], q) = dialog_without_its_message();
+        m.agent_left(term(1));
+        for &(pid, session) in order {
+            m.agent_seen(seen(1, "Encounters", pid, session), NOW);
+            m.user_typed(term(1), true, NOW);
+        }
+        assert_eq!(m.answer(q, Answer::Stop, NOW), Ok(None), "{order:?}");
+        assert_eq!(send(&mut m, a, b), Err(SendError::PairStopped), "{order:?}");
+        assert_eq!(send(&mut m, a, c), Err(SendError::PairStopped), "{order:?}");
+    }
+}
+
+#[test]
+fn a_dialog_follows_its_process_when_its_session_also_runs_elsewhere() {
+    let (mut m, a, b, _) = three();
+    six(&mut m, a, b);
+    m.agent_seen(seen(9, "Encounters", 109, "s-a"), NOW);
+    let q = asked(&mut m, a, b);
+    m.agent_left(term(1));
+    assert_eq!(m.party_at(term(9)).unwrap().id, a, "joined to its twin");
+    let back = m.agent_seen(seen(1, "Encounters", 101, "s-a"), NOW);
+    assert_ne!(back, a);
+    m.answer(q.id, Answer::Stop, NOW).unwrap();
+    assert_eq!(send(&mut m, back, b), Err(SendError::PairStopped));
+}
+
+#[test]
+fn a_dialog_stays_when_the_twin_of_its_agent_exits_and_returns() {
+    let (mut m, a, b, _) = three();
+    six(&mut m, a, b);
+    m.agent_seen(seen(9, "Encounters", 109, "s-a"), NOW);
+    let q = asked(&mut m, a, b);
+    m.agent_left(term(1));
+    m.agent_left(term(9));
+    m.agent_seen(seen(9, "Encounters", 209, "s-a"), NOW);
+    let back = m.agent_seen(seen(1, "Encounters", 101, "s-a"), NOW);
+    m.answer(q.id, Answer::Stop, NOW).unwrap();
+    assert_eq!(send(&mut m, back, b), Err(SendError::PairStopped));
+}
+
+#[test]
+fn a_stop_after_the_held_message_and_its_receiver_went_outlives_both() {
+    let (mut m, [a, b, c], q) = dialog_without_its_message();
+    let d = m.agent_seen(seen(4, "Four", 104, "s-d"), NOW);
+    m.terminal_closed(term(2), NOW);
+    for _ in 0..MAX_KEPT_MESSAGES {
+        m.user_typed(term(3), true, NOW);
+        sent(&mut m, c, d);
+        m.read(d);
+    }
+    assert!(m.messages().iter().all(|m| m.to == d));
+    m.answer(q, Answer::Stop, NOW).unwrap();
+    assert_eq!(m.agent_seen(seen(5, "Level map", 502, "s-b"), NOW), b);
+    assert_eq!(send(&mut m, a, b), Err(SendError::PairStopped));
+}
+
+#[test]
+fn late_dialogs_do_not_pile_up() {
+    let (mut m, a, b, _) = three();
+    six(&mut m, a, b);
+    let mut asked_ids = Vec::new();
+    for _ in 0..30 {
+        asked_ids.push(asked(&mut m, a, b).id);
+        m.agent_left(term(1));
+        m.agent_seen(seen(1, "Encounters", 101, "s-a"), NOW);
+    }
+    let held = asked(&mut m, a, b);
+    assert_eq!(m.dialogs.len(), 21, "20 late ones and the open one");
+    assert_eq!(
+        m.answer(asked_ids[9], Answer::Stop, NOW),
+        Err(SendError::UnknownMessage),
+        "the oldest go first"
+    );
+    m.user_typed(term(1), true, NOW);
+    assert_eq!(m.pairs().next().unwrap().count, 6, "still ignored");
+    assert!(m.answer(held.id, Answer::Continue, NOW).unwrap().is_some());
+    m.terminal_closed(term(1), NOW);
+    assert!(m.dialogs.is_empty());
+}
+
+#[test]
+fn no_dialog_is_remembered_after_a_restore() {
+    let (mut m, a, b, _) = three();
+    six(&mut m, a, b);
+    let q = asked(&mut m, a, b);
+    let mut m = Mailbox::restore(m.saved(), 6);
+    m.keep_terminals(|_| true);
+    m.agent_seen(seen(1, "Encounters", 101, "s-a"), NOW);
+    m.agent_seen(seen(2, "Level map", 102, "s-b"), NOW);
+    assert_eq!(
+        m.answer(q.id, Answer::Stop, NOW),
+        Err(SendError::UnknownMessage)
+    );
+    let again = asked(&mut m, a, b);
+    m.answer(again.id, Answer::Withdrawn, NOW).unwrap();
+    m.user_typed(term(1), true, NOW);
+    sent(&mut m, a, b);
 }

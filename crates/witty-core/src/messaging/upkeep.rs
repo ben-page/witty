@@ -14,10 +14,11 @@ const MAX_DEPARTED: usize = 200;
 impl Mailbox {
     /// Restores the invariants after a change, and drops what is past the caps or needed no more.
     pub(super) fn tidy(&mut self) {
-        // The dialog went with the agent that showed it.
+        // No one waits for the answer to a held message whose sender has gone.
         let open: HashSet<PartyId> = self.open_parties().map(|p| p.id).collect();
-        self.end_questions(&Undelivered::UserStopped, |from, _| !open.contains(&from));
+        self.fail_held(&Undelivered::UserStopped, |from, _| !open.contains(&from));
         self.join_twins();
+        self.trim_dialogs();
         self.trim_messages();
         let named: HashSet<PartyId> = self
             .messages
@@ -29,6 +30,7 @@ impl Mailbox {
                 };
                 from.into_iter().chain([m.to])
             })
+            .chain(self.dialogs.iter().flat_map(|d| [d.from, d.to]))
             .collect();
         self.drop_unneeded(&named);
     }
@@ -50,8 +52,8 @@ impl Mailbox {
     }
 
     /// Drops the parties and pairs that nothing needs. A party that is not open stays while a message
-    /// in `named` names it, while it is the last agent of its terminal, or while it could come back to
-    /// a pair the user stopped.
+    /// or a dialog names it (`named`), while it is the last agent of its terminal, or while it could come
+    /// back to a pair the user stopped.
     fn drop_unneeded(&mut self, named: &HashSet<PartyId>) {
         loop {
             let before = self.parties.len();

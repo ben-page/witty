@@ -117,7 +117,8 @@ pub enum Undelivered {
     SessionChanged,
     /// The user discarded it.
     Discarded,
-    /// The user did not let the pair continue, or the question went away unanswered.
+    /// It was held for a question, and the user did not let the pair continue, the question went away
+    /// unanswered, or the sender left before the answer.
     UserStopped,
     /// The receiver could not be woken; the reason is one line of at most [`MAX_WAKE_REASON`](super::MAX_WAKE_REASON)
     /// characters.
@@ -172,7 +173,7 @@ pub enum Answer {
     Continue,
     /// The user stops the pair.
     Stop,
-    /// No one answered. The next send asks again.
+    /// No one answered, and the dialog has gone. The next send asks again.
     Withdrawn,
 }
 
@@ -210,11 +211,16 @@ pub enum SendError {
     /// Messages are off for the sender or the receiver.
     #[error("Messages are turned off for you or that agent. Ask the user to turn them on.")]
     TurnedOff,
-    /// There is no such message for the caller to answer, or no such open question.
+    /// There is no such message for the caller to answer, or no such question.
     #[error(
         "There is no message with that id for you to answer. Use the id of a message that another agent sent you."
     )]
     UnknownMessage,
+    /// The user's Yes came after the held message had failed.
+    #[error(
+        "The user's answer came after the question had ended, so your message was not sent. Send it again."
+    )]
+    TooLate,
     /// The sender of the message being answered is not open.
     #[error("The agent that sent that message is no longer open, so your reply was not sent.")]
     SenderGone,

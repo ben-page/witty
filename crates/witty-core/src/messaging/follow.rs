@@ -5,7 +5,8 @@ use std::collections::BTreeSet;
 
 use super::party::{Entry, Presence, clean_line, clean_name, clean_tab_name};
 use super::{
-    Delivery, Mailbox, Pair, PairStop, Party, PartyId, SeenAgent, Sender, Undelivered, pair,
+    AgentProcess, Delivery, Mailbox, Pair, PairStop, Party, PartyId, SeenAgent, Sender,
+    Undelivered, pair,
 };
 use crate::agent::{AdapterId, AgentSessionId};
 use crate::ids::TerminalId;
@@ -53,6 +54,12 @@ impl Mailbox {
         for p in ended {
             self.process_ended(p);
         }
+        // Their session runs here now, so the process they had elsewhere has ended.
+        let moved: Vec<(PartyId, Option<AgentProcess>)> = returning
+            .iter()
+            .filter_map(|p| Some((*p, self.party(*p)?.process)))
+            .collect();
+        self.close_dialogs(|d| d.terminal != t && moved.contains(&(d.from, d.process)));
         let same: BTreeSet<PartyId> = current
             .into_iter()
             .chain(self.unidentified(&seen, session.as_ref()))
@@ -89,6 +96,7 @@ impl Mailbox {
             },
         );
         self.replace_others_in(t, id, now);
+        self.claim_dialogs(t, id, seen.process);
         self.tidy();
         id
     }
@@ -103,10 +111,10 @@ impl Mailbox {
     }
 
     /// The process that `p` ran in is gone, though its session goes on in another: a notice went with
-    /// it, and so did the dialog of a question.
+    /// it, and no one waits for its held message.
     fn process_ended(&mut self, p: PartyId) {
         self.announce_again(p);
-        self.end_questions(&Undelivered::UserStopped, |from, _| from == p);
+        self.fail_held(&Undelivered::UserStopped, |from, _| from == p);
     }
 
     /// The party that is certainly the agent seen: the one with its process, else the one open in its
@@ -188,8 +196,8 @@ impl Mailbox {
     }
 
     /// The agent in terminal `t` exited. Its mail waits for the same process or session, or goes to
-    /// the one other terminal where the session runs. A question it asked ends as if withdrawn, so
-    /// [`answer`](Self::answer) no longer knows it.
+    /// the one other terminal where the session runs. A message held for a question of it fails, but
+    /// the dialog may still be on screen, so [`answer`](Self::answer) still knows the question.
     pub fn agent_left(&mut self, t: TerminalId) {
         for e in self.parties.values_mut().filter(|e| e.is_open_in(t)) {
             e.presence = Presence::Away;
@@ -212,12 +220,13 @@ impl Mailbox {
             }
         }
         self.fail_closed(&closed, &Undelivered::Closed, now);
+        self.close_dialogs(|d| d.terminal == t);
         self.tidy();
     }
 
     /// Fails what is unread by, or held for a question of, the parties in `closed`.
     fn fail_closed(&mut self, closed: &[PartyId], why: &Undelivered, now: UnixMillis) {
-        self.end_questions(why, |from, _| closed.contains(&from));
+        self.fail_held(why, |from, _| closed.contains(&from));
         self.join_twins();
         for &p in closed {
             // One that is open again has become one with its twin, under this id.
@@ -283,6 +292,7 @@ impl Mailbox {
         for p in waiting {
             self.announce_again(p);
         }
+        self.close_dialogs(|d| !live(d.terminal));
         self.tidy();
     }
 
@@ -319,8 +329,15 @@ impl Mailbox {
                 ..pair
             });
         }
-        self.end_questions(&Undelivered::UserStopped, |from, to| from == to);
-        self.end_repeated_questions();
+        for d in &mut self.dialogs {
+            for p in [&mut d.from, &mut d.to] {
+                if *p == old {
+                    *p = new;
+                }
+            }
+        }
+        self.fail_held(&Undelivered::UserStopped, |from, to| from == to);
+        self.fail_repeated();
         self.parties.remove(&old);
     }
 

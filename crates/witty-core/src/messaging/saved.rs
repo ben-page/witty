@@ -51,8 +51,9 @@ impl Mailbox {
     /// The mailbox as `saved` left it, with every agent away until it is seen. Then call
     /// [`keep_terminals`](Self::keep_terminals).
     ///
-    /// A message that was held for a question fails without stopping its pair: the dialog went with
-    /// the old server, and the next send asks again.
+    /// A message that was held for a question fails without stopping its pair, and the next send asks
+    /// again. No dialog is remembered, even if one is still on screen: its answer is unknown, and Enter
+    /// there counts as any other.
     ///
     /// Of a damaged file it drops records with an impossible or repeated id (the first one stays), and
     /// messages and pairs of agents that are missing; over-long texts and lists are cut.

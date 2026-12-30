@@ -9,11 +9,12 @@
 //! A message belongs to a [`Party`], one agent, and not to its terminal. See [`Mailbox::agent_seen`]
 //! for how an agent is followed.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ids::{IdGen, TerminalId};
 use crate::time::UnixMillis;
 
+mod dialog;
 mod follow;
 mod message;
 mod notice;
@@ -30,6 +31,7 @@ pub use pair::{Pair, PairStop};
 pub use party::{AgentProcess, Party, PartyId, SeenAgent};
 pub use saved::SavedMailbox;
 
+use dialog::Dialog;
 use party::Entry;
 
 /// Longest message text, in bytes.
@@ -41,18 +43,12 @@ pub const MAX_KEPT_MESSAGES: usize = 500;
 /// Longest reason kept for a failed wake, in characters.
 pub const MAX_WAKE_REASON: usize = 256;
 
-/// An open question. The held message says between whom.
-#[derive(Debug)]
-struct Held {
-    id: QuestionId,
-    message: MessageId,
-}
-
 /// Every message, the agents they are between, and what the user allowed.
 ///
 /// Invariants, between calls: the parties of every message and pair are known, and `messages` is in id
-/// order. A [`Delivery::NotSent`] message has one open question, its sender is open, and a pair has at
-/// most one. A party that is not open never has the session of exactly one that is.
+/// order. A [`Delivery::NotSent`] message has one dialog, its sender is open, and a pair has at most one
+/// such message. The parties of every dialog are known. A party that is not open never has the session
+/// of exactly one that is.
 #[derive(Debug)]
 pub struct Mailbox {
     pause_after: u8,
@@ -63,7 +59,8 @@ pub struct Mailbox {
     messages: Vec<AgentMessage>,
     /// By the two ids in order.
     pairs: BTreeMap<(PartyId, PartyId), Pair>,
-    questions: Vec<Held>,
+    /// Oldest first.
+    dialogs: Vec<Dialog>,
     /// The user's last key in each terminal, while it can still hold a notice.
     last_keys: BTreeMap<TerminalId, UnixMillis>,
     changed: BTreeSet<MessageId>,
@@ -81,7 +78,7 @@ impl Mailbox {
             parties: BTreeMap::new(),
             messages: Vec::new(),
             pairs: BTreeMap::new(),
-            questions: Vec::new(),
+            dialogs: Vec::new(),
             last_keys: BTreeMap::new(),
             changed: BTreeSet::new(),
         }
@@ -107,11 +104,6 @@ impl Mailbox {
     /// The pairs that have a count or a stop.
     pub fn pairs(&self) -> impl Iterator<Item = &Pair> {
         self.pairs.values()
-    }
-
-    /// The questions the user has not answered yet.
-    pub fn questions(&self) -> impl Iterator<Item = Question> {
-        self.questions.iter().filter_map(|q| self.question(q))
     }
 
     /// Sends `text` from one open agent to another.
@@ -173,6 +165,12 @@ impl Mailbox {
             return Err(SendError::TooLong);
         }
         self.may_write(from, to)?;
+        let Some((terminal, process)) = self
+            .party(from)
+            .and_then(|p| Some((p.terminal?, p.process)))
+        else {
+            return Err(SendError::UnknownAgent);
+        };
         let (count, stopped) = self
             .pairs
             .get(&pair::key(from, to))
@@ -204,7 +202,14 @@ impl Mailbox {
         });
         let outcome = if ask {
             let id = self.question_ids.next();
-            self.questions.push(Held { id, message });
+            self.dialogs.push(Dialog {
+                id,
+                message,
+                from,
+                to,
+                terminal,
+                process,
+            });
             SendOutcome::Ask(Question { id, from, to, text })
         } else {
             self.pair_mut(from, to).count += 1;
@@ -245,39 +250,47 @@ impl Mailbox {
             .count()
     }
 
-    /// Ends question `q`. `Continue` sends the held message, returns its id and starts the pair's
-    /// count again with it. The other answers send nothing and return `None`.
+    /// Ends question `q`: call it once for each, with `Withdrawn` when its dialog went away unanswered.
+    /// `Continue` sends the held message, returns its id and starts the pair's count again with it. The
+    /// other answers send nothing and return `None`.
+    ///
+    /// The held message can fail before the answer comes, when its sender was not seen for a moment or
+    /// was joined to another agent. `Stop` still stops the pair then.
     ///
     /// # Errors
-    /// `UnknownMessage` if `q` is not open. After `Continue`, `UnknownAgent` or `TurnedOff` if the
-    /// message can no longer be sent, or `PairStopped` if the user stopped the pair in Witty's views
-    /// meanwhile, since only the views lift that; the message then counts as failed.
+    /// `UnknownMessage` if `q` was answered, or its dialog went with its process or its terminal.
+    /// `TooLate` for `Continue` if the held message has failed: nothing is sent, and the next send asks
+    /// again. After `Continue`, `UnknownAgent` or `TurnedOff` if the message can no longer be sent, or
+    /// `PairStopped` if the user stopped the pair in Witty's views meanwhile, since only the views lift
+    /// that; the message then counts as failed.
     pub fn answer(
         &mut self,
         q: QuestionId,
         a: Answer,
         now: UnixMillis,
     ) -> Result<Option<MessageId>, SendError> {
-        let question = self
-            .questions
-            .iter()
-            .find(|h| h.id == q)
-            .and_then(|h| Some((h.message, self.between(h)?)));
-        let Some((message, (from, to))) = question else {
+        let Some(i) = self.dialogs.iter().position(|d| d.id == q) else {
             return Err(SendError::UnknownMessage);
         };
-        self.questions.retain(|h| h.id != q);
+        let dialog = self.dialogs.remove(i);
+        let held = self.is_held(&dialog);
+        let Dialog {
+            message, from, to, ..
+        } = dialog;
         let failed = |why| Delivery::Failed(why);
+        if held && a != Answer::Continue {
+            self.set_state(message, failed(Undelivered::UserStopped));
+        }
         let answer = match a {
-            Answer::Withdrawn => {
-                self.set_state(message, failed(Undelivered::UserStopped));
-                Ok(None)
-            }
+            Answer::Withdrawn => Ok(None),
             Answer::Stop => {
-                self.set_state(message, failed(Undelivered::UserStopped));
-                self.pair_mut(from, to).stop(PairStop::Asked(from));
+                // They can have become one agent since.
+                if from != to {
+                    self.pair_mut(from, to).stop(PairStop::Asked(from));
+                }
                 Ok(None)
             }
+            Answer::Continue if !held => Err(SendError::TooLate),
             Answer::Continue => match self.may_continue(from, to) {
                 Ok(()) => {
                     let pair = self.pair_mut(from, to);
@@ -318,8 +331,9 @@ impl Mailbox {
 
     /// The user pressed a key in terminal `t`; `enter` if it was Enter. Any key holds notices there
     /// for 5 seconds. Enter also restarts the counts of the agent in `t` and lifts the stops that
-    /// were answered there. While a question is open in `t`, Enter belongs to the dialog and does
-    /// neither: it may be the answer No.
+    /// were answered there. While a dialog may be on screen in `t`, Enter belongs to it and does
+    /// neither: it may be the answer No. That lasts until [`answer`](Self::answer), whether or not the
+    /// dialog's message is still held.
     pub fn user_typed(&mut self, t: TerminalId, enter: bool, now: UnixMillis) {
         self.last_keys.insert(t, now);
         if !enter {
@@ -328,8 +342,7 @@ impl Mailbox {
         let Some(p) = self.party_at(t).map(|p| p.id) else {
             return;
         };
-        let mut asking = self.questions.iter().filter_map(|h| self.between(h));
-        if asking.any(|(from, _)| from == p) {
+        if self.dialogs.iter().any(|d| d.terminal == t) {
             return;
         }
         for pair in self.pairs.values_mut().filter(|pair| pair.has(p)) {
@@ -388,71 +401,10 @@ impl Mailbox {
         }
     }
 
-    fn question(&self, held: &Held) -> Option<Question> {
-        let (from, to) = self.between(held)?;
-        let text = self.message(held.message)?.text.clone();
-        Some(Question {
-            id: held.id,
-            from,
-            to,
-            text,
-        })
-    }
-
-    /// The sender and the receiver of a held message.
-    fn between(&self, held: &Held) -> Option<(PartyId, PartyId)> {
-        let m = self.message(held.message)?;
-        match m.from {
-            Sender::Agent(from) => Some((from, m.to)),
-            Sender::Witty => None,
-        }
-    }
-
-    fn is_asking(&self, a: PartyId, b: PartyId) -> bool {
-        self.questions
-            .iter()
-            .filter_map(|h| self.between(h))
-            .any(|(from, to)| pair::key(from, to) == pair::key(a, b))
-    }
-
     fn pair_mut(&mut self, a: PartyId, b: PartyId) -> &mut Pair {
         self.pairs
             .entry(pair::key(a, b))
             .or_insert_with(|| Pair::new(a, b))
-    }
-
-    /// Ends the questions whose sender and receiver `which` picks, failing their messages with `why`.
-    fn end_questions(&mut self, why: &Undelivered, which: impl Fn(PartyId, PartyId) -> bool) {
-        let mut ended = Vec::new();
-        let mut questions = std::mem::take(&mut self.questions);
-        questions.retain(|h| {
-            let ends = self.between(h).is_none_or(|(from, to)| which(from, to));
-            if ends {
-                ended.push(h.message);
-            }
-            !ends
-        });
-        self.questions = questions;
-        for message in ended {
-            self.set_state(message, Delivery::Failed(why.clone()));
-        }
-    }
-
-    /// Of several questions about one pair, which a join can leave, keeps the oldest.
-    fn end_repeated_questions(&mut self) {
-        let mut asked = HashSet::new();
-        let mut repeated = Vec::new();
-        for h in &self.questions {
-            if let Some((from, to)) = self.between(h)
-                && !asked.insert(pair::key(from, to))
-            {
-                repeated.push(h.message);
-            }
-        }
-        self.questions.retain(|h| !repeated.contains(&h.message));
-        for message in repeated {
-            self.set_state(message, Delivery::Failed(Undelivered::UserStopped));
-        }
     }
 }
 
