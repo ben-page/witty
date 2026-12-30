@@ -33,7 +33,7 @@ The terminal protocol carries no additional copy of the screen for this purpose.
 
 AccessKit Unix 0.24.2 uses zbus 5.19 while the latency tool uses zbus 6. This exception to
 ADR-0021 covers the accessibility adapter in the client only. Keep the tray and server
-independent of this adapter. Allow duplicate zbus and zbus_macros only at 5.19.1.
+independent of this adapter. Allow duplicate zbus and zbus_macros only at 5.19.2.
 The zvariant, zbus_names and zvariant_derive crates moved into zbus 6. Allow only their
 maintenance advisories RUSTSEC-2026-0370, RUSTSEC-2026-0371 and RUSTSEC-2026-0372.
 Remove all five exceptions when the adapter upgrades and the dependency trees converge.
@@ -45,3 +45,8 @@ Remove all five exceptions when the adapter upgrades and the dependency trees co
   The previous rule was
 
   > Allow duplicate zbus and zbus_macros only at 5.19.0.
+- 2026-12-30 (#776). In Consequences, the duplicate allowances follow the patched
+  AccessKit dependency for [RUSTSEC-2026-0740](https://rustsec.org/advisories/RUSTSEC-2026-0740) and
+  [RUSTSEC-2026-0741](https://rustsec.org/advisories/RUSTSEC-2026-0741). The previous rule was
+
+  > Allow duplicate zbus and zbus_macros only at 5.19.1.
