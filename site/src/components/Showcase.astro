@@ -1,6 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
 import Icon from './Icon.astro';
+import GitTools from './GitTools.astro';
 import { BASE, REPO_URL } from '../../site.config.mjs';
 import { features, featureUrl, type Feature } from '../data/features';
 import data from '../data/release.json';
@@ -25,7 +26,7 @@ const commands = ['git clone ' + REPO_URL + '.git', 'cd witty', 'scripts/install
       <header>
         <div>
           <h1>{heading}<span aria-hidden="true"></span></h1>
-          <p>Switch projects, see who needs you and review what your agents changed.</p>
+          <p>Keep projects in one window, see who needs you and review what your agents changed.</p>
         </div>
         <div class="get">
           {source
@@ -46,8 +47,11 @@ const commands = ['git clone ' + REPO_URL + '.git', 'cd witty', 'scripts/install
       <section class="feature" aria-label={feature.name}>
         <div class="points" role="radiogroup" aria-label="Feature previews" style={`--rows: ${feature.points.length}`}>
           {feature.points.map(([icon, label, detail, link, name], i) => {
-            const { wide, narrow, alt, caption } = preview(name);
-            const guide = name === 'messaging' ? 'Follow progress' : name === 'protocols' ? 'Test report' : 'Read the guide';
+            const images = preview(name);
+            const [first] = images;
+            const caption = name === 'overview' ? 'Example · 3 projects, 8 terminals'
+              : first.wide.file.endsWith('.svg') ? 'How it works' : 'Witty · Scripted example';
+            const guide = name === 'protocols' ? 'Test report' : 'Read the guide';
             return (
               <article>
                 <div class="point">
@@ -61,19 +65,26 @@ const commands = ['git clone ' + REPO_URL + '.git', 'cd witty', 'scripts/install
                   </h2>
                   <p id={name + '-detail'}>{detail}</p>
                 </div>
-                <figure style={`--image-ratio: ${wide.width / wide.height}`}>
-                  <a href={BASE + wide.file} aria-label={'Enlarge preview for ' + label}>
-                    {wide.file.endsWith('.svg')
-                      ? <img src={BASE + wide.file} width={wide.width} height={wide.height} alt={alt} />
-                      : <picture>
-                          {narrow && <source media="(max-width: 640px)" srcset={BASE + narrow.file}
-                            width={narrow.width} height={narrow.height} />}
-                          <img src={BASE + wide.file} width={wide.width} height={wide.height} alt={alt} />
-                        </picture>}
-                    <Icon name="expand" />
-                  </a>
+                <figure class:list={{ pair: images.length > 1 }} style={`--image-ratio: ${first.wide.width / first.wide.height}`}>
+                  {images.map(({ wide, narrow, alt, label: comparison }) => (
+                    <div class="frame">
+                      {comparison && <strong>{comparison}</strong>}
+                      <a href={BASE + wide.file} aria-label={'Enlarge preview for ' + (comparison || label)}>
+                        {wide.file.endsWith('.svg')
+                          ? <img src={BASE + wide.file} width={wide.width} height={wide.height} alt={alt} />
+                          : <picture>
+                              {narrow && <source media="(max-width: 640px)" srcset={BASE + narrow.file}
+                                width={narrow.width} height={narrow.height} />}
+                              <img src={BASE + wide.file} width={wide.width} height={wide.height} alt={alt} />
+                            </picture>}
+                        <Icon name="expand" />
+                      </a>
+                    </div>
+                  ))}
                   <figcaption>
-                    <span>{caption}</span>
+                    {feature.slug === 'git'
+                      ? <a href="#git-tools">All Git tools ↓</a>
+                      : <span>{caption}</span>}
                     <a href={link} aria-label={guide + ' — ' + label}>
                       {guide}
                       <Icon name="external" size={14} />
@@ -91,6 +102,7 @@ const commands = ['git clone ' + REPO_URL + '.git', 'cd witty', 'scripts/install
     </div>
   </div>
 
+  {feature.slug === 'git' && <GitTools />}
   <section id="install">
     <div class="wrap">
       <div>
@@ -123,9 +135,9 @@ const commands = ['git clone ' + REPO_URL + '.git', 'cd witty', 'scripts/install
   .stage { position: relative; isolation: isolate; }
   .stage::before {
     position: absolute; content: ""; z-index: -1; inset: 0;
-    background: radial-gradient(circle, #a4afca40 1px, transparent 1.2px) center / 19px 19px,
-      radial-gradient(ellipse at 78% 53%, #44588745, transparent 50%);
-    mask-image: radial-gradient(ellipse 50% 64% at 80% 62%, black 20%, transparent 96%);
+    background: radial-gradient(ellipse 43% 43% at 91% 30%, #bc6c2654, transparent 85%),
+      radial-gradient(ellipse 48% 46% at 70% 89%, #36537c75, transparent 85%);
+    mask-image: linear-gradient(transparent, black 25%, black 87%, transparent);
   }
   .feature { padding: clamp(24px, 4.2vh, 48px) 0 clamp(40px, 7vh, 90px); }
   .points, #install .wrap { display: grid; grid-template-columns: 42fr 58fr; align-items: center; column-gap: 5%; }
@@ -145,11 +157,14 @@ const commands = ['git clone ' + REPO_URL + '.git', 'cd witty', 'scripts/install
   .points p { margin-top: 5px; font-size: 15px; line-height: 1.47; }
   .related { flex-wrap: wrap; gap: 10px 22px; font-size: 14px; margin: 12px 0 0 41px; }
   figure { min-width: 0; width: min(100%, max(520px, 72vh)); justify-self: end; }
-  figure > a { position: relative; display: block; border-radius: 12px; border: 1px solid #48484f; box-shadow: 0 18px 36px #0004; cursor: zoom-in; }
+  .frame a { position: relative; display: block; border-radius: 12px; border: 1px solid #48484f; box-shadow: 0 18px 36px #0004; cursor: zoom-in; }
+  .frame strong { display: block; margin-bottom: 8px; color: var(--ink); font-size: 15px; font-weight: 560; }
+  .frame + .frame { margin-top: 20px; }
+  .pair .frame a :global(svg) { width: 14px; height: 14px; top: 50%; bottom: auto; transform: translateY(-50%); }
   figure img { width: 100%; height: auto; border-radius: 11px; }
-  figure > a :global(svg) { position: absolute; bottom: 10px; right: 10px; color: white; background: #121214dc; padding: 6px; border-radius: 5px; box-sizing: content-box; }
-  figure > a:hover { border-color: var(--accent); }
-  figcaption { display: flex; align-items: center; justify-content: space-between; color: #9e9ea9; margin-top: 10px; font-size: 13px; }
+  .frame a :global(svg) { position: absolute; bottom: 10px; right: 10px; color: white; background: #121214dc; padding: 6px; border-radius: 5px; box-sizing: content-box; }
+  .frame a:hover { border-color: var(--accent); }
+  figcaption { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; color: #9e9ea9; margin-top: 10px; font-size: 13px; }
   figcaption a { position: relative; display: inline-flex; align-items: center; gap: 6px; text-decoration: none; color: #c4c4cc; }
   figcaption a::before { content: ""; position: absolute; inset: -7px 0; }
   @media (min-width: 901px) {
@@ -160,7 +175,7 @@ const commands = ['git clone ' + REPO_URL + '.git', 'cd witty', 'scripts/install
     figure { display: none; grid-column: 2; grid-row: 1 / span var(--rows); }
     article:has(:checked) figure { display: block; }
     /* Hold the rows still when a wrapped tab bar makes one capture taller. */
-    figure > a { max-width: calc(75% * var(--image-ratio)); margin-inline: auto; }
+    figure:not(.pair) .frame a { max-width: calc(75% * var(--image-ratio)); margin-inline: auto; }
   }
   #install { border-top: 1px solid var(--line); padding: 60px 0; }
   #install p { margin: 16px 0; }
@@ -192,7 +207,7 @@ const commands = ['git clone ' + REPO_URL + '.git', 'cd witty', 'scripts/install
     input, label::after, label :global(svg:last-child) { display: none; }
     label { cursor: auto; }
     figure { width: 100%; }
-    .stage::before { mask-image: linear-gradient(90deg, transparent 40%, black); opacity: .35; }
+    .stage::before { max-height: 950px; opacity: .7; }
   }
   @media (max-width: 650px) {
     header { flex-direction: column; align-items: start; gap: 16px; }

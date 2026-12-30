@@ -66,7 +66,8 @@ test('every_point_selects_a_distinct_preview_and_links_to_its_guide', () => {
       const [figure] = elements(point, 'figure');
       const [image] = elements(figure, 'img');
       assert.ok(attr(image, 'alt')?.trim());
-      const [full, guide] = elements(figure, 'a');
+      const [full] = elements(figure, 'a');
+      const guide = elements(elements(figure, 'figcaption')[0], 'a').at(-1);
       assert.equal(attr(full, 'href'), attr(image, 'src'));
       assert.match(attr(guide, 'href'), /\/docs\/|\/issues\//);
       previews.add(attr(image, 'src'));
@@ -137,4 +138,47 @@ test('the_terminal_page_links_the_measurement_and_the_later_resize_support', () 
   const links = elements(topicPage('terminal'), 'a').map(a => attr(a, 'href'));
   assert.ok(links.includes(REPO_URL + '/blob/main/docs/engineering/terminal-ninja.md'));
   assert.ok(links.includes(REPO_URL + '/blob/main/crates/witty-vt/tests/sequences/size_reports.rs'));
+});
+
+test('single_window_keeps_project_context_visible_across_workspaces', () => {
+  const [first] = elements(page, 'article');
+  const copy = text(first) + ' ' + attr(elements(first, 'img')[0], 'alt');
+  for (const term of ['Single window', 'tabs', 'panes', 'Harbor', 'Storefront', 'Docs']) {
+    assert.ok(copy.includes(term), term);
+  }
+});
+
+test('git_shows_the_workflow_and_indexes_the_other_tools', () => {
+  const view = topicPage('git');
+  const copy = text(elements(view, 'main')[0]).toLowerCase();
+  for (const word of ['merge', 'interactive rebase', 'stage', 'hunks', 'file browser', 'worktree',
+    'blame', 'conflicts', 'cherry-pick', 'stash', 'reflog', 'bisect', 'patch', 'submodule',
+    'git lfs', 'github', 'gitlab', 'pull requests']) {
+    assert.ok(copy.includes(word), word);
+  }
+  const previews = elements(view, 'img').map(i => attr(i, 'src'));
+  for (const name of ['history', 'stage', 'rebase', 'merge', 'files']) {
+    assert.ok(previews.includes(BASE + 'shots/' + name + '-wide.webp'), name);
+  }
+});
+
+test('the_layout_examples_pair_named_captures', () => {
+  for (const [topic, id, labels] of [
+    ['overview', 'light', ['Both at the top', 'Both at the bottom']],
+    ['controls', 'wrap', ['Wrap', 'Scroll']],
+    ['controls', 'bottom', ['Menu above', 'Tabs above']],
+  ]) {
+    const point = elements(topicPage(topic), 'article').find(a => attr(elements(a, 'input')[0], 'id') === id);
+    assert.ok(point, id);
+    const figure = elements(point, 'figure')[0];
+    assert.equal(elements(figure, 'picture').length, 2);
+    for (const label of labels) assert.ok(text(figure).includes(label), label);
+  }
+});
+
+test('messaging_is_presented_as_a_launch_feature_in_copy_and_art', () => {
+  const view = topicPage('agents');
+  const copy = text(elements(view, 'main')[0]) + readFileSync('dist/diagrams/messaging.svg', 'utf8');
+  assert.doesNotMatch(copy, /in development|proposed|will be able to|follow progress/i);
+  assert.match(copy, /Claude Code.*Codex/i);
 });

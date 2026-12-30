@@ -3,60 +3,60 @@
     "name": "needs-you",
     "wide": {
       "file": "shots/needs-you-wide.webp",
-      "width": 1741,
-      "height": 1302
+      "width": 1773,
+      "height": 1320
     },
     "narrow": {
       "file": "shots/needs-you-narrow.webp",
-      "width": 1000,
-      "height": 1302
+      "width": 800,
+      "height": 1050
     }
   },
   {
     "name": "working",
     "wide": {
       "file": "shots/working-wide.webp",
-      "width": 1741,
-      "height": 1302
+      "width": 1773,
+      "height": 1320
     },
     "narrow": {
       "file": "shots/working-narrow.webp",
-      "width": 1000,
-      "height": 1302
+      "width": 800,
+      "height": 1050
     }
   },
   {
     "name": "done",
     "wide": {
       "file": "shots/done-wide.webp",
-      "width": 1741,
-      "height": 1374
+      "width": 1773,
+      "height": 1320
     },
     "narrow": {
       "file": "shots/done-narrow.webp",
-      "width": 1000,
-      "height": 1302
+      "width": 800,
+      "height": 1050
     }
   },
   {
     "name": "overview",
     "wide": {
       "file": "shots/overview-wide.webp",
-      "width": 1741,
-      "height": 1302
+      "width": 1773,
+      "height": 1320
     },
     "narrow": {
       "file": "shots/overview-narrow.webp",
-      "width": 720,
-      "height": 760
+      "width": 715,
+      "height": 765
     }
   },
   {
     "name": "light",
     "wide": {
       "file": "shots/light-wide.webp",
-      "width": 1741,
-      "height": 1374
+      "width": 1487,
+      "height": 396
     },
     "narrow": null
   },
@@ -64,8 +64,8 @@
     "name": "git",
     "wide": {
       "file": "shots/git-wide.webp",
-      "width": 1741,
-      "height": 1302
+      "width": 1773,
+      "height": 1320
     },
     "narrow": null
   },
@@ -73,8 +73,8 @@
     "name": "files",
     "wide": {
       "file": "shots/files-wide.webp",
-      "width": 1741,
-      "height": 1302
+      "width": 1773,
+      "height": 1320
     },
     "narrow": null
   },
@@ -82,8 +82,8 @@
     "name": "images",
     "wide": {
       "file": "shots/images-wide.webp",
-      "width": 1741,
-      "height": 1302
+      "width": 1773,
+      "height": 1320
     },
     "narrow": null
   },
@@ -91,8 +91,8 @@
     "name": "split",
     "wide": {
       "file": "shots/split-wide.webp",
-      "width": 1741,
-      "height": 1302
+      "width": 1773,
+      "height": 1320
     },
     "narrow": null
   },
@@ -100,8 +100,8 @@
     "name": "scratch",
     "wide": {
       "file": "shots/scratch-wide.webp",
-      "width": 1741,
-      "height": 1302
+      "width": 1773,
+      "height": 1320
     },
     "narrow": null
   },
@@ -109,8 +109,8 @@
     "name": "shortcuts",
     "wide": {
       "file": "shots/shortcuts-wide.webp",
-      "width": 1741,
-      "height": 1302
+      "width": 1773,
+      "height": 1320
     },
     "narrow": null
   },
@@ -118,8 +118,8 @@
     "name": "palette",
     "wide": {
       "file": "shots/palette-wide.webp",
-      "width": 1741,
-      "height": 1302
+      "width": 1773,
+      "height": 1320
     },
     "narrow": null
   },
@@ -127,8 +127,8 @@
     "name": "tabs",
     "wide": {
       "file": "shots/tabs-wide.webp",
-      "width": 1741,
-      "height": 1302
+      "width": 1773,
+      "height": 1320
     },
     "narrow": null
   },
@@ -136,8 +136,8 @@
     "name": "menus",
     "wide": {
       "file": "shots/menus-wide.webp",
-      "width": 1741,
-      "height": 1302
+      "width": 1487,
+      "height": 396
     },
     "narrow": null
   },
@@ -145,8 +145,8 @@
     "name": "bottom",
     "wide": {
       "file": "shots/bottom-wide.webp",
-      "width": 1741,
-      "height": 1302
+      "width": 1487,
+      "height": 396
     },
     "narrow": null
   },
@@ -154,8 +154,8 @@
     "name": "search",
     "wide": {
       "file": "shots/search-wide.webp",
-      "width": 1741,
-      "height": 1302
+      "width": 1773,
+      "height": 1320
     },
     "narrow": null
   },
@@ -163,8 +163,8 @@
     "name": "manager",
     "wide": {
       "file": "shots/manager-wide.webp",
-      "width": 1741,
-      "height": 1302
+      "width": 1773,
+      "height": 1320
     },
     "narrow": null
   },
@@ -172,8 +172,8 @@
     "name": "workspaces",
     "wide": {
       "file": "shots/workspaces-wide.webp",
-      "width": 1741,
-      "height": 1302
+      "width": 1773,
+      "height": 1320
     },
     "narrow": null
   },
@@ -181,8 +181,62 @@
     "name": "stage",
     "wide": {
       "file": "shots/stage-wide.webp",
-      "width": 1741,
-      "height": 1374
+      "width": 1773,
+      "height": 1320
+    },
+    "narrow": null
+  },
+  {
+    "name": "history",
+    "wide": {
+      "file": "shots/history-wide.webp",
+      "width": 1773,
+      "height": 1320
+    },
+    "narrow": null
+  },
+  {
+    "name": "merge",
+    "wide": {
+      "file": "shots/merge-wide.webp",
+      "width": 1773,
+      "height": 1320
+    },
+    "narrow": null
+  },
+  {
+    "name": "rebase",
+    "wide": {
+      "file": "shots/rebase-wide.webp",
+      "width": 1773,
+      "height": 1320
+    },
+    "narrow": null
+  },
+  {
+    "name": "wrap",
+    "wide": {
+      "file": "shots/wrap-wide.webp",
+      "width": 1487,
+      "height": 396
+    },
+    "narrow": null
+  },
+  {
+    "name": "scroll",
+    "wide": {
+      "file": "shots/scroll-wide.webp",
+      "width": 1487,
+      "height": 396
+    },
+    "narrow": null
+  },
+  {
+    "name": "both",
+    "wide": {
+      "file": "shots/both-wide.webp",
+      "width": 1487,
+      "height": 396
     },
     "narrow": null
   }

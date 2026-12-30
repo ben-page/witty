@@ -47,42 +47,62 @@ def press(*chord):
     for key in reversed(keys):
         xtest.fake_input(connection, X.KeyRelease, key)
     connection.sync()
-    time.sleep(.25)
+    time.sleep(.17)
 
 
-def click(x, y):
+def move(x, y):
     if connection.get_input_focus().focus != window:
         sys.exit("Witty is not focused")
     point = connection.screen().root.translate_coords(window, x, y)
     xtest.fake_input(connection, X.MotionNotify, x=point.x, y=point.y)
     connection.sync()
-    time.sleep(.25)
-    xtest.fake_input(connection, X.ButtonPress, 1)
+    time.sleep(.45)
+
+
+def click(x, y, button=1):
+    move(x, y)
+    xtest.fake_input(connection, X.ButtonPress, button)
     connection.sync()
     time.sleep(.2)
-    xtest.fake_input(connection, X.ButtonRelease, 1)
+    xtest.fake_input(connection, X.ButtonRelease, button)
     connection.sync()
     time.sleep(1)
 
 
 scene = Path(tmp).name
-shortcuts = {"git": "g", "files": "b", "stage": "g", "manager": "e",
+shortcuts = {"history": "g", "merge": "g", "rebase": "g", "git": "g", "files": "b", "stage": "g", "manager": "e",
              "palette": "p", "search": "f"}
-if scene in ("manager", "workspaces"):
-    for name in ("website", "docs"):
+if scene in ("overview", "manager", "workspaces"):
+    press("Alt_L", "w")
+    press("r")
+    time.sleep(.4)
+    press("Control_L", "a")
+    for letter in "harbor":
+        press(letter)
+    press("Return")
+    time.sleep(.5)
+    for name in ("storefront", "docs"):
         press("Control_L", "Shift_L", "d")
+        time.sleep(.65)
         for letter in name:
             press(letter)
         press("Return")
         time.sleep(.5)
-if scene in shortcuts:
+        press("Control_L", "Shift_L", "t")
+        time.sleep(.5)
+if scene == "overview":
+    press("Control_L", "Shift_L", "o")
+    time.sleep(1.25)
+    click(380, 181)  # Group by workspace
+    click(398, 699)  # Preview the blocked migration in Harbor
+elif scene in shortcuts:
     press("Control_L", "Shift_L", shortcuts[scene])
-    if scene in ("git", "stage", "files"):
+    if scene in ("git", "stage", "files", "history", "merge", "rebase"):
         # Only this private checkout exists in the capture environment.
         # Wait for the blue Trust and Open button before clicking it.
         for _ in range(40):
-            for offset in (0, 72, -72):
-                pixel = window.get_image(350, 739 + offset, 1, 1, X.ZPixmap, 0xffffffff).data
+            for offset in range(-90, 100, 6):
+                pixel = window.get_image(487, 545 + offset, 1, 1, X.ZPixmap, 0xffffffff).data
                 if pixel[0] > 200 and pixel[2] < 120:
                     break
             else:
@@ -92,11 +112,18 @@ if scene in shortcuts:
         else:
             sys.exit("Missing Trust and Open button")
         time.sleep(.5)
-        click(425, 739 + offset)
+        click(566, 558 + offset)
+        time.sleep(.5)
         if scene == "stage":
-            click(604, 864 + offset)  # Select just the added line
-        if scene == "files":
-            click(145, 426 + offset)  # README.md
+            click(980, 645)  # Select the added line
+        elif scene == "files":
+            click(18, 389)  # Expand src
+            click(117, 322)  # README.md
+        elif scene == "merge":
+            click(835, 267)  # Resolve
+        elif scene == "rebase":
+            click(840, 484, 3)  # Oldest change on this branch
+            move(1070, 162)  # Interactive rebase
     if scene in ("palette", "search"):
         for letter in ("pane" if scene == "palette" else "refresh"):
             press(letter)
@@ -109,8 +136,14 @@ elif scene == "split":
     press("Alt_L", "Shift_L", "Right")
 elif scene == "scratch":
     press("F12")
-elif scene in ("tabs", "menus", "workspaces"):
-    press("Alt_L", {"tabs": "t", "menus": "f", "workspaces": "w"}[scene])
+elif scene in ("wrap", "scroll", "light", "both", "bottom", "menus"):
+    if scene in ("wrap", "scroll"):
+        for _ in range(2):
+            press("Control_L", "Shift_L", "t")
+            time.sleep(.8)
+    press("Control_L", "Alt_L", "3")
+elif scene in ("tabs", "workspaces"):
+    press("Alt_L", {"tabs": "t", "workspaces": "w"}[scene])
     if scene == "workspaces":
         press("w")
 connection.close()

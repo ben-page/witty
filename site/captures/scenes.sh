@@ -12,7 +12,28 @@ echo "$((count+1))" >count
 echo "${WITTY_TERMINAL_ID:?}" >>ids
 if ((count == 3)); then sort -n ids >order.tmp; mv order.tmp order; fi
 exec 9>&-
+st() {
+  printf '\e]7501;state=%s:app=claude-code:title=%s' "$1" "$(printf %s "$2" | base64)"
+  if [[ -n ${3:-} ]]; then printf ':msg=%s' "$(printf %s "$3" | base64)"; fi
+  printf '\a'
+}
+
 if ((count >= 4)); then
+  case ${CAPTURE_DIR##*/} in
+    wrap|scroll)
+      cd ~/harbor
+      titles=("Run integration tests" "Tail logs")
+      st working "${titles[count-4]}"
+      exec sleep 100000 ;;
+    overview|manager|workspaces)
+      case $count in
+        4) cd ~/storefront; st working "Build checkout form"; echo "Adding a shipping address to checkout…" ;;
+        5) cd ~/storefront; st working "Preview server"; echo "Listening on localhost:3000" ;;
+        6) cd ~/docs; st done "Write install guide"; echo "The install guide is ready." ;;
+        7) cd ~/docs; st working "Check links"; printf '\n \e[36m~/docs\e[0m $ npm run check-links\n\n  Scanning 84 pages…\n' ;;
+      esac
+      exec sleep 100000 ;;
+  esac
   cd ~/harbor
   printf '\n \e[36m~/harbor\e[0m $ cargo run\n\n   \e[32mFinished\e[0m dev profile in 0.42s\n    \e[32mRunning\e[0m target/debug/harbor\n\n'
   printf ' Listening on localhost:8080\n\n'
@@ -26,12 +47,6 @@ for _ in {1..300}; do
   sleep .02
 done
 scene=$(grep -nx "$WITTY_TERMINAL_ID" order | cut -d: -f1)
-
-st() {
-  printf '\e]7501;state=%s:app=claude-code:title=%s' "$1" "$(printf %s "$2" | base64)"
-  if [[ -n ${3:-} ]]; then printf ':msg=%s' "$(printf %s "$3" | base64)"; fi
-  printf '\a'
-}
 
 b=$'\e[1m'; d=$'\e[2m'; r=$'\e[0m'
 g=$'\e[32m'; R=$'\e[31m'; c=$'\e[36m'; y=$'\e[33m'

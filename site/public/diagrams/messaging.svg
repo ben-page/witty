@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600">
-  <title>Proposed cross-agent review with permission from the user</title>
+  <title>Cross-agent review with permission from the user</title>
   <rect width="800" height="600" fill="#18191e"/>
   <g font-family="system-ui, sans-serif" fill="#f4f4f7">
-    <text x="60" y="66" font-size="20" fill="#ffbd66">In development</text>
+    <text x="60" y="66" font-size="20" fill="#ffbd66">Agent-to-agent messaging</text>
     <text x="60" y="116" font-size="32" font-weight="600">A second opinion on a fix</text>
     <g text-anchor="middle" font-size="24">
       <text x="135" y="209" fill="#ffbd66">Claude Code</text>

@@ -5,14 +5,14 @@ repo=$(git -C "$here" rev-parse --show-toplevel)
 source "$here/lib.sh"
 
 declare -A crops=(
-  [needs-you]=1000x1302+0+0
-  [working]=1000x1302+0+0
-  [done]=1000x1302+0+0
-  [overview]=720x760+175+132
+  [needs-you]=800x1050+0+0
+  [working]=800x1050+0+0
+  [done]=800x1050+0+0
+  [overview]=715x765+180+136
 )
 
 fail() { echo "$*" >&2; exit 1; }
-names=(needs-you working done overview light git files images split scratch shortcuts palette tabs menus bottom search manager workspaces stage)
+names=(needs-you working done overview light git files images split scratch shortcuts palette tabs menus bottom search manager workspaces stage history merge rebase wrap scroll both)
 bin=$repo/target/release
 only=
 while (($#)); do
@@ -77,19 +77,26 @@ for name in "${names[@]}"; do
   config=$run/config/witty/config.toml
   python3 -I -c 'import json, sys; print("shell =", json.dumps(sys.argv[1:]))' "$here/scenes.sh" >"$config"
   cat "$here/config.toml" >>"$config"
-  args=(--grid 100x30 --debug-action new_tab --debug-action new_tab --debug-action new_tab)
+  grid=134x42
+  delay=14000
   case $name in
-    overview) args+=(--debug-action open_overview) ;;
-    workspaces|manager) printf '\n[workspaces]\nwindow_mode = "single"\n' >>"$config" ;;
+    overview|workspaces|manager) delay=24500 ;;
+    wrap|scroll|light|both|bottom|menus) grid=112x9 ;;
+  esac
+  args=(--grid "$grid" --debug-action new_tab --debug-action new_tab --debug-action new_tab)
+  case $name in
+    overview|workspaces|manager) printf '\n[workspaces]\nwindow_mode = "single"\n' >>"$config" ;;
     menus) printf '\n[menus]\nposition = "bottom"\n' >>"$config" ;;
-    bottom) printf '\nstyle = "scroll"\nposition = "bottom"\n' >>"$config" ;;
+    bottom) printf '\nposition = "bottom"\n' >>"$config" ;;
+    both) printf '\nposition = "bottom"\n[menus]\nposition = "bottom"\n' >>"$config" ;;
+    scroll) printf '\nstyle = "scroll"\n' >>"$config" ;;
     done) args+=(--debug-action go_to_tab_1) ;;
     light) printf '\n[colors]\nscheme = "crisp-light"\n' >>"$config" ;;
   esac
   realpath "$bin/witty" >"$run/client"
   png=$run/window.png
   kill -0 "$xvfb"
-  "${isolated[@]}" timeout 75 "$bin/witty" "${args[@]}" --screenshot "$png" 17000 >"$run/log" 2>&1 &
+  "${isolated[@]}" timeout 75 "$bin/witty" "${args[@]}" --screenshot "$png" "$delay" >"$run/log" 2>&1 &
   client=$!
   for _ in {1..100}; do
     [[ -e $run/ready-4 && -e $run/ready-3 && -e $run/ready-2 && -e $run/ready-1 ]] && break

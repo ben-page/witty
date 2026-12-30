@@ -7,9 +7,9 @@ export const features = [
   {
     slug: 'overview', name: 'Overview',
     points: [
-      ['grid', 'All your projects in one window', 'Give each project a workspace. Single window mode lets you switch projects with all their tabs and panes intact.', docs + 'workspaces/#window-modes', 'overview'],
-      ['activity', 'Know which agent needs you', 'Track Claude Code, Codex and Antigravity. See who’s waiting, what ran and which commands failed.', docs + 'agents/', 'needs-you'],
-      ['branch', 'Review changes beside your terminal', 'Use the built-in Git client and File Browser to inspect changes, trace a line and commit the parts you want.', docs + 'workspaces/#git-tabs', 'git'],
+      ['grid', 'One window, a workspace per project', 'In Single window mode, switching to Docs hides Harbor’s tabs and panes. Its agents keep running.', docs + 'workspaces/#window-modes', 'overview'],
+      ['activity', 'Know which agent needs you', 'Spot requests from Claude Code, Codex and Antigravity across projects. Reply right from Overview.', docs + 'agents/', 'needs-you'],
+      ['branch', 'Review changes beside your terminal', 'Use the built-in Git client to stage lines, merge and rebase. Open any revision in the File Browser.', docs + 'workspaces/#git-tabs', 'git'],
       ['keyboard', 'Choose your controls and layout', 'Use shortcuts, the command palette or the mouse. Put tabs and menus at the top or bottom.', docs + 'settings/#tabs', 'light'],
       ['terminal', 'Keep sessions running', 'Close the window while tests run. Reopen it to the same terminals, complete with their output.', docs + 'keep-terminals-running/', 'sessions'],
     ],
@@ -17,20 +17,20 @@ export const features = [
   {
     slug: 'workspaces', name: 'Workspaces',
     points: [
-      ['grid', 'Single window mode', 'Gather every workspace in one window. Launch Witty again to bring it forward. The New Window shortcut creates a workspace there.', docs + 'workspaces/#window-modes', 'workspaces'],
-      ['folder', 'A workspace per repository', 'Let Witty group new tabs by repository. Search saved folders and running projects with Ctrl+Shift+E.', docs + 'workspaces/#auto-workspace-per-repo', 'manager'],
+      ['grid', 'Switch projects in Single window mode', 'Pick Harbor, Storefront or Docs to see just that project’s tabs. Switch back to find the same agents, shells and panes.', docs + 'workspaces/#window-modes', 'workspaces'],
+      ['folder', 'Route new tabs by repository', 'Turn on automatic workspaces to send each tab to the right project. Ctrl+Shift+E finds running projects and saved folders.', docs + 'workspaces/#auto-workspace-per-repo', 'manager'],
       ['split', 'Build a layout you can reuse', 'Split, stack or float panes. Zoom in on a failing test, then return to the layout you saved.', docs + 'workspaces/#save-and-open-a-layout', 'split'],
       ['terminal', 'Keep a scratch terminal nearby', 'Press F12 for a shell in this workspace. Promote it to a tab when a quick check turns into a longer job.', docs + 'workspaces/#windows-and-the-scratch-terminal', 'scratch'],
-      ['windows', 'Prefer separate windows?', 'Choose one window per workspace, or group several in each window with Freeform.', docs + 'workspaces/#window-modes', 'windows'],
+      ['windows', 'Choose how windows work', 'Launch Witty again to bring your single window forward. Or choose Freeform to group projects, or one window per workspace.', docs + 'workspaces/#window-modes', 'windows'],
     ],
   },
   {
     slug: 'agents', name: 'Agents',
     points: [
-      ['notify', 'Spot requests for input', 'An amber dot means Needs you, a blue ring means Working and a green dot means Done. Open Overview with Ctrl+Shift+O.', docs + 'notifications-and-tray/#the-overview', 'needs-you'],
+      ['notify', 'Read agent status on each tab', 'An amber dot means Needs you, a blue ring means Working and a green dot means Done. Open Overview with Ctrl+Shift+O.', docs + 'notifications-and-tray/#the-overview', 'done'],
       ['activity', 'Inspect the commands behind a reply', 'Press Ctrl+Shift+Y to see shell commands, durations and results. Expand a command to read its output.', docs + 'agents/#the-activity-panel', 'working'],
       ['extensions', 'Extensions for each agent', 'Claude Code uses local transcripts. Codex combines session history with hooks. Antigravity reports status directly and uses hooks for commands.', docs + 'agents/', 'extensions'],
-      ['messages', 'Agent messaging · In development', 'A Claude Code session will be able to ask Codex for a review across terminals. You decide which tools can exchange messages and when to stop them.', REPO_URL + '/issues/136', 'messaging'],
+      ['messages', 'Agent-to-agent messaging', 'Let Claude Code ask Codex to review a change in another terminal. You choose which tools can talk to each other and when to stop the exchange.', docs + 'agents/', 'messaging'],
     ],
     links: [
       ['Claude Code', docs + 'agents/#claude-code'],
@@ -41,10 +41,11 @@ export const features = [
   {
     slug: 'git', name: 'Git & files',
     points: [
-      ['branch', 'Give each agent a branch', 'Create a worktree and launch an agent there. Show the branch on each tab and use a shared colour to identify the repository.', docs + 'agents-in-worktrees/', 'done'],
-      ['git', 'Open the Git client', 'Press Ctrl+Shift+G to compare commits, trace a line through history or review a diff beside your terminals.', docs + 'workspaces/#git-tabs', 'git'],
-      ['check', 'Stage just the lines you want', 'Select lines in a diff, then stage, commit and push. Resolve conflicts in the Git tab. Go to Terminal takes you back to the agent.', docs + 'workspaces/#stage-and-commit', 'stage'],
-      ['folder', 'Browse committed files', 'Ctrl+Shift+B opens the File Browser at HEAD. Select an earlier commit in History and open File Tree to see that revision.', docs + 'workspaces/#find-your-way-around', 'files'],
+      ['git', 'Explore the Git client', 'Ctrl+Shift+G opens Git. Compare branches in History, trace a line with blame or give each agent a worktree.', docs + 'workspaces/#git-tabs', 'history'],
+      ['check', 'Stage just the changes you want', 'Review split or unified diffs. Stage files, hunks or individual lines, then commit, amend or stash.', docs + 'workspaces/#stage-and-commit', 'stage'],
+      ['branch', 'Merge and resolve conflicts', 'See the base, your branch and incoming changes together. Accept either side, combine both or edit the result.', docs + 'workspaces/#integrate-and-resolve-conflicts', 'merge'],
+      ['activity', 'Rewrite history with interactive rebase', 'Reorder, split, squash or drop commits. Cherry-pick a fix or recover a previous tip from the reflog.', docs + 'workspaces/#rewrite-and-recover-history', 'rebase'],
+      ['folder', 'Browse files at any commit', 'Ctrl+Shift+B opens the File Browser at HEAD. Select a commit in History to read older files without switching branches.', docs + 'workspaces/#find-your-way-around', 'files'],
     ],
   },
   {
@@ -53,8 +54,8 @@ export const features = [
       ['keyboard', 'Stay on the keyboard', 'Remap shortcuts, use menu chords and move between panes with Alt and the arrow keys. Toggle Witty shortcuts with Ctrl+Shift+L.', docs + 'keyboard/#remapping', 'shortcuts'],
       ['search', 'Find any menu command', 'Press Ctrl+Shift+P and type a few letters in the command palette. Press Enter or click the result.', docs + 'keyboard/', 'palette'],
       ['pointer', 'Use the mouse throughout', 'Click through menus, right-click a tab to move it to another workspace or drag a divider to resize a split.', docs + 'keyboard/#mouse', 'tabs'],
-      ['tabs', 'Wrap tabs or scroll a single row', 'Choose Wrap or Scroll. Put the tab bar at the top or bottom and choose how branches and repositories are marked.', docs + 'settings/#tabs', 'bottom'],
-      ['settings', 'Move the menu independently', 'Set the menu bar to the top or bottom. Change colours, fonts and profiles in Settings or edit config.toml.', docs + 'settings/#menus', 'menus'],
+      ['tabs', 'Wrap tabs or scroll one row', 'Wrap shows all tabs across rows. Scroll keeps one row. Use the arrows or scroll sideways to reach more tabs.', docs + 'settings/#tabs', 'wrap'],
+      ['settings', 'Put tabs and menus where you want', 'Move either bar to the top or bottom in Settings. Keep both together or put them on opposite edges.', docs + 'settings/#menus', 'bottom'],
     ],
   },
   {

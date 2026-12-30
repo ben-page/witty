@@ -1,0 +1,39 @@
+---
+import { BASE } from '../../site.config.mjs';
+import Icon from './Icon.astro';
+
+const tools = [
+  ['Worktrees for agents', 'Create a checkout per task, launch an agent there and jump between its terminal and Git tab. Move, lock or prune worktrees.', 'agents-in-worktrees/'],
+  ['Branches, tags and stashes', 'Switch, rename, protect and track branches. Sign tags. Inspect, apply or pop a stash, or start a branch from it.', 'workspaces/#manage-branches-stashes-and-worktrees'],
+  ['History and blame', 'Search the graph by author, path, date or message. Compare commits or branches and trace lines through renames.', 'workspaces/#compare-commits'],
+  ['File Browser', 'Browse a commit’s tree, preview files and open their history. Compare images or send files to an external diff tool.', 'workspaces/#find-your-way-around'],
+  ['Diffs and commits', 'Review unified or split diffs. Stage or unstage files, hunks and lines. Use commit templates, sign off, sign or amend.', 'workspaces/#stage-and-commit'],
+  ['Merges and conflicts', 'Fast-forward, merge, squash, cherry-pick or revert. Resolve conflicts in the three-way editor, then continue or abort.', 'workspaces/#integrate-and-resolve-conflicts'],
+  ['Interactive rebase', 'Reorder, reword, edit, split, squash, fix up or drop commits. Preview the order and autosquash related fixes.', 'workspaces/#rewrite-and-recover-history'],
+  ['Recovery and bisect', 'Reset a branch, recover a saved tip from the reflog or find a regression with bisect. Import and export patches or export a commit as a ZIP.', 'workspaces/#rewrite-and-recover-history'],
+  ['Remotes', 'Clone, fetch, prune, pull and push branches or tags. Choose how to reconcile changes when you pull.', 'workspaces/#clone-fetch-pull-and-push'],
+  ['GitHub and GitLab', 'Use gh or glab to manage repositories, open issues and create pull requests or merge requests. Check out reviews in a worktree.', 'workspaces/#github-and-gitlab-hosting'],
+  ['Repository settings', 'Choose an author profile, link issues, edit ignore rules and attributes, and configure custom actions and external tools.', 'workspaces/#repository-settings-and-local-tools'],
+  ['Submodules and extensions', 'Initialize, update and sync submodules. Verify signatures and use Git LFS or git-flow when installed.', 'workspaces/#submodules-and-optional-git-tools'],
+];
+---
+<section class="wrap" id="git-tools">
+  <h2>Inside the Git client</h2>
+  <dl>
+    {tools.map(([title, detail, guide]) => (
+      <div>
+        <dt><a href={BASE + 'docs/' + guide}>{title} <Icon name="external" size={15} /></a></dt>
+        <dd>{detail}</dd>
+      </div>
+    ))}
+  </dl>
+</section>
+
+<style>
+  section { padding: 40px 0 56px; border-top: 1px solid var(--line); }
+  dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 315px), 1fr)); gap: 24px 36px; margin: 32px 0 0; }
+  div { border-top: 1px solid var(--line); padding-top: 16px; }
+  a { display: inline-flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 600; text-decoration: none; }
+  a :global(svg) { color: var(--link); }
+  dd { margin: 6px 0 0; font-size: 15px; color: var(--muted); }
+</style>

@@ -4,6 +4,10 @@ export HOME=$1 GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=Demo GIT_AUTHOR_EMAIL=demo@example.com
 export GIT_COMMITTER_NAME=Demo GIT_COMMITTER_EMAIL=demo@example.com
 cd "$HOME"
+for project in storefront docs; do
+  git init -q -b main "$project"
+  git -C "$project" commit -q --allow-empty -m "Start $project"
+done
 git init -q -b main harbor
 cd harbor
 mkdir src
@@ -49,6 +53,19 @@ impl Sessions {
 RS
 git add src
 git commit -qm 'Rotate expired sessions on refresh'
+if [[ ${CAPTURE_DIR##*/} == merge ]]; then
+  printf '[sessions]\nrefresh_limit = 3\ntimeout = 60\n' > sessions.toml
+  git add sessions.toml
+  git commit -qm 'Set session defaults'
+fi
+git tag v0.3.0
+git switch -qc feat/service-status
+echo 'pub const STATUS: &str = "/status";' >> src/routes.rs
+git commit -qam 'Expose the status endpoint'
+git switch -q main
+echo 'pub mod metrics;' >> src/lib.rs
+git commit -qam 'Register the metrics module'
+git merge -q --no-ff feat/service-status -m 'Merge service status endpoints'
 git worktree add -q -b fix/token-refresh ../harbor-token-refresh
 cd ../harbor-token-refresh
 mkdir -p tests
@@ -56,6 +73,28 @@ printf '#[test]\nfn two_at_once() {\n    check_concurrent_refresh();\n}\n' > tes
 git add tests
 git commit -qm 'Reproduce simultaneous token refreshes'
 sed -i '/let current/i\        let _guard = self.locks.acquire(id).await;' src/auth/session.rs
+
+case ${CAPTURE_DIR##*/} in
+  merge)
+    sed -i 's/limit = 3/limit = 5/' sessions.toml
+    git commit -qam 'Allow five refresh attempts'
+    git -C ../harbor switch -qc feat/retry-policy
+    sed -i 's/limit = 3/limit = 8/' ../harbor/sessions.toml
+    git -C ../harbor commit -qam 'Allow eight retries on slow connections'
+    git merge --no-edit feat/retry-policy || git rev-parse --verify MERGE_HEAD
+    ;;
+  history|rebase)
+    git commit -qam 'Serialize refreshes for each session'
+    echo 'pub const REFRESH: &str = "/refresh";' >> src/routes.rs
+    git commit -qam 'Expose the refresh route'
+    echo '## Refreshing a session' >> docs/api.md
+    git commit -qam 'Document the new token endpoint'
+    git -C ../harbor switch -qc feat/session-keys
+    sed -i '/let current/i\        let key = self.keys.lookup(id).await?;' ../harbor/src/auth/session.rs
+    git -C ../harbor commit -qam 'Look up the session key before refreshing'
+    git -C ../harbor switch -q main
+    ;;
+esac
 
 if [[ ${CAPTURE_DIR##*/} == images ]]; then
   magick -size 1200x540 xc:'#232732' -stroke '#3f485a' -strokewidth 2 \
