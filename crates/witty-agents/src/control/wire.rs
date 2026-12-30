@@ -74,7 +74,8 @@ pub enum ControlRequest {
     },
 }
 
-/// What the server answers. Any reply but [`Ask`](Self::Ask) is the last to its request, and the connection then closes.
+/// What the server answers. Any reply but [`Ask`](Self::Ask) is the last to its request, and the connection then
+/// closes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum ControlReply {

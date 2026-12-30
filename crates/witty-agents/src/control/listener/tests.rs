@@ -420,23 +420,37 @@ fn nothing_follows_the_last_reply() {
     assert_ended(&mut client);
 }
 
-/// However a reply races with the end of its connection, the router hears of the loss, and only of a loss. The peer
-/// only stops sending, which ends the connection, and so still sees what was written.
+/// However a last reply races with the end of its connection, it is written, refused or reported, and only one of them.
+/// The router lets go of the request right after it. The peer only stops sending, which ends the connection, and so
+/// still sees what was written.
 #[test]
 fn a_reply_that_races_with_the_end_is_written_refused_or_reported() {
     let server = serve(PATIENT);
     let line = serde_json::to_string(&wait()).unwrap() + "\n";
-    for _ in 0..300 {
+    for round in 0..600 {
         let mut peer = server.raw();
         peer.write_all(line.as_bytes()).unwrap();
-        let call = server.call();
+        let ControlCall {
+            connection,
+            reply,
+            gone,
+            ..
+        } = server.call();
         let sending = peer.try_clone().unwrap();
         let leaves = thread::spawn(move || sending.shutdown(std::net::Shutdown::Write).unwrap());
-        let refused = call.reply.send(notice("mail")).is_err();
+        if round % 2 == 0 {
+            // Just after the end began, at varying distances.
+            assert_goes(&gone);
+            for _ in 0..round * 5 {
+                std::hint::spin_loop();
+            }
+        }
+        let refused = reply.send(notice("mail")).is_err();
+        drop(reply);
         leaves.join().unwrap();
         // The listener reports before it closes.
         let written = read_replies(&peer) == [notice("mail")];
-        let reported = server.lost.try_recv() == Ok(call.connection);
+        let reported = server.lost.try_recv() == Ok(connection);
         assert_eq!(
             [written, refused, reported].iter().filter(|&&x| x).count(),
             1,

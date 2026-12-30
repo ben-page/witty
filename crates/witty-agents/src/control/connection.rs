@@ -11,11 +11,11 @@
 
 use std::io;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
 use std::time::Duration;
 
-use crossbeam_channel::{Receiver, SendError, Sender, TryRecvError, select};
+use crossbeam_channel::{Receiver, Sender, TryRecvError, select};
 use witty_core::messaging::AgentProcess;
 use witty_platform::{Stream, peer_pid, shutdown_stream_read};
 
@@ -81,7 +81,25 @@ pub struct ReplySender(Arc<Outbox>);
 #[derive(Debug)]
 struct Outbox {
     queue: Sender<Queued>,
-    lost: Arc<AtomicBool>,
+    end: Arc<End>,
+}
+
+/// How a connection's end and the replies taken for it meet: a reply is queued before the end, which then finds it, or
+/// is refused. The channel alone does not give that. A reply sent just as the receiver goes, by a sender that is then
+/// dropped, can be freed later and on the sender's thread.
+#[derive(Debug, Default)]
+struct End {
+    /// Held to queue a reply and to set the end, for no longer than that.
+    closed: Mutex<bool>,
+    /// Whether a taken reply was dropped unwritten.
+    lost: AtomicBool,
+}
+
+impl End {
+    /// A thread that panicked with the lock left a plain flag, which is still right.
+    fn closed(&self) -> MutexGuard<'_, bool> {
+        self.closed.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 /// The connection had ended, so the reply was not taken.
@@ -90,35 +108,39 @@ struct Outbox {
 pub struct ConnectionClosed;
 
 impl ReplySender {
-    /// Queues `reply`. Never blocks. A reply taken here is written, or else the connection is reported to
+    /// Queues `reply`. A reply taken here is written, or else the connection is reported to
     /// [`ControlSink::undelivered`].
+    ///
+    /// Never waits for the peer or its socket: it takes a lock that is only ever held to look at a flag and queue one
+    /// reply, or to set the flag.
     ///
     /// # Errors
     /// [`ConnectionClosed`]; there is no report then.
     pub fn send(&self, reply: ControlReply) -> Result<(), ConnectionClosed> {
+        let closed = self.0.end.closed();
+        if *closed {
+            return Err(ConnectionClosed);
+        }
         let queued = Queued {
             reply,
             settled: false,
-            lost: Arc::clone(&self.0.lost),
+            end: Arc::clone(&self.0.end),
         };
-        self.0.queue.send(queued).map_err(|SendError(mut refused)| {
-            refused.settled = true;
-            ConnectionClosed
-        })
+        self.0.queue.send(queued).map_err(|_| ConnectionClosed)
     }
 }
 
-/// A reply on its way. One dropped before it is settled, also by the channel's end, marks its connection.
+/// A reply on its way. One dropped before it is settled marks its connection.
 struct Queued {
     reply: ControlReply,
     settled: bool,
-    lost: Arc<AtomicBool>,
+    end: Arc<End>,
 }
 
 impl Drop for Queued {
     fn drop(&mut self) {
         if !self.settled {
-            self.lost.store(true, Ordering::Release);
+            self.end.lost.store(true, Ordering::Release);
         }
     }
 }
@@ -237,10 +259,10 @@ pub(super) fn serve(stream: &Stream, opening: Slot, shared: &Shared) {
     // moment, and nobody is left to read the replies.
     let agent_process = peer_pid(stream).and_then(|pid| agent_among(&(shared.ancestors)(pid)));
     let (queue, replies) = crossbeam_channel::unbounded();
-    let lost = Arc::new(AtomicBool::new(false));
+    let end = Arc::new(End::default());
     let reply = ReplySender(Arc::new(Outbox {
         queue,
-        lost: Arc::clone(&lost),
+        end: Arc::clone(&end),
     }));
     let (open, gone) = crossbeam_channel::bounded(0);
     let connection = Connection {
@@ -273,11 +295,18 @@ pub(super) fn serve(stream: &Stream, opening: Slot, shared: &Shared) {
     if let Some(refusal) = refusal {
         write_reply(stream, &refusal, shared.limits.write);
     }
-    // Drops what is still queued, which marks it lost; from here on `send` fails.
-    drop(replies);
-    if lost.load(Ordering::Acquire) {
+    if close(&replies, &end) {
         shared.sink.undelivered(connection.id);
     }
+}
+
+/// Ends the taking of replies: `send` fails from here on, and what is still queued is dropped. True when a reply was
+/// lost.
+fn close(replies: &Receiver<Queued>, end: &End) -> bool {
+    *end.closed() = true;
+    // Nothing is added any more, so this finds every reply that was taken.
+    replies.try_iter().for_each(drop);
+    end.lost.load(Ordering::Acquire)
 }
 
 /// A connection id no other connection of this process has, also not one of an earlier listener.
@@ -486,25 +515,63 @@ mod tests {
     use std::io::Read as _;
     use witty_platform::{accept, connect_at, listen_at};
 
-    fn queue() -> (ReplySender, Receiver<Queued>, Arc<AtomicBool>) {
+    fn queue() -> (ReplySender, Receiver<Queued>, Arc<End>) {
         let (queue, replies) = crossbeam_channel::unbounded();
-        let lost = Arc::new(AtomicBool::new(false));
+        let end = Arc::new(End::default());
         let outbox = Outbox {
             queue,
-            lost: Arc::clone(&lost),
+            end: Arc::clone(&end),
         };
-        (ReplySender(Arc::new(outbox)), replies, lost)
+        (ReplySender(Arc::new(outbox)), replies, end)
     }
 
     #[test]
     fn a_reply_is_either_refused_or_marked_as_lost() {
-        let (reply, replies, lost) = queue();
+        let (reply, replies, end) = queue();
         reply.send(ControlReply::Replaced).unwrap();
-        assert!(!lost.load(Ordering::Acquire));
-        drop(replies);
-        assert!(lost.swap(false, Ordering::AcqRel), "it was taken");
+        assert!(close(&replies, &end), "it was taken");
+        let (reply, replies, end) = queue();
+        assert!(!close(&replies, &end));
         assert_eq!(reply.send(ControlReply::Replaced), Err(ConnectionClosed));
-        assert!(!lost.load(Ordering::Acquire), "the sender knows");
+        assert!(!close(&replies, &end), "the sender knows");
+    }
+
+    /// The router sends its last reply and lets go of the request while the connection ends. Each round races the two;
+    /// nobody writes, so a taken reply is a lost one.
+    #[test]
+    fn a_last_reply_that_races_with_the_end_is_refused_or_marked_as_lost() {
+        const ROUNDS: u32 = 100_000;
+        let (hand, handed) = crossbeam_channel::bounded::<(ReplySender, u32)>(0);
+        let (told, taken) = crossbeam_channel::bounded(0);
+        let router = thread::spawn(move || {
+            for (reply, spins) in handed {
+                for _ in 0..spins {
+                    std::hint::spin_loop();
+                }
+                let ok = reply.send(ControlReply::Replaced).is_ok();
+                drop(reply);
+                told.send(ok).unwrap();
+            }
+        });
+        let (mut lost_rounds, mut unnoticed) = (0, 0);
+        for round in 0..ROUNDS {
+            let (reply, replies, end) = queue();
+            hand.send((reply, round % 61)).unwrap();
+            for _ in 0..round % 67 * 4 {
+                std::hint::spin_loop();
+            }
+            let noticed = close(&replies, &end);
+            let taken = taken.recv().unwrap();
+            assert!(taken || !noticed, "a refused reply is marked too");
+            lost_rounds += u32::from(taken);
+            unnoticed += u32::from(taken && !noticed);
+        }
+        drop(hand);
+        router.join().unwrap();
+        assert_eq!(
+            unnoticed, 0,
+            "of {lost_rounds} taken replies in {ROUNDS} rounds"
+        );
     }
 
     /// The reader refused the first request: no sender is left, but the refusal is still to be written.
