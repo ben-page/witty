@@ -13,8 +13,8 @@ use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use witty_platform::{Listener, PlatformError, accept, listen_at, peer_is_us, shutdown_listener};
 
 use super::connection::{
-    Ancestors, CALL_SLOTS, ControlSink, Limits, Shared, Slots, WAITER_SLOTS, busy, serve,
-    write_reply,
+    Ancestors, CALL_SLOTS, ControlSink, Limits, Shared, Slots, WAITER_SLOTS, busy, restarting,
+    serve, write_reply,
 };
 
 /// Connections that have not sent a request yet. After an upgrade every waiter connects at once.
@@ -107,8 +107,8 @@ impl ControlListener {
 
     /// Stops serving, for an upgrade: takes no more connections, removes the socket file, writes the replies already
     /// given and closes every connection, so that waiters notice and connect to the next server, which can bind the
-    /// path as soon as this returns. A peer that does not read its reply is waited for one second at most, and its
-    /// connection then ends by itself.
+    /// path as soon as this returns. A peer whose request was not taken gets a `restarting` error first. One that does
+    /// not read its reply is waited for one second at most, and its connection then ends by itself.
     pub fn release(mut self) {
         self.stop_serving();
     }
@@ -145,11 +145,10 @@ fn accept_loop(listener: &Listener, shared: &Arc<Shared>, ended: &Sender<()>) {
     let opening = Slots::new(OPENING_SLOTS);
     loop {
         let conn = accept(listener);
-        if shared.stop.load(Ordering::Acquire) {
-            break;
-        }
+        let stopped = shared.stop.load(Ordering::Acquire);
         let stream = match conn {
             Ok(stream) => stream,
+            Err(_) if stopped => break,
             Err(e) => {
                 tracing::warn!(error = %e, "control accept failed");
                 thread::sleep(ACCEPT_BACKOFF);
@@ -160,22 +159,32 @@ fn accept_loop(listener: &Listener, shared: &Arc<Shared>, ended: &Sender<()>) {
             tracing::warn!("refused a control connection from another user");
             continue;
         }
+        if stopped {
+            // It was queued before the socket was shut down. `accept` fails after the last of those.
+            write_reply(&stream, &restarting(), shared.limits.write);
+            continue;
+        }
         let Some(slot) = opening.take() else {
             // A new connection's buffer is empty, so this does not wait.
             write_reply(&stream, &busy(), shared.limits.write);
             continue;
         };
-        let (shared, ended) = (Arc::clone(shared), ended.clone());
+        let stream = Arc::new(stream);
         let spawned = thread::Builder::new()
             .name("witty-control-read".to_owned())
-            .spawn(move || {
-                let _ended = ended;
-                serve(&stream, slot, &shared);
-                // Before `_ended`: once the listener has stopped, the connection is closed and the sink let go of.
-                drop((stream, shared));
+            .spawn({
+                let (stream, shared, ended) =
+                    (Arc::clone(&stream), Arc::clone(shared), ended.clone());
+                move || {
+                    let _ended = ended;
+                    serve(&stream, slot, &shared);
+                    // Before `_ended`: once the listener has stopped, the connection is closed and the sink let go of.
+                    drop((stream, shared));
+                }
             });
         if let Err(e) = spawned {
-            tracing::warn!(error = %e, "no thread for a control connection; dropped");
+            tracing::warn!(error = %e, "no thread for a control connection");
+            write_reply(&stream, &busy(), shared.limits.write);
         }
     }
 }

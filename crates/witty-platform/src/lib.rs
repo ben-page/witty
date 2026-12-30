@@ -162,7 +162,7 @@ pub use unix::ipc::{
     ConnectError, Listener, Stream, accept, claim_listener, connect, connect_at,
     connect_trusted_at, listen, listen_at, listener_fd, listener_into_fd, own_euid, peer_is_us,
     peer_pid, set_read_timeout, set_write_timeout, shutdown_listener, shutdown_stream,
-    shutdown_stream_write, wake_accept,
+    shutdown_stream_read, shutdown_stream_write, wake_accept,
 };
 #[cfg(all(unix, target_os = "linux"))]
 pub use unix::memfd::{memfd_of, take_text_memfd, text_memfd};

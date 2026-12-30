@@ -78,9 +78,9 @@ pub use antigravity::AntigravityAdapter;
 pub use claude::{CLAUDE_CODE_ID, ClaudeCodeAdapter, ClaudeConfig};
 pub use codex::CodexAdapter;
 pub use control::{
-    AgentRow, Ancestor, Ancestors, CONTROL_SOCKET, Caller, ConnectionId, ControlCall,
-    ControlClient, ControlCloser, ControlListenError, ControlListener, ControlReply,
-    ControlRequest, ControlSink, MessageRow, control_socket_beside,
+    AgentRow, Ancestor, Ancestors, CONTROL_SOCKET, Caller, ConnectionClosed, ConnectionId,
+    ControlCall, ControlClient, ControlCloser, ControlListenError, ControlListener, ControlReply,
+    ControlRequest, ControlSink, MessageRow, ReplySender, control_socket_beside,
 };
 pub use generic::GenericAdapter;
 pub use hook_listener::{HOOK_LINE_MAX, hook_line};

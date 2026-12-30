@@ -215,6 +215,16 @@ pub fn shutdown_stream(stream: &Stream) -> io::Result<()> {
     s.inner().shutdown(Shutdown::Both)
 }
 
+/// Shuts down the reading half of `stream`: what the peer already sent can still be read, then end-of-file comes, also
+/// for a read blocked on another thread. The peer can send no more, and still reads what this side writes.
+///
+/// # Errors
+/// The `shutdown` call failed (for example, the peer is already gone).
+pub fn shutdown_stream_read(stream: &Stream) -> io::Result<()> {
+    let Stream::UdSocket(s) = stream;
+    s.inner().shutdown(Shutdown::Read)
+}
+
 /// Shuts down the writing half of `stream`: the peer reads what was already
 /// written, then end-of-file, while this side can still read what the peer
 /// sends.
@@ -522,6 +532,39 @@ mod tests {
         assert_eq!(&buf, b"y");
         // This side can no longer write.
         assert!((&s).write_all(b"z").is_err());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn shutdown_stream_read_ends_only_the_reading_half() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("s.sock");
+        let listener = listen_at(&path).unwrap();
+        let c = connect_at(&path).unwrap();
+        let s = std::sync::Arc::new(accept(&listener).unwrap());
+        (&c).write_all(b"x").unwrap();
+        let (started, running) = std::sync::mpsc::channel();
+        let (done, result) = std::sync::mpsc::channel();
+        std::thread::spawn({
+            let s = std::sync::Arc::clone(&s);
+            move || {
+                let mut buf = [0u8; 1];
+                (&*s).read_exact(&mut buf).unwrap();
+                started.send(own_tid()).unwrap();
+                done.send((&*s).read(&mut buf)).unwrap();
+            }
+        });
+        wait_until_blocked(&running.recv_timeout(WAIT).unwrap());
+        shutdown_stream_read(&s).unwrap();
+        assert_eq!(
+            result.recv_timeout(WAIT).expect("the read ends").unwrap(),
+            0
+        );
+        assert!((&c).write_all(b"y").is_err());
+        (&*s).write_all(b"z").unwrap();
+        let mut buf = [0u8; 1];
+        (&c).read_exact(&mut buf).unwrap();
+        assert_eq!(&buf, b"z");
     }
 
     #[cfg(target_os = "linux")]

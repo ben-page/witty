@@ -89,7 +89,7 @@ impl ControlClient {
     /// The next reply, for as long as it takes.
     ///
     /// # Errors
-    /// `UnexpectedEof` when the connection closed, from either end; `InvalidData` for a reply this build does not
+    /// `UnexpectedEof` when the connection closed, from either end: the request may have been carried out; `InvalidData` for a reply this build does not
     /// know; another read failure.
     pub fn recv(&mut self) -> io::Result<ControlReply> {
         let line = match self.lines.next(&self.stream, None) {
@@ -116,8 +116,8 @@ impl fmt::Debug for ControlClient {
 }
 
 impl ControlCloser {
-    /// Closes the connection: the server sees its peer leave, and a [`ControlClient::recv`] under way, or a later
-    /// one, ends with `UnexpectedEof`.
+    /// Closes the connection: the server sees its peer leave. A [`ControlClient::recv`] under way, or a later one, first
+    /// returns the complete replies that had already arrived, then `UnexpectedEof`.
     pub fn close(&self) {
         if let Some(stream) = self.0.upgrade() {
             // Fails only when the connection is closed already.

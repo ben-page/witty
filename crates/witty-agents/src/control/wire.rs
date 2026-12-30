@@ -74,8 +74,7 @@ pub enum ControlRequest {
     },
 }
 
-/// What the server answers. A request can have more than one reply: [`Ask`](Self::Ask), then, once the user
-/// answered, [`Sent`](Self::Sent) or [`Error`](Self::Error).
+/// What the server answers. Any reply but [`Ask`](Self::Ask) is the last to its request, and the connection then closes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum ControlReply {
@@ -110,9 +109,14 @@ pub enum ControlReply {
     Replaced,
     /// The request was refused.
     Error {
-        /// The reason for programs. The listener itself answers `busy` (all its slots are taken), `bad_request`
-        /// (not a valid request), `unknown_op` (a request this build does not know) and `too_long`, and then
-        /// closes the connection.
+        /// The reason for programs. The listener itself answers:
+        /// - `busy`: all its slots are taken.
+        /// - `bad_request`: not a valid request, or not one this connection takes now.
+        /// - `unknown_op`: a request this build does not know.
+        /// - `too_long`: the request's line is over the limit.
+        /// - `restarting`: the server stopped before it took the request, which can be sent again.
+        /// - `unanswered`: the server let go of the request without a reply. It may have carried it out.
+        /// - `reply_too_long`: the reply's line is over the limit.
         code: String,
         /// The reason for people and agents.
         text: String,

@@ -1,5 +1,7 @@
-//! One connection to the control socket: reads its requests, hands them to the [`ControlSink`] and writes the
-//! replies.
+//! One connection to the control socket: hands its request to the [`ControlSink`] and writes the replies.
+//!
+//! A connection carries one request. While that is open, only the answer to a question asked about it is taken. The
+//! first reply that is no question ends the connection, so it holds its slot no longer than its request needs.
 //!
 //! Two threads for each. The connection's own thread reads, so that it sees at once when the peer leaves, even while
 //! a call is worked on or a question is open; a second one waits for replies and writes them. Both block without a
@@ -8,14 +10,14 @@
 //! come through a descriptor instead of a channel.
 
 use std::io;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Weak};
 use std::thread;
 use std::time::Duration;
 
-use crossbeam_channel::{Receiver, Sender, select};
+use crossbeam_channel::{Receiver, SendError, Sender, TryRecvError, select};
 use witty_core::messaging::AgentProcess;
-use witty_platform::{Stream, peer_pid, shutdown_stream};
+use witty_platform::{Stream, peer_pid, shutdown_stream_read};
 
 use super::wire::{
     ControlReply, ControlRequest, LineReader, REPLY_LINE_MAX, REQUEST_LINE_MAX, to_line, write_line,
@@ -25,8 +27,6 @@ use super::wire::{
 pub(super) const CALL_SLOTS: usize = 64;
 /// Waiters served at once, counted apart from the calls.
 pub(super) const WAITER_SLOTS: usize = 256;
-/// Most replies a peer may leave unread before its next request closes the connection.
-pub(super) const MAX_UNREAD_REPLIES: usize = 64;
 /// Process names that are shells: they only carry a call from the agent that ran them.
 const SHELLS: [&str; 5] = ["sh", "bash", "dash", "zsh", "fish"];
 
@@ -56,31 +56,87 @@ impl From<u64> for ConnectionId {
 /// A request that reached the control socket.
 #[derive(Debug)]
 pub struct ControlCall {
-    /// The connection it came on, the same for all of its requests: an [`Answer`](ControlRequest::Answer) belongs to
-    /// the question asked on that connection.
+    /// The connection it came on. An [`Answer`](ControlRequest::Answer) comes as a call of its own with the same id as
+    /// the request it is about; no other call shares one.
     pub connection: ConnectionId,
     /// What is asked.
     pub request: ControlRequest,
     /// The agent that the calling process belongs to: its nearest ancestor that is not a shell, read when it
     /// connected. `None` when there is none or it cannot be told.
     pub agent_process: Option<AgentProcess>,
-    /// Takes the replies, in order: one channel for all requests of the connection. It is unbounded, so `send` never
-    /// blocks; it fails once the connection is closed. The peer waits for a reply without a limit, so each request
-    /// needs one. An answer and the question's own request share theirs.
-    pub reply: Sender<ControlReply>,
+    /// Takes the replies.
+    pub reply: ReplySender,
     /// Never holds a message. It disconnects as soon as the connection closes, whichever side closed it.
     pub gone: Receiver<()>,
+}
+
+/// Gives the replies to one request. Any number of [`Ask`](ControlReply::Ask)s come first; the first other reply is the
+/// last, and closes the connection. An answer's sender and the one of the request it is about are the same.
+///
+/// When every copy is dropped before that last reply, the peer gets an `unanswered` error: keep one for as long as the
+/// request is worked on or a question about it is open.
+#[derive(Clone, Debug)]
+pub struct ReplySender(Arc<Outbox>);
+
+#[derive(Debug)]
+struct Outbox {
+    queue: Sender<Queued>,
+    lost: Arc<AtomicBool>,
+}
+
+/// The connection had ended, so the reply was not taken.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("the control connection is closed")]
+pub struct ConnectionClosed;
+
+impl ReplySender {
+    /// Queues `reply`. Never blocks. A reply taken here is written, or else the connection is reported to
+    /// [`ControlSink::undelivered`].
+    ///
+    /// # Errors
+    /// [`ConnectionClosed`]; there is no report then.
+    pub fn send(&self, reply: ControlReply) -> Result<(), ConnectionClosed> {
+        let queued = Queued {
+            reply,
+            settled: false,
+            lost: Arc::clone(&self.0.lost),
+        };
+        self.0.queue.send(queued).map_err(|SendError(mut refused)| {
+            refused.settled = true;
+            ConnectionClosed
+        })
+    }
+}
+
+/// A reply on its way. One dropped before it is settled, also by the channel's end, marks its connection.
+struct Queued {
+    reply: ControlReply,
+    settled: bool,
+    lost: Arc<AtomicBool>,
+}
+
+impl Drop for Queued {
+    fn drop(&mut self) {
+        if !self.settled {
+            self.lost.store(true, Ordering::Release);
+        }
+    }
 }
 
 /// Takes the requests of the control socket.
 ///
 /// # Contract
-/// `call` runs on the connection's thread, for many connections at once, and in order for the requests of one. It
-/// must not block: hand the call over and return. It is not called again once
-/// [`ControlListener::release`](crate::ControlListener::release) has returned.
+/// Both methods run on a connection's thread, for many connections at once, and must not block: hand over and return.
+/// Neither is called again once [`ControlListener::release`](crate::ControlListener::release) has returned.
 pub trait ControlSink: Send + Sync {
     /// Takes one request.
     fn call(&self, c: ControlCall);
+
+    /// A reply for `connection` was taken but not written: the peer had left, did not read in time, or the connection
+    /// closed first. Called at most once for a connection, after its calls' `gone` has disconnected.
+    ///
+    /// It cannot tell a reply that the kernel took and the peer never read, because it died or closed just then.
+    fn undelivered(&self, connection: ConnectionId);
 }
 
 /// The times a test shortens or lengthens.
@@ -146,22 +202,16 @@ impl Drop for Slot {
     }
 }
 
-/// What a connection counts as.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
-    Call,
-    Waiter,
-}
-
-impl Kind {
-    fn of(request: &ControlRequest) -> Self {
+impl Shared {
+    /// The slots `request` counts for as a connection's first; `None` for one that cannot be the first.
+    fn slots(&self, request: &ControlRequest) -> Option<&Slots> {
         match request {
-            ControlRequest::Wait { .. } => Self::Waiter,
+            ControlRequest::Wait { .. } => Some(&self.waiters),
             ControlRequest::List { .. }
             | ControlRequest::Send { .. }
             | ControlRequest::Reply { .. }
-            | ControlRequest::Read { .. }
-            | ControlRequest::Answer { .. } => Self::Call,
+            | ControlRequest::Read { .. } => Some(&self.calls),
+            ControlRequest::Answer { .. } => None,
         }
     }
 }
@@ -173,31 +223,60 @@ pub(super) fn busy() -> ControlReply {
     )
 }
 
+pub(super) fn restarting() -> ControlReply {
+    ControlReply::error(
+        "restarting",
+        "Witty is restarting and did not take this request. Send it again.",
+    )
+}
+
 /// Serves one connection until it ends.
 pub(super) fn serve(stream: &Stream, opening: Slot, shared: &Shared) {
-    // At once: the longer ago the peer connected, the likelier its pid is another process's.
+    // The pid is the one the kernel recorded at the connect. A peer that has exited since can have left it to another
+    // process, whose agent is then named here. That is accepted: it needs the pid to come round again within this
+    // moment, and nobody is left to read the replies.
     let agent_process = peer_pid(stream).and_then(|pid| agent_among(&(shared.ancestors)(pid)));
-    let (reply, replies) = crossbeam_channel::unbounded();
+    let (queue, replies) = crossbeam_channel::unbounded();
+    let lost = Arc::new(AtomicBool::new(false));
+    let reply = ReplySender(Arc::new(Outbox {
+        queue,
+        lost: Arc::clone(&lost),
+    }));
     let (open, gone) = crossbeam_channel::bounded(0);
     let connection = Connection {
         id: next_connection(),
         agent_process,
-        reply,
         gone: gone.clone(),
+        asked: AtomicBool::new(false),
     };
-    let last = thread::scope(|threads| {
+    let refusal = thread::scope(|threads| {
         let writer = thread::Builder::new()
             .name("witty-control-write".to_owned())
-            .spawn_scoped(threads, || write_replies(stream, &replies, &gone, shared));
-        if let Err(e) = writer {
-            tracing::warn!(error = %e, "no thread for a control connection's replies; dropped");
-            return None;
-        }
-        read_requests(stream, &connection, open, opening, shared)
+            .spawn_scoped(threads, || {
+                write_replies(stream, &replies, &connection, shared)
+            });
+        let writer = match writer {
+            Ok(writer) => writer,
+            Err(e) => {
+                tracing::warn!(error = %e, "no thread for a control connection's replies");
+                return Some(busy());
+            }
+        };
+        let mut first = Some(reply);
+        let refusal = read_requests(stream, &connection, &mut first, opening, shared);
+        // In this order: the writer takes the end of the senders alone for a request nobody can answer any more.
+        drop(open);
+        drop(first);
+        let unfinished = writer.join().unwrap_or(false);
+        refusal.filter(|_| unfinished)
     });
-    // The writer has ended, so this comes after every other reply.
-    if let Some(last) = last {
-        write_reply(stream, &last, shared.limits.write);
+    if let Some(refusal) = refusal {
+        write_reply(stream, &refusal, shared.limits.write);
+    }
+    // Drops what is still queued, which marks it lost; from here on `send` fails.
+    drop(replies);
+    if lost.load(Ordering::Acquire) {
+        shared.sink.undelivered(connection.id);
     }
 }
 
@@ -207,109 +286,189 @@ fn next_connection() -> ConnectionId {
     ConnectionId(NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
-/// What the calls of one connection share.
+/// What a connection's two threads share.
 struct Connection {
     id: ConnectionId,
     agent_process: Option<AgentProcess>,
-    reply: Sender<ControlReply>,
     gone: Receiver<()>,
+    /// Whether a question was asked and not answered yet.
+    asked: AtomicBool,
 }
 
-/// Hands each request to the sink until the peer leaves, the listener stops or a request is refused; then returns
-/// the refusal to write, if any. `open` is dropped on return, which disconnects the calls' `gone`.
+impl Connection {
+    fn call(&self, request: ControlRequest, reply: ReplySender) -> ControlCall {
+        ControlCall {
+            connection: self.id,
+            request,
+            agent_process: self.agent_process,
+            reply,
+            gone: self.gone.clone(),
+        }
+    }
+}
+
+/// Hands the connection's request to the sink with the sender `first`, then the answers to its questions, until the
+/// peer leaves, the writer or the listener ends the connection, or a request is refused; returns the refusal, if any.
 fn read_requests(
     stream: &Stream,
     connection: &Connection,
-    open: Sender<()>,
+    first: &mut Option<ReplySender>,
     opening: Slot,
     shared: &Shared,
 ) -> Option<ControlReply> {
-    let _open = open;
     let mut lines = LineReader::new(REQUEST_LINE_MAX);
-    let mut timeout = Some(shared.limits.first_line);
-    let mut held = (None, opening);
+    let request = next_request(&mut lines, stream, Some(shared.limits.first_line));
+    if shared.stop.load(Ordering::Acquire) {
+        // Whether or not a request came: none was taken.
+        return Some(restarting());
+    }
+    let request = match request {
+        Ok(request) => request,
+        Err(end) => return end,
+    };
+    let Some(slots) = shared.slots(&request) else {
+        return Some(ControlReply::error(
+            "bad_request",
+            "There is no question to answer.",
+        ));
+    };
+    // Free again when this returns, before `gone` disconnects.
+    let Some(_slot) = slots.take() else {
+        return Some(busy());
+    };
+    drop(opening);
+    let reply = first.take()?;
+    // Never a sender of its own while the request is open, which would hide that all others are gone.
+    let again: Weak<Outbox> = Arc::downgrade(&reply.0);
+    shared.sink.call(connection.call(request, reply));
     loop {
-        let line = match lines.next(stream, timeout.take()) {
-            Ok(Some(line)) => line,
-            Ok(None) => return None,
-            Err(e) if e.kind() == io::ErrorKind::InvalidData => {
-                return Some(ControlReply::error("too_long", "The request is too long."));
-            }
-            Err(e) => {
-                tracing::debug!(error = %e, "control connection dropped");
-                return None;
-            }
+        let request = match next_request(&mut lines, stream, None) {
+            Ok(request) => request,
+            Err(end) => return end,
         };
+        let answers = matches!(request, ControlRequest::Answer { .. })
+            && connection.asked.swap(false, Ordering::AcqRel);
+        if !answers {
+            return Some(ControlReply::error(
+                "bad_request",
+                "This connection has an open request and takes no other.",
+            ));
+        }
         if shared.stop.load(Ordering::Acquire) {
             return None;
         }
-        let request = match ControlRequest::parse(&line) {
-            Ok(request) => request,
-            Err(refusal) => return Some(refusal),
-        };
-        let kind = Kind::of(&request);
-        if held.0 != Some(kind) {
-            let slots = match kind {
-                Kind::Call => &shared.calls,
-                Kind::Waiter => &shared.waiters,
-            };
-            let Some(slot) = slots.take() else {
-                return Some(busy());
-            };
-            held = (Some(kind), slot);
-        }
-        if connection.reply.len() >= MAX_UNREAD_REPLIES {
-            tracing::debug!("a control peer does not read its replies; closed");
-            let _ = shutdown_stream(stream);
-            return None;
-        }
-        shared.sink.call(ControlCall {
-            connection: connection.id,
-            request,
-            agent_process: connection.agent_process,
-            reply: connection.reply.clone(),
-            gone: connection.gone.clone(),
-        });
+        // Without a sender left, the writer ends the connection.
+        let reply = ReplySender(again.upgrade()?);
+        shared.sink.call(connection.call(request, reply));
     }
 }
 
-/// Writes the replies until the reader ends, the listener stops or the peer takes no more. In the last two cases it
-/// closes the connection, which ends the reader. Replies given before the end are still written.
+/// The next request, waiting for `timeout` in all.
+///
+/// # Errors
+/// The connection's end, with the refusal to write, if any.
+fn next_request(
+    lines: &mut LineReader,
+    stream: &Stream,
+    timeout: Option<Duration>,
+) -> Result<ControlRequest, Option<ControlReply>> {
+    match lines.next(stream, timeout) {
+        Ok(Some(line)) => ControlRequest::parse(&line).map_err(Some),
+        Ok(None) => Err(None),
+        Err(e) if e.kind() == io::ErrorKind::InvalidData => Err(Some(ControlReply::error(
+            "too_long",
+            "The request is too long.",
+        ))),
+        Err(e) => {
+            tracing::debug!(error = %e, "control connection dropped");
+            Err(None)
+        }
+    }
+}
+
+/// Writes the replies until the last one, or until the reader or the listener ends the connection, in which case the
+/// replies already given are still written. Then it ends the reader. True when the peer can still be told that its
+/// request is refused: it got no last reply, and took what it got.
 fn write_replies(
     stream: &Stream,
-    replies: &Receiver<ControlReply>,
-    gone: &Receiver<()>,
+    replies: &Receiver<Queued>,
+    connection: &Connection,
     shared: &Shared,
-) {
-    let timeout = shared.limits.write;
-    let close = loop {
-        let reply = select! {
-            recv(replies) -> reply => reply,
-            recv(gone) -> _ => break false,
-            recv(shared.stopping) -> _ => break true,
-        };
-        // The reader holds a sender for as long as `gone` is connected.
-        let Ok(reply) = reply else { break false };
-        if !write_reply(stream, &reply, timeout) {
-            let _ = shutdown_stream(stream);
-            return;
+) -> bool {
+    let write = |queued| write_queued(stream, queued, connection, shared.limits.write);
+    let unfinished = loop {
+        select! {
+            recv(replies) -> queued => match queued {
+                Ok(queued) => if !write(queued) { break false },
+                // The reader drops its sender only after `gone` has disconnected.
+                Err(_) if connection.gone.try_recv() == Err(TryRecvError::Disconnected) => break true,
+                Err(_) => {
+                    let unanswered = ControlReply::error(
+                        "unanswered",
+                        "Witty gave no answer. It may have carried the request out all the same.",
+                    );
+                    write_reply(stream, &unanswered, shared.limits.write);
+                    break false;
+                }
+            },
+            recv(connection.gone) -> _ => break replies.try_iter().all(write),
+            recv(shared.stopping) -> _ => break replies.try_iter().all(write),
         }
     };
-    let written = replies
-        .try_iter()
-        .all(|reply| write_reply(stream, &reply, timeout));
-    if close || !written {
-        let _ = shutdown_stream(stream);
+    let _ = shutdown_stream_read(stream);
+    unfinished
+}
+
+/// Writes one reply of the sink's. True when more can follow: it was a question, and the peer took it.
+fn write_queued(
+    stream: &Stream,
+    mut queued: Queued,
+    connection: &Connection,
+    timeout: Duration,
+) -> bool {
+    let asks = matches!(queued.reply, ControlReply::Ask { .. });
+    if asks {
+        // Before the write: the answer can come at once.
+        connection.asked.store(true, Ordering::Release);
+    }
+    match write_reply(stream, &queued.reply, timeout) {
+        Written::Yes => {
+            queued.settled = true;
+            asks
+        }
+        Written::Refused => {
+            queued.settled = true;
+            false
+        }
+        Written::No => false,
     }
 }
 
-/// Writes `reply`; false when the peer did not take it.
-pub(super) fn write_reply(stream: &Stream, reply: &ControlReply, timeout: Duration) -> bool {
-    let written = to_line(reply, REPLY_LINE_MAX).and_then(|l| write_line(stream, &l, timeout));
-    if let Err(e) = &written {
-        tracing::debug!(error = %e, "control reply not written");
+/// What became of a reply.
+#[derive(PartialEq, Eq)]
+pub(super) enum Written {
+    Yes,
+    /// It was over the limit, and the peer was told so instead.
+    Refused,
+    No,
+}
+
+pub(super) fn write_reply(stream: &Stream, reply: &ControlReply, timeout: Duration) -> Written {
+    let (line, written) = match to_line(reply, REPLY_LINE_MAX) {
+        Ok(line) => (Ok(line), Written::Yes),
+        Err(e) => {
+            tracing::warn!(error = %e, "a control reply cannot be sent");
+            let instead = ControlReply::error("reply_too_long", "Witty's answer is too long.");
+            (to_line(&instead, REPLY_LINE_MAX), Written::Refused)
+        }
+    };
+    match line.and_then(|line| write_line(stream, &line, timeout)) {
+        Ok(()) => written,
+        Err(e) => {
+            tracing::debug!(error = %e, "control reply not written");
+            Written::No
+        }
     }
-    written.is_ok()
 }
 
 /// The agent process among `ancestors`: the nearest that is not a shell. An agent that another one runs, also
@@ -319,4 +478,74 @@ pub(super) fn agent_among(ancestors: &[Ancestor]) -> Option<AgentProcess> {
         .iter()
         .find(|a| !SHELLS.contains(&a.name.as_str()))
         .map(|a| a.process)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Read as _;
+    use witty_platform::{accept, connect_at, listen_at};
+
+    fn queue() -> (ReplySender, Receiver<Queued>, Arc<AtomicBool>) {
+        let (queue, replies) = crossbeam_channel::unbounded();
+        let lost = Arc::new(AtomicBool::new(false));
+        let outbox = Outbox {
+            queue,
+            lost: Arc::clone(&lost),
+        };
+        (ReplySender(Arc::new(outbox)), replies, lost)
+    }
+
+    #[test]
+    fn a_reply_is_either_refused_or_marked_as_lost() {
+        let (reply, replies, lost) = queue();
+        reply.send(ControlReply::Replaced).unwrap();
+        assert!(!lost.load(Ordering::Acquire));
+        drop(replies);
+        assert!(lost.swap(false, Ordering::AcqRel), "it was taken");
+        assert_eq!(reply.send(ControlReply::Replaced), Err(ConnectionClosed));
+        assert!(!lost.load(Ordering::Acquire), "the sender knows");
+    }
+
+    /// The reader refused the first request: no sender is left, but the refusal is still to be written.
+    #[test]
+    fn a_reader_that_ended_is_not_taken_for_an_unanswered_request() {
+        struct Nobody;
+        impl ControlSink for Nobody {
+            fn call(&self, _: ControlCall) {}
+            fn undelivered(&self, _: ConnectionId) {}
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("control.sock");
+        let listener = listen_at(&path).unwrap();
+        let (_running, stopping) = crossbeam_channel::bounded(0);
+        let shared = Shared {
+            ancestors: Arc::new(|_| Vec::new()),
+            sink: Arc::new(Nobody),
+            limits: Limits::default(),
+            stop: Arc::default(),
+            stopping,
+            calls: Slots::new(1),
+            waiters: Slots::new(1),
+        };
+        // Both ends are ready at once, and either can be seen first.
+        for _ in 0..50 {
+            let peer = connect_at(&path).unwrap();
+            let stream = accept(&listener).unwrap();
+            let (reply, replies, _) = queue();
+            let (open, gone) = crossbeam_channel::bounded(0);
+            drop((open, reply));
+            let connection = Connection {
+                id: next_connection(),
+                agent_process: None,
+                gone,
+                asked: AtomicBool::new(false),
+            };
+            assert!(write_replies(&stream, &replies, &connection, &shared));
+            drop(stream);
+            let mut got = Vec::new();
+            (&peer).read_to_end(&mut got).unwrap();
+            assert_eq!(got, b"");
+        }
+    }
 }
