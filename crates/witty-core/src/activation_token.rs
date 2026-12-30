@@ -21,7 +21,7 @@ pub fn valid_activation_token(token: &str) -> bool {
 
 /// Whether `c` is a Unicode "format" character (general category Cf), by the Unicode 16 ranges. `std` has no test
 /// for it.
-fn is_format(c: char) -> bool {
+pub(crate) fn is_format(c: char) -> bool {
     matches!(u32::from(c),
         0xAD
         | 0x600..=0x605

@@ -17,6 +17,7 @@ mod layers;
 mod layout;
 mod lifecycle;
 mod links;
+pub mod messaging;
 mod model;
 mod notify;
 mod pacer;
@@ -95,7 +96,7 @@ pub use status::{
     StatusThresholds, loudest,
 };
 pub use text::{truncate_bytes, truncate_chars};
-pub use time::UnixSeconds;
+pub use time::{UnixMillis, UnixSeconds};
 
 /// The contract suites for adapter crates' tests: the one public path to them.
 #[cfg(any(test, feature = "conformance"))]

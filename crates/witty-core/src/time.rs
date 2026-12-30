@@ -20,3 +20,10 @@
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub struct UnixSeconds(pub u64);
+
+/// A moment as whole milliseconds since the Unix epoch (UTC).
+///
+/// The wall clock can be set back, so a later moment can be the smaller number: compare and
+/// subtract without assuming an order. The field is public for the reason [`UnixSeconds`] gives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+pub struct UnixMillis(pub u64);
