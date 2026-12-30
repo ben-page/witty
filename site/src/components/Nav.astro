@@ -1,8 +1,32 @@
 ---
 import { BASE, REPO_URL } from '../../site.config.mjs';
+import Icon from './Icon.astro';
 ---
 <nav class="wrap" aria-label="Main">
-  <a class="brand" href={BASE}><img src={BASE + 'favicon.svg'} width="30" height="30" alt="" />Witty</a>
+  <a class="brand" href={BASE}><img src={BASE + 'favicon.svg'} width="43" height="43" alt="" />Witty</a>
+  <a class="start" href={BASE + 'docs/getting-started/'}>Getting started</a>
   <a href={BASE + 'docs/'}>Docs</a>
-  <a href={REPO_URL}>GitHub</a>
+  <a class="github" href={REPO_URL}>
+    <svg aria-hidden="true" fill="currentColor" viewBox="0 0 24 24" width="20" height="20">
+      <path d="M12 .6A11.7 11.7 0 0 0 8.3 23.4c.6.1.8-.25.8-.56v-2.2c-3.27.7-3.96-1.39-3.96-1.39-.54-1.37-1.31-1.73-1.31-1.73-1.08-.73.08-.72.08-.72 1.18.09 1.8 1.22 1.8 1.22 1.04 1.81 2.75 1.29 3.42.98.1-.76.41-1.28.75-1.57-2.61-.3-5.36-1.31-5.36-5.83 0-1.28.46-2.34 1.2-3.16-.12-.3-.51-1.5.12-3.12 0 0 .98-.31 3.23 1.21a11.45 11.45 0 0 1 5.87 0c2.24-1.52 3.22-1.21 3.22-1.21.65 1.62.25 2.82.13 3.12.75.82 1.21 1.88 1.21 3.16 0 4.54-2.76 5.53-5.38 5.82.43.37.8 1.08.8 2.18v3.24c0 .31.22.68.81.56A11.7 11.7 0 0 0 12 .6Z"/>
+    </svg>
+    GitHub <Icon name="external" size={14} />
+  </a>
 </nav>
+
+<style>
+  nav, a { display: flex; align-items: center; }
+  nav { height: 74px; gap: 36px; font-size: 15px; font-weight: 530; color: var(--muted); }
+  a { gap: 8px; text-decoration: none; padding-block: 10px; }
+  a:hover { color: var(--link); }
+  .brand { color: var(--ink); margin-right: auto; font-size: 26px; font-weight: 720; letter-spacing: -.055em; }
+  .github { border-left: 1px solid var(--line); padding: 1px 0 1px 32px; }
+  @media (max-width: 640px) {
+    nav { height: 70px; gap: 16px; font-size: 14px; }
+    .start, .github :global(svg:last-child) { display: none; }
+    .github { padding: 10px 0; border: none; gap: 5px; }
+    .brand { font-size: 22px; gap: 4px; }
+    .brand img { width: 35px; height: 35px; }
+  }
+  @media (max-width: 380px) { .github svg { display: none; } nav { gap: 11px; } }
+</style>

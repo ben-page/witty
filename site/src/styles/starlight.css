@@ -1,17 +1,32 @@
 :root {
   --sl-font: 'Inter Variable', system-ui, sans-serif;
-  --sl-color-bg: #1b1c1f;
-  --sl-color-text: #f6f7f8;
+  --sl-color-bg: #19191c;
+  --sl-color-bg-nav: #1f1f22;
+  --sl-color-bg-sidebar: #1f1f22;
+  --sl-color-text: #e8e7eb;
   --sl-color-accent: #fdaf46;
   --sl-color-accent-low: #3d2e12;
   --sl-color-accent-high: #fbe2b2;
+  --sl-color-text-accent: var(--sl-color-accent);
+  --sl-color-hairline: #3a393d;
+  --sl-content-width: 50rem;
 }
 
 :root[data-theme='light'] {
-  --sl-color-bg: #f6f7f8;
-  --sl-color-text: #1b1c1f;
-  --sl-color-gray-3: #4e5157;
-  --sl-color-accent: #7a4f00;
-  --sl-color-accent-low: #f8e3bd;
-  --sl-color-accent-high: #3d2800;
+  --sl-color-bg: #fffdf8;
+  --sl-color-bg-nav: #fffbf2;
+  --sl-color-bg-sidebar: #faf6ed;
+  --sl-color-bg-inline-code: #f2ede3;
+  --sl-color-text: #38342f;
+  --sl-color-white: #201e1c;
+  --sl-color-gray-3: #5a554e;
+  --sl-color-accent: #964009;
+  --sl-color-accent-low: #ffedcd;
+  --sl-color-accent-high: #542700;
+  --sl-color-hairline: #ded8cd;
 }
+
+.site-title, main :is(h1, h2, h3) { letter-spacing: -.04em; font-weight: 660; }
+.site-title { color: var(--sl-color-white); gap: 8px; }
+.sl-markdown-content a { text-underline-offset: 3px; }
+.sl-markdown-content h2 { margin-top: 2.5em; }

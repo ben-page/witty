@@ -8,58 +8,67 @@ import release from '../src/data/release.json' with { type: 'json' };
 import shots from '../src/data/shots.json' with { type: 'json' };
 
 const page = parse(readFileSync('dist/index.html', 'utf8'));
-const states = shots.filter(s => s.narrow);
-const panels = elements(page, 'figure').flatMap(f => elements(f, 'picture'));
+const topics = ['overview', 'workspaces', 'agents', 'git', 'controls', 'terminal'];
+const href = topic => topic === 'overview' ? BASE : BASE + 'features/' + topic + '/';
+const topicPage = topic => parse(readFileSync('dist/' + href(topic).slice(BASE.length) + 'index.html', 'utf8'));
 
 test('the_landing_page_offers_only_available_downloads', () => {
   const links = elements(page, 'a');
   assert.ok(links.some(a => attr(a, 'href') === REPO_URL && text(a) === 'View on GitHub'));
-  const soon = elements(page, 'span').filter(s => text(s).trim() === 'Coming soon');
+  const install = links.find(a => text(a).trim() === 'Install Witty');
   if (release.placeholder) {
-    assert.equal(soon.length, 1);
+    assert.ok(install);
+    assert.equal(attr(install, 'href'), '#install');
     assert.ok(!links.some(a => attr(a, 'href')?.includes('/download/') || text(a).includes('Coming soon')));
     return;
   }
-  assert.equal(soon.length, 0);
+  assert.equal(install, undefined);
   const amber = links.filter(a => attr(a, 'class')?.split(' ').includes('amber'));
   assert.equal(amber.length, 1);
   assert.equal(attr(amber[0], 'href'), BASE + 'download/');
   assert.equal(text(amber[0]).trim(), 'Download ' + release.label);
 });
 
-test('four_state_buttons_the_first_pressed', () => {
-  const buttons = elements(page, 'button');
-  assert.deepEqual(buttons.map(b => attr(b, 'aria-pressed')), ['true', 'false', 'false', 'false']);
-  assert.equal(attr(elements(page, 'figure')[0], 'id'), 'stage');
-  for (const button of buttons) {
-    assert.equal(attr(button, 'type'), 'button');
-    assert.equal(attr(button, 'aria-controls'), 'stage');
+test('the_first_screen_addresses_people_and_covers_the_workflow', () => {
+  const [main] = elements(page, 'main');
+  const copy = text(main).replace(/\s+/g, ' ');
+  assert.match(text(elements(main, 'h1')[0]), /humans.*coding agents/i);
+  for (const term of ['Linux', 'Windows', 'macOS', 'Single window', 'Claude Code', 'Codex',
+      'Antigravity', 'Git client', 'File Browser', 'command palette']) {
+    assert.ok(copy.includes(term), term);
   }
 });
 
-test('the_first_picture_needs_no_script', () => {
-  assert.equal(panels.length, 4);
-  panels.forEach((p, i) => {
-    const [img] = elements(p, 'img');
-    assert.equal(attr(p, 'hidden') !== undefined, i > 0);
-    assert.equal(attr(img, 'src'), i ? undefined : BASE + states[i].wide.file);
-    if (i) assert.equal(attr(img, 'data-src'), BASE + states[i].wide.file);
-  });
+test('each_feature_is_a_static_page_with_the_same_index', () => {
+  for (const topic of topics) {
+    const view = topicPage(topic);
+    const nav = elements(view, 'nav').find(n => attr(n, 'aria-label') === 'Features');
+    assert.ok(nav, topic);
+    const items = elements(nav, 'a');
+    assert.deepEqual(items.map(a => attr(a, 'href')), topics.map(href));
+    assert.deepEqual(items.filter(a => attr(a, 'aria-current') === 'page').map(a => attr(a, 'href')), [href(topic)]);
+    assert.equal(elements(view, 'button').length, 0);
+  }
 });
 
-test('every_picture_has_its_own_description', () => {
-  const descriptions = panels.map(p => attr(elements(p, 'img')[0], 'alt')?.trim());
-  assert.equal(new Set(descriptions.filter(Boolean)).size, 4);
-});
-
-test('every_state_has_a_narrow_crop', () => {
-  assert.equal(panels.length, 4);
-  panels.forEach((p, i) => {
-    const [source] = elements(p, 'source');
-    assert.equal(attr(source, 'media'), '(max-width: 640px)');
-    assert.equal(attr(source, i ? 'data-srcset' : 'srcset'), BASE + states[i].narrow.file);
-    if (i) assert.equal(attr(source, 'srcset'), undefined);
-  });
+test('the_tour_uses_real_responsive_captures_with_descriptions', () => {
+  const used = new Set();
+  for (const topic of topics) {
+    for (const picture of elements(topicPage(topic), 'picture')) {
+      const [img] = elements(picture, 'img');
+      const shot = shots.find(s => BASE + s.wide.file === attr(img, 'src'));
+      assert.ok(shot, topic);
+      assert.ok(attr(img, 'alt')?.trim());
+      assert.equal(attr(img, 'width'), String(shot.wide.width));
+      if (shot.narrow) {
+        const [source] = elements(picture, 'source');
+        assert.equal(attr(source, 'media'), '(max-width: 640px)');
+        assert.equal(attr(source, 'srcset'), BASE + shot.narrow.file);
+      }
+      used.add(shot.name);
+    }
+  }
+  assert.deepEqual(used, new Set(shots.map(s => s.name)));
 });
 
 test('the_footer_says_what_the_spec_requires', () => {
@@ -67,10 +76,9 @@ test('the_footer_says_what_the_spec_requires', () => {
   assert.ok(footer);
   const copy = text(footer).replace(/\s+/g, ' ');
   assert.ok(copy.includes('Witty is free and open source, under the MIT or Apache-2.0 licence.'));
-  assert.ok(copy.includes('Windows and macOS are planned.'));
   assert.ok(copy.includes('Claude Code is a product of Anthropic. Witty is not affiliated with Anthropic.'));
   assert.deepEqual(Object.fromEntries(elements(footer, 'a').map(a => [text(a), attr(a, 'href')])), {
-    Issues: REPO_URL + '/issues', 'Security policy': REPO_URL + '/blob/main/SECURITY.md', Docs: BASE + 'docs/',
+    'View on GitHub': REPO_URL, Issues: REPO_URL + '/issues', 'Security policy': REPO_URL + '/blob/main/SECURITY.md', Docs: BASE + 'docs/',
   });
 });
 
@@ -82,4 +90,27 @@ test('version_data_lives_only_in_release_json', () => {
       assert.ok(!content.includes(literal), path);
     }
   }
+});
+
+test('the_tour_links_to_setup_for_each_agent_and_the_demonstrated_workflows', () => {
+  const links = topics.flatMap(topic => elements(topicPage(topic), 'a').map(a => attr(a, 'href')));
+  for (const guide of ['agents/#claude-code', 'agents/#codex', 'agents/#antigravity',
+    'agents/#the-activity-panel', 'agents-in-worktrees/', 'workspaces/#git-tabs',
+    'keep-terminals-running/', 'install/', 'getting-started/', 'workspaces/#window-modes',
+    'workspaces/#find-your-way-around', 'keyboard/#remapping', 'settings/#tabs', 'settings/#menus',
+    'inline-images/']) {
+    assert.ok(links.includes(BASE + 'docs/' + guide), guide);
+  }
+});
+
+test('the_source_install_example_uses_the_public_checkout', () => {
+  const install = elements(page, 'section').find(s => attr(s, 'id') === 'install');
+  assert.ok(install);
+  assert.equal(text(elements(install, 'pre')[0]), 'git clone ' + REPO_URL + '.git\ncd witty\nscripts/install.sh\nwitty');
+});
+
+test('the_terminal_page_links_the_measurement_and_the_later_resize_support', () => {
+  const links = elements(topicPage('terminal'), 'a').map(a => attr(a, 'href'));
+  assert.ok(links.includes(REPO_URL + '/blob/main/docs/engineering/terminal-ninja.md'));
+  assert.ok(links.includes(REPO_URL + '/blob/main/crates/witty-vt/tests/sequences/size_reports.rs'));
 });

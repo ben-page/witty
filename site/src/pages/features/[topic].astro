@@ -1,0 +1,12 @@
+---
+import Showcase from '../../components/Showcase.astro';
+import { features } from '../../data/features';
+
+export function getStaticPaths() {
+  return features.slice(1).map(feature => ({
+    params: { topic: feature.slug },
+    props: { feature },
+  }));
+}
+---
+<Showcase feature={Astro.props.feature} />

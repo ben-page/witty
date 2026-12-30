@@ -3,13 +3,25 @@ import { BASE, REPO_URL } from '../../site.config.mjs';
 ---
 <footer>
   <div class="wrap">
-    <div class="footer-links">
+    <div>
+      <strong><img src={BASE + 'favicon.svg'} width="34" height="34" alt="" />Witty</strong>
+      <a href={BASE + 'docs/'}>Docs</a>
+      <a href={REPO_URL}>View on GitHub</a>
       <a href={REPO_URL + '/issues'}>Issues</a>
       <a href={REPO_URL + '/blob/main/SECURITY.md'}>Security policy</a>
-      <a href={BASE + 'docs/'}>Docs</a>
     </div>
     <p>Witty is free and open source, under the MIT or Apache-2.0 licence.</p>
-    <p>Windows and macOS are planned.</p>
     <p>Claude Code is a product of Anthropic. Witty is not affiliated with Anthropic.</p>
   </div>
 </footer>
+
+<style>
+  footer { padding: 34px 0; border-top: 1px solid var(--line); }
+  div div, strong { display: flex; flex-wrap: wrap; align-items: center; color: var(--ink); gap: 12px 24px; }
+  div div { margin-bottom: 22px; }
+  strong { gap: 6px; font-size: 21px; letter-spacing: -.045em; margin-right: auto; }
+  a { text-decoration: none; font-weight: 550; }
+  a:hover { text-decoration: underline; }
+  p + p { margin-top: 4px; }
+  @media (max-width: 640px) { strong { width: 100%; } div div { gap: 14px; } }
+</style>
