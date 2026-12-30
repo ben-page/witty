@@ -30,7 +30,7 @@
     "wide": {
       "file": "shots/done-wide.webp",
       "width": 1741,
-      "height": 1302
+      "height": 1374
     },
     "narrow": {
       "file": "shots/done-narrow.webp",
@@ -47,8 +47,8 @@
     },
     "narrow": {
       "file": "shots/overview-narrow.webp",
-      "width": 1000,
-      "height": 1302
+      "width": 720,
+      "height": 760
     }
   },
   {
@@ -56,7 +56,133 @@
     "wide": {
       "file": "shots/light-wide.webp",
       "width": 1741,
+      "height": 1374
+    },
+    "narrow": null
+  },
+  {
+    "name": "git",
+    "wide": {
+      "file": "shots/git-wide.webp",
+      "width": 1741,
       "height": 1302
+    },
+    "narrow": null
+  },
+  {
+    "name": "files",
+    "wide": {
+      "file": "shots/files-wide.webp",
+      "width": 1741,
+      "height": 1302
+    },
+    "narrow": null
+  },
+  {
+    "name": "images",
+    "wide": {
+      "file": "shots/images-wide.webp",
+      "width": 1741,
+      "height": 1302
+    },
+    "narrow": null
+  },
+  {
+    "name": "split",
+    "wide": {
+      "file": "shots/split-wide.webp",
+      "width": 1741,
+      "height": 1302
+    },
+    "narrow": null
+  },
+  {
+    "name": "scratch",
+    "wide": {
+      "file": "shots/scratch-wide.webp",
+      "width": 1741,
+      "height": 1302
+    },
+    "narrow": null
+  },
+  {
+    "name": "shortcuts",
+    "wide": {
+      "file": "shots/shortcuts-wide.webp",
+      "width": 1741,
+      "height": 1302
+    },
+    "narrow": null
+  },
+  {
+    "name": "palette",
+    "wide": {
+      "file": "shots/palette-wide.webp",
+      "width": 1741,
+      "height": 1302
+    },
+    "narrow": null
+  },
+  {
+    "name": "tabs",
+    "wide": {
+      "file": "shots/tabs-wide.webp",
+      "width": 1741,
+      "height": 1302
+    },
+    "narrow": null
+  },
+  {
+    "name": "menus",
+    "wide": {
+      "file": "shots/menus-wide.webp",
+      "width": 1741,
+      "height": 1302
+    },
+    "narrow": null
+  },
+  {
+    "name": "bottom",
+    "wide": {
+      "file": "shots/bottom-wide.webp",
+      "width": 1741,
+      "height": 1302
+    },
+    "narrow": null
+  },
+  {
+    "name": "search",
+    "wide": {
+      "file": "shots/search-wide.webp",
+      "width": 1741,
+      "height": 1302
+    },
+    "narrow": null
+  },
+  {
+    "name": "manager",
+    "wide": {
+      "file": "shots/manager-wide.webp",
+      "width": 1741,
+      "height": 1302
+    },
+    "narrow": null
+  },
+  {
+    "name": "workspaces",
+    "wide": {
+      "file": "shots/workspaces-wide.webp",
+      "width": 1741,
+      "height": 1302
+    },
+    "narrow": null
+  },
+  {
+    "name": "stage",
+    "wide": {
+      "file": "shots/stage-wide.webp",
+      "width": 1741,
+      "height": 1374
     },
     "narrow": null
   }

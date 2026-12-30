@@ -51,6 +51,30 @@ test('each_feature_is_a_static_page_with_the_same_index', () => {
   }
 });
 
+test('every_point_selects_a_distinct_preview_and_links_to_its_guide', () => {
+  for (const topic of topics) {
+    const view = topicPage(topic);
+    const points = elements(view, 'article');
+    assert.ok(points.length >= 4, topic);
+    const previews = new Set();
+    for (const [i, point] of points.entries()) {
+      const [control] = elements(point, 'input');
+      assert.equal(attr(control, 'type'), 'radio');
+      assert.equal(attr(control, 'name'), 'preview');
+      assert.equal(attr(control, 'checked') !== undefined, i === 0);
+      assert.equal(attr(elements(point, 'label')[0], 'for'), attr(control, 'id'));
+      const [figure] = elements(point, 'figure');
+      const [image] = elements(figure, 'img');
+      assert.ok(attr(image, 'alt')?.trim());
+      const [full, guide] = elements(figure, 'a');
+      assert.equal(attr(full, 'href'), attr(image, 'src'));
+      assert.match(attr(guide, 'href'), /\/docs\/|\/issues\//);
+      previews.add(attr(image, 'src'));
+    }
+    assert.equal(previews.size, points.length, topic);
+  }
+});
+
 test('the_tour_uses_real_responsive_captures_with_descriptions', () => {
   const used = new Set();
   for (const topic of topics) {

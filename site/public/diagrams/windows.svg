@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600">
+  <title>Three ways to group the same workspaces into windows</title>
+  <rect width="800" height="600" fill="#18191e"/>
+  <g font-family="system-ui, sans-serif" fill="#f4f4f7">
+    <text x="50" y="76" font-size="32" font-weight="600">Three workspaces</text>
+    <g font-size="24">
+      <text x="50" y="192">Single window</text>
+      <text x="50" y="339">Freeform</text>
+      <text x="50" y="486">Window per workspace</text>
+    </g>
+    <g fill="#242630" stroke="#747889" stroke-width="2">
+      <rect x="358" y="133" width="388" height="102" rx="12"/>
+      <rect x="358" y="280" width="256" height="102" rx="12"/>
+      <rect x="622" y="280" width="124" height="102" rx="12"/>
+      <rect x="358" y="427" width="124" height="102" rx="12"/>
+      <rect x="490" y="427" width="124" height="102" rx="12"/>
+      <rect x="622" y="427" width="124" height="102" rx="12"/>
+    </g>
+    <g id="projects" font-size="23" text-anchor="middle">
+      <text x="420" y="192" fill="#ffbd66">API</text>
+      <text x="552" y="192" fill="#81c3ff">Web</text>
+      <text x="684" y="192" fill="#78d7b3">Docs</text>
+    </g>
+    <use href="#projects" y="147"/><use href="#projects" y="294"/>
+  </g>
+</svg>

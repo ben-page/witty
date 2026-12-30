@@ -12,6 +12,15 @@ echo "$((count+1))" >count
 echo "${WITTY_TERMINAL_ID:?}" >>ids
 if ((count == 3)); then sort -n ids >order.tmp; mv order.tmp order; fi
 exec 9>&-
+if ((count >= 4)); then
+  cd ~/harbor
+  printf '\n \e[36m~/harbor\e[0m $ cargo run\n\n   \e[32mFinished\e[0m dev profile in 0.42s\n    \e[32mRunning\e[0m target/debug/harbor\n\n'
+  printf ' Listening on localhost:8080\n\n'
+  for endpoint in health sessions refresh; do
+    printf ' \e[32m200 OK\e[0m   /api/%s\n' "$endpoint"
+  done
+  exec sleep 100000
+fi
 for _ in {1..300}; do
   [[ -e order ]] && break
   sleep .02
@@ -26,11 +35,19 @@ st() {
 
 b=$'\e[1m'; d=$'\e[2m'; r=$'\e[0m'
 g=$'\e[32m'; R=$'\e[31m'; c=$'\e[36m'; y=$'\e[33m'
+if [[ $scene == 4 && ${CAPTURE_DIR##*/} == images ]]; then
+  cd ~/harbor-token-refresh
+  printf '\n %s~/harbor-token-refresh%s $ ./bench --plot\n\n' "$c" "$r"
+  printf ' %s●%s Before     %s●%s After     GET /api/refresh\n\n' "$c" "$r" "$g" "$r"
+  sleep 1
+  printf '\e]1337;File=inline=1:%s\a\n' "$(base64 -w0 latency.png)"
+  printf '\n %s✓%s Plot saved to ./latency.png\n' "$g" "$r"
+else
 case "$scene" in
 1) cd ~/harbor-api-guide; st done "Write the API guide"; cat <<T
 
- ${b}> Write a guide to the public API.
-   Every endpoint needs an example that runs.${r}
+ ${b}> Document the public API.
+   Give each endpoint a test.${r}
 
  ${g}●${r} ${b}Read${r} src/routes.rs
    ${d}9 endpoints${r}
@@ -39,11 +56,11 @@ case "$scene" in
    ${d}184 lines${r}
 
  ${g}●${r} ${b}Run${r} cargo test --doc
-   ${g}test result: ok. 9 passed; 0 failed${r}
+   ${g}9 passed; 0 failed${r}
 
- ${g}●${r} The guide is in docs/api.md. Each of the
-   9 endpoints has an example, and the examples run
-   as tests, so they can't go out of date.
+ ${g}●${r} The guide is in docs/api.md.
+   All nine examples run as
+   tests and pass.
 
 T
 ;;
@@ -97,5 +114,6 @@ T
 T
 ;;
 esac
+fi
 touch "$CAPTURE_DIR/ready-$scene"
 exec sleep 100000

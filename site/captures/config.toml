@@ -7,3 +7,6 @@ enabled = false
 
 [notifications]
 enabled = false
+
+[tabs]
+show_agent_branches = true

@@ -8,15 +8,24 @@ declare -A crops=(
   [needs-you]=1000x1302+0+0
   [working]=1000x1302+0+0
   [done]=1000x1302+0+0
-  [overview]=1000x1302+0+0
+  [overview]=720x760+175+132
 )
 
 fail() { echo "$*" >&2; exit 1; }
+names=(needs-you working done overview light git files images split scratch shortcuts palette tabs menus bottom search manager workspaces stage)
 bin=$repo/target/release
-if (($#)); then
-  [[ $# == 2 && $1 == --bin-dir ]] || fail "Usage: $0 [--bin-dir DIR]"
-  bin=$(realpath "$2")
-fi
+only=
+while (($#)); do
+  case $1 in
+    --bin-dir) bin=$(realpath "${2:?Missing binary directory}") ;;
+    --only)
+      only=${2:?Missing capture name}
+      [[ $only =~ ^[a-z-]+$ && " ${names[*]} " == *" $only "* ]] || fail "Unknown capture: $only"
+      ;;
+    *) fail "Usage: $0 [--bin-dir DIR] [--only NAME]" ;;
+  esac
+  shift 2
+done
 for app in witty witty-server witty-keeper; do
   [[ -x $bin/$app ]] || fail "Missing $bin/$app"
 done
@@ -37,8 +46,12 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM HUP
 mkdir "$tmp/shots"
-names=(needs-you working done overview light)
+if [[ -n $only ]]; then
+  # Reuse the other pictures when refreshing one guide illustration.
+  cp "$repo"/site/public/shots/*.webp "$tmp/shots/"
+fi
 for name in "${names[@]}"; do
+  [[ -z $only || $only == "$name" ]] || continue
   echo "Capturing $name"
   run=$tmp/$name
   mkdir -p "$run/home" "$run/config/witty" "$run/state"
@@ -48,7 +61,7 @@ for name in "${names[@]}"; do
   mapfile -t base < <(grep -v '^DISPLAY=' "$run/env")
   n=
   : >"$run/display"
-  env -i "${base[@]}" Xvfb -displayfd 3 -nolisten tcp -screen 0 2560x1600x24 3>"$run/display" 2>"$run/xlog" &
+  env -i "${base[@]}" "$(command -v Xvfb)" -displayfd 3 -nolisten tcp -screen 0 2560x1600x24 3>"$run/display" 2>"$run/xlog" &
   xvfb=$!
   echo "$xvfb" >"$run/xvfb"
   for _ in {1..100}; do
@@ -66,36 +79,39 @@ for name in "${names[@]}"; do
   cat "$here/config.toml" >>"$config"
   args=(--grid 100x30 --debug-action new_tab --debug-action new_tab --debug-action new_tab)
   case $name in
-    done) args+=(--debug-action go_to_tab_1) ;;
     overview) args+=(--debug-action open_overview) ;;
+    workspaces|manager) printf '\n[workspaces]\nwindow_mode = "single"\n' >>"$config" ;;
+    menus) printf '\n[menus]\nposition = "bottom"\n' >>"$config" ;;
+    bottom) printf '\nstyle = "scroll"\nposition = "bottom"\n' >>"$config" ;;
+    done) args+=(--debug-action go_to_tab_1) ;;
     light) printf '\n[colors]\nscheme = "crisp-light"\n' >>"$config" ;;
   esac
   realpath "$bin/witty" >"$run/client"
   png=$run/window.png
   kill -0 "$xvfb"
-  "${isolated[@]}" timeout 30 "$bin/witty" "${args[@]}" --screenshot "$png" 9000 >"$run/log" 2>&1 &
+  "${isolated[@]}" timeout 75 "$bin/witty" "${args[@]}" --screenshot "$png" 17000 >"$run/log" 2>&1 &
   client=$!
-  sleep 4
+  for _ in {1..100}; do
+    [[ -e $run/ready-4 && -e $run/ready-3 && -e $run/ready-2 && -e $run/ready-1 ]] && break
+    sleep .1
+  done
+  sleep 3
   for i in {1..4}; do
     [[ -f $run/ready-$i ]] || { cat "$run/log"; fail "Missing scene $i"; }
   done
   if [[ $name != done ]]; then
     kill -0 "$xvfb"
-    # The debug actions run in one frame, when only tab one exists in
-    # the client's mirror. Select tab two after the new tabs arrive.
-    focus=("$run" ":$n")
-    if [[ $name == needs-you ]]; then focus+=(--tab-two); fi
-    "${isolated[@]}" python3 -I "$here/focus.py" "${focus[@]}" || { cat "$run/log"; exit 1; }
+    # Wait for all the tabs before sending shortcuts to the private window.
+    "${isolated[@]}" python3 -I "$here/focus.py" "$run" ":$n" || { cat "$run/log"; exit 1; }
   fi
   wait "$client" || { cat "$run/log"; exit 1; }
   stop_run "$run"
   wait "$xvfb" || true
   run=
   magick identify "$png"
-  # The tab bar can add an extra row while the window fits the grid.
-  # Trim surplus blank lines at the bottom without scaling the text.
-  magick "$png" -crop 1741x1302+0+0 +repage -resize '1920x>' -quality 90 "$tmp/shots/$name-wide.webp"
-  if [[ $name != light ]]; then
+  # A wrapped tab bar can add a row. Keep the bottom menus and controls.
+  magick "$png" -resize '1920x>' -quality 90 "$tmp/shots/$name-wide.webp"
+  if [[ -v crops[$name] ]]; then
     magick "$png" -crop "${crops[$name]}" +repage -quality 90 "$tmp/shots/$name-narrow.webp"
   fi
   if [[ $name == needs-you ]]; then
@@ -105,7 +121,7 @@ done
 
 cd "$tmp"
 python3 -I - "${names[@]}" >shots.json <<'PY'
-import json, subprocess, sys
+import json, os, subprocess, sys
 
 def image(name, size):
     path = f"shots/{name}-{size}.webp"
@@ -114,13 +130,10 @@ def image(name, size):
     return dict(file=path, width=width, height=height)
 
 shots = [dict(name=name, wide=image(name, "wide"),
-              narrow=None if name == "light" else image(name, "narrow")) for name in sys.argv[1:]]
-for size in ("wide", "narrow"):
-    if len({(s[size]["width"], s[size]["height"]) for s in shots if s[size]}) != 1:
-        sys.exit(f"Inconsistent {size} dimensions")
+              narrow=image(name, "narrow") if os.path.exists(f"shots/{name}-narrow.webp") else None) for name in sys.argv[1:]]
 print(json.dumps(shots, indent=2))
 PY
 mkdir -p "$repo/site/public/shots" "$repo/site/src/data"
-cp shots/*.webp "$repo/site/public/shots/"
-cp social.png "$repo/site/public/"
+cp shots/"${only:+$only-}"*.webp "$repo/site/public/shots/"
+if [[ -f social.png ]]; then cp social.png "$repo/site/public/"; fi
 cp shots.json "$repo/site/src/data/"

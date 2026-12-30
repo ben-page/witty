@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600">
+  <title>Proposed cross-agent review with permission from the user</title>
+  <rect width="800" height="600" fill="#18191e"/>
+  <g font-family="system-ui, sans-serif" fill="#f4f4f7">
+    <text x="60" y="66" font-size="20" fill="#ffbd66">In development</text>
+    <text x="60" y="116" font-size="32" font-weight="600">A second opinion on a fix</text>
+    <g text-anchor="middle" font-size="24">
+      <text x="135" y="209" fill="#ffbd66">Claude Code</text>
+      <text x="665" y="209" fill="#81c3ff">Codex</text>
+      <path d="M135 232V436M665 232V436" stroke="#636a7e" stroke-dasharray="5 8" stroke-width="2"/>
+      <g fill="none" stroke-width="3">
+        <path d="M135 312H659l-14-11m14 11-14 11" stroke="#ffbd66"/>
+        <path d="M665 414H141l14-11m-14 11 14 11" stroke="#81c3ff"/>
+      </g>
+      <text x="400" y="286">“Can you review the token fix?”</text>
+      <text x="400" y="388">“Add a test for expired tokens.”</text>
+      <text x="400" y="515" fill="#c3c6d1" font-size="22">You allow the exchange and decide what to commit.</text>
+    </g>
+  </g>
+</svg>

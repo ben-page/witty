@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600">
+  <title>Witty terminal support by protocol family</title>
+  <rect width="800" height="600" fill="#18191e"/>
+  <g font-family="system-ui, sans-serif" fill="#f4f4f7">
+    <text x="48" y="70" font-size="32" font-weight="600">Terminal support</text>
+    <path d="M48 108H752M48 195H752M48 265H752M48 335H752M48 405H752M48 475H752" stroke="#40404a"/>
+    <g fill="#ffbd66" font-size="23">
+      <text x="48" y="157">Input</text><text x="48" y="239">Text</text>
+      <text x="48" y="309">Images</text><text x="48" y="379">Clipboard &amp; links</text>
+      <text x="48" y="449">Display</text><text x="48" y="519">Optional</text>
+    </g>
+    <g fill="#d0d1db" font-size="21">
+      <text x="255" y="143">Kitty keyboard, SGR mouse, focus events</text>
+      <text x="255" y="172">and bracketed paste</text>
+      <text x="255" y="239">Truecolor, CJK, Nerd Fonts and undercurl</text>
+      <text x="255" y="309">Kitty graphics, sixel and iTerm2 inline files</text>
+      <text x="255" y="379">OSC 52 copy and OSC 8 hyperlinks</text>
+      <text x="255" y="449">Synchronized output and in-band resize</text>
+      <text x="255" y="519">Ligatures and grapheme clustering</text>
+    </g>
+  </g>
+</svg>

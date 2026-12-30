@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600">
+  <title>How Witty follows different coding agents</title>
+  <rect width="800" height="600" fill="#18191e"/>
+  <g font-family="system-ui, sans-serif" fill="#f4f4f7">
+    <text x="54" y="76" font-size="32" font-weight="600">How Witty follows each agent</text>
+    <g font-size="23" text-anchor="middle">
+      <text x="150" y="176" fill="#ffbd66">Claude Code</text>
+      <text x="400" y="176" fill="#81c3ff">Codex</text>
+      <text x="650" y="176" fill="#c0a3ff">Antigravity</text>
+      <g fill="#c3c6d1" font-size="21">
+        <text x="150" y="221">Local transcripts</text>
+        <text x="400" y="221">History + hooks</text>
+        <text x="650" y="221">Status + hooks</text>
+      </g>
+      <path d="M150 256v38q0 24 24 24h452q24 0 24-24v-38M400 256v124m-10-12 10 12 10-12" stroke="#858b9e" stroke-width="2" fill="none"/>
+      <text x="400" y="425" font-size="28" font-weight="600">Witty Overview</text>
+      <circle cx="90" cy="503" r="8" fill="#ffbd66"/><text x="182" y="511">Needs you</text>
+      <circle cx="329" cy="503" r="8" fill="none" stroke="#81c3ff" stroke-width="3"/><text x="410" y="511">Working</text>
+      <circle cx="590" cy="503" r="8" fill="#78d7b3"/><text x="652" y="511">Done</text>
+    </g>
+  </g>
+</svg>
