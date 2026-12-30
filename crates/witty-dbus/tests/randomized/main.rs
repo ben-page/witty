@@ -5,7 +5,7 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use rand::rngs::StdRng;
-use rand::{Rng, SeedableRng};
+use rand::{RngExt as _, SeedableRng};
 use witty_dbus::testing::encode_body_big_endian;
 use witty_dbus::{
     DbusError, MAX_ARRAY, MAX_MESSAGE, MAX_VALUES, Message, Signature, Value, decode_body,

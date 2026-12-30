@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use rand::Rng;
+use rand::{Rng, RngExt as _};
 
 use crate::frame::{Frame, Region, diff_bbox, region_differs};
 
