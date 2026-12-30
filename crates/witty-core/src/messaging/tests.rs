@@ -32,6 +32,7 @@ fn seen(t: u64, name: &str, pid: u32, session: &str) -> SeenAgent {
         adapter: claude(),
         agent_name: "Claude Code".into(),
         name: name.into(),
+        tab_name: None,
         session: (!session.is_empty()).then(|| sid(session)),
         process: (pid != 0).then(|| process(pid)),
         terminal: term(t),
@@ -359,6 +360,54 @@ fn a_name_matches_without_its_status_glyph() {
     assert_eq!(m.party(b).unwrap().name, "🚀 Launch ✳");
 }
 
+/// The agent of [`three`] in terminal 2 or 3, in a tab renamed to `tab`.
+fn tabbed(t: u64, name: &str, tab: Option<&str>) -> SeenAgent {
+    let (pid, session) = [(102, "s-b"), (103, "s-c")][usize::from(t == 3)];
+    SeenAgent {
+        tab_name: tab.map(str::to_owned),
+        ..seen(t, name, pid, session)
+    }
+}
+
+#[test]
+fn a_renamed_tab_is_a_second_name() {
+    let (mut m, a, b, _) = three();
+    m.agent_seen(tabbed(2, "Level map", Some("✳ The\nmap\u{202e}")), NOW);
+    assert_eq!(m.party(b).unwrap().tab_name.as_deref(), Some("The map"));
+    for to in ["The map", "✳ The map", "Level map"] {
+        assert_eq!(m.resolve(a, to), Ok(b), "{to:?}");
+    }
+    assert_eq!(m.resolve(b, "The map"), Err(SendError::ToSelf));
+    let saved = m.saved();
+    assert_eq!(Mailbox::restore(saved.clone(), 6).saved(), saved);
+    m.agent_seen(tabbed(2, "Level map", None), NOW);
+    assert_eq!(m.resolve(a, "The map"), Err(SendError::UnknownAgent));
+    m.agent_seen(tabbed(2, "Level map", Some(" ✳ \n")), NOW);
+    assert_eq!(m.party(b).unwrap().tab_name, None, "nothing is left of it");
+}
+
+#[test]
+fn a_tab_name_that_repeats_a_title_is_ambiguous() {
+    let (mut m, a, b, c) = three();
+    m.agent_seen(tabbed(3, "Loot", Some("Level map")), NOW);
+    assert_eq!(
+        m.resolve(a, "Level map"),
+        Err(SendError::Ambiguous(vec![b, c]))
+    );
+    assert_eq!(m.resolve(a, "Loot"), Ok(c));
+    m.agent_seen(tabbed(3, "Loot", Some("Loot")), NOW);
+    assert_eq!(m.resolve(a, "Loot"), Ok(c), "one agent, however named");
+}
+
+#[test]
+fn an_id_wins_over_a_tab_name() {
+    let (mut m, a, b, _) = three();
+    m.agent_seen(tabbed(3, "Loot", Some(&b.to_string())), NOW);
+    assert_eq!(m.resolve(a, &b.to_string()), Ok(b));
+    m.agent_seen(tabbed(3, "Loot", Some("a99")), NOW);
+    assert_eq!(m.resolve(a, "a99"), Err(SendError::UnknownAgent));
+}
+
 #[test]
 fn a_line_break_in_a_name_is_a_space() {
     let (mut m, a, b, _) = three();
@@ -441,9 +490,12 @@ fn an_agent_turned_off_is_refused_both_ways_and_keeps_its_mail_quiet() {
     assert_eq!(m.resolve(a, &b.to_string()), Err(SendError::TurnedOff));
     assert_eq!(send(&mut m, a, b), Err(SendError::TurnedOff));
     assert_eq!(send(&mut m, b, a), Err(SendError::TurnedOff));
-    assert_eq!((m.next_due(), m.due_notices(NOW)), (None, vec![]));
+    assert_eq!(
+        (m.next_due(|_| true), m.due_notices(NOW, |_| true)),
+        (None, vec![])
+    );
     m.set_enabled(b, true);
-    assert_eq!(m.due_notices(NOW), [b]);
+    assert_eq!(m.due_notices(NOW, |_| true), [b]);
     assert_eq!(state(&m, id), Delivery::Notified);
 }
 
@@ -482,7 +534,7 @@ fn the_21st_unread_is_refused() {
     for _ in 0..20 {
         sent(&mut m, a, b);
     }
-    m.due_notices(NOW);
+    m.due_notices(NOW, |_| true);
     assert_eq!(send(&mut m, a, b), Err(SendError::MailboxFull));
     assert_eq!(send(&mut m, c, b), Err(SendError::MailboxFull));
     assert_eq!(m.read(b).len(), 20);
@@ -580,12 +632,12 @@ fn an_agent_seen_again_without_its_session_keeps_it() {
 fn the_same_session_in_another_terminal_gets_its_mail() {
     let (mut m, a, b, _) = three();
     let id = sent(&mut m, a, b);
-    assert_eq!(m.due_notices(NOW), [b]);
+    assert_eq!(m.due_notices(NOW, |_| true), [b]);
     m.agent_left(term(2));
     assert_eq!(m.agent_seen(seen(9, "Level map", 209, "s-b"), NOW), b);
     assert_eq!(m.party_at(term(9)).unwrap().id, b);
     // The notice went to a process that has ended.
-    assert_eq!(m.due_notices(NOW), [b]);
+    assert_eq!(m.due_notices(NOW, |_| true), [b]);
     m.terminal_closed(term(2), NOW);
     assert_eq!(ids(&m.read(b)), [id], "its old terminal no longer matters");
 }
@@ -894,7 +946,7 @@ fn read_returns_each_message_once_oldest_first() {
 fn a_failed_wake_fails_only_what_was_announced() {
     let (mut m, a, b, _) = three();
     let first = sent(&mut m, a, b);
-    m.due_notices(NOW);
+    m.due_notices(NOW, |_| true);
     let second = sent(&mut m, a, b);
     m.wake_failed(b, format!("no\nthread{}", "x".repeat(9_000)), NOW);
     let Delivery::Failed(Undelivered::Wake(why)) = state(&m, first) else {
@@ -922,7 +974,7 @@ fn only_unread_mail_can_be_discarded() {
     assert!(m.discard(id));
     assert_eq!(state(&m, id), Delivery::Failed(Undelivered::Discarded));
     assert!(!m.discard(id));
-    assert_eq!((m.read(b), m.due_notices(NOW)), (vec![], vec![]));
+    assert_eq!((m.read(b), m.due_notices(NOW, |_| true)), (vec![], vec![]));
 }
 
 // Notices.
@@ -934,13 +986,54 @@ fn a_notice_waits_five_seconds_after_the_last_key() {
     for _ in 0..3 {
         sent(&mut m, a, b);
     }
-    assert_eq!(m.next_due(), Some(UnixMillis(5000)));
-    assert_eq!(m.due_notices(UnixMillis(4999)), []);
-    assert_eq!(m.due_notices(UnixMillis(5000)), [b]);
-    assert_eq!(m.due_notices(UnixMillis(9000)), []);
-    assert_eq!(m.next_due(), None);
+    assert_eq!(m.next_due(|_| true), Some(UnixMillis(5000)));
+    assert_eq!(m.due_notices(UnixMillis(4999), |_| true), []);
+    assert_eq!(m.due_notices(UnixMillis(5000), |_| true), [b]);
+    assert_eq!(m.due_notices(UnixMillis(9000), |_| true), []);
+    assert_eq!(m.next_due(|_| true), None);
     sent(&mut m, a, b);
-    assert_eq!(m.due_notices(UnixMillis(9000)), [b]);
+    assert_eq!(m.due_notices(UnixMillis(9000), |_| true), [b]);
+}
+
+#[test]
+fn mail_waits_while_its_agent_cannot_be_woken() {
+    let (mut m, a, b, c) = three();
+    let id = sent(&mut m, a, b);
+    let other = sent(&mut m, a, c);
+    m.user_typed(term(2), false, UnixMillis(0));
+    let only_c = |p: &Party| p.id == c;
+    assert_eq!(m.next_due(only_c), Some(UnixMillis(0)));
+    assert_eq!(m.due_notices(UnixMillis(9000), only_c), [c]);
+    assert_eq!(state(&m, other), Delivery::Notified);
+    assert_eq!(state(&m, id), Delivery::Waiting);
+    assert_eq!(m.next_due(only_c), None, "no deadline to spin on");
+    assert!(m.next_due(|_| true).unwrap() <= UnixMillis(9000));
+    assert_eq!(m.due_notices(UnixMillis(9000), |_| true), [b]);
+}
+
+#[test]
+fn an_agent_that_can_be_woken_again_still_waits_for_the_last_key() {
+    let (mut m, a, b, _) = three();
+    sent(&mut m, a, b);
+    m.user_typed(term(2), false, UnixMillis(7000));
+    assert_eq!(m.due_notices(UnixMillis(8000), |_| false), []);
+    assert_eq!(m.next_due(|_| true), Some(UnixMillis(12_000)));
+    assert_eq!(m.due_notices(UnixMillis(11_999), |_| true), []);
+    assert_eq!(m.due_notices(UnixMillis(12_000), |_| true), [b]);
+}
+
+#[test]
+fn mail_that_could_not_be_announced_is_announced_once_after_a_restart() {
+    let (mut m, a, b, _) = three();
+    let id = sent(&mut m, a, b);
+    assert_eq!(m.due_notices(NOW, |_| false), []);
+    let mut m = Mailbox::restore(m.saved(), 6);
+    m.keep_terminals(|_| true);
+    m.agent_seen(seen(2, "Level map", 102, "s-b"), NOW);
+    assert_eq!(state(&m, id), Delivery::Waiting);
+    assert_eq!(m.due_notices(NOW, |_| false), []);
+    assert_eq!(m.due_notices(NOW, |_| true), [b]);
+    assert_eq!(m.due_notices(NOW, |_| true), []);
 }
 
 #[test]
@@ -948,9 +1041,12 @@ fn an_agent_that_left_gets_no_notice() {
     let (mut m, a, b, _) = three();
     sent(&mut m, a, b);
     m.agent_left(term(2));
-    assert_eq!((m.next_due(), m.due_notices(NOW)), (None, vec![]));
+    assert_eq!(
+        (m.next_due(|_| true), m.due_notices(NOW, |_| true)),
+        (None, vec![])
+    );
     m.agent_seen(seen(2, "Level map", 102, "s-b"), NOW);
-    assert_eq!(m.due_notices(NOW), [b]);
+    assert_eq!(m.due_notices(NOW, |_| true), [b]);
 }
 
 #[test]
@@ -958,10 +1054,10 @@ fn a_clock_set_back_holds_a_notice_five_seconds_at_most() {
     let (mut m, a, b, _) = three();
     m.user_typed(term(2), false, UnixMillis(u64::MAX));
     sent(&mut m, a, b);
-    assert_eq!(m.next_due(), Some(UnixMillis(u64::MAX)));
-    assert_eq!(m.due_notices(UnixMillis(100)), []);
-    assert_eq!(m.next_due(), Some(UnixMillis(5100)));
-    assert_eq!(m.due_notices(UnixMillis(5100)), [b]);
+    assert_eq!(m.next_due(|_| true), Some(UnixMillis(u64::MAX)));
+    assert_eq!(m.due_notices(UnixMillis(100), |_| true), []);
+    assert_eq!(m.next_due(|_| true), Some(UnixMillis(5100)));
+    assert_eq!(m.due_notices(UnixMillis(5100), |_| true), [b]);
 }
 
 // Saving.
@@ -1000,12 +1096,12 @@ fn restore_keeps_messages_stops_and_counts() {
 fn an_upgrade_does_not_announce_mail_twice() {
     let (mut m, a, b, _) = three();
     sent(&mut m, a, b);
-    m.due_notices(NOW);
+    m.due_notices(NOW, |_| true);
     let mut m = Mailbox::restore(m.saved(), 6);
     m.keep_terminals(|_| true);
     m.agent_seen(seen(2, "Level map", 0, "s-b"), NOW);
     m.agent_seen(seen(2, "Level map", 102, "s-b"), NOW);
-    assert_eq!(m.due_notices(NOW), []);
+    assert_eq!(m.due_notices(NOW, |_| true), []);
     assert_eq!(m.read(b).len(), 1);
 }
 
@@ -1013,7 +1109,7 @@ fn an_upgrade_does_not_announce_mail_twice() {
 fn after_a_cold_start_mail_waits_for_its_session() {
     let (mut m, a, b, _) = three();
     let id = sent(&mut m, a, b);
-    m.due_notices(NOW);
+    m.due_notices(NOW, |_| true);
     let mut m = Mailbox::restore(m.saved(), 6);
     m.keep_terminals(|_| false);
     // The same terminal id, and even the same process id, belong to another agent now.
@@ -1024,7 +1120,7 @@ fn after_a_cold_start_mail_waits_for_its_session() {
     m.terminal_closed(term(2), NOW);
     assert_eq!(state(&m, id), Delivery::Waiting);
     assert_eq!(m.agent_seen(seen(5, "Level map", 500, "s-b"), NOW), b);
-    assert_eq!(m.due_notices(NOW), [b], "announced again");
+    assert_eq!(m.due_notices(NOW, |_| true), [b], "announced again");
     assert_eq!(ids(&m.read(b)), [id]);
 }
 
@@ -1165,9 +1261,9 @@ fn any_order_of_calls_keeps_the_mailbox_whole() {
                 m.read(a);
             }
             7 => {
-                m.due_notices(now);
+                m.due_notices(now, |_| true);
                 assert!(
-                    m.next_due()
+                    m.next_due(|_| true)
                         .is_none_or(|d| d.0 <= now.0.saturating_add(5_000))
                 );
             }

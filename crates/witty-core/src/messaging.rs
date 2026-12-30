@@ -330,8 +330,20 @@ impl Mailbox {
     }
 
     /// The parties to wake now, one notice each however much is waiting. Marks their messages
-    /// notified, so none is announced twice. A closed or turned-off agent gets no notice.
-    pub fn due_notices(&mut self, now: UnixMillis) -> Vec<PartyId> {
+    /// notified, so none is announced twice. A closed or turned-off agent gets no notice, nor does one
+    /// that `can_wake` refuses: its mail stays [`Delivery::Waiting`].
+    ///
+    /// Name only parties that a notice can be handed to at once. A notified message stays so through a
+    /// restart of the server and is not announced again to the same process: that process may have had
+    /// the notice and left the message unread, and must not be woken for it once more. If the notice
+    /// was lost on its way, the message stays unread until the agent reads its mail for another
+    /// reason, such as the notice of a later message, or its session comes back in a new process,
+    /// which is announced again.
+    pub fn due_notices(
+        &mut self,
+        now: UnixMillis,
+        can_wake: impl Fn(&Party) -> bool,
+    ) -> Vec<PartyId> {
         // A key later than now means the clock was set back. Counting it as pressed now bounds the
         // hold at 5 seconds from here.
         self.last_keys.retain(|_, key| {
@@ -339,7 +351,7 @@ impl Mailbox {
             now < hold_end(*key)
         });
         let due: Vec<PartyId> = self
-            .waiting_parties()
+            .waiting_parties(can_wake)
             .filter(|(_, t)| !self.last_keys.contains_key(t))
             .map(|(p, _)| p)
             .collect();
@@ -352,11 +364,12 @@ impl Mailbox {
         due
     }
 
-    /// When [`due_notices`](Self::due_notices) next has something, if anything waits; a moment in the
-    /// past means now. Call `due_notices` first: it corrects the holds after the clock was set back.
+    /// When [`due_notices`](Self::due_notices) next has something for the parties `can_wake` accepts, if
+    /// anything waits for them; a moment in the past means now. Call `due_notices` first: it corrects
+    /// the holds after the clock was set back.
     #[must_use]
-    pub fn next_due(&self) -> Option<UnixMillis> {
-        self.waiting_parties()
+    pub fn next_due(&self, can_wake: impl Fn(&Party) -> bool) -> Option<UnixMillis> {
+        self.waiting_parties(can_wake)
             .map(|(_, t)| {
                 self.last_keys
                     .get(&t)
@@ -367,15 +380,18 @@ impl Mailbox {
     }
 
     /// The parties that a notice would reach and that have a message not announced yet.
-    fn waiting_parties(&self) -> impl Iterator<Item = (PartyId, TerminalId)> {
+    fn waiting_parties(
+        &self,
+        can_wake: impl Fn(&Party) -> bool,
+    ) -> impl Iterator<Item = (PartyId, TerminalId)> {
         let waiting: BTreeSet<PartyId> = self
             .messages
             .iter()
             .filter(|m| m.state == Delivery::Waiting)
             .map(|m| m.to)
             .collect();
-        waiting.into_iter().filter_map(|p| {
-            let party = self.party(p).filter(|p| p.enabled)?;
+        waiting.into_iter().filter_map(move |p| {
+            let party = self.party(p).filter(|p| p.enabled && can_wake(p))?;
             Some((p, party.terminal.filter(|_| self.is_open(p))?))
         })
     }

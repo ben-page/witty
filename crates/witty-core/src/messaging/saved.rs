@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use super::party::{Entry, Presence, clean_line, clean_name};
+use super::party::{Entry, Presence, clean_line, clean_name, clean_tab_name};
 use super::{
     AgentMessage, Delivery, MAX_MESSAGE_TEXT, MAX_WAKE_REASON, Mailbox, Pair, PairStop, Party,
     Sender, Undelivered,
@@ -62,6 +62,7 @@ impl Mailbox {
         for mut party in saved.parties {
             if last_party.see(party.id.get()) {
                 party.name = clean_name(&party.name);
+                party.tab_name = clean_tab_name(party.tab_name.as_deref());
                 party.agent_name = clean_line(&party.agent_name, MAX_DISPLAY_NAME);
                 let presence = Presence::Away;
                 mailbox

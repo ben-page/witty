@@ -40,6 +40,8 @@ pub struct Party {
     /// control characters and no leading activity mark. Usually an agent wrote it, so it is never to
     /// be trusted, and it can repeat.
     pub name: String,
+    /// The name of its tab where the user renamed it: a second name, cleaned as `name` is.
+    pub tab_name: Option<String>,
     /// Its session, once known.
     pub session: Option<AgentSessionId>,
     /// Its process, or its last one, once known.
@@ -59,6 +61,8 @@ pub struct SeenAgent {
     pub agent_name: String,
     /// Its title, as it is.
     pub name: String,
+    /// The name the user gave its tab, if the tab holds no other terminal.
+    pub tab_name: Option<String>,
     /// Its session, if known.
     pub session: Option<AgentSessionId>,
     /// Its process, if known. Give it whenever it is: only the process proves that a new session id
@@ -127,8 +131,13 @@ pub(super) fn clean_name(raw: &str) -> String {
     cut_chars(name, MAX_DISPLAY_NAME).trim_end().to_owned()
 }
 
+/// A tab's name as a second name; `None` if nothing is left of it.
+pub(super) fn clean_tab_name(raw: Option<&str>) -> Option<String> {
+    raw.map(clean_name).filter(|n| !n.is_empty())
+}
+
 impl Mailbox {
-    /// The agent that Witty sees in a terminal: call it when one is detected and whenever its name,
+    /// The agent that Witty sees in a terminal: call it when one is detected and whenever a name,
     /// process or session changes. Returns the agent's party.
     ///
     /// An agent is followed by its process first, then by its session. So it keeps its mail through a
@@ -189,6 +198,7 @@ impl Mailbox {
             adapter: seen.adapter,
             agent_name,
             name,
+            tab_name: clean_tab_name(seen.tab_name.as_deref()),
             session,
             process,
             terminal: Some(t),
@@ -419,8 +429,8 @@ impl Mailbox {
         only(&found)
     }
 
-    /// The agent that `from` means by `to`: an id, or another agent's exact name, with or without its
-    /// activity mark. Text in the form of an id is never a name, so no agent can take over the id of
+    /// The agent that `from` means by `to`: an id, or another agent's exact title or tab name, with or
+    /// without its activity mark. Text in the form of an id is never a name, so no agent can take over the id of
     /// one that has gone.
     ///
     /// Only running agents are found. One that exited or closed is `UnknownAgent`, though its mail may
@@ -434,7 +444,7 @@ impl Mailbox {
         let name = clean_name(to);
         let fits = |p: &&Party| match by_id {
             Some(id) => p.id == id,
-            None => !name.is_empty() && p.name == name,
+            None => !name.is_empty() && (p.name == name || p.tab_name.as_ref() == Some(&name)),
         };
         let (own, others): (Vec<&Party>, Vec<&Party>) =
             self.open_parties().filter(fits).partition(|p| p.id == from);
