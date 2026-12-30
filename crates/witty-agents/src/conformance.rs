@@ -88,6 +88,10 @@ pub fn agent_service_conformance(
         AgentCmd::ConsentDropped {
             adapter: adapter.clone(),
         },
+        AgentCmd::Wake {
+            terminal,
+            session: AgentSessionId::new("s-1").expect("session id"),
+        },
         AgentCmd::TerminalEnded { terminal },
     ];
     for cmd in &commands {

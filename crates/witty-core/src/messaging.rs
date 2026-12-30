@@ -336,24 +336,29 @@ impl Mailbox {
     /// were answered there. While a dialog may be on screen in `t`, Enter belongs to it and does
     /// neither: it may be the answer No. That lasts until [`answer`](Self::answer), whether or not the
     /// dialog's message is still held.
-    pub fn user_typed(&mut self, t: TerminalId, enter: bool, now: UnixMillis) {
+    ///
+    /// Returns whether [`saved`](Self::saved) changed. Most keys change nothing there.
+    pub fn user_typed(&mut self, t: TerminalId, enter: bool, now: UnixMillis) -> bool {
         self.last_keys.insert(t, now);
-        if !enter {
-            return;
+        if !enter || self.dialogs.iter().any(|d| d.terminal == t) {
+            return false;
         }
         let Some(p) = self.party_at(t).map(|p| p.id) else {
-            return;
+            return false;
         };
-        if self.dialogs.iter().any(|d| d.terminal == t) {
-            return;
-        }
+        let mut changed = false;
         for pair in self.pairs.values_mut().filter(|pair| pair.has(p)) {
+            let lifts = pair.stopped == Some(PairStop::Asked(p));
+            changed |= lifts || pair.count > 0;
             pair.count = 0;
-            if pair.stopped == Some(PairStop::Asked(p)) {
+            if lifts {
                 pair.stopped = None;
             }
         }
-        self.tidy();
+        if changed {
+            self.tidy();
+        }
+        changed
     }
 
     /// The user stops a pair, or allows it again, in Witty's own views. Such a stop is lifted only

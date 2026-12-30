@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded, unbounded};
 use tempfile::TempDir;
 use witty_core::{LayoutStore, SavedLayout, SessionRecord, SessionStore, StoreError};
-use witty_persist::{JsonLayoutStore, JsonSessionStore};
+use witty_persist::{JsonLayoutStore, JsonMailboxStore, JsonSessionStore};
 use witty_platform::{
     Stream, connect_at, listen_at, runtime_dir_in, set_read_timeout, shutdown_stream,
     socket_path_in,
@@ -122,6 +122,7 @@ fn real_config(state: &Path) -> ServerConfig {
     );
     cfg.settings.emulator.scrollback = 1000;
     cfg.layouts = Box::new(JsonLayoutStore::new(state));
+    cfg.mailbox = Box::new(JsonMailboxStore::new(state));
     cfg
 }
 
@@ -246,7 +247,7 @@ impl TestServer {
     }
 
     /// Like [`scripted_with`](Self::scripted_with), its stores the JSON ones in `state`, as a real server's
-    /// are: what it saves (Recently closed, the layouts) is there for a server started on `state` later.
+    /// are: what it saves (Recently closed, the layouts, the messages) is there for a server started on `state` later.
     pub fn scripted_in(
         state: &Path,
         tweak: impl FnOnce(&mut ServerConfig),
@@ -283,6 +284,7 @@ impl TestServer {
         if stored {
             cfg.store = Box::new(JsonSessionStore::new(state));
             cfg.layouts = Box::new(JsonLayoutStore::new(state));
+            cfg.mailbox = Box::new(JsonMailboxStore::new(state));
         }
         // `start_inner` sets the waits before `tweak`, which may change them.
         let waits = cfg.exit_waits;

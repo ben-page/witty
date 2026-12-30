@@ -62,6 +62,14 @@ pub enum AgentCmd {
         /// The adapter asked about.
         adapter: AdapterId,
     },
+    /// Messages wait for the terminal's agent: tell it. Sent once however many wait, and only for an agent that has no
+    /// waiter of its own ([`AgentEvent::Messaging`](witty_core::AgentEvent::Messaging)).
+    Wake {
+        /// The terminal.
+        terminal: TerminalId,
+        /// The agent's session.
+        session: AgentSessionId,
+    },
 }
 
 /// The agent host as the server sees it.

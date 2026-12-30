@@ -359,9 +359,9 @@ fn a_question_taken_for_a_window_already_gone_is_held_again() {
     assert_eq!(sent.len(), 1, "{sent:?}");
 }
 
-/// Records the commands sent to the agent host; shared with `state`'s tests.
+/// Records the commands sent to the agent host; shared with the tests of `state` and `messages`.
 #[derive(Default)]
-pub(super) struct Recorder(Mutex<Vec<AgentCmd>>);
+pub(in crate::router) struct Recorder(Mutex<Vec<AgentCmd>>);
 
 impl AgentService for Recorder {
     fn send(&self, cmd: AgentCmd) {
@@ -379,7 +379,7 @@ impl AgentService for Recorder {
 
 impl Recorder {
     /// Every command sent so far, taken.
-    pub(super) fn take(&self) -> Vec<AgentCmd> {
+    pub(in crate::router) fn take(&self) -> Vec<AgentCmd> {
         std::mem::take(&mut *self.0.lock())
     }
 

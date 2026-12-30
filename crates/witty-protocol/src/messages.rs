@@ -34,5 +34,5 @@ pub use views::{
     EntryStateView, LinkTargetView, LinkView, NotificationView, NotifySourceView, OccasionView,
     OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace, PlacedView, ProgressView,
     ScratchView, SessionView, StatusView, TabView, TerminalView, UrgencyView, WindowModeView,
-    WorkspaceSummary, WorkspaceTarget, WorkspaceView,
+    WorkspaceSummary, WorkspaceTarget, WorkspaceView, needs_user,
 };

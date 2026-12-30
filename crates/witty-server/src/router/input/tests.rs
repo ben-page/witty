@@ -83,6 +83,9 @@ impl Fixture {
         Moment {
             at: self.now.at + ahead,
             unix: witty_core::UnixSeconds(self.now.unix.0 + ahead.as_secs()),
+            unix_ms: witty_core::UnixMillis(
+                self.now.unix_ms.0 + u64::try_from(ahead.as_millis()).expect("a short time"),
+            ),
         }
     }
 

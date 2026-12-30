@@ -52,7 +52,7 @@ fn a_panic_in_the_consent_offer_asks_nothing() {
         .panics_on(Call::GlobalIntegration, 1);
     let mut h = scripted_host(vec![scripted]);
     h.claude_in(1);
-    h.expect("Detected", is_detected);
+    h.expect("the agent's process", is_process);
     let seen = h.barrier();
     assert!(seen.is_empty(), "{seen:?}");
 }
@@ -65,7 +65,7 @@ fn a_panic_in_integration_asks_nothing() {
         .panics_on(Call::Integration, 1);
     let mut h = scripted_host(vec![scripted]);
     h.claude_in(1);
-    h.expect("Detected", is_detected);
+    h.expect("the agent's process", is_process);
     let seen = h.barrier();
     assert!(seen.is_empty(), "{seen:?}");
 }
@@ -104,7 +104,7 @@ fn a_panic_in_integration_present_asks_nothing() {
         .panics_on(Call::IntegrationPresent, 1);
     let mut h = scripted_host(vec![scripted]);
     h.claude_in(1);
-    h.expect("Detected", is_detected);
+    h.expect("the agent's process", is_process);
     let seen = h.barrier();
     assert!(seen.is_empty(), "{seen:?}");
 }

@@ -94,6 +94,7 @@ impl Router {
         let layout = self.model.saved_layout();
         self.layouts.hold(&layout);
         self.persist.save_layout(layout.clone());
+        self.save_messages();
         let saved = self.persist.flushed();
         let mut screens: Vec<_> = paused
             .iter()

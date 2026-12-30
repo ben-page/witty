@@ -18,6 +18,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::Receiver;
+use witty_core::messaging::SavedMailbox;
 use witty_core::{Model, WindowId};
 use witty_protocol::CrashProtectionOffView;
 
@@ -52,6 +53,7 @@ mod installed_tests;
 mod launch;
 mod layout;
 mod live_settings;
+mod messages;
 mod moment;
 mod observers;
 #[cfg(test)]
@@ -88,6 +90,8 @@ pub use agents::{AgentEvents, NoAgents};
 pub(crate) use dispatch::RouterMsg;
 use held_presses::HeldPresses;
 pub use inbox::RouterInbox;
+pub use messages::ControlEvents;
+use messages::Messages;
 pub(crate) use moment::Moment;
 pub(crate) use panics::panic_text;
 // The tests drive the loop a turn at a time.
@@ -211,6 +215,8 @@ pub(crate) struct Router {
     scanner: Option<crate::installed::Scanner>,
     /// The agent host and the activity feed.
     agents: Agents,
+    /// Messages between agents.
+    messages: Messages,
     /// The tray helper's launcher and launch bookkeeping.
     helper: Helper,
     /// The latency trace's key stamps (see `crate::latency`).
@@ -256,6 +262,11 @@ impl Router {
                 tracing::warn!(error = %e, "could not load the workspace layouts; restoring none");
             })
             .ok();
+        // Before the store moves to the persist thread.
+        let messages = cfg.mailbox.load().unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "could not load the messages between agents; starting empty");
+            SavedMailbox::default()
+        });
         let context = cfg
             .context
             .start(Arc::new(ContextToRouter { tx: tx.clone() }));
@@ -315,6 +326,7 @@ impl Router {
             now,
             status: StatusTracker::new(now.at, cfg.intervals.busy_poll),
             agents: Agents::new(cfg.agents, cfg.hook_socket),
+            messages: Messages::new(messages, cfg.settings.pause_after),
             helper,
             latency,
             held_presses: HeldPresses::default(),
@@ -364,6 +376,9 @@ impl Router {
             r.tell_keeper_what_it_can_hand_over();
             // Before the restore, which places them, and before any window is served.
             r.take_orphans();
+            // Before the restore starts new terminals, which can have the ids of saved ones.
+            let running = r.terminals.orphan_ids();
+            r.keep_message_terminals(&running);
             r.restore_layouts();
             r.serve_loop()
         })
@@ -379,6 +394,7 @@ impl Router {
         self.run_guarded(|r| {
             // The layouts come from the older server, or from disk once it refused to send them.
             r.to_restore = None;
+            r.messages.hold();
             r.begin_incoming(upgrade, plan);
             r.serve_loop()
         })

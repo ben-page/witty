@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use witty_core::TerminalId;
+use witty_core::messaging::AgentProcess;
 use witty_core::{
     ActivityEvent, AdapterId, AgentEvent, AgentInput, AgentMonitor, AgentOutput, AgentSink,
     Detection, ForegroundProcess,
@@ -88,6 +89,8 @@ pub(super) struct Terminal {
     /// What runs behind the shell, while that is in front.
     pub(super) background: Background,
     pub(super) agent: Option<Agent>,
+    /// The agent's process as last reported, with its adapter. It outlives `agent` while the agent is stopped.
+    pub(super) process: Option<(usize, AgentProcess)>,
     /// Activity survives an agent's exit until the next monitor starts.
     pub(super) had_monitor: bool,
     /// What a drive left when it used its slice: its monitor's next inputs wait here, in order,

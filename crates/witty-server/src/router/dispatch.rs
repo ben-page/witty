@@ -39,6 +39,10 @@ pub(crate) enum RouterMsg {
     },
     /// An event from the agent host.
     Agent(witty_core::AgentEvent),
+    /// A request on the control socket, or the answer to a question asked on it.
+    Control(witty_agents::ControlCall),
+    /// The last reply on a control connection was not written.
+    ControlUndelivered(witty_agents::ConnectionId),
     /// The tray helper process of a launch ended.
     HelperEnded(u64, HelperEnd),
     /// Work on a terminal off the router thread panicked (a session's
@@ -110,6 +114,8 @@ impl Router {
                 }
             }
             RouterMsg::Agent(ev) => self.agent_event(ev),
+            RouterMsg::Control(call) => self.control_call(call),
+            RouterMsg::ControlUndelivered(connection) => self.control_undelivered(connection),
             RouterMsg::HelperEnded(launch, end) => self.helper.ended(launch, end, self.now.at),
             RouterMsg::TermPanicked(t, what) => self.term_panicked(t, what),
             RouterMsg::KeeperLost => {

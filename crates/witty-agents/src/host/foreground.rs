@@ -15,7 +15,8 @@
 use std::cell::OnceCell;
 use std::collections::HashMap;
 
-use witty_core::{AgentInput, DetectContext, Detection, ForegroundProcess, TerminalId};
+use witty_core::messaging::AgentProcess;
+use witty_core::{AgentEvent, AgentInput, DetectContext, Detection, ForegroundProcess, TerminalId};
 
 use super::HostThread;
 use super::terminal::Terminal;
@@ -81,14 +82,57 @@ impl HostThread {
 
     /// Whether some adapter recognises `p` by process, given its identity files.
     pub(super) fn recognised(&self, p: &ForegroundProcess, files: &[(String, Vec<u8>)]) -> bool {
-        let cx = DetectContext {
-            foreground: Some(p.clone()),
-            identity_files: files.to_vec(),
-            ..DetectContext::default()
+        let cx = by_process(p, files);
+        self.adapters.iter().any(|a| recognises(a, &cx))
+    }
+
+    /// Tells the sink which process `terminal`'s agent is, if that changed; with `again`, also if it did not but is
+    /// known. An agent that is not in front keeps its process for as long as that runs: it may be stopped.
+    pub(super) fn report_process(&mut self, terminal: TerminalId, again: bool) {
+        let Some(t) = self.terminals.get(&terminal) else {
+            return;
         };
-        self.adapters
+        let agent = t.agent.as_ref().map(|a| a.adapter);
+        let in_front = agent.zip(t.foreground.as_ref()).filter(|(adapter, p)| {
+            t.matched && recognises(&self.adapters[*adapter], &by_process(p, &t.identity_files))
+        });
+        let process = in_front
+            .map(|(adapter, p)| {
+                let (pid, start_ticks) = (p.pid, p.start_ticks);
+                (adapter, AgentProcess { pid, start_ticks })
+            })
+            .or_else(|| {
+                t.process.filter(|(adapter, p)| {
+                    agent.is_none_or(|a| a == *adapter)
+                        && self
+                            .processes
+                            .foreground(p.pid)
+                            .is_some_and(|now| now.start_ticks == p.start_ticks)
+                })
+            });
+        if process == t.process && !(again && process.is_some()) {
+            return;
+        }
+        if let Some(t) = self.terminals.get_mut(&terminal) {
+            t.process = process;
+        }
+        self.sink.event(AgentEvent::Process {
+            terminal,
+            process: process.map(|(_, p)| p),
+        });
+    }
+
+    /// Every tick: looks whether the agents that are not in front still run.
+    pub(super) fn check_agents_aside(&mut self) {
+        let aside: Vec<TerminalId> = self
+            .terminals
             .iter()
-            .any(|a| guarded("detect", || a.adapter.detect(&cx)) == Some(Detection::ByProcess))
+            .filter(|(_, t)| t.agent_aside())
+            .map(|(id, _)| *id)
+            .collect();
+        for terminal in aside {
+            self.report_process(terminal, false);
+        }
     }
 
     /// The first member of the process group `leader` leads, besides itself, that some adapter
@@ -202,6 +246,20 @@ impl HostThread {
     }
 }
 
+/// What an adapter detects by process: `p` alone, with its identity files.
+fn by_process(p: &ForegroundProcess, files: &[(String, Vec<u8>)]) -> DetectContext {
+    DetectContext {
+        foreground: Some(p.clone()),
+        identity_files: files.to_vec(),
+        ..DetectContext::default()
+    }
+}
+
+/// Whether `a` recognises the process of `cx` ([`by_process`]).
+fn recognises(a: &super::Registered, cx: &DetectContext) -> bool {
+    guarded("detect", || a.adapter.detect(cx)) == Some(Detection::ByProcess)
+}
+
 /// Whether `a` and `b` are the same program in the same process (the identity looked up again,
 /// without the sampled environment or open files).
 fn same_program(a: Option<&ForegroundProcess>, b: Option<&ForegroundProcess>) -> bool {
@@ -219,6 +277,15 @@ fn same_program(a: Option<&ForegroundProcess>, b: Option<&ForegroundProcess>) ->
 }
 
 impl Terminal {
+    /// Whether the agent whose process was reported is not in front: it is stopped, or gone.
+    pub(super) fn agent_aside(&self) -> bool {
+        self.process.is_some_and(|(_, p)| {
+            self.foreground
+                .as_ref()
+                .is_none_or(|f| (f.pid, f.start_ticks) != (p.pid, p.start_ticks))
+        })
+    }
+
     /// A local foreground process whose session can change between two hooks.
     pub(super) fn tracks_open_files(&self, adapters: &[super::Registered]) -> bool {
         self.matched

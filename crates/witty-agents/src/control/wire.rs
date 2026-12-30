@@ -139,7 +139,7 @@ pub struct AgentRow {
     pub status: String,
     /// Whether it can receive messages.
     pub can_receive: bool,
-    /// Why it cannot.
+    /// Why it cannot, or why a message waits for now.
     pub reason: Option<String>,
 }
 

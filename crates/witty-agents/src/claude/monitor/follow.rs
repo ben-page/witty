@@ -99,6 +99,7 @@ impl ClaudeMonitor {
         };
         // The pidfile is this process's: its edge resets only when it is another claude than the
         // one whose pidfile was read last.
+        let replaced = self.last_followed.is_some_and(|l| l != (pid, start));
         if self.last_followed != Some((pid, start)) {
             self.pidfile_session = None;
             self.last_followed = Some((pid, start));
@@ -108,6 +109,10 @@ impl ClaudeMonitor {
         };
         let changed = self.pidfile_session.as_ref() != Some(&id);
         let search = if self.session.as_ref() == Some(&id) {
+            if replaced {
+                // The session was last named for the claude before this one: this one resumed it.
+                out.push(AgentOutput::Session(id.clone()));
+            }
             self.pidfile_session = Some(id);
             let idle = self.watched.is_none() && self.finding.is_none();
             if idle && self.retry_in > 0 {

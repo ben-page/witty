@@ -72,6 +72,8 @@ pub(super) fn blamed(msg: &RouterMsg) -> Option<Blame> {
         | RouterMsg::Hosting(_)
         | RouterMsg::ClientGone(_)
         | RouterMsg::HelperEnded(..)
+        | RouterMsg::Control(_)
+        | RouterMsg::ControlUndelivered(_)
         | RouterMsg::KeeperLost
         | RouterMsg::LateOrphan(_)
         | RouterMsg::Takeover(_) => return None,
@@ -90,13 +92,15 @@ fn agent_terminal(ev: &AgentEvent) -> Option<TerminalId> {
         AgentEvent::Detected { terminal, .. }
         | AgentEvent::Ended { terminal }
         | AgentEvent::Background { terminal, .. }
+        | AgentEvent::Process { terminal, .. }
         | AgentEvent::Title { terminal, .. }
         | AgentEvent::Session { terminal, .. }
         | AgentEvent::SessionCleared { terminal }
         | AgentEvent::Activity { terminal, .. }
         | AgentEvent::ActivityReset { terminal }
-        | AgentEvent::ConsentNeeded { terminal, .. } => Some(*terminal),
-        AgentEvent::Notice(_) => None,
+        | AgentEvent::ConsentNeeded { terminal, .. }
+        | AgentEvent::WakeFailed { terminal, .. } => Some(*terminal),
+        AgentEvent::Messaging { .. } | AgentEvent::Notice(_) => None,
     }
 }
 
@@ -376,6 +380,7 @@ impl Router {
     /// ([`RouterEnd::LeftToKeeper`](super::RouterEnd::LeftToKeeper)).
     pub(super) fn leave_to_keeper(&mut self) {
         self.layouts.abandon();
+        self.messages.freeze();
         let left = self.terminals.leave_to_keeper();
         self.left_to_keeper = true;
         tracing::error!(
@@ -448,6 +453,7 @@ impl Router {
         // The model cannot be trusted: the layouts last saved are the ones the next server restores, as after a
         // crash.
         self.layouts.abandon();
+        self.messages.freeze();
         // The model may be mid-change; ending everything only reads it to
         // record sessions and to list what to close, which is the best that
         // can be kept of it. A second panic here is contained like the first.
@@ -884,6 +890,7 @@ mod tests {
         let now = Moment {
             at: r.now.at + std::time::Duration::from_secs(5),
             unix: UnixSeconds(1_700_000_123),
+            unix_ms: witty_core::UnixMillis(1_700_000_123_000),
         };
 
         r.turn(

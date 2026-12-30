@@ -5,7 +5,7 @@
 use std::panic::{self, AssertUnwindSafe};
 use std::time::Instant;
 
-use crossbeam_channel::{at, never, select};
+use crossbeam_channel::{Select, at, never, select};
 
 use super::panics::{self, contained};
 use super::{Moment, Router, RouterEnd, RouterMsg};
@@ -169,6 +169,7 @@ impl Router {
         if self.takeover.take_stop_due() {
             return self.stop_for_restart();
         }
+        self.messages.withdraw_gone(now.unix_ms);
         // The one point a turn lets overflowed connections go: after the
         // message, before the timers (see `connections`).
         self.drop_overflowed();
@@ -191,6 +192,8 @@ impl Router {
         self.expire_git();
         self.service_reruns();
         self.save_layouts_if_due();
+        self.run_notices();
+        self.save_messages_if_changed();
         // After the message and the timers above, any of which can move a
         // terminal out of a window's reach (an expired tab drop, for one).
         // Not while an upgrade runs: written after the old server waited for
@@ -278,6 +281,9 @@ impl Router {
         } else {
             Some(self.next_wake(next_poll))
         };
+        if self.messages.question_ends().next().is_some() {
+            return self.next_or_question_end(until);
+        }
         let Some(until) = until else {
             return select! {
                 recv(self.rx) -> m => m.map_or(Wake::Shutdown, Wake::Msg),
@@ -294,9 +300,42 @@ impl Router {
         }
     }
 
+    /// The wait of [`next`](Self::next) while an agent asks its user a question: it ends too when the connection of one
+    /// does, and that turn withdraws it.
+    fn next_or_question_end(&self, until: Option<Instant>) -> Wake {
+        let ends: Vec<_> = self.messages.question_ends().collect();
+        let mut wait = Select::new();
+        let rx = wait.recv(&self.rx);
+        let shutdown = wait.recv(&self.shutdown);
+        let live = wait.recv(&self.live);
+        let first_end = live + 1;
+        for end in &ends {
+            wait.recv(end);
+        }
+        let ready = match until {
+            None => wait.select(),
+            Some(until) => match wait.select_deadline(until) {
+                Ok(ready) => ready,
+                Err(_) => return Wake::Timeout,
+            },
+        };
+        match ready.index() {
+            i if i == rx => ready.recv(&self.rx).map_or(Wake::Shutdown, Wake::Msg),
+            i if i == shutdown => ready
+                .recv(&self.shutdown)
+                .map_or(Wake::ShutdownGone, |()| Wake::Shutdown),
+            i if i == live => ready.recv(&self.live).map_or(Wake::LiveGone, Wake::Live),
+            i => {
+                // It never holds a message: it only disconnects.
+                let _ = ready.recv(ends[i - first_end]);
+                Wake::Timeout
+            }
+        }
+    }
+
     /// Nothing for the router to wake for but a message, the shutdown or the
     /// wait for a first client: no window, no tab waiting for placement, no
-    /// terminal, no save, no Overview waiting for its interval, no upgrade
+    /// terminal, no save, no notice to an agent, no Overview waiting for its interval, no upgrade
     /// waiting on the new server and no wait for the relaunched windows.
     pub(super) fn idle(&self) -> bool {
         !self.connections.has_windows()
@@ -306,6 +345,7 @@ impl Router {
             && self.layouts.deadline().is_none()
             && self.overview.deadline().is_none()
             && self.takeover.deadline().is_none()
+            && self.messages_deadline().is_none()
             && self.reattach.is_none()
     }
 }

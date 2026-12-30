@@ -161,8 +161,8 @@ impl Router {
 
     /// When the router must next wake: at `next_poll`, or sooner when a
     /// pending drop, a re-run, a tab's placement wait, a status timer, a
-    /// paced view's or the paced Overview's interval, an upgrade's bound or
-    /// the wait for the relaunched windows expires.
+    /// paced view's or the paced Overview's interval, an upgrade's bound, a
+    /// notice held for the user's keys or the wait for the relaunched windows expires.
     pub(super) fn next_wake(&self, next_poll: Instant) -> Instant {
         let wake = self
             .tab_drop
@@ -176,6 +176,7 @@ impl Router {
         let wake = self.layouts.deadline().map_or(wake, |d| d.min(wake));
         let wake = self.view_pace.deadline().map_or(wake, |d| d.min(wake));
         let wake = self.overview.deadline().map_or(wake, |d| d.min(wake));
+        let wake = self.messages_deadline().map_or(wake, |d| d.min(wake));
         let wake = self.takeover.deadline().map_or(wake, |d| d.min(wake));
         let wake = self
             .reattach

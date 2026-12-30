@@ -541,3 +541,25 @@ fn no_dialog_is_remembered_after_a_restore() {
     m.user_typed(term(1), true, NOW);
     sent(&mut m, a, b);
 }
+
+#[test]
+fn a_key_says_whether_there_is_something_to_save() {
+    let (mut m, a, b, _) = three();
+    let saves = |m: &mut Mailbox, t, enter| {
+        let before = m.saved();
+        let changed = m.user_typed(term(t), enter, NOW);
+        assert_eq!(changed, m.saved() != before);
+        changed
+    };
+    assert!(!saves(&mut m, 1, true), "nothing was counted");
+    six(&mut m, a, b);
+    assert!(!saves(&mut m, 1, false), "not Enter");
+    assert!(!saves(&mut m, 9, true), "no agent there");
+    assert!(saves(&mut m, 1, true), "the count starts again");
+    assert!(!saves(&mut m, 1, true), "it was 0 already");
+    six(&mut m, a, b);
+    let q = asked(&mut m, a, b);
+    assert!(!saves(&mut m, 1, true), "it belongs to the dialog");
+    m.answer(q.id, Answer::Stop, NOW).unwrap();
+    assert!(saves(&mut m, 1, true), "the stop is lifted");
+}

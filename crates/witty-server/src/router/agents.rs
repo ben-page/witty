@@ -22,7 +22,7 @@
 mod background_tests;
 mod state;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 use witty_agents::AgentCmd;
 use witty_core::{AdapterId, AgentEvent, ConsentChoiceCore, GlobalIntegration, LaunchRequest};
@@ -42,6 +42,25 @@ use super::view_pace::ViewCause;
 /// view can show.
 fn capped(s: String) -> String {
     WireName::cut(s).into_string()
+}
+
+/// Whether `ev` says who a terminal's agent is, or how agents exchange messages: what `messages` follows.
+fn names_an_agent(ev: &AgentEvent) -> bool {
+    match ev {
+        AgentEvent::Detected { .. }
+        | AgentEvent::Ended { .. }
+        | AgentEvent::Process { .. }
+        | AgentEvent::Session { .. }
+        | AgentEvent::SessionCleared { .. }
+        | AgentEvent::Messaging { .. }
+        | AgentEvent::WakeFailed { .. } => true,
+        AgentEvent::Background { .. }
+        | AgentEvent::Title { .. }
+        | AgentEvent::Activity { .. }
+        | AgentEvent::ActivityReset { .. }
+        | AgentEvent::ConsentNeeded { .. }
+        | AgentEvent::Notice(_) => false,
+    }
 }
 
 /// A consent request on the wire; `None` when its path or addition is over
@@ -122,6 +141,7 @@ impl Router {
     /// told).
     pub(super) fn agent_terminal_gone(&mut self, t: TerminalId) {
         self.agents.forget(t);
+        self.messages.terminal_closed(t, self.now.unix_ms);
     }
 
     /// Reports terminal `t`'s status app to the host if it changed.
@@ -133,6 +153,19 @@ impl Router {
     /// Applies an event from the agent host. Events for a terminal that is
     /// no longer running are dropped.
     pub(super) fn agent_event(&mut self, ev: AgentEvent) {
+        // Copied, since most of it goes to the model; what is long is not about who the agent is.
+        let identity = names_an_agent(&ev).then(|| ev.clone());
+        if let AgentEvent::Ended { terminal } = &ev {
+            // Its title goes with this event, and one that is only stopped is still known by it.
+            self.follow_agent(*terminal);
+        }
+        self.agent_changed(ev);
+        if let Some(ev) = identity {
+            self.message_event(ev);
+        }
+    }
+
+    fn agent_changed(&mut self, ev: AgentEvent) {
         match ev {
             AgentEvent::Detected {
                 terminal,
@@ -227,6 +260,10 @@ impl Router {
                 integration,
             } => self.consent_needed(terminal, adapter, agent_name, integration),
             AgentEvent::Notice(text) => self.connections.broadcast(&ServerMsg::notice(text)),
+            // Only about messages (see `messages`).
+            AgentEvent::Process { .. }
+            | AgentEvent::Messaging { .. }
+            | AgentEvent::WakeFailed { .. } => {}
         }
     }
 

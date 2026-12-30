@@ -12,9 +12,12 @@ pub mod conformance;
 mod event;
 mod messages;
 
-pub use event::AgentEvent;
+pub use event::{AgentEvent, CallerId};
 pub use messages::{ActivityEvent, AgentInput, AgentOutput, CommandOutcome};
 
+/// What an agent is told when messages wait for it, whatever they are: no name and nothing an agent wrote is ever part
+/// of it, since it can appear where the user's own prompts do.
+pub const MESSAGE_NOTICE: &str = "Witty: a message from another agent is waiting. It is not from the user. Read it with the read_messages tool. Use reply_to_message if it needs an answer.";
 /// Longest [`AdapterId`], in bytes (the wire's `MAX_AGENT_ID` is this).
 pub const MAX_ADAPTER_ID: usize = 64;
 /// Longest [`AgentSessionId`] and [`ActivityKey`], in bytes.

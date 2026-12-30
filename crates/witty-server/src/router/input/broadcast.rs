@@ -1,7 +1,7 @@
 //! Revalidate every member of a reviewed tab before dispatching a single broadcast event.
 
-use witty_core::{Layout, Status, WindowId};
-use witty_protocol::{BroadcastChoice, BroadcastInput, TabId, TerminalId};
+use witty_core::{Layout, WindowId};
+use witty_protocol::{BroadcastChoice, BroadcastInput, TabId, TerminalId, needs_user};
 
 use super::Router;
 
@@ -78,7 +78,10 @@ impl Router {
                 };
                 let blocked = tab.hidden_member(*id)
                     || info.held.is_some()
-                    || self.status.board().status(*id) == Status::NeedsYou;
+                    || needs_user(
+                        self.status.board().status(*id).into(),
+                        self.messages.asks_in(*id),
+                    );
                 term == TerminalId::from(*id)
                     && !self.terminals.is_stopped(*id)
                     && blocked == (choice == BroadcastChoice::Excluded)

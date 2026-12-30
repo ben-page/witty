@@ -1,0 +1,210 @@
+//! Notices: through an agent's waiter or the agent host, once, and never while the user types.
+
+use super::rig::*;
+use witty_agents::ControlReply;
+use witty_core::MESSAGE_NOTICE;
+use witty_protocol::{ClientMsg, KeyCode, WireText};
+
+fn is_notice(reply: &ControlReply) -> bool {
+    matches!(reply, ControlReply::Notice { text } if text == MESSAGE_NOTICE)
+}
+
+#[test]
+fn no_wake_within_five_seconds_of_a_key() {
+    let mut rig = Rig::new();
+    let a = rig.agent(CLAUDE, 1, "Encounters");
+    let b = rig.agent(CODEX, 2, "Level map");
+    assert_eq!(rig.h.r.messages_deadline(), None, "nothing is due");
+    rig.key(b, KeyCode::Char('x'), 0, at(1000));
+    assert_eq!(rig.sent(a, "Level map", at(2000)), "waiting");
+    assert_eq!(rig.wakes(), []);
+    // The loop wakes for it by itself.
+    let due = rig.h.r.messages_deadline().expect("a deadline");
+    assert_eq!(due, at(6000).at);
+    // Once the layouts are saved, nothing else wakes it.
+    rig.h.tick(at(5000));
+    assert_eq!(rig.h.r.next_wake(at(3_600_000).at), due);
+    rig.h.tick(at(5999));
+    assert_eq!(rig.wakes(), []);
+    rig.h.tick(at(6000));
+    assert_eq!(rig.wakes(), [b.terminal]);
+    assert_eq!(rig.h.r.messages_deadline(), None, "nothing more is due");
+}
+
+/// Text and a paste from the window hold a notice as a key does.
+#[test]
+fn text_and_pastes_hold_a_notice() {
+    let mut rig = Rig::new();
+    let a = rig.agent(CLAUDE, 1, "Encounters");
+    let b = rig.agent(CODEX, 2, "Level map");
+    let term = b.terminal.into();
+    for msg in [
+        ClientMsg::Text {
+            term,
+            text: WireText::cut("x"),
+        },
+        ClientMsg::Paste {
+            term,
+            text: WireText::cut("x"),
+        },
+    ] {
+        rig.h.from(2, msg, at(0));
+        assert_eq!(rig.sent(a, "Level map", at(1000)), "waiting");
+        rig.read(b);
+        rig.h.tick(at(10_000));
+        rig.wakes();
+    }
+}
+
+/// Keys in a terminal without an agent, and in one with nothing to save, save nothing.
+#[test]
+fn a_key_saves_nothing() {
+    let mut rig = Rig::new();
+    let b = rig.agent(CODEX, 2, "Level map");
+    let shell = rig.open(CLAUDE, 1);
+    rig.saved();
+    let before = rig.kept.0.lock().len();
+    for who in [b, shell] {
+        rig.key(who, KeyCode::Char('x'), 0, at(1000));
+        rig.enter(who, at(1000));
+    }
+    rig.saved();
+    assert_eq!(rig.kept.0.lock().len(), before);
+}
+
+/// The agent host could not wake it: the sender is told, by Witty.
+#[test]
+fn a_failed_wake_is_reported_to_the_sender() {
+    let mut rig = Rig::new();
+    let a = rig.agent(CLAUDE, 1, "Encounters");
+    let b = rig.agent(CODEX, 2, "Level map");
+    rig.sent(a, "Level map", at(0));
+    assert_eq!(rig.wakes(), [b.terminal]);
+    let (terminal, why) = (b.terminal, "it is gone".to_owned());
+    rig.event(witty_core::AgentEvent::WakeFailed { terminal, why });
+    assert_eq!(rig.read(b), []);
+    let told = rig.read(a);
+    assert_eq!((told.len(), told[0].from.as_str()), (1, "Witty"));
+    assert!(!told[0].from_user);
+}
+
+/// However many messages wait, the receiver is woken once for them.
+#[test]
+fn a_message_wakes_the_receiver_once() {
+    let mut rig = Rig::new();
+    let a = rig.agent(CLAUDE, 1, "Encounters");
+    let b = rig.agent(CODEX, 2, "Level map");
+    rig.key(b, KeyCode::Char('x'), 0, at(0));
+    rig.sent(a, "Level map", at(1000));
+    rig.sent(a, "Level map", at(2000));
+    rig.h.tick(at(5000));
+    assert_eq!(rig.wakes(), [b.terminal]);
+    rig.h.tick(at(60_000));
+    assert_eq!(rig.wakes(), [], "not again while it leaves them unread");
+    assert_eq!(rig.read(b).len(), 2);
+    assert_eq!(rig.sent(a, "Level map", at(61_000)), "notified");
+    assert_eq!(rig.wakes(), [b.terminal]);
+}
+
+#[test]
+fn a_waiter_gets_one_notice_and_no_more() {
+    let mut rig = Rig::new();
+    let (a, b) = rig.pair();
+    let mut waiter = rig.wait(b, false, at(0));
+    assert_eq!(rig.sent(a, "Level map", at(0)), "notified");
+    assert!(is_notice(&recv(&mut waiter)));
+    // A new waiter, after the agent's turn, is not told again of what it was told of.
+    let mut next = rig.wait(b, false, at(0));
+    rig.h.tick(at(60_000));
+    assert!(rig.h.r.messages.has_waiter(b.terminal), "it still waits");
+    assert_eq!(rig.sent(a, "Level map", at(60_000)), "notified");
+    assert!(is_notice(&recv(&mut next)));
+    assert_eq!(rig.read(b).len(), 2);
+}
+
+/// Without a waiter there is no way to tell it, so the notice waits for the next one.
+#[test]
+fn a_notice_waits_for_a_waiter() {
+    let mut rig = Rig::new();
+    let (a, b) = rig.pair();
+    assert_eq!(rig.sent(a, "Level map", at(0)), "waiting");
+    assert_eq!(rig.h.r.messages_deadline(), None, "no timer for it");
+    let mut waiter = rig.wait(b, false, at(0));
+    assert!(is_notice(&recv(&mut waiter)));
+}
+
+#[test]
+fn a_second_waiter_replaces_the_first() {
+    let mut rig = Rig::new();
+    let (a, b) = rig.pair();
+    let mut old = rig.wait(b, false, at(0));
+    let mut new = rig.wait(b, false, at(0));
+    assert!(matches!(recv(&mut old), ControlReply::Replaced));
+    rig.sent(a, "Level map", at(0));
+    assert!(is_notice(&recv(&mut new)));
+}
+
+/// A waiter that connects again never saw the last notice.
+#[test]
+fn a_reconnecting_waiter_is_told_again() {
+    let mut rig = Rig::new();
+    let (a, b) = rig.pair();
+    let mut waiter = rig.wait(b, false, at(0));
+    rig.sent(a, "Level map", at(0));
+    recv(&mut waiter);
+    let mut again = rig.wait(b, true, at(0));
+    assert!(is_notice(&recv(&mut again)));
+}
+
+/// A notice that was not written is given to the next waiter.
+#[test]
+fn an_undelivered_notice_is_given_again() {
+    let mut rig = Rig::new();
+    let (a, b) = rig.pair();
+    let mut waiter = rig.wait(b, false, at(0));
+    rig.sent(a, "Level map", at(0));
+    recv(&mut waiter);
+    let connection = rig.h.r.messages.last_noticed(b.terminal).expect("a notice");
+    let lost = crate::router::RouterMsg::ControlUndelivered(connection);
+    rig.h.msg(lost, at(0));
+    let mut next = rig.wait(b, false, at(0));
+    assert!(is_notice(&recv(&mut next)));
+}
+
+/// A restarted server hears from the waiters before it has looked at the terminals. The message was announced by the
+/// server before, on a connection that broke.
+#[test]
+fn a_waiter_that_is_back_before_its_agent_is_told_again() {
+    let kept = Kept::default();
+    let saved = {
+        let mut rig = Rig::with(kept.clone(), |_| {});
+        let (a, b) = rig.pair();
+        let mut waiter = rig.wait(b, false, at(0));
+        rig.sent(a, "Level map", at(0));
+        recv(&mut waiter);
+        rig.saved().expect("a save")
+    };
+    let kept = Kept::default();
+    kept.0.lock().push(saved);
+    let mut rig = Rig::with(kept, |_| {});
+    let _a = rig.open(CLAUDE, 1);
+    // The same session as before, in a new process.
+    let b = rig.open(CLAUDE, 2);
+    let mut waiter = rig.wait(b, true, at(0));
+    rig.detect(b, "Level map");
+    assert!(is_notice(&recv(&mut waiter)));
+    assert_eq!(rig.read(b).len(), 1);
+}
+
+/// A waiter of a process that turns out not to be the agent is let go.
+#[test]
+fn a_waiter_of_another_process_is_refused() {
+    let mut rig = Rig::new();
+    let b = rig.open(CLAUDE, 2);
+    let nested = Who { pid: 999, ..b };
+    let mut early = rig.wait(nested, false, at(0));
+    rig.detect(b, "Level map");
+    assert_eq!(code(recv(&mut early)), "not_the_agent");
+    let mut late = rig.wait(nested, false, at(0));
+    assert_eq!(code(recv(&mut late)), "not_the_agent");
+}

@@ -70,9 +70,9 @@ impl Router {
             helper_wanted,
             schemes,
             clipboard_writes,
-            // Nothing here holds a mailbox yet.
-            pause_after: _,
+            pause_after,
         } = s;
+        self.messages.set_pause_after(pause_after);
         self.clipboard.writes = clipboard_writes;
         let shell_changed = self.terminals.shell_program() != shell.first().map(String::as_str);
         self.terminals

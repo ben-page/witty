@@ -55,7 +55,7 @@ pub use messages::{
     PaneAction, PaneLayer, PlacedView, ProgressView, ScratchView, ScreenColors, ServerMsg,
     SessionId, SessionView, SplitDir, StatusView, TabContentView, TabId, TabView, TermUpdate,
     TerminalId, TerminalView, UrgencyView, WindowId, WindowModeView, WorkspaceId, WorkspaceSummary,
-    WorkspaceTarget, WorkspaceView,
+    WorkspaceTarget, WorkspaceView, needs_user,
 };
 pub use positions::{
     MAX_QUICK_MATCHES, Pos, PosRange, QuickExpressions, QuickMatchView, ScreenView, SpanKind,

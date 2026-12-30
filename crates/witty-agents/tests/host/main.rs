@@ -13,6 +13,7 @@ mod cuts;
 mod detection;
 mod hooks;
 mod panics;
+mod process;
 mod roots;
 mod scripted;
 mod settings;

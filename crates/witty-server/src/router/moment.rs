@@ -2,7 +2,7 @@
 
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use witty_core::UnixSeconds;
+use witty_core::{UnixMillis, UnixSeconds};
 
 /// One reading of both clocks. The router reads it once after its wait ends
 /// and keeps it for the turn, so every timer and every record's close time in
@@ -13,6 +13,8 @@ pub(crate) struct Moment {
     pub at: Instant,
     /// The wall clock: stamps on Recently closed records.
     pub unix: UnixSeconds,
+    /// The same moment on the wall clock in milliseconds: what messages between agents are timed by.
+    pub unix_ms: UnixMillis,
 }
 
 impl Moment {
@@ -20,13 +22,13 @@ impl Moment {
     /// from the exceptions the router names (the exit's bounded waits and
     /// `name_seed`).
     pub(crate) fn read() -> Self {
+        let unix = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default();
         Self {
             at: Instant::now(),
-            unix: UnixSeconds(
-                SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .map_or(0, |d| d.as_secs()),
-            ),
+            unix: UnixSeconds(unix.as_secs()),
+            unix_ms: UnixMillis(u64::try_from(unix.as_millis()).unwrap_or(u64::MAX)),
         }
     }
 }

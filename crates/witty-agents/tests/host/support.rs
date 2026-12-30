@@ -476,6 +476,10 @@ pub(crate) fn is_notice(ev: &AgentEvent) -> bool {
     matches!(ev, AgentEvent::Notice(_))
 }
 
+pub(crate) fn is_process(ev: &AgentEvent) -> bool {
+    matches!(ev, AgentEvent::Process { .. })
+}
+
 pub(crate) fn is_detected(ev: &AgentEvent) -> bool {
     matches!(ev, AgentEvent::Detected { .. })
 }

@@ -309,6 +309,9 @@ impl Router {
         if let Some(l) = self.layouts.freeze(|| self.model.saved_layout()) {
             self.persist.save_layout(l);
         }
+        // The terminals below end, but their agents come back to their messages.
+        self.save_messages();
+        self.messages.freeze();
         self.model.end_for_restart()
     }
 

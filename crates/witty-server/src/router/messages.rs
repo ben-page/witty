@@ -1,0 +1,456 @@
+//! Messages between agents in the router (ADR-0022): finds which agent calls on the control socket, answers it, asks
+//! the user's permission on the connection of the agent that sends, gives the notices, and saves. The rules are the
+//! [`Mailbox`](witty_core::messaging::Mailbox)'s; what is kept beside it is in [`state`].
+//!
+//! Nothing here waits. A reply is queued for its connection's thread, a wake for the agent host, a save for the persist
+//! thread. A notice held for the user's keys is one of the loop's timers, and the end of a connection that a question
+//! is open on wakes the loop.
+//!
+//! Only a window's keys count as the user. What a program prints, and what is asked on the control socket, never do.
+
+mod replies;
+mod state;
+#[cfg(test)]
+mod tests;
+
+use std::time::{Duration, Instant};
+
+use witty_agents::{
+    AgentCmd, Caller, ConnectionId, ControlCall, ControlReply, ControlRequest, ReplySender,
+};
+use witty_core::messaging::{
+    AgentProcess, Answer, MessageId, PartyId, Question, SendError, SendOutcome,
+};
+use witty_core::{AdapterId, AgentEvent, AgentSessionId, CallerId, TerminalId};
+
+pub use state::ControlEvents;
+pub(super) use state::Messages;
+
+use super::Router;
+use crate::view::{ViewInputs, terminal_title};
+use replies::{Refusal, agent_row, message_row, question, state_word};
+use state::{Kind, OpenQuestion, is_gone};
+
+/// An answer this soon after its question is a program's: no person is that fast. It means that the agent could not show
+/// the question.
+const ANSWERED_BY_NO_ONE: Duration = Duration::from_millis(100);
+
+/// A call's reply; `None` when it stays open.
+type Outcome = Result<Option<ControlReply>, Refusal>;
+
+impl Router {
+    // The agents.
+
+    /// Applies what `ev` says of an agent's identity to the mailbox. Called for every event of the agent host, after
+    /// the model has it.
+    pub(super) fn message_event(&mut self, ev: AgentEvent) {
+        let now = self.now.unix_ms;
+        let t = match ev {
+            AgentEvent::Detected {
+                terminal,
+                adapter,
+                name,
+                icon: _,
+            } => {
+                if !self.terminals.contains(terminal) {
+                    return;
+                }
+                self.messages.detected(terminal, adapter, name, now);
+                terminal
+            }
+            AgentEvent::Ended { terminal } => {
+                self.messages.ended(terminal);
+                return;
+            }
+            AgentEvent::Process { terminal, process } => {
+                self.messages.process(terminal, process, now);
+                terminal
+            }
+            AgentEvent::Session { terminal, session } => {
+                self.messages.session(terminal, Some(session));
+                terminal
+            }
+            AgentEvent::SessionCleared { terminal } => {
+                self.messages.session(terminal, None);
+                terminal
+            }
+            AgentEvent::Messaging {
+                adapter,
+                on,
+                caller,
+                waits,
+            } => {
+                let kind = Kind { on, caller, waits };
+                self.messages.set_kind(adapter, kind, now);
+                self.follow_agents();
+                return;
+            }
+            AgentEvent::WakeFailed { terminal, why } => {
+                if let Some(p) = self.messages.mailbox.party_at(terminal).map(|p| p.id) {
+                    self.messages.mailbox.wake_failed(p, why, now);
+                    self.messages.touch();
+                }
+                return;
+            }
+            // A title is looked at when an agent's name is needed. An agent behind the shell keeps its process.
+            AgentEvent::Title { .. }
+            | AgentEvent::Background { .. }
+            | AgentEvent::Activity { .. }
+            | AgentEvent::ActivityReset { .. }
+            | AgentEvent::ConsentNeeded { .. }
+            | AgentEvent::Notice(_) => return,
+        };
+        self.follow_agent(t);
+    }
+
+    /// Tells the mailbox of the agent in terminal `t` as it is now, if it follows it.
+    pub(super) fn follow_agent(&mut self, t: TerminalId) {
+        if !self.messages.follows(t) {
+            return;
+        }
+        let status = self.status.board();
+        let name = terminal_title(t, &self.model, &ViewInputs { status });
+        let tab_name = self
+            .model
+            .workspace_of(t)
+            .and_then(|ws| self.model.workspace(ws))
+            .and_then(|ws| ws.tabs.iter().find(|tab| tab.terminals() == [t]))
+            .and_then(|tab| tab.custom_title.clone());
+        self.messages.see(t, name, tab_name, self.now.unix_ms);
+    }
+
+    /// [`follow_agent`](Self::follow_agent) for every agent: names change without an event of the agent host.
+    fn follow_agents(&mut self) {
+        for t in self.messages.terminals() {
+            self.follow_agent(t);
+        }
+    }
+
+    /// The user pressed a key in terminal `t`, or typed or pasted text there; `enter` for Enter alone. Costs one lookup
+    /// in a terminal without an agent. An Enter while the agent is behind the shell is the shell's.
+    pub(super) fn typed_to_agent(&mut self, t: TerminalId, enter: bool) {
+        let Some(a) = self.messages.agent(t).filter(|a| !a.exited) else {
+            return;
+        };
+        let enter = enter && a.detected && !self.agents.background(t);
+        let now = self.now.unix_ms;
+        if self.messages.mailbox.user_typed(t, enter, now) {
+            self.messages.touch();
+        }
+    }
+
+    // The calls.
+
+    /// Handles a call on the control socket. Every one gets a reply, or its question's.
+    pub(super) fn control_call(&mut self, call: ControlCall) {
+        let reply = call.reply.clone();
+        let outcome = if self.hands_over() {
+            // What it changed would be lost: the messages are saved for the other server already.
+            self.withdraw_question(call.connection);
+            Err(Refusal::restarting())
+        } else {
+            self.follow_agents();
+            self.answer_call(call)
+        };
+        let answer = match outcome {
+            Ok(None) => return,
+            Ok(Some(answer)) => answer,
+            Err(refused) => refused.reply(),
+        };
+        // A peer that has left needs no answer.
+        let _ = reply.send(answer);
+    }
+
+    fn answer_call(&mut self, call: ControlCall) -> Outcome {
+        let process = call.agent_process;
+        match call.request {
+            ControlRequest::List { caller } => {
+                let me = self.calling_party(&caller, process)?;
+                Ok(Some(self.list_agents(me)))
+            }
+            ControlRequest::Send { caller, to, text } => {
+                let me = self.calling_party(&caller, process)?;
+                let to = self.messages.mailbox.resolve(me, &to)?;
+                if let Some(p) = self.messages.mailbox.party(to)
+                    && self.messages.kind_of(p).is_none()
+                {
+                    return Err(Refusal::cannot_receive(p));
+                }
+                let now = self.now.unix_ms;
+                let sent = self.messages.mailbox.send(me, to, text, now)?;
+                self.sent(sent, call.connection, call.reply, call.gone)
+            }
+            ControlRequest::Reply {
+                caller,
+                message_id,
+                text,
+            } => {
+                let me = self.calling_party(&caller, process)?;
+                let id: MessageId = message_id
+                    .trim()
+                    .parse()
+                    .map_err(|_| SendError::UnknownMessage)?;
+                let now = self.now.unix_ms;
+                let sent = self.messages.mailbox.reply(me, id, text, now)?;
+                self.sent(sent, call.connection, call.reply, call.gone)
+            }
+            ControlRequest::Read { caller } => {
+                let me = self.calling_party(&caller, process)?;
+                if is_gone(&call.gone) {
+                    // Nobody would see them, and they would count as read.
+                    return Ok(None);
+                }
+                let read = self.messages.mailbox.read(me);
+                let mailbox = &self.messages.mailbox;
+                let messages = read.into_iter().map(|m| message_row(m, mailbox)).collect();
+                Ok(Some(ControlReply::Messages { messages }))
+            }
+            ControlRequest::Answer { action } => self.question_answered(call.connection, &action),
+            ControlRequest::Wait {
+                caller,
+                reconnecting,
+            } => {
+                let (t, process) = self.waiting_agent(&caller, process)?;
+                let call = (call.connection, call.reply, call.gone);
+                self.messages.wait(t, process, call, reconnecting);
+                self.run_notices();
+                Ok(None)
+            }
+        }
+    }
+
+    /// How agents of `caller`'s kind call, if messages are on for it.
+    fn calling_kind(&self, caller: &Caller) -> Result<(AdapterId, Kind), Refusal> {
+        let adapter = AdapterId::new(&caller.adapter).map_err(|_| Refusal::bad_caller())?;
+        match self.messages.kinds.get(&adapter) {
+            Some(kind) if kind.on => Ok((adapter, *kind)),
+            _ => Err(Refusal::kind_off()),
+        }
+    }
+
+    /// The agent that calls, looked up anew for each call: its id can change between two.
+    fn calling_party(
+        &self,
+        caller: &Caller,
+        process: Option<AgentProcess>,
+    ) -> Result<PartyId, Refusal> {
+        let (adapter, kind) = self.calling_kind(caller)?;
+        let mailbox = &self.messages.mailbox;
+        match kind.caller {
+            CallerId::Terminal => caller
+                .terminal
+                .and_then(|t| mailbox.party_at(TerminalId::from(t)))
+                .filter(|p| p.adapter == adapter && process.is_some() && p.process == process)
+                .map(|p| p.id)
+                .ok_or_else(Refusal::not_the_agent),
+            // The terminal it names is never used: the process that calls can serve many.
+            CallerId::Session => {
+                let session = caller
+                    .thread
+                    .as_deref()
+                    .and_then(|s| AgentSessionId::new(s).ok())
+                    .ok_or_else(Refusal::unknown_session)?;
+                match mailbox.party_of_session(&adapter, &session) {
+                    Ok(p) => Ok(p.id),
+                    Err(SendError::Ambiguous(_)) => Err(Refusal::repeated_session()),
+                    Err(_) => Err(Refusal::unknown_session()),
+                }
+            }
+        }
+    }
+
+    /// The terminal and process a waiter waits for. Its agent may not have been seen there yet, but no other may have.
+    fn waiting_agent(
+        &self,
+        caller: &Caller,
+        process: Option<AgentProcess>,
+    ) -> Result<(TerminalId, AgentProcess), Refusal> {
+        let (adapter, kind) = self.calling_kind(caller)?;
+        if !kind.waits || kind.caller != CallerId::Terminal {
+            return Err(Refusal::bad_caller());
+        }
+        let t = caller
+            .terminal
+            .map(TerminalId::from)
+            .filter(|t| self.terminals.contains(*t));
+        let (Some(t), Some(process)) = (t, process) else {
+            return Err(Refusal::not_the_agent());
+        };
+        let other = self.messages.agent(t).is_some_and(|a| {
+            a.process
+                .is_some_and(|p| p != process || a.adapter != adapter)
+        });
+        if other {
+            return Err(Refusal::not_the_agent());
+        }
+        Ok((t, process))
+    }
+
+    /// The agents `me` can see: every other one that runs now, unless its kind or its terminal is turned off.
+    fn list_agents(&self, me: PartyId) -> ControlReply {
+        let agents = self
+            .messages
+            .mailbox
+            .open_parties()
+            .filter(|p| p.id != me && p.enabled)
+            .filter_map(|p| {
+                let t = p.terminal?;
+                let workspace = self
+                    .model
+                    .workspace_of(t)
+                    .and_then(|ws| self.model.workspace(ws))
+                    .map_or_default(|ws| ws.name.clone());
+                let status = self.status.board().status(t);
+                Some(agent_row(p, workspace, status, self.messages.kind_of(p)))
+            })
+            .collect();
+        ControlReply::Agents { agents }
+    }
+
+    /// Replies to a send the mailbox took: the message's state once its receiver was told, or the question for the user.
+    fn sent(
+        &mut self,
+        outcome: SendOutcome,
+        connection: ConnectionId,
+        reply: ReplySender,
+        gone: crossbeam_channel::Receiver<()>,
+    ) -> Outcome {
+        self.messages.touch();
+        match outcome {
+            SendOutcome::Sent(id) => Ok(Some(self.sent_reply(id))),
+            SendOutcome::Ask(q) => {
+                let ask = ControlReply::Ask {
+                    question: self.question_text(&q),
+                };
+                let asker = self.messages.mailbox.party(q.from);
+                // The mailbox takes a message only from an open agent, and those have a terminal.
+                let Some((t, process)) = asker.and_then(|p| Some((p.terminal?, p.process))) else {
+                    let now = self.now.unix_ms;
+                    let _ = self.messages.mailbox.answer(q.id, Answer::Withdrawn, now);
+                    return Err(Refusal::exited());
+                };
+                let taken = reply.send(ask).is_ok();
+                let open = OpenQuestion::new(q.id, (t, process), self.now.at, reply, gone);
+                self.messages.open_question(connection, open);
+                if !taken {
+                    self.withdraw_question(connection);
+                }
+                Ok(None)
+            }
+        }
+    }
+
+    fn sent_reply(&mut self, id: MessageId) -> ControlReply {
+        self.run_notices();
+        let state = self.messages.mailbox.message(id).map(|m| &m.state);
+        ControlReply::Sent {
+            id: id.to_string(),
+            state: state.map_or_default(|s| state_word(s).to_owned()),
+        }
+    }
+
+    fn question_text(&self, q: &Question) -> String {
+        let mailbox = &self.messages.mailbox;
+        let name = |p| {
+            mailbox
+                .party(p)
+                .map_or_else(|| p.to_string(), |p| p.name.clone())
+        };
+        let count = mailbox
+            .pairs()
+            .find(|p| [(p.a, p.b), (p.b, p.a)].contains(&(q.from, q.to)))
+            .map_or(0, |p| p.count);
+        question(&name(q.from), &name(q.to), count)
+    }
+
+    // The questions.
+
+    /// The agent's user answered the question open on `connection`, or something answered for them.
+    fn question_answered(&mut self, connection: ConnectionId, action: &str) -> Outcome {
+        // One that has ended had its last reply, so this one goes nowhere.
+        let Some(q) = self.messages.take_question(connection) else {
+            return Err(Refusal::question_ended());
+        };
+        let waited = self.now.at.saturating_duration_since(q.asked);
+        let (answer, refusal) = if waited <= ANSWERED_BY_NO_ONE {
+            (Answer::Withdrawn, Refusal::not_shown())
+        } else {
+            match action {
+                "accept" => (Answer::Continue, Refusal::question_ended()),
+                "decline" | "cancel" => (Answer::Stop, Refusal::declined()),
+                _ => (Answer::Withdrawn, Refusal::bad_answer()),
+            }
+        };
+        let now = self.now.unix_ms;
+        let sent = self.messages.mailbox.answer(q.id, answer, now);
+        self.messages.touch();
+        match sent {
+            Ok(Some(id)) => Ok(Some(self.sent_reply(id))),
+            Ok(None) => Err(refusal),
+            // Its terminal's agent was replaced since: there is no such question any more.
+            Err(SendError::UnknownMessage) => Err(Refusal::question_ended()),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Ends the question open on `connection`, if there is one, unanswered.
+    fn withdraw_question(&mut self, connection: ConnectionId) {
+        if let Some(q) = self.messages.take_question(connection) {
+            let now = self.now.unix_ms;
+            let _ = self.messages.mailbox.answer(q.id, Answer::Withdrawn, now);
+            self.messages.touch();
+        }
+    }
+
+    /// The last reply on `connection` never reached its peer.
+    pub(super) fn control_undelivered(&mut self, connection: ConnectionId) {
+        self.withdraw_question(connection);
+        self.messages.undelivered(connection);
+    }
+
+    // The timers.
+
+    /// Whether an upgrade runs, or what came during one is still being caught up with.
+    fn hands_over(&self) -> bool {
+        self.takeover.is_active() || self.takeover.replaying()
+    }
+
+    /// Gives the notices that are due. Not while an upgrade runs: the other server gives them.
+    pub(super) fn run_notices(&mut self) {
+        if self.hands_over() {
+            return;
+        }
+        let agents = &self.agents;
+        let now = (self.now.at, self.now.unix_ms);
+        self.messages.give_notices(now, |terminal, session| {
+            agents.send(AgentCmd::Wake { terminal, session });
+        });
+    }
+
+    /// When the next notice is due; `None` with nothing to give, or no way to give it.
+    pub(super) fn messages_deadline(&self) -> Option<Instant> {
+        self.messages.deadline().filter(|_| !self.hands_over())
+    }
+
+    // The saves.
+
+    /// Saves the messages if they changed. Not while an upgrade runs: the file is the other server's then.
+    pub(super) fn save_messages_if_changed(&mut self) {
+        if !self.hands_over() {
+            self.save_messages();
+        }
+    }
+
+    /// Queues the messages to be saved, if they changed since the last time.
+    pub(super) fn save_messages(&mut self) {
+        if let Some(saved) = self.messages.take_unsaved() {
+            self.persist.save_mailbox(saved);
+        }
+    }
+
+    /// The saved agents are matched with `live`, the terminals this server took over at its start, running.
+    pub(super) fn keep_message_terminals(&mut self, live: &[TerminalId]) {
+        self.messages.keep_terminals(live);
+        self.follow_agents();
+    }
+}

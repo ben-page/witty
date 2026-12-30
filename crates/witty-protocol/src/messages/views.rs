@@ -408,6 +408,13 @@ pub struct OverviewTerminal {
     pub busy: bool,
 }
 
+/// Whether a terminal needs the user: its program waits for them, or its agent asks (`asking`) whether it may go on
+/// exchanging messages with another. The one rule for it, on both sides.
+#[must_use]
+pub fn needs_user(status: StatusView, asking: bool) -> bool {
+    status == StatusView::NeedsYou || asking
+}
+
 /// One tab in the Overview.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
 pub struct OverviewTab {

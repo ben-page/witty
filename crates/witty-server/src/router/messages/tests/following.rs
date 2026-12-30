@@ -1,0 +1,107 @@
+//! What is saved, and what a server that ends or takes over does with it.
+
+use super::rig::*;
+use witty_agents::ControlRequest;
+use witty_core::messaging::{Delivery, Undelivered};
+use witty_protocol::ClientMsg;
+
+fn waiting(kept: &Kept) -> usize {
+    let kept = kept.0.lock();
+    let messages = &kept.last().expect("a save").messages;
+    let waits = |s: &Delivery| matches!(s, Delivery::Waiting | Delivery::Notified);
+    messages.iter().filter(|m| waits(&m.state)).count()
+}
+
+/// Every call that changed something is on disk without a later turn.
+#[test]
+fn a_message_is_saved_with_the_call() {
+    let mut rig = Rig::new();
+    let (a, b) = rig.pair();
+    rig.sent(a, "Level map", at(0));
+    rig.saved();
+    assert_eq!(waiting(&rig.kept), 1);
+    rig.read(b);
+    rig.saved();
+    assert_eq!(waiting(&rig.kept), 0);
+}
+
+/// A server whose user never turned messages on writes no file for them.
+#[test]
+fn nothing_is_saved_while_messages_are_off() {
+    let mut rig = Rig::new();
+    rig.event(messaging(CLAUDE, false));
+    rig.event(messaging(CODEX, false));
+    rig.saved();
+    let before = rig.kept.0.lock().len();
+    rig.pair();
+    rig.saved();
+    assert_eq!(rig.kept.0.lock().len(), before);
+}
+
+/// The terminals that end for a restart come back, so what waits for their agents is kept.
+#[test]
+fn a_restart_keeps_what_waits() {
+    let mut rig = Rig::new();
+    let (a, b) = rig.pair();
+    rig.sent(a, "Level map", at(0));
+    rig.h.r.end_for_restart();
+    for who in [a, b] {
+        rig.h.r.agent_terminal_gone(who.terminal);
+    }
+    rig.h.r.save_messages();
+    rig.saved();
+    assert_eq!(waiting(&rig.kept), 1);
+}
+
+/// While an upgrade hands the terminals over, a change here would be lost: the new server reads what was saved before.
+#[test]
+fn an_upgrade_refuses_calls_until_it_ends() {
+    let mut rig = Rig::new();
+    let a = rig.agent(CLAUDE, 1, "Encounters");
+    let b = rig.agent(CODEX, 2, "Level map");
+    rig.key(b, witty_protocol::KeyCode::Char('x'), 0, at(0));
+    rig.sent(a, "Level map", at(0));
+    rig.saved();
+    let before = rig.kept.0.lock().len();
+    let peer = rig.h.handoff();
+    let caller = b.caller();
+    let refused = rig.ask(b, &ControlRequest::Read { caller }, at(0));
+    assert_eq!(code(refused), "restarting");
+    rig.h.tick(at(6000));
+    assert_eq!(rig.wakes(), [], "the new server wakes it");
+    assert_eq!(rig.h.r.messages_deadline(), None);
+    rig.saved();
+    assert_eq!(rig.kept.0.lock().len(), before, "nothing is written");
+    rig.h.fail_handoff();
+    drop(peer);
+    rig.h.tick(at(6000));
+    assert_eq!(rig.wakes(), [b.terminal]);
+    assert_eq!(rig.read(b).len(), 1);
+}
+
+/// A terminal the user closes does not come back.
+#[test]
+fn a_closed_terminal_fails_what_waits() {
+    let mut rig = Rig::new();
+    let (a, b) = rig.pair();
+    rig.sent(a, "Level map", at(0));
+    let term = b.terminal.into();
+    rig.h.from(2, ClientMsg::CloseTerminal { term }, at(0));
+    let saved = rig.saved().expect("a save");
+    let closed = Delivery::Failed(Undelivered::Closed);
+    assert_eq!(saved.messages[0].state, closed);
+    assert_eq!(rig.read(a)[0].from, "Witty", "its sender is told");
+}
+
+/// After a panic the state is not trusted: the last good save stays.
+#[test]
+fn a_frozen_router_saves_nothing() {
+    let mut rig = Rig::new();
+    let (a, _b) = rig.pair();
+    rig.saved();
+    let before = rig.kept.0.lock().len();
+    rig.h.r.messages.freeze();
+    rig.sent(a, "Level map", at(0));
+    rig.saved();
+    assert_eq!(rig.kept.0.lock().len(), before);
+}

@@ -433,17 +433,17 @@ impl HostThread {
         );
         loop {
             // Polls run for monitors and for programs in their recheck window; ticks for monitors,
-            // for unrecognised programs (looking for an `exec`) and for shells in front (looking
-            // for an agent behind them). With none of them the thread sleeps until a command.
+            // for unrecognised programs (looking for an `exec`), for shells in front (looking
+            // for an agent behind them) and for agents not in front (looking whether they still
+            // run). With none of them the thread sleeps until a command.
             let monitors = self.terminals.values().any(|t| t.agent.is_some());
             let rechecking = self
                 .terminals
                 .values()
                 .any(|t| t.unrecognised_program() && t.recheck_poll.is_some());
-            let watching = self
-                .terminals
-                .values()
-                .any(|t| t.unrecognised_program() || t.shell_in_front().is_some());
+            let watching = self.terminals.values().any(|t| {
+                t.unrecognised_program() || t.shell_in_front().is_some() || t.agent_aside()
+            });
             let poll = if monitors || rechecking { &poll } else { &idle };
             let wake = if monitors || watching { &wake } else { &idle };
             // With inputs waiting the loop does not sleep: it takes one event if any is ready,
@@ -574,6 +574,11 @@ impl HostThread {
             }
             AgentCmd::Consent { adapter, choice } => self.on_consent(&adapter, choice),
             AgentCmd::ConsentDropped { adapter } => self.consent.dropped(&adapter),
+            // No adapter has a way to be woken, so none is announced as having one.
+            AgentCmd::Wake { terminal, .. } => self.sink.event(AgentEvent::WakeFailed {
+                terminal,
+                why: "this agent cannot be woken".to_owned(),
+            }),
         }
     }
 
@@ -639,6 +644,8 @@ impl HostThread {
                     }
                 }
                 if foreground_changed {
+                    // Before the monitor names the session it runs.
+                    self.report_process(terminal, false);
                     self.feed(terminal, AgentInput::Foreground(cx.foreground));
                 }
                 if new == Detection::ByProcess && latest != Detection::ByProcess {
@@ -659,6 +666,7 @@ impl HostThread {
                 if let Some(t) = self.terminals.get_mut(&terminal) {
                     t.end_monitor();
                 }
+                self.report_process(terminal, false);
                 self.sink.event(AgentEvent::Ended { terminal });
             }
             (None, None) => {}
@@ -699,6 +707,10 @@ impl HostThread {
             name: a.name.clone(),
             icon: a.icon,
         });
+        self.report_process(terminal, true);
+        let Some(t) = self.terminals.get_mut(&terminal) else {
+            return;
+        };
         let pace = Pace {
             budget: self.budget,
             clock: &*self.clock,
@@ -858,6 +870,7 @@ impl HostThread {
         self.refresh_open_files();
         self.watch_execs();
         self.look_behind_shells();
+        self.check_agents_aside();
         let pace = Pace {
             budget: self.budget,
             clock: &*self.clock,

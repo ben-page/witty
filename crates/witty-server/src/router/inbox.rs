@@ -2,7 +2,7 @@
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
 
-use super::{AgentEvents, RouterMsg};
+use super::{AgentEvents, ControlEvents, RouterMsg};
 use crate::KeeperEvents;
 
 /// The router's inbox: the channel through which the sessions, the terminals, the services and
@@ -27,6 +27,12 @@ impl RouterInbox {
     #[must_use]
     pub fn agent_events(&self) -> AgentEvents {
         AgentEvents::new(self.tx.clone())
+    }
+
+    /// The control socket's sink into this inbox.
+    #[must_use]
+    pub fn control_sink(&self) -> ControlEvents {
+        ControlEvents::new(self.tx.clone())
     }
 
     /// The keeper connection's sink into this inbox.

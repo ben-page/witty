@@ -368,6 +368,7 @@ impl Router {
             }
         }
         self.layouts.unhold(self.now.at);
+        self.keep_message_terminals(&incoming.taken);
         self.no_client_until = incoming.no_client.and_then(|d| self.now.at.checked_add(d));
         // The older server's windows relaunch to the workspaces they showed: a plain attach must not take one first.
         self.begin_reattach(std::mem::take(&mut incoming.reattach));

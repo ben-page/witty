@@ -2,6 +2,16 @@
 
 use super::{ActivityEvent, AdapterId, AgentSessionId, GlobalIntegration};
 use crate::ids::TerminalId;
+use crate::messaging::AgentProcess;
+
+/// How an agent that sends or reads messages is told apart from the others.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CallerId {
+    /// By the terminal its environment names, checked against the terminal's agent process.
+    Terminal,
+    /// By the agent session its call names. Its environment is never used: one process can serve many terminals.
+    Session,
+}
 
 /// What the agent host tells the server, through an [`AgentSink`](crate::AgentSink).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,6 +39,15 @@ pub enum AgentEvent {
         terminal: TerminalId,
         /// Whether one runs.
         running: bool,
+    },
+    /// The process of the terminal's agent. Sent before the session it runs is, after each
+    /// [`Detected`](Self::Detected) if it is known, and on each change. An agent stopped with Ctrl+Z keeps its process,
+    /// though [`Ended`](Self::Ended) is sent for it.
+    Process {
+        /// The terminal.
+        terminal: TerminalId,
+        /// The process; `None` once it is gone, or another program's agent is in its place.
+        process: Option<AgentProcess>,
     },
     /// The agent's name for the terminal.
     Title {
@@ -72,6 +91,25 @@ pub enum AgentEvent {
         agent_name: String,
         /// The exact file and text the dialog shows.
         integration: GlobalIntegration,
+    },
+    /// Whether agents of one kind exchange messages, and how. Sent at start for each kind that can, and on each change;
+    /// a kind it was never sent for cannot.
+    Messaging {
+        /// The kind's adapter.
+        adapter: AdapterId,
+        /// Whether messages are on for it.
+        on: bool,
+        /// How one that calls is identified.
+        caller: CallerId,
+        /// Whether a waiter of its own takes the notice, so that the server gives it. Otherwise the host wakes it.
+        waits: bool,
+    },
+    /// The host could not wake the terminal's agent for a message.
+    WakeFailed {
+        /// The terminal.
+        terminal: TerminalId,
+        /// The reason.
+        why: String,
     },
     /// A message for the user (a failed settings write).
     Notice(String),

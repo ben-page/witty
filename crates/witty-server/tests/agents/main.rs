@@ -1,6 +1,6 @@
 //! Agents in the router, end to end with a fake agent host: the terminal
 //! environment, detection reaching tab titles and views, the activity feed
-//! per window, the consent relay, launch plans, and the facts the router
+//! per window, the consent relay, messages between agents, launch plans, and the facts the router
 //! reports to the host. On scripted terminals: what a terminal is started
 //! with is read from its spawn spec, and its foreground program is set on its
 //! script.
@@ -11,6 +11,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 mod consent;
+mod messages;
 mod support;
 
 use std::time::Instant;

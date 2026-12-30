@@ -12,7 +12,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Sender, bounded, never};
-use witty_core::{TerminalId, UnixSeconds, WindowId};
+use witty_core::{TerminalId, UnixMillis, UnixSeconds, WindowId};
 use witty_protocol::{AttachTo, ClientMsg, LaunchSpec, ServerMsg};
 use witty_pty::testing::{ScriptedSpawner, TerminalScript};
 use witty_term::TermState;
@@ -547,6 +547,7 @@ impl RouterHarness {
         Moment {
             at: *BASE + Duration::from_millis(ms),
             unix: UnixSeconds(BASE_UNIX + ms / 1000),
+            unix_ms: UnixMillis(BASE_UNIX * 1000 + ms),
         }
     }
 }

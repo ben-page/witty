@@ -6,7 +6,7 @@
 mod broadcast;
 
 use witty_core::{StatusInput, TerminalId as CoreTerminalId, WindowId};
-use witty_protocol::{KeyEvent, KeyKind, MouseEvent, TerminalId};
+use witty_protocol::{KeyCode, KeyEvent, KeyKind, KeyName, MouseEvent, TerminalId};
 use witty_term::InputModes;
 use witty_term::ports::TerminalIo;
 
@@ -28,10 +28,12 @@ impl Router {
             .unwrap_or(false)
     }
 
-    /// Records user activity on `term` for input that produced bytes.
-    fn typed(&mut self, term: TerminalId, wrote: bool) {
+    /// Records user activity on `term` for input that produced bytes; `enter` for the Enter key alone.
+    fn typed(&mut self, term: TerminalId, wrote: bool, enter: bool) {
         if wrote {
-            self.status_input(CoreTerminalId::from(term), StatusInput::UserInput);
+            let t = CoreTerminalId::from(term);
+            self.status_input(t, StatusInput::UserInput);
+            self.typed_to_agent(t, enter);
         }
     }
 
@@ -56,7 +58,7 @@ impl Router {
         });
         let pressed = wrote && event.kind != KeyKind::Release;
         self.stamp_key(term, pressed, at);
-        self.typed(term, pressed);
+        self.typed(term, pressed, is_enter(event));
     }
 
     pub(super) fn text(&mut self, w: WindowId, term: TerminalId, text: &str) {
@@ -65,14 +67,14 @@ impl Router {
             modes.encode_text(text, out);
         });
         self.stamp_key(term, wrote, at);
-        self.typed(term, wrote);
+        self.typed(term, wrote, false);
     }
 
     pub(super) fn paste(&mut self, w: WindowId, term: TerminalId, text: &str) {
         let wrote = self.encode_and_write(Reach::Shown, w, term, "paste", |modes, out| {
             modes.encode_paste(text, out);
         });
-        self.typed(term, wrote);
+        self.typed(term, wrote, false);
     }
 
     /// A paste that keeps control characters (the Paste Raw command).
@@ -80,7 +82,7 @@ impl Router {
         let wrote = self.encode_and_write(Reach::Shown, w, term, "paste raw", |modes, out| {
             modes.encode_paste_raw(text, out);
         });
-        self.typed(term, wrote);
+        self.typed(term, wrote, false);
     }
 
     pub(super) fn focus_report(&mut self, w: WindowId, term: TerminalId, focused: bool) {
@@ -132,6 +134,13 @@ impl Router {
         );
         self.held_presses = held;
     }
+}
+
+/// Whether `event` is the Enter key with no modifier held. The locks do not count.
+fn is_enter(event: &KeyEvent) -> bool {
+    /// Shift, alt, ctrl, super, hyper and meta ([`KeyEvent::mods`]).
+    const HELD: u8 = 0b0011_1111;
+    matches!(event.key, KeyCode::Named(KeyName::Enter | KeyName::KpEnter)) && event.mods & HELD == 0
 }
 
 /// Encodes input with `encode` from terminal `h`'s published input modes and

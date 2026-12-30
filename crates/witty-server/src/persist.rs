@@ -119,10 +119,6 @@ impl PersistWriter {
     }
 
     /// Queues the messages between agents to be written. Never blocks.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the router holds no mailbox yet")
-    )]
     pub(crate) fn save_mailbox(&self, mailbox: SavedMailbox) {
         self.queue(Save::Mailbox(mailbox));
     }

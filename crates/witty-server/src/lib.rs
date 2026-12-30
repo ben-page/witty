@@ -71,7 +71,7 @@ pub use keeper::EndedOrphan;
 pub use keeper::{KeeperEvents, NoKeeper, Orphan, TakeIncomplete, TakenOrphans, TerminalKeeper};
 pub use listener::HANDSHAKE_TIMEOUT;
 pub use persist::STORE_WAIT;
-pub use router::{AgentEvents, NoAgents, RouterInbox};
+pub use router::{AgentEvents, ControlEvents, NoAgents, RouterInbox};
 pub use run::{Served, run, run_with_shutdown, take_over};
 pub use shell::shell_choice;
 pub use upgrade::{BindOwn, InstallIntegration, Listeners, TakeoverStage, Upgrade};
