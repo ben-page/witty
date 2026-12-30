@@ -18,8 +18,8 @@ a corpus case in `tools/vt-diff/corpus/01-*.toml` with the quotes.
 ### Grapheme clusters and margins
 
 Mode 2027 opts into extended grapheme clusters. Witty checks the preceding cell and its
-stored scalars with the new character across feed boundaries. It uses the locked Unicode 17
-segmenter with the Unicode 18 width table. Newly assigned sequences may split differently.
+stored scalars with the new character across feed boundaries. The locked segmenter and
+width table are both Unicode 18.
 The [grapheme_clustering preference](../../user/settings.md#top-level) sets the mode at startup
 and on a full reset. Programs can override it with DECSET and DECRST.
 Legacy width remains the default, with flags [drawn over two cells](#flags-in-legacy-widths).
