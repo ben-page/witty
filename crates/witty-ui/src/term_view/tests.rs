@@ -2,7 +2,7 @@ use super::*;
 use crate::selection::SelKind;
 use witty_protocol::{Color, EncodedRow, Run, ScreenView, flags};
 
-fn row(index: u16, text: &str) -> EncodedRow {
+pub(super) fn row(index: u16, text: &str) -> EncodedRow {
     let mut run = Run::default();
     run.text = text.into();
     let mut r = EncodedRow::default();
@@ -12,7 +12,7 @@ fn row(index: u16, text: &str) -> EncodedRow {
 }
 
 /// A row of `narrow` text followed by `wide` text in a `WIDE` run.
-fn wide_row(index: u16, narrow: &str, wide: &str) -> EncodedRow {
+pub(super) fn wide_row(index: u16, narrow: &str, wide: &str) -> EncodedRow {
     let mut r = row(index, narrow);
     let mut run = Run::default();
     run.text = wide.into();
@@ -21,7 +21,7 @@ fn wide_row(index: u16, narrow: &str, wide: &str) -> EncodedRow {
     r
 }
 
-fn update(cols: u16, rows: u16, full: bool, changed: Vec<EncodedRow>) -> TermUpdate {
+pub(super) fn update(cols: u16, rows: u16, full: bool, changed: Vec<EncodedRow>) -> TermUpdate {
     let mut u = TermUpdate::default();
     u.term = TerminalId::from(1);
     u.cols = cols;
@@ -126,11 +126,11 @@ fn new_dimensions_replace_the_grid_even_without_full() {
     assert_eq!(text(&v, 3), "z");
 }
 
-fn p(line: u64, offset: u32) -> Pos {
+pub(super) fn p(line: u64, offset: u32) -> Pos {
     Pos::new(ScreenView::Primary, line, offset)
 }
 
-fn sel(anchor: Pos, head: Pos, kind: SelKind) -> Selection {
+pub(super) fn sel(anchor: Pos, head: Pos, kind: SelKind) -> Selection {
     Selection {
         term: TerminalId::from(1),
         anchor,
@@ -282,11 +282,6 @@ fn selection_survives_a_resize() {
         vec![row(0, "abcdefghij"), row(1, "klmno"), row(2, "")],
     );
     u.row_starts = Some(vec![p(7, 0), p(8, 0), p(9, 0)]);
-    assert!(v.selection_survives(&s, &u));
-    // A height change reflows too: a row that keeps its start but holds
-    // other text is not a program's edit.
-    let mut u = update(5, 2, true, vec![row(0, "abcde"), row(1, "ZZZZZ")]);
-    u.row_starts = Some(vec![p(7, 0), p(7, 5)]);
     assert!(v.selection_survives(&s, &u));
 }
 

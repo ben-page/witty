@@ -2,12 +2,14 @@
 //! [`TermUpdate`]s, plus the pure helpers that map selections and pane sizes
 //! onto it (tested). An input method's preedit is drawn into the grid as an
 //! overlay (`overlay`). The position helpers are the child `positions`; whether an update keeps
-//! given cells' text, the child `cells`; where a pane draws a terminal of another size, `drawn`.
+//! given cells' text, the child `cells`; whether one of a new size keeps a range's, `resized`;
+//! where a pane draws a terminal of another size, `drawn`.
 
 mod cells;
 mod drawn;
 mod overlay;
 mod positions;
+mod resized;
 
 use std::collections::HashMap;
 
@@ -225,7 +227,8 @@ impl TermView {
     /// Whether `sel` still names the text it was made on once update `u` is
     /// applied (`self` still holds the state before `u`): an empty selection
     /// (a click) survives anything on its screen; any other follows
-    /// [`range_survives`](Self::range_survives).
+    /// [`range_survives`](Self::range_survives), and a block is also lost when
+    /// a new width moves its rows' columns (`resized`).
     #[must_use]
     pub fn selection_survives(&mut self, sel: &Selection, u: &TermUpdate) -> bool {
         if sel.is_empty() {
@@ -237,7 +240,8 @@ impl TermView {
                 .is_none_or(|s| s.screen == sel.anchor.screen);
         }
         // Clamped to what was held before `u`; `u.oldest` then decides.
-        self.range_survives(sel.range_within(self.oldest), u)
+        let range = sel.range_within(self.oldest);
+        (!sel.is_block() || self.block_survives(range, u)) && self.range_survives(range, u)
     }
 
     /// Whether `range` (a selection's span or a search match) still names the
@@ -248,10 +252,12 @@ impl TermView {
     /// 2. the text at its start has been evicted (`u.oldest`);
     /// 3. a changed live row that was on screen before, at the same start
     ///    position, overlaps it with different text (a program edited the
-    ///    row in place). Skipped when the size changed: a reflowed row
-    ///    cannot be compared cell by cell. History rows are immutable, so
-    ///    they are never compared. Under a preedit overlay the real (saved)
-    ///    cells are compared, never the preedit.
+    ///    row in place). History rows are immutable, so they are never
+    ///    compared. Under a preedit overlay the real (saved) cells are
+    ///    compared, never the preedit;
+    /// 4. the size changed and its text did too, compared by position
+    ///    (`resized`): a program redrew in the same update, or the alternate
+    ///    screen cut the text off or moved its position.
     ///
     /// A method because it reuses the decode buffer.
     #[must_use]
@@ -268,7 +274,7 @@ impl TermView {
             return false;
         }
         if (u.cols, u.rows) != (self.grid.cols(), self.grid.rows()) || !self.grid.is_consistent() {
-            return true;
+            return self.text_survives_resize(range, u);
         }
         let cols = usize::from(u.cols);
         for r in &u.changed {

@@ -95,6 +95,9 @@ in `witty-vt` pins it. `TermUpdate::oldest` is the first position the screen sti
 The starts cost about 4 bytes per viewport row, so an update carries them only when they changed since the session's
 last update of the terminal, and with every full update; `None` otherwise, and the client keeps the last set (#468).
 Selections are `PosRange`s, so they survive a resize, a reflow and scrolling, which absolute line numbers did not.
+When an update brings a new size, the client compares the selected text by position and drops the selection if it
+changed or was cut off: a program can redraw in that same update, and a new width on the alternate screen cuts rows,
+which moves the positions after a soft-wrapped one.
 
 **Queries.** `SelectRange` (text), `Span` (word or line around a position) and `Search` are requests answered
 by the server. The router hands each to the asking window's session thread. Each step takes the terminal's
