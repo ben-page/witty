@@ -24,8 +24,8 @@
 //!   `SIGKILL` when the thread that started it ends.
 //! - The process (`unix/process.rs`): its priority, standard streams, user database entry, host name and a new
 //!   session ([`new_session`]).
-//! - `/proc` (`unix/procfs.rs`, Linux): [`ProcFs`], a process's identity, working directory and group, and whether it
-//!   shares this process's mounts. The PTY reader and link query use [`process_is_elsewhere`]
+//! - `/proc` (`unix/procfs.rs`, Linux): [`ProcFs`], a process's identity, parent, working directory and group, and
+//!   whether it shares this process's mounts. The PTY reader and link query use [`process_is_elsewhere`]
 //!   (`unix/elsewhere.rs`) for the foreground group leader.
 //! - The mount table (`mounts.rs`, the trait; `unix/mounts.rs`, Linux): [`MountTable`], the mount points the process
 //!   sees, read from `/proc/self/mountinfo` by [`ProcMountTable`] (`mount_table`); [`NoMountTable`] knows none.
@@ -161,8 +161,8 @@ pub use unix::ipc::listener_from_fd;
 pub use unix::ipc::{
     ConnectError, Listener, Stream, accept, claim_listener, connect, connect_at,
     connect_trusted_at, listen, listen_at, listener_fd, listener_into_fd, own_euid, peer_is_us,
-    peer_pid, set_read_timeout, shutdown_listener, shutdown_stream, shutdown_stream_write,
-    wake_accept,
+    peer_pid, set_read_timeout, set_write_timeout, shutdown_listener, shutdown_stream,
+    shutdown_stream_write, wake_accept,
 };
 #[cfg(all(unix, target_os = "linux"))]
 pub use unix::memfd::{memfd_of, take_text_memfd, text_memfd};

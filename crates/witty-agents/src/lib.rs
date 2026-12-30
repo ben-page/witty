@@ -9,6 +9,9 @@
 //! hears from it through an [`AgentSink`](witty_core::AgentSink). This crate depends on `witty-core` and
 //! `witty-platform` only, never on the server, protocol or UI.
 //!
+//! Beside the hook socket, the [`ControlListener`] serves the socket through which agents message each other
+//! (ADR-0022); it hands each request to a [`ControlSink`]. [`ControlClient`] is an MCP server's end of it.
+//!
 //! # Host contract
 //!
 //! - `Read` of a file answers `FileRead` with its bytes; a file larger than the read's `max_bytes`
@@ -58,6 +61,7 @@ mod claude;
 mod codex;
 #[cfg(any(test, feature = "conformance"))]
 pub mod conformance;
+mod control;
 mod files;
 mod generic;
 mod guard;
@@ -73,10 +77,15 @@ mod settings_write;
 pub use antigravity::AntigravityAdapter;
 pub use claude::{CLAUDE_CODE_ID, ClaudeCodeAdapter, ClaudeConfig};
 pub use codex::CodexAdapter;
+pub use control::{
+    AgentRow, Ancestor, Ancestors, CONTROL_SOCKET, Caller, ConnectionId, ControlCall,
+    ControlClient, ControlCloser, ControlListenError, ControlListener, ControlReply,
+    ControlRequest, ControlSink, MessageRow, control_socket_beside,
+};
 pub use generic::GenericAdapter;
 pub use hook_listener::{HOOK_LINE_MAX, hook_line};
 pub use host::{AgentHost, AgentHostConfig, AgentHostError};
-pub use processes::SystemProcesses;
+pub use processes::{SystemProcesses, system_ancestors};
 pub use service::{AgentCmd, AgentService};
 
 /// How often the host sends [`AgentInput::Tick`](witty_core::AgentInput::Tick) by default

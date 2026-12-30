@@ -278,9 +278,21 @@ impl ProcFs {
     }
 
     fn pgrp(&self, pid: u32) -> Option<u32> {
+        self.stat_field(pid, 5)
+    }
+
+    fn stat_field(&self, pid: u32, n: usize) -> Option<u32> {
         let dir = open_proc_dir_in(&self.root, pid)?;
         let stat = String::from_utf8(read_proc_file(&dir, "stat", PROC_LINE_MAX_BYTES)?).ok()?;
-        parse_stat_field(&stat, 5)
+        parse_stat_field(&stat, n)
+    }
+
+    /// The parent of process `pid` (`stat` field 4); 0 for one with no parent in this pid namespace.
+    /// `None` once the process is gone. A process whose parent exits gets another one, so the answer
+    /// can be out of date at once.
+    #[must_use]
+    pub fn parent(&self, pid: u32) -> Option<u32> {
+        self.stat_field(pid, 4)
     }
 
     /// At most 16 open regular files directly in `dirs`, from the first 1024 descriptors.
@@ -467,6 +479,25 @@ mod tests {
         let groups = HashMap::from([(40, vec![40, 41, 52]), (30, vec![30])]);
         assert_eq!(fs.groups(), groups);
         assert_eq!(ProcFs::at("/no/such/proc").groups(), HashMap::new());
+    }
+
+    #[test]
+    fn parent_reads_stat_field_4() {
+        let (dir, fs) = tree();
+        let fields = "S 40 41 42 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 103 0 0";
+        std::fs::write(
+            dir.path().join("52/stat"),
+            format!("52 (a) S 7 (b) {fields}\n"),
+        )
+        .unwrap();
+        assert_eq!(fs.parent(52), Some(40));
+        assert_eq!(fs.parent(7), None, "no such process");
+        std::fs::write(dir.path().join("52/stat"), "52 (a) S").unwrap();
+        assert_eq!(fs.parent(52), None, "cut short");
+        assert_eq!(
+            ProcFs::system().parent(std::process::id()),
+            Some(std::os::unix::process::parent_id())
+        );
     }
 
     #[test]

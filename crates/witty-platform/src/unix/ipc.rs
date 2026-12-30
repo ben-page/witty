@@ -188,6 +188,22 @@ pub fn set_read_timeout(stream: &Stream, timeout: Option<Duration>) -> io::Resul
     set_socket_timeout(s.as_fd(), Timeout::Recv, timeout).map_err(io::Error::from)
 }
 
+/// Sets the send timeout (`SO_SNDTIMEO`) of `stream`; `None` clears it, so writes block again. A write
+/// that can send nothing for that long fails with `WouldBlock`; one that sent a part returns its length.
+///
+/// # Errors
+/// As [`set_read_timeout`].
+pub fn set_write_timeout(stream: &Stream, timeout: Option<Duration>) -> io::Result<()> {
+    if timeout == Some(Duration::ZERO) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "a zero write timeout is not allowed",
+        ));
+    }
+    let Stream::UdSocket(s) = stream;
+    set_socket_timeout(s.as_fd(), Timeout::Send, timeout).map_err(io::Error::from)
+}
+
 /// Shuts down both directions of `stream`: reads blocked on other threads
 /// return end-of-file and the peer sees the connection close, even while
 /// other handles to the stream are still open.
@@ -245,7 +261,6 @@ mod tests {
     use std::io::{Read, Write};
 
     /// How long a test waits for a thread it started before failing.
-    #[cfg(target_os = "linux")]
     const WAIT: Duration = Duration::from_secs(10);
 
     /// The calling thread's kernel thread id.
@@ -431,6 +446,34 @@ mod tests {
         assert_eq!(&buf, b"x");
         assert_eq!(
             set_read_timeout(&s, Some(std::time::Duration::ZERO))
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidInput
+        );
+    }
+
+    #[test]
+    fn a_write_to_a_peer_that_does_not_read_times_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("s.sock");
+        let listener = listen_at(&path).unwrap();
+        let _silent = connect_at(&path).unwrap();
+        let s = accept(&listener).unwrap();
+        set_write_timeout(&s, Some(Duration::from_millis(50))).unwrap();
+        let (done, result) = std::sync::mpsc::channel();
+        // Far more than a socket buffers.
+        std::thread::spawn(move || done.send((&s).write_all(&vec![0; 16 << 20])));
+        let err = result
+            .recv_timeout(WAIT)
+            .expect("the write blocks")
+            .unwrap_err();
+        assert!(matches!(
+            err.kind(),
+            io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+        ));
+        let s = connect_at(&path).unwrap();
+        assert_eq!(
+            set_write_timeout(&s, Some(Duration::ZERO))
                 .unwrap_err()
                 .kind(),
             io::ErrorKind::InvalidInput
