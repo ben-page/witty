@@ -209,14 +209,17 @@ fn foreground_pid_follows_child() {
     });
     assert_eq!(h.io.foreground_pid(), Some(shell));
     h.io.write(b"sleep 5\r".to_vec());
+    // The child takes the foreground before it execs, still named `sh`.
     wait_until(
         "sleep to take the foreground",
         Duration::from_secs(2),
-        || h.io.foreground_pid().is_some_and(|p| p != shell),
+        || {
+            let child = h.io.foreground_pid().filter(|p| *p != shell);
+            child
+                .and_then(witty_platform::proc_identity)
+                .is_some_and(|id| id.name == "sleep")
+        },
     );
-    let fg = h.io.foreground_pid().expect("foreground pid");
-    let id = witty_platform::proc_identity(fg).expect("identity of foreground");
-    assert_eq!(id.name, "sleep");
     h.io.kill();
 }
 
