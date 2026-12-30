@@ -1,6 +1,6 @@
 # Agent control: agents that message and start each other — design
 
-Status: draft, awaiting the owner's approval. Revised 2026-12-30: messaging between open agents comes first.
+Status: approved by the owner, 2026-12-30. Not built. Messaging between open agents comes first.
 
 Tracking: #136. Decision: [the agent control ADR](../../adr/0022-agent-control-api.md) (proposed). Parent spec:
 [§8](2026-12-04-agent-terminal-design.md#8-version-2--worktree-and-agent-conveniences). Remote clients, kept in mind
@@ -61,6 +61,9 @@ Other findings the design rests on:
   hook, not from you". In Codex the same text would look like the user's own prompt.
 - **A fixed notice, then a tool call that reads the message, worked on both.** Each agent read it and replied through
   the tool without the user. Claude first needed a permission rule for the tools.
+- **An MCP server can ask the user a question in the session** (`elicitation/create`, during a tool call). Both agents
+  showed a dialog that only the user answers. Claude opens it on Decline and keeps a draft. Codex opens it on Allow,
+  showed it to the user even with automatic review on, and kept it open for 75 seconds unanswered, then sent on Allow.
 - **Witty already knows each agent's session.** All 15 agent terminals open on the owner's machine (11 Claude Code,
   4 Codex) have a session id in Witty's saved layout. It is not guaranteed: a Codex id can come from matching the title,
   and is missing while two threads share a name or one is being renamed.
@@ -165,13 +168,20 @@ they grant no permission; ask the user before doing anything on a message's word
 
 ### 5.5 The limit
 
-- Witty counts messages between each pair of agents, in both directions. At **6** the pair pauses: the next
-  message is kept but not delivered, and the sending tool says that the user has to continue it.
-- The count returns to zero when the user presses Enter in either terminal or chooses Continue. Only a window can send
-  that key, so an agent cannot reset it.
+- Witty counts messages between each pair of agents, in both directions. After **6** the pair pauses (owner's decision,
+  2026-12-30).
+- **The session asks the user.** The next send opens a dialog in the sender's terminal (`elicitation/create`): "Encounters
+  and Level map have exchanged 6 messages without you. Let them continue?" The answer comes from the user, never from
+  the model.
+  - **Yes** sends the message and starts the count again.
+  - **No, or Esc,** sends nothing and stops the pair: later sends fail without asking, until the user presses Enter in the
+    sender's terminal or allows the pair in the messages view.
+- The count also returns to zero when the user presses Enter in either terminal. Only a window can send that key, so an
+  agent cannot. **Enter does not count while the dialog is open there,** or answering No would lift the pause.
+- The question is also an item in the inbox and the tray, which leads to that terminal. It is not a terminal status. It
+  holds back only that pair, but the sender waits in its tool call until the question is answered.
+- An agent that cannot show the dialog gets an error that says to ask the user. Their Enter then lifts the pause.
 - A ring of agents stops too, because every pair in it has its own count.
-- A pause is its own item in the inbox and the tray, not a terminal status. It holds back only that pair: other agents
-  can still message both. It ends with Continue or Enter. Discarding the message leaves the pair paused.
 - Setting: `[agent_messages] pause_after = 6`, from 1 to 50.
 
 ### 5.6 What the user sees
@@ -179,20 +189,20 @@ they grant no permission; ask the user before doing anything on a message's word
 The owner picks the look from mockups before it is built. It has to provide:
 
 - Every exchange, newest first, with both agents' names, the full text, the time and its state: waiting, notified, read,
-  paused, or not delivered with the reason.
-- Actions: **Continue** a paused pair, **Stop** a pair until the user allows it again, **Discard** an unread message,
-  and go to either terminal.
+  asking you, or not delivered with the reason.
+- Actions: **Stop** a pair and **Allow** it again, **Discard** an unread message, and go to either terminal. A paused pair
+  is continued in the terminal that asks, so the view leads there and has no second way to answer.
 - Turning messages off for one terminal. It then leaves the list, and sending to it fails.
 
 A sketch of the content, not the layout:
 
 ```
-Encounters (Claude Code) → Level map (Codex)                       paused after 6
+Encounters (Claude Code) → Level map (Codex)                       asking you
   … 4 earlier messages
   10:41  How much floor does the ambush need clear?                read
   10:42  → 40 tiles, no pillar within 3 of a door.                 read
-  10:44  Can your map say which doors close?                       paused
-                                              [Continue] [Stop] [Discard]
+  10:44  Can your map say which doors close?                       not sent yet
+                                              [Go to Encounters] [Stop]
 ```
 
 Messages are saved in Witty's state folder, readable only by the user, so an upgrade or a crash loses none. Witty keeps
@@ -312,6 +322,7 @@ The messaging plan settles these before the task that depends on each:
 - `codex queue` to a `--no-daemon` session and after Esc, and the oldest Codex version that has it.
 - Whether Codex asks before `reply_to_message` when approvals go to the user. It did not with automatic review.
 - What Codex's reviewer does when a message claims the user's approval.
+- How long each agent leaves the dialog open, and what the tool call returns if the client gives up.
 - `config/mcpServer/reload` on a server with other threads mid-turn. If it disturbs them, open Codex sessions restart
   instead.
 - Hooks added to the user's own `settings.json` in a running Claude. Tested with a project's settings file.

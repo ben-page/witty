@@ -1,7 +1,7 @@
 # 0022. Agents message and start each other through a server control API, exposed over MCP
 
-- Status: Proposed
-- Date: 2026-12-08, rewritten 2026-12-30 while still proposed
+- Status: Accepted (2026-12-30)
+- Date: 2026-12-08, rewritten 2026-12-30 before it was accepted
 - Deciders: owner, Claude session
 
 ## Context
@@ -23,8 +23,8 @@ agent status and knows each agent's session (ADR-0019), so it is the natural own
 - **The adapter identifies the caller:** the terminal's environment for Claude Code, the call's thread id for Codex,
   whose terminals share one server process and its environment. A Claude caller must be a child of the agent Witty sees in
   that terminal.
-- **A pair of agents pauses after a set number of messages** until the user presses Enter in either terminal or
-  continues it.
+- **A pair of agents pauses after a set number of messages, and the session asks the user whether to continue,** through
+  MCP elicitation in the sender's terminal. The user answers, never the model.
 - **Permission prompts belong to the user.** No operation answers one, and a message grants nothing.
 - **Witty does not check whether the receiver is idle.** Its status cannot tell for an agent typed by hand, and both
   mechanisms are safe while an agent works or waits at a prompt.
