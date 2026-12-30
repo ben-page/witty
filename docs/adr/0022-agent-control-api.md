@@ -1,49 +1,64 @@
-# 0022. Agents start agents through a server control API, exposed over MCP
+# 0022. Agents message and start each other through a server control API, exposed over MCP
 
 - Status: Proposed
-- Date: 2026-12-08
+- Date: 2026-12-08, rewritten 2026-12-30 while still proposed
 - Deciders: owner, Claude session
 
 ## Context
-An agent in a Witty terminal should start other agents in new tabs with a prompt, wait for them, read their results
-and stop them, across vendors (#136). Design: `docs/superpowers/specs/2026-12-08-agent-control-design.md`. The server
-already owns every terminal, launches profiles, reads agent status (OSC 7501 and adapters) and gives each terminal
-`WITTY_TERMINAL_ID` (ADR-0019), so it is the natural owner of this.
+Several long-lived agents from different vendors work on parts of one project, and the user carries questions between
+them. An agent should also be able to start others, wait for them, read their results and stop them (#136). Design, with
+what was tested: `docs/superpowers/specs/2026-12-08-agent-control-design.md`. The server owns every terminal, reads
+agent status and knows each agent's session (ADR-0019), so it is the natural owner of both.
 
 ## Decision
-- **One control API on the server socket** (spawn, list, status, wait, result, stop). Every way in is a thin client
-  of it.
-- **MCP is the first way in.** `witty-server mcp` is a stdio MCP server over the control API, given per process to
-  agents Witty launches and offered globally through the consent dialog. A `witty agent …` CLI follows with v2 CLI
-  control.
-- **Witty implements MCP itself,** on `serde_json` with threads and blocking I/O, and checks it against Claude Code
-  and Codex each release.
-- **The prompt goes through the adapter's launch plan,** placed on the command line in the agent's syntax, never read
-  as a flag, and never typed into the terminal.
-- **Only `spawnable` profiles can be spawned, and the child's permissions come from its profile.** The caller supplies
-  the prompt and placement only. The tool shows each profile's permission mode so the caller's approval step sees it.
-- **Caps on live children per terminal and on depth,** as settings.
-- **Permission prompts belong to the user.** No operation answers a child's prompt.
-- **The per-terminal token attributes a request to a terminal; it is not a security boundary** against processes of
-  the same user.
+- **Messaging between open agents comes first.** Starting agents follows on the same API.
+- **MCP is the way in.** `witty-server mcp <adapter-id>` is a stdio MCP server over the control API. A `witty agent …`
+  CLI follows with v2 CLI control.
+- **The control API has its own socket:** JSON lines, fields only added, peer user id checked. MCP servers and waiting
+  hooks live as long as their agent and outlive Witty upgrades. The window protocol accepts only its own version.
+- **Notice, then fetch.** Witty wakes the receiver with fixed text that names no sender and quotes nothing. The agent
+  reads the message with a tool. An agent's words never appear as the user's prompt.
+- **Each agent is woken by its own mechanism, supplied by its adapter:** `codex queue` for Codex, a waiting
+  `asyncRewake` hook for Claude Code. Witty never types a message at a prompt.
+- **The adapter identifies the caller:** the terminal's environment for Claude Code, the call's thread id for Codex,
+  whose terminals share one server process and its environment.
+- **A pair of agents pauses after a set number of messages** until the user presses Enter in either terminal or
+  continues it.
+- **Permission prompts belong to the user.** No operation answers one, and a message grants nothing.
+- **The tools are added globally through the consent dialog,** and per process for Claude Code profiles. Never per
+  process for Codex: a `-c` override takes the session off its shared server. The permission rule names each tool, never
+  a wildcard.
+- **Witty implements MCP itself,** on `serde_json` with threads and blocking I/O, and checks it against Claude Code and
+  Codex each release.
+- **For starting agents:** the prompt goes through the adapter's launch plan, never typed and never read as a flag. Only
+  `spawnable` profiles can be spawned, with the profile's permissions. Live children and depth are capped by settings.
+- **Attribution is not a security boundary** against processes of the same user.
 - **Replies carry content, not server-side paths,** so a remote client (#137) can use the same API.
 
 ## Alternatives considered
-- **A CLI first.** Lost: agents use typed MCP tools more reliably than help text, and both are thin clients of the
-  same API, so the order only decides which ships first.
-- **Typing the prompt into the new terminal.** Lost: it races the agent's start-up and depends on the agent's input
-  handling.
-- **Leaving it to each agent's own subagents and teams.** Lost: they are invisible to the user, single-vendor, and
-  end with their parent.
+- **Typing at the prompt once the agent is idle.** Lost: Witty cannot see a half-typed prompt, and Enter sends both
+  together. The message also reads as the user's own words.
+- **The full message in the wake-up.** Lost: Codex shows it as the user's prompt, and Claude refused one as coming
+  "through a stop hook, not from you".
+- **Claude Code's inbox socket.** Lost for now: it is documented, but its message format is not. Revisit when it is.
+- **Claude Code channels.** Lost: a research preview that needs a flag on every launch.
+- **Leaving Claude to Claude to Claude Code's own messaging.** Lost: it works, but Witty can neither show nor limit it,
+  and it does not reach Codex.
+- **A secret token per terminal in the environment.** Lost: Codex's shared server would present one terminal's token for
+  every Codex, and it was attribution only.
+- **Control messages in `witty-protocol`.** Lost: an MCP server from before an upgrade could not talk to the new server.
 - **The official Rust MCP SDK (`rmcp`).** Lost: it runs on tokio, which ADR-0011 keeps out of the server, so it would
-  need its own binary and dependency tree for a surface of six tools over stdio. Revisit if Witty's MCP surface grows
-  well past that (resources, prompts, more servers).
-- **Letting the caller pass flags or a permission mode.** Lost: a restricted parent could start an unrestricted
-  child without any reviewer seeing it.
+  need its own binary and dependency tree for a few tools over stdio. Revisit if Witty's MCP surface grows well past that
+  (resources, prompts, more servers).
+- **Letting the caller pass flags or a permission mode.** Lost: a restricted parent could start an unrestricted child
+  without any reviewer seeing it.
 - **Letting a parent answer its children's permission prompts.** Lost: the same escalation.
 
 ## Consequences
-- Easier: mixed-vendor sessions; the v2 CLI and the new-agent dialog reuse the API.
-- Harder: the server tracks parent links and caps; adapters gain a prompt in `LaunchRequest` and a last-answer
-  output.
-- Must do: a Codex adapter for cross-vendor results; tracking MCP protocol revisions ourselves; a token per terminal.
+- Easier: agents of any supported vendor settle questions directly. The v2 CLI and the new-agent dialog reuse the API.
+- Harder: one waiting process per Claude session, a mechanism to maintain per vendor, and a second socket whose format
+  must stay compatible.
+- Claude sessions already running when the user consents need one restart to get the tools.
+- Messages sent with Claude Code's own tool do not appear in Witty or count towards the limit.
+- An agent with no wake mechanism cannot receive messages.
+- Must do: track MCP revisions, `codex queue` and `asyncRewake` against each release.
