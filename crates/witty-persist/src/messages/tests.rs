@@ -198,6 +198,87 @@ fn a_corrupt_file_is_moved_aside() {
     }
 }
 
+/// A whole file with `message` and `pair` in place of a good one's.
+fn damaged(message: &str, pair: &str) -> String {
+    format!(
+        r#"{{"version": 1, "parties": [], "messages": [{message}], "pairs": [{pair}],
+            "last_party": 2, "last_message": 1}}"#
+    )
+}
+
+/// Files with [`SECRET`] where another type, or one of a few words, belongs.
+fn files_with_a_misplaced_secret() -> Vec<String> {
+    let message = |from: &str, at: &str, state: &str| {
+        format!(
+            r#"{{"id": 1, "from": {from}, "to": 2, "text": "hi", "at": {at}, "reply_to": null,
+                "state": {state}}}"#
+        )
+    };
+    let quoted = format!("\"{SECRET}\"");
+    let q = quoted.as_str();
+    vec![
+        damaged(&message(r#""witty""#, q, r#""read""#), ""),
+        damaged(&message(r#""witty""#, "1", q), ""),
+        damaged(
+            &message(r#""witty""#, "1", &format!(r#"{{"failed": {q}}}"#)),
+            "",
+        ),
+        damaged(&message(q, "1", r#""read""#), ""),
+        damaged(
+            "",
+            &format!(r#"{{"a": 1, "b": 2, "count": {q}, "stopped": null}}"#),
+        ),
+        damaged(
+            "",
+            &format!(r#"{{"a": 1, "b": 2, "count": 1, "stopped": {q}}}"#),
+        ),
+        format!(r#"{{"version": {q}}}"#),
+        quoted,
+    ]
+}
+
+const SECRET: &str = "SECRET-7f3a";
+
+#[test]
+fn an_error_about_a_damaged_file_quotes_nothing_of_it() {
+    for content in files_with_a_misplaced_secret() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join(FILE), &content).unwrap();
+        let store = JsonMailboxStore::new(dir.path());
+
+        let (loaded, log) = crate::test_logs::capture(|| store.load());
+
+        let error = loaded.expect_err(&content);
+        assert!(
+            matches!(error, StoreError::Corrupt(_)),
+            "{content}: {error}"
+        );
+        for shown in [error.to_string(), format!("{error:?}"), log] {
+            assert!(!shown.contains(SECRET), "{content}: {shown}");
+        }
+    }
+}
+
+/// The same for a damaged file that is only logged: the one an older build left beside a newer one.
+#[test]
+fn the_log_of_a_damaged_file_beside_a_newer_one_quotes_nothing_of_it() {
+    for content in files_with_a_misplaced_secret() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join(FILE), r#"{"version": 2}"#).unwrap();
+        fs::write(dir.path().join("agent-messages.v1.json"), &content).unwrap();
+        let store = JsonMailboxStore::new(dir.path());
+
+        let (loaded, log) = crate::test_logs::capture(|| store.load());
+
+        assert_eq!(loaded.unwrap(), SavedMailbox::default(), "{content}");
+        assert!(
+            log.contains("skipped a corrupt store file"),
+            "{content}: {log}"
+        );
+        assert!(!log.contains(SECRET), "{content}: {log}");
+    }
+}
+
 #[test]
 fn a_value_core_rejects_drops_only_what_holds_it() {
     let dir = tempfile::tempdir().unwrap();
@@ -219,6 +300,8 @@ fn a_value_core_rejects_drops_only_what_holds_it() {
     assert_eq!(loaded, expected);
     assert_eq!(fs::read_to_string(&file).unwrap(), damaged, "kept");
     assert_eq!(log.matches("WARN").count(), 2, "{log}");
+    // Restoring drops the one message the dropped agent is in, which the log says.
+    assert!(log.contains("messages=1"), "{log}");
     for private in [
         "Secret Adapter",
         "secret",

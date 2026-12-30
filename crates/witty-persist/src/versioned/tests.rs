@@ -32,6 +32,31 @@ impl JsonFormat for Names {
     }
 }
 
+/// [`Names`] as a format whose content is private.
+struct PrivateNames;
+
+impl JsonFormat for PrivateNames {
+    const VERSION: u32 = 2;
+    const PRIVATE_CONTENT: bool = true;
+    type Body = Body;
+
+    fn migrate(from: u32, body: Value) -> Result<Value, serde_json::Error> {
+        Names::migrate(from, body)
+    }
+}
+
+#[test]
+fn a_private_formats_failed_migration_quotes_nothing_of_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = VersionedJsonFile::<PrivateNames>::new(dir.path().join("names.json"));
+    fs::write(file.path(), r#"{"version": 1, "names": "SECRET"}"#).unwrap();
+
+    let error = file.load().unwrap_err().to_string();
+
+    assert!(error.contains("cannot migrate from version 1"), "{error}");
+    assert!(!error.contains("SECRET"), "{error}");
+}
+
 fn file_in(dir: &Path) -> VersionedJsonFile<Names> {
     VersionedJsonFile::new(dir.join("names.json"))
 }

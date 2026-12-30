@@ -14,8 +14,9 @@ const FILE_NAME: &str = "agent-messages.json";
 
 /// Stores the messages between agents, and who they are between, in `<dir>/agent-messages.json`, readable by the
 /// user only. A missing file loads empty; an unreadable one is moved aside and reported as
-/// [`StoreError::Corrupt`]. A party whose adapter id core rejects is dropped and logged, and a rejected session id
-/// is dropped from its party; the rest loads.
+/// [`StoreError::Corrupt`], which quotes nothing of it. A rejected session id is dropped from its party, and a party
+/// whose adapter id core rejects is dropped, each logged; the rest loads.
+/// [`Mailbox::restore`](witty_core::messaging::Mailbox::restore) then drops every message to or from a dropped party.
 pub struct JsonMailboxStore {
     file: VersionedJsonFile<MailboxFormat>,
 }
@@ -39,6 +40,7 @@ impl JsonFormat for MailboxFormat {
     /// build issues its own ids, and joining two histories would confuse them and bring back what was since read,
     /// dropped or allowed. The latest mailbox wins whole.
     const SAVES_BESIDE: bool = true;
+    const PRIVATE_CONTENT: bool = true;
     type Body = BodyDto;
 
     fn migrate(from: u32, _body: Value) -> Result<Value, serde_json::Error> {
@@ -86,7 +88,7 @@ struct MessageDto {
     state: StateDto,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum SenderDto {
     Agent(u64),
@@ -159,15 +161,20 @@ impl From<&Party> for PartyDto {
 
 impl PartyDto {
     /// The party, if core accepts its adapter id. A rejected id is logged by its size: the file's text may be
-    /// anything.
-    fn into_core(self) -> Option<Party> {
+    /// anything. `messages` are the file's, to say how many go with a dropped party.
+    fn into_core(self, messages: &[MessageDto]) -> Option<Party> {
         let adapter = AdapterId::new(&self.adapter)
             .inspect_err(|e| {
+                let lost = messages
+                    .iter()
+                    .filter(|m| m.to == self.id || m.from == SenderDto::Agent(self.id))
+                    .count();
                 tracing::warn!(
                     party = self.id,
                     adapter_bytes = self.adapter.len(),
+                    messages = lost,
                     error = %e,
-                    "dropped a stored agent core rejects"
+                    "dropped a stored agent core rejects, and with it its messages"
                 );
             })
             .ok()?;
@@ -311,7 +318,7 @@ impl MailboxStore for JsonMailboxStore {
                 parties: body
                     .parties
                     .into_iter()
-                    .filter_map(PartyDto::into_core)
+                    .filter_map(|p| p.into_core(&body.messages))
                     .collect(),
                 messages: body.messages.into_iter().map(Into::into).collect(),
                 pairs: body.pairs.into_iter().map(Into::into).collect(),

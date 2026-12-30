@@ -28,6 +28,9 @@
 //! text, a profile name) drops the smallest unit that holds it, a field or one list item, keeps the
 //! rest, and is logged at `warn`. The file itself is left as it is until the next `save`.
 //!
+//! Why a file is corrupt goes into the error and the log, in serde's words, which quote the file's values. A format
+//! with [`JsonFormat::PRIVATE_CONTENT`] gives only the kind of failure and its place.
+//!
 //! # Changing a format
 //!
 //! Every change to a store's format bumps its `VERSION` and adds the migrate step from the previous
@@ -64,6 +67,10 @@ pub(crate) trait JsonFormat {
     /// The body of the current version: every field but `version`. It must not deny unknown
     /// fields, since the `version` key sits beside them.
     type Body: Serialize + DeserializeOwned;
+
+    /// Whether the file holds text that must reach no log. An error about such a file says only what kind it is
+    /// and where, never serde's message, which quotes the file's values.
+    const PRIVATE_CONTENT: bool = false;
 
     /// Whether a build that finds a newer file saves beside it, instead of refusing to save (see [`beside`]).
     const SAVES_BESIDE: bool = false;
@@ -190,7 +197,7 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
         let Some(bytes) = read(&self.path)? else {
             return Ok(None);
         };
-        let version = match stamp_of(&bytes) {
+        let version = match stamp_of::<F>(&bytes) {
             Ok(stamp) => stamp.version,
             Err(why) => return Err(quarantine(&self.path, &why)),
         };
@@ -213,7 +220,7 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
             return self.save_latest(body);
         }
         if let Some(bytes) = read(&self.path)?
-            && let Ok(stamp) = stamp_of(&bytes)
+            && let Ok(stamp) = stamp_of::<F>(&bytes)
             && stamp.version > u64::from(F::VERSION)
         {
             return Err(newer::<F>(&self.path, stamp.version));
@@ -292,7 +299,7 @@ fn envelope<F: JsonFormat>(
 /// [`StoreError::Newer`] (its `path` is `source`) for a newer version, [`StoreError::Corrupt`] for bytes that are not
 /// a body of their own version.
 pub(crate) fn decode<F: JsonFormat>(bytes: &[u8], source: &str) -> Result<F::Body, StoreError> {
-    let version = stamp_of(bytes).map_err(StoreError::Corrupt)?.version;
+    let version = stamp_of::<F>(bytes).map_err(StoreError::Corrupt)?.version;
     if version > u64::from(F::VERSION) {
         return Err(StoreError::Newer {
             path: source.to_owned(),
@@ -305,24 +312,46 @@ pub(crate) fn decode<F: JsonFormat>(bytes: &[u8], source: &str) -> Result<F::Bod
 
 /// Parses a body of `version` (`1..=VERSION`) as the current body; the error says why not.
 fn parse<F: JsonFormat>(bytes: &[u8], version: u64) -> Result<F::Body, String> {
+    let failed = |e: serde_json::Error| format!("parse error: {}", describe::<F>(&e));
     if version == u64::from(F::VERSION) {
-        return serde_json::from_slice(bytes).map_err(|e| format!("parse error: {e}"));
+        return serde_json::from_slice(bytes).map_err(failed);
     }
-    let mut body: Value = serde_json::from_slice(bytes).map_err(|e| format!("parse error: {e}"))?;
+    let mut body: Value = serde_json::from_slice(bytes).map_err(failed)?;
     for from in (1..F::VERSION).filter(|&v| u64::from(v) >= version) {
         body = F::migrate(from, body)
-            .map_err(|e| format!("cannot migrate from version {from}: {e}"))?;
+            .map_err(|e| format!("cannot migrate from version {from}: {}", describe::<F>(&e)))?;
     }
-    F::Body::deserialize(body).map_err(|e| format!("parse error: {e}"))
+    F::Body::deserialize(body).map_err(failed)
+}
+
+/// What an error or a log says of `e`: serde's message, or for [`JsonFormat::PRIVATE_CONTENT`] only its kind and
+/// place (line 0 for a value already parsed).
+fn describe<F: JsonFormat>(e: &serde_json::Error) -> String {
+    if F::PRIVATE_CONTENT {
+        format!(
+            "{:?} error at line {} column {}",
+            e.classify(),
+            e.line(),
+            e.column()
+        )
+    } else {
+        e.to_string()
+    }
 }
 
 /// The file's version and generation. The error says why it has no usable version.
-fn stamp_of(bytes: &[u8]) -> Result<Stamp, String> {
-    let probe: Probe = serde_json::from_slice(bytes).map_err(|e| format!("parse error: {e}"))?;
+fn stamp_of<F: JsonFormat>(bytes: &[u8]) -> Result<Stamp, String> {
+    let probe: Probe =
+        serde_json::from_slice(bytes).map_err(|e| format!("parse error: {}", describe::<F>(&e)))?;
     let value = probe.version.ok_or("no version")?;
-    let version = whole_number(&value)
-        .filter(|&v| v >= 1)
-        .ok_or_else(|| format!("version {value} is not a whole number of 1 or more"))?;
+    let version = whole_number(&value).filter(|&v| v >= 1).ok_or_else(|| {
+        let shown = if F::PRIVATE_CONTENT {
+            String::new()
+        } else {
+            format!(" {value}")
+        };
+        format!("version{shown} is not a whole number of 1 or more")
+    })?;
     Ok(Stamp {
         version,
         generation: probe
@@ -362,6 +391,7 @@ impl<F: JsonFormat, const VERSION: u32> JsonFormat for Future<F, VERSION> {
     const SAVES_BESIDE: bool = F::SAVES_BESIDE;
     const MERGE: Option<Merge<Self::Body>> = F::MERGE;
     const COPY_SUPERSEDED: bool = F::COPY_SUPERSEDED;
+    const PRIVATE_CONTENT: bool = F::PRIVATE_CONTENT;
     type Body = F::Body;
 
     fn migrate(_: u32, body: Value) -> Result<Value, serde_json::Error> {

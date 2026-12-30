@@ -151,7 +151,7 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
                 .extend(self.up_to_this_version().map(|(_, path)| path));
         })?;
         if let Some(bytes) = main {
-            match memory.saw(stamp_of(&bytes)) {
+            match memory.saw(stamp_of::<F>(&bytes)) {
                 Ok(stamp) if reads::<F>(stamp) => candidates.push(Candidate {
                     path: self.path.clone(),
                     bytes,
@@ -232,7 +232,7 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
         beside
             .into_iter()
             .filter(|(n, _)| *n > u64::from(F::VERSION))
-            .filter_map(|(_, path)| stamp_at(&path).ok().flatten())
+            .filter_map(|(_, path)| stamp_at::<F>(&path).ok().flatten())
             .map(|stamp| stamp.generation)
             .fold(generation, u64::max)
     }
@@ -251,7 +251,7 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
                     continue;
                 }
             };
-            match memory.saw(stamp_of(&bytes)) {
+            match memory.saw(stamp_of::<F>(&bytes)) {
                 Ok(stamp) if reads::<F>(stamp) => found.push(Candidate {
                     path,
                     bytes,
@@ -273,7 +273,7 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
         let mut memory = self.memory();
         self.set_unread_aside(&mut memory, |from, to| fs::hard_link(from, to))?;
         let replaceable = |path: &Path| memory.replaceable.as_deref() == Some(path);
-        let main = match stamp_at(&self.path) {
+        let main = match stamp_at::<F>(&self.path) {
             Err(_) if replaceable(&self.path) => None,
             main => main?,
         };
@@ -283,7 +283,7 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
             if memory.unread.contains(&path) {
                 continue;
             }
-            match stamp_at(&path) {
+            match stamp_at::<F>(&path) {
                 Ok(Some(stamp)) => beside.push(Beside { n, path, stamp }),
                 Ok(None) => {}
                 // Unread, the target could be newer, so it is not written over.
@@ -370,7 +370,7 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
             return Ok(());
         }
         // A main file that still cannot be read is the target: whether it is newer is not known.
-        let target = self.target(stamp_at(&self.path).unwrap_or_default());
+        let target = self.target(stamp_at::<F>(&self.path).unwrap_or_default());
         if target != self.path {
             memory.unread.retain(|path| *path != self.path);
         }
@@ -464,8 +464,8 @@ fn reads<F: JsonFormat>(stamp: Stamp) -> bool {
 }
 
 /// The stamp of the file at `path`: `None` when there is no file, or it has no usable version.
-fn stamp_at(path: &Path) -> Result<Option<Stamp>, StoreError> {
-    Ok(read(path)?.and_then(|bytes| stamp_of(&bytes).ok()))
+fn stamp_at<F: JsonFormat>(path: &Path) -> Result<Option<Stamp>, StoreError> {
+    Ok(read(path)?.and_then(|bytes| stamp_of::<F>(&bytes).ok()))
 }
 
 /// A free name to set the unread file at `path` aside under at `secs`.
