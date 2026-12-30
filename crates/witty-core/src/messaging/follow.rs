@@ -242,13 +242,23 @@ impl Mailbox {
 
     /// A party that is not open, and the only open one with its session.
     fn twin(&self) -> Option<(PartyId, Party)> {
+        // Far more parties are kept than are open, and this runs on every change.
+        let open: Vec<&Party> = self
+            .open_parties()
+            .filter(|p| p.session.is_some())
+            .collect();
         self.parties
             .values()
             .filter(|e| e.presence != Presence::Open)
             .find_map(|e| {
-                let session = e.party.session.as_ref()?;
-                let twin = self.party_of_session(&e.party.adapter, session).ok()?;
-                Some((e.party.id, twin.clone()))
+                let gone = &e.party;
+                let mut twins = open
+                    .iter()
+                    .filter(|p| p.session == gone.session && p.adapter == gone.adapter);
+                match (twins.next(), twins.next()) {
+                    (Some(twin), None) => Some((gone.id, (*twin).clone())),
+                    _ => None,
+                }
             })
     }
 
