@@ -18,6 +18,8 @@ export const sidebar = [
       { slug: 'docs/keyboard' },
       { slug: 'docs/shell-integration' },
       { slug: 'docs/links' },
+      { slug: 'docs/inline-images' },
+      { slug: 'docs/accessibility' },
       { slug: 'docs/settings' },
     ],
   },
