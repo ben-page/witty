@@ -86,6 +86,7 @@ impl Atlas {
             family: font.family.clone(),
             primary: None,
             fallbacks: font.fallbacks.clone(),
+            features: font.font_features().collect(),
             usable_fallbacks: Vec::new(),
             emoji: emoji.to_owned(),
             px,
@@ -125,7 +126,7 @@ impl Atlas {
             .unwrap_or_else(|| DEFAULT_MONOSPACE_FAMILY.to_owned())
     }
 
-    /// Switches font/scale and the fallback list: drops cached glyphs, re-measures, bumps the
+    /// Switches font/scale, the features and the fallback list: drops cached glyphs, re-measures, bumps the
     /// epoch.
     pub(crate) fn set_font(&mut self, font: &FontSettings, scale: f32) {
         self.family.clone_from(&font.family);
@@ -134,6 +135,7 @@ impl Atlas {
             self.fallbacks.clone_from(&font.fallbacks);
             self.resolve_fallbacks();
         }
+        self.features = font.font_features().collect();
         self.clear();
         self.measure();
     }

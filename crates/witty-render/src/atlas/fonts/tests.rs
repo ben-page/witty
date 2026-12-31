@@ -365,3 +365,75 @@ fn ui_fonts_match_by_family_and_reuse_a_single_face() {
     assert_eq!(regular.bytes(), TEST_FONT_DATA);
     assert!(std::sync::Arc::ptr_eq(&regular.font, &medium.font));
 }
+
+/// An atlas on the bundled terminal faces and the test font, for `family` with `features`.
+fn featured(family: Option<&str>, fallbacks: &[&str], features: &[&str]) -> Atlas {
+    let mut font = FontSettings::default();
+    font.family = family.map(str::to_owned);
+    font.fallbacks = fallbacks.iter().map(|f| (*f).to_owned()).collect();
+    font.features = features.iter().map(|f| (*f).to_owned()).collect();
+    let locale = FONT_DB_LOCALE.to_owned();
+    Atlas::window_with_db(
+        locale,
+        test_font_db(),
+        &font,
+        "Noto Color Emoji",
+        1.0,
+        || panic!("no desktop lookup with bundled fonts"),
+    )
+}
+
+/// The glyph ids `text` shapes to.
+fn ids(a: &mut Atlas, text: &str) -> Vec<u16> {
+    a.shape_cell(text, false, false);
+    let runs = a.scratch.layout_runs();
+    runs.flat_map(|r| r.glyphs.iter().map(|g| g.glyph_id))
+        .collect()
+}
+
+#[test]
+fn a_feature_picks_an_alternate_of_the_characters_it_covers() {
+    let mut plain = featured(None, &[], &[]);
+    let zeros: Vec<_> = ["cv01=1", "cv01=2", "cv01=3", "cv01=4"]
+        .iter()
+        .map(|f| ids(&mut featured(None, &[], &[f]), "0"))
+        .chain([ids(&mut plain, "0")])
+        .collect();
+    let distinct: std::collections::HashSet<_> = zeros.iter().collect();
+    assert_eq!(distinct.len(), 5, "{zeros:?}");
+    let mut slashed = featured(None, &[], &["cv01=2"]);
+    assert_eq!(ids(&mut slashed, "a"), ids(&mut plain, "a"));
+    let mut unknown = featured(None, &[], &["zz99", "-zz98"]);
+    assert_eq!(ids(&mut unknown, "0"), ids(&mut plain, "0"));
+    // A later entry wins, and a live change applies.
+    let mut both = featured(None, &[], &["cv01=2", "-cv01"]);
+    assert_eq!(ids(&mut both, "0"), ids(&mut plain, "0"));
+    let before = plain.epoch();
+    let mut font = FontSettings::default();
+    font.features = vec!["cv01=2".to_owned()];
+    plain.set_font(&font, 1.0);
+    assert!(plain.epoch() > before, "cached glyphs are dropped");
+    assert_eq!(ids(&mut plain, "0"), ids(&mut slashed, "0"));
+}
+
+#[test]
+fn a_feature_turns_off_one_of_the_ligature_sets() {
+    let mut all = featured(None, &[], &[]);
+    let mut no_arrows = featured(None, &[], &["-ss03"]);
+    assert!(all.joins("->", false, false) && all.joins("!=", false, false));
+    assert!(!no_arrows.joins("->", false, false), "ss03 is the arrows");
+    assert!(no_arrows.joins("!=", false, false), "the others stay on");
+}
+
+#[test]
+fn a_fallback_family_gets_no_features() {
+    // The test font lacks this asterisk; Monaspace has it, and `cv31` changes it.
+    let star = "\u{2731}";
+    let bundled = FontSettings::DEFAULT_FAMILY;
+    let mut primary = featured(None, &[], &["cv31"]);
+    let mut plain = featured(None, &[], &[]);
+    assert_ne!(ids(&mut primary, star), ids(&mut plain, star));
+    let mut a = featured(Some(super::super::TEST_FAMILY), &[bundled], &["cv31"]);
+    assert_eq!(a.family_used(star).as_deref(), Some(bundled));
+    assert_eq!(ids(&mut a, star), ids(&mut plain, star));
+}

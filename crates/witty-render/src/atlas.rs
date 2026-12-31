@@ -21,6 +21,7 @@ use crate::ligature::{MAX_LIGATURE_RUN, RunShaper};
 use crate::raster;
 use cosmic_text::{Attrs, Buffer, Family, FontSystem, Shaping, Style, SwashCache, Weight};
 use std::collections::HashMap;
+use witty_config::FontFeature;
 
 pub(crate) use crate::families::FontFamilies;
 pub(crate) use crate::sheet::{INITIAL_SIZE, MAX_SIZE, Rect, Sheet};
@@ -106,6 +107,8 @@ pub(crate) struct Atlas {
     primary: Option<String>,
     /// The configured fallback list, as last set.
     fallbacks: Vec<String>,
+    /// The configured OpenType features, for the primary family alone.
+    features: Vec<FontFeature>,
     /// The installed entries of `fallbacks`, in order; missing families are skipped here.
     usable_fallbacks: Vec<String>,
     emoji: String,
@@ -209,7 +212,7 @@ impl Atlas {
     /// Emoji use the emoji font. Other text is shaped with the primary family; if any glyph
     /// came from another family, each installed fallback is tried in order and the first that
     /// draws every glyph itself wins (its index is returned). If none does, the primary shaping
-    /// (with cosmic-text's own fallback) stands.
+    /// (with cosmic-text's own fallback) stands. The configured features go to the primary family.
     fn shape_cell(&mut self, text: &str, bold: bool, italic: bool) -> Option<usize> {
         let attrs = Attrs::new()
             .weight(if bold { Weight::BOLD } else { Weight::NORMAL })
@@ -222,7 +225,11 @@ impl Atlas {
                 .as_deref()
                 .map_or(Family::Monospace, Family::Name)
         };
-        let shape = |scratch: &mut Buffer, fonts: &mut FontSystem, family: Family<'_>| {
+        let own: &[FontFeature] = if emoji { &[] } else { &self.features };
+        let shape = |scratch: &mut Buffer,
+                     fonts: &mut FontSystem,
+                     family: Family<'_>,
+                     features: &[FontFeature]| {
             let mut attrs = attrs.clone().family(family);
             // Only the opt-in planner sends multi-cell ASCII runs. Monaspace
             // groups its programming ligatures into ten stylistic sets. Their
@@ -240,10 +247,15 @@ impl Atlas {
                         .enable(cosmic_text::FeatureTag::new(tag));
                 }
             }
+            // After the sets above, so the user's choice of one wins.
+            for f in features {
+                let tag = cosmic_text::FeatureTag::new(&f.tag);
+                attrs.font_features.set(tag, f.value);
+            }
             scratch.set_text(text, &attrs, Shaping::Advanced, None);
             scratch.shape_until_scroll(fonts, false);
         };
-        shape(&mut self.scratch, &mut self.fonts, primary);
+        shape(&mut self.scratch, &mut self.fonts, primary, own);
         if emoji || self.usable_fallbacks.is_empty() {
             return None;
         }
@@ -260,12 +272,12 @@ impl Atlas {
             {
                 self.fallback_trials += 1;
             }
-            shape(&mut self.scratch, &mut self.fonts, Family::Name(name));
+            shape(&mut self.scratch, &mut self.fonts, Family::Name(name), &[]);
             if fallback::all_from(self.fonts.db(), &self.scratch, name) {
                 return Some(i);
             }
         }
-        shape(&mut self.scratch, &mut self.fonts, primary);
+        shape(&mut self.scratch, &mut self.fonts, primary, own);
         None
     }
 

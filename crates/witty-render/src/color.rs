@@ -9,6 +9,7 @@
 //! - `BOLD` does **not** brighten indexed colors 0-7; bold is a font weight only (as in
 //!   Alacritty's default). Applications that want bright colors send 90-97 / indexed 8-15.
 
+use std::sync::LazyLock;
 use witty_config::{ColorScheme, Rgb};
 use witty_protocol::{Color, Style, flags};
 
@@ -18,7 +19,7 @@ pub(crate) const DIM_NUM: u32 = 2;
 pub(crate) const DIM_DEN: u32 = 3;
 
 /// A [`ColorScheme`] snapshot used to resolve cell colors.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Palette {
     /// Default foreground.
     pub foreground: Rgb,
@@ -32,6 +33,8 @@ pub(crate) struct Palette {
     pub link_hover: Rgb,
     /// The text and underline of an armed link (an accent; the window sets the chrome's).
     pub link_armed: Rgb,
+    /// The least contrast text keeps against the background drawn under it; 1.0 or less is off.
+    pub minimum_contrast: f32,
     indexed: [Rgb; 256],
 }
 
@@ -49,22 +52,70 @@ pub(crate) fn mix(a: Rgb, b: Rgb, num: u32, den: u32) -> Rgb {
 /// The WCAG 2.x relative luminance of `c`, from 0 (black) to 1 (white).
 #[must_use]
 pub(crate) fn relative_luminance(c: Rgb) -> f64 {
-    let lin = |v: u8| {
-        let v = f64::from(v) / 255.0;
+    let lin = |v: u8| LINEAR[usize::from(v)];
+    0.2126 * lin(c.0) + 0.7152 * lin(c.1) + 0.0722 * lin(c.2)
+}
+
+/// The linear light of each 8-bit sRGB channel value: a table, since rows ask for it per cell.
+static LINEAR: LazyLock<[f64; 256]> = LazyLock::new(|| {
+    std::array::from_fn(|v| {
+        let v = v as f64 / 255.0;
         if v <= 0.039_28 {
             v / 12.92
         } else {
             ((v + 0.055) / 1.055).powf(2.4)
         }
-    };
-    0.2126 * lin(c.0) + 0.7152 * lin(c.1) + 0.0722 * lin(c.2)
-}
+    })
+});
 
 /// The WCAG contrast ratio of two colours, from 1 (equal) to 21 (black on white).
 #[must_use]
 pub(crate) fn contrast_ratio(a: Rgb, b: Rgb) -> f64 {
     let (a, b) = (relative_luminance(a), relative_luminance(b));
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// `fg` as text on `bg` with a contrast of at least `min`: `fg` itself when it has that, else the
+/// first of 255 steps from it toward white or black that does.
+///
+/// It moves away from `bg`: lighter text gets lighter, darker text darker, and text of `bg`'s own
+/// lightness goes toward whichever of white and black contrasts more. When that end falls short of
+/// `min` the other is used, and when both do, the stronger of the two.
+#[must_use]
+pub(crate) fn readable(fg: Rgb, bg: Rgb, min: f32) -> Rgb {
+    const STEPS: u32 = 255;
+    let min = f64::from(min);
+    if contrast_ratio(fg, bg) >= min {
+        return fg;
+    }
+    let (white, black) = (Rgb(255, 255, 255), Rgb(0, 0, 0));
+    let (on_white, on_black) = (contrast_ratio(white, bg), contrast_ratio(black, bg));
+    let (text, under) = (relative_luminance(fg), relative_luminance(bg));
+    let stronger_is_white = on_white >= on_black;
+    let lighten = if text > under {
+        on_white >= min || stronger_is_white
+    } else if text < under {
+        on_black < min && stronger_is_white
+    } else {
+        stronger_is_white
+    };
+    let end = if lighten { white } else { black };
+    // Past `bg`'s lightness the contrast only grows, so the steps that do are the last ones.
+    let reads = |k: u32| {
+        let c = mix(fg, end, k, STEPS);
+        let past = (relative_luminance(c) > under) == lighten;
+        past && contrast_ratio(c, bg) >= min
+    };
+    let (mut short, mut enough) = (0, STEPS);
+    while enough - short > 1 {
+        let k = short.midpoint(enough);
+        if reads(k) {
+            enough = k;
+        } else {
+            short = k;
+        }
+    }
+    mix(fg, end, enough, STEPS)
 }
 
 /// The least contrast the cursor keeps against the cell under it, measured on the colour as
@@ -110,6 +161,14 @@ pub(crate) fn cursor_color_over(cursor: Rgb, fg: Rgb, bg: Rgb, alpha: f32) -> Rg
             black
         }
     }
+}
+
+/// Whether `text` is a shape drawn to meet its neighbours, whose colour belongs with theirs: box
+/// drawing and block elements, Powerline separators and the legacy computing blocks.
+fn tiles(text: &str) -> bool {
+    text.chars().next().is_some_and(|c| {
+        matches!(c, '\u{2500}'..='\u{259f}' | '\u{e0b0}'..='\u{e0d7}' | '\u{1fb00}'..='\u{1fbff}')
+    })
 }
 
 /// A cell's background colour and who draws it: the window draws a `Default` background
@@ -166,6 +225,7 @@ impl Palette {
             selection: s.selection,
             link_hover: mix(s.background, s.foreground, 1, 2),
             link_armed: s.palette[12],
+            minimum_contrast: s.minimum_contrast,
             indexed: std::array::from_fn(|i| Self::index_color(s, i as u8)),
         }
     }
@@ -193,6 +253,18 @@ impl Palette {
             p.indexed.swap(8, 15);
         }
         p
+    }
+
+    /// The colour a cell's text is drawn in: `fg`, lifted by [`readable`] to the minimum contrast
+    /// against `bg`, its background as drawn. Shapes that tile with their neighbours keep `fg`
+    /// ([`tiles`]).
+    #[must_use]
+    pub(crate) fn text_color(&self, text: &str, fg: Rgb, bg: Rgb) -> Rgb {
+        if self.minimum_contrast <= 1.0 || tiles(text) {
+            fg
+        } else {
+            readable(fg, bg, self.minimum_contrast)
+        }
     }
 
     /// The search highlights' tint: the scheme's bright yellow (`indexed[11]`).
@@ -253,6 +325,9 @@ impl Palette {
         )
     }
 }
+
+#[cfg(test)]
+mod readable_tests;
 
 #[cfg(test)]
 mod tests {

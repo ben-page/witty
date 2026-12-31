@@ -440,9 +440,10 @@ pub(crate) fn colours_under_cursor(grid: &GridView, palette: &Palette) -> CellCo
         };
         grid.search_matches.iter().any(inside)
     };
+    let bg = tinted(bg, col, selected, current, other, palette).rgb();
     CellColours {
-        fg,
-        bg: tinted(bg, col, selected, current, other, palette).rgb(),
+        fg: palette.text_color(&cell.text, fg, bg),
+        bg,
     }
 }
 
@@ -724,6 +725,7 @@ fn build_cells<P: GlyphPlan>(
             (LinkLook::Armed, Some(accent)) => accent,
             _ => fg,
         };
+        let fg = palette.text_color(&cell.text, fg, bg.rgb());
         let fg_px = premul(fg, 1.0);
         let bold = cell.style.flags & flags::BOLD != 0;
         let italic = cell.style.flags & flags::ITALIC != 0;
@@ -895,6 +897,8 @@ mod flag_leads;
 
 #[cfg(test)]
 mod background_tests;
+#[cfg(test)]
+mod contrast_tests;
 
 #[cfg(test)]
 mod tests {

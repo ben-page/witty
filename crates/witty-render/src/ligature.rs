@@ -97,7 +97,7 @@ impl LigaturePlanner {
                 run_text(run, &mut buf),
             ) && len >= 2
             {
-                let (bold, italic) = (key.1 & flags::BOLD != 0, key.1 & flags::ITALIC != 0);
+                let (bold, italic) = (key.style & flags::BOLD != 0, key.style & flags::ITALIC != 0);
                 if self.joins(text, bold, italic, shaper) {
                     self.runs.push(JoinedRun { first, len });
                 }
@@ -134,9 +134,21 @@ impl LigaturePlanner {
     }
 }
 
-/// Fg color and bold/italic bits of a cell that may be part of a run, or `None` for a cell that
-/// may not: one ASCII punctuation char, not wide, not hidden, not box drawing.
-fn candidate_key(cell: &DecodedCell, palette: &Palette) -> Option<(Rgb, u16)> {
+/// What the cells of one run share.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct RunKey {
+    fg: Rgb,
+    /// The cell's own background while a minimum contrast is set: a run draws in one colour, chosen
+    /// against one background. The selection and search tints are not part of it, so a run does not
+    /// come apart as it is selected.
+    bg: Option<Rgb>,
+    /// The bold and italic bits.
+    style: u16,
+}
+
+/// The [`RunKey`] of a cell that may be part of a run, or `None` for a cell that may not: one
+/// ASCII punctuation char, not wide, not hidden, not box drawing.
+fn candidate_key(cell: &DecodedCell, palette: &Palette) -> Option<RunKey> {
     let &[b] = cell.text.as_bytes() else {
         return None;
     };
@@ -148,8 +160,12 @@ fn candidate_key(cell: &DecodedCell, palette: &Palette) -> Option<(Rgb, u16)> {
     {
         return None;
     }
-    let (fg, _) = palette.resolve(&cell.style);
-    Some((fg, cell.style.flags & (flags::BOLD | flags::ITALIC)))
+    let (fg, bg) = palette.resolve(&cell.style);
+    Some(RunKey {
+        fg,
+        bg: (palette.minimum_contrast > 1.0).then_some(bg.rgb()),
+        style: cell.style.flags & (flags::BOLD | flags::ITALIC),
+    })
 }
 
 /// The text of `run` (cells of one ASCII char each, at most [`MAX_LIGATURE_RUN`]) written into
@@ -243,6 +259,16 @@ mod tests {
             cells[0].style.flags = f;
             assert_eq!(plan(&cells, &mut shaper), [], "flag {f}");
         }
+        // A background change: no candidate only while a minimum contrast is set.
+        let mut cells = row("->");
+        cells[1].style.bg = Color::Indexed(2);
+        assert_eq!(plan(&cells, &mut shaper), [JoinedRun { first: 0, len: 2 }]);
+        let mut contrast = palette();
+        contrast.minimum_contrast = 4.5;
+        let runs = LigaturePlanner::new()
+            .plan(&cells, &contrast, &mut shaper)
+            .to_vec();
+        assert_eq!(runs, []);
         // Both bold: still a candidate.
         let mut cells = row("->");
         for c in &mut cells {
