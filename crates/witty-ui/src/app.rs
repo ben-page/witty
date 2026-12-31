@@ -704,7 +704,7 @@ impl eframe::App for ClientApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
-        self.ui_frame(ui, frame);
+        self.ui_frame(ui, frame, Instant::now());
     }
 
     fn on_exit(&mut self) {

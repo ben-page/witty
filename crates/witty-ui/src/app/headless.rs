@@ -316,7 +316,7 @@ impl ClientApp {
     ) -> FullOutput {
         self.run_pass(input, |app, ui| {
             app.logic_frame(&ui.ctx().clone(), frame, now);
-            app.ui_frame(ui, frame);
+            app.ui_frame(ui, frame, now);
             after(ui.ctx());
         })
     }

@@ -28,14 +28,14 @@ impl ClientApp {
         self.poll_upgrade();
         self.drain_link_worker();
         self.poll_image_copy();
-        self.carry_out_raise(frame);
+        self.carry_out_raise(frame, now);
         self.frame_free_logic(ctx, now);
-        self.reveal_tokens(frame);
+        self.reveal_tokens(frame, now);
         self.expire_clipboard();
         self.drop_stale_paste(now);
-        self.launch_windows(frame);
+        self.launch_windows(frame, now);
         self.claim_dropped_tab();
-        self.carry_out_self_raise(frame);
+        self.carry_out_self_raise(frame, now);
         self.sync_title();
         if matches!(
             self.conn_state(),
@@ -75,11 +75,12 @@ impl ClientApp {
         }
     }
 
-    /// One drawn pass, after [`Self::logic_frame`]: the keys, the chrome,
+    /// One drawn pass at `now` (as [`Self::logic_frame`]'s), after it: the keys, the chrome,
     /// the panes, the dialogs, the terminal focus report, the toasts, then
     /// the frame's acknowledgements. The panes' renderer steps run only when
     /// `frame` has a render state.
-    pub(super) fn ui_frame(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+    pub(super) fn ui_frame(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame, now: Instant) {
+        // The real clock: `frame_done` measures how long this frame took.
         let frame_start = Instant::now();
         self.graphics.begin(&self.ctx);
         if self.conn_state() == Some(ConnState::Ready) {
@@ -113,7 +114,7 @@ impl ClientApp {
         self.send_focus_reports();
         self.draw_toasts(frame_start);
         // A token for a reveal clicked or keyed in this frame is asked for now.
-        self.reveal_tokens(frame);
+        self.reveal_tokens(frame, now);
         // After everything is drawn: a kept text not drawn by now is dropped.
         crate::kept_text::end_frame(&self.ctx);
         self.frame_done(frame_start);

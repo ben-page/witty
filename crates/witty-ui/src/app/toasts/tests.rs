@@ -15,6 +15,7 @@ use crate::app::overview_tests::with_overview;
 use crate::app::test_support::{AREA, FrameIn, button, shapes, split, term, term_view, window};
 use crate::app::{ClientApp, Dialog};
 use crate::toast::GO_TO_WORKSPACE;
+use crate::token_wait::TOKEN_WAIT;
 use crate::upgrade::UPGRADING_WAIT;
 
 /// The workspace a tab went to.
@@ -198,6 +199,22 @@ fn go_to_workspace_brings_it() {
         assert!(app.overview.is_none(), "the Overview closed");
         assert!(!says(&frames(&mut app, AREA), GO_TO_WORKSPACE));
     }
+}
+
+/// The wait for the token is measured on the frames' clock, so a slow machine does not end it early.
+#[test]
+fn go_to_workspace_goes_without_a_token_once_the_frames_waited() {
+    let mut app = with_overview();
+    app.deliver(list([entry(TO, false)]));
+    app.deliver(moved_to("docs", false));
+    let sent = click(&mut app, GO_TO_WORKSPACE);
+    assert_eq!(raises(sent), [], "it waits for its token");
+    app.frame(FrameIn::idle().after(TOKEN_WAIT.as_secs_f64()));
+    let without = ClientMsg::RaiseWorkspace {
+        workspace: WorkspaceId::from(TO),
+        activation_token: None,
+    };
+    assert_eq!(raises(app.take_sent()), [without]);
 }
 
 /// A window that shows only the Overview: it takes a detached workspace in, and goes with its Overview when another

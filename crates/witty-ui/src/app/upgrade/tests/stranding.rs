@@ -163,12 +163,13 @@ fn a_reveal_waiting_for_a_token_still_goes_after_the_overview_closed() {
     for mode in [WindowMode::Window, WindowMode::Switcher, WindowMode::Single] {
         let mut app = aborted(mode);
         let frame = eframe::Frame::_new_kittest();
+        let now = Instant::now();
         app.reveal_with_token(crate::raise::Bring::Terminal(term(3)));
-        app.reveal_tokens(&frame);
+        app.reveal_tokens(&frame, now);
         app.close_overview();
         app.take_sent();
         app.raise.toolkit.answered("tok");
-        app.reveal_tokens(&frame);
+        app.reveal_tokens(&frame, now);
         assert_eq!(
             app.take_sent(),
             [ClientMsg::Reveal {

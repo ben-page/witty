@@ -324,8 +324,7 @@ impl ClientApp {
     /// `Raise` that arrived ([`raise_plan`]); a later `Raise` replaces an earlier one. After an activation it waits for
     /// the window to have focus, asks for attention once [`FOCUS_WAIT`](crate::raise::FOCUS_WAIT) passes without it,
     /// and repaints at that deadline so it is seen without input.
-    pub(super) fn carry_out_raise(&mut self, frame: &eframe::Frame) {
-        let now = Instant::now();
+    pub(super) fn carry_out_raise(&mut self, frame: &eframe::Frame, now: Instant) {
         let focused = super::window_has_focus(&self.ctx);
         let cmd = self
             .raise
@@ -352,8 +351,7 @@ impl ClientApp {
     /// From `logic`, after a dropped tab is claimed: one frame of this window's own raise
     /// ([`RaiseUi::self_raise_step`]). Keeps frames coming while its token is awaited (the token source is seen only
     /// when a frame pumps it), and repaints at the focus wait's deadline after an activation.
-    pub(super) fn carry_out_self_raise(&mut self, frame: &eframe::Frame) {
-        let now = Instant::now();
+    pub(super) fn carry_out_self_raise(&mut self, frame: &eframe::Frame, now: Instant) {
         let focused = super::window_has_focus(&self.ctx);
         if let Some(cmd) = self.raise.self_raise_step(frame, now, focused) {
             self.ctx.send_viewport_cmd(cmd);
@@ -401,8 +399,8 @@ impl ClientApp {
     /// token, or without after [`TOKEN_WAIT`](crate::token_wait::TOKEN_WAIT)), and closes the
     /// window if it waited for that. Keeps frames coming while a token is awaited: the session sees
     /// its answer only when a frame pumps it.
-    pub(super) fn reveal_tokens(&mut self, frame: &eframe::Frame) {
-        if let Some(m) = self.raise.reveal_step(frame, Instant::now()) {
+    pub(super) fn reveal_tokens(&mut self, frame: &eframe::Frame, now: Instant) {
+        if let Some(m) = self.raise.reveal_step(frame, now) {
             self.send(m);
         }
         if self.raise.reveal.take_close() {

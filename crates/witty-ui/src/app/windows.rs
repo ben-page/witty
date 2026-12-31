@@ -218,13 +218,12 @@ impl ClientApp {
     /// [`TOKEN_WAIT`](crate::token_wait::TOKEN_WAIT) without one, then asks for the next launch's
     /// token (one request at a time), repainting every [`TOKEN_POLL`] while one waits. The token
     /// comes from the window's token source, sharing its one request with reveals ([`launch_step`]).
-    pub(super) fn launch_windows(&mut self, frame: &mut eframe::Frame) {
+    pub(super) fn launch_windows(&mut self, frame: &mut eframe::Frame, now: Instant) {
         // A relaunch (an upgrade's) holds the token request until it runs.
         if self.relaunch_step(frame) {
             self.repaint_for_unsent_ask();
             return;
         }
-        let now = Instant::now();
         if let Some(l) = launch_step(&mut self.windows.launches, &mut self.raise, frame, now) {
             self.open_launch(l);
         }
