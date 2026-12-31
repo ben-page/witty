@@ -310,8 +310,7 @@ impl Router {
             self.persist.save_layout(l);
         }
         // The terminals below end, but their agents come back to their messages.
-        self.save_messages();
-        self.messages.freeze();
+        self.save_messages_for_restart();
         self.model.end_for_restart()
     }
 

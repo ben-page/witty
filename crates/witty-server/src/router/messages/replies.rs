@@ -50,7 +50,8 @@ impl Refusal {
         )
     }
 
-    /// The agent host has found no agent in the caller's terminal, as for a moment after a start or an upgrade.
+    /// The agent host knows no live agent in the caller's terminal, as for a moment after a start, an upgrade or the end
+    /// of the agent before it.
     pub(super) fn not_seen() -> Self {
         Self::new(
             "not_seen",

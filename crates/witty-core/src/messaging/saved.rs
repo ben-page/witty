@@ -4,8 +4,8 @@ use std::collections::HashSet;
 
 use super::party::{Entry, Presence, clean_line, clean_name, clean_tab_name};
 use super::{
-    AgentMessage, Delivery, MAX_MESSAGE_TEXT, MAX_WAKE_REASON, Mailbox, Pair, PairStop, Party,
-    Sender, Undelivered,
+    AgentMessage, AgentProcess, Delivery, MAX_MESSAGE_TEXT, MAX_WAKE_REASON, Mailbox, Pair,
+    PairStop, Party, Sender, Undelivered,
 };
 use crate::ids::{ID_LIMIT, IdGen};
 use crate::model::MAX_DISPLAY_NAME;
@@ -25,6 +25,10 @@ pub struct SavedMailbox {
     pub last_party: u64,
     /// The greatest message id ever issued.
     pub last_message: u64,
+    /// The server process whose last save this is, made for the newer server that takes over from it. That one can so
+    /// tell it from an older copy. [`Mailbox::restore`] ignores it and [`Mailbox::saved`] leaves it out, so any other
+    /// save removes it.
+    pub handed_over_by: Option<AgentProcess>,
 }
 
 /// The greatest id taken from a file. A greater one is damage, since Witty never gets near it, and is
@@ -130,6 +134,7 @@ impl Mailbox {
             pairs: self.pairs.values().copied().collect(),
             last_party: self.party_ids.passed(),
             last_message: self.message_ids.passed(),
+            handed_over_by: None,
         }
     }
 }

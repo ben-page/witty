@@ -420,6 +420,10 @@ pub fn mailbox_store_conformance<S: MailboxStore>(
             ],
             last_party: u64::MAX,
             last_message: u64::MAX - 1,
+            handed_over_by: Some(AgentProcess {
+                pid: u32::MAX,
+                start_ticks: u64::MAX,
+            }),
         },
         SavedMailbox {
             parties: vec![bare_party(2)],

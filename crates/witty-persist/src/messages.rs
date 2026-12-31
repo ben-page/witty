@@ -56,6 +56,9 @@ struct BodyDto {
     pairs: Vec<PairDto>,
     last_party: u64,
     last_message: u64,
+    /// Only in the last save of a server that handed over to a newer one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    handed_over_by: Option<ProcessDto>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -151,8 +154,7 @@ impl From<&Party> for PartyDto {
             name: name.clone(),
             tab_name: tab_name.clone(),
             session: session.as_ref().map(|s| s.as_str().to_owned()),
-            process: process
-                .map(|AgentProcess { pid, start_ticks }| ProcessDto { pid, start_ticks }),
+            process: process.map(Into::into),
             terminal: terminal.map(TerminalId::get),
             enabled: *enabled,
         }
@@ -198,13 +200,26 @@ impl PartyDto {
             name: self.name,
             tab_name: self.tab_name,
             session,
-            process: self.process.map(|p| AgentProcess {
-                pid: p.pid,
-                start_ticks: p.start_ticks,
-            }),
+            process: self.process.map(Into::into),
             terminal: self.terminal.map(TerminalId::from),
             enabled: self.enabled,
         })
+    }
+}
+
+impl From<AgentProcess> for ProcessDto {
+    fn from(p: AgentProcess) -> Self {
+        let AgentProcess { pid, start_ticks } = p;
+        Self { pid, start_ticks }
+    }
+}
+
+impl From<ProcessDto> for AgentProcess {
+    fn from(p: ProcessDto) -> Self {
+        Self {
+            pid: p.pid,
+            start_ticks: p.start_ticks,
+        }
     }
 }
 
@@ -324,6 +339,7 @@ impl MailboxStore for JsonMailboxStore {
                 pairs: body.pairs.into_iter().map(Into::into).collect(),
                 last_party: body.last_party,
                 last_message: body.last_message,
+                handed_over_by: body.handed_over_by.map(Into::into),
             }))
     }
 
@@ -334,6 +350,7 @@ impl MailboxStore for JsonMailboxStore {
             pairs,
             last_party,
             last_message,
+            handed_over_by,
         } = mailbox;
         self.file.save(&BodyDto {
             parties: parties.iter().map(Into::into).collect(),
@@ -341,6 +358,7 @@ impl MailboxStore for JsonMailboxStore {
             pairs: pairs.iter().map(Into::into).collect(),
             last_party: *last_party,
             last_message: *last_message,
+            handed_over_by: handed_over_by.map(Into::into),
         })
     }
 }

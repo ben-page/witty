@@ -24,7 +24,7 @@ enum Save {
     Recent(Vec<SessionRecord>),
     Layout(SavedLayout),
     /// The sender, if any, is told whether this save, or a newer one that took its place, is on disk.
-    Mailbox(SavedMailbox, Option<Sender<bool>>),
+    Mailbox(Box<SavedMailbox>, Option<Sender<bool>>),
     /// Answered once every save queued before it is written.
     Flush(Sender<()>),
     /// Answered with the layouts on disk, once every save queued before it is written.
@@ -133,14 +133,14 @@ impl PersistWriter {
 
     /// Queues the messages between agents to be written. Never blocks.
     pub(crate) fn save_mailbox(&self, mailbox: SavedMailbox) {
-        self.queue(Save::Mailbox(mailbox, None));
+        self.queue(Save::Mailbox(Box::new(mailbox), None));
     }
 
     /// The same for the last save. The receiver gets whether it is on disk once that is known, and is disconnected when
     /// the writer is gone.
     pub(crate) fn save_mailbox_last(&self, mailbox: SavedMailbox) -> Receiver<bool> {
         let (told, saved) = bounded(1);
-        self.queue(Save::Mailbox(mailbox, Some(told)));
+        self.queue(Save::Mailbox(Box::new(mailbox), Some(told)));
         saved
     }
 

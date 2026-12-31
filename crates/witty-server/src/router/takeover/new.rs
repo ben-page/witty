@@ -37,7 +37,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Sender, bounded};
-use witty_core::messaging::SavedMailbox;
 use witty_core::{
     Effect, LayoutDecodeError, SavedLayout, SavedPane, SavedTerminal, TerminalId, WorkspaceId,
 };
@@ -46,7 +45,7 @@ use witty_protocol::WireText;
 use witty_protocol::handoff::Takeover;
 use witty_pty::IntegrationDir;
 
-use super::incoming::{self, IncomingEvent, LayoutIn, Received};
+use super::incoming::{self, IncomingEvent, LastMessages, LayoutIn, Received};
 use super::peer::send;
 use crate::listener::ListenPlan;
 use crate::router::Router;
@@ -335,7 +334,7 @@ impl Router {
         &mut self,
         listeners: Listeners,
         integration: Option<IntegrationDir>,
-        mailbox: Result<SavedMailbox, String>,
+        mailbox: LastMessages,
     ) {
         let Some(mut incoming) = self.takeover.incoming.take() else {
             return;
@@ -397,14 +396,22 @@ impl Router {
     }
 
     /// Goes on with the messages between agents as the older server left them, `saved`, for the agents in the terminals
-    /// `taken`, and takes the agents' calls from now on. When they cannot be read, what this server read at its start
-    /// is the best there is. That can lack a No of the user, so every pair of agents asks them before its next message.
-    fn take_over_messages(&mut self, saved: Result<SavedMailbox, String>, taken: &[TerminalId]) {
+    /// `taken`, and takes the agents' calls from now on. Without the older server's last save, the copy in the file, or
+    /// else what this server read at its start, is the best there is. That can lack a No of the user, so every pair of
+    /// agents asks them before its next message.
+    fn take_over_messages(&mut self, saved: LastMessages, taken: &[TerminalId]) {
         match saved {
-            Ok(saved) => self.messages.reload(saved),
-            Err(why) => {
+            LastMessages::Whole(saved) => self.messages.reload(saved),
+            LastMessages::Older(saved) => {
+                tracing::warn!(
+                    "the old server's last save of the messages between agents is missing; some may be lost"
+                );
+                self.messages.reload(saved);
+                self.messages.ask_every_pair();
+            }
+            LastMessages::Unread(why) => {
                 tracing::warn!(why, "the last messages between agents may be lost");
-                self.messages.keep_older();
+                self.messages.ask_every_pair();
             }
         }
         self.keep_message_terminals(taken);

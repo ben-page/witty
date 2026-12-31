@@ -202,6 +202,37 @@ impl MailboxStore for Watched {
     }
 }
 
+/// What happens to the saves of the older server from some point on.
+#[derive(Clone)]
+enum Saves {
+    Work,
+    Fail,
+    /// They take until the sender is gone, and then fail.
+    Hang(Receiver<()>),
+}
+
+/// The store of the older server, which saves as the test says.
+struct Faulty(Box<dyn MailboxStore>, Arc<Mutex<Saves>>);
+
+impl MailboxStore for Faulty {
+    fn load(&self) -> Result<SavedMailbox, StoreError> {
+        self.0.load()
+    }
+    fn save(&self, mailbox: &SavedMailbox) -> Result<(), StoreError> {
+        let saves = self.1.lock().expect("saves").clone();
+        match saves {
+            Saves::Work => return self.0.save(mailbox),
+            Saves::Fail => {}
+            Saves::Hang(until) => drop(until.recv()),
+        }
+        Err(StoreError::Io {
+            action: "write",
+            path: "agent-messages.json".to_owned(),
+            source: std::io::Error::other("no space left").into(),
+        })
+    }
+}
+
 /// Hands the new server the terminals of the older one, on stand-in descriptors.
 struct Hands(Mutex<Vec<Orphan>>);
 
@@ -229,15 +260,20 @@ struct Pair {
     control: Control,
     a: Who,
     b: Who,
+    /// What happens to the older server's saves of the messages.
+    saves: Arc<Mutex<Saves>>,
     _windows: [TestClient; 2],
 }
 
 fn pair() -> Pair {
     let control = Control::new();
     let mut events = None;
+    let saves = Arc::new(Mutex::new(Saves::Work));
     let older = Older::start_with(LIVENESS, |cfg| {
         let state = control.dir.path();
         events = Some(control.serve(cfg, state, Some(state.join("hooks.sock"))));
+        let store = std::mem::replace(&mut cfg.mailbox, ServerConfig::for_tests().mailbox);
+        cfg.mailbox = Box::new(Faulty(store, saves.clone()));
     });
     let events = events.expect("the sink");
     let mut first = older.server.connect();
@@ -253,6 +289,7 @@ fn pair() -> Pair {
         control,
         a,
         b,
+        saves,
         _windows: [first, second],
     }
 }
@@ -391,6 +428,43 @@ fn a_message_and_a_no_after_the_new_server_started_are_kept() {
     let texts: Vec<String> = pair.control.read(b).into_iter().map(|m| m.text).collect();
     let sent: Vec<String> = (0..6).map(|n| format!("message {n}")).collect();
     assert_eq!(texts, sent);
+}
+
+/// The first message was saved, and `saves` is what happens from then on: what `a` gets for its next message, in the new
+/// server.
+fn after_an_upgrade_in_which(saves: Saves) -> ControlReply {
+    let mut pair = pair();
+    let a = pair.a;
+    pair.control.sent(a, "the north gate is open");
+    let file = JsonMailboxStore::new(pair.older.state.path());
+    poll_until("the message on disk", || {
+        file.load().is_ok_and(|m| m.messages.len() == 1)
+    });
+    *pair.saves.lock().expect("saves") = saves;
+    let newer = pair.start_newer();
+    let _newer = pair.upgrade(newer);
+    pair.control.send(a, "the south gate too")
+}
+
+#[test]
+fn an_upgrade_asks_nobody_early() {
+    let reply = after_an_upgrade_in_which(Saves::Work);
+    assert!(matches!(reply, ControlReply::Sent { .. }), "{reply:?}");
+}
+
+/// The new server can read the messages, but not the older one's last save, which a No of the user may be in.
+#[test]
+fn a_last_save_that_failed_makes_every_pair_ask() {
+    let reply = after_an_upgrade_in_which(Saves::Fail);
+    assert!(matches!(reply, ControlReply::Ask { .. }), "{reply:?}");
+}
+
+/// The older server lets go before its last save is done.
+#[test]
+fn a_last_save_that_takes_too_long_makes_every_pair_ask() {
+    let (_hangs, until) = unbounded();
+    let reply = after_an_upgrade_in_which(Saves::Hang(until));
+    assert!(matches!(reply, ControlReply::Ask { .. }), "{reply:?}");
 }
 
 /// The new server serves the control socket before its agent host has found the agents: a call that comes that early is

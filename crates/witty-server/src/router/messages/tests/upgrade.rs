@@ -6,17 +6,18 @@ use std::time::Duration;
 
 use super::rig::*;
 use crate::router::RouterMsg;
+use crate::router::messages::Messages;
 use crate::router::test_support::capture_logs;
 use crate::{NoAgents, ServerLocks};
 use crossbeam_channel::{Receiver, RecvTimeoutError};
 use parking_lot::Mutex;
 use witty_agents::{AgentCmd, AgentService, ControlClient, ControlReply, ControlRequest};
-use witty_core::messaging::{Delivery, PairStop, SavedMailbox, Undelivered};
+use witty_core::messaging::{AgentProcess, Delivery, PairStop, SavedMailbox, Undelivered};
 use witty_core::{
     AdapterId, AgentEvent, LaunchPlan, LaunchRequest, MailboxStore, StoreError, WakeId,
 };
 use witty_persist::JsonLayoutCodec;
-use witty_platform::seq_pair;
+use witty_platform::{proc_identity, seq_pair};
 
 /// The state of each message as last saved, without waiting for a save.
 fn states(kept: &Kept) -> Vec<Delivery> {
@@ -227,15 +228,93 @@ fn a_save_that_failed_is_made_again_as_the_server_exits() {
     assert_eq!(states(&store.kept), [Delivery::Waiting]);
 }
 
+/// Nothing changes the messages after a restart was asked for, so what failed before is made good then.
+#[test]
+fn a_no_whose_save_failed_is_saved_again_for_a_restart() {
+    let store = Failing::default();
+    let mut rig = Rig::with(store.kept.clone(), |cfg| {
+        cfg.mailbox = Box::new(store.clone());
+    });
+    let (_a, mut asks) = asking(&mut rig);
+    rig.saved();
+    *store.fails.lock() = u32::MAX;
+    rig.answer(&mut asks, "decline", A_PERSON, at(500));
+    rig.saved();
+    assert_eq!(stop(&store.kept), None);
+    *store.fails.lock() = 0;
+    rig.h.r.end_for_restart();
+    assert!(rig.h.r.finish_exit());
+    assert!(matches!(stop(&store.kept), Some(PairStop::Asked(_))));
+}
+
+/// Who made the last save, if it said so.
+fn handed_over_by(kept: &Kept) -> Option<AgentProcess> {
+    kept.0.lock().last().expect("a save").handed_over_by
+}
+
+/// This process, as a new server that takes over from it knows it.
+fn this_server() -> AgentProcess {
+    let pid = std::process::id();
+    let start_ticks = proc_identity(pid).expect("this process").start_ticks;
+    AgentProcess { pid, start_ticks }
+}
+
+/// The new server knows the last save by the server that made it. No other save has that.
+#[test]
+fn only_the_save_for_the_new_server_says_who_made_it() {
+    let mut rig = Rig::new();
+    let (a, _b) = rig.pair();
+    rig.sent(a, "Level map", at(0));
+    rig.saved();
+    assert_eq!(handed_over_by(&rig.kept), None);
+    let _peer = rig.h.handoff();
+    rig.h.finish_handoff();
+    rig.saved();
+    assert_eq!(handed_over_by(&rig.kept), Some(this_server()));
+
+    // The next server goes on from it, and its own saves are ordinary ones.
+    let mut next = Rig::with(rig.kept.clone(), |_| {});
+    let (a, _b) = next.pair();
+    next.saved();
+    assert_eq!(handed_over_by(&next.kept), None);
+    next.sent(a, "Level map", at(0));
+    assert!(next.h.r.finish_exit());
+    assert_eq!(handed_over_by(&next.kept), None);
+}
+
+/// The user turned the messages off, but the file is there, and the new server must not take it for an older copy.
+#[test]
+fn the_last_save_is_made_with_messages_off_too() {
+    let mut rig = Rig::new();
+    rig.pair();
+    let file = rig.saved().expect("a save");
+    for kind in [CLAUDE, CODEX] {
+        rig.event(messaging(kind, false));
+    }
+    let _peer = rig.h.handoff();
+    rig.h.finish_handoff();
+    rig.saved();
+    assert_eq!(handed_over_by(&rig.kept), Some(this_server()));
+
+    let mut never_on = Messages::new(file, 6);
+    assert!(never_on.take_all().is_some(), "it was read from the file");
+    let mut never_used = Messages::new(SavedMailbox::default(), 6);
+    assert_eq!(never_used.take_all(), None, "no file is made");
+}
+
 /// Where nothing more can be done, the log says that the messages were lost, and not that they were saved.
 #[test]
 fn the_log_says_whether_the_last_save_worked() {
-    let ends: [fn(&mut Rig); 2] = [
+    let ends: [fn(&mut Rig); 3] = [
         |rig| {
             let _peer = rig.h.handoff();
             rig.h.finish_handoff();
         },
         |rig| assert!(rig.h.r.finish_exit()),
+        |rig| {
+            rig.h.r.end_for_restart();
+            assert!(rig.h.r.finish_exit());
+        },
     ];
     for end in ends {
         let store = Failing::default();

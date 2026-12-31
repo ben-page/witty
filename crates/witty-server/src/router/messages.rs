@@ -22,7 +22,7 @@ use witty_agents::{
     AgentCmd, Caller, ConnectionId, ControlCall, ControlReply, ControlRequest, ReplySender,
 };
 use witty_core::messaging::{
-    AgentProcess, Answer, MessageId, PartyId, Question, SendError, SendOutcome,
+    AgentProcess, Answer, MessageId, PartyId, Question, SavedMailbox, SendError, SendOutcome,
 };
 use witty_core::{AdapterId, AgentEvent, AgentSessionId, CallerId, TerminalId};
 
@@ -31,6 +31,7 @@ pub use state::ControlEvents;
 pub(super) use state::Messages;
 
 use super::Router;
+use super::takeover::server_process;
 use crate::view::{ViewInputs, terminal_title};
 use replies::{Refusal, agent_row, message_row, question, state_word};
 use state::{Kind, OpenQuestion};
@@ -306,9 +307,10 @@ impl Router {
             .map(TerminalId::from)
             .filter(|t| self.terminals.contains(*t))
             .is_some_and(|t| {
-                // One known from its hook alone gets its process with the next look at the terminal.
+                // One known from its hook alone gets its process with the next look at the terminal, and one that has
+                // exited can have a successor that is not found yet.
                 let agent = self.messages.agent(t);
-                agent.is_none_or(|a| a.process.is_none() && !a.exited)
+                agent.is_none_or(|a| a.process.is_none())
             });
         if unseen { Refusal::not_seen() } else { why() }
     }
@@ -539,13 +541,26 @@ impl Router {
     }
 
     /// An upgrade's new server is ready: the open questions end here, the notices on their way are given again there,
-    /// and the messages are saved for it, as [`save_messages_last`](Self::save_messages_last) does.
+    /// and the messages are saved for it, as [`save_messages_last`](Self::save_messages_last) does and naming this
+    /// server, so that it can tell this save from an earlier one.
     pub(super) fn leave_messages(&mut self) -> Option<Receiver<bool>> {
         let now = self.now.unix_ms;
         self.messages
             .withdraw(now, Some(&Refusal::restarting()), |_| true);
         self.messages.wakes_lost();
-        self.save_messages_last()
+        let saved = SavedMailbox {
+            handed_over_by: server_process(std::process::id()),
+            ..self.messages.take_all()?
+        };
+        Some(self.persist.save_mailbox_last(saved))
+    }
+
+    /// The server stops to be started again, and the terminals that end now come back: saves the messages for the last
+    /// time, and changes them no more. [`finish_exit`](Self::finish_exit) logs whether that worked.
+    pub(super) fn save_messages_for_restart(&mut self) {
+        let saved = self.save_messages_last();
+        self.messages.for_restart = saved;
+        self.messages.freeze();
     }
 
     /// The saved agents are matched with `live`, the terminals this server took over at its start, running.

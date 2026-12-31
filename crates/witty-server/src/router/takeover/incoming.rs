@@ -16,15 +16,15 @@ use std::thread;
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, Sender};
-use witty_core::messaging::SavedMailbox;
+use witty_core::messaging::{AgentProcess, SavedMailbox};
 use witty_core::{SavedLayout, TerminalId};
 use witty_platform::{ProcessHandle, SeqStream, listener_from_fd, recv_with_fds};
 use witty_protocol::WireText;
 use witty_protocol::handoff::{TAKEOVER_MAX_FDS, TAKEOVER_MAX_PACKET, Takeover, decode};
 use witty_pty::IntegrationDir;
 
-use super::TakeoverMsg;
 use super::peer::send;
+use super::{TakeoverMsg, server_process};
 use crate::persist::{Loader, STORE_WAIT};
 use crate::router::RouterMsg;
 use crate::{
@@ -50,11 +50,34 @@ pub(crate) enum IncomingEvent {
     Bound {
         listeners: Result<Listeners, String>,
         integration: Option<IntegrationDir>,
-        /// The messages between agents as the older server saved them last, or why they could not be read.
-        mailbox: Result<SavedMailbox, String>,
+        mailbox: LastMessages,
     },
     /// The takeover cannot go on: the older server said `Abort`, closed the channel or broke the protocol.
     Failed(String),
+}
+
+/// The messages between agents, read once the older server let go of everything.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum LastMessages {
+    /// All of them: the older server's last save, or no file at all, since it had no messages.
+    Whole(SavedMailbox),
+    /// The older server's last save failed, came too late or was never made: what was sent and decided since this copy is
+    /// missing.
+    Older(SavedMailbox),
+    /// They could not be read, and why.
+    Unread(String),
+}
+
+impl LastMessages {
+    /// What `read` gave, the messages of an older server that is process `old`.
+    fn of(read: Result<SavedMailbox, String>, old: Option<AgentProcess>) -> Self {
+        match read {
+            Ok(saved) if saved == SavedMailbox::default() => Self::Whole(saved),
+            Ok(saved) if old.is_some() && saved.handed_over_by == old => Self::Whole(saved),
+            Ok(saved) => Self::Older(saved),
+            Err(why) => Self::Unread(why),
+        }
+    }
 }
 
 impl fmt::Debug for IncomingEvent {
@@ -151,6 +174,7 @@ fn converse(
             |e| tracing::warn!(pid = cx.old, error = %e, "cannot watch the old server's exit"),
         )
         .ok();
+    let old_process = server_process(cx.old);
     send(channel, &Takeover::Hello { proto: cx.speaks }, &[])?;
     let mut buf = vec![0u8; TAKEOVER_MAX_PACKET];
     let (layout, screens, handed) = match recv(channel, &mut buf)? {
@@ -238,7 +262,7 @@ fn converse(
         Err(_) => None,
     };
     // The older server took messages for as long as it served, long after this one first read them.
-    let mailbox = cx.loader.mailbox(STORE_WAIT);
+    let mailbox = LastMessages::of(cx.loader.mailbox(STORE_WAIT), old_process);
     report(IncomingEvent::Bound {
         listeners: bound,
         integration,
@@ -371,6 +395,43 @@ mod tests {
     use witty_platform::seq_pair;
 
     use super::*;
+
+    /// A missing file is read as an empty mailbox: an older server that knows no messages, or never had any, leaves none.
+    #[test]
+    fn only_the_last_save_and_no_file_are_whole() {
+        let old = AgentProcess {
+            pid: 41,
+            start_ticks: 7,
+        };
+        let by = |handed_over_by| SavedMailbox {
+            last_message: 3,
+            handed_over_by,
+            ..SavedMailbox::default()
+        };
+        let of = |saved: &SavedMailbox, old| LastMessages::of(Ok(saved.clone()), old);
+        let none = SavedMailbox::default();
+        assert_eq!(of(&none, Some(old)), LastMessages::Whole(none.clone()));
+        assert_eq!(of(&none, None), LastMessages::Whole(none.clone()));
+        let last = by(Some(old));
+        assert_eq!(of(&last, Some(old)), LastMessages::Whole(last.clone()));
+        let later = AgentProcess {
+            start_ticks: 8,
+            ..old
+        };
+        for (saved, old) in [
+            (by(None), Some(old)),
+            (by(None), None),
+            (last.clone(), None),
+            (last, Some(later)),
+        ] {
+            assert_eq!(of(&saved, old), LastMessages::Older(saved.clone()));
+        }
+        let why = "no permission".to_owned();
+        assert_eq!(
+            LastMessages::of(Err(why.clone()), Some(old)),
+            LastMessages::Unread(why)
+        );
+    }
 
     /// An older server that exits with `Ready` unread resets the connection, ahead of the `Abort` it said: the `Abort`
     /// is read all the same, and then the end. Taken for the end, the reset would make a stop look like a lost

@@ -44,8 +44,12 @@ what is saved each workspace's, tab's and terminal's id, which every restore kee
   command ends with this server: an agent may be told twice. It saves the messages whole, also when nothing changed,
   because an earlier save may have failed, and waits for that save before `Released`. The new server read the messages
   when it started, perhaps long before. After `Released` its takeover thread reads them again, and the router matches
-  them with the terminals it took over before it binds the control socket. If they cannot be read again, it goes on with
-  what it read at its start, and every two agents ask the user before their next message, for a No may be missing there.
+  them with the terminals it took over before it binds the control socket. The old server's last save names the process
+  that made it (`handed_over_by`, its pid and start time), which no other save does and only the new server looks at. If
+  the file does not name the server it took over from, the last save failed, took longer than `MESSAGES_WAIT` or was
+  never made. The new server then goes on with that older copy, or with what it read at its start if the file cannot be
+  read, and every two agents ask the user before their next message, for a No may be missing there. No file means no
+  messages, and nobody is asked. `Released` says nothing of this, since its form is frozen.
   Waiting agents connect again, and a tool's call tries again for 5 s, also on `not_seen`, the answer until the agent
   host has found the agent in the caller's terminal. An upgrade that aborts after the socket was closed has the old
   server's takeover thread open it again.

@@ -46,9 +46,31 @@ fn taken_over(saved: &SavedMailbox, count: usize) -> bool {
     terminals == [Some(5), None] && saved.messages.len() == count && waits
 }
 
-/// Runs an upgrade in which the older server saves `last` once the new one is ready, and waits for the messages in the
-/// new server to be `count`. What it saved then.
-fn upgrade(speaks: u32, last: impl FnOnce(&Path), count: usize) -> SavedMailbox {
+/// The process of `old`, as both servers know it.
+fn process(old: &Old) -> AgentProcess {
+    let pid = old.pid();
+    let start_ticks = witty_platform::proc_identity(pid)
+        .expect("the older server's process")
+        .start_ticks;
+    AgentProcess { pid, start_ticks }
+}
+
+/// How the older server goes once the new one is ready.
+#[derive(Clone, Copy)]
+enum Goes {
+    Released,
+    /// It exits without a word, as after a crash.
+    Silently,
+}
+
+/// Runs an upgrade in which the older server saves with `last`, told its own process, once the new one is ready, and
+/// waits for the messages in the new server to be `count`. What it saved then.
+fn upgrade(
+    speaks: u32,
+    last: impl FnOnce(&Path, AgentProcess),
+    goes: Goes,
+    count: usize,
+) -> SavedMailbox {
     let mut old = Old::start();
     let store = JsonMailboxStore::new(old.state.path());
     store.save(&mail(1)).expect("save");
@@ -66,8 +88,14 @@ fn upgrade(speaks: u32, last: impl FnOnce(&Path), count: usize) -> SavedMailbox 
         new.peer.send(&Takeover::Refused { proto }, &[]);
     }
     new.peer.ready();
-    last(&state);
-    release(&mut old, &new.peer);
+    last(&state, process(&old));
+    match goes {
+        Goes::Released => release(&mut old, &new.peer),
+        Goes::Silently => {
+            old.exit();
+            drop(new.peer.stream.shutdown(std::net::Shutdown::Both));
+        }
+    }
     let (ok, why) = new.keeper.result();
     assert!(ok, "{why}");
     poll_until("the messages in the new server", || {
@@ -76,30 +104,77 @@ fn upgrade(speaks: u32, last: impl FnOnce(&Path), count: usize) -> SavedMailbox 
     store.load().expect("the messages")
 }
 
-fn save_three(state: &Path) {
-    let store = JsonMailboxStore::new(state);
-    store.save(&mail(3)).expect("save");
+/// The older server's last save.
+fn save_three(state: &Path, by: AgentProcess) {
+    save_three_by(state, Some(by));
 }
+
+fn save_three_by(state: &Path, by: Option<AgentProcess>) {
+    let last = SavedMailbox {
+        handed_over_by: by,
+        ..mail(3)
+    };
+    JsonMailboxStore::new(state).save(&last).expect("save");
+}
+
+/// What each pair of agents has written since its user took part.
+fn counts(saved: &SavedMailbox) -> Vec<u32> {
+    saved.pairs.iter().map(|p| p.count).collect()
+}
+
+/// As many as make a pair ask the user first.
+const ASKS: u32 = DEFAULT_PAUSE_AFTER as u32;
 
 /// The agents whose terminals did not come over have none any more, so that an agent in a new terminal is not taken for
 /// one of them.
 #[test]
 fn the_last_save_of_the_older_server_counts() {
-    let saved = upgrade(TAKEOVER_PROTO, save_three, 3);
-    let counts: Vec<u32> = saved.pairs.iter().map(|p| p.count).collect();
-    assert_eq!(counts, [3], "nothing was lost, so nobody is asked early");
+    let saved = upgrade(TAKEOVER_PROTO, save_three, Goes::Released, 3);
+    assert_eq!(
+        counts(&saved),
+        [3],
+        "nothing was lost, so nobody is asked early"
+    );
+    assert_eq!(saved.handed_over_by, None, "that was for this server alone");
 }
 
 /// The same when the older server speaks another version of the state part, and hands no listeners over.
 #[test]
 fn the_last_save_counts_without_the_state_part() {
-    upgrade(TAKEOVER_PROTO + 1, save_three, 3);
+    let saved = upgrade(TAKEOVER_PROTO + 1, save_three, Goes::Released, 3);
+    assert_eq!(counts(&saved), [3]);
+}
+
+/// The older server saved everything and then went before it could say so.
+#[test]
+fn the_last_save_counts_without_released() {
+    let saved = upgrade(TAKEOVER_PROTO, save_three, Goes::Silently, 3);
+    assert_eq!(counts(&saved), [3]);
+}
+
+/// The file can be read, but the older server never got to its last save, so a No of the user may be missing.
+#[test]
+fn an_older_server_that_goes_before_its_last_save_makes_every_pair_ask() {
+    let ordinary = |state: &Path, _| save_three_by(state, None);
+    let saved = upgrade(TAKEOVER_PROTO, ordinary, Goes::Silently, 3);
+    assert_eq!(counts(&saved), [ASKS]);
+}
+
+/// The last save of an upgrade before this one is an older copy too, also when a pid was used again.
+#[test]
+fn the_last_save_of_another_server_makes_every_pair_ask() {
+    let earlier = |state: &Path, by: AgentProcess| {
+        let start_ticks = by.start_ticks - 1;
+        save_three_by(state, Some(AgentProcess { start_ticks, ..by }));
+    };
+    let saved = upgrade(TAKEOVER_PROTO, earlier, Goes::Released, 3);
+    assert_eq!(counts(&saved), [ASKS]);
 }
 
 /// Older messages are better than none. What the user decided since may be missing, so each pair asks them first.
 #[test]
 fn messages_that_cannot_be_read_again_stay_as_they_were() {
-    let damage = |state: &Path| {
+    let damage = |state: &Path, _| {
         let file = std::fs::read_dir(state)
             .expect("the state folder")
             .map(|e| e.expect("an entry").path())
@@ -107,7 +182,6 @@ fn messages_that_cannot_be_read_again_stay_as_they_were() {
             .expect("the messages' file");
         std::fs::write(&file, "{").expect("write");
     };
-    let saved = upgrade(TAKEOVER_PROTO, damage, 1);
-    let counts: Vec<u32> = saved.pairs.iter().map(|p| p.count).collect();
-    assert_eq!(counts, [u32::from(DEFAULT_PAUSE_AFTER)]);
+    let saved = upgrade(TAKEOVER_PROTO, damage, Goes::Released, 1);
+    assert_eq!(counts(&saved), [ASKS]);
 }

@@ -221,6 +221,28 @@ fn after_an_older_copy_every_pair_asks_first() {
     }
 }
 
+/// Who made the last save matters to the server that takes over alone: a mailbox restored from it goes on as any other.
+#[test]
+fn a_mailbox_that_was_handed_over_asks_nobody_and_forgets_it() {
+    let (mut m, a, b, _) = three();
+    sent(&mut m, a, b);
+    let plain = m.saved();
+    assert_eq!(plain.handed_over_by, None);
+    let handed_over = SavedMailbox {
+        handed_over_by: Some(AgentProcess {
+            pid: 77,
+            start_ticks: 7,
+        }),
+        ..plain.clone()
+    };
+    let mut m = Mailbox::restore(handed_over, 6);
+    assert_eq!(m.saved(), plain);
+    m.keep_terminals(|_| true);
+    m.agent_seen(seen(1, "Encounters", 101, "s-a"), NOW);
+    m.agent_seen(seen(2, "Level map", 102, "s-b"), NOW);
+    sent(&mut m, a, b);
+}
+
 /// An agent is seen before its session is known: what it is asked for holds once it turns out to be a known one.
 #[test]
 fn an_agent_that_is_found_again_after_an_older_copy_still_asks_first() {

@@ -67,6 +67,10 @@ fn sample() -> SavedMailbox {
         }],
         last_party: 4,
         last_message: 9,
+        handed_over_by: Some(AgentProcess {
+            pid: 77,
+            start_ticks: 8000,
+        }),
     }
 }
 
@@ -131,8 +135,26 @@ fn messages_round_trip() {
             "pairs": [{"a": 1, "b": 2, "count": 6, "stopped": {"asked": 1}}],
             "last_party": 4,
             "last_message": 9,
+            "handed_over_by": {"pid": 77, "start_ticks": 8000},
         })
     );
+}
+
+/// Only an upgrade's last save says who made it: any other, and one of a build that knew nothing of it, does not.
+#[test]
+fn an_ordinary_save_removes_who_handed_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = JsonMailboxStore::new(dir.path());
+    store.save(&sample()).unwrap();
+    assert!(store.load().unwrap().handed_over_by.is_some());
+    let ordinary = SavedMailbox {
+        handed_over_by: None,
+        ..sample()
+    };
+    store.save(&ordinary).unwrap();
+    let text = fs::read_to_string(dir.path().join(FILE)).unwrap();
+    assert!(!text.contains("handed_over_by"), "{text}");
+    assert_eq!(store.load().unwrap(), ordinary);
 }
 
 #[test]

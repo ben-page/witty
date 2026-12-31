@@ -143,7 +143,8 @@ fn a_caller_whose_agent_was_not_seen_yet_may_try_again() {
     assert_eq!(code(refused), "unknown_session");
 }
 
-/// An agent can be known from its hook before its process is. Once that has ended, there is none to wait for.
+/// An agent can be known from its hook before its process is. Once that has ended, the caller is a new one that the host
+/// has not found yet.
 #[test]
 fn a_caller_whose_agent_has_no_known_process_yet_may_try_again() {
     let mut rig = Rig::new();
@@ -153,8 +154,12 @@ fn a_caller_whose_agent_has_no_known_process_yet_may_try_again() {
     assert_eq!(code(rig.ask(a, &list, at(0))), "not_seen");
     rig.process(a, Some(a.process()));
     assert_eq!(rig.list(a), []);
+    let beside = Who { pid: 555, ..a };
+    assert_eq!(code(rig.ask(beside, &list, at(0))), "not_the_agent");
     rig.process(a, None);
-    assert_eq!(code(rig.ask(a, &list, at(0))), "not_the_agent");
+    assert_eq!(code(rig.ask(beside, &list, at(0))), "not_seen");
+    rig.process(a, Some(beside.process()));
+    assert_eq!(rig.list(beside), []);
 }
 
 /// A process that takes the place of another has a session of its own, though it is not known yet.

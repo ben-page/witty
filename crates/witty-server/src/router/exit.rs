@@ -165,7 +165,11 @@ impl Router {
             }
         })
         .is_some();
-        let messages = contained("saving the messages", || self.save_messages_last());
+        let messages = contained("saving the messages", || {
+            // For a restart they were saved before the terminals ended.
+            self.save_messages_last()
+                .or_else(|| self.messages.for_restart.take())
+        });
         clean &= messages.is_some();
         // The last Recently closed list, layouts and messages are on disk before the
         // server exits, unless the store does not finish within its wait. Only

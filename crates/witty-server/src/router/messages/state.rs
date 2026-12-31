@@ -122,6 +122,10 @@ pub(in crate::router) struct Messages {
     pub(super) wake_at: Option<Instant>,
     /// Something changed since the last save.
     pub(super) unsaved: bool,
+    /// The file has something: it was read from there, or saved.
+    stored: bool,
+    /// The last save before a restart, which nothing follows. Whether it worked is logged as the server exits.
+    pub(in crate::router) for_restart: Option<Receiver<bool>>,
     phase: Phase,
     /// The limit of every pair, for a mailbox that is loaded later.
     pause_after: u8,
@@ -140,6 +144,7 @@ enum Phase {
 impl Messages {
     pub(in crate::router) fn new(saved: SavedMailbox, pause_after: u8) -> Self {
         Self {
+            stored: saved != SavedMailbox::default(),
             mailbox: Mailbox::restore(saved, pause_after),
             kinds: HashMap::new(),
             agents: HashMap::new(),
@@ -149,6 +154,7 @@ impl Messages {
             stale: false,
             wake_at: None,
             unsaved: false,
+            for_restart: None,
             phase: Phase::Serving,
             pause_after,
         }
@@ -157,12 +163,12 @@ impl Messages {
     /// The older server saved the messages once more, as `saved`, after this one read them. Called before any agent is
     /// followed.
     pub(in crate::router) fn reload(&mut self, saved: SavedMailbox) {
+        self.stored = saved != SavedMailbox::default();
         self.mailbox = Mailbox::restore(saved, self.pause_after);
     }
 
-    /// Those cannot be read, so this server goes on with the ones it read at its start. Called before any agent is
-    /// followed.
-    pub(in crate::router) fn keep_older(&mut self) {
+    /// This server goes on with an older copy of the messages than the last. Called before any agent is followed.
+    pub(in crate::router) fn ask_every_pair(&mut self) {
         self.mailbox.ask_every_pair();
     }
 
@@ -185,10 +191,10 @@ impl Messages {
         if self.phase == Phase::Frozen || !std::mem::take(&mut self.unsaved) {
             return None;
         }
-        let used = self.kinds.values().any(|k| k.on)
+        self.stored |= self.kinds.values().any(|k| k.on)
             || !self.mailbox.messages().is_empty()
             || self.mailbox.pairs().next().is_some();
-        used.then(|| self.mailbox.saved())
+        self.stored.then(|| self.mailbox.saved())
     }
 
     /// The same, changed or not: an earlier save may have failed.

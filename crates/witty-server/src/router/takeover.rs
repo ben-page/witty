@@ -70,8 +70,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::Sender;
+use witty_core::messaging::AgentProcess;
 use witty_core::{LayoutCodec, TerminalContext, TerminalId, WindowId};
-use witty_platform::SeqStream;
+use witty_platform::{SeqStream, proc_identity};
 use witty_protocol::{ClientMsg, WirePath};
 
 use super::placement::PendingTab;
@@ -86,6 +87,14 @@ pub(super) const HELD_COMMANDS: usize = 64;
 
 /// How long the router waits for the takeover thread to have sent `Released`.
 const RELEASED_WAIT: Duration = Duration::from_secs(1);
+
+/// Server process `pid` as the last save of the messages between agents names it (`SavedMailbox::handed_over_by`): the
+/// older server writes its own, and the new one compares it with the process it takes over from. `None` when its start
+/// time cannot be read; the save is then taken for an older copy.
+pub(super) fn server_process(pid: u32) -> Option<AgentProcess> {
+    let start_ticks = proc_identity(pid)?.start_ticks;
+    Some(AgentProcess { pid, start_ticks })
+}
 
 /// What reaches the router about an upgrade.
 pub(crate) enum TakeoverMsg {
