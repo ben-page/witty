@@ -5,7 +5,7 @@ use std::io;
 use std::process::{Child, Command};
 
 #[cfg(target_os = "linux")]
-use witty_platform::{ProcessScopes, ScopeLabel, SystemdScopes, spawn_placed};
+use witty_platform::{ProcFs, ProcessScopes, ScopeLabel, SystemdScopes, spawn_placed};
 
 /// Starts the background processes of one start in a scope of their own, where there are scopes.
 pub(crate) struct ServerScope {
@@ -40,6 +40,28 @@ impl ServerScope {
     }
 }
 
+/// The systemd unit this process runs in. The server logs it, because a start that could not place the server has no
+/// log to say so in. `None` outside a unit, and on other platforms.
+pub(crate) fn own_unit() -> Option<String> {
+    #[cfg(target_os = "linux")]
+    {
+        let cgroup = ProcFs::system().cgroup(std::process::id())?;
+        unit_in(&cgroup).map(str::to_owned)
+    }
+    #[cfg(not(target_os = "linux"))]
+    None
+}
+
+/// The innermost service or scope on the path `cgroup`: a unit may have groups of its own below it.
+#[cfg(target_os = "linux")]
+fn unit_in(cgroup: &str) -> Option<&str> {
+    cgroup.rsplit('/').find(|part| {
+        [".service", ".scope"]
+            .iter()
+            .any(|kind| part.ends_with(kind))
+    })
+}
+
 #[cfg(all(test, target_os = "linux"))]
 impl ServerScope {
     /// No scopes: every program runs in the test's own unit.
@@ -52,5 +74,24 @@ impl ServerScope {
         Self {
             scopes: Some(Box::new(scopes)),
         }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::unit_in;
+
+    #[test]
+    fn the_unit_is_the_innermost_service_or_scope() {
+        let manager = "/user.slice/user-1000.slice/user@1000.service";
+        for (below, unit) in [
+            ("", Some("user@1000.service")),
+            ("/app.slice/a.scope", Some("a.scope")),
+            ("/app.slice/a.service/worker", Some("a.service")),
+        ] {
+            assert_eq!(unit_in(&format!("{manager}{below}")), unit);
+        }
+        assert_eq!(unit_in("/user.slice"), None);
+        assert_eq!(unit_in("/"), None);
     }
 }

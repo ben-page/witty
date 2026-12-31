@@ -51,8 +51,9 @@ pub(crate) enum KeeperStartError {
 /// `witty-server --foreground --keeper` with [`child_args`], this process's whole environment and `log`
 /// ([`start_request`]), then waits for that server as [`wait_for_start`] does: until it answers on the server socket
 /// in `runtime`, or the keeper says it exited (`ServerExited`). A keeper started here runs in `scope`. The whole start,
-/// the keeper's and its placement included, ends at `deadline`; a start the keeper has not answered by then is a server
-/// still starting.
+/// the keeper's included, ends at `deadline`; a start the keeper has not answered by then is a server still starting.
+/// Only a keeper started here close to `deadline` can pass it, by up to [`PLACE_LIMIT`](witty_platform::PLACE_LIMIT):
+/// its placement has a limit of its own.
 ///
 /// # Errors
 /// See [`KeeperStartError`].

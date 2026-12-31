@@ -25,6 +25,7 @@ use witty_protocol::keeper::SERVER_HANDED_OVER;
 use crate::log::{KEEPER_ARG, KeeperArg, LOG_ARG, NO_KEEPER_ARG, TAKE_OVER_ARG, open_log};
 use crate::state_lock::pause_until;
 use scope::ServerScope;
+pub(crate) use scope::own_unit;
 
 /// How long the daemonizing `witty-server` waits for the server it started to answer on the
 /// socket or exit, so a server that refuses to start can say why to whoever started it (#344).

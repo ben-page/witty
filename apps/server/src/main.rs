@@ -66,9 +66,9 @@
 //! Witty was started from, does not end the others. The process that starts
 //! the keeper places it, or the server when it starts without one; the 2 s
 //! above cover that. A process that cannot be placed starts in the unit of
-//! the one that starts it, as every process does elsewhere. A server run by
-//! hand with `--foreground` stays where it is, and so does a keeper that
-//! already runs.
+//! the one that starts it, as every process does elsewhere; the server logs
+//! the unit it runs in at start. A server run by hand with `--foreground`
+//! stays where it is, and so does a keeper that already runs.
 //!
 //! The daemonized server's log is size-capped: over 1 MiB at a start, and
 //! over 8 MiB within a run (unless its path is not UTF-8), it becomes
@@ -405,7 +405,12 @@ fn run_server(
     )
     .inspect_err(|e| tracing::warn!(error = %e, "settings will not follow the file"))
     .ok();
-    tracing::info!(shell = ?at_start.shell, pid = std::process::id(), "server starting");
+    tracing::info!(
+        shell = ?at_start.shell,
+        pid = std::process::id(),
+        unit = daemon::own_unit(),
+        "server starting"
+    );
     let spawner = terminal_spawner();
     #[cfg(feature = "test-hooks")]
     let spawner = witty_server_app::test_hooks::spawner(spawner);
