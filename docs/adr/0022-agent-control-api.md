@@ -31,6 +31,11 @@ agent status and knows each agent's session (ADR-0019), so it is the natural own
 - **Messaging has its own consent, off until given.** It amends ADR-0019: the change can include a vendor's command
   (`claude mcp add`, `codex mcp add`), shown in full, checked by reading the entry back and undone if a later step fails.
   The waiting hook is a second hook client mode, which prints and exits 2.
+- **What cannot be told counts as "no".** Only the agent's own words for "no such entry" mean that there is none; any
+  other failure stops the change. The store says that a change is under way before its first command and until its last,
+  and the next server takes back what it finds unfinished. A stored yes counts at a start only while the entry, and for
+  Claude Code the settings, are what would be set up now. In an upgrade (ADR-0037) the older server's last save names
+  its process, and without that save no yes counts. A yes that did not count once stays so until the user gives it again.
 - **The tools are added globally through that dialog,** never per process: a profile finds them in the user's settings,
   and for Codex a `-c` override takes the session off its shared server. The permission rule names each tool, never
   a wildcard.

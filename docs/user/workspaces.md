@@ -227,6 +227,8 @@ Upgrade… falls back a step at a time rather than failing:
   - A session reopened with **Reopen and Run** whose command is not typed yet (its shell has not shown its prompt)
     ends here too, before any window is covered: "terminal *N* has a command still to type; try again in a moment".
     The command would be lost otherwise. Try again a few seconds later.
+  - So does an agent for which [messages](agents.md#turning-messages-on-and-off) are being turned on or off: "Witty is
+    changing the configuration of an agent for messages; try again in a moment".
 - **Another upgrade is running** (two new windows chose Upgrade…): the second says "Another window is upgrading Witty
   now. Try again once it has finished." with **Try Again** and **Later**.
 - **An old window hears nothing for 30 seconds:** it leaves the overlay and says "The upgrade did not finish in time.
