@@ -43,8 +43,8 @@ impl HostThread {
         self.announce_messaging();
         for a in adapters.iter().filter(|a| missed.contains(&a.id)) {
             self.notice(format!(
-                "Messages for {} were not turned on, because Witty was upgraded. Turn them on again on the Messages page \
-                 of the Overview.",
+                "Messages for {} were not turned on, because Witty was upgraded. Turn them on again on the Messages \
+                 page of the Overview.",
                 a.name
             ));
         }

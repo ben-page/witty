@@ -164,8 +164,8 @@ impl HostThread {
         }
     }
 
-    /// Takes away what turning messages on added for `id`, which the store says is not done yet, with what the job before
-    /// `used`, or else with what there is now.
+    /// Takes away what turning messages on added for `id`, which the store says is not done yet, with what the job
+    /// before `used`, or else with what there is now.
     fn start_removal(&mut self, id: &AdapterId, removal: Removal, used: Option<Setup>, pass: Pass) {
         let Some(a) = self.adapters.iter().find(|a| a.id == *id).cloned() else {
             return;
