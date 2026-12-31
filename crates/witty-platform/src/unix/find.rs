@@ -6,6 +6,7 @@ use std::os::fd::OwnedFd;
 use std::path::Path;
 
 use rustix::fs::{AtFlags, Dir, FileType, Mode, openat, statat};
+use rustix::io::Errno;
 use witty_core::MAX_FIND_DEPTH;
 
 use super::files::{directory_flags, open_dir_no_follow};
@@ -19,6 +20,9 @@ pub struct ChildFolders {
     /// with an entry left: reaching `max_found` names (or `max_entries` entries) at the last entry does not set
     /// it; with another entry left it does, even if that entry would not have matched.
     pub cut: bool,
+    /// A child could not be looked into and may hold the file all the same: it is a symlink or cannot be opened, its
+    /// name is not UTF-8, or what it has under that name is no regular file or cannot be told.
+    pub unsure: bool,
 }
 
 /// The child folders of `dir` that hold a regular file `file_name`, sorted.
@@ -28,7 +32,7 @@ pub struct ChildFolders {
 /// `max_found` names; either cap, reached with an entry left, sets `cut`. Each child is opened through `dir`
 /// without following a symlink, and the file is looked up without following one, so a symlinked child folder, a
 /// symlinked file, a FIFO or a folder named `file_name` is never found and nothing waits. A child that fails
-/// either step, or whose name is not UTF-8, is skipped.
+/// either step, or whose name is not UTF-8, is skipped; `unsure` says that one of those may hold the file.
 ///
 /// # Errors
 /// `InvalidInput` if `file_name` is empty, holds `/` or NUL, or is `.` or `..`; any I/O error from reading `dir`
@@ -56,6 +60,7 @@ pub fn child_folders_holding(
     let mut names = Vec::new();
     let mut read = 0usize;
     let mut cut = false;
+    let mut unsure = false;
     for entry in Dir::read_from(&dir)? {
         let entry = entry?;
         let raw = entry.file_name();
@@ -67,21 +72,44 @@ pub fn child_folders_holding(
             break;
         }
         read += 1;
-        let Ok(name) = raw.to_str() else { continue };
-        if holds_regular_file(&dir, raw, file_name) {
-            names.push(name.to_owned());
+        match (look_into(&dir, raw, file_name), raw.to_str()) {
+            (Look::Holds, Ok(name)) => names.push(name.to_owned()),
+            (Look::Lacks, _) => {}
+            (Look::Holds, Err(_)) | (Look::Unsure, _) => unsure = true,
         }
     }
     names.sort();
-    Ok(ChildFolders { names, cut })
+    Ok(ChildFolders { names, cut, unsure })
 }
 
-/// Whether the child folder `child` of `dir` (not a symlink) holds a regular file `file_name` (not a symlink).
-fn holds_regular_file(dir: &File, child: &std::ffi::CStr, file_name: &str) -> bool {
+/// What a look into a child folder for a file told.
+enum Look {
+    /// It holds a regular file of that name.
+    Holds,
+    /// It holds nothing of that name, or is no folder.
+    Lacks,
+    /// Something is there that was not followed, opened or told.
+    Unsure,
+}
+
+/// Looks for a regular file `file_name` (not a symlink) in the child folder `child` of `dir` (not a symlink).
+fn look_into(dir: &File, child: &std::ffi::CStr, file_name: &str) -> Look {
     let Ok(fd) = openat(dir, child, directory_flags(), Mode::empty()) else {
-        return false;
+        // The open fails alike for a symlink and for a file.
+        return match statat(dir, child, AtFlags::SYMLINK_NOFOLLOW) {
+            Ok(st) => match FileType::from_raw_mode(st.st_mode) {
+                FileType::Directory | FileType::Symlink | FileType::Unknown => Look::Unsure,
+                _ => Look::Lacks,
+            },
+            Err(Errno::NOENT) => Look::Lacks,
+            Err(_) => Look::Unsure,
+        };
     };
-    is_regular(&fd, file_name)
+    match statat(&fd, file_name, AtFlags::SYMLINK_NOFOLLOW) {
+        Ok(st) if FileType::from_raw_mode(st.st_mode) == FileType::RegularFile => Look::Holds,
+        Err(Errno::NOENT) => Look::Lacks,
+        Ok(_) | Err(_) => Look::Unsure,
+    }
 }
 
 fn is_regular(dir: &OwnedFd, name: &str) -> bool {
@@ -258,6 +286,58 @@ mod tests {
             .expect("find");
         assert_eq!(found.names, Vec::<String>::new());
         assert!(!found.cut);
+    }
+
+    /// Whoever takes "nowhere" for an answer has to know of every place that was not looked at.
+    #[test]
+    fn a_child_that_cannot_be_looked_into_leaves_the_search_unsure() {
+        type Make = fn(&Path);
+        let cases: [(&str, bool, Make); 9] = [
+            ("nothing", false, |_| {}),
+            ("a file beside the folders", false, |p| {
+                touch(&p.join("notes.txt"));
+            }),
+            ("a folder without it", false, |p| touch(&p.join("a/y"))),
+            ("a linked folder", true, |p| {
+                touch(&p.join("../elsewhere/x"));
+                std::os::unix::fs::symlink("../elsewhere", p.join("l")).expect("symlink");
+            }),
+            ("a link to nothing", true, |p| {
+                std::os::unix::fs::symlink("../gone", p.join("l")).expect("symlink");
+            }),
+            ("a linked file", true, |p| {
+                touch(&p.join("a/y"));
+                std::os::unix::fs::symlink("y", p.join("a/x")).expect("symlink");
+            }),
+            ("a folder of that name", true, |p| {
+                std::fs::create_dir_all(p.join("a/x")).expect("mkdir");
+            }),
+            ("a name that is not UTF-8", true, |p| {
+                touch(&p.join(OsStr::from_bytes(b"bad\xff")).join("x"));
+            }),
+            ("a folder that cannot be read", true, |p| {
+                use std::os::unix::fs::PermissionsExt as _;
+                touch(&p.join("a/x"));
+                let none = std::fs::Permissions::from_mode(0o000);
+                std::fs::set_permissions(p.join("a"), none).expect("chmod");
+            }),
+        ];
+        for (what, unsure, make) in cases {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let root = dir.path().join("root");
+            std::fs::create_dir(&root).expect("mkdir");
+            make(&root);
+            let found = child_folders_holding(open(&root), "x", 100, 100).expect("find");
+            if let Ok(a) = std::fs::metadata(root.join("a")) {
+                // So that the folder can be removed.
+                use std::os::unix::fs::PermissionsExt as _;
+                let mut all = a.permissions();
+                all.set_mode(0o700);
+                std::fs::set_permissions(root.join("a"), all).expect("chmod");
+            }
+            assert_eq!(found.names, Vec::<String>::new(), "{what}");
+            assert_eq!((found.unsure, found.cut), (unsure, false), "{what}");
+        }
     }
 
     #[test]

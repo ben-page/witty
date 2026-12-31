@@ -39,6 +39,7 @@ impl ClaudeMonitor {
         }
         if let Some(path) = h.transcript_path {
             self.watch_transcript(&path, out);
+            self.out_of_reach = !self.finds_watched();
         }
     }
 }

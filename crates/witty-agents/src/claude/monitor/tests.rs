@@ -68,6 +68,17 @@ fn found_for(root: &str, id: &str, paths: &[&str]) -> AgentInput {
         root: root.into(),
         file_name: format!("{id}.jsonl"),
         paths: paths.iter().map(|p| (*p).to_owned()).collect(),
+        complete: true,
+    }
+}
+
+/// The answer to a Find of session `id`'s transcript that found none and did not look everywhere.
+fn not_known(id: &str) -> AgentInput {
+    AgentInput::Found {
+        root: PROJECTS.into(),
+        file_name: format!("{id}.jsonl"),
+        paths: Vec::new(),
+        complete: false,
     }
 }
 

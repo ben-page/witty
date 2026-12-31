@@ -158,6 +158,7 @@ impl AgentMonitor for EchoMonitor {
                 root,
                 file_name,
                 paths,
+                ..
             } => format!("found {root} {file_name} {}", paths.join(",")),
             AgentInput::FoundNested {
                 root,

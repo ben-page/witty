@@ -359,6 +359,7 @@ fn act(out: &mut Out<'_>, agent: &mut Agent, o: AgentOutput, queue: &mut VecDequ
                     root,
                     file_name,
                     paths: Vec::new(),
+                    complete: false,
                 });
             }
         }

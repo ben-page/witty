@@ -117,8 +117,57 @@ fn a_session_has_a_conversation_from_the_first_line_of_its_transcript() {
     m.handle(hook(&start.replace('T', T2)));
     m.handle(file(PIDFILE, &pidfile("s-2", "")));
     let told = m.handle(AgentInput::Tick);
-    assert!(told.contains(&conversation("s-2", false)), "{told:?}");
+    assert!(told.contains(&find("s-2")), "{told:?}");
+    assert_eq!(
+        m.handle(found_for(PROJECTS, "s-2", &[])),
+        vec![conversation("s-2", false)]
+    );
     assert_eq!(m.handle(line(T2)), vec![conversation("s-2", true)]);
+}
+
+/// A project folder can be a link, which the search does not follow. The session keeps its command to resume.
+#[test]
+fn a_session_whose_transcript_may_be_elsewhere_counts_as_having_one() {
+    let mut m = finding_s1();
+    assert_eq!(m.handle(not_known("s-1")), vec![watch(T1)]);
+    for _ in 0..3 {
+        assert_eq!(m.handle(AgentInput::Tick), vec![read(PIDFILE)]);
+        m.handle(file(PIDFILE, &pidfile("s-1", "")));
+    }
+
+    // The same for one that a hook named, whose transcript gives nothing to read.
+    let start = |transcript: &str| {
+        hook(&format!(
+            r#"{{"hook_event_name":"SessionStart","session_id":"s-2","transcript_path":"{transcript}"}}"#
+        ))
+    };
+    m.handle(start(T2));
+    m.handle(file(PIDFILE, &pidfile("s-2", "")));
+    assert_eq!(m.handle(AgentInput::Tick), vec![read(PIDFILE), find("s-2")]);
+    assert_eq!(m.handle(not_known("s-2")), Vec::new());
+    m.handle(file(PIDFILE, &pidfile("s-2", "")));
+    assert_eq!(m.handle(AgentInput::Tick), vec![read(PIDFILE)], "once");
+}
+
+/// Where the search does not look, a transcript can be all the same.
+#[test]
+fn a_transcript_that_a_hook_names_out_of_the_searchs_reach_counts_as_there() {
+    for transcript in [
+        "/home/u/.other/projects/-w-p/s-1.jsonl",
+        "/home/u/.claude/projects/-w-p/deeper/s-1.jsonl",
+        "/home/u/.claude/projects/-w-p/another.jsonl",
+    ] {
+        let (mut m, _) = start(Detection::ByProcess, Some(claude(42)));
+        m.handle(hook(&format!(
+            r#"{{"hook_event_name":"SessionStart","session_id":"s-1","transcript_path":"{transcript}"}}"#
+        )));
+        let mut told = m.handle(file(PIDFILE, &pidfile("s-1", "")));
+        told.extend(m.handle(AgentInput::Tick));
+        told.extend(m.handle(found(&[])));
+        told.extend(m.handle(AgentInput::Tick));
+        told.retain(|o| matches!(o, AgentOutput::Conversation { .. }));
+        assert_eq!(told, [], "{transcript}");
+    }
 }
 
 /// A cwd too long to encode has no target to wait at: the Find is asked again after 15 pidfile

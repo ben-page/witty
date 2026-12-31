@@ -27,7 +27,8 @@
 //!   FIFO and must be a folder; each folder is opened without following a symlink, and a
 //!   symlinked file, a FIFO or a folder named `file_name` is never found. A `root` that cannot
 //!   be searched, or a `file_name` that is not one component, finds nothing. `root` and
-//!   `file_name` are echoed as asked.
+//!   `file_name` are echoed as asked. `complete` is false when such a file can be there all the
+//!   same: after an error, a cap or a refusal, or with a folder that could not be looked into.
 //! - `FindNested` answers `FoundNested` with regular files ending in `suffix` exactly `depth`
 //!   folders below `root`. At every level the host visits child folders in descending name
 //!   order (newest dates first) and returns paths on the normalised root in discovery order.

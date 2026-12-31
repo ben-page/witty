@@ -16,9 +16,10 @@ fn hook_switch_then_unchanged_pidfile_emits_nothing() {
             watch(T2)
         ]
     );
+    assert_eq!(m.handle(AgentInput::Tick), vec![read(PIDFILE), find("s-2")]);
     assert_eq!(
-        m.handle(AgentInput::Tick),
-        vec![read(PIDFILE), conversation("s-2", false)]
+        m.handle(found_for(PROJECTS, "s-2", &[])),
+        vec![conversation("s-2", false)]
     );
     assert_eq!(
         m.handle(file(PIDFILE, &pidfile("s-1", "fixing"))),

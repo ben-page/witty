@@ -1,5 +1,7 @@
 //! Locating the session's transcript: one `Find` of `<id>.jsonl` in the `projects/*` folders.
 
+use std::path::Path;
+
 use witty_core::AgentOutput;
 
 use super::super::encode_project_dir;
@@ -32,7 +34,19 @@ impl ClaudeMonitor {
         self.finding = Some(file_name);
     }
 
-    /// The answer to a `Find`, acted on only if it answers the pending one. Of the paths inside
+    /// Whether a `Find` for the session's transcript would come upon the watched file.
+    pub(super) fn finds_watched(&self) -> bool {
+        let (Some(paths), Some(id), Some(watched)) = (&self.paths, &self.session, &self.watched)
+        else {
+            return false;
+        };
+        let watched = Path::new(watched);
+        watched.parent().and_then(Path::parent) == Some(&paths.projects)
+            && watched.file_name() == Some(format!("{id}.jsonl").as_ref())
+    }
+
+    /// The answer to a `Find`, acted on only if it answers the pending one: whether the session has a
+    /// transcript, and which file to watch if none is. Of the paths inside
     /// the projects folder, the encoded folder's is watched, else the first; with none, the
     /// encoded target is watched until it appears, or, when the cwd cannot be encoded, the Find
     /// is asked again after [`RETRY_READS`] pidfile reads.
@@ -40,7 +54,7 @@ impl ClaudeMonitor {
         &mut self,
         root: &str,
         file_name: &str,
-        paths: &[String],
+        (paths, complete): (&[String], bool),
         out: &mut Vec<AgentOutput>,
     ) {
         let Some(projects) = self.paths.as_ref() else {
@@ -54,7 +68,11 @@ impl ClaudeMonitor {
             .iter()
             .filter_map(|p| inside(&projects.projects, p))
             .collect();
-        self.set_transcript(!paths.is_empty(), out);
+        let nowhere = paths.is_empty() && complete && !self.out_of_reach;
+        self.set_transcript(!nowhere, out);
+        if self.watched.is_some() {
+            return;
+        }
         let target = self.encoded_dir().map(|dir| format!("{dir}/{file_name}"));
         let pick = match target {
             Some(t) if found.is_empty() || found.contains(&t) => Some(t),

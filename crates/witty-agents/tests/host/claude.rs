@@ -214,3 +214,27 @@ fn a_session_file_of_a_reused_pid_identifies_nothing() {
         "{seen:?}"
     );
 }
+
+/// A search that finds no transcript says "nothing was said" only if it could look into every project folder.
+#[test]
+fn a_linked_project_folder_leaves_open_whether_a_session_has_a_conversation() {
+    for linked in [false, true] {
+        let fx = fixture();
+        fs::remove_file(&fx.transcript).ok();
+        let projects = fx.transcript.ancestors().nth(2).unwrap();
+        let elsewhere = projects.with_file_name("elsewhere");
+        fs::create_dir(&elsewhere).unwrap();
+        if linked {
+            fs::write(elsewhere.join("s-1.jsonl"), bash_line(2)).unwrap();
+            std::os::unix::fs::symlink(&elsewhere, projects.join("-another")).unwrap();
+        }
+        let mut h = fx.start(&MemStore::default(), None, procs("claude"));
+        h.claude_in(1);
+        let mut seen = h.collect_until("Session s-1", |e| session(e, "s-1"));
+        seen.extend(h.barrier());
+        let none = seen
+            .iter()
+            .any(|e| matches!(e, AgentEvent::Conversation { exists: false, .. }));
+        assert_eq!(none, !linked, "{seen:?}");
+    }
+}

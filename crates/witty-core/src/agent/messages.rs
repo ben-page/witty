@@ -50,6 +50,9 @@ pub enum AgentInput {
         /// The files found: `<root>/<child folder>/<file_name>`, built on the normalised root,
         /// sorted by child folder. Empty when nothing was found or the Find was refused.
         paths: Vec<String>,
+        /// Whether the search looked everywhere, so that `paths` names every such file. Not after a refusal, an
+        /// error or a cap, nor when a child folder could not be looked into (a link is not followed, say).
+        complete: bool,
     },
     /// The answer to [`AgentOutput::FindNested`].
     FoundNested {

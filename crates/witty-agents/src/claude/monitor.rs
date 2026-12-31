@@ -7,6 +7,8 @@
 //!   `Find` of `<id>.jsonl` in the `projects/*` folders: the encoded cwd's folder's when it holds
 //!   one, else the first found, else it is watched in the encoded folder until it appears. Folders
 //!   are never listed.
+//! - Without a transcript a session has no conversation to resume. The monitor says so only once a
+//!   `Find` that looked everywhere found none.
 //! - A `SessionStart` hook names the session and its transcript. Every watched path must lie
 //!   inside `<config_dir>/projects` after lexical normalisation, and session ids must be safe file
 //!   stems; a monitor detected by status app alone never reads or watches anything.
@@ -52,9 +54,11 @@ pub(crate) struct ClaudeMonitor {
     /// Unchanged pidfile reads left before an unfound transcript is looked for again.
     retry_in: u32,
     watched: Option<String>,
-    /// Whether the session has a transcript, once that is known: a session has none until something is said in it, and
-    /// cannot be resumed before.
+    /// Whether the session has a transcript, once a search or the transcript itself has told: a session has none until
+    /// something is said in it, and cannot be resumed before. One that may be where the search did not look counts.
     has_transcript: Option<bool>,
+    /// A hook named a transcript in a place where no `Find` looks.
+    out_of_reach: bool,
     parser: TranscriptParser,
     pid_name: Option<String>,
     /// Whether the pidfile said last that the agent is idle.
@@ -87,6 +91,7 @@ impl ClaudeMonitor {
             retry_in: 0,
             watched: None,
             has_transcript: None,
+            out_of_reach: false,
             parser: TranscriptParser::new(),
             pid_name: None,
             idle: false,
@@ -119,6 +124,7 @@ impl ClaudeMonitor {
         self.finding = None;
         self.retry_in = 0;
         self.has_transcript = None;
+        self.out_of_reach = false;
         out.push(AgentOutput::Session(id.clone()));
         self.session = Some(id);
     }
@@ -199,9 +205,13 @@ impl AgentMonitor for ClaudeMonitor {
             AgentInput::Foreground(None) => self.unfollow(),
             AgentInput::Tick => {
                 self.request_pidfile(&mut out);
-                // One that a hook named, which was not there to read.
-                if self.watched.is_some() && self.has_transcript.is_none() {
-                    self.set_transcript(false, &mut out);
+                // One that a hook named, which gave nothing to read. Whether it is missing, a search tells.
+                if self.watched.is_some()
+                    && self.has_transcript.is_none()
+                    && self.finding.is_none()
+                    && !self.out_of_reach
+                {
+                    self.start_search(&mut out);
                 }
             }
             // The pidfile is the only file read: any other answer is not this monitor's.
@@ -233,7 +243,8 @@ impl AgentMonitor for ClaudeMonitor {
                 root,
                 file_name,
                 paths,
-            } => self.on_found(&root, &file_name, &paths, &mut out),
+                complete,
+            } => self.on_found(&root, &file_name, (&paths, complete), &mut out),
         }
         out
     }

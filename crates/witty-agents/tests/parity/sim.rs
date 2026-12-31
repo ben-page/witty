@@ -34,6 +34,7 @@ fn answer(request: &AgentOutput, files: &Samples) -> Option<AgentInput> {
                 root: root.clone(),
                 file_name: file_name.clone(),
                 paths,
+                complete: true,
             })
         }
         AgentOutput::FindNested {

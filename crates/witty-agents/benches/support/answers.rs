@@ -31,8 +31,8 @@ pub(crate) fn read(path: &str, max_bytes: usize) -> AgentInput {
 /// A `Find`'s answer, as the host's `find_at` gives it: `root`'s child folders (one level, UTF-8
 /// names, not symlinks) that hold a regular file `file_name` (not a symlink), read until
 /// [`MAX_FOUND`] match, then sorted by name and joined as `<root>/<child>/<file_name>`. A
-/// `file_name` that is not one component, or a `root` that cannot be read, finds nothing. The
-/// host's cap on the entries read is not applied: the bench's folders hold a few.
+/// `file_name` that is not one component, or a `root` that cannot be read, finds nothing. It
+/// always says that it looked everywhere. The host's cap on the entries read is not applied: the bench's folders hold a few.
 pub(crate) fn find(root: &str, file_name: &str) -> AgentInput {
     let one_component = !file_name.is_empty()
         && file_name != "."
@@ -71,5 +71,6 @@ pub(crate) fn find(root: &str, file_name: &str) -> AgentInput {
         root: root.to_owned(),
         file_name: file_name.to_owned(),
         paths,
+        complete: true,
     }
 }

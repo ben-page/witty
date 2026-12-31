@@ -144,6 +144,7 @@ fn answer(request: AgentOutput, big: &[u8], files: &[(&str, &[u8])]) -> Vec<Agen
                 root,
                 file_name,
                 paths: garbage_paths(inside),
+                complete: true,
             }]
         }
         AgentOutput::FindNested {
@@ -264,6 +265,7 @@ fn garbage_inputs(samples: &[DetectContext], big: &[u8]) -> Vec<AgentInput> {
             root: "/no/such".into(),
             file_name: "x".into(),
             paths: paths.clone(),
+            complete: false,
         });
         inputs.push(AgentInput::FoundNested {
             root: "/no/such".into(),
