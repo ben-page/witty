@@ -24,9 +24,8 @@ use crate::persist::STORE_WAIT;
 use crate::router::messages::log_last_save;
 use crate::router::{Connection, Router};
 
-/// How long the new server's `Released` waits for the messages between agents, and the user's answers about them, to be
-/// saved. With the rest of what that
-/// waits for it stays well inside the time that server gives this one.
+/// How long `Released` waits until the messages between agents and the user's answers about them are saved. Together
+/// with the other waits before `Released` this stays well inside the time that the new server gives this one.
 const MESSAGES_WAIT: Duration = Duration::from_secs(3);
 
 /// How often the wait for the writers looks again (see `Router::wait_for_writers`).
@@ -50,11 +49,12 @@ fn allows_less(msg: &ClientMsg) -> bool {
 }
 
 impl Router {
-    /// The keeper asks this server to hand itself over on `channel`, its windows relaunching as `client`: checks it can
-    /// and that no re-run waits to be typed and no agent's configuration is being changed, tells every window `Upgrading` (so each shows the overlay while this turn
-    /// blocks), writes the mouse releases owed, waits for every writer to have written its input, pauses every terminal
-    /// and holds the scrolls and resizes still waiting for one, waits for the writers again (a reply queued while a
-    /// reader parked), holds the layout saver after one save and starts the takeover thread. Both writer waits share
+    /// The keeper asks this server to hand itself over on `channel`, its windows relaunching as `client`: checks
+    /// that it can, that no re-run waits to be typed and that no agent's configuration is being changed, tells every
+    /// window `Upgrading` (so each shows the overlay while this turn blocks), writes the mouse releases owed, waits for
+    /// every writer to have written its input, pauses every terminal and holds the scrolls and resizes still waiting
+    /// for one, waits for the writers again (a reply queued while a reader parked), holds the layout
+    /// saver after one save, saves the messages between agents and starts the takeover thread. Both writer waits share
     /// one `PAUSE_WAIT` deadline, the second taking one last look a `WRITER_POLL` past it, and the pause ends by
     /// `PAUSE_WAIT` after it, so the turn blocks at most twice `PAUSE_WAIT` and one `WRITER_POLL`. Anything that fails
     /// before the thread runs is an abort.
@@ -265,10 +265,11 @@ impl Router {
         }
     }
 
-    /// `Ready` came: stops the listeners with their socket files kept, saves the messages between agents and the answers about them, then sends
-    /// every window, and every window that waited to attach, its last message
-    /// ([`relaunch_windows`](Self::relaunch_windows)), gives them `RELAUNCH_FLUSH` to read it and that save
-    /// `MESSAGES_WAIT` in all, and has the thread send `Released` (bounded). The router ends after this turn.
+    /// `Ready` came: stops the listeners with their socket files kept, carries out the held clicks that keep agents from
+    /// exchanging messages, and has the messages between agents and the answers about them saved. Then sends every
+    /// window, and every window that waited to attach, its last message ([`relaunch_windows`](Self::relaunch_windows)),
+    /// gives them `RELAUNCH_FLUSH` to read it and the two saves `MESSAGES_WAIT` in all, and has the thread send
+    /// `Released` (bounded). The router ends after this turn.
     pub(super) fn release_to_new_server(&mut self, kept_layout: bool) {
         let Some(handoff) = self.takeover.current.take() else {
             return;

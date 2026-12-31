@@ -24,7 +24,8 @@ pub(super) const FOLDER: &str = "/";
 /// The exit code of a command line that the program does not understand.
 const USAGE_ERROR: i32 = 2;
 
-/// Runs the commands that wake agents and that change their configuration (ADR-0022). The composition root passes [`SystemRunner`]; a test fakes it.
+/// Runs the commands that wake agents and that change their configuration (ADR-0022). The composition root
+/// passes [`SystemRunner`]; a test fakes it.
 pub trait CommandRunner: Send + Sync {
     /// Runs `argv`, program first (a path, or a name to look up on the `PATH` of `env`), with no input and with `env`
     /// as its whole environment, for `limit` at most. Returns what it printed on its standard output, cut short, if it

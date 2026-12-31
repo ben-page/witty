@@ -60,7 +60,8 @@ pub(crate) enum IncomingEvent {
 /// The messages between agents, read once the older server let go of everything.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum LastMessages {
-    /// All of them: the older server's last save, or no file at all, since it had no messages.
+    /// All of them: the older server's last save, or none at all, since it had no messages. No
+    /// file and a file without messages, agents or pairs count the same.
     Whole(SavedMailbox),
     /// The older server's last save failed, came too late or was never made: what was sent and decided since this copy is
     /// missing.

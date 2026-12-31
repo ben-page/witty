@@ -181,13 +181,13 @@ pub(crate) fn check(path: &Path, offered: FileStamp) -> Result<(), WriteError> {
     }
 }
 
-/// Makes `change` in the settings file at `path`. With `offered` the file has to be the one of that stamp.
+/// Makes `change` in the settings file at `path`. With `offered` the file must still have that stamp.
 ///
 /// A symlinked file is followed and its target written (the symlink stays). The original bytes
 /// go to `<target>.witty-backup-<unix seconds>` first. The new contents keep the original's mode
-/// (a new file gets 0600), and are read back and checked with
-/// [`Change::is_made`]. A file that already has the change is left as it is. The file is checked again just before the rename, and after a
-/// good write only the newest three backups stay.
+/// (a new file gets 0600), and are read back and checked with [`Change::is_made`]. A file that
+/// already has the change is left as it is. The file is checked again just before the rename, and
+/// after a good write only the newest three backups stay.
 ///
 /// # Errors
 /// [`WriteError`]. The original file is unchanged, except after a failed read-back: a file still

@@ -153,7 +153,7 @@ impl Drop for Queued {
 ///
 /// # Contract
 /// Both methods run on a connection's thread, for many connections at once, and must not block: hand over and return.
-/// A panic in `call` ends that connection, and `undelivered` is not called for it.
+/// A panic in `call` ends that connection. `undelivered` is not called for it, even if a reply was taken and not written.
 /// Neither is called again once [`ControlListener::release`](crate::ControlListener::release) has returned.
 pub trait ControlSink: Send + Sync {
     /// Takes one request.
