@@ -113,6 +113,9 @@ pub fn agent_service_conformance(
             adapter: adapter.clone(),
             question: 1,
         },
+        AgentCmd::OfferMessages {
+            shown: vec![terminal],
+        },
         AgentCmd::TurnMessagesOff {
             adapter: adapter.clone(),
         },

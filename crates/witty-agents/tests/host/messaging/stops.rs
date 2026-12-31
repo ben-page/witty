@@ -1,6 +1,8 @@
 //! Changes that are interrupted: by the user, and by the end of the host.
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt as _;
+use std::sync::atomic::Ordering;
 
 use crossbeam_channel::{Receiver, Sender};
 use witty_core::{ConsentChoiceCore, ConsentState};
@@ -175,33 +177,91 @@ fn what_a_start_cannot_remove_is_said_and_goes_with_the_next_agent() {
         assert!(told.contains(&format!("{remove}` removes it")), "{told}");
         assert!(r.stored(kind).unwrap().changing);
 
-        r.start_again(false);
-        let seen = r.host.collect_until("a notice", is_notice);
-        let told = notices(&seen)[0];
-        assert!(told.contains("no such program"), "{told}");
-        assert!(told.contains(&format!("{remove}` removes it")), "{told}");
-        assert!(r.stored(kind).unwrap().changing);
-        let seen = r.host.barrier();
-        assert_eq!(notices(&seen), Vec::<&str>::new());
-
-        // One more try that fails says nothing new.
+        // The user knows: tries that fail say nothing new, neither at a start nor with an agent.
+        for _ in 0..2 {
+            r.ran();
+            r.start_again(false);
+            r.until("another try", |r| !r.vendors().ran.is_empty());
+            r.rest();
+            r.ran();
+            r.agent(1, program, 2000);
+            r.until("another try", |r| !r.vendors().ran.is_empty());
+            r.rest();
+            let seen = r.host.barrier();
+            assert_eq!(notices(&seen), Vec::<&str>::new());
+            assert!(r.stored(kind).unwrap().changing);
+        }
         r.ran();
-        r.agent(1, program, 2000);
-        r.until("another try", |r| !r.vendors().ran.is_empty());
-        let seen = r.host.barrier();
-        assert_eq!(notices(&seen), Vec::<&str>::new());
         r.start_again(false);
-        r.host.expect("a notice", is_notice);
+        r.until("another try", |r| !r.vendors().ran.is_empty());
+        r.rest();
         r.vendors().broken.clear();
         r.agent(1, program, 2000);
         let seen = r.host.collect_until("a notice", is_notice);
-        assert!(notices(&seen)[0].contains("removed"), "{seen:?}");
+        assert!(
+            notices(&seen)[0].contains("Witty removed what it had left"),
+            "{seen:?}"
+        );
         assert_eq!(r.entry(program), None);
         assert!(!r.stored(kind).unwrap().changing);
     }
 }
 
 /// What failed and is all undone leaves the store as it was, and what may have left something does not.
+#[test]
+fn a_start_that_cannot_finish_a_change_says_so_once() {
+    for (kind, _, [_, check, remove]) in KINDS {
+        let mut r = rig();
+        r.turn_on_whole(kind);
+        r.change_stored(kind, |a| a.changing = true);
+        r.breaks(check, "no such program");
+        r.start_again(false);
+        let seen = r.host.collect_until("a notice", is_notice);
+        let told = notices(&seen)[0];
+        for part in [
+            "did not finish",
+            "no such program",
+            &format!("{remove}` removes it"),
+        ] {
+            assert!(told.contains(part), "{told}");
+        }
+        r.rest();
+        r.ran();
+        r.start_again(false);
+        r.until("another try", |r| !r.vendors().ran.is_empty());
+        r.rest();
+        assert_eq!(notices(&r.host.barrier()), Vec::<&str>::new());
+    }
+}
+
+/// The file has Witty's hook, and could not be put back.
+#[test]
+fn a_settings_write_that_may_have_left_something_is_unfinished() {
+    let mut r = rig();
+    fs::write(&r.fakes.settings, USERS_RULE).unwrap();
+    let q = r.ask("claude-code");
+    let (written, go) = r.hold_write();
+    r.fakes.loses.store(true, Ordering::SeqCst);
+    r.answer(&q, ConsentChoiceCore::Add);
+    written.recv_timeout(WAIT).unwrap();
+    let writable = fs::metadata(r.dir.path()).unwrap().permissions();
+    fs::set_permissions(r.dir.path(), fs::Permissions::from_mode(0o500)).unwrap();
+    go.send(()).unwrap();
+    let seen = r.host.collect_until("a notice", is_notice);
+    fs::set_permissions(r.dir.path(), writable).unwrap();
+    let told = notices(&seen)[0];
+    assert!(told.starts_with("Could not turn on"), "{told}");
+    assert!(told.contains("may still have Witty's hook"), "{told}");
+    assert!(r.settings().unwrap().contains("mcp__witty__send_message"));
+    assert!(r.stored("claude-code").unwrap().changing);
+    assert_eq!(r.entry("claude"), None);
+
+    r.fakes.loses.store(false, Ordering::SeqCst);
+    r.start_again(false);
+    r.host.expect("a notice", is_notice);
+    assert_eq!(r.settings().unwrap(), USERS_RULE);
+}
+
 #[test]
 fn a_failure_is_unfinished_only_if_something_may_be_left() {
     for (kind, _, [add, check, _]) in KINDS {

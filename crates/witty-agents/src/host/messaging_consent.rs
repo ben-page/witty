@@ -7,7 +7,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, at, never, unbounded};
@@ -19,7 +19,9 @@ use witty_platform::FileStamp;
 
 use super::consent::read_settings;
 use super::messaging_answers::Answers;
-use super::messaging_jobs::{Gate, Job, Removal, Running, SetupDone, Threads, threads};
+use super::messaging_gate::Gate;
+use super::messaging_jobs::{SetupDone, Threads, threads};
+use super::messaging_kinds::Kind;
 use super::messaging_setup::Setup;
 use super::wake::use_what_is_there;
 use super::{HostThread, Registered};
@@ -29,14 +31,14 @@ use crate::guard::guarded;
 const SETUP_LIMIT: Duration = Duration::from_secs(30);
 
 /// A question that waits for the user's answer, with all that the answer allows.
-struct Question {
+pub(super) struct Question {
     /// Its number, which the answer names.
     number: u64,
-    setup: Setup,
+    pub(super) setup: Setup,
     /// The settings file as it was, if one changes.
-    shown: Option<FileStamp>,
+    pub(super) shown: Option<FileStamp>,
     /// The rules in it that are the user's own.
-    users_rules: Vec<String>,
+    pub(super) users_rules: Vec<String>,
 }
 
 /// All that the host knows about the user's answers.
@@ -46,7 +48,9 @@ pub(super) struct Messages {
     last_number: u64,
     /// The kinds that the user was asked about by the host itself in this run, or said "Not now" to.
     offered: HashSet<AdapterId>,
-    pub(super) jobs: HashMap<AdapterId, Job>,
+    /// What runs and what waits, for each kind.
+    pub(super) kinds: HashMap<AdapterId, Kind>,
+    pub(super) last_job: u64,
     pub(super) done: (Sender<SetupDone>, Receiver<SetupDone>),
     pub(super) gate: Arc<Gate>,
     pub(super) threads: Threads,
@@ -65,7 +69,8 @@ impl Messages {
             questions: HashMap::new(),
             last_number: 0,
             offered: HashSet::new(),
-            jobs: HashMap::new(),
+            kinds: HashMap::new(),
+            last_job: 0,
             done: unbounded(),
             gate,
             threads: threads(),
@@ -89,14 +94,7 @@ impl Messages {
 
     /// Whether the user is asked about any kind, or one is being set up.
     pub(super) fn is_busy(&self) -> bool {
-        !self.questions.is_empty() || !self.jobs.is_empty()
-    }
-
-    /// Whether what follows turning messages on for `id` still runs.
-    pub(super) fn is_reloading(&self, id: &AdapterId) -> bool {
-        self.jobs
-            .get(id)
-            .is_some_and(|j| j.running == Running::After)
+        !self.questions.is_empty() || self.is_working()
     }
 
     /// Whether the user was asked about `id` in this run without asking for it, or said "Not now".
@@ -138,18 +136,19 @@ impl Messages {
 
     /// The host ends: nothing more is started, and what is not saved is saved now or never.
     pub(super) fn stop(&mut self) {
-        for job in self.jobs.values() {
-            job.setup.cancelled.store(true, Ordering::Relaxed);
-        }
+        self.cancel();
         self.save_again();
     }
 }
 
 /// Why no question can be put.
+#[derive(Debug, thiserror::Error)]
 pub(super) enum NoQuestion {
     /// The kind has no part in messages now.
+    #[error("this Witty cannot be found by an agent")]
     CannotNow,
     /// Its settings cannot be changed.
+    #[error("{0}")]
     Settings(String),
 }
 
@@ -159,17 +158,10 @@ impl HostThread {
         let Some(a) = self.with_messages(id) else {
             return;
         };
-        if let Some(job) = self.messages.jobs.get_mut(id) {
-            if job.running == Running::Off || job.off {
-                job.then_ask = Some(window);
-            }
-        } else if !self.messages.on(id)
+        if !self.messages.ask_later(id, window)
+            && !self.messages.on(id)
             && let Err(why) = self.put_question(&a, AskedIn::Window(window))
         {
-            let why = match why {
-                NoQuestion::CannotNow => "this Witty cannot be found by an agent".to_owned(),
-                NoQuestion::Settings(why) => why,
-            };
             self.notice(format!("Could not turn on messages for {}: {why}", a.name));
         }
         self.announce_messaging_of(&a);
@@ -275,7 +267,8 @@ impl HostThread {
     }
 
     /// The user's answer to question `number` about messages for `id`. `Add` is honoured only for the question that
-    /// waits, and does what that one showed. "Not now" and "Never" only ever do less, so they count either way.
+    /// waits, and does what that one showed. "Not now" and "Never" only ever do less, so they count either way: a "Never"
+    /// that comes once messages are on, or are being turned on, turns them off.
     pub(super) fn on_messages_consent(
         &mut self,
         id: &AdapterId,
@@ -296,7 +289,9 @@ impl HostThread {
         match choice {
             ConsentChoiceCore::Add => {
                 if let Some(q) = question {
-                    self.start_turning_on(q.setup, q.shown, q.users_rules);
+                    // If it fails, they are told and not asked again by itself.
+                    self.messages.offered.insert(id.clone());
+                    self.messages.turn_on_next(id, q);
                 } else {
                     tracing::warn!(adapter = %id, "Add for another question about messages ignored");
                 }
@@ -304,22 +299,9 @@ impl HostThread {
             ConsentChoiceCore::NotNow => {
                 self.messages.offered.insert(id.clone());
             }
-            // Once they are on, they are turned off with `turn_messages_off` only.
-            ConsentChoiceCore::Never
-                if self.messages.on(id) || self.messages.jobs.contains_key(id) => {}
-            ConsentChoiceCore::Never => {
-                let left = self.messages.answers.may_have_left(id);
-                if let Err(e) = self.remember_never(id, left) {
-                    self.notice(format!(
-                        "Could not save your answer for {}; Witty may ask again after the server restarts: {e}",
-                        a.name
-                    ));
-                }
-                if left {
-                    self.start_removal(&a, Removal::Asked);
-                }
-            }
+            ConsentChoiceCore::Never => self.refuse(&a),
         }
+        self.go_on(id);
         self.offer_messages(None);
     }
 
@@ -333,6 +315,7 @@ impl HostThread {
         {
             self.messages.questions.remove(id);
             self.messages.offered.remove(id);
+            self.go_on(id);
         }
     }
 
@@ -358,38 +341,38 @@ impl HostThread {
         })
     }
 
-    /// The user turned messages off for the agents of `id`: they are off at once, and what turning them on added goes
-    /// afterwards. The wakes that wait are dropped without a word, as the server forgets them when it hears of it.
+    /// The user turned messages off for the agents of `id`.
     pub(super) fn turn_messages_off(&mut self, id: &AdapterId) {
         let Some(a) = self.with_messages(id) else {
             return;
         };
-        self.messages.questions.remove(id);
-        let running = self.messages.jobs.get_mut(id).map(|job| {
-            job.then_ask = None;
-            if job.running != Running::Off {
-                job.off = true;
-                job.setup.cancelled.store(true, Ordering::Relaxed);
-            }
-            job.running
-        });
-        let left = self.messages.answers.may_have_left(id) && running != Some(Running::Off);
-        if left {
-            self.drop_wakes(id);
-            if let Err(e) = self.remember_never(id, true) {
-                self.notice(format!(
-                    "Could not save that messages are off for {}; they may be on again after the server restarts: {e}",
-                    a.name
-                ));
-            }
+        if self.messages.answers.may_have_left(id) {
+            self.refuse(&a);
         } else {
             // The last save may have failed.
             self.messages.save_again();
+            self.messages.turn_off_next(id, false);
+            self.announce_messaging_of(&a);
         }
-        if left && running.is_none() {
-            self.start_removal(&a, Removal::Asked);
+        self.messages.questions.remove(id);
+        self.go_on(id);
+    }
+
+    /// The user wants no messages for `a`: they are off at once, and what turning them on added goes afterwards. The wakes
+    /// that wait are dropped without a word, as the server forgets them when it hears of it.
+    fn refuse(&mut self, a: &Registered) {
+        let left = self.messages.answers.may_have_left(&a.id);
+        self.drop_wakes(&a.id);
+        if let Err(e) = self.remember_never(&a.id, left) {
+            let (name, restart) = (&a.name, "after the server restarts");
+            self.notice(if self.messages.answers.may_be_stored_as_on(&a.id) {
+                format!("Could not save that messages are off for {name}; they may be on again {restart}: {e}")
+            } else {
+                format!("Could not save your answer for {name}; Witty may ask again {restart}: {e}")
+            });
         }
-        self.announce_messaging_of(&a);
-        self.report_restarts(id);
+        self.messages.turn_off_next(&a.id, left);
+        self.announce_messaging_of(a);
+        self.report_restarts(&a.id);
     }
 }

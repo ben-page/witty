@@ -131,8 +131,17 @@ impl Setup {
             return Ok(Vec::new());
         };
         let change = Added::new(self, known);
-        settings_write::change(Path::new(&settings.path), &change, shown)
-            .map_err(|e| self.undone(e.to_string(), did))?;
+        settings_write::change(Path::new(&settings.path), &change, shown).map_err(|e| {
+            let mut failure = self.undone(e.to_string(), did);
+            if e.may_have_left_it() {
+                let file = settings_left(settings);
+                failure.left = Some(match failure.left {
+                    Some(entry) => format!("{file}. {entry}"),
+                    None => file,
+                });
+            }
+            failure
+        })?;
         Ok(change.users.into_inner())
     }
 
@@ -182,12 +191,7 @@ impl Setup {
             &Removed { setup: self, keep },
             None,
         )
-        .map_err(|e| {
-            format!(
-                "{} may still have Witty's hook and permissions: {e}",
-                settings.path
-            )
-        })
+        .map_err(|e| format!("{}: {e}", settings_left(settings)))
     }
 
     /// Removes the entry if it is Witty's. An error says what may be left.
@@ -222,10 +226,7 @@ impl Setup {
     pub(super) fn all_left(&self, why: &str) -> String {
         let entry = self.entry_left(why);
         match &self.plan.settings {
-            Some(s) => format!(
-                "{entry}. {} may still have Witty's hook and permissions",
-                s.path
-            ),
+            Some(s) => format!("{entry}. {}", settings_left(s)),
             None => entry,
         }
     }
@@ -320,6 +321,13 @@ impl Setup {
             IntegrationError::Unsupported("the agent has no settings to change".to_owned())
         })
     }
+}
+
+fn settings_left(settings: &GlobalIntegration) -> String {
+    format!(
+        "{} may still have Witty's hook and permissions",
+        settings.path
+    )
 }
 
 /// The change that turns messages on.

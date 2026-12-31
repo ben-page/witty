@@ -75,6 +75,20 @@ pub(crate) enum WriteError {
     },
 }
 
+impl WriteError {
+    /// Whether some of the change can be in the file all the same.
+    pub(crate) fn may_have_left_it(&self) -> bool {
+        use AfterFailedVerify::{LeftAsIs, Removed, RestoreFailed, Restored};
+        match self {
+            Self::NotVerified { after, .. } => match after {
+                RestoreFailed | LeftAsIs => true,
+                Restored | Removed => false,
+            },
+            _ => false,
+        }
+    }
+}
+
 /// What Witty did with a settings file that read back without the integration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub(crate) enum AfterFailedVerify {

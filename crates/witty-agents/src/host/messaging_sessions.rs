@@ -3,6 +3,7 @@
 
 use witty_core::{AdapterId, AgentEvent, AskedIn, ConsentState, ForegroundProcess, TerminalId};
 
+use super::messaging_consent::NoQuestion;
 use super::terminal::Terminal;
 use super::{HostThread, Registered};
 use crate::guard::guarded;
@@ -44,6 +45,16 @@ impl HostThread {
     /// said yes to and has to be asked about again: about the kind of the agent in `newest` first, if that is given. Each
     /// kind is asked about once in a run, and never after a "Never".
     pub(super) fn offer_messages(&mut self, newest: Option<TerminalId>) {
+        self.offer_among(newest, |_| true);
+    }
+
+    /// The same, but the question goes to one of the terminals `shown`: a window has them now, and there was none for an
+    /// earlier question.
+    pub(super) fn offer_messages_in(&mut self, shown: &[TerminalId]) {
+        self.offer_among(None, |t| shown.contains(&t));
+    }
+
+    fn offer_among(&mut self, newest: Option<TerminalId>, can_ask: impl Fn(TerminalId) -> bool) {
         let messages = &self.messages;
         if !messages.answers.are_used() || messages.is_busy() || self.consent.is_asking(None) {
             return;
@@ -61,17 +72,35 @@ impl HostThread {
         if open.len() < 2 {
             open.retain(|(_, i)| messages.answers.is_doubted(&self.adapters[*i].id));
         }
+        open.retain(|(id, _)| can_ask(*id));
         open.sort_unstable_by_key(|(id, _)| (Some(*id) != newest, std::cmp::Reverse(*id)));
         for (terminal, adapter) in open {
             let a = self.adapters[adapter].clone();
             if self.messages.on(&a.id) || self.messages.was_offered(&a.id) {
                 continue;
             }
-            if self.put_question(&a, AskedIn::Terminal(terminal)).is_ok() {
-                self.messages.note_offer(a.id);
-                return;
+            match self.put_question(&a, AskedIn::Terminal(terminal)) {
+                Ok(()) => {
+                    self.messages.note_offer(a.id);
+                    return;
+                }
+                Err(why) => self.tell_not_asked(&a, &why),
             }
         }
+    }
+
+    /// The user cannot be asked about `a`, `why`. Without a word they would take messages for on if they said yes once.
+    fn tell_not_asked(&mut self, a: &Registered, why: &NoQuestion) {
+        let answers = &mut self.messages.answers;
+        if !answers.is_doubted(&a.id) || answers.of(&a.id).is_none_or(|a| a.told) {
+            return;
+        }
+        answers.note_told(&a.id);
+        self.save_later(&a.id);
+        self.notice(format!(
+            "Messages are off for {} until you turn them on again, and Witty cannot ask you about it: {why}",
+            a.name
+        ));
     }
 
     /// Tells the server which agents of `id` have to start again.

@@ -1,6 +1,7 @@
 //! The user's answers about messages between agents, and saving them until it works: a "No" that is lost would be a "Yes"
 //! after a restart.
 
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use witty_core::messaging::AgentProcess;
@@ -30,6 +31,8 @@ pub(super) struct Answers {
     items: Vec<MessagingAnswer>,
     /// Whether the store was read. Until it was, what it holds must not be written over.
     loaded: bool,
+    /// The kinds that are on by what the store holds, which a save that fails does not change.
+    stored_on: HashSet<AdapterId>,
     /// When to save again what could not be saved, and the pause before that.
     again: Option<(Instant, Duration)>,
     first_pause: Duration,
@@ -43,6 +46,7 @@ impl Answers {
             used: Use::Later,
             items: Vec::new(),
             loaded: false,
+            stored_on: HashSet::new(),
             again: None,
             first_pause,
         }
@@ -67,6 +71,7 @@ impl Answers {
     fn load(&mut self, late: bool) -> Result<Option<AgentProcess>, StoreError> {
         let stored = self.store.load()?;
         self.loaded = true;
+        self.stored_on = on_by(&stored.items);
         for item in stored.items {
             if self.of(&item.adapter).is_none() {
                 let id = item.adapter.clone();
@@ -112,6 +117,25 @@ impl Answers {
             .is_some_and(|a| a.changing || a.state == Some(ConsentState::Added))
     }
 
+    /// Whether messages for `id` can be on at the next start by what the store holds now.
+    pub(super) fn may_be_stored_as_on(&self, id: &AdapterId) -> bool {
+        !self.loaded || self.stored_on.contains(id)
+    }
+
+    /// The user was told what the answer about `id` leaves.
+    pub(super) fn note_told(&mut self, id: &AdapterId) {
+        for a in self.items.iter_mut().filter(|a| a.adapter == *id) {
+            a.told = true;
+        }
+    }
+
+    /// These permission rules for `id` are the user's own.
+    pub(super) fn note_users_rules(&mut self, id: &AdapterId, rules: Vec<String>) {
+        if let Some(a) = self.items.iter_mut().find(|a| a.adapter == *id) {
+            a.users_rules = rules;
+        }
+    }
+
     /// `answer` is the user's now.
     pub(super) fn set(&mut self, answer: MessagingAnswer) {
         match self.items.iter_mut().find(|a| a.adapter == answer.adapter) {
@@ -134,6 +158,7 @@ impl Answers {
             .retain(|a| a.adapter != *id || a.state == Some(ConsentState::Never));
         for a in self.items.iter_mut().filter(|a| a.adapter == *id) {
             a.changing = false;
+            a.told = false;
         }
     }
 
@@ -172,8 +197,16 @@ impl Answers {
         self.store.save(&MessagingAnswers {
             items: self.items.clone(),
             handed_over_by,
-        })
+        })?;
+        self.stored_on = on_by(&self.items);
+        Ok(())
     }
+}
+
+/// The kinds that are on by `items`.
+fn on_by(items: &[MessagingAnswer]) -> HashSet<AdapterId> {
+    let on = items.iter().filter(|a| a.is_on());
+    on.map(|a| a.adapter.clone()).collect()
 }
 
 #[cfg(test)]

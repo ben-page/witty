@@ -12,7 +12,9 @@ mod consent;
 mod foreground;
 mod messaging_answers;
 mod messaging_consent;
+mod messaging_gate;
 mod messaging_jobs;
+mod messaging_kinds;
 mod messaging_sessions;
 mod messaging_setup;
 mod messaging_stored;
@@ -47,7 +49,8 @@ use self::consent::Consent;
 use self::foreground::Groups;
 use self::messaging_answers::SAVE_RETRY;
 use self::messaging_consent::Messages;
-use self::messaging_jobs::{Gate, Removal, SetupDone};
+use self::messaging_gate::Gate;
+use self::messaging_jobs::SetupDone;
 pub use self::talk::{Heard, Talk};
 use self::terminal::{Agent, Driven, HookSource, Pace, Terminal, drive, resume, start};
 pub use self::wake::HostMessaging;
@@ -685,7 +688,7 @@ impl HostThread {
             HostMsg::LeaveAnswers { own, saved } => {
                 let _ = saved.send(self.leave_answers(own));
             }
-            HostMsg::GoOnWithSetups => self.finish_changes(Removal::Asked),
+            HostMsg::GoOnWithSetups => self.go_on_with_setups(),
             HostMsg::Stop => return false,
         }
         true
@@ -779,6 +782,7 @@ impl HostThread {
             AgentCmd::MessagesConsentDropped { adapter, question } => {
                 self.messages_consent_dropped(&adapter, question);
             }
+            AgentCmd::OfferMessages { shown } => self.offer_messages_in(&shown),
             AgentCmd::TurnMessagesOff { adapter } => self.turn_messages_off(&adapter),
             AgentCmd::Wake {
                 terminal,

@@ -2,6 +2,7 @@
 //! host remembers.
 
 mod check;
+mod orders;
 mod rig;
 mod slow_settings;
 mod stops;
@@ -552,11 +553,12 @@ fn off_is_saved_as_the_host_stops() {
     );
     // The start saves too.
     host.barrier();
-    answers.fail(1);
+    // What is left is saved too.
+    answers.fail(2);
     host.send(AgentCmd::TurnMessagesOff {
         adapter: id("codex"),
     });
-    host.expect("a notice", is_notice);
+    host.barrier();
     assert_eq!(answers.state("codex"), Some(ConsentState::Added));
     drop(host);
     assert_eq!(answers.state("codex"), Some(ConsentState::Never));

@@ -1,5 +1,6 @@
 //! Claude Code's adapter with a settings write that a test can hold up.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use witty_agents::ClaudeCodeAdapter;
@@ -15,6 +16,7 @@ use super::vendors::Gate;
 pub(super) struct SlowSettings {
     pub(super) claude: ClaudeCodeAdapter,
     pub(super) write: Arc<Mutex<Option<Gate>>>,
+    pub(super) loses: Arc<AtomicBool>,
 }
 
 impl SlowSettings {
@@ -95,7 +97,7 @@ impl MessagingSettings for SlowSettings {
             let _ = written.send("written".to_owned());
             let _ = go.recv();
         }
-        is
+        is && !self.loses.load(Ordering::SeqCst)
     }
     fn users_rules(&self, current: Option<&[u8]>, known: &[String]) -> Vec<String> {
         self.its_settings().users_rules(current, known)

@@ -61,6 +61,7 @@ fn rig_saving(answers: &[(&str, ConsentState)], hooks: MemStore, save_retry: Dur
         settings: dir.path().join("settings.json"),
         gate: Arc::default(),
         write: Arc::default(),
+        loses: Arc::default(),
     };
     let answers = MemAnswers::with(answers);
     let mut host = started(&dir, &procs, &fakes, &answers, &hooks, (false, save_retry));
@@ -93,6 +94,7 @@ pub(super) fn started(
     let claude = SlowSettings {
         claude,
         write: Arc::clone(&fakes.write),
+        loses: Arc::clone(&fakes.loses),
     };
     let adapters: Vec<Arc<dyn AgentAdapter>> = vec![Arc::new(claude), Arc::new(codex)];
     let env = [

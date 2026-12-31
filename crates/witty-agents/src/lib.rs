@@ -57,6 +57,10 @@
 //!   reported at `warn`. Isolating a slow step itself needs a thread per monitored terminal (the
 //!   worker-thread follow-up).
 
+/// So that the tests in here can use the fakes of those in `tests/`.
+#[cfg(test)]
+extern crate self as witty_agents;
+
 mod antigravity;
 mod claude;
 mod codex;

@@ -93,6 +93,13 @@ pub enum AgentCmd {
         /// Which question.
         question: u64,
     },
+    /// A window shows these terminals now, and an earlier question about messages found none
+    /// ([`MessagesConsentDropped`](Self::MessagesConsentDropped)): asks in one of them, if there is still something to
+    /// ask.
+    OfferMessages {
+        /// The terminals.
+        shown: Vec<TerminalId>,
+    },
     /// The user turned messages between agents off for one kind. They are off at once and stay so, and what turning them
     /// on added to the agent's configuration is removed. The host says what they are after it
     /// ([`AgentEvent::Messaging`](witty_core::AgentEvent::Messaging)).

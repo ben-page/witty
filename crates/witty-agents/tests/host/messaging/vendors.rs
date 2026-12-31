@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -187,6 +188,8 @@ pub(super) struct Fakes {
     pub(super) gate: Arc<Mutex<Option<Gate>>>,
     /// The same for the settings write, whose end waits.
     pub(super) write: Arc<Mutex<Option<Gate>>>,
+    /// The last look at the file that was written finds nothing of it.
+    pub(super) loses: Arc<AtomicBool>,
 }
 
 impl Fakes {

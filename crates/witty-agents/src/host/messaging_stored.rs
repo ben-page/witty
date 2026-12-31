@@ -8,7 +8,6 @@ use witty_core::AdapterId;
 use witty_core::messaging::AgentProcess;
 
 use super::consent::read_settings;
-use super::messaging_jobs::Removal;
 use super::{HostThread, Registered};
 use crate::service::LastSave;
 
@@ -44,7 +43,13 @@ impl HostThread {
         for a in &adapters {
             self.report_restarts(&a.id);
         }
-        self.finish_changes(Removal::Found);
+        // Takes away what the changes that were not finished may have left.
+        for a in &adapters {
+            if self.is_unfinished(&a.id) {
+                self.messages.undo_next(&a.id);
+                self.go_on(&a.id);
+            }
+        }
         self.offer_messages(None);
     }
 
@@ -62,36 +67,40 @@ impl HostThread {
             })
     }
 
-    /// Takes away what the changes that were not finished may have left.
-    pub(super) fn finish_changes(&mut self, removal: Removal) {
-        for a in self.adapters.clone() {
-            if self.is_unfinished(&a.id) {
-                self.start_removal(&a, removal);
-            }
-        }
-    }
-
     fn is_unfinished(&self, id: &AdapterId) -> bool {
-        let changing = self.messages.answer(id).is_some_and(|a| a.changing);
-        changing && !self.messages.jobs.contains_key(id)
+        self.messages.answer(id).is_some_and(|a| a.changing)
     }
 
     /// An agent of `id` was opened. Its `PATH` has its program, which the server's need not have: a change that could not
-    /// be finished is tried once more.
+    /// be finished is tried once more, unless something else is done about it.
     pub(super) fn finish_change_with(&mut self, id: &AdapterId) {
         if self.is_unfinished(id)
             && self.newest_process(id).is_some()
-            && self.messages.tried.insert(id.clone())
-            && let Some(a) = self.adapters.iter().find(|a| a.id == *id).cloned()
+            && !self.messages.tried.contains(id)
+            && self.messages.undo_next(id)
         {
-            self.start_removal(&a, Removal::Again);
+            self.messages.tried.insert(id.clone());
+            self.go_on(id);
         }
+    }
+
+    /// Changes were held up for an upgrade that did not happen.
+    pub(super) fn go_on_with_setups(&mut self) {
+        for a in self.adapters.clone() {
+            self.go_on(&a.id);
+        }
+        self.offer_messages(None);
     }
 
     /// Saves the answers for the server that takes over from this process, `own`, and never again. Whether that worked.
     pub(super) fn leave_answers(&mut self, own: Option<AgentProcess>) -> bool {
         if !self.messages.answers.are_used() {
             return false;
+        }
+        for name in self.messages.drop_waiting() {
+            self.notice(format!(
+                "Could not turn on messages for {name}: a newer Witty took over. Try again there"
+            ));
         }
         let saved = self.messages.answers.leave(own);
         if let Err(e) = &saved {

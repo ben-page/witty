@@ -25,6 +25,8 @@ use super::{
 };
 use crate::service::AgentCmd;
 
+mod messaging_orders;
+
 #[test]
 fn config_defaults_are_the_documented_intervals() {
     let cfg = AgentHostConfig::default();

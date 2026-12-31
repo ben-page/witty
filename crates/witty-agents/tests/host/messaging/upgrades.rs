@@ -52,18 +52,21 @@ fn an_upgrade_does_not_begin_while_an_agent_is_set_up() {
             (Some(ConsentState::Never), true)
         );
         assert_eq!(r.ran(), Vec::<String>::new());
-        let told = r.turn_on_in_vain(kind);
-        assert!(told.contains("a newer Witty is taking over"), "{told}");
+        r.click(kind);
+        let seen = r.host.barrier();
+        assert!(!seen.iter().any(is_asked), "{seen:?}");
         assert_eq!(r.ran(), Vec::<String>::new());
 
-        // It did not happen: what waited is done.
+        // It did not happen: what waited is done, and then the user is asked.
         r.host.service.go_on_with_setups();
-        r.until("the removal", |r| r.entry(program).is_none());
-        r.until("all is gone", |r| !r.stored(kind).unwrap().changing);
-        assert_eq!(r.ran()[0], check);
-        let seen = r.host.barrier();
+        let seen = r.host.collect_until("a question", is_asked);
         assert_eq!(notices(&seen), Vec::<&str>::new());
-        r.turn_on_whole(kind);
+        assert_eq!(r.entry(program), None);
+        assert!(!r.stored(kind).unwrap().changing);
+        assert_eq!(r.ran()[0], check);
+        let q = asked(seen.into_iter().next_back().unwrap());
+        r.answer(&q, ConsentChoiceCore::Add);
+        r.host.expect("messages on", is_on);
     }
 }
 
@@ -305,4 +308,50 @@ fn a_new_yes_counts_after_a_restart() {
         r.start_again(false);
         assert!(r.host.barrier().iter().any(is_on), "{kind}");
     }
+}
+
+/// The user says yes just before an upgrade begins.
+#[test]
+fn a_yes_during_an_upgrade_waits_for_its_end() {
+    for (kind, program, _) in KINDS {
+        for happens in [false, true] {
+            let mut r = rig();
+            let q = r.ask(kind);
+            assert!(r.host.service.hold_setups());
+            r.answer(&q, ConsentChoiceCore::Add);
+            let seen = r.host.barrier();
+            assert_eq!(notices(&seen), Vec::<&str>::new());
+            assert_eq!(r.ran(), Vec::<String>::new());
+            if happens {
+                r.host.service.leave_answers(Some(OLD)).unwrap();
+                let seen = r.host.collect_until("a notice", is_notice);
+                let told = notices(&seen)[0];
+                assert!(told.contains("a newer Witty took over"), "{told}");
+                assert_eq!(r.entry(program), None);
+            } else {
+                r.host.service.go_on_with_setups();
+                r.host.expect("messages on", is_on);
+                assert!(r.entry(program).is_some());
+            }
+        }
+    }
+}
+
+/// One kind is done, the other is not.
+#[test]
+fn an_upgrade_waits_for_the_setups_of_every_kind() {
+    let r = rig();
+    let q = r.ask("claude-code");
+    let (written, go) = r.hold_write();
+    r.answer(&q, ConsentChoiceCore::Add);
+    written.recv_timeout(WAIT).unwrap();
+    r.turn_on("codex");
+    r.turn_off("codex");
+    r.until("all is gone", |r| {
+        r.stored("codex").is_some_and(|a| !a.changing)
+    });
+    assert!(!r.host.service.hold_setups());
+    go.send(()).unwrap();
+    r.host.expect("messages on", is_on);
+    r.rest();
 }
