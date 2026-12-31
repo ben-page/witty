@@ -21,8 +21,9 @@ opening, or a program that lives longer or shorter than before.
   keeper places it, or places the server when it starts without a keeper; servers inherit the keeper's. Without it, a
   memory kill of a window or of a Git process in the first window's unit would still end every terminal. A server run
   by hand with `--foreground` stays where it is.
-- **A program never runs before it is placed.** The forked child reports its pid and waits before `exec`. It is let go
-  once `/proc/<pid>/cgroup` names the scope. systemd's reply is not enough: in 14 of 15 trials it came before the move.
+- **A program runs only once it is placed, or its placement has failed.** The forked child reports its pid and waits
+  before `exec`. It is let go once `/proc/<pid>/cgroup` names the scope. systemd's reply is not enough: in 14 of 15
+  trials it came before the move.
 - **Placing is bounded, and a failure never fails a start.** It has 500 ms. After that, or on any error, the program
   starts where its starter runs, as before. The child also lets itself go after 1 s, and a cancelled start ends it.
 - **After a bus that cannot be reached, or any placement that ran out of time, none is tried for 30 s,** so a restore
