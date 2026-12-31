@@ -71,7 +71,8 @@
 //! `workspace_manager` (saved folders, scan roots and live workspaces),
 //! `icons` (shared list glyphs),
 //! `toasts` (the move offer and where a tab went, drawn at the panes' corner),
-//! `activity` (the activity panel beside agent terminals), `overview` (the
+//! `activity` (the activity panel beside agent terminals), `messages` (its page of the
+//! messages agents exchange, and the window's subscription to them), `overview` (the
 //! Overview: a centred sheet over the whole dimmed window, or all of the
 //! window but its menu bar when it has no workspace), `empty_window` (a
 //! window with no workspace, showing only the Overview), `raise` (raising
@@ -178,6 +179,7 @@ mod links_tests;
 mod media;
 mod menu_settings;
 mod menus;
+mod messages;
 mod modes;
 mod name_dialog;
 mod new;
@@ -401,6 +403,8 @@ pub struct ClientApp {
     /// The activity panels' expanded outputs: their layouts and selections,
     /// kept while drawn.
     activity_outputs: activity::OutputCache,
+    /// The messages between agents, while a page shows them.
+    messages: messages::MessagesUi,
     /// Update sequence numbers applied this frame, acknowledged after drawing.
     seqs: Vec<u64>,
     /// Views (terminals, the Overview's preview) whose GPU state should be dropped.

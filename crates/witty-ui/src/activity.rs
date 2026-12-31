@@ -18,7 +18,9 @@ pub use row_text::{row_text, running_duration};
 
 #[cfg(test)]
 use witty_protocol::EntryStateView;
-use witty_protocol::{ActivityEntryView, ClientMsg, ServerMsg, TerminalId, TerminalView};
+use witty_protocol::{
+    ActivityEntryView, ClientMsg, MessagesStateView, ServerMsg, TerminalId, TerminalView,
+};
 
 /// An entry's output as this window has it.
 #[derive(Debug)]
@@ -299,7 +301,8 @@ impl PanelOpen {
             return open;
         }
         if has_agent(term, terminals) {
-            return agent_preference && commands(term, panels) > 0;
+            let holds = commands(term, panels) > 0 || messages(term, terminals) > 0;
+            return agent_preference && holds;
         }
         self.overrides.get(&term).copied().unwrap_or(false)
     }
@@ -351,13 +354,32 @@ pub fn commands<P: BuildHasher>(
     panels.get(&term).map_or(0, |p| p.entries().len())
 }
 
-/// The pill that toggles an agent panel: "1 command", "N commands".
+/// How many messages the agent in `term` wrote or received: 0 while messages are off for its kind.
 #[must_use]
-pub fn commands_pill(n: usize) -> String {
-    if n == 1 {
-        "1 command".to_owned()
-    } else {
-        format!("{n} commands")
+pub fn messages<S: BuildHasher>(
+    term: TerminalId,
+    terminals: &HashMap<TerminalId, TerminalView, S>,
+) -> usize {
+    let agent = terminals.get(&term).and_then(|v| v.agent.as_ref());
+    agent
+        .filter(|a| a.messages.state != MessagesStateView::Off)
+        .map_or(0, |a| {
+            usize::try_from(a.messages.count).unwrap_or(usize::MAX)
+        })
+}
+
+/// The text of the pill that toggles an agent panel: what the panel holds, "3 commands · 1 message".
+#[must_use]
+pub fn pill_text(commands: usize, messages: usize) -> String {
+    let count = |n: usize, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
+    match (commands, messages) {
+        (_, 0) => count(commands, "command"),
+        (0, _) => count(messages, "message"),
+        _ => format!(
+            "{} · {}",
+            count(commands, "command"),
+            count(messages, "message")
+        ),
     }
 }
 
@@ -392,8 +414,16 @@ mod tests {
 
     #[test]
     fn the_pill_counts_commands() {
-        assert_eq!(commands_pill(1), "1 command");
-        assert_eq!(commands_pill(3), "3 commands");
+        assert_eq!(pill_text(1, 0), "1 command");
+        assert_eq!(pill_text(3, 0), "3 commands");
+    }
+
+    #[test]
+    fn the_pill_counts_both() {
+        assert_eq!(pill_text(3, 0), "3 commands");
+        assert_eq!(pill_text(0, 2), "2 messages");
+        assert_eq!(pill_text(0, 1), "1 message");
+        assert_eq!(pill_text(3, 2), "3 commands · 2 messages");
     }
 
     #[test]

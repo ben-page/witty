@@ -358,6 +358,7 @@ fn ink_matrix(c: &ChromeColors) -> Vec<(&'static str, Color32, Vec<Color32>)> {
         c.card,
         c.card_header,
         c.card_hover,
+        c.menu_bar,
     ];
     let s = &c.status_text;
     vec![

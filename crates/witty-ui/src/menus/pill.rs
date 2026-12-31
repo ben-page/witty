@@ -1,16 +1,16 @@
 //! The "Witty mode" pill at the menu bar's right end, left of the Overview
 //! button: lit while Witty mode is on, an outline while it is off. A click is
 //! the Command that the Witty Mode entry runs. The focused agent's command
-//! count sits to its left when there is room.
+//! and message counts sit to its left when there is room.
 
 use egui::Ui;
 
 use super::bar::MenuPick;
 use super::overview_button::{OverviewButton, OverviewSizes, overview_button, overview_height};
-use crate::activity::commands_pill;
+use crate::activity::pill_text;
 use crate::chords::chord_label;
 use crate::chrome::ChromeColors;
-use crate::command::{Command, WindowFacts};
+use crate::command::{Command, PanelItem, WindowFacts};
 use crate::kept_text;
 
 /// The pill's text.
@@ -86,17 +86,19 @@ pub(super) fn witty_pill(
     response.clicked()
 }
 
-/// The focused agent's command count. The menu titles, Overview and Witty
-/// mode have first claim on the width, even as the count grows.
-fn activity_pill(ui: &mut Ui, colors: &ChromeColors, count: usize, open: bool) -> bool {
+/// The focused agent's command and message counts. The menu titles, Overview and Witty
+/// mode have first claim on the width, even as the counts grow.
+fn activity_pill(ui: &mut Ui, colors: &ChromeColors, panel: PanelItem) -> bool {
+    let open = panel.open;
+    let counts = (panel.agent_commands, panel.agent_messages);
     let tip = if open {
         "Hide the agent's activity panel"
     } else {
         "Show the agent's activity panel"
     };
     let font = egui::TextStyle::Button.resolve(ui.style());
-    let galley = kept_text::keyed(ui.ctx(), ("commands pill", count), &font, || {
-        commands_pill(count)
+    let galley = kept_text::keyed(ui.ctx(), ("activity pill", counts), &font, || {
+        pill_text(counts.0, counts.1)
     });
     let size = egui::vec2(galley.size().x + PAD_X * 2.0, overview_height(ui));
     if size.x > ui.available_width() {
@@ -168,12 +170,12 @@ pub(super) fn right_end(
             if witty_pill(ui, colors, on, tip) {
                 picked = Some(MenuPick::Run(Command::ToggleWittyMode));
             }
-            let count = cx.activity_panel.agent_commands;
-            if count > 0
+            let panel = cx.activity_panel;
+            if panel.agent_commands + panel.agent_messages > 0
                 && !overview.open
                 && !cx.scratch_has_keyboard
                 && let Some(term) = cx.focused
-                && activity_pill(ui, colors, count, cx.activity_panel.open)
+                && activity_pill(ui, colors, panel)
             {
                 picked = Some(MenuPick::Run(Command::ToggleActivityPanel(term)));
             }

@@ -1,14 +1,15 @@
-//! The activity panels: each terminal's panel model and whether its panel is
-//! open in this window. Held as `impl Mirror` blocks; the state itself
+//! The activity panels: each terminal's panel model, whether its panel is
+//! open in this window and on which page. Held as `impl Mirror` blocks; the state itself
 //! ([`Mirror`]'s `activity` field) stays in the parent.
 
 use std::collections::HashMap;
 
 use witty_config::{AGENT_PANELS, ActivityPanelSettings, AgentPanel};
-use witty_protocol::TerminalId;
+use witty_protocol::{MessagesStateView, MessagesView, TerminalId};
 
-use super::Mirror;
-use crate::activity::ActivityPanel;
+use super::{KeptPage, Mirror};
+use crate::activity::{ActivityPanel, commands, messages};
+use crate::messages::PanelPage;
 
 impl Mirror {
     /// Resolve the detected adapter for this pane, independent of focus.
@@ -84,7 +85,51 @@ impl Mirror {
             &self.activity.panels,
             self.panel_preference(term, settings),
         );
+        // A page nobody picked is worked out anew when the panel opens again.
+        if self.activity.pages.get(&term).is_some_and(|p| !p.picked) {
+            self.activity.pages.remove(&term);
+        }
         self.invalidate_layout();
         chosen
+    }
+
+    /// The messages of the agent in `term`; `None` for a shell, and while messages are off for the agent's kind.
+    pub(crate) fn agent_messages(&self, term: TerminalId) -> Option<&MessagesView> {
+        let agent = self.statuses.terminals.get(&term)?.agent.as_ref()?;
+        Some(&agent.messages).filter(|m| m.state != MessagesStateView::Off)
+    }
+
+    /// The page `term`'s panel shows: the kept one, or else the commands, unless its agent has messages and none. An
+    /// agent without messages, and a shell, have only the commands.
+    pub(crate) fn panel_page(&self, term: TerminalId) -> PanelPage {
+        if self.agent_messages(term).is_none() {
+            return PanelPage::Commands;
+        }
+        if let Some(kept) = self.activity.pages.get(&term) {
+            return kept.page;
+        }
+        let no_commands = commands(term, &self.activity.panels) == 0;
+        if no_commands && messages(term, &self.statuses.terminals) > 0 {
+            PanelPage::Messages
+        } else {
+            PanelPage::Commands
+        }
+    }
+
+    /// Keeps `page`, which the user picked, for `term`.
+    pub(crate) fn pick_panel_page(&mut self, term: TerminalId, page: PanelPage) {
+        self.activity
+            .pages
+            .insert(term, KeptPage { page, picked: true });
+    }
+
+    /// Keeps the page `term`'s panel shows while it stays open, so a command or a message that arrives switches none.
+    pub(crate) fn keep_shown_page(&mut self, term: TerminalId) {
+        if self.agent_messages(term).is_some() {
+            let page = self.panel_page(term);
+            let picked = false;
+            let kept = self.activity.pages.entry(term);
+            kept.or_insert(KeptPage { page, picked });
+        }
     }
 }

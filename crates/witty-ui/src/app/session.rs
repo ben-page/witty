@@ -32,6 +32,8 @@ impl ClientApp {
         self.removed.extend(self.mirror.reset());
         self.git.reset();
         self.activity_outputs = super::activity::OutputCache::default();
+        // The new server sends none until it is asked again.
+        self.messages = super::messages::MessagesUi::default();
         self.seqs.clear();
         self.forget_sent_hz();
         // The selection and every request about it, in one: the new server
@@ -206,6 +208,7 @@ impl ClientApp {
             msg @ (ServerMsg::Activity { term, .. } | ServerMsg::ActivityOutput { term, .. }) => {
                 self.activity_message(term, &msg);
             }
+            msg @ ServerMsg::AgentMessages { .. } => self.messages.apply(&msg),
             ServerMsg::ConsentRequest(v) => self.consent_request(v),
             ServerMsg::Overview(view) => self.overview_view(view),
             ServerMsg::NeedsYou { count } => self.needs_you(count),
@@ -306,8 +309,6 @@ impl ClientApp {
             // the ends, which arrive as `Incoming::End`, and `Exiting`, its flag); and a program's notification is
             // the tray's to show.
             ServerMsg::Welcome { .. }
-            // No page shows messages between agents, so no window subscribes.
-            | ServerMsg::AgentMessages { .. }
             | ServerMsg::Incompatible { .. }
             | ServerMsg::WindowClosed
             | ServerMsg::HandedOff

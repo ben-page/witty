@@ -111,6 +111,7 @@ impl ClientApp {
         self.chrome(ui);
         self.central(ui, frame.wgpu_render_state());
         self.dialogs();
+        self.sync_message_feed();
         self.draw_upgrade_overlay();
         self.send_focus_reports();
         self.draw_toasts(frame_start);

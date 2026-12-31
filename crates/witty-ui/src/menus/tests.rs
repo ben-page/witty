@@ -101,6 +101,7 @@ fn full(f: &Fixture) -> WindowFacts<'_> {
             open: true,
             too_narrow: false,
             agent_commands: 0,
+            agent_messages: 0,
         },
         has_workspace: true,
         window_mode: WindowMode::Window,
@@ -1129,6 +1130,7 @@ fn panel_item_says_when_the_terminal_is_too_narrow() {
         open,
         too_narrow,
         agent_commands: 0,
+        agent_messages: 0,
     };
     assert_eq!(panel_item_label(item(false, false)), "Activity panel");
     assert_eq!(panel_item_label(item(true, false)), "Activity panel");
@@ -2039,6 +2041,7 @@ const PANEL: PanelItem = PanelItem {
     open: false,
     too_narrow: false,
     agent_commands: 0,
+    agent_messages: 0,
 };
 
 /// The tab menu of the last of `tab_count` tabs, in `mode`, with the
@@ -2069,6 +2072,7 @@ fn the_activity_panel_check_reads_on_its_box() {
             open: true,
             too_narrow: false,
             agent_commands: 0,
+            agent_messages: 0,
         },
         ..full(&f)
     };
@@ -2357,6 +2361,7 @@ fn the_activity_panel_row_says_when_the_terminal_is_too_narrow() {
         open: true,
         too_narrow: true,
         agent_commands: 0,
+        agent_messages: 0,
     };
     let facts = WindowFacts {
         activity_panel: narrow,

@@ -293,7 +293,10 @@ fn the_content_height_tracks_the_text_once_laid_out() {
             .size()
             .y
     });
-    let estimated = o.outputs.content_height((term(), ENTRY)).expect("drawn");
+    let estimated = o
+        .outputs
+        .content_height(OutputId::Command(term(), ENTRY))
+        .expect("drawn");
     assert!(
         (estimated - whole).abs() < whole * 0.2,
         "estimated {estimated}, laid out {whole}"
@@ -305,7 +308,10 @@ fn the_content_height_tracks_the_text_once_laid_out() {
             break;
         }
     }
-    let height = o.outputs.content_height((term(), ENTRY)).expect("drawn");
+    let height = o
+        .outputs
+        .content_height(OutputId::Command(term(), ENTRY))
+        .expect("drawn");
     assert!(
         (height - whole).abs() < 0.01,
         "the content is {height} high, the text laid out whole {whole}"

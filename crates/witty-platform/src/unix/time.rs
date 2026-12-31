@@ -1,5 +1,6 @@
-//! Time: the monotonic clock as plain nanoseconds, and the next local midnight through the C library's time zone
-//! rules (`localtime_r`, `mktime`), so daylight saving changes and the user's `TZ` are honoured.
+//! Time: the monotonic clock as plain nanoseconds, and a moment's local date and time and the next local midnight
+//! through the C library's time zone rules (`localtime_r`, `mktime`), so daylight saving changes and the user's `TZ`
+//! are honoured.
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -20,6 +21,36 @@ pub fn monotonic_ns() -> u64 {
     secs.saturating_mul(NANOS).saturating_add(nanos)
 }
 
+/// A moment's date and time of day where the user is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct LocalTime {
+    /// The year.
+    pub year: i32,
+    /// The month, 1 to 12.
+    pub month: u8,
+    /// The day of the month, from 1.
+    pub day: u8,
+    /// The hour, 0 to 23.
+    pub hour: u8,
+    /// The minute, 0 to 59.
+    pub minute: u8,
+}
+
+/// `at` where the user is, or `None` when the C library cannot represent or convert it (before 1970 or beyond
+/// `time_t`).
+#[must_use]
+pub fn local_time(at: SystemTime) -> Option<LocalTime> {
+    let secs = at.duration_since(UNIX_EPOCH).ok()?.as_secs();
+    let tm = local_tm(nix::libc::time_t::try_from(secs).ok()?)?;
+    Some(LocalTime {
+        year: tm.tm_year.checked_add(1900)?,
+        month: u8::try_from(tm.tm_mon + 1).ok()?,
+        day: u8::try_from(tm.tm_mday).ok()?,
+        hour: u8::try_from(tm.tm_hour).ok()?,
+        minute: u8::try_from(tm.tm_min).ok()?,
+    })
+}
+
 /// The first local midnight after `now`, or `None` when the time is outside what the C library can represent
 /// (before 1970 or beyond `time_t`) or it cannot convert it.
 ///
@@ -34,9 +65,9 @@ pub fn next_local_midnight(now: SystemTime) -> Option<SystemTime> {
     (at > now).then_some(at)
 }
 
-/// `localtime_r(t)`, then `mktime` of the next day at 00:00:00 with daylight saving left to the C library.
+/// `localtime_r(t)`.
 #[allow(unsafe_code)]
-fn mktime_next_midnight(t: nix::libc::time_t) -> Option<nix::libc::time_t> {
+fn local_tm(t: nix::libc::time_t) -> Option<nix::libc::tm> {
     let mut tm = std::mem::MaybeUninit::<nix::libc::tm>::uninit();
     // SAFETY: `&t` is a valid `time_t` for the call, and `tm.as_mut_ptr()` points to writable storage for one
     // `tm`, which `localtime_r` fills in full when it returns non-null (it keeps no pointer to either argument).
@@ -45,7 +76,13 @@ fn mktime_next_midnight(t: nix::libc::time_t) -> Option<nix::libc::time_t> {
         return None;
     }
     // SAFETY: `localtime_r` returned non-null, so it initialised every field of `tm`.
-    let mut tm = unsafe { tm.assume_init() };
+    Some(unsafe { tm.assume_init() })
+}
+
+/// `localtime_r(t)`, then `mktime` of the next day at 00:00:00 with daylight saving left to the C library.
+#[allow(unsafe_code)]
+fn mktime_next_midnight(t: nix::libc::time_t) -> Option<nix::libc::time_t> {
+    let mut tm = local_tm(t)?;
     tm.tm_sec = 0;
     tm.tm_min = 0;
     tm.tm_hour = 0;
@@ -110,6 +147,27 @@ mod tests {
             }
             last = Some(midnight);
         }
+    }
+
+    #[test]
+    fn a_days_first_moment_is_its_midnight() {
+        let now = SystemTime::now();
+        for day in 0..24 {
+            // About a fortnight apart, so on both sides of a daylight saving change where there is one.
+            let at = now + Duration::from_hours(day * 15 * 24);
+            let midnight = next_local_midnight(at).expect("a midnight");
+            let first = local_time(midnight).expect("a local time");
+            let last = local_time(midnight - Duration::from_secs(1)).expect("a local time");
+            assert_ne!(first.day, last.day, "{first:?} {last:?}");
+            // A zone that changes its clocks at midnight starts that day at 1:00.
+            assert!(first.hour <= 1 && first.minute == 0, "{first:?}");
+            assert_eq!(last.minute, 59, "{last:?}");
+            assert!(
+                (1..=12).contains(&first.month) && first.year > 2025,
+                "{first:?}"
+            );
+        }
+        assert_eq!(local_time(UNIX_EPOCH - Duration::from_secs(1)), None);
     }
 
     #[test]

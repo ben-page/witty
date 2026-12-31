@@ -357,8 +357,10 @@ pub struct PanelItem {
     pub open: bool,
     /// It is open, but the terminal is too narrow to show it.
     pub too_narrow: bool,
-    /// Commands in a detected agent's panel. Zero hides the menu bar button.
+    /// Commands in a detected agent's panel. With no messages either, the menu bar button is hidden.
     pub agent_commands: usize,
+    /// Messages a detected agent wrote or received.
+    pub agent_messages: usize,
 }
 
 /// One workspace in the switcher, the Workspace menu and the palette.

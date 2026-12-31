@@ -168,6 +168,7 @@ impl Twins {
                     now: NOW,
                     covered: None,
                     outputs,
+                    messages: None,
                     out: PanelOutcome::default(),
                 };
                 let rect = panel_rect();

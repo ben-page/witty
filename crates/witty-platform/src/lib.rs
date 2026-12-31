@@ -75,7 +75,7 @@
 //! bytes of OS strings (it spawns through `portable-pty`), `witty-server` and
 //! `witty-agents`. The `unsafe` items
 //! are `dup_master_fd` and `attach_pty` (feature `pty`), the `pre_exec` hook of [`die_with_parent`], the
-//! `localtime_r`/`mktime` calls behind
+//! `localtime_r`/`mktime` calls behind [`local_time`] and
 //! [`next_local_midnight`] and, with feature `wayland`, the two
 //! foreign-pointer adoptions behind `WaylandSession::new` (eframe's
 //! `wl_display` and the window's `wl_surface`) and the libxkbcommon calls of
@@ -207,7 +207,7 @@ pub use unix::scope::SystemdScopes;
 #[cfg(all(unix, target_os = "linux"))]
 pub use unix::scope::{PLACE_LIMIT, ProcessScopes, ScopeError, ScopeLabel, spawn_placed};
 #[cfg(unix)]
-pub use unix::time::{monotonic_ns, next_local_midnight};
+pub use unix::time::{LocalTime, local_time, monotonic_ns, next_local_midnight};
 #[cfg(feature = "wayland")]
 pub use wayland::WaylandSession;
 #[cfg(feature = "window-session")]

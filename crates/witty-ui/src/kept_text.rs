@@ -99,10 +99,14 @@ enum Kind {
     Keyed,
     /// The text, cut to a room.
     Cut,
+    /// A caller's key for a text it builds, cut to a room.
+    KeyedCut,
+    /// A caller's key for a text it builds, wrapped at a room.
+    Wrapped,
 }
 
-/// The kept text of `kind` and `key` in `font`, cut to `room` (infinite: not
-/// cut): the store's, or `make`'s, whose text, width and cut are laid out and
+/// The kept text of `kind` and `key` in `font`, cut to or wrapped at `room`
+/// (infinite: neither): the store's, or `make`'s, whose text, width and cut are laid out and
 /// kept.
 fn kept(
     ctx: &Context,
@@ -113,6 +117,11 @@ fn kept(
     make: impl FnOnce() -> (String, Option<f32>, bool),
 ) -> CutText {
     let ppp = ctx.pixels_per_point();
+    let wrap = if matches!(kind, Kind::Wrapped) {
+        room
+    } else {
+        f32::INFINITY
+    };
     let mut id = DefaultHasher::new();
     (kind, key, font, room.to_bits(), ppp.to_bits()).hash(&mut id);
     let layout_key = LayoutKey {
@@ -126,8 +135,7 @@ fn kept(
         .lock()
         .get_or_layout(id.finish(), layout_key, || {
             let (text, width, cut) = make();
-            let galley =
-                ctx.fonts_mut(|f| f.layout_delayed_color(text, font.clone(), f32::INFINITY));
+            let galley = ctx.fonts_mut(|f| f.layout_delayed_color(text, font.clone(), wrap));
             CutText {
                 width: width.unwrap_or(galley.size().x),
                 galley,
@@ -166,13 +174,42 @@ pub(crate) fn cut(
     room: f32,
     glyph: impl Fn(char) -> f32,
 ) -> CutText {
-    let make = || {
-        let mut shown = String::new();
-        let cut = crate::elide::elide_into(text, room, &glyph, &mut shown);
-        let width = shown.chars().map(&glyph).sum();
-        (shown, Some(width), cut)
-    };
+    let make = || cut_to(text, room, &glyph);
     kept(ctx, Kind::Cut, text, font, room, make)
+}
+
+/// [`cut`] for a text that must be built, `key` and `make` as [`keyed`]'s.
+pub(crate) fn keyed_cut(
+    ctx: &Context,
+    key: impl Hash,
+    font: &FontId,
+    room: f32,
+    glyph: impl Fn(char) -> f32,
+    make: impl FnOnce() -> String,
+) -> CutText {
+    let make = || cut_to(&make(), room, &glyph);
+    kept(ctx, Kind::KeyedCut, key, font, room, make)
+}
+
+/// `text` cut to `room`, for [`kept`]: what is shown, its width and whether
+/// anything was cut.
+fn cut_to(text: &str, room: f32, glyph: &impl Fn(char) -> f32) -> (String, Option<f32>, bool) {
+    let mut shown = String::new();
+    let cut = crate::elide::elide_into(text, room, glyph, &mut shown);
+    let width = shown.chars().map(glyph).sum();
+    (shown, Some(width), cut)
+}
+
+/// [`keyed`], wrapped at `width` points.
+pub(crate) fn wrapped(
+    ctx: &Context,
+    key: impl Hash,
+    font: &FontId,
+    width: f32,
+    make: impl FnOnce() -> String,
+) -> Arc<Galley> {
+    let make = || (make(), None, false);
+    kept(ctx, Kind::Wrapped, key, font, width, make).galley
 }
 
 /// `Painter::text` for a kept text: the same rect, the same result.

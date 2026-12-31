@@ -41,7 +41,7 @@
 //! profiles resolved into launches (`profiles`), the menu bar as data with its
 //! chord letters (`menus::tree`), menu mode's keys (`menus::mode`), the
 //! workspace switcher's rules (`workspaces`), the activity panel's entries, row
-//! text and open state (`activity`), the Overview's rows, actions and outcomes
+//! text and open state (`activity`), the messages between agents (`messages`), the Overview's rows, actions and outcomes
 //! (`overview`), the system's fonts for what the chrome's fonts lack
 //! (`system_fonts`), the single-line text field (`line_field`) and its text
 //! drawn with a preedit (`field_text`), the search bar's query, matches and
@@ -135,6 +135,7 @@ mod line_field;
 mod line_text;
 mod links;
 mod menus;
+mod messages;
 mod mirror;
 mod new_button;
 mod overview;

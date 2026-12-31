@@ -1,4 +1,5 @@
-//! Drawing one activity panel: its header and its rows (mark, command,
+//! Drawing one activity panel: its header, with the switch between its pages
+//! where the agent can exchange messages, and its rows (mark, command,
 //! duration), with an expanded row's output drawn by the parent's `output`.
 //! Free functions over the parent's `PanelFrame` (what a panel reads) and
 //! `PanelOutcome` (what it reports); the parent loops over the open panels
@@ -20,7 +21,11 @@ use witty_protocol::EntryStateView;
 use super::PanelFrame;
 use super::output::output_ui;
 use crate::activity::{ActivityPanel, RowView, row_text, running_duration};
-use crate::chrome::EDGE_W;
+use crate::app::messages::panel::page_ui;
+use crate::chrome::segmented::segmented;
+use crate::chrome::{ChromeColors, EDGE_W};
+use crate::kept_text;
+use crate::messages::PanelPage;
 use crate::status::colours;
 
 /// The panel's header.
@@ -29,6 +34,13 @@ const HEADER: &str = "Agent activity";
 const PAD: f32 = 6.0;
 /// The space kept under the header, in points, beside the items' own spacing.
 const HEADER_GAP: f32 = 6.0;
+/// What the switch between the pages takes beside its names and their padding,
+/// in points.
+const SWITCH_EDGES: f32 = 8.0;
+/// The room the header keeps for the close button, in points.
+const CLOSE_W: f32 = 36.0;
+/// The space beside a page's name in a narrow panel, in points.
+const NARROW_PAD: f32 = 2.0;
 /// Width of a row's mark column, in points.
 const MARK_W: f32 = 18.0;
 /// Space between a row's command and its duration, in points.
@@ -69,7 +81,12 @@ pub(super) fn panel_ui(
     );
     ui.set_clip_rect(inner.intersect(ui.clip_rect()));
     ui.horizontal(|ui| {
-        ui.strong(HEADER);
+        match &f.messages {
+            Some((page, _)) => f.out.page = switch(ui, *page, f.colors),
+            None => {
+                ui.strong(HEADER);
+            }
+        }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if ui
                 .small_button("×")
@@ -81,12 +98,36 @@ pub(super) fn panel_ui(
         });
     });
     ui.allocate_space(vec2(0.0, HEADER_GAP));
+    if let Some((PanelPage::Messages, page)) = &mut f.messages {
+        f.out.ask = page_ui(&mut ui, page, f.colors, f.outputs, f.now);
+        return;
+    }
     match panel {
         Some(p) if p.entries().len() > 0 => rows_ui(&mut ui, p, f),
         _ => {
             ui.label(RichText::new("No commands yet.").color(f.colors.dim));
         }
     }
+}
+
+/// The switch between the panel's pages, `now` the shown one; the page picked.
+/// In a panel too narrow for it beside the close button its text is smaller and
+/// its segments closer.
+fn switch(ui: &mut Ui, now: PanelPage, colors: &ChromeColors) -> Option<PanelPage> {
+    let picked = ui.scope(|ui| {
+        // egui's buttons are in the body style.
+        let font = TextStyle::Body.resolve(ui.style());
+        let names = PanelPage::NAMES.map(|n| kept_text::text(ui.ctx(), n, &font).size().x);
+        let pad = ui.spacing().button_padding.x;
+        let wide = names.iter().sum::<f32>() + 4.0 * pad + SWITCH_EDGES;
+        if wide > ui.available_width() - CLOSE_W {
+            let small = TextStyle::Small.resolve(ui.style());
+            ui.style_mut().text_styles.insert(TextStyle::Body, small);
+            ui.spacing_mut().button_padding.x = NARROW_PAD;
+        }
+        segmented(ui, &PanelPage::NAMES, Some(now.index()), None, colors).picked
+    });
+    picked.inner.map(PanelPage::at)
 }
 
 /// The rows, newest at the bottom, following new rows unless the user has

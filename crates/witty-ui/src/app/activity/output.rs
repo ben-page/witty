@@ -1,5 +1,7 @@
 //! An expanded row's output: monospace text in its own scroll area, at most
-//! [`OUTPUT_MAX_H`] high, laid out only where that area's view shows it.
+//! [`OUTPUT_MAX_H`] high, laid out only where that area's view shows it; and
+//! the text of a message between agents, which its own list scrolls
+//! ([`OutputCache::message_ui`]) and which is laid out whole while it is in view.
 //!
 //! An answer is split once into chunks of whole lines (`chunks`), whatever the
 //! width; only a line far longer than any a log prints is cut, so every line
@@ -52,20 +54,47 @@ use egui::text_selection::CCursorRange;
 use egui::text_selection::text_cursor_state::char_index_from_byte_index;
 use egui::text_selection::visuals::paint_text_selection;
 use egui::{
-    CornerRadius, FontId, Frame, Galley, Margin, Rect, Role, ScrollArea, Sense, Ui, WidgetInfo,
-    vec2,
+    CornerRadius, FontId, Frame, Galley, Id, Margin, Pos2, Rect, Role, ScrollArea, Sense, Ui,
+    WidgetInfo, vec2,
 };
-use witty_protocol::TerminalId;
+use witty_protocol::{AgentMessageView, TerminalId};
 
 use super::PanelFrame;
 use crate::activity::{ActivityPanel, OutputView, RowView};
 use crate::galley_cache::{AtlasState, LayoutCache, LayoutKey};
+use crate::messages::MessageFeed;
 
 /// Most height of an expanded entry's output, in points.
 const OUTPUT_MAX_H: f32 = 300.0;
 
-/// An output: its terminal and entry.
-type OutputId = (TerminalId, u64);
+/// A text drawn here, by what it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(in crate::app) enum OutputId {
+    /// A command's output: its terminal and entry.
+    Command(TerminalId, u64),
+    /// A message between agents.
+    Message {
+        /// The terminal whose panel shows it, since two panels can show one
+        /// message; `None` on a page of all conversations.
+        place: Option<TerminalId>,
+        /// The message.
+        id: u64,
+    },
+}
+
+/// A chunk of an output: the output and the chunk's index.
+type ChunkId = (OutputId, usize);
+
+/// Where a text is drawn, and which of its chunks are laid out.
+#[derive(Clone, Copy)]
+enum Place {
+    /// Next in its `Ui`, as wide as that: the chunks in the view, while the
+    /// others count as their estimated heights.
+    Next,
+    /// From a point, so wide, as the widget of an id: every chunk, so its
+    /// height is exact.
+    At(Pos2, f32, Id),
+}
 
 /// The input the outputs' selections take in a frame.
 #[derive(Clone, Copy, Debug, Default)]
@@ -84,13 +113,13 @@ pub(in crate::app) enum OutputInput {
     },
 }
 
-/// The activity panels' expanded outputs: their chunks' layouts (kept while
+/// The activity panels' expanded outputs and messages: their chunks' layouts (kept while
 /// drawn, laid out again when the answer, width, scale, font or text color
 /// change or egui rebuilds its font atlas) and each output's chunks, heights
 /// and selection (kept while drawn).
 #[derive(Default)]
 pub(in crate::app) struct OutputCache {
-    galleys: LayoutCache<Arc<Galley>, (TerminalId, u64, usize)>,
+    galleys: LayoutCache<Arc<Galley>, ChunkId>,
     outputs: HashMap<OutputId, OutputState>,
     frame: u64,
     /// What this frame's pointer and Escape do to a selection.
@@ -146,16 +175,60 @@ impl OutputCache {
         self.galleys.end_frame(atlas);
     }
 
+    /// Draws message `id`'s text in `font` in `rect`, `view` (from the text's
+    /// top left) of it shown, with the selection, which the pointer and Escape
+    /// act on here. The whole text is laid out, so it is as high as
+    /// [`Self::message_height`] says. It takes no space in `ui`.
+    pub(in crate::app) fn message_ui(
+        &mut self,
+        ui: &mut Ui,
+        (rect, view): (Rect, Rect),
+        id: OutputId,
+        text: OutputView<'_>,
+        font: &FontId,
+    ) {
+        let place = Place::At(rect.min, rect.width(), ui.scope_id().with(id));
+        self.text_ui(ui, view, id, text, (font, place));
+    }
+
+    /// How high message `id`'s text is in `font`, `width` wide: laid out, or
+    /// taken from the cache.
+    pub(in crate::app) fn message_height(
+        &mut self,
+        ui: &Ui,
+        width: f32,
+        id: OutputId,
+        text: OutputView<'_>,
+        font: &FontId,
+    ) -> f32 {
+        let key = layout_key(ui, width, text, font);
+        let state = state_of(&mut self.outputs, self.frame, id, text);
+        state.refit(ui, Fit::of(&key));
+        let all = Rect::EVERYTHING;
+        state.place(ui, &mut self.galleys, (id, text.text), &key, all, 0.0)
+    }
+
+    /// The message shown at `place` that holds a selection, or a drag that
+    /// makes one. A text that is not drawn in a frame loses it.
+    pub(in crate::app) fn selected_message(&self, place: Option<TerminalId>) -> Option<u64> {
+        self.outputs.iter().find_map(|(&id, s)| match id {
+            OutputId::Message { place: at, id } if at == place => {
+                (s.dragging || s.selection.is_some()).then_some(id)
+            }
+            OutputId::Message { .. } | OutputId::Command(..) => None,
+        })
+    }
+
     /// Draws `output` (not empty) of output `id` in a scroll area's content
-    /// `ui`, whose view (in the content) is `view`: the chunks in it, and the
-    /// selection, which the pointer and Escape act on here.
+    /// `ui`, whose view (in the content) is `view`: the chunks `place` lays
+    /// out, and the selection, which the pointer and Escape act on here.
     fn text_ui(
         &mut self,
         ui: &mut Ui,
         view: Rect,
         id: OutputId,
         output: OutputView<'_>,
-        mono: &FontId,
+        (font, place): (&FontId, Place),
     ) {
         let Self {
             galleys,
@@ -164,28 +237,14 @@ impl OutputCache {
             input,
             ..
         } = self;
-        let state = outputs
-            .entry(id)
-            .or_insert_with(|| OutputState::new(output));
-        if state.fetch != output.fetch {
-            *state = OutputState::new(output);
-        }
-        state.frame = *frame;
+        let state = state_of(outputs, *frame, id, output);
         let text = output.text;
-        let width = ui.available_width();
-        let color = ui.visuals().text_color();
-        let key = LayoutKey {
-            fetch: output.fetch,
-            wrap_width: width,
-            ppp: ui.pixels_per_point(),
-            font: mono.clone(),
-            color,
+        let (width, laid) = match place {
+            Place::Next => (ui.available_width(), view),
+            Place::At(_, width, _) => (width, Rect::EVERYTHING),
         };
-        let fit = Fit {
-            width,
-            ppp: key.ppp,
-            font: mono.clone(),
-        };
+        let key = layout_key(ui, width, output, font);
+        let color = key.color;
 
         // Lay out the chunks in the view and a row beyond it, placing every
         // chunk at its height: as laid out, or estimated. The anchor (the
@@ -196,12 +255,12 @@ impl OutputCache {
         // by `shift`. A pass that changes the heights above that chunk again
         // places the view again.
         let anchor = state.anchor(view.top(), view.bottom());
-        state.refit(ui, fit);
+        state.refit(ui, Fit::of(&key));
         let moved = |s: &OutputState| anchor.map_or(0.0, |(k, y)| s.top(k) - y);
         let mut shift = moved(state);
         let mut y = 0.0;
         for _ in 0..3 {
-            y = state.place(ui, galleys, (id, text), &key, view, shift);
+            y = state.place(ui, galleys, (id, text), &key, laid, shift);
             let now = moved(state);
             if (now - shift).abs() < 0.01 {
                 break;
@@ -232,7 +291,14 @@ impl OutputCache {
                 .map(|(_, _, g)| g.size().x)
                 .fold(0.0, f32::max)
         };
-        let (rect, resp) = ui.allocate_exact_size(vec2(wide, y), sense);
+        let size = vec2(wide, y);
+        let (rect, resp) = match place {
+            Place::Next => ui.allocate_exact_size(size, sense),
+            Place::At(min, _, id) => {
+                let rect = Rect::from_min_size(min, size);
+                (rect, ui.interact(rect, id, sense))
+            }
+        };
         let origin = rect.min;
         resp.widget_info(|| WidgetInfo::labeled(Role::Label, ui.is_enabled(), text));
         select(ui, &resp, view, text, state, *input);
@@ -293,23 +359,26 @@ impl OutputCache {
         }
     }
 
-    /// The text an output's selection holds, read from `panels` (the
-    /// window's activity panels), if one has a non-empty selection and its
-    /// row still shows the answer the selection was made in: collapsed, or
-    /// fetched again and not yet drawn, it holds none. A press on an output ends
-    /// every other's selection (`select`), so at most one has one.
+    /// The text an output's or a message's selection holds, read from `panels`
+    /// (the window's activity panels) and `feed`, if one has a non-empty
+    /// selection and its row still shows the answer the selection was made in:
+    /// collapsed, or fetched again and not yet drawn, it holds none. A press on
+    /// an output ends every other's selection (`select`), so at most one has one.
     pub(in crate::app) fn selected_text<'a>(
         &self,
         panels: &'a HashMap<TerminalId, ActivityPanel>,
+        feed: &'a MessageFeed,
     ) -> Option<&'a str> {
-        self.outputs.iter().find_map(|(&(term, entry), s)| {
+        self.outputs.iter().find_map(|(&id, s)| {
             let bytes = s.selected()?;
-            let output = panels
-                .get(&term)?
-                .rows()
-                .find(|r| r.entry.id == entry)?
-                .output
-                .filter(|o| o.fetch == s.fetch)?;
+            let output = match id {
+                OutputId::Command(term, entry) => {
+                    let mut rows = panels.get(&term)?.rows();
+                    rows.find(|r| r.entry.id == entry)?.output
+                }
+                OutputId::Message { id, .. } => feed.message(id).map(|m| message_text(feed, m)),
+            };
+            let output = output.filter(|o| o.fetch == s.fetch)?;
             // A range that is not on character boundaries gives nothing.
             output.text.get(bytes)
         })
@@ -328,7 +397,7 @@ impl OutputCache {
 
     /// How many chunk layouts are cached: those drawn in the last frame.
     #[cfg(test)]
-    fn galleys(&self) -> usize {
+    pub(in crate::app) fn galleys(&self) -> usize {
         self.galleys.len()
     }
 
@@ -342,6 +411,47 @@ impl OutputCache {
     #[cfg(test)]
     fn content_height(&self, id: OutputId) -> Option<f32> {
         self.outputs.get(&id).map(|s| s.heights.iter().sum())
+    }
+}
+
+/// The text of `m`, of `feed`, as it is drawn here.
+pub(in crate::app) fn message_text<'a>(
+    feed: &MessageFeed,
+    m: &'a AgentMessageView,
+) -> OutputView<'a> {
+    OutputView {
+        text: &m.text,
+        truncated: false,
+        fetch: feed.generation(),
+    }
+}
+
+/// The state of text `id`, made anew when `output` is another answer, and kept
+/// for `frame`.
+fn state_of<'a>(
+    outputs: &'a mut HashMap<OutputId, OutputState>,
+    frame: u64,
+    id: OutputId,
+    output: OutputView<'_>,
+) -> &'a mut OutputState {
+    let state = outputs
+        .entry(id)
+        .or_insert_with(|| OutputState::new(output));
+    if state.fetch != output.fetch {
+        *state = OutputState::new(output);
+    }
+    state.frame = frame;
+    state
+}
+
+/// What `output`'s chunks are laid out with, `width` wide in `font`.
+fn layout_key(ui: &Ui, width: f32, output: OutputView<'_>, font: &FontId) -> LayoutKey {
+    LayoutKey {
+        fetch: output.fetch,
+        wrap_width: width,
+        ppp: ui.pixels_per_point(),
+        font: font.clone(),
+        color: ui.visuals().text_color(),
     }
 }
 
@@ -376,12 +486,12 @@ pub(super) fn output_ui(ui: &mut Ui, row: RowView<'_>, mono: &FontId, f: &mut Pa
             if output.text.is_empty() {
                 area.show(ui, |ui| ui.weak("No output."));
             } else {
-                let id = (term, row.entry.id);
+                let id = OutputId::Command(term, row.entry.id);
                 if let Some(offset) = f.outputs.take_offset(ui.ctx(), id) {
                     area = area.vertical_scroll_offset(offset);
                 }
                 let shown = area.show_viewport(ui, |ui, view| {
-                    f.outputs.text_ui(ui, view, id, output, mono);
+                    f.outputs.text_ui(ui, view, id, output, (mono, Place::Next));
                 });
                 f.outputs.drawn_in(id, shown.id);
             }

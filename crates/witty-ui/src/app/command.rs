@@ -299,7 +299,7 @@ impl ClientApp {
             has_selection: self.selection.is_some()
                 || self
                     .activity_outputs
-                    .selected_text(self.mirror.activity_panels())
+                    .selected_text(self.mirror.activity_panels(), self.messages.feed())
                     .is_some(),
             active_tab: self.active_tab_id(),
             tabs: ws.map_or(&[], |w| w.tabs.as_slice()),

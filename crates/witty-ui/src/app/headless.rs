@@ -143,6 +143,7 @@ impl ClientApp {
             git: super::git::GitUi::default(),
             mirror: crate::mirror::Mirror::default(),
             activity_outputs: super::activity::OutputCache::default(),
+            messages: super::messages::MessagesUi::default(),
             seqs: Vec::new(),
             removed: Vec::new(),
             sent_hz: None,

@@ -202,9 +202,10 @@ pub struct ChromeColors {
     /// `text` sits at the contrast floor on `selection`, so this reads level
     /// with `text` there.
     pub card_dim: Color32,
-    /// Each status's word and heading in the Overview: the marker's hue,
-    /// readable on `well`, `hover`, `selection`, `card`, `card_header` and
-    /// `card_hover`. The markers keep their own colours.
+    /// Each status's word and heading in the Overview, and a message's state
+    /// in the activity panel: the marker's hue, readable on `well`, `hover`,
+    /// `selection`, `card`, `card_header`, `card_hover` and `menu_bar`. The
+    /// markers keep their own colours.
     pub status_text: StatusInks,
     /// A warning's text (a notice in the Overview): egui's orange; readable on
     /// `well`, `hover`, `selection` and `popup`.
@@ -406,6 +407,7 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
         card_hover,
         git_panel,
         field,
+        menu_bar,
     ];
     ChromeColors {
         menu_bar: color32(menu_bar),

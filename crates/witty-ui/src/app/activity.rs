@@ -4,7 +4,8 @@
 //! is carved from its pane in `Mirror::lay_out`, so the terminal's grid
 //! (and the `Resize` it sends) already excludes it. The drawing of one panel
 //! is the child `panel`; this file holds the messages, the open/close glue,
-//! the menu bar's command count and the loop over the open panels.
+//! the menu bar's counts and the loop over the open panels. The panel of an
+//! agent that can exchange messages has a second page, which `messages` draws.
 //!
 //! Nothing here repaints on a timer except a visible running row, whose
 //! time so far is redrawn once a second.
@@ -18,17 +19,19 @@ use egui::{Rect, Ui};
 use witty_protocol::{ServerMsg, TerminalId};
 
 use self::panel::{panel_ui, unix_ms_now};
+use super::messages::panel::{Ask, PageFrame};
 use super::{ClientApp, Server};
-use crate::activity::{commands, has_agent};
+use crate::activity::{commands, has_agent, messages};
 use crate::chrome::ChromeColors;
 use crate::command::{Command, PanelItem};
 use crate::galley_cache::AtlasState;
+use crate::messages::PanelPage;
 
 mod output;
 mod panel;
 
-pub(super) use output::OutputCache;
 use output::OutputInput;
+pub(super) use output::{OutputCache, OutputId, message_text};
 
 /// How often a visible running row's time so far is redrawn.
 const RUNNING_TICK: Duration = Duration::from_secs(1);
@@ -45,6 +48,8 @@ struct PanelFrame<'a> {
     covered: Option<Rect>,
     /// The expanded outputs' layouts and selections.
     outputs: &'a mut OutputCache,
+    /// The agent's messages and the page shown, while its panel has both.
+    messages: Option<(PanelPage, PageFrame<'a>)>,
     out: PanelOutcome,
 }
 
@@ -57,6 +62,10 @@ struct PanelOutcome {
     close: bool,
     /// A running row is on screen.
     running_visible: bool,
+    /// The page picked in the header.
+    page: Option<PanelPage>,
+    /// What a click on the Messages page asked for.
+    ask: Option<Ask>,
 }
 
 impl ClientApp {
@@ -87,24 +96,27 @@ impl ClientApp {
             .activity_panel_open(term, &self.settings.get().activity_panel)
     }
 
-    /// The panel's menu state and the menu bar count for either state.
+    /// The panel's menu state and the menu bar counts for either state.
     /// A shell may retain entries after its agent exits.
     pub(super) fn activity_panel_item(&self, term: TerminalId) -> PanelItem {
         let open = self.activity_panel_open(term);
         let too_narrow = open
             && self.mirror.tab_panes().iter().any(|p| p.term == term)
             && !self.mirror.panels().iter().any(|(t, _)| *t == term);
-        let agent_commands = if self.mode.search().is_none_or(|bar| bar.term != term)
-            && has_agent(term, self.mirror.statuses())
-        {
-            commands(term, self.mirror.activity_panels())
+        let statuses = self.mirror.statuses();
+        let counted =
+            self.mode.search().is_none_or(|bar| bar.term != term) && has_agent(term, statuses);
+        let (agent_commands, agent_messages) = if counted {
+            let commands = commands(term, self.mirror.activity_panels());
+            (commands, messages(term, statuses))
         } else {
-            0
+            (0, 0)
         };
         PanelItem {
             open,
             too_narrow,
             agent_commands,
+            agent_messages,
         }
     }
 
@@ -152,13 +164,25 @@ impl ClientApp {
         let mut ticking = false;
         for i in 0..self.mirror.panels().len() {
             let (term, rect) = self.mirror.panels()[i];
+            self.mirror.keep_shown_page(term);
             let panel = self.mirror.activity_panels().get(&term);
+            let messages = self.mirror.agent_messages(term).map(|view| {
+                let (feed, list) = self.messages.page(term);
+                let page = PageFrame {
+                    term,
+                    view,
+                    feed,
+                    list,
+                };
+                (self.mirror.panel_page(term), page)
+            });
             let mut frame = PanelFrame {
                 term,
                 colors: &self.chrome,
                 now,
                 covered,
                 outputs: &mut self.activity_outputs,
+                messages,
                 out: PanelOutcome::default(),
             };
             panel_ui(ui, rect, side, panel, &mut frame);
@@ -174,6 +198,13 @@ impl ClientApp {
                     .and_then(|p| p.toggle(id))
             {
                 self.send(msg);
+            }
+            if let Some(page) = out.page {
+                self.mirror.pick_panel_page(term, page);
+                self.ctx.request_repaint();
+            }
+            if let Some(ask) = out.ask {
+                self.messages_asked(ask);
             }
         }
         self.activity_outputs.end_frame(|| AtlasState::of(ui.ctx()));

@@ -142,6 +142,7 @@ impl Out {
                         now: 0,
                         covered: None,
                         outputs,
+                        messages: None,
                         out: PanelOutcome::default(),
                     };
                     output_ui(ui, row, &mono, &mut f);
@@ -195,7 +196,11 @@ impl Out {
 
     /// The text the output's selection holds, which the Copy command copies.
     fn selected(&self) -> Option<&str> {
-        let bytes = self.outputs.outputs.get(&(term(), ENTRY))?.selected()?;
+        let bytes = self
+            .outputs
+            .outputs
+            .get(&OutputId::Command(term(), ENTRY))?
+            .selected()?;
         Some(&self.text()[bytes])
     }
 

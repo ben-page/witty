@@ -30,6 +30,7 @@ use witty_render::ViewKey;
 use crate::activity::{ActivityPanel, PanelOpen};
 use crate::command::tab_terms;
 use crate::context::TabDeco;
+use crate::messages::PanelPage;
 use crate::panes::{RatioOverrides, Separator};
 use crate::scratch::scratch_keyboard_after;
 use crate::scrollbar::Fade;
@@ -70,14 +71,24 @@ struct StatusState {
     visible: Vec<TerminalId>,
 }
 
-/// The window's activity panels: each terminal's entries and which panels
-/// are open (this window's process only, ADR-0014).
+/// The window's activity panels: each terminal's entries, which panels
+/// are open and on which page (this window's process only, ADR-0014).
 #[derive(Default)]
 struct ActivityState {
     /// Each terminal's panel model, created by its first `Activity`.
     panels: HashMap<TerminalId, ActivityPanel>,
     /// Which panels are open.
     open: PanelOpen,
+    /// The page of each agent's panel, once chosen or shown.
+    pages: HashMap<TerminalId, KeptPage>,
+}
+
+/// The page kept for a terminal's panel.
+#[derive(Clone, Copy)]
+struct KeptPage {
+    page: PanelPage,
+    /// The user picked it: it outlasts the panel's closing.
+    picked: bool,
 }
 
 /// The window's copy of the server's model, and the layout.
@@ -168,6 +179,7 @@ impl Mirror {
         self.statuses.seen_sent.retain(|t, _| live(*t));
         self.activity.panels.retain(|t, _| live(*t));
         self.activity.open.retain(live);
+        self.activity.pages.retain(|t, _| live(*t));
         self.resizes.retain(live);
         for &term in &ws.resize_after_return {
             self.resizes.forget(term);
@@ -582,12 +594,13 @@ mod tests {
             None,
             "no agent, or the scratch terminal"
         );
+        m.pick_panel_page(t, PanelPage::Messages);
         assert_eq!(m.size_to_send(t, (80, 24), false, None), Some((80, 24)));
         m.scroll_fade(t, 0);
     }
 
     /// Whether `t` still holds anything of [`fill`] and its status.
-    fn held(m: &Mirror, t: TerminalId) -> [bool; 8] {
+    fn held(m: &Mirror, t: TerminalId) -> [bool; 9] {
         [
             m.term(t).is_some(),
             m.is_busy(t),
@@ -597,6 +610,7 @@ mod tests {
             m.activity_panel_open(t, &witty_config::ActivityPanelSettings::default()),
             m.last_resize(t).is_some(),
             m.scroll_fades.contains_key(&t),
+            m.activity.pages.contains_key(&t),
         ]
     }
 
@@ -616,8 +630,8 @@ mod tests {
         }
         // The terminals in view (tab A and the scratch terminal) are marked seen.
         assert_eq!(m.seen_to_send(true).len(), 3);
-        assert_eq!(held(&m, term(2)), [true; 8]);
-        let scratch = [true, true, true, true, true, false, true, true];
+        assert_eq!(held(&m, term(2)), [true; 9]);
+        let scratch = [true, true, true, true, true, false, true, true, true];
         assert_eq!(
             held(&m, term(3)),
             scratch,
@@ -636,13 +650,16 @@ mod tests {
         assert_eq!(change.gone, [term(2)]);
         assert!(!change.workspace_changed);
         assert!(!change.scratch_shown);
-        assert_eq!(held(&m, term(2)), [false; 8], "2 is forgotten everywhere");
+        assert_eq!(held(&m, term(2)), [false; 9], "2 is forgotten everywhere");
         assert!(!m.in_workspace(term(2)));
         // A hidden scratch terminal is kept, and so is a terminal that moved tab.
         assert_eq!(held(&m, term(3)), scratch, "the hidden scratch terminal");
         assert!(m.in_workspace(term(3)));
         let moved = held(&m, term(4));
-        assert_eq!(moved, [true, true, true, false, true, true, true, true]);
+        assert_eq!(
+            moved,
+            [true, true, true, false, true, true, true, true, true]
+        );
         assert!(m.in_workspace(term(4)));
         // Its terminals: the hidden scratch terminal, then each tab's.
         let terms: Vec<_> = m.workspace_terms().collect();

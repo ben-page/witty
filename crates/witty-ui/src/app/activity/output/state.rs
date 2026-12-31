@@ -7,11 +7,10 @@ use std::sync::Arc;
 
 use egui::text_selection::text_cursor_state::byte_index_from_char_index;
 use egui::{FontId, Galley, Pos2, Rect, Ui, vec2};
-use witty_protocol::TerminalId;
 
 use super::chunks::{Chunk, split};
 use super::selection::Selection;
-use super::{OutputId, OutputView};
+use super::{ChunkId, OutputId, OutputView};
 use crate::galley_cache::{LayoutCache, LayoutKey};
 use crate::pointer::EdgeScroll;
 
@@ -22,6 +21,17 @@ pub(super) struct Fit {
     pub(super) width: f32,
     pub(super) ppp: f32,
     pub(super) font: FontId,
+}
+
+impl Fit {
+    /// What `key` lays chunks out for.
+    pub(super) fn of(key: &LayoutKey) -> Self {
+        Self {
+            width: key.wrap_width,
+            ppp: key.ppp,
+            font: key.font.clone(),
+        }
+    }
 }
 
 /// A chunk laid out this frame: its index, its top in the content and its
@@ -117,7 +127,7 @@ impl OutputState {
     pub(super) fn place(
         &mut self,
         ui: &Ui,
-        galleys: &mut LayoutCache<Arc<Galley>, (TerminalId, u64, usize)>,
+        galleys: &mut LayoutCache<Arc<Galley>, ChunkId>,
         (id, text): (OutputId, &str),
         key: &LayoutKey,
         view: Rect,
@@ -129,7 +139,7 @@ impl OutputState {
         let mut y = 0.0;
         for (i, c) in self.chunks.iter().enumerate() {
             if y <= hi && y + self.heights[i] >= lo {
-                let galley = galleys.get_or_layout((id.0, id.1, i), key.clone(), || {
+                let galley = galleys.get_or_layout((id, i), key.clone(), || {
                     let part = text[c.bytes.clone()].to_owned();
                     let (font, color) = (key.font.clone(), key.color);
                     ui.painter().layout(part, font, color, key.wrap_width)

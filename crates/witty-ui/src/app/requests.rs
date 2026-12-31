@@ -15,7 +15,7 @@ impl ClientApp {
     pub(super) fn copy(&mut self) {
         if let Some(text) = self
             .activity_outputs
-            .selected_text(self.mirror.activity_panels())
+            .selected_text(self.mirror.activity_panels(), self.messages.feed())
         {
             let text = text.to_owned();
             self.set_clipboard(CopyTarget::Clipboard, text);
