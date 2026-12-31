@@ -19,6 +19,8 @@ const PATH: &str = "/org/freedesktop/systemd1";
 const MANAGER: &str = "org.freedesktop.systemd1.Manager";
 /// The interface every unit object has.
 const UNIT: &str = "org.freedesktop.systemd1.Unit";
+/// The property that names the units whose stop or restart also stops this one.
+const PART_OF: &str = "PartOf";
 /// How long systemd waits for a stopping scope's processes before it kills them, in microseconds: what desktop
 /// application units have.
 const STOP_TIMEOUT_USEC: u64 = 10_000_000;
@@ -103,7 +105,7 @@ pub fn unit_part_of(c: &Connection, pid: u32, timeout: Duration) -> Result<Vec<S
         c,
         "Get",
         "ss",
-        vec![Value::Str(UNIT.to_owned()), Value::Str("PartOf".to_owned())],
+        vec![Value::Str(UNIT.to_owned()), Value::Str(PART_OF.to_owned())],
     )?;
     let what = "a PartOf that is not a list of strings";
     match reply.body.first() {
@@ -153,7 +155,7 @@ fn properties(r: &ScopeRequest<'_>, oom_policy: bool) -> Vec<Value> {
     }
     if !r.part_of.is_empty() {
         let units = r.part_of.iter().map(|u| text(u)).collect();
-        properties.push(("PartOf", Value::Array(Signature::fixed("s"), units)));
+        properties.push((PART_OF, Value::Array(Signature::fixed("s"), units)));
     }
     properties
         .into_iter()

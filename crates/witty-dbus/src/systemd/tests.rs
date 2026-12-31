@@ -262,6 +262,28 @@ fn part_of_is_read_from_the_units_object() {
 }
 
 #[test]
+fn both_part_of_calls_share_one_timeout() {
+    let bus = FakeBus::new();
+    let limit = Duration::from_secs(2);
+    let systemd = fake_systemd(&bus, |_| {
+        std::thread::sleep(Duration::from_millis(1500));
+        Reply::Ok(Signature::fixed("o"), vec![Value::Path(UNIT_OBJECT.into())])
+    });
+    systemd.handle(UNIT_OBJECT, |_| Reply::Ignore);
+    let c = bus.connect();
+    let started = Instant::now();
+    let read = unit_part_of(&c, 4321, limit);
+    let took = started.elapsed();
+    assert!(matches!(read, Err(DbusError::Timeout(_))), "{read:?}");
+    assert_eq!(calls_to_systemd(&bus).len(), 2, "the second call was made");
+    // A timeout of its own for the second call would end at 3.5 s or later.
+    assert!(
+        took < limit + Duration::from_secs(1),
+        "gave up after {took:?}"
+    );
+}
+
+#[test]
 fn pid_on_bus_is_the_buss_answer() {
     let bus = FakeBus::new();
     let c = bus.connect();
