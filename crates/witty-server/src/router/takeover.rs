@@ -25,12 +25,14 @@
 //!   too (its deadline and its repo lookup's answer are held), and any other start is refused (`Router::apply`). The
 //!   thread answers the new server's `Hello` and sends the state part.
 //! - **`AwaitingReady`**: the state part is sent; the new server takes the terminals from the keeper and builds them.
-//! - **`Released`**: `Ready` came. The listeners stopped accepting with their socket files kept, then every window,
+//! - **`Released`**: `Ready` came. The takeover thread closed the control socket before it said so, and opens it again
+//!   if an abort came first. The listeners stopped accepting with their socket files kept, the open questions of agents
+//!   ended and the messages between agents were saved (waited for, bounded, before `Released`), then every window,
 //!   and every window that waited to attach, was sent `Relaunch` (without the layout, one window; the others
 //!   `WindowClosed`; a tray helper that waited is cut) and given `RELAUNCH_FLUSH` to read it (one that relaunches at
 //!   once waits in the socket's queue for the new server), and `Released` sent (bounded); the router then ends
 //!   without dropping anything (`RouterEnd::HandedOver`), and the process exits 4 (`SERVER_HANDED_OVER`): no
-//!   terminal is ended, no state saved, a tab still waiting for its placement is not placed, and what was held is
+//!   terminal is ended, no other state saved, a tab still waiting for its placement is not placed, and what was held is
 //!   dropped (the new server closes a program this one reaped meanwhile, from its pidfd; a held orphan is one of the
 //!   terminals it took from the keeper, so only the copies here go).
 //!

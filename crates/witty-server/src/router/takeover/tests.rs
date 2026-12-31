@@ -37,6 +37,30 @@ impl RouterHarness {
         begin_handoff(self, 3_600_000)
     }
 
+    /// The new server is ready: this one hands over, and ends with this turn.
+    pub(in crate::router) fn finish_handoff(&mut self) {
+        let kept_layout = true;
+        self.msg(reports(PeerEvent::Ready { kept_layout }), self.r.now);
+        assert!(self.r.takeover.handed_over());
+    }
+
+    /// Listen on a socket in the folder returned, as a server that can hand itself over does.
+    pub(in crate::router) fn listen(&mut self) -> tempfile::TempDir {
+        let folder = tempfile::tempdir().expect("a folder");
+        let listener =
+            witty_platform::listen_at(&folder.path().join("server.sock")).expect("a socket");
+        let plan = crate::listener::ListenPlan {
+            router: crossbeam_channel::unbounded().0,
+            epoch: std::time::Instant::now(),
+            budget: crate::QueueBudget::default(),
+            latency: Arc::new(crate::latency::KeyStamps::new(false)),
+            shutdown: witty_platform::shutdown_listener,
+            handshake: crate::HANDSHAKE_TIMEOUT,
+        };
+        self.r.listening = Some(plan.start(listener).expect("listening"));
+        folder
+    }
+
     /// Fail the handoff, including replay of the commands it held.
     pub(in crate::router) fn fail_handoff(&mut self) {
         self.msg(reports(PeerEvent::Failed("no answer".into())), self.r.now);

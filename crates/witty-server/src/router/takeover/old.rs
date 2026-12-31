@@ -35,7 +35,7 @@ impl Router {
     /// one `PAUSE_WAIT` deadline, the second taking one last look a `WRITER_POLL` past it, and the pause ends by
     /// `PAUSE_WAIT` after it, so the turn blocks at most twice `PAUSE_WAIT` and one `WRITER_POLL`. Anything that fails
     /// before the thread runs is an abort.
-    pub(super) fn begin_takeover(&mut self, client: Vec<u8>, channel: SeqStream) {
+    pub(in crate::router) fn begin_takeover(&mut self, client: Vec<u8>, channel: SeqStream) {
         if self.takeover.state != TakeoverState::Idle || self.ending {
             // The keeper runs one upgrade at a time; dropping the channel tells the new server.
             tracing::warn!(
@@ -108,6 +108,7 @@ impl Router {
             saved,
             save_wait: STORE_WAIT,
             hold: self.takeover.hold.clone(),
+            control: self.control.clone(),
         };
         self.takeover.last_id += 1;
         let id = self.takeover.last_id;
@@ -235,9 +236,10 @@ impl Router {
         }
     }
 
-    /// `Ready` came: stops the listeners with their socket files kept, then sends every window, and every window
-    /// that waited to attach, its last message ([`relaunch_windows`](Self::relaunch_windows)), gives them
-    /// `RELAUNCH_FLUSH` to read it, and has the thread send `Released` (bounded). The router ends after this turn.
+    /// `Ready` came: stops the listeners with their socket files kept, saves the messages between agents, then sends
+    /// every window, and every window that waited to attach, its last message
+    /// ([`relaunch_windows`](Self::relaunch_windows)), gives them `RELAUNCH_FLUSH` to read it and that save
+    /// `STORE_WAIT` in all, and has the thread send `Released` (bounded). The router ends after this turn.
     pub(super) fn release_to_new_server(&mut self, kept_layout: bool) {
         let Some(handoff) = self.takeover.current.take() else {
             return;
@@ -254,8 +256,15 @@ impl Router {
             drop(listening.release());
         }
         drop(self.agents.release_hooks());
+        // The control socket is closed already (see `peer`), so nothing changes the messages after this.
+        let saved = self.leave_messages();
+        let saved_by = Instant::now() + STORE_WAIT;
         self.relaunch_windows(&handoff.exe, kept_layout);
         self.flush_relaunches();
+        // The new server reads them after `Released`.
+        if let Err(RecvTimeoutError::Timeout) = saved.recv_deadline(saved_by) {
+            tracing::warn!(wait = ?STORE_WAIT, "the messages between agents were not saved in time; the last may be lost");
+        }
         let _ = handoff.thread.release.send(());
         match handoff.thread.released.recv_timeout(RELEASED_WAIT) {
             Ok(true) => tracing::info!("handed over to the new build's server"),

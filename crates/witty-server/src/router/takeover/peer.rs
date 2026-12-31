@@ -1,9 +1,10 @@
 //! The takeover thread (`witty-takeover`): the older server's half of the takeover protocol
 //! (`witty_protocol::handoff`), on the channel the keeper paired with the new server. It holds no router state: it
 //! answers the new server's `Hello`, sends the state part, reads `Ready` or `Abort`, and on the router's word sends
-//! `Released`, reporting each step to the router ([`TakeoverMsg::Peer`]). Its reads and writes block: the router
-//! bounds every stage and, when a bound passes or it aborts, says `Abort` on the channel itself ([`say_abort`]) and
-//! shuts it down, which ends any read or write here at once.
+//! `Released`, reporting each step to the router ([`TakeoverMsg::Peer`]). It also closes the control socket on
+//! `Ready`, which can take a second, and opens it again if the router then gives the upgrade up. Its reads and writes
+//! block: the router bounds every stage and, when a bound passes or it aborts, says `Abort` on the channel itself
+//! ([`say_abort`]) and shuts it down, which ends any read or write here at once.
 
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::sync::Arc;
@@ -23,6 +24,7 @@ use witty_term::ports::SharedTerm;
 use super::TakeoverMsg;
 use crate::BUILD;
 use crate::router::RouterMsg;
+use crate::router::messages::ControlSocket;
 
 /// What the old server sends: its state as the upgrade began, and its listeners and locks.
 pub(super) struct Outgoing {
@@ -41,6 +43,8 @@ pub(super) struct Outgoing {
     /// Called after the new server's `Hello`, before the state part or `Refused` (`ServerConfig::takeover_hold`, a
     /// test seam; `None` in a shipped server).
     pub(super) hold: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// Let go of once the new server is ready, and taken again if the upgrade ends all the same.
+    pub(super) control: ControlSocket,
 }
 
 /// What the takeover thread tells the router.
@@ -48,7 +52,8 @@ pub(super) struct Outgoing {
 pub(crate) enum PeerEvent {
     /// The state part is sent (or refused: the new server speaks another version of it); `Ready` is next.
     StateSent,
-    /// The new server holds everything and is ready to take over.
+    /// The new server holds everything and is ready to take over. No agent's call is taken any more, and what became
+    /// of the last replies was reported before this.
     Ready {
         /// Whether it kept the layout it was sent.
         kept_layout: bool,
@@ -90,7 +95,7 @@ pub(super) fn spawn(
             let report = |event| {
                 let _ = router.send(RouterMsg::Takeover(TakeoverMsg::Peer { id, event }));
             };
-            if let Err(why) = converse(&channel, out, &report, &release_rx, &released_tx) {
+            if let Err(why) = converse(id, &channel, out, &report, &release_rx, &released_tx) {
                 report(PeerEvent::Failed(why));
             }
         })?;
@@ -99,12 +104,14 @@ pub(super) fn spawn(
 
 /// The conversation, from the new server's `Hello` to `Released`. `Err` says why it cannot go on.
 fn converse(
+    id: u64,
     channel: &SeqStream,
     out: Outgoing,
     report: &impl Fn(PeerEvent),
     release: &Receiver<()>,
     released: &Sender<bool>,
 ) -> Result<(), String> {
+    let control = out.control.clone();
     let mut buf = vec![0u8; TAKEOVER_MAX_PACKET];
     let proto = match recv(channel, &mut buf)? {
         Takeover::Hello { proto } => proto,
@@ -134,7 +141,10 @@ fn converse(
     }
     report(PeerEvent::StateSent);
     match recv(channel, &mut buf)? {
-        Takeover::Ready { kept_layout } => report(PeerEvent::Ready { kept_layout }),
+        Takeover::Ready { kept_layout } => {
+            control.release(id);
+            report(PeerEvent::Ready { kept_layout });
+        }
         Takeover::Abort { reason } => return Err(format!("the new server gave up: {reason}")),
         other => {
             return Err(format!(
@@ -150,6 +160,8 @@ fn converse(
             tracing::warn!(error = %e, "could not send Released");
         }
         let _ = released.send(sent.is_ok());
+    } else {
+        control.listen_again(id);
     }
     Ok(())
 }
@@ -252,9 +264,109 @@ fn recv(channel: &SeqStream, buf: &mut [u8]) -> Result<Takeover, String> {
 mod tests {
     #![allow(clippy::expect_used)]
 
+    use std::path::Path;
+
+    use witty_agents::{AgentCmd, AgentService, ControlSink};
+    use witty_core::{AdapterId, LaunchPlan, LaunchRequest};
     use witty_platform::seq_pair;
 
     use super::*;
+    use crate::router::RouterInbox;
+    use crate::router::agents::tests::Recorder;
+    use crate::router::test_support::LIVENESS;
+
+    /// An agent host that tells the router of the last lost reply as its control socket closes.
+    struct Host(Recorder, Sender<RouterMsg>);
+
+    /// What stands for that report.
+    fn lost_reply() -> RouterMsg {
+        RouterMsg::TermEvents(TerminalId::from(1))
+    }
+
+    impl AgentService for Host {
+        fn send(&self, cmd: AgentCmd) {
+            self.0.send(cmd);
+        }
+
+        fn launch_plan(&self, adapter: &AdapterId, req: &LaunchRequest) -> Option<LaunchPlan> {
+            self.0.launch_plan(adapter, req)
+        }
+
+        fn listen_control(&self, path: &Path, sink: Arc<dyn ControlSink>) -> bool {
+            self.0.listen_control(path, sink)
+        }
+
+        fn release_control(&self) {
+            self.0.release_control();
+            let _ = self.1.send(lost_reply());
+        }
+    }
+
+    /// Handoff 1 with a new server that is ready, once the router was told so: its thread, the host with the control
+    /// socket, and the new server's end of the channel.
+    fn ready() -> (Thread, Arc<Host>, SeqStream) {
+        let (ours, theirs) = seq_pair().expect("pair");
+        let (router, told) = crossbeam_channel::unbounded();
+        let host = Arc::new(Host(Recorder::default(), router.clone()));
+        let inbox = RouterInbox::new().sender();
+        let control = ControlSocket::new(host.clone(), Some("control.sock".into()), &inbox);
+        control.listen();
+        let null = || OwnedFd::from(std::fs::File::open("/dev/null").expect("/dev/null"));
+        let out = Outgoing {
+            layout: Vec::new(),
+            screens: Vec::new(),
+            fds: [null(), null(), null(), null()],
+            saved: crossbeam_channel::never(),
+            save_wait: Duration::ZERO,
+            hold: None,
+            control,
+        };
+        let thread = spawn(
+            1,
+            Arc::new(ours),
+            out,
+            router,
+            #[cfg(feature = "testing")]
+            false,
+        )
+        .expect("spawn");
+        let hello = Takeover::Hello {
+            proto: TAKEOVER_PROTO,
+        };
+        send(&theirs, &hello, &[]).expect("Hello");
+        let next = || told.recv_timeout(LIVENESS).expect("a report");
+        let step = |m| match m {
+            RouterMsg::Takeover(TakeoverMsg::Peer { event, .. }) => event,
+            _ => panic!("not a report of the thread"),
+        };
+        assert!(matches!(step(next()), PeerEvent::StateSent));
+        assert!(host.0.takes_calls(), "until the new server is ready");
+        send(&theirs, &Takeover::Ready { kept_layout: true }, &[]).expect("Ready");
+        assert!(matches!(next(), RouterMsg::TermEvents(_)), "the lost reply");
+        assert!(matches!(step(next()), PeerEvent::Ready { .. }));
+        (thread, host, theirs)
+    }
+
+    /// The router saves the messages when it is told `Ready`: no call may come after that, nor the news of a lost reply.
+    #[test]
+    fn the_control_socket_is_closed_before_the_router_hears_ready() {
+        let (thread, host, _theirs) = ready();
+        assert!(!host.0.takes_calls());
+        thread.release.send(()).expect("the thread waits");
+        assert_eq!(thread.released.recv_timeout(LIVENESS), Ok(true));
+        assert!(!host.0.takes_calls(), "it is the new server's");
+    }
+
+    /// A bound that passes, or a stop, as the new server says `Ready`: the old one serves on, with its control socket.
+    #[test]
+    fn an_abort_after_ready_opens_the_control_socket_again() {
+        let (thread, host, _theirs) = ready();
+        drop(thread.release);
+        // Disconnected as the thread ends.
+        let ended = thread.released.recv_timeout(LIVENESS);
+        assert_eq!(ended, Err(RecvTimeoutError::Disconnected));
+        assert!(host.0.takes_calls());
+    }
 
     /// Every chunk the old server sends of `bytes`, as the new one reads them.
     fn chunks_of(bytes: &[u8]) -> Vec<(usize, bool)> {

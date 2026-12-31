@@ -7,12 +7,13 @@ use witty_protocol::{
     AttachTo, ClientMsg, ConsentChoice, ConsentView, ServerMsg, WireText, WorkspaceTarget,
 };
 
+use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use parking_lot::Mutex;
 use witty_agents::conformance::{ExpectedService, agent_service_conformance};
-use witty_agents::{AgentCmd, AgentService};
+use witty_agents::{AgentCmd, AgentService, ControlSink};
 use witty_core::{AgentSessionId, LaunchPlan, LaunchRequest};
 
 use super::consent_view;
@@ -361,7 +362,7 @@ fn a_question_taken_for_a_window_already_gone_is_held_again() {
 
 /// Records the commands sent to the agent host; shared with the tests of `state` and `messages`.
 #[derive(Default)]
-pub(in crate::router) struct Recorder(Mutex<Vec<AgentCmd>>);
+pub(in crate::router) struct Recorder(Mutex<Vec<AgentCmd>>, AtomicBool);
 
 impl AgentService for Recorder {
     fn send(&self, cmd: AgentCmd) {
@@ -375,12 +376,26 @@ impl AgentService for Recorder {
     fn resume_command(&self, _: &AdapterId, session: &AgentSessionId) -> Option<Vec<String>> {
         Some(vec!["claude".into(), format!("--resume={session}")])
     }
+
+    fn listen_control(&self, _: &Path, _: Arc<dyn ControlSink>) -> bool {
+        self.1.store(true, Ordering::SeqCst);
+        false
+    }
+
+    fn release_control(&self) {
+        self.1.store(false, Ordering::SeqCst);
+    }
 }
 
 impl Recorder {
     /// Every command sent so far, taken.
     pub(in crate::router) fn take(&self) -> Vec<AgentCmd> {
         std::mem::take(&mut *self.0.lock())
+    }
+
+    /// Whether the control socket is open.
+    pub(in crate::router) fn takes_calls(&self) -> bool {
+        self.1.load(Ordering::SeqCst)
     }
 
     /// The `ConsentDropped` commands sent so far, taken with every other command.

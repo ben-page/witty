@@ -1443,6 +1443,8 @@ fn a_plain_start_holds_no_attach() {
     );
 }
 
+#[path = "upgrade_new/messages.rs"]
+mod messages;
 /// Real PTYs: the older server's terminal is a real program on a real PTY, its reader paused as the older server
 /// pauses it; the keeper hands the new server copies of its master and pidfd.
 #[path = "upgrade_new/real_pty.rs"]

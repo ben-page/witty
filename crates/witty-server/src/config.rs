@@ -4,6 +4,7 @@
 //! services a test or tool does without.
 
 use std::os::fd::OwnedFd;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -77,6 +78,9 @@ pub struct ServerConfig {
     /// set empty, so one inherited from the server's environment never
     /// leaks through).
     pub hook_socket: Option<String>,
+    /// Where agents' calls are taken, by [`agents`](Self::agents), once this server serves; `None` for nowhere. An
+    /// upgrade does not hand it over: the new server binds it after the older one let go of it.
+    pub control_socket: Option<PathBuf>,
     /// Starts the tray helper once the first window with a workspace
     /// attaches, and again when it leaves unannounced (bounded) or when a
     /// reload of `config.toml` turns it back on after a goodbye; `None` for
@@ -158,6 +162,7 @@ impl ServerConfig {
             agents: Arc::new(NoAgents),
             inbox: RouterInbox::new(),
             hook_socket: None,
+            control_socket: None,
             helper: None,
             keeper: Arc::new(NoKeeper),
             crash_protection_off: None,

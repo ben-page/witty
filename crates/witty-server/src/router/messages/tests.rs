@@ -6,3 +6,4 @@ mod following;
 mod notices;
 mod questions;
 mod rig;
+mod upgrade;

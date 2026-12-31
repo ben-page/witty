@@ -91,7 +91,7 @@ pub(crate) use dispatch::RouterMsg;
 use held_presses::HeldPresses;
 pub use inbox::RouterInbox;
 pub use messages::ControlEvents;
-use messages::Messages;
+use messages::{ControlSocket, Messages};
 pub(crate) use moment::Moment;
 pub(crate) use panics::panic_text;
 // The tests drive the loop a turn at a time.
@@ -217,6 +217,7 @@ pub(crate) struct Router {
     agents: Agents,
     /// Messages between agents.
     messages: Messages,
+    control: ControlSocket,
     /// The tray helper's launcher and launch bookkeeping.
     helper: Helper,
     /// The latency trace's key stamps (see `crate::latency`).
@@ -281,6 +282,7 @@ impl Router {
         let helper = Helper::new(cfg.helper, tx.clone(), false, cfg.intervals.helper_window);
         let tx_takeover = tx.clone();
         let tx_scanner = tx.clone();
+        let control = ControlSocket::new(Arc::clone(&cfg.agents), cfg.control_socket, &tx);
         let shells = Shells::new(cfg.integration_dir);
         let mut router = Self {
             listening: None,
@@ -327,6 +329,7 @@ impl Router {
             status: StatusTracker::new(now.at, cfg.intervals.busy_poll),
             agents: Agents::new(cfg.agents, cfg.hook_socket),
             messages: Messages::new(messages, cfg.settings.pause_after),
+            control,
             helper,
             latency,
             held_presses: HeldPresses::default(),
@@ -380,6 +383,8 @@ impl Router {
             let running = r.terminals.orphan_ids();
             r.keep_message_terminals(&running);
             r.restore_layouts();
+            // The saved agents are matched, so a caller is not taken for another.
+            r.control.listen();
             r.serve_loop()
         })
     }

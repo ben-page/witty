@@ -9,6 +9,7 @@
 //! Only a window's keys count as the user. What a program prints, and what is asked on the control socket, never do.
 
 mod replies;
+mod socket;
 mod state;
 #[cfg(test)]
 mod tests;
@@ -16,6 +17,7 @@ mod waiters;
 
 use std::time::{Duration, Instant};
 
+use crossbeam_channel::Receiver;
 use witty_agents::{
     AgentCmd, Caller, ConnectionId, ControlCall, ControlReply, ControlRequest, ReplySender,
 };
@@ -24,6 +26,7 @@ use witty_core::messaging::{
 };
 use witty_core::{AdapterId, AgentEvent, AgentSessionId, CallerId, TerminalId};
 
+pub(super) use socket::ControlSocket;
 pub use state::ControlEvents;
 pub(super) use state::Messages;
 
@@ -469,6 +472,16 @@ impl Router {
         if let Some(saved) = self.messages.take_unsaved() {
             self.persist.save_mailbox(saved);
         }
+    }
+
+    /// An upgrade's new server is ready: the open questions end here, and the messages are saved for it. The receiver is
+    /// answered once they are on disk.
+    pub(super) fn leave_messages(&mut self) -> Receiver<()> {
+        let now = self.now.unix_ms;
+        self.messages
+            .withdraw(now, Some(&Refusal::restarting()), |_| true);
+        self.save_messages();
+        self.persist.flushed()
     }
 
     /// The saved agents are matched with `live`, the terminals this server took over at its start, running.

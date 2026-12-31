@@ -45,12 +45,14 @@ tray helper.
 | main | Starting everything, then waiting for the router | The router's end |
 | `witty-router` | The model, the handles, every decision | The exit, or a hand-over to a newer build |
 | `witty-accept` | Accepting connections | The router stops it as the server exits, before any window is closed, or hands itself over |
-| `witty-persist` | Writing Recently closed and the layouts | The router's last save, waited for 5 s |
+| `witty-persist` | Writing Recently closed, the layouts and the messages between agents | The router's last save, waited for 5 s |
 | `witty-context` | Finding each terminal's git context (ADR-0028). It runs `git`, 2 s at most each | The router's end, waited for 3 s |
 | `witty-ctx-probe`, `witty-ctx-reap` | Calls that may hang on a dead disk: file checks, and the reaping of a killed `git`. The context thread stops waiting for them; with 16 stuck it starts no more | The context thread lets go of it, or, once given up, the call returns; the process is reaped |
 | `witty-agents` | The agent adapters' work (ADR-0019) | The server lets go of it |
 | `witty-agents-hooks`, `witty-agents-hook` | The hook socket; one thread per hook line, 64 at most, 2 s each | As above; the line is read |
 | `witty-agents-wake` | One command that tells an agent that a message waits for it (ADR-0022), 4 at most, 10 s each | The command ends, or is killed |
+| `witty-control` | Accepting the connections of agents and their tools (ADR-0022) | The server lets go of it, or an upgrade's new server is ready |
+| `witty-control-read`, `witty-control-write` | One each per connection, 320 at most: its requests, and the replies | The connection's end |
 | `witty-config-watch` | Rereading a changed `config.toml`; the `notify` crate has a thread of its own beside it | The server's end |
 | `witty-installed` | Looking up installed agents and shells at startup and on request, one scan at a time | The router drops the request channel and any active scan finishes |
 | `witty-keeper-link-read`, `witty-keeper-link-write` | The socket to the keeper | The connection's end |
@@ -207,4 +209,4 @@ writing to sockets. The others:
   another window and get it back without knowing. It then does not send its size again, and the terminal can keep
   the other window's.”
 - 2026-12-20 added the discovery worker to the table. The login shell and filesystem lookups run off the router.
-- 2026-12-30 (#136) added the threads that wake agents to the table.
+- 2026-12-30 (#136) added the threads that wake agents and those of the control socket to the table.

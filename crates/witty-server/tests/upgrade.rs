@@ -1275,6 +1275,8 @@ fn a_launch_pending_when_an_upgrade_begins_starts_no_terminal_until_it_ends() {
 /// held, not dropped. After an abort it is what a served window would have done.
 #[path = "upgrade/held.rs"]
 mod held;
+#[path = "upgrade/messages.rs"]
+mod messages;
 #[path = "upgrade/ops.rs"]
 mod ops;
 #[path = "upgrade/stop.rs"]

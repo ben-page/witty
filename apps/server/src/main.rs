@@ -103,7 +103,7 @@ mod tray_helper;
 mod upgrade;
 
 use std::os::fd::{AsFd, BorrowedFd};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Instant;
@@ -403,6 +403,10 @@ fn run_server(
     cfg.agents = agents;
     cfg.discovery = Some(discovery);
     cfg.inbox = inbox;
+    // Agents and their tools derive its path from the hook socket's, which their terminal names.
+    cfg.control_socket = hook_socket
+        .as_deref()
+        .map(|hooks| witty_agents::control_socket_beside(Path::new(hooks)));
     cfg.hook_socket = hook_socket;
     cfg.helper = tray_launcher(std::env::var("WITTY_TRAY").ok().as_deref());
     #[cfg(target_os = "linux")]

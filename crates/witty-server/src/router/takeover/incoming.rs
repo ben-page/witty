@@ -1,12 +1,12 @@
 //! The takeover thread of an upgrade's new server (`witty-takeover`): the newer server's half of the takeover protocol
-//! (`witty_protocol::handoff`), on the channel the keeper paired it with the older server. It holds no router state: it
-//! says `Hello`, receives the state part (or the older server's refusal of it, and then reads the layouts from disk),
-//! takes the terminals from the keeper and reports them; on the router's word it says `Ready`, waits for `Released`,
-//! then for the listeners (those handed over, or its own, bound once the older server has exited), and, holding them,
-//! installs this build's shell integration scripts, reporting each step ([`TakeoverMsg::Incoming`]). The older server's
-//! `Abort` ends the takeover wherever it comes; a channel it closed without one, its process gone after `Ready`, counts
-//! as `Released`. Its reads block: the router bounds each stage and shuts the channel down when a bound passes or it
-//! gives up, which ends a read here at once.
+//! (`witty_protocol::handoff`), on the channel the keeper paired it with the older server. It holds no router state:
+//! it says `Hello`, receives the state part (or the older server's refusal of it, and then reads the layouts from
+//! disk), takes the terminals from the keeper and reports them; on the router's word it says `Ready`, waits for
+//! `Released`, then for the listeners (those handed over, or its own, bound once the older server has exited), and,
+//! holding them, installs this build's shell integration scripts and reads the messages between agents, reporting each
+//! step ([`TakeoverMsg::Incoming`]). The older server's `Abort` ends the takeover wherever it comes; a channel it
+//! closed without one, its process gone after `Ready`, counts as `Released`. Its reads block: the router bounds each
+//! stage and shuts the channel down when a bound passes or it gives up, which ends a read here at once.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -16,6 +16,7 @@ use std::thread;
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, Sender};
+use witty_core::messaging::SavedMailbox;
 use witty_core::{SavedLayout, TerminalId};
 use witty_platform::{ProcessHandle, SeqStream, listener_from_fd, recv_with_fds};
 use witty_protocol::WireText;
@@ -24,7 +25,7 @@ use witty_pty::IntegrationDir;
 
 use super::TakeoverMsg;
 use super::peer::send;
-use crate::persist::{LayoutLoader, STORE_WAIT};
+use crate::persist::{Loader, STORE_WAIT};
 use crate::router::RouterMsg;
 use crate::{
     BindOwn, InstallIntegration, Listeners, Orphan, ServerLocks, TakeoverStage, TerminalKeeper,
@@ -49,6 +50,8 @@ pub(crate) enum IncomingEvent {
     Bound {
         listeners: Result<Listeners, String>,
         integration: Option<IntegrationDir>,
+        /// The messages between agents as the older server saved them last, or why they could not be read.
+        mailbox: Result<SavedMailbox, String>,
     },
     /// The takeover cannot go on: the older server said `Abort`, closed the channel or broke the protocol.
     Failed(String),
@@ -97,7 +100,7 @@ pub(super) struct Context {
     /// The takeover version to say in `Hello` and expect in `Welcome` (`Upgrade::speaks`).
     pub(super) speaks: u32,
     pub(super) keeper: Arc<dyn TerminalKeeper>,
-    pub(super) loader: LayoutLoader,
+    pub(super) loader: Loader,
     pub(super) bind_own: BindOwn,
     /// Installs the shell integration scripts, once the listeners are this server's.
     pub(super) install_integration: InstallIntegration,
@@ -166,7 +169,7 @@ fn converse(
                 ours = cx.speaks,
                 "the old server speaks another state part; the layouts come from disk, the screens start blank"
             );
-            let disk = cx.loader.load(STORE_WAIT);
+            let disk = cx.loader.layouts(STORE_WAIT);
             (LayoutIn::Disk(disk), BTreeMap::new(), None)
         }
         Some((other, _)) => {
@@ -234,9 +237,12 @@ fn converse(
         Ok(_) => (cx.install_integration)(),
         Err(_) => None,
     };
+    // The older server took messages for as long as it served, long after this one first read them.
+    let mailbox = cx.loader.mailbox(STORE_WAIT);
     report(IncomingEvent::Bound {
         listeners: bound,
         integration,
+        mailbox,
     });
     Ok(())
 }

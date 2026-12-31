@@ -28,6 +28,8 @@ enum Save {
     Flush(Sender<()>),
     /// Answered with the layouts on disk, once every save queued before it is written.
     Load(Sender<Result<SavedLayout, StoreError>>),
+    /// The same with the messages on disk.
+    LoadMailbox(Sender<Result<SavedMailbox, StoreError>>),
 }
 
 /// Writes Recently closed lists to a [`SessionStore`], saved workspace layouts to a [`LayoutStore`] and the
@@ -72,7 +74,7 @@ impl PersistWriter {
                     // Only the newest save of each kind matters.
                     let (mut recent, mut layout, mut flushes) = (None, None, Vec::new());
                     let mut mail = None;
-                    let mut loads = Vec::new();
+                    let (mut loads, mut mail_loads) = (Vec::new(), Vec::new());
                     for save in std::iter::once(first).chain(rx.try_iter()) {
                         match save {
                             Save::Recent(items) => recent = Some(items),
@@ -80,6 +82,7 @@ impl PersistWriter {
                             Save::Mailbox(m) => mail = Some(m),
                             Save::Flush(done) => flushes.push(done),
                             Save::Load(answer) => loads.push(answer),
+                            Save::LoadMailbox(answer) => mail_loads.push(answer),
                         }
                     }
                     if let Some(items) = recent {
@@ -96,6 +99,9 @@ impl PersistWriter {
                     }
                     for answer in loads {
                         let _ = answer.send(layouts.load());
+                    }
+                    for answer in mail_loads {
+                        let _ = answer.send(mailbox.load());
                     }
                 }
             })?;
@@ -131,10 +137,10 @@ impl PersistWriter {
         flushed
     }
 
-    /// Reads the layouts from disk on the writer thread, after every save queued before: what an upgrade's new
-    /// server restores when the older server sent none (ADR-0037, fallback step 3). Callable from any thread.
-    pub(crate) fn loader(&self) -> LayoutLoader {
-        LayoutLoader(self.tx.clone())
+    /// Reads from disk on the writer thread, after every save queued before: for an upgrade's new server. Callable from
+    /// any thread.
+    pub(crate) fn loader(&self) -> Loader {
+        Loader(self.tx.clone())
     }
 
     fn queue(&self, save: Save) {
@@ -166,20 +172,35 @@ impl PersistWriter {
     }
 }
 
-/// Reads the layouts on the persist thread ([`PersistWriter::loader`]).
-pub(crate) struct LayoutLoader(Option<Sender<Save>>);
+/// Reads what is on disk on the persist thread ([`PersistWriter::loader`]).
+pub(crate) struct Loader(Option<Sender<Save>>);
 
-impl LayoutLoader {
-    /// The layouts on disk, waiting at most `wait` for the writer thread. `Err` says why there are none.
-    pub(crate) fn load(&self, wait: Duration) -> Result<SavedLayout, String> {
+impl Loader {
+    /// The layouts, which the new server restores when the older one sent none (ADR-0037, fallback step 3), waiting at
+    /// most `wait` for the writer thread. `Err` says why there are none.
+    pub(crate) fn layouts(&self, wait: Duration) -> Result<SavedLayout, String> {
+        self.ask(Save::Load, "layouts", wait)
+    }
+
+    /// The messages between agents, as [`layouts`](Self::layouts) reads the layouts.
+    pub(crate) fn mailbox(&self, wait: Duration) -> Result<SavedMailbox, String> {
+        self.ask(Save::LoadMailbox, "messages", wait)
+    }
+
+    fn ask<T>(
+        &self,
+        load: impl FnOnce(Sender<Result<T, StoreError>>) -> Save,
+        what: &str,
+        wait: Duration,
+    ) -> Result<T, String> {
         let (answer, loaded) = bounded(1);
-        let sent = self.0.as_ref().map(|tx| tx.send(Save::Load(answer)));
+        let sent = self.0.as_ref().map(|tx| tx.send(load(answer)));
         if !matches!(sent, Some(Ok(()))) {
             return Err("the persist thread is gone".to_owned());
         }
         match loaded.recv_timeout(wait) {
-            Ok(layout) => layout.map_err(|e| e.to_string()),
-            Err(_) => Err(format!("the layouts were not read within {wait:?}")),
+            Ok(loaded) => loaded.map_err(|e| e.to_string()),
+            Err(_) => Err(format!("the {what} were not read within {wait:?}")),
         }
     }
 }
@@ -388,7 +409,8 @@ mod tests {
 
     impl MailboxStore for Mailboxes {
         fn load(&self) -> Result<SavedMailbox, StoreError> {
-            Ok(SavedMailbox::default())
+            let last = self.0.lock().expect("mailboxes").last().cloned();
+            Ok(last.unwrap_or_default())
         }
         fn save(&self, mailbox: &SavedMailbox) -> Result<(), StoreError> {
             self.0.lock().expect("mailboxes").push(mailbox.clone());
@@ -401,6 +423,21 @@ mod tests {
             last_message,
             ..SavedMailbox::default()
         }
+    }
+
+    /// What an upgrade's new server reads is what was saved last, not what it began with.
+    #[test]
+    fn the_messages_are_read_after_the_saves_queued_before() {
+        let (store, _seen, _started, _gate) = store();
+        let w = PersistWriter::spawn(
+            Box::new(store),
+            Box::new(Layouts::default()),
+            Box::new(Mailboxes::default()),
+            LONG,
+        )
+        .expect("spawn");
+        w.save_mailbox(mailbox(3));
+        assert_eq!(w.loader().mailbox(LIVENESS), Ok(mailbox(3)));
     }
 
     #[test]

@@ -123,6 +123,8 @@ pub(in crate::router) struct Messages {
     /// Something changed since the last save.
     pub(super) unsaved: bool,
     phase: Phase,
+    /// The limit of every pair, for a mailbox that is loaded later.
+    pause_after: u8,
 }
 
 /// What of its work the mailbox does now.
@@ -148,11 +150,19 @@ impl Messages {
             wake_at: None,
             unsaved: false,
             phase: Phase::Serving,
+            pause_after,
         }
+    }
+
+    /// The older server saved the messages once more, as `saved`, after this one read them. Called before any agent is
+    /// followed.
+    pub(in crate::router) fn reload(&mut self, saved: SavedMailbox) {
+        self.mailbox = Mailbox::restore(saved, self.pause_after);
     }
 
     /// Changes the limit of every pair ([`Mailbox::set_pause_after`]).
     pub(in crate::router) fn set_pause_after(&mut self, n: u8) {
+        self.pause_after = n;
         self.mailbox.set_pause_after(n);
     }
 
@@ -416,7 +426,7 @@ impl Messages {
     }
 
     /// Ends the questions `which` picks unanswered, telling each one's connection `why` unless that has ended.
-    fn withdraw(
+    pub(super) fn withdraw(
         &mut self,
         now: UnixMillis,
         why: Option<&Refusal>,

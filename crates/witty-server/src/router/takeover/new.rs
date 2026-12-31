@@ -1,8 +1,9 @@
 //! The newer server's side of an upgrade (see `takeover`): started by the keeper to take over from an older build's
-//! server, it receives the state part on the takeover thread (`incoming`), builds every terminal the keeper hands
-//! over paused with its screen, restores the layout keeping every id, says `Ready`, and on `Released` resumes the
-//! terminals and listens on the listeners it was handed (or binds its own). Until then it accepts no connection and
-//! reads no terminal, and saves nothing: the older server's files are what an abort leaves.
+//! server, it receives the state part on the takeover thread (`incoming`), builds every terminal the keeper hands over
+//! paused with its screen, restores the layout keeping every id, says `Ready`, and on `Released` resumes the
+//! terminals, listens on the listeners it was handed (or binds its own), goes on with the messages between agents as
+//! the older server saved them last, and binds the control socket. Until then it accepts no connection and reads no
+//! terminal, and saves nothing: the older server's files are what an abort leaves.
 //!
 //! The fallback steps, decided here:
 //! 1. **Full**: the layout decodes: it is restored, each terminal with its screen. `Ready.kept_layout` is true.
@@ -36,6 +37,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Sender, bounded};
+use witty_core::messaging::SavedMailbox;
 use witty_core::{
     Effect, LayoutDecodeError, SavedLayout, SavedPane, SavedTerminal, TerminalId, WorkspaceId,
 };
@@ -171,7 +173,8 @@ impl Router {
             IncomingEvent::Bound {
                 listeners: Ok(listeners),
                 integration,
-            } => self.take_over_listening(listeners, integration),
+                mailbox,
+            } => self.take_over_listening(listeners, integration, mailbox),
             IncomingEvent::Bound {
                 listeners: Err(why),
                 ..
@@ -323,11 +326,17 @@ impl Router {
         Ok(kept)
     }
 
-    /// The older server let go of everything and `listeners` are this server's: new shells load the shell
-    /// integration scripts `integration` installed, every terminal resumes, the listening starts, a plain attach
-    /// waits for the relaunched windows (`reattach`), the fresh shells start and the keeper is told. A listener that
-    /// cannot start is an abort, though nothing is told to the older server, which has gone.
-    fn take_over_listening(&mut self, listeners: Listeners, integration: Option<IntegrationDir>) {
+    /// The older server let go of everything and `listeners` are this server's: new shells load the shell integration
+    /// scripts `integration` installed, every terminal resumes, the listening starts, a plain attach waits for the
+    /// relaunched windows (`reattach`), the messages between agents go on from `mailbox`, the fresh shells start and
+    /// the keeper is told. A listener that cannot start is an abort, though nothing is told to the older server, which
+    /// has gone.
+    fn take_over_listening(
+        &mut self,
+        listeners: Listeners,
+        integration: Option<IntegrationDir>,
+        mailbox: Result<SavedMailbox, String>,
+    ) {
         let Some(mut incoming) = self.takeover.incoming.take() else {
             return;
         };
@@ -368,7 +377,7 @@ impl Router {
             }
         }
         self.layouts.unhold(self.now.at);
-        self.keep_message_terminals(&incoming.taken);
+        self.take_over_messages(mailbox, &incoming.taken);
         self.no_client_until = incoming.no_client.and_then(|d| self.now.at.checked_add(d));
         // The older server's windows relaunch to the workspaces they showed: a plain attach must not take one first.
         self.begin_reattach(std::mem::take(&mut incoming.reattach));
@@ -385,6 +394,20 @@ impl Router {
             tracing::info!("listening; the stop asked while binding goes ahead");
             self.takeover.stop_due = true;
         }
+    }
+
+    /// Goes on with the messages between agents as the older server left them, `saved`, for the agents in the terminals
+    /// `taken`, and takes the agents' calls from now on. When they cannot be read, what this server read at its start
+    /// is the best there is.
+    fn take_over_messages(&mut self, saved: Result<SavedMailbox, String>, taken: &[TerminalId]) {
+        match saved {
+            Ok(saved) => self.messages.reload(saved),
+            Err(why) => {
+                tracing::warn!(why, "the last messages between agents may be lost");
+            }
+        }
+        self.keep_message_terminals(taken);
+        self.control.listen();
     }
 
     /// A stop asked while taking over: `true` when it is kept until the listening starts (`Released` came, see the

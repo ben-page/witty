@@ -10,11 +10,16 @@
 
 mod support;
 
+use std::path::Path;
+
 use support::upgrade::window::Window;
 use support::upgrade::{
     Cleanup, LIVENESS, cmdline, logs, old_server, server_at, server_log, starter, stdout,
 };
 use support::{Stray, keeper_log, require_client, require_keeper, runtime_dir};
+use witty_agents::{Caller, ControlClient, ControlReply, ControlRequest};
+use witty_core::{AdapterId, ConsentState, ConsentStore};
+use witty_persist::JsonConsentStore;
 use witty_protocol::ServerMsg;
 
 /// A `--take-over` server with nothing to take over from (no server runs, as when the keeper restarts a crashed
@@ -101,6 +106,52 @@ fn an_upgrade_takes_the_old_servers_terminal_over() {
         shell_pid,
         "the new server's terminal runs the shell from before the upgrade"
     );
+    assert!(new.stop(LIVENESS), "the new server kept running");
+    assert!(keeper.exits_within(LIVENESS), "{}", keeper_log(tmp.path()));
+}
+
+/// The code of the server's refusal when a process that is no agent's lists the agents as `adapter`.
+fn refused(runtime: &Path, adapter: &str) -> String {
+    let hooks = runtime.join("witty").join("hooks.sock");
+    let control = witty_agents::control_socket_beside(&hooks);
+    let mut c = ControlClient::connect(&control, LIVENESS).expect("the control socket");
+    let caller = Caller {
+        adapter: adapter.to_owned(),
+        terminal: Some(1),
+        thread: None,
+    };
+    c.send(&ControlRequest::List { caller }).expect("send");
+    match c.recv().expect("a reply") {
+        ControlReply::Error { code, .. } => code,
+        other => panic!("not refused: {other:?}"),
+    }
+}
+
+/// Agents can call the server from its start on, and its successor after an upgrade: only those the user allowed to
+/// exchange messages, and only from their own terminal.
+#[test]
+fn the_control_socket_is_served_before_and_after_an_upgrade() {
+    require_keeper();
+    require_client();
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let runtime = runtime_dir(tmp.path(), "run");
+    let state = tmp.path().join("state").join("witty");
+    std::fs::create_dir_all(&state).expect("the state folder");
+    let claude = AdapterId::new("claude-code").expect("adapter id");
+    JsonConsentStore::messaging(&state)
+        .save(&[(claude, ConsentState::Added)])
+        .expect("the user's answer");
+    let (mut sandbox, old_pid, _old, _window) = old_server(tmp.path(), &runtime);
+    let keeper = sandbox.keeper();
+    assert_eq!(refused(&runtime, "claude-code"), "not_the_agent");
+    assert_eq!(refused(&runtime, "codex"), "kind_off");
+
+    let out = starter(tmp.path(), &runtime, &[]);
+    let done = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{done}{}", logs(tmp.path()));
+    let (_, new) = server_at(&runtime, Some(old_pid));
+    assert_eq!(refused(&runtime, "claude-code"), "not_the_agent");
+    assert_eq!(refused(&runtime, "codex"), "kind_off");
     assert!(new.stop(LIVENESS), "the new server kept running");
     assert!(keeper.exits_within(LIVENESS), "{}", keeper_log(tmp.path()));
 }

@@ -1,6 +1,6 @@
 # 0055. The upgrade as built
 
-- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516, #520, #523); revised 2026-12-15 (#577, #580, #661, #646, #644, #660, #669, #604, #671, #674, #647, #658); revised 2026-12-16 (#185, #412); revised 2026-12-17 (#695, #703)
+- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516, #520, #523); revised 2026-12-15 (#577, #580, #661, #646, #644, #660, #669, #604, #671, #674, #647, #658); revised 2026-12-16 (#185, #412); revised 2026-12-17 (#695, #703); revised 2026-12-30 (#136)
 - Date: 2026-12-13
 - Deciders: owner, Claude session
 
@@ -36,6 +36,14 @@ what is saved each workspace's, tab's and terminal's id, which every restore kee
   them to the router, so before any shell of its own starts; starting as a plain server (nothing to take over from),
   once its locks are taken; answered `Busy`, never. An upgrade that aborts leaves the old build's scripts under the
   old server's shells.
+- **The messages between agents go through their file, and the control socket is not handed over (#136).** The old
+  server answers agents' calls until the upgrade begins and refuses them while it runs. On `Ready` its takeover thread
+  closes the control socket, which removes the file and ends every waiting connection. The router then ends the open
+  questions, saves the messages and waits for that save before `Released`. The new server read the messages when it
+  started, perhaps long before. After `Released` its takeover thread reads them again, and the router matches them with
+  the terminals it took over before it binds the control socket. If they cannot be read again, it goes on with what it
+  read at its start. Waiting agents connect again, and a tool's call tries again for 5 s. An upgrade that aborts after
+  the socket was closed has the old server's takeover thread open it again.
 - **Upgrade… is offered only for a server the keeper lists with a takeover version** (`ServerInfo`, which a server
   sends once it knows whether it can hand itself over: as it starts serving, or, as an upgrade's new server, once it
   took over); for any other the banner keeps Restart Now… (ADR-0015).
@@ -236,27 +244,29 @@ A program the old server had already reaped is closed in the keeper, from its pi
   which are held (#412); at most `HELD_COMMANDS` 64 commands and `MAX_PASTE` 10 MiB of text held per
   window while it runs (#510);
   `TAKEOVER_STATE_WAIT` 10 s (`Intervals::takeover_wait`) from the request to the state sent, then again to `Ready`;
-  `STORE_WAIT` 5 s for its save before it answers `Hello`; at `Ready`, 1 s each for the listener's and the hook
-  socket's accept threads to end (`ACCEPT_STOP_WAIT`, `HOOK_STOP_WAIT`), then `RELAUNCH_FLUSH` 2 s
-  (`Intervals::relaunch_flush`) for the windows to read `Relaunch` and `RELEASED_WAIT` 1 s to send `Released`: that
-  turn ends well inside the new server's `TAKEOVER_STATE_WAIT` from `Ready` to `Released`.
-- New server: `TAKE_OVER_WAIT` 2 s for the keeper's answer to `TakeOver` (none: a plain start); `TAKEOVER_STATE_WAIT`
-  10 s from its start to the state and terminals received, then again from `Ready` to `Released`; `ORPHANS_WAIT` 2 s for
+  `STORE_WAIT` 5 s for its save before it answers `Hello`; at `Ready`, 1 s for the control socket's connections to
+  end, 1 s each for the listener's and the hook socket's accept threads to end (`ACCEPT_STOP_WAIT`,
+  `HOOK_STOP_WAIT`), then, side by side, `RELAUNCH_FLUSH` 2 s (`Intervals::relaunch_flush`) for the windows to read
+  `Relaunch` and `STORE_WAIT` 5 s for the messages to be saved, and `RELEASED_WAIT` 1 s to send `Released`: 9 s at most,
+  inside the new server's `TAKEOVER_STATE_WAIT` from `Ready` to `Released`.
+- New server: `TAKE_OVER_WAIT` 2 s for the keeper's answer to `TakeOver` (none: a plain start); `TAKEOVER_STATE_WAIT` 10
+  s from its start to the state and terminals received, then again from `Ready` to `Released`; `ORPHANS_WAIT` 2 s for
   the keeper's list of terminals; `STORE_WAIT` 5 s for the layout from disk (step 3); `OLD_EXIT_WAIT` 5 s for the old
-  process to exit; `LOCK_WAIT` 10 s (`STORE_WAIT` + 5 s), one deadline for the server lock, the state lock, the server
-  socket and the hook socket, taken in that order, each tried again every `HELD_RETRY` 20 ms while it is held and at
-  least once even when an earlier one used the time up (#646). A child the old server forked holds copies of all four
-  until its `exec`, so a socket that answers does not end the wait. Still held at the deadline, the hook socket is done
-  without and any other fails the upgrade. Accepted: a second server on the same state folder is refused only at that
-  deadline, during an upgrade alone; a plain start is refused at once. At most `MAX_LAYOUT_BYTES` 64 MiB of layout and
-  `MAX_SCREEN_BYTES` 128 MiB per screen; each chunk `TAKEOVER_CHUNK` 60 KiB; an abort reason or build text
-  `TAKEOVER_TEXT` 256 bytes; `Listeners` carries `TAKEOVER_MAX_FDS` 4 descriptors.
+  process to exit; `STORE_WAIT` 5 s for the messages between agents; `LOCK_WAIT` 10 s (`STORE_WAIT` + 5 s), one deadline
+  for the server lock, the state lock, the server socket and the hook socket, taken in that order, each tried again
+  every `HELD_RETRY` 20 ms while it is held and at least once even when an earlier one used the time up (#646). A child
+  the old server forked holds copies of all four until its `exec`, so a socket that answers does not end the wait. Still
+  held at the deadline, the hook socket is done without and any other fails the upgrade. Accepted: a second server on
+  the same state folder is refused only at that deadline, during an upgrade alone; a plain start is refused at once. At
+  most `MAX_LAYOUT_BYTES` 64 MiB of layout and `MAX_SCREEN_BYTES` 128 MiB per screen; each chunk `TAKEOVER_CHUNK` 60
+  KiB; an abort reason or build text `TAKEOVER_TEXT` 256 bytes; `Listeners` carries `TAKEOVER_MAX_FDS` 4 descriptors.
 - Starter: `DAEMON_WAIT` 2 s for the keeper and `Started`, then `TAKE_OVER_WAIT` 60 s for the upgrade's end.
 - Keeper: `TAKEOVER_BOUND` 60 s from `TakeOver` to the upgrade's end, the starter's `TAKE_OVER_WAIT`: past the new
   server's own bounds from `TakeOver` to listening, end to end (`TAKE_OVER_WAIT` 2 s, `TAKEOVER_STATE_WAIT` 10 s,
-  `ORPHANS_WAIT` 2 s, `STORE_WAIT` 5 s, `TAKEOVER_STATE_WAIT` 10 s, `OLD_EXIT_WAIT` 5 s, `LOCK_WAIT` 10 s: 44 s), and
-  the starter has reported a failure by then. At the bound the upgrade fails and the new server is killed; one merely
-  slowed past it (a hung disk) is killed too, and its terminals are recovered as after a crash.
+  `ORPHANS_WAIT` 2 s, `STORE_WAIT` 5 s, `TAKEOVER_STATE_WAIT` 10 s, `OLD_EXIT_WAIT` 5 s, `LOCK_WAIT` 10 s,
+  `STORE_WAIT` 5 s: 49 s), and the starter has reported a failure by then. At the bound the upgrade fails and the new
+  server is killed; one merely slowed past it (a hung disk) is killed too, and its terminals are recovered as after a
+  crash.
 - Windows: `STARTER_WAIT` 75 s for the starter, then it is killed and the upgrade failed; `KEEPER_ASK_WAIT` 2 s per
   question to the keeper; `UPGRADING_WAIT` 30 s under the overlay with no word, and again for a relaunch handed to
   the window's link worker (ADR-0053), after which the window gives it up and the worker never runs it;
@@ -564,3 +574,10 @@ A new build keeps reading what an older build writes; each item changes only by 
   park, all paused at once so the slowest bounds the wait:". Why: the pause ran one thread per terminal to bound them
   together; the port now asks every reader first and waits for each against one deadline, set from the writers' so
   that no clock is read for it.
+- 2026-12-30 (#136). Decision, "How the servers meet": added the item on the messages between agents. Decision, "Every
+  bound", the Old server item, replaced: "at `Ready`, 1 s each for the listener's and the hook socket's accept threads
+  to end (`ACCEPT_STOP_WAIT`, `HOOK_STOP_WAIT`), then `RELAUNCH_FLUSH` 2 s (`Intervals::relaunch_flush`) for the windows
+  to read `Relaunch` and `RELEASED_WAIT` 1 s to send `Released`: that turn ends well inside the new server's
+  `TAKEOVER_STATE_WAIT` from `Ready` to `Released`"; added the messages' `STORE_WAIT` to the New server item and to the
+  Keeper item's sum, which was 44 s. Why: a message or a user's No between the new server's start and `Ready` would
+  have been lost.
