@@ -144,7 +144,7 @@ pub(super) fn inset(ui: &Ui) -> Frame {
 }
 
 /// Shows the open dialog for one frame: `body` (scrolling when taller than
-/// [`body_max_height`]), then `buttons`, added left to right in reading
+/// [`body_max_height`], or than what the buttons leave of a low window), then `buttons`, added left to right in reading
 /// order and right-aligned (wrapping when wider than the cap). The dialog is
 /// no wider than [`max_width`] of `cap`, padding included, and narrower when
 /// its content is. Returns what `buttons` returns.
@@ -157,14 +157,20 @@ pub(super) fn dialog<R>(
     let window = ctx.content_rect();
     let frame = crate::chrome::dialog_frame(ctx);
     // The padding and the frame's stroke: the cap is the outer width.
-    let edges = frame.total_margin().sum().x;
+    let edges = frame.total_margin().sum();
     let id = modal_id();
     let opening = super::dialog_slot::opening(ctx);
     let remembered_id = id.with("buttons-width");
     let remembered = ctx.data_mut(|d| *d.get_temp_mut_or_default::<f32>(remembered_id));
+    // In a low window the body leaves the room that the buttons took last frame, wrapped or not.
+    let under_id = id.with("under-body-height");
+    let one_row = BUTTON_GAP + ACTION_HEIGHT;
+    let under = ctx.data_mut(|d| *d.get_temp_mut_or::<f32>(under_id, one_row));
+    let room = (window.height() - edges.y - under).max(0.0);
+    let body_height = body_max_height(window.height()).min(room);
     let last_size = ctx.memory(|m| m.area_rect(id)).map(|r| r.size());
     let shown = Modal::new(id).frame(frame).show(ctx, |ui| {
-        let max = max_width(cap, window.width()) - edges;
+        let max = max_width(cap, window.width()) - edges.x;
         ui.set_max_width(max);
         ui.spacing_mut().item_spacing.y = 7.;
         // At least as wide as the buttons, so the row below fits them.
@@ -172,12 +178,18 @@ pub(super) fn dialog<R>(
         // A fresh scroll area per opening: a dialog opens at its top.
         ScrollArea::vertical()
             .id_salt(opening)
-            .max_height(body_max_height(window.height()))
+            .max_height(body_height)
+            .min_scrolled_height(0.0)
             .show(ui, body);
-        let width = ui.min_rect().width();
-        actions(ui, width, remembered, max, buttons)
+        let (width, bottom) = (ui.min_rect().width(), ui.min_rect().bottom());
+        let (inner, buttons_width) = actions(ui, width, remembered, max, buttons);
+        (inner, buttons_width, ui.min_rect().bottom() - bottom)
     });
-    let (inner, buttons_width) = shown.inner;
+    let (inner, buttons_width, now_under) = shown.inner;
+    if (now_under - under).abs() > 0.5 {
+        ctx.data_mut(|d| d.insert_temp(under_id, now_under));
+        ctx.request_repaint();
+    }
     if let Some(buttons_width) = buttons_width
         && (buttons_width - remembered).abs() > 0.5
     {
@@ -355,6 +367,20 @@ mod tests {
                 source: egui::MouseWheelSource::Wheel,
             },
         ]
+    }
+
+    /// The smallest window the app allows, where the buttons take two rows.
+    #[test]
+    fn the_smallest_window_shows_every_button() {
+        let mut view = witty_protocol::ConsentView::default();
+        view.addition = witty_protocol::WireText::cut("line\n".repeat(60));
+        let screen = window(240.0, 160.0);
+        let d = Dialog::Consent(crate::app::consent::ConsentDialog::new(view));
+        let (_, out) = shown(d, screen);
+        for label in ["Add", "Not now", "Never"] {
+            let at = button(&out, label);
+            assert!(screen.contains_rect(at), "{label}: {at:?}");
+        }
     }
 
     #[test]
