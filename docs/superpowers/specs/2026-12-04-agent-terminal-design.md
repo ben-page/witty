@@ -401,7 +401,7 @@ how to run it: `docs/rules/process/releasing.md`.
     default application. It never fetches remote previews or plays media (#155).
 - Saved layouts (e.g. agent pane + activity panel + shell below) usable as profiles. Swap layouts are optional.
 - Stacked panes, pinned floating panes, break a pane out to a new tab, and broadcast input to chosen visible panes of a tab (built, ADR-0068).
-- **Agent control:** open agents (any supported vendor) list and message each other through a server control API exposed over MCP (#136, [design](2026-12-08-agent-control-design.md)). An agent starting others is a backlog idea outside v2 that may not be built (#799).
+- **Agent control:** open agents (any supported vendor) list and message each other through a server control API exposed over MCP (built, #136, [design](2026-12-08-agent-control-design.md)). An agent starting others is a backlog idea outside v2 that may not be built (#799).
 - From other terminals (survey, 2026-12-06; each issue names the terminals that have it):
   - OSC 8 hyperlinks, drawn and clickable (#61).
   - Prompt navigation from shell-integration marks: jump between prompts, select or copy a command's output (#62).

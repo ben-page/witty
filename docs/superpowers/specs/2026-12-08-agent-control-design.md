@@ -1,7 +1,7 @@
 # Agent control: agents that message and start each other — design
 
-Status: approved by the owner, 2026-12-30. Not built. Messaging between open agents comes first:
-`docs/superpowers/plans/2026-12-30-agent-messaging.md`.
+Status: approved by the owner, 2026-12-30. **Messaging between open agents (§5) is built** and landed on 2026-12-31 in
+7094e2952 (#136). This document describes it as built. Starting agents (§7) is not planned (#799).
 
 Tracking: #136. Decision: [the agent control ADR](../../adr/0022-agent-control-api.md). Parent spec:
 [§8](2026-12-04-agent-terminal-design.md#8-version-2--worktree-and-agent-conveniences). Remote clients, kept in mind
@@ -25,7 +25,7 @@ agents spend an afternoon talking to each other.
 
 ## 2. Order of work
 
-1. **Messaging between open agents** (§5). Claude Code and Codex.
+1. **Messaging between open agents** (§5). Claude Code and Codex. Built.
 
 **Starting agents** (§7) is a backlog idea that may not be built (owner's decision, 2026-12-31). It is not part of v2
 (#799).
@@ -73,7 +73,7 @@ Other findings the design rests on:
 - **Witty's status cannot say whether an agent is idle.** An agent typed at a shell prompt is a running command, so its
   terminal counts as Working until it exits (`StatusEngine::status`).
 
-A second round the same day settled §9's open points: [results](../spike/2026-12-agent-messaging-results.md). Where it changed the design,
+A second round the same day settled the points that were open: [results](../spike/2026-12-agent-messaging-results.md). Where it changed the design,
 the text below says so.
 
 ## 4. Approaches
@@ -366,20 +366,14 @@ Replies carry content, not server-side paths, so a remote client (#137) can use 
 
 ## 9. Not measured
 
-- With real models: a No in Codex, and Codex's reviewer or approval prompt after a forwarded approval. The models asked the
-  user first, each time (3 of 3).
-- A wait longer than 3 hours, and a `timeout` above 604800.
-- Memory of 15 waiters of a release build. A debug build took 29 MB for 15.
-- Claude Code with `--dangerously-skip-permissions`: whether the question reaches the user.
-- `config/mcpServer/reload` on a shared server with a real model mid-turn. A scripted model was not disturbed.
-- Hooks added to the user's own `settings.json` in a running Claude. Tested with a project's settings file.
-- macOS and Windows.
+What was measured, with versions, is in the [results](../spike/2026-12-agent-messaging-results.md). What was not, macOS and
+Windows among it, is listed in #833.
 
 ## 10. Later
 
-- Agents other than Claude Code and Codex, each when it has a way to be woken without typing.
+- Agents other than Claude Code and Codex, each when it has a way to be woken without typing (#832).
 - A message to several agents at once.
-- The user sending a message from the messages view.
+- The user sending a message from the messages view (#831).
 - Cost per agent and per tree, with an optional budget that refuses new spawns.
 - A log of spawns: who, what, when, with which prompt and profile.
 - `spawn { worktree }` and `agent_diff { id }`.
