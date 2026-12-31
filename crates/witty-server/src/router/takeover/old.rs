@@ -12,8 +12,8 @@ use witty_core::{TerminalId, WindowId};
 use witty_platform::SeqStream;
 use witty_platform::launch::{LaunchTarget, args};
 use witty_protocol::{
-    AttachTo, HandoffRequest, LaunchSpec, ServerMsg, WireChars, WireName, WirePath, WireText,
-    WireVec, WorkspaceId,
+    AttachTo, ClientMsg, ConsentAbout, ConsentChoice, HandoffRequest, LaunchSpec, ServerMsg,
+    WireChars, WireName, WirePath, WireText, WireVec, WorkspaceId,
 };
 use witty_pty::PAUSE_WAIT;
 
@@ -31,6 +31,23 @@ const MESSAGES_WAIT: Duration = Duration::from_secs(3);
 
 /// How often the wait for the writers looks again (see `Router::wait_for_writers`).
 const WRITER_POLL: Duration = Duration::from_millis(10);
+
+/// Whether all that `msg` does is to keep agents from exchanging messages. One that allows more is not among them: the
+/// user sees in the new server that it did not count, and can click again.
+fn allows_less(msg: &ClientMsg) -> bool {
+    matches!(
+        msg,
+        ClientMsg::SetPairStopped { stopped: true, .. }
+            | ClientMsg::SetTerminalMessages { on: false, .. }
+            | ClientMsg::SetAgentMessages { on: false, .. }
+            | ClientMsg::DiscardMessage { .. }
+            | ClientMsg::Consent {
+                about: ConsentAbout::Messages { .. },
+                choice: ConsentChoice::Never,
+                ..
+            }
+    )
+}
 
 impl Router {
     /// The keeper asks this server to hand itself over on `channel`, its windows relaunching as `client`: checks it can
@@ -259,8 +276,13 @@ impl Router {
         self.takeover.state = TakeoverState::Released;
         tracing::info!(kept_layout, "the new server is ready; handing over");
         // What arrived meanwhile is the new server's to see: the windows relaunch, and it closes a program this
-        // server reaped, from its pidfd.
-        drop(self.takeover.held.take());
+        // server reaped, from its pidfd. A click that keeps agents from exchanging messages counts all the same, for
+        // the saves below.
+        for (w, msg) in self.takeover.held.take().commands {
+            if allows_less(&msg) {
+                self.terminal_command(w, msg);
+            }
+        }
         // Listening stops first: a window that relaunches from here on waits in the socket's queue for the new
         // server, which holds a copy of it, and is never welcomed here in this build's protocol. This process's
         // copies close here; the socket files stay for the new server.

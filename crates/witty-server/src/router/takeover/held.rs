@@ -1,7 +1,8 @@
 //! What the older server holds while a handoff runs (see `takeover`): the windows' commands in arrival order, each
 //! window's within its bounds, the terminals' exits, and the late orphans the keeper hands over. After an abort they
 //! are applied: the exits, then the orphans, then the commands. On a stop the exits are applied, the orphans are closed
-//! in the keeper and the commands are dropped. On success everything is dropped. After an upgrade, the new server holds
+//! in the keeper and the commands are dropped. On success everything is dropped but a command that keeps agents from
+//! exchanging messages. After an upgrade, the new server holds
 //! the commands of the windows whose attach waits for the relaunched windows the same way (see `reattach`).
 
 use std::collections::{HashMap, VecDeque};

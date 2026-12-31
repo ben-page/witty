@@ -14,11 +14,12 @@ use parking_lot::Mutex;
 use witty_agents::{AgentCmd, AgentService, ControlClient, ControlReply, ControlRequest};
 use witty_core::messaging::{AgentProcess, Delivery, PairStop, SavedMailbox, Undelivered};
 use witty_core::{
-    AdapterId, AgentEvent, LaunchPlan, LaunchRequest, MailboxStore, StoreError, WakeId,
+    AdapterId, AgentEvent, ConsentChoiceCore, LaunchPlan, LaunchRequest, MailboxStore, StoreError,
+    WakeId,
 };
 use witty_persist::JsonLayoutCodec;
 use witty_platform::{proc_identity, seq_pair};
-use witty_protocol::ServerMsg;
+use witty_protocol::{ClientMsg, ConsentAbout, ConsentChoice, ServerMsg, WireText};
 
 /// The state of each message as last saved, without waiting for a save.
 fn states(kept: &Kept) -> Vec<Delivery> {
@@ -122,6 +123,72 @@ fn a_yes_during_an_upgrade_is_refused_and_can_be_asked_for_again() {
     assert_eq!(stop(&rig.kept), None);
     let stopped = Delivery::Failed(Undelivered::UserStopped);
     assert_eq!(states(&rig.kept).last(), Some(&stopped));
+}
+
+/// The windows are told that the upgrade runs a moment after it began. What the user clicked until then counts if it
+/// allows less, as their No does; the rest is dropped, as every other command.
+#[test]
+fn a_stop_or_an_off_clicked_during_an_upgrade_reaches_the_new_server() {
+    let mut rig = Rig::new();
+    let (a, b) = rig.pair();
+    rig.sent(a, "Level map", at(0));
+    rig.saved();
+    let party = |rig: &Rig, who: Who| {
+        let p = rig.h.r.messages.mailbox.party_at(who.terminal);
+        p.expect("an agent").id.get()
+    };
+    let (of_a, of_b) = (party(&rig, a), party(&rig, b));
+    let claude = || WireText::cut(CLAUDE);
+    let answer = |choice| ClientMsg::Consent {
+        adapter: claude(),
+        about: ConsentAbout::Messages { question: 3 },
+        choice,
+    };
+    let stopped = |stopped| ClientMsg::SetPairStopped {
+        a: of_a,
+        b: of_b,
+        stopped,
+    };
+    let terminal = |who: Who, on| ClientMsg::SetTerminalMessages {
+        term: who.terminal.into(),
+        on,
+    };
+    let kind = |on| ClientMsg::SetAgentMessages {
+        adapter: claude(),
+        on,
+    };
+    rig.cmds.take();
+    let _peer = rig.h.handoff();
+    for msg in [
+        stopped(true),
+        stopped(false),
+        terminal(b, false),
+        terminal(b, true),
+        kind(true),
+        kind(false),
+        answer(ConsentChoice::Add),
+        answer(ConsentChoice::Never),
+    ] {
+        rig.h.from(1, msg, at(0));
+    }
+    assert_eq!(rig.cmds.take(), []);
+    rig.h.finish_handoff();
+    assert_eq!(stop(&rig.kept), Some(PairStop::View));
+    let kept = rig.kept.0.lock();
+    let off = |who: Who| {
+        let parties = &kept.last().expect("a save").parties;
+        let p = parties.iter().find(|p| p.terminal == Some(who.terminal));
+        !p.expect("an agent").enabled
+    };
+    assert_eq!((off(a), off(b)), (false, true));
+    let adapter = || AdapterId::new(CLAUDE).expect("adapter id");
+    let never = AgentCmd::MessagesConsent {
+        adapter: adapter(),
+        question: 3,
+        choice: ConsentChoiceCore::Never,
+    };
+    let off = AgentCmd::TurnMessagesOff { adapter: adapter() };
+    assert_eq!(rig.cmds.take(), [off, never], "before the answers are left");
 }
 
 /// A program answers at once where it cannot show the question. That stops nobody.
