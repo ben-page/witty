@@ -2,6 +2,7 @@
 //! finished (ADR-0022, ADR-0037).
 
 use std::path::Path;
+use std::time::Instant;
 
 use witty_core::AdapterId;
 use witty_core::messaging::AgentProcess;
@@ -25,11 +26,19 @@ impl HostThread {
             LastSave::By(old) => old.is_some() && by == old,
         };
         let adapters = self.adapters.clone();
+        let mut doubted = false;
         for a in &adapters {
             if self.messages.on(&a.id) && !(is_last && self.still_fits(a)) {
                 tracing::info!(adapter = %a.id, is_last, "messages are off until the user says yes again");
                 self.messages.answers.doubt(&a.id);
+                doubted = true;
             }
+        }
+        // The next server must not count them either. If nothing could be read, that is tried again with the save.
+        if (doubted || !is_last)
+            && let Err(e) = self.messages.answers.save(Instant::now())
+        {
+            tracing::warn!(error = %e, "that messages are off until a new yes is not saved yet");
         }
         self.announce_messaging();
         for a in &adapters {
@@ -76,13 +85,6 @@ impl HostThread {
             && let Some(a) = self.adapters.iter().find(|a| a.id == *id).cloned()
         {
             self.start_removal(&a, Removal::Again);
-        }
-    }
-
-    /// Changes were held up for an upgrade that did not happen.
-    pub(super) fn go_on_with_setups(&mut self) {
-        if self.messages.gate.release() {
-            self.finish_changes(Removal::Asked);
         }
     }
 

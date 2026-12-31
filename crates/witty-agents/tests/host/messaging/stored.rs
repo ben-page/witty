@@ -24,7 +24,8 @@ const DIFFERS: [(&str, Differs); 3] = [
 
 /// The agent of `kind` is off, and its first agent brings the question, once.
 fn is_asked_again(r: &mut Rig, kind: &str, program: &str) -> Asked {
-    let before = r.answers.items();
+    let mut expected = r.stored(kind).unwrap();
+    expected.set_up = None;
     r.start_again(false);
     let seen = r.host.barrier();
     assert!(!seen.iter().any(|e| is_on(e) || is_asked(e)), "{seen:?}");
@@ -36,7 +37,7 @@ fn is_asked_again(r: &mut Rig, kind: &str, program: &str) -> Asked {
     r.agent(2, program, 2000);
     let seen = r.host.barrier();
     assert!(!seen.iter().any(is_asked), "{seen:?}");
-    assert_eq!(r.answers.items(), before, "the answer is still theirs");
+    assert_eq!(r.stored(kind), Some(expected), "all else is still known");
     q
 }
 
@@ -99,6 +100,11 @@ fn a_yes_counts_only_with_the_hook_and_the_rules_in_the_settings() {
         assert!(!seen.iter().any(is_on), "{seen:?}");
         assert_eq!(r.ran(), Vec::<String>::new());
         assert_eq!(r.answers.state("claude-code"), Some(ConsentState::Added));
+
+        // Messages were off since, so nothing but the user turns them on again.
+        fs::write(&r.fakes.settings, settings).unwrap();
+        r.start_again(false);
+        assert!(!r.host.barrier().iter().any(is_on));
     }
 }
 
@@ -152,7 +158,7 @@ fn a_yes_that_no_longer_fits_counts_as_little_after_a_failure() {
 
 /// The store could be read only once another answer was to be saved.
 #[test]
-fn a_yes_that_is_read_late_does_not_count_before_the_next_start() {
+fn a_yes_that_is_read_late_does_not_count_at_the_next_start_either() {
     let mut r = rig();
     r.turn_on_whole("codex");
     r.answers.fail_to_load(1);
@@ -164,5 +170,5 @@ fn a_yes_that_is_read_late_does_not_count_before_the_next_start() {
     assert!(!r.host.barrier().iter().any(is_on));
     r.ask("codex");
     r.start_again(false);
-    assert!(r.host.barrier().iter().any(is_on));
+    assert!(!r.host.barrier().iter().any(is_on));
 }

@@ -1,7 +1,6 @@
 //! The user's answers about messages between agents, and saving them until it works: a "No" that is lost would be a "Yes"
 //! after a restart.
 
-use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use witty_core::messaging::AgentProcess;
@@ -31,8 +30,6 @@ pub(super) struct Answers {
     items: Vec<MessagingAnswer>,
     /// Whether the store was read. Until it was, what it holds must not be written over.
     loaded: bool,
-    /// The stored yeses that do not count: the user has to give them again.
-    doubted: HashSet<AdapterId>,
     /// When to save again what could not be saved, and the pause before that.
     again: Option<(Instant, Duration)>,
     first_pause: Duration,
@@ -46,7 +43,6 @@ impl Answers {
             used: Use::Later,
             items: Vec::new(),
             loaded: false,
-            doubted: HashSet::new(),
             again: None,
             first_pause,
         }
@@ -73,10 +69,11 @@ impl Answers {
         self.loaded = true;
         for item in stored.items {
             if self.of(&item.adapter).is_none() {
-                if late {
-                    self.doubt(&item.adapter);
-                }
+                let id = item.adapter.clone();
                 self.items.push(item);
+                if late {
+                    self.doubt(&id);
+                }
             }
         }
         Ok(stored.handed_over_by)
@@ -92,17 +89,21 @@ impl Answers {
 
     /// Whether messages are on for `id`.
     pub(super) fn is_on(&self, id: &AdapterId) -> bool {
-        self.of(id).is_some_and(MessagingAnswer::is_on) && !self.doubted.contains(id)
+        self.of(id).is_some_and(MessagingAnswer::is_on)
     }
 
     /// Whether there is a yes for `id` that does not count.
     pub(super) fn is_doubted(&self, id: &AdapterId) -> bool {
-        self.of(id).is_some_and(MessagingAnswer::is_on) && self.doubted.contains(id)
+        let given = self.state(id) == Some(ConsentState::Added);
+        given && !self.is_on(id) && self.of(id).is_some_and(|a| !a.changing)
     }
 
-    /// The stored yes for `id` does not count.
+    /// The yes for `id`, if there is one, does not count until the user gives it again, for the next servers too once it
+    /// is saved. That something of it can be left is still known.
     pub(super) fn doubt(&mut self, id: &AdapterId) {
-        self.doubted.insert(id.clone());
+        for a in self.items.iter_mut().filter(|a| a.adapter == *id) {
+            a.set_up = None;
+        }
     }
 
     /// Whether anything of Witty's can be in the configuration of `id`'s agent.
@@ -113,11 +114,6 @@ impl Answers {
 
     /// `answer` is the user's now.
     pub(super) fn set(&mut self, answer: MessagingAnswer) {
-        self.doubted.remove(&answer.adapter);
-        self.put(answer);
-    }
-
-    fn put(&mut self, answer: MessagingAnswer) {
         match self.items.iter_mut().find(|a| a.adapter == answer.adapter) {
             Some(item) => *item = answer,
             None => self.items.push(answer),
@@ -128,14 +124,8 @@ impl Answers {
     /// changed since.
     pub(super) fn put_back(&mut self, id: &AdapterId, before: Option<MessagingAnswer>) {
         self.items.retain(|a| a.adapter != *id);
-        let Some(mut before) = before else {
-            return;
-        };
-        if before.state == Some(ConsentState::Added) {
-            before.set_up = None;
-            self.doubt(id);
-        }
-        self.put(before);
+        self.items.extend(before);
+        self.doubt(id);
     }
 
     /// Nothing of Witty's is in the configuration of `id`'s agent any more. Only a "Never" is still an answer then.
@@ -145,7 +135,6 @@ impl Answers {
         for a in self.items.iter_mut().filter(|a| a.adapter == *id) {
             a.changing = false;
         }
-        self.doubted.remove(id);
     }
 
     /// When they are to be saved again, if they are not saved.
@@ -184,5 +173,43 @@ impl Answers {
             items: self.items.clone(),
             handed_over_by,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use witty_core::ServerEntry;
+
+    use super::*;
+
+    struct Nothing;
+
+    impl MessagingStore for Nothing {
+        fn load(&self) -> Result<MessagingAnswers, StoreError> {
+            Ok(MessagingAnswers::default())
+        }
+        fn save(&self, _: &MessagingAnswers) -> Result<(), StoreError> {
+            Ok(())
+        }
+    }
+
+    /// Nobody knows what the change in between left of what the yes had set up.
+    #[test]
+    fn a_yes_that_is_put_back_does_not_count() {
+        let id = AdapterId::new("codex").unwrap();
+        let mut answers = Answers::new(Box::new(Nothing), SAVE_RETRY);
+        let yes = MessagingAnswer {
+            state: Some(ConsentState::Added),
+            set_up: Some(ServerEntry {
+                command: vec!["witty-server".to_owned()],
+                runtime_dir: None,
+            }),
+            ..MessagingAnswer::new(id.clone())
+        };
+        answers.set(yes.clone());
+        assert!(answers.is_on(&id) && !answers.is_doubted(&id));
+        answers.put_back(&id, Some(yes));
+        assert!(!answers.is_on(&id) && answers.is_doubted(&id));
+        assert!(answers.may_have_left(&id));
     }
 }

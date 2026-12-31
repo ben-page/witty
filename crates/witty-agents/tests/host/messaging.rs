@@ -543,13 +543,15 @@ fn off_is_saved_as_the_host_stops() {
     };
     let mut cfg = SHORT;
     cfg.save_retry = Duration::from_secs(3600);
-    let host = start_messaging(
+    let mut host = start_messaging(
         vec![Arc::new(codex)],
         messaging,
         procs("bash"),
         cfg,
         &no_hooks(),
     );
+    // The start saves too.
+    host.barrier();
     answers.fail(1);
     host.send(AgentCmd::TurnMessagesOff {
         adapter: id("codex"),

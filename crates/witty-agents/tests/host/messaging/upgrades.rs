@@ -67,6 +67,23 @@ fn an_upgrade_does_not_begin_while_an_agent_is_set_up() {
     }
 }
 
+/// The next upgrade can begin before the host has gone on after one that did not happen.
+#[test]
+fn an_upgrade_right_after_another_holds_the_setups_too() {
+    for (kind, ..) in KINDS {
+        let mut r = rig();
+        r.turn_on_whole(kind);
+        r.ran();
+        assert!(r.host.service.hold_setups());
+        r.host.service.go_on_with_setups();
+        assert!(r.host.service.hold_setups());
+        r.turn_off(kind);
+        r.host.barrier();
+        assert!(r.stored(kind).unwrap().changing, "{kind}");
+        assert_eq!(r.ran(), Vec::<String>::new());
+    }
+}
+
 /// A host whose next save again would come in an hour: only an extra one can be in time.
 #[test]
 fn the_last_save_has_what_could_not_be_saved_before() {
@@ -201,4 +218,91 @@ fn the_new_host_finishes_what_the_older_one_left() {
         (left.state, left.changing),
         (Some(ConsentState::Never), false)
     );
+}
+
+/// The user turned messages off for the agent of `kind`, the older server could not save that, and the new one took over.
+fn off_was_not_saved(kind: &str) -> Rig {
+    let mut r = rig_slow_to_save();
+    r.turn_on_whole(kind);
+    r.until("the end of it", |r| r.host.service.hold_setups());
+    r.answers.fail(2);
+    r.turn_off(kind);
+    r.host.expect("a notice", is_notice);
+    let saved = r.host.service.leave_answers(Some(OLD)).unwrap();
+    assert_eq!(saved.recv_timeout(WAIT), Ok(false));
+    r.start_again(true);
+    r
+}
+
+fn takes_over(r: &mut Rig) {
+    r.host.service.take_answers(LastSave::By(Some(OLD)), WAIT);
+    assert!(!r.host.barrier().iter().any(is_on));
+}
+
+/// The user does not answer the new question, or not now.
+#[test]
+fn a_yes_that_did_not_count_after_an_upgrade_does_not_count_after_a_restart() {
+    for (kind, program, _) in KINDS {
+        for answers in [false, true] {
+            let mut r = off_was_not_saved(kind);
+            takes_over(&mut r);
+            r.agent(1, program, 2000);
+            let q = asked(r.host.expect("a question", is_asked));
+            if answers {
+                r.answer(&q, ConsentChoiceCore::NotNow);
+                r.host.barrier();
+            }
+            r.start_again(false);
+            assert!(!r.host.barrier().iter().any(is_on), "{kind}");
+            // It is asked about again, and what it set up is still known.
+            r.agent(2, program, 2000);
+            r.host.expect("a question", is_asked);
+            r.turn_off(kind);
+            r.until("the removal", |r| r.entry(program).is_none());
+            r.until("all is gone", |r| !r.stored(kind).unwrap().changing);
+            assert!(!r.settings().unwrap_or_default().contains("witty"));
+        }
+    }
+}
+
+#[test]
+fn a_yes_that_did_not_count_after_an_upgrade_does_not_count_after_the_next() {
+    for (kind, ..) in KINDS {
+        let mut r = off_was_not_saved(kind);
+        takes_over(&mut r);
+        let saved = r.host.service.leave_answers(Some(OLD)).unwrap();
+        assert_eq!(saved.recv_timeout(WAIT), Ok(true));
+        r.start_again(true);
+        takes_over(&mut r);
+    }
+}
+
+/// The disk is no better for the new server: it goes on trying.
+#[test]
+fn that_a_yes_does_not_count_is_saved_once_that_works() {
+    let unwell: [fn(&MemAnswers); 2] = [|a| a.fail(2), |a| a.fail_to_load(3)];
+    for unwell in unwell {
+        let mut r = rig();
+        r.turn_on_whole("codex");
+        r.restart();
+        r.start_again(true);
+        unwell(&r.answers);
+        takes_over(&mut r);
+        r.until("it is saved", |r| {
+            r.stored("codex").unwrap().set_up.is_none()
+        });
+        r.start_again(false);
+        assert!(!r.host.barrier().iter().any(is_on));
+    }
+}
+
+#[test]
+fn a_new_yes_counts_after_a_restart() {
+    for (kind, ..) in KINDS {
+        let mut r = off_was_not_saved(kind);
+        takes_over(&mut r);
+        r.turn_on_whole(kind);
+        r.start_again(false);
+        assert!(r.host.barrier().iter().any(is_on), "{kind}");
+    }
 }

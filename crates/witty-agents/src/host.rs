@@ -47,7 +47,7 @@ use self::consent::Consent;
 use self::foreground::Groups;
 use self::messaging_answers::SAVE_RETRY;
 use self::messaging_consent::Messages;
-use self::messaging_jobs::{Gate, SetupDone};
+use self::messaging_jobs::{Gate, Removal, SetupDone};
 pub use self::talk::{Heard, Talk};
 use self::terminal::{Agent, Driven, HookSource, Pace, Terminal, drive, resume, start};
 pub use self::wake::HostMessaging;
@@ -463,7 +463,10 @@ impl AgentService for AgentHost {
     }
 
     fn go_on_with_setups(&self) {
-        let _ = self.tx.send(HostMsg::GoOnWithSetups);
+        // Here and not on the thread: the next upgrade may hold them again before that gets to it.
+        if self.gate.release() {
+            let _ = self.tx.send(HostMsg::GoOnWithSetups);
+        }
     }
 
     fn leave_answers(&self, own: Option<AgentProcess>) -> Option<Receiver<bool>> {
@@ -682,7 +685,7 @@ impl HostThread {
             HostMsg::LeaveAnswers { own, saved } => {
                 let _ = saved.send(self.leave_answers(own));
             }
-            HostMsg::GoOnWithSetups => self.go_on_with_setups(),
+            HostMsg::GoOnWithSetups => self.finish_changes(Removal::Asked),
             HostMsg::Stop => return false,
         }
         true

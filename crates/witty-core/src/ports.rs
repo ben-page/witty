@@ -380,7 +380,8 @@ pub struct MessagingAnswer {
     /// The agent's configuration is being changed. It is stored before the first change and until the last one is done,
     /// so whoever finds it in a store knows that a server stopped in between and that anything of Witty's can be left.
     pub changing: bool,
-    /// The entry that was set up when they were turned on.
+    /// The entry that was set up when they were turned on. A yes without one does not count until the user gives it
+    /// again, though what it added can still be there.
     pub set_up: Option<ServerEntry>,
     /// When they were turned on, if that is known: a session that started earlier does not have them.
     pub since: Option<ProcessClock>,
@@ -406,10 +407,10 @@ impl MessagingAnswer {
         }
     }
 
-    /// Whether messages are on by this answer: the user said yes, and all that takes is done.
+    /// Whether messages are on by this answer: the user said yes, all that takes is done, and it is known what that was.
     #[must_use]
     pub fn is_on(&self) -> bool {
-        self.state == Some(ConsentState::Added) && !self.changing
+        self.state == Some(ConsentState::Added) && !self.changing && self.set_up.is_some()
     }
 }
 

@@ -709,7 +709,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "must load exactly what was saved, in order")]
+    #[should_panic(expected = "a second save must replace the first")]
     fn a_messaging_store_that_forgets_a_change_is_caught() {
         messaging_store_conformance(|| ForgetfulMessaging(Mutex::default()), Retention::Keeps);
     }
