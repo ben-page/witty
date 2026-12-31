@@ -189,6 +189,9 @@ The result itself starts with this line, because Codex's reviewer sees tool resu
 - **The session asks the user.** The next send opens a dialog in the sender's terminal (`elicitation/create`): "Encounters
   and Level map have exchanged 6 messages without you. Let them continue?" The answer comes from the user, never from
   the model.
+  - **After an upgrade or a fault that may have lost a No,** every pair asks before its next message, whatever the limit
+    is changed to: "Witty may have lost your last answer about messages between Encounters and Level map. Let them
+    continue?"
   - **The form has one field,** `continue`, with No and Yes, and opens on No. Codex accepts a form without fields by itself when its
     approvals are bypassed. Only `accept` with Yes continues.
   - **Yes** sends the message and starts the count again.

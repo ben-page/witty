@@ -173,6 +173,17 @@ fn a_new_limit_applies_to_the_next_message() {
 }
 
 #[test]
+fn a_pair_at_its_limit_goes_on_when_the_limit_is_raised() {
+    let (mut m, a, b, _) = three();
+    six(&mut m, a, b);
+    let q = asked(&mut m, a, b);
+    assert!(!m.pairs().any(Pair::answer_may_be_lost));
+    m.answer(q.id, Answer::Withdrawn, NOW).unwrap();
+    m.set_pause_after(50);
+    sent(&mut m, a, b);
+}
+
+#[test]
 fn continue_after_the_receiver_closed_says_so() {
     let (mut m, a, b, _) = three();
     six(&mut m, a, b);

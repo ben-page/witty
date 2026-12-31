@@ -192,7 +192,7 @@ fn after_an_older_copy_every_pair_asks_first() {
     let mut m = Mailbox::restore(m.saved(), 6);
     m.ask_every_pair();
     // Saved like this even if no agent is seen before the next restart.
-    assert!(m.saved().pairs.iter().all(|p| p.count == 6));
+    assert!(m.saved().pairs.iter().all(Pair::answer_may_be_lost));
     m.keep_terminals(|_| true);
     m.agent_seen(seen(1, "Encounters", 101, "s-a"), NOW);
     m.agent_seen(seen(2, "Level map", 102, "s-b"), NOW);
@@ -219,6 +219,46 @@ fn after_an_older_copy_every_pair_asks_first() {
     for (from, to) in [(a, b), (b, a), (a, d), (d, b), (c, d)] {
         sent(&mut m, from, to);
     }
+}
+
+/// A limit that the user raises lets a pair at its limit go on, but not one whose last answer may be lost.
+#[test]
+fn a_raised_limit_does_not_lift_what_an_older_copy_asks() {
+    let (mut m, a, b, c) = three();
+    sent(&mut m, a, b);
+    let mut m = Mailbox::restore(m.saved(), 6);
+    m.ask_every_pair();
+    m.keep_terminals(|_| true);
+    for (t, name, pid, session) in [
+        (1, "Encounters", 101, "s-a"),
+        (2, "Level map", 102, "s-b"),
+        (3, "Loot", 103, "s-c"),
+    ] {
+        m.agent_seen(seen(t, name, pid, session), NOW);
+    }
+    m.set_pause_after(50);
+    // The first pair was restored, the others were seen only later.
+    for (from, to) in [(a, b), (a, c), (c, b)] {
+        let q = asked(&mut m, from, to);
+        assert_eq!(m.answer(q.id, Answer::Withdrawn, NOW), Ok(None));
+    }
+
+    let mut again = Mailbox::restore(m.saved(), 50);
+    again.keep_terminals(|_| true);
+    again.agent_seen(seen(1, "Encounters", 101, "s-a"), NOW);
+    again.agent_seen(seen(2, "Level map", 102, "s-b"), NOW);
+    again.agent_seen(seen(3, "Loot", 103, "s-c"), NOW);
+    for (from, to) in [(a, b), (a, c)] {
+        let q = asked(&mut again, from, to);
+        assert_eq!(again.answer(q.id, Answer::Withdrawn, NOW), Ok(None));
+    }
+
+    let q = asked(&mut m, a, b);
+    assert!(m.answer(q.id, Answer::Continue, NOW).is_ok());
+    sent(&mut m, b, a);
+    m.user_typed(term(3), true, NOW);
+    sent(&mut m, a, c);
+    sent(&mut m, c, b);
 }
 
 /// Who made the last save matters to the server that takes over alone: a mailbox restored from it goes on as any other.

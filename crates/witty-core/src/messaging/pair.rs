@@ -9,11 +9,16 @@ pub struct Pair {
     pub a: PartyId,
     /// The one with the greater id.
     pub b: PartyId,
-    /// Messages in both directions since the user last took part.
+    /// Messages in both directions since the user last took part. It is no such number while
+    /// [`answer_may_be_lost`](Self::answer_may_be_lost).
     pub count: u32,
     /// Set while the user has stopped the pair.
     pub stopped: Option<PairStop>,
 }
+
+/// The count of a pair that asks before its next message because an answer of the user may be lost. No limit is
+/// greater, so changing the limit never lets such a pair go on by itself.
+const ASK_FIRST: u32 = u8::MAX as u32;
 
 /// How the user stopped a pair, which decides what lifts the stop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,6 +43,17 @@ impl Pair {
             count: 0,
             stopped: None,
         }
+    }
+
+    /// Whether the user is asked because an earlier answer of theirs may be lost, and not because of the limit.
+    #[must_use]
+    pub fn answer_may_be_lost(&self) -> bool {
+        self.count >= ASK_FIRST
+    }
+
+    /// Has the pair ask before its next message, whatever the limit is or becomes.
+    pub(super) fn ask_first(&mut self) {
+        self.count = self.count.max(ASK_FIRST);
     }
 
     pub(super) fn has(&self, p: PartyId) -> bool {

@@ -23,7 +23,7 @@ use witty_agents::{
     AgentCmd, Caller, ConnectionId, ControlCall, ControlReply, ControlRequest, ReplySender,
 };
 use witty_core::messaging::{
-    AgentProcess, Answer, MessageId, PartyId, Question, SavedMailbox, SendError, SendOutcome,
+    AgentProcess, Answer, MessageId, Pair, PartyId, Question, SavedMailbox, SendError, SendOutcome,
 };
 use witty_core::{AdapterId, AgentEvent, AgentSessionId, CallerId, TerminalId};
 use witty_protocol::WireName;
@@ -36,7 +36,7 @@ pub(super) use state::Messages;
 use super::Router;
 use super::takeover::server_process;
 use crate::view::{ViewInputs, terminal_title};
-use replies::{Refusal, agent_row, message_row, question, state_word};
+use replies::{Refusal, agent_row, message_row, question, question_after_a_loss, state_word};
 use state::{Kind, OpenQuestion};
 
 /// An answer this soon after its question is a program's: no person is that fast. It means that the agent could not show
@@ -440,11 +440,14 @@ impl Router {
                 .party(p)
                 .map_or_else(|| p.to_string(), |p| p.name.clone())
         };
-        let count = mailbox
+        let (from, to) = (name(q.from), name(q.to));
+        let pair = mailbox
             .pairs()
-            .find(|p| [(p.a, p.b), (p.b, p.a)].contains(&(q.from, q.to)))
-            .map_or(0, |p| p.count);
-        question(&name(q.from), &name(q.to), count)
+            .find(|p| [(p.a, p.b), (p.b, p.a)].contains(&(q.from, q.to)));
+        if pair.is_some_and(Pair::answer_may_be_lost) {
+            return question_after_a_loss(&from, &to);
+        }
+        question(&from, &to, pair.map_or(0, |p| p.count))
     }
 
     // The questions.

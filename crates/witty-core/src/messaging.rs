@@ -98,16 +98,15 @@ impl Mailbox {
         self.pause_after = n;
     }
 
-    /// Has every pair ask the user before its next message, as at its limit: for a mailbox restored from an older copy
-    /// than the last, which can lack a No that the user gave since. Call it after [`restore`](Self::restore), before
-    /// anything is seen.
+    /// Has every pair ask the user before its next message, whatever the limit is or becomes: for a mailbox restored
+    /// from an older copy than the last, which can lack a No that the user gave since. Call it after
+    /// [`restore`](Self::restore), before anything is seen.
     ///
     /// The older the copy, the more agents and pairs it does not know, so any two agents seen from here on ask once,
     /// also two that start much later. An answer or Enter settles it as at the limit.
     pub fn ask_every_pair(&mut self) {
-        let limit = u32::from(self.pause_after);
         for pair in self.pairs.values_mut() {
-            pair.count = pair.count.max(limit);
+            pair.ask_first();
         }
         self.asks_first = Some(BTreeSet::new());
     }
@@ -122,11 +121,9 @@ impl Mailbox {
         if !seen.insert(p) {
             return;
         }
-        let limit = u32::from(self.pause_after);
         for q in before {
             // One that is not kept any more goes again with the next upkeep.
-            let pair = self.pair_mut(p, q);
-            pair.count = pair.count.max(limit);
+            self.pair_mut(p, q).ask_first();
         }
     }
 

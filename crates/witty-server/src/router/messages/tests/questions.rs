@@ -417,3 +417,26 @@ fn a_changed_limit_applies_at_once() {
     rig.h.reload(settings, at(0));
     rig.sent(a, "Level map", at(0));
 }
+
+/// After an upgrade that lost the last save the question says why it is asked, and no number of messages.
+#[test]
+fn a_question_after_a_lost_answer_says_so() {
+    let mut rig = Rig::new();
+    rig.h.r.messages.ask_every_pair();
+    let (a, b) = rig.pair();
+    let mut settings = crate::router::test_support::config().settings;
+    settings.pause_after = 50;
+    rig.h.reload(settings, at(0));
+    let mut c = rig.message(a, "Level map", at(1000));
+    let ControlReply::Ask { question } = recv(&mut c) else {
+        panic!("no question")
+    };
+    assert_eq!(
+        question,
+        "Witty may have lost your last answer about messages between Encounters and Level map. Let them continue?"
+    );
+    let reply = answer(&mut rig, &mut c, "accept", 5000);
+    assert!(matches!(reply, ControlReply::Sent { .. }), "{reply:?}");
+    rig.sent(b, "Encounters", at(7000));
+    assert_eq!(rig.count(), [2], "the count is one of messages again");
+}

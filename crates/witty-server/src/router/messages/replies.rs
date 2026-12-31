@@ -214,6 +214,13 @@ pub(super) fn question(a: &str, b: &str, count: u32) -> String {
     format!("{a} and {b} have exchanged {count} {messages} without you. Let them continue?")
 }
 
+/// What the user is asked when an earlier answer of theirs about `a` and `b` may be lost.
+pub(super) fn question_after_a_loss(a: &str, b: &str) -> String {
+    format!(
+        "Witty may have lost your last answer about messages between {a} and {b}. Let them continue?"
+    )
+}
+
 /// `at` as `2026-12-30T09:05:07Z`.
 fn utc(at: UnixMillis) -> String {
     let seconds = at.0 / 1000;

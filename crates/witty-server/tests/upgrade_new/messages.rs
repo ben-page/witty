@@ -2,7 +2,7 @@
 
 use super::*;
 use witty_core::messaging::{
-    AgentProcess, DEFAULT_PAUSE_AFTER, Delivery, Mailbox, Party, SavedMailbox, SeenAgent,
+    AgentProcess, DEFAULT_PAUSE_AFTER, Delivery, Mailbox, Pair, Party, SavedMailbox, SeenAgent,
 };
 use witty_core::{AdapterId, AgentSessionId, MailboxStore, UnixMillis};
 use witty_persist::JsonMailboxStore;
@@ -122,8 +122,10 @@ fn counts(saved: &SavedMailbox) -> Vec<u32> {
     saved.pairs.iter().map(|p| p.count).collect()
 }
 
-/// As many as make a pair ask the user first.
-const ASKS: u32 = DEFAULT_PAUSE_AFTER as u32;
+/// Whether every pair of agents, and there is one, asks its user first.
+fn all_ask(saved: &SavedMailbox) -> bool {
+    !saved.pairs.is_empty() && saved.pairs.iter().all(Pair::answer_may_be_lost)
+}
 
 /// The agents whose terminals did not come over have none any more, so that an agent in a new terminal is not taken for
 /// one of them.
@@ -157,7 +159,7 @@ fn the_last_save_counts_without_released() {
 fn an_older_server_that_goes_before_its_last_save_makes_every_pair_ask() {
     let ordinary = |state: &Path, _| save_three_by(state, None);
     let saved = upgrade(TAKEOVER_PROTO, ordinary, Goes::Silently, 3);
-    assert_eq!(counts(&saved), [ASKS]);
+    assert!(all_ask(&saved));
 }
 
 /// The last save of an upgrade before this one is an older copy too, also when a pid was used again.
@@ -168,7 +170,7 @@ fn the_last_save_of_another_server_makes_every_pair_ask() {
         save_three_by(state, Some(AgentProcess { start_ticks, ..by }));
     };
     let saved = upgrade(TAKEOVER_PROTO, earlier, Goes::Released, 3);
-    assert_eq!(counts(&saved), [ASKS]);
+    assert!(all_ask(&saved));
 }
 
 /// Older messages are better than none. What the user decided since may be missing, so each pair asks them first.
@@ -183,5 +185,5 @@ fn messages_that_cannot_be_read_again_stay_as_they_were() {
         std::fs::write(&file, "{").expect("write");
     };
     let saved = upgrade(TAKEOVER_PROTO, damage, Goes::Released, 1);
-    assert_eq!(counts(&saved), [ASKS]);
+    assert!(all_ask(&saved));
 }
