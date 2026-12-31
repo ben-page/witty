@@ -212,6 +212,20 @@ impl Messages {
         }
     }
 
+    /// The messages of a server that starts with what its store gave, or without it if that could not be read.
+    pub(in crate::router) fn loaded<E: std::fmt::Display>(
+        saved: Result<SavedMailbox, E>,
+        pause_after: u8,
+    ) -> Self {
+        match saved {
+            Ok(saved) => Self::new(saved, pause_after),
+            Err(e) => {
+                tracing::warn!(error = %e, "could not load the messages between agents; starting empty");
+                Self::unread(pause_after)
+            }
+        }
+    }
+
     /// The messages of a server that could not read the saved ones ([`cannot_read`](Self::cannot_read)).
     pub(in crate::router) fn unread(pause_after: u8) -> Self {
         let mut messages = Self::new(SavedMailbox::default(), pause_after);

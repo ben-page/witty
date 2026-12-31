@@ -264,13 +264,7 @@ impl Router {
             })
             .ok();
         // Before the store moves to the persist thread.
-        let messages = match cfg.mailbox.load() {
-            Ok(saved) => Messages::new(saved, cfg.settings.pause_after),
-            Err(e) => {
-                tracing::warn!(error = %e, "could not load the messages between agents; starting empty");
-                Messages::unread(cfg.settings.pause_after)
-            }
-        };
+        let messages = Messages::loaded(cfg.mailbox.load(), cfg.settings.pause_after);
         let context = cfg
             .context
             .start(Arc::new(ContextToRouter { tx: tx.clone() }));
