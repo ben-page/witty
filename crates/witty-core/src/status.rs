@@ -531,7 +531,9 @@ impl StatusEngine {
         match &mut self.foreground {
             Foreground::Shell => return,
             Foreground::Program => {
-                self.foreground = Foreground::Prompt(AtPrompt::new(prompt, self.burst.take()));
+                self.foreground = Foreground::Prompt(AtPrompt::new(prompt));
+                // It can be an earlier program's output: a poll can miss the shell between two.
+                self.burst = None;
                 self.gone_quiet = false;
             }
             Foreground::Prompt(at) => at.prompt = prompt,

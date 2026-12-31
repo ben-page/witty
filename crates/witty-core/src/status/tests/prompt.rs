@@ -293,7 +293,7 @@ fn a_prompt_seen_late_takes_back_working() {
 }
 
 #[test]
-fn a_prompt_seen_late_keeps_the_output_and_takes_back_gone_quiet() {
+fn a_prompt_seen_late_counts_output_from_then_and_takes_back_gone_quiet() {
     let program = || {
         let mut e = engine();
         e.apply(StatusInput::ForegroundShell(false), secs(1));
@@ -309,10 +309,26 @@ fn a_prompt_seen_late_keeps_the_output_and_takes_back_gone_quiet() {
     let mut printing = program();
     print_each_second(&mut printing, 2, 6);
     printing.apply(at_prompt(SSH), secs(6));
-    print_each_second(&mut printing, 7, 11);
+    print_each_second(&mut printing, 7, 16);
     assert_eq!(printing.status(), Status::Idle);
-    printing.apply(StatusInput::Output, secs(12));
+    printing.apply(StatusInput::Output, secs(17));
     assert_eq!(printing.status(), Status::Working);
+}
+
+/// `make && ssh build-box`: the shell is in front between the two too briefly for a poll to see it.
+#[test]
+fn an_earlier_programs_output_is_not_the_prompts() {
+    let mut e = engine();
+    e.apply(started_with_nonce(), secs(0));
+    print_each_second(&mut e, 1, 60);
+    assert_eq!(e.status(), Status::Working);
+    e.apply(at_prompt(SSH), secs(61));
+    assert_eq!(e.status(), Status::Idle);
+    assert_no_change_ahead(&e);
+    for s in 62..=100 {
+        assert!(!e.apply(StatusInput::ForegroundShell(false), secs(s)));
+    }
+    assert_eq!(e.status(), Status::Idle);
 }
 
 #[test]

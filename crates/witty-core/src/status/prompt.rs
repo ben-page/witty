@@ -24,11 +24,11 @@ enum Activity {
 }
 
 impl AtPrompt {
-    /// `prompt` came to the front, or was recognised there after printing `burst`.
-    pub(super) fn new(prompt: Prompt, burst: Option<Burst>) -> Self {
+    /// `prompt` was recognised in front; its output counts from here.
+    pub(super) fn new(prompt: Prompt) -> Self {
         Self {
             prompt,
-            activity: Activity::Idle(burst),
+            activity: Activity::Idle(None),
         }
     }
 
