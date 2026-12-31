@@ -7,7 +7,7 @@ with the default window settings.
 |---|---|---|
 | Close a window | Keep running | The same terminals when you reattach the workspace |
 | Server crashes on Linux while its `witty-keeper` is still running | Keep running | The saved layout with live terminals on blank screens |
-| A program is killed for using too much memory, on Linux with systemd | The others keep running, and so does that terminal's shell | Nothing closes |
+| A program in a terminal is killed for using too much memory, on Linux with systemd | The others keep running, and so does that terminal's shell | Nothing closes. On systems that use `systemd-oomd`, that whole terminal can close, and the others keep running |
 | **Upgrade…** on Linux | Keep running | Windows reopen, normally with text and scrollback intact. Inline images clear |
 | **Restart Now…** | End | Detached workspaces with fresh shells in the saved folders |
 | Log out or restart the computer | End | Detached workspaces with fresh shells in the saved folders |
@@ -20,7 +20,9 @@ running. Without it, a crash ends programs and you get fresh shells on restart.
 After **Upgrade…** from a version that couldn't survive a memory kill, only the terminals you open from then on
 have this protection. The server and the keeper have it once you choose **File › Quit and End Everything** and
 start Witty again. Until then, running out of memory in an older terminal, or in the window you opened first, can
-still end every terminal.
+still end every terminal. If the new build has the same protocol version, Witty offers no **Upgrade…** and the old
+server runs on, so nothing has this protection, new terminals included, until you choose
+**File › Quit and End Everything** and start Witty again.
 
 ## Start at desktop login on Linux
 

@@ -85,10 +85,21 @@ opening, or a program that lives longer or shorter than before.
     would move another of the user's processes that the kernel has given it to.
   - A held child that something else kills is not noticed: its placement runs out of time and starts the 30 s pause.
   - A keeper started close to the end of the background start's 2 s can pass it by up to 500 ms.
+- **Limits of what the scopes protect and when they end:**
+  - `systemd-oomd` kills every process of the cgroup it picks. Where it does the killing, a terminal's shell ends with
+    the program, and the other terminals run on.
+  - A unit tied to the session by neither `PartOf` nor `BindsTo`, such as a compositor's written by hand, gets scopes
+    that outlive logout until the user manager stops.
+  - `BindsTo` also stops a unit when the other one ends by itself. `PartOf` follows only a stop or restart by systemd,
+    so the scopes then run on.
+  - A window opened from the tray runs in the server's scope, because the server starts the tray. So does what that
+    window opens, such as links and files.
 - A placement that failed shows only in the server's log: the start of a pause at `warn`, the rest at `debug`. The
   process that places the keeper or the server has no log, so the server logs the unit it runs in as it starts.
 - Tests: the calls, the hold and the placement run against an in-process bus in the gate. The rest needs a real systemd
-  user manager: `apps/server/tests/memory_kill.rs`, run by `scripts/check-ignored.sh systemd`. That test needs systemd
-  259, the first to count a unit's memory kills; the feature does not.
-- NOT MEASURED: systemd before 259, and so the second request without `OOMPolicy` on a real systemd; an actual logout
-  (the tests compare `PartOf` only); desktops other than the one it was built on.
+  user manager and cgroup v2: `apps/server/tests/memory_kill.rs`, run by `scripts/check-ignored.sh systemd`. Only its
+  memory kill test also needs the memory controller and systemd 259, the first to count a unit's memory kills; the
+  feature does not.
+- NOT MEASURED: systemd before 259, and so the second request without `OOMPolicy` on a real systemd; `systemd-oomd`; an
+  actual logout (a test stops the unit that the one Witty started in is bound to, and the scopes end); desktops other
+  than the one it was built on, and so a compositor that runs as a user service.

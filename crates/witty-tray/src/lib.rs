@@ -15,8 +15,8 @@
 //! when the service renders it. Nothing else from the terminal reaches a notification.
 //!
 //! This crate depends on `witty-dbus`, `witty-config`, `witty-protocol` and `witty-platform` only. It must not depend
-//! on `witty-core` directly, the server or the GUI. The server never depends on this crate (nor on `witty-dbus`); only
-//! the `apps/tray` binary does.
+//! on `witty-core` directly, the server or the GUI. Only the `apps/tray` binary depends on this crate; the
+//! `witty-server` crate never does (nor on `witty-dbus`).
 // Tests fill wire structs from `Default` and set the fields a case needs.
 #![cfg_attr(test, allow(clippy::field_reassign_with_default))]
 

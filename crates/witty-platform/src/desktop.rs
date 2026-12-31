@@ -1,5 +1,5 @@
 //! The desktop's settings, read through the XDG settings portal on the session bus with `witty-dbus` (feature
-//! `desktop-settings`, which only the UI enables: the server never links D-Bus, ADR-0021).
+//! `desktop-settings`, which only the UI enables, ADR-0047).
 //!
 //! The portal (`xdg-desktop-portal`) answers on GNOME, KDE Plasma and the other desktops with a portal backend,
 //! in GNOME's keys: Plasma's backend reports its fixed-width font as `org.gnome.desktop.interface`
