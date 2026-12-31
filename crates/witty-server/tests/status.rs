@@ -12,7 +12,7 @@ mod common;
 
 use std::time::Duration;
 
-use common::{PROGRAM, TestClient, TestServer, attach, leaves, script, shell_server};
+use common::{LIVENESS, PROGRAM, TestClient, TestServer, attach, leaves, script, shell_server};
 use witty_protocol::{
     AttentionView, ClientMsg, LaunchPlace, LaunchSpec, NotifySourceView, ServerMsg, StatusView,
     TerminalId, WorkspaceId, WorkspaceTarget,
@@ -156,16 +156,27 @@ fn a_moved_tab_takes_its_needs_you_to_its_new_workspace() {
     }
 }
 
+/// Has the shell in `t` send `OSC <query> ST` and print the reply it reads back, up to its final `\`.
+///
+/// Echo goes off before the query is sent: a reply that arrives before `read -s` turns it off is echoed ahead of the
+/// printed value, which then wraps at the edge of the screen. `read` waits as long as the test does.
+fn query_in_band(c: &mut TestClient, t: u64, query: &str) {
+    let wait = LIVENESS.as_secs();
+    c.type_str(
+        t,
+        &format!(
+            "stty -echo; printf '\\033]{query}\\033\\\\'; read -rs -t {wait} -d '\\\\' r; printf '%q\\n' \"$r\"\r"
+        ),
+    );
+}
+
 #[test]
 fn capability_query_is_answered_in_band() {
     let (_scripts, _home, server) = shell_server("bash", &[], |c| {
         c.settings.shell = vec!["bash".into(), "--norc".into()];
     });
     let (mut c, t) = attach(&server);
-    c.type_str(
-        t,
-        "printf '\\033]7501;?\\033\\\\'; read -rs -t 2 -d '\\\\' r; printf '%q\\n' \"$r\"\r",
-    );
+    query_in_band(&mut c, t, "7501;?");
     // bash read the reply (up to its final `\`) from its own terminal.
     c.wait_screen(t, r"$'\E]7501;?\E'");
 }
@@ -294,10 +305,7 @@ fn osc99_support_is_answered_on_the_requesting_pty() {
         c.settings.shell = vec!["bash".into(), "--norc".into()];
     });
     let (mut c, t) = attach(&server);
-    c.type_str(
-        t,
-        "printf '\\033]99;i=abc:p=?;\\033\\\\'; read -rs -t 2 -d '\\\\' r; printf '%q\\n' \"$r\"\r",
-    );
+    query_in_band(&mut c, t, "99;i=abc:p=?;");
     c.wait_screen(t, r"$'\E]99;i=abc:p=?;p=title,body:o=always:u=0,1,2\E'");
 }
 
