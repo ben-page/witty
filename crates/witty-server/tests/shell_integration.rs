@@ -19,6 +19,7 @@ use witty_core::{SessionId, SessionRecord, SessionStore, StoreError, UnixSeconds
 use witty_protocol::{
     AttachTo, ClientMsg, LaunchCwd, LaunchPlace, LaunchSpec, SessionView, SplitDir, TerminalId,
 };
+use witty_server::Intervals;
 
 /// Shell text that prints an authentic `OSC 133;A` (prompt) mark.
 const MARK_A: &str = r#"printf '\033]133;A;witty=%s\033\\' "$WITTY_SHELL_INTEGRATION_NONCE""#;
@@ -583,6 +584,21 @@ fn rerun_multi_line(case: &ShellCase) {
     wait_marks_routed(&mut c, t);
     let rec = close_and_record(&mut c, t);
     assert_eq!(rec.last_command.as_deref(), Some(case.multi_line));
+}
+
+/// A prompt event that keeps fish from its line editor, after the prompt mark, for longer than production waits for it
+/// before it types a re-run anyway.
+const SLOW_EDITOR: &str = "function slow_editor --on-event fish_prompt; sleep 0.4; end\n";
+
+/// The re-run waits for the line editor however late it is, so a loaded machine does not change what is typed (#738).
+#[test]
+fn fish_multi_line_command_waits_for_a_slow_line_editor() {
+    let slow = Duration::from_millis(400);
+    assert!(slow > Intervals::default().editor_fallback);
+    rerun_multi_line(&ShellCase {
+        rc: &[(".config/fish/config.fish", SLOW_EDITOR)],
+        ..FISH
+    });
 }
 
 fn rerun_after_reopen(case: &ShellCase) {

@@ -16,7 +16,7 @@ use witty_term::ports::{
 use tempfile::TempDir;
 use witty_server::ServerConfig;
 
-use super::{HomeSpawner, TestClient, TestServer};
+use super::{HomeSpawner, LIVENESS, TestClient, TestServer};
 
 /// The limits [`git_reader`] sets, for the reader and then for the server's own wait on it.
 const GIT_READ: Duration = Duration::from_secs(60);
@@ -118,6 +118,10 @@ pub fn server_with_home(tweak: impl FnOnce(&mut ServerConfig)) -> (TempDir, Test
 /// (a plain `bash`, `zsh` or `fish` gets it injected), configured by `tweak` ([`server_with_home`]). Each
 /// `(name, text)` of `rc` is written to the temp `HOME` before the server starts a terminal. Bind the result in
 /// this order, as for [`server_with_home`].
+///
+/// A re-run waits for the shell's prompt and for its line editor (bracketed paste) as long as the test does. A loaded
+/// machine can take longer than production's `Intervals::editor_fallback` from the one to the other; the command is
+/// then typed line by line, as for a shell with no line editor, and what is typed next can wait unseen (#738).
 pub fn shell_server(
     shell: &str,
     rc: &[(&str, &str)],
@@ -129,6 +133,8 @@ pub fn shell_server(
     let (home, server) = server_with_home(move |cfg| {
         cfg.settings.shell = vec![shell];
         cfg.integration_dir = Some(dir);
+        cfg.intervals.rerun_prompt = LIVENESS;
+        cfg.intervals.editor_fallback = LIVENESS;
         tweak(cfg);
     });
     for (name, text) in rc {
