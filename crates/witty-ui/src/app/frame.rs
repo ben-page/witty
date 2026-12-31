@@ -89,6 +89,7 @@ impl ClientApp {
         self.run_debug_actions();
         // Never waits: the provider arrives when its scan is done.
         self.system_fonts.install_when_ready(&self.ctx);
+        super::ui_font::follow_size(&self.ctx, self.settings.get().ui_font_size_px);
         self.ui_font.update(
             &self.ctx,
             self.settings.get().ui_font.as_deref(),

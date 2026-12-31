@@ -440,14 +440,14 @@ fn names(n: &[&str]) -> Vec<String> {
     n.iter().map(|s| (*s).to_owned()).collect()
 }
 
-/// An app with the dialog open on the Appearance page over fallbacks `base`,
+/// An app with the dialog open on the Fallback fonts row, found by a search, over fallbacks `base`,
 /// the installed families being `all`.
 fn fallbacks_app(base: &[&str], all: &[&str]) -> ClientApp {
     let mut settings = Settings::default();
     settings.font.fallbacks = names(base);
     let mut app = ClientApp::for_test();
     assert!(app.open_dialog(dialog_with(settings, |d| {
-        d.category = Category::Appearance;
+        d.query = "fallback fonts".into();
         d.fonts = FontFamilies {
             monospace: vec!["DejaVu Sans Mono".into()],
             all: names(all),
@@ -456,8 +456,7 @@ fn fallbacks_app(base: &[&str], all: &[&str]) -> ClientApp {
     app
 }
 
-/// A frame of the Appearance page scrolled to its end, where Fallback fonts
-/// and the rows after it are.
+/// A frame of the found row scrolled to its end, where a long list's last buttons are.
 fn fallbacks_frame(app: &mut ClientApp) -> egui::FullOutput {
     scroll(app, TO_END);
     app.show_dialog(big(), 2, Vec::new())
@@ -492,6 +491,8 @@ fn fallbacks_now(app: &mut ClientApp) -> SettingValue {
 fn the_fallback_list_shows_each_font_with_its_buttons() {
     let base = ["Symbols Nerd Font Mono", "Noto Sans CJK JP"];
     let mut app = fallbacks_app(&base, &base);
+    // The row after it is found too.
+    the_dialog(&mut app).query = "font".into();
     let out = fallbacks_frame(&mut app);
     let (_, label) = text(&out, "Fallback fonts");
     let (_, first) = text(&out, base[0]);
@@ -510,8 +511,8 @@ fn the_fallback_list_shows_each_font_with_its_buttons() {
     let (_, add) = text(&out, "+ Add font");
     assert!(add.top() >= second.bottom(), "{add:?} below {second:?}");
     assert!(!drawn(&out, "Font fallbacks are in config.toml."));
-    let (_, cursor) = text(&out, "Cursor shape");
-    assert!(cursor.top() > add.bottom(), "{cursor:?} under {add:?}");
+    let (_, next) = text(&out, "UI font");
+    assert!(next.top() > add.bottom(), "{next:?} under {add:?}");
 }
 
 #[test]
@@ -764,7 +765,7 @@ fn save_writes_the_fallbacks() {
     let file = "[font]\nfallbacks = [\"A\", \"B\"] # mine\n";
     let (mut app, path) = saving_app(dir.path(), Some(file));
     app.on_settings_loaded(read_back(&path), &[]);
-    the_dialog(&mut app).category = Category::Appearance;
+    the_dialog(&mut app).query = "fallback fonts".into();
     click_on_row(&mut app, "A", "↓");
     click_button(&mut app, "Save");
     assert!(closes(&mut app), "closes on the writer's reply");

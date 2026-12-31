@@ -24,9 +24,10 @@ use crate::schema::selection::MAX_WORD_CHARS_BYTES;
 use crate::schema::settings::{
     ACTIVITY_PANEL_WIDTH_MAX, ACTIVITY_PANEL_WIDTH_MIN, ActivityPanelSettings, ColorScheme,
     DEFAULT_EMOJI_FONT, DEFAULT_UI_FONT, FontSettings, MAX_CONTRAST, MAX_FONT_FALLBACKS,
-    MAX_FONT_FEATURES, MAX_FONT_SIZE, MAX_OPACITY, MAX_SCROLLBACK, MAX_STATUS_SECS, MIN_CONTRAST,
-    MIN_FONT_SIZE, MIN_OPACITY, PanelChoice, Settings, TAB_MAX_WIDTH_MAX, TAB_MAX_WIDTH_MIN,
-    emoji_font_or_default, family_or_default, spelling, ui_font_or_default,
+    MAX_FONT_FEATURES, MAX_FONT_SIZE, MAX_OPACITY, MAX_SCROLLBACK, MAX_STATUS_SECS,
+    MAX_UI_FONT_SIZE, MIN_CONTRAST, MIN_FONT_SIZE, MIN_OPACITY, MIN_UI_FONT_SIZE, PanelChoice,
+    Settings, TAB_MAX_WIDTH_MAX, TAB_MAX_WIDTH_MIN, emoji_font_or_default, family_or_default,
+    spelling, ui_font_or_default,
 };
 
 /// A page of the settings dialog.
@@ -626,6 +627,23 @@ static ENTRIES: &[Entry] = &[
                 s.ui_font = ui_font_or_default(name);
             }
         },
+    },
+    Entry {
+        key: "ui_font_size_px",
+        category: Category::Appearance,
+        label: "UI font size",
+        hint: Some("In pixels. Menus, tabs and dialogs scale with it"),
+        kind: Kind::Float {
+            min: MIN_UI_FONT_SIZE,
+            max: MAX_UI_FONT_SIZE,
+            step: 0.5,
+            percent: false,
+            slider: false,
+        },
+        applies: Applies::Now,
+        previews: true,
+        read: |s| SettingValue::from_f32(s.ui_font_size_px),
+        write: |s, v| set_f32(&mut s.ui_font_size_px, v),
     },
     Entry {
         key: "cursor.style",

@@ -102,7 +102,7 @@ impl ClientApp {
         if changes.font {
             let mut font = self.settings.get().font.clone();
             font.size_px = self.settings.font_px();
-            res.shared.set_font(&font, self.ppp);
+            res.shared.set_font(&font, self.font_scale);
             self.cell_px = res.shared.cell_size();
             self.mirror.invalidate_layout();
         }

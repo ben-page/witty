@@ -131,7 +131,13 @@ pub(crate) fn dialog_frame(ctx: &Context) -> egui::Frame {
 }
 
 /// Body and Button text size; Small and Heading keep egui's ratio to it.
-const BODY_PT: f32 = 13.5;
+const BODY_PT: f32 = witty_config::DEFAULT_UI_FONT_SIZE;
+
+/// The zoom at which the interface's body text is `size_px` logical pixels. Everything egui draws in points
+/// takes it, so rows and icons keep fitting their text.
+pub fn ui_zoom(size_px: f32) -> f32 {
+    size_px / BODY_PT
+}
 
 /// Button padding, in the menu bar and its drop-downs too.
 pub const BUTTON_PADDING: Vec2 = vec2(10.0, 5.0);

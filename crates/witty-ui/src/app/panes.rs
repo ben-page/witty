@@ -70,8 +70,13 @@ impl ClientApp {
     /// renderer), then the colour, font and look changes are applied.
     fn renderer_changes(&mut self, rs: Option<&egui_wgpu::RenderState>) {
         let ppp = self.ctx.pixels_per_point();
-        if (ppp - self.ppp).abs() > f32::EPSILON {
+        // Both: the display's scale and the zoom can change together and leave their product as it was.
+        let font_scale = self.ctx.native_pixels_per_point().unwrap_or(1.0);
+        if (ppp - self.ppp).abs() > f32::EPSILON
+            || (font_scale - self.font_scale).abs() > f32::EPSILON
+        {
             self.ppp = ppp;
+            self.font_scale = font_scale;
             self.mark_font_changed();
         }
         if let Some(rs) = rs {

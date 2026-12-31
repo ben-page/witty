@@ -74,6 +74,8 @@ impl ClientApp {
         let ctx = cc.egui_ctx.clone();
         // Ctrl+Plus/Minus/0 are font-size shortcuts here, not egui zoom.
         ctx.options_mut(|o| o.zoom_with_keyboard = false);
+        // Before the first pass, so the window opens at its size.
+        ctx.set_zoom_factor(chrome::ui_zoom(opts.settings.ui_font_size_px));
         chrome::install_fonts(&ctx);
         let chrome = chrome::chrome_colors(&opts.settings.colors);
         chrome::apply_style(&ctx, &chrome);
@@ -206,6 +208,7 @@ impl ClientApp {
             profiles,
             settings_path: opts.settings_path,
             ppp,
+            font_scale: ppp,
             cell_px,
             grid_limit: witty_render::GridLimit::of_device(&rs.device),
             render_changes: RenderChanges::default(),

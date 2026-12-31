@@ -22,6 +22,7 @@ pub use parse::Loaded;
 pub(crate) use parse::{line_col, parse, parse_with_defaults};
 pub(crate) use problem::Problem;
 pub use profile_check::{ProfileProblem, profile_problems};
+pub use sections::DEFAULT_UI_FONT_SIZE;
 pub use sections::{
     ACTIVITY_PANEL_WIDTH_MAX, ACTIVITY_PANEL_WIDTH_MIN, ActivityPanelSettings, ChordModifier,
     CursorSettings, CursorStyle, FontSettings, GpuSettings, KeyOverrides, KeyboardSettings,
@@ -31,7 +32,9 @@ pub use sections::{
     TAB_MAX_WIDTH_MIN, TabPosition, TabSettings, TabStyle, WindowMode, WindowSettings,
     WorkspaceSettings,
 };
-pub(crate) use sections::{DEFAULT_EMOJI_FONT, DEFAULT_UI_FONT, ui_font_or_default};
+pub(crate) use sections::{
+    DEFAULT_EMOJI_FONT, DEFAULT_UI_FONT, MAX_UI_FONT_SIZE, MIN_UI_FONT_SIZE, ui_font_or_default,
+};
 pub(crate) use sections::{
     MAX_FONT_SIZE, MAX_OPACITY, MAX_SCROLLBACK, MAX_STATUS_SECS, MIN_FONT_SIZE, MIN_OPACITY,
     emoji_font_or_default, family_or_default, spelling,

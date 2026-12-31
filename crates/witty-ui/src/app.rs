@@ -381,6 +381,8 @@ pub struct ClientApp {
     /// The config file, which the settings dialog's Open config.toml opens.
     settings_path: PathBuf,
     ppp: f32,
+    /// The display's own scale, without the interface's zoom: what the terminal's font is drawn at.
+    font_scale: f32,
     /// Cell size in physical pixels, from the renderer.
     cell_px: (f32, f32),
     /// The rows one renderer buffer draws (#403): a pane never asks the server for more, so a

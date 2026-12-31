@@ -134,6 +134,7 @@ impl ClientApp {
             profiles: ProfileState::load(&settings, None),
             settings_path: std::path::PathBuf::new(),
             ppp: 1.0,
+            font_scale: 1.0,
             cell_px: p.cell_px,
             grid_limit: witty_render::GridLimit::NONE,
             render_changes: RenderChanges::default(),

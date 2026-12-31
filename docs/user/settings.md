@@ -145,6 +145,7 @@ Settings are in tables. Top-level keys come first in the file, before any `[tabl
 | `scrollback_lines` | `10000` | 0 to 1,000,000; lines of history per terminal; applies to terminals started after a change |
 | `grapheme_clustering` | `false` | `true` or `false`. Start with Unicode grapheme clustering (mode 2027). Applies to terminals started after a change. |
 | `ui_font` | `"Inter"` | family for menus, tabs and dialogs, at most 128 bytes with no NUL. Empty or unavailable uses bundled Inter |
+| `ui_font_size_px` | `13.5` | 10.0 to 24.0; text size of menus, tabs and dialogs, in logical pixels |
 | `emoji_font` | `"Noto Color Emoji"` | a font family name, at most 128 bytes with no NUL; empty is the default |
 | `shell` | none (your login shell) | a list: the program, then its arguments; the program must not be empty; up to 256 entries, each up to 4096 bytes with no NUL; applies to terminals started after a change |
 | `default_profile` | none (the first profile) | the `name` of a configured or [built-in profile](#profiles) |
@@ -187,10 +188,16 @@ restores the text, except what new output pushed out while the terminal was narr
 Choose **Font** and **UI font** independently under **Settings → Appearance**. Both preview live.
 The terminal ships with Monaspace Neon NF in regular, bold, italic and bold italic. Menus, tabs and dialogs
 use Inter Regular and Medium. You can choose another installed family for either. Witty keeps Inter as a
-fallback for missing UI glyphs. In the file, put `ui_font` before any table header.
+fallback for missing UI glyphs.
+
+**UI font size** scales the whole interface with its text: rows, icons and spacing too. Terminal text keeps its own
+size. A dragged value applies when you release it.
+
+In the file, put `ui_font` and `ui_font_size_px` before any table header.
 
 ```toml
 ui_font = "DejaVu Sans"
+ui_font_size_px = 15.0
 
 [font]
 family = "JetBrains Mono"

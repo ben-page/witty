@@ -84,6 +84,12 @@ fn next_picker(app: &mut ClientApp) -> Picker {
     picker(app, &out)
 }
 
+/// Zooms the interface by `scale` from the next frame, and in the settings, which each frame follows.
+fn zoom(app: &mut ClientApp, scale: f32) {
+    app.settings.get_mut().ui_font_size_px = witty_config::DEFAULT_UI_FONT_SIZE * scale;
+    app.ctx.set_zoom_factor(scale);
+}
+
 #[test]
 fn the_picker_follows_its_name_and_font() {
     let long = long_name();
@@ -97,12 +103,12 @@ fn the_picker_follows_its_name_and_font() {
         show(&mut app, 1, "api");
         let before = next_picker(&mut app);
         show(&mut app, id, name);
-        app.ctx.set_pixels_per_point(scale);
+        zoom(&mut app, scale);
         let changed = next_picker(&mut app);
         assert_ne!(changed, before, "{what} shows in its first frame");
         let mut started = chrome_app(2, name, |app| {
             app.settings.get_mut().workspaces.window_mode = WindowMode::Switcher;
-            app.ctx.set_pixels_per_point(scale);
+            zoom(app, scale);
         });
         assert_eq!(changed, next_picker(&mut started), "{what}");
     }

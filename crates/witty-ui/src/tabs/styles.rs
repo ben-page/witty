@@ -191,12 +191,12 @@ fn wrap_rows(
         .map_or(view.top(), |b| b.top().min(view.bottom() - TAB_H))
         .max(view.top());
     let right_end = ui.max_rect().right() - PINNED_W;
-    // The bottom row is in view when the buttons sit on its line; it ends
-    // with its last tab's gap.
+    // The bottom row is in view when the buttons sit on its line, to a
+    // pixel (a view is rounded to pixels, a row is not); it ends with its
+    // last tab's gap.
+    let pixel = 1.0 / ui.pixels_per_point();
     let left = match bottom {
-        Some(b) if w.follow && b.top() <= view.bottom() - TAB_H && b.top() >= view.top() => {
-            b.right().min(right_end)
-        }
+        Some(b) if w.follow && (b.top() - top).abs() < pixel => b.right().min(right_end),
         _ => right_end,
     };
     let at = Rect::from_min_size(pos2(left, top), vec2(PINNED_W, TAB_H));

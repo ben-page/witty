@@ -989,6 +989,28 @@ fn ui_font_previews_independently_and_falls_back_to_inter() {
 }
 
 #[test]
+fn the_ui_font_size_is_its_own_and_keeps_its_range() {
+    let e = entry("ui_font_size_px").expect("UI font size");
+    assert!(e.previews);
+    let mut s = Settings::default();
+    assert_eq!(e.read(&s), SettingValue::Float(13.5));
+    e.write(&mut s, &SettingValue::Float(18.0));
+    assert_eq!((s.ui_font_size_px, s.font.size_px), (18.0, 14.0));
+    for ok in ["10", "13.5", "24.0"] {
+        assert!(
+            load_text(&format!("ui_font_size_px = {ok}")).is_ok(),
+            "{ok}"
+        );
+    }
+    for bad in ["9.9", "24.5", "0", "-13.5", "nan", "inf", "'13'"] {
+        assert!(
+            load_text(&format!("ui_font_size_px = {bad}")).is_err(),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
 fn text_previews_default_on_and_can_be_disabled() {
     let e = entry("links.open_text_file_previews").expect("text previews switch");
     let mut settings = Settings::default();

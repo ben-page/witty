@@ -344,7 +344,8 @@ how to run it: `docs/rules/process/releasing.md`.
 ### 7.10 Look (owner's taste; binds new UI)
 - Modern and simple, roomy rather than dense. A new piece of UI gets a mockup the owner picks from before it is built.
 - **Fonts.** The chrome uses Inter (Regular, and Medium for emphasis such as the selected tab) at about 10 pt (13.5 egui
-  points), bundled under the SIL OFL (ADR-0024). Only terminal content is monospace.
+  points), bundled under the SIL OFL (ADR-0024). Only terminal content is monospace. `ui_font` picks another family.
+  `ui_font_size_px` scales the whole chrome with its text, so rows keep fitting it, and leaves the terminal's text alone.
 - **Borders on controls, no lines between areas.** Controls have a 1-point border: tabs, framed buttons, the workspace
   picker, the `+`/`▾` control, text fields, segmented controls, drop-downs and the selected settings category. Areas (the menu
   bar, tab bar, panes and dialog regions) are separated by fills and space, not rules, accent bars or stripes. The lines

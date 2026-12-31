@@ -72,6 +72,12 @@ pub struct FontSettings {
 pub(crate) const MIN_FONT_SIZE: f64 = 4.0;
 /// The largest `[font] size_px` the loader accepts.
 pub(crate) const MAX_FONT_SIZE: f64 = 200.0;
+/// The interface's default text size, in logical pixels.
+pub const DEFAULT_UI_FONT_SIZE: f32 = 13.5;
+/// Smallest accepted [`Settings::ui_font_size_px`].
+pub(crate) const MIN_UI_FONT_SIZE: f64 = 10.0;
+/// Largest accepted [`Settings::ui_font_size_px`]: the dialogs still fit a window of the default size.
+pub(crate) const MAX_UI_FONT_SIZE: f64 = 24.0;
 
 /// Most entries in [`FontSettings::fallbacks`].
 pub const MAX_FONT_FALLBACKS: usize = 16;
@@ -814,6 +820,9 @@ pub struct Settings {
     pub emoji_font: String,
     /// Interface font family. Empty, unset or unavailable uses bundled Inter.
     pub ui_font: Option<String>,
+    /// Interface text size in logical pixels, 10 to 24; rows, icons and spacing scale with it, terminal
+    /// text does not. Default [`DEFAULT_UI_FONT_SIZE`].
+    pub ui_font_size_px: f32,
     /// Key binding overrides.
     pub keys: KeyOverrides,
     /// Program and arguments to run instead of the login shell, within a
@@ -870,6 +879,7 @@ impl Default for Settings {
             scrollback_lines: 10_000,
             grapheme_clustering: false,
             ui_font: None,
+            ui_font_size_px: DEFAULT_UI_FONT_SIZE,
             emoji_font: DEFAULT_EMOJI_FONT.to_owned(),
             keys: KeyOverrides::default(),
             shell: None,
@@ -958,6 +968,7 @@ impl Settings {
             scrollback_lines,
             grapheme_clustering,
             ui_font,
+            ui_font_size_px,
             emoji_font,
             keys,
             shell,
@@ -990,6 +1001,7 @@ impl Settings {
         add("scrollback_lines", scrollback_problems(scrollback_lines));
         add("grapheme_clustering", no_rules(grapheme_clustering));
         add("ui_font", ui_font_problems(ui_font));
+        add("ui_font_size_px", ui_font_size_problems(ui_font_size_px));
         add("emoji_font", emoji_font_problems(emoji_font));
         add("keys", keys.problems());
         add("shell", shell_problems(shell));
@@ -1039,6 +1051,17 @@ pub(super) fn scrollback_problems(lines: &usize) -> Vec<Problem> {
     }
     vec![Problem::new(format!(
         "scrollback_lines {lines} exceeds the maximum of {MAX_SCROLLBACK}"
+    ))]
+}
+
+/// `ui_font_size_px` outside its range (NaN is).
+#[allow(clippy::trivially_copy_pass_by_ref)] // one shape for every key's rules
+pub(super) fn ui_font_size_problems(px: &f32) -> Vec<Problem> {
+    if (MIN_UI_FONT_SIZE..=MAX_UI_FONT_SIZE).contains(&f64::from(*px)) {
+        return Vec::new();
+    }
+    vec![Problem::new(format!(
+        "ui_font_size_px {px} is out of range {MIN_UI_FONT_SIZE:?}..={MAX_UI_FONT_SIZE:?}"
     ))]
 }
 

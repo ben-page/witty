@@ -534,6 +534,29 @@ mod tests {
         (cache.rows(), split)
     }
 
+    /// At a scale where a tab's height is not whole pixels, too.
+    #[test]
+    fn the_new_button_follows_the_last_tab_at_every_ui_size() {
+        use super::super::test_support::{text, window};
+        let screen = window(1200.0, 800.0);
+        let mut away = Vec::new();
+        for half_px in 20..=48u8 {
+            let size = f32::from(half_px) / 2.0;
+            let mut app = wrapped(3, witty_config::WindowMode::Single, screen);
+            app.settings.get_mut().ui_font_size_px = size;
+            app.frame(FrameIn::idle().screen(screen));
+            app.frame(FrameIn::idle().screen(screen));
+            let out = app.frame(FrameIn::idle().screen(screen));
+            assert!((app.ctx.zoom_factor() - size / 13.5).abs() < 1e-6);
+            let plus = text(&out, "+").1;
+            let last = app.windows.tab_rects()[2];
+            if plus.left() - last.right() > crate::tabs::TAB_H {
+                away.push(size);
+            }
+        }
+        assert!(away.is_empty(), "the + left the tabs at {away:?}");
+    }
+
     #[test]
     fn the_picker_is_a_tab_high() {
         use super::super::test_support::window;

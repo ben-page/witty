@@ -867,6 +867,7 @@ scrollback_lines = 500
 grapheme_clustering = true
 emoji_font = \"Twemoji\"
 ui_font = \"Example\"
+ui_font_size_px = 16.0
 shell = [\"/bin/zsh\"]
 default_profile = \"B\"
 new_terminal = \"window\"
@@ -936,6 +937,7 @@ fn every_top_level_key_loads_into_its_field() {
         scrollback_lines,
         grapheme_clustering,
         ui_font,
+        ui_font_size_px,
         emoji_font,
         keys,
         shell,
@@ -970,6 +972,10 @@ fn every_top_level_key_loads_into_its_field() {
             *grapheme_clustering != d.grapheme_clustering,
         ),
         ("ui_font", *ui_font != d.ui_font),
+        (
+            "ui_font_size_px",
+            (*ui_font_size_px - d.ui_font_size_px).abs() > f32::EPSILON,
+        ),
         ("emoji_font", *emoji_font != d.emoji_font),
         ("keys", *keys != d.keys),
         ("shell", *shell != d.shell),
