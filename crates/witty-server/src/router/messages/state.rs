@@ -7,8 +7,8 @@ use std::time::Instant;
 use crossbeam_channel::{Receiver, Sender, TryRecvError};
 use witty_agents::{ConnectionId, ControlCall, ControlSink, ReplySender};
 use witty_core::messaging::{
-    AgentProcess, Answer, Mailbox, MessageId, Party, PartyId, Question, QuestionId, SavedMailbox,
-    SeenAgent, clean_name,
+    AgentProcess, Answer, Mailbox, MessageId, Party, QuestionId, SavedMailbox, SeenAgent,
+    clean_name,
 };
 use witty_core::{AdapterId, AgentSessionId, CallerId, TerminalId, UnixMillis};
 use witty_protocol::WireName;
@@ -67,9 +67,8 @@ pub(super) struct Agent {
 
 /// A question on the screen of the agent that sent the held message.
 pub(super) struct OpenQuestion {
+    /// The mailbox knows which agents it is about ([`Mailbox::asked_about`]): their ids can change while it is open.
     pub(super) id: QuestionId,
-    pub(super) from: PartyId,
-    pub(super) to: PartyId,
     pub(super) terminal: TerminalId,
     process: Option<AgentProcess>,
     reply: ReplySender,
@@ -79,16 +78,14 @@ pub(super) struct OpenQuestion {
 
 impl OpenQuestion {
     pub(super) fn new(
-        question: &Question,
+        id: QuestionId,
         asker: (TerminalId, Option<AgentProcess>),
         reply: ReplySender,
         gone: Receiver<()>,
     ) -> Self {
         let (terminal, process) = asker;
         Self {
-            id: question.id,
-            from: question.from,
-            to: question.to,
+            id,
             terminal,
             process,
             reply,
@@ -442,7 +439,8 @@ impl Messages {
     }
 
     /// Messages between agents of kind `adapter` work as `kind` says from now on. While they are off, its agents are not
-    /// in the mailbox, as if they had exited: what waits for them stays.
+    /// in the mailbox, as if they had exited: what waits for them stays. The agent host drops their wakes, so what those
+    /// announced waits for a notice again.
     pub(super) fn set_kind(&mut self, adapter: AdapterId, kind: Kind, now: UnixMillis) {
         if !kind.on {
             let terminals: Vec<TerminalId> = self
@@ -455,6 +453,7 @@ impl Messages {
             self.withdraw(now, Some(&off), |q| terminals.contains(&q.terminal));
             self.waiters
                 .dismiss(&off, |w| terminals.contains(&w.terminal));
+            self.wakes_lost(|t| terminals.contains(&t));
             for t in terminals {
                 self.mailbox.agent_left(t);
             }

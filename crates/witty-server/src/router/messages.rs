@@ -414,7 +414,7 @@ impl Router {
                     return Err(Refusal::exited());
                 };
                 let taken = reply.send(ask).is_ok();
-                let open = OpenQuestion::new(&q, (t, process), reply, gone);
+                let open = OpenQuestion::new(q.id, (t, process), reply, gone);
                 self.messages.open_question(connection, open);
                 if !taken {
                     self.withdraw_question(connection);
@@ -556,7 +556,7 @@ impl Router {
         let now = self.now.unix_ms;
         self.messages
             .withdraw(now, Some(&Refusal::restarting()), |_| true);
-        self.messages.wakes_lost();
+        self.messages.wakes_lost(|_| true);
         let saved = SavedMailbox {
             handed_over_by: server_process(std::process::id()),
             ..self.messages.take_all()?

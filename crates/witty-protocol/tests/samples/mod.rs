@@ -148,6 +148,7 @@ fn terminal_view() -> TerminalView {
         count: 3,
         state: MessagesStateView::On,
         asking: Some(witty_protocol::WireName::cut("Level map")),
+        question: 4,
     };
     let mut view = TerminalView::default();
     view.id = term(3);

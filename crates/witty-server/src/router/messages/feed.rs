@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use witty_agents::AgentCmd;
-use witty_core::messaging::{MessageId, PartyId, SendError, Sender};
+use witty_core::messaging::{MessageId, PartyId, QuestionId, SendError, Sender};
 use witty_core::{TerminalId, WindowId};
 use witty_protocol::convert::{adapter_id, message_view, party_view};
 use witty_protocol::{
@@ -20,6 +20,9 @@ use super::replies::{NO_SESSION_YET, Refusal};
 use super::state::{Agent, Messages};
 use crate::router::Router;
 use crate::router::view_pace::ViewCause;
+
+/// What an agent is called that a question is about and that the mailbox no longer has.
+const ANOTHER_AGENT: &str = "another agent";
 
 /// What each terminal's agent has to do with messages, as its view says. Kept, so that a view costs a lookup.
 #[derive(Default)]
@@ -126,10 +129,12 @@ impl Messages {
             .agents
             .iter()
             .map(|(&t, a)| {
+                let asks = self.asks_about(t);
                 let view = MessagesView {
                     count: counts.get(&t).copied().unwrap_or_default(),
                     state: self.state_view(t, a),
-                    asking: self.asks_about(t).map(WireName::cut),
+                    question: asks.as_ref().map_or(0, |(q, _)| q.get()),
+                    asking: asks.map(|(_, name)| WireName::cut(name)),
                 };
                 (t, view)
             })
@@ -160,12 +165,19 @@ impl Messages {
         MessagesStateView::On
     }
 
-    /// The agent that the oldest question open in terminal `t` is about.
-    fn asks_about(&self, t: TerminalId) -> Option<String> {
+    /// The oldest question open in terminal `t`, and the agent it is about.
+    fn asks_about(&self, t: TerminalId) -> Option<(QuestionId, String)> {
         let here = self.questions.values().filter(|q| q.terminal == t);
-        let to = here.min_by_key(|q| q.id)?.to;
-        let name = self.mailbox.party(to).map(|p| p.name.clone());
-        Some(name.unwrap_or_else(|| to.to_string()))
+        let q = here.map(|q| q.id).min()?;
+        let to = self.pair_asked_about(q).map(|(_, to)| to);
+        let name = to.and_then(|p| self.mailbox.party(p));
+        let name = name.map_or_else(|| ANOTHER_AGENT.to_owned(), |p| p.name.clone());
+        Some((q, name))
+    }
+
+    /// The two agents of question `q`, while they are two: one that turns out to be the other makes them one.
+    fn pair_asked_about(&self, q: QuestionId) -> Option<(PartyId, PartyId)> {
+        self.mailbox.asked_about(q).filter(|(from, to)| from != to)
     }
 
     /// The pairs that are stopped or asked about, these first.
@@ -180,7 +192,9 @@ impl Messages {
             }));
         };
         for q in self.questions.values() {
-            pair(q.from, q.to, &|p| p.asking = Some(q.terminal.into()));
+            if let Some((from, to)) = self.pair_asked_about(q.id) {
+                pair(from, to, &|p| p.asking = Some(q.terminal.into()));
+            }
         }
         for p in self.mailbox.pairs().filter(|p| p.stopped.is_some()) {
             pair(p.a, p.b, &|p| p.stopped = true);

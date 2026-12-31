@@ -100,7 +100,7 @@ fn proto_version_is_65() {
             icon: Some([[1, 2, 3, 4]; 8]),
             ..Default::default()
         },
-        "28 00 00 00 00 00 00 00 01 01 02 03 04 01 02 03 04 01 02 03 04 01 02 03 04 01 02 03 04 01 02 03 04 01 02 03 04 01 02 03 04 00 00 00",
+        "29 00 00 00 00 00 00 00 01 01 02 03 04 01 02 03 04 01 02 03 04 01 02 03 04 01 02 03 04 01 02 03 04 01 02 03 04 01 02 03 04 00 00 00 00",
     );
     assert_bytes(
         &ClientMsg::CreateWorkspaceIn {
@@ -1702,8 +1702,9 @@ fn messages_between_agents_are_pinned() {
             why: WireText::cut("w"),
         },
         asking: Some(WireName::cut("B")),
+        question: 6,
     };
-    assert_bytes(&messages, "07 00 00 00 02 04 01 77 01 01 42");
+    assert_bytes(&messages, "08 00 00 00 02 04 01 77 01 01 42 06");
     let restart = MessagesStateView::NeedsRestart {
         command: WireText::cut("x"),
         other_tab: true,

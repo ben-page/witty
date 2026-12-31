@@ -122,6 +122,9 @@ pub struct MessagesView {
     /// The other agent (at most 256 chars), while the user is asked in this terminal whether the two may go on. The
     /// terminal then needs the user, whatever its status ([`needs_user`](crate::needs_user)).
     pub asking: Option<WireName>,
+    /// Which question `asking` is, 0 without one: another number is another question, also about the same agent. It
+    /// stays while the agent is out of view. The numbers start again with the server.
+    pub question: u64,
 }
 
 /// Whether the agent in a terminal exchanges messages.

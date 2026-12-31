@@ -503,6 +503,7 @@ fn widest_terminal_view() -> crate::TerminalView {
                     other_tab: true,
                 },
                 asking: Some(widest_name()),
+                question: u64::MAX,
             },
         }),
         profile: Some(widest_name()),

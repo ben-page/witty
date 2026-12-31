@@ -58,6 +58,7 @@ fn terminal_view(id: u64) -> TerminalView {
                 count: 2,
                 state: witty_protocol::MessagesStateView::On,
                 asking: Some(witty_protocol::WireName::cut("Level map")),
+                question: 1,
             },
         }),
         profile: Some(witty_protocol::WireName::cut("Claude Code here")),

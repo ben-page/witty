@@ -424,6 +424,13 @@ impl TerminalView {
         self.agent.as_ref()?.messages.asking.as_ref()
     }
 
+    /// Which question [`asking`](Self::asking) is about, by its number.
+    #[must_use]
+    pub fn question(&self) -> Option<u64> {
+        let messages = &self.agent.as_ref()?.messages;
+        messages.asking.as_ref().map(|_| messages.question)
+    }
+
     /// Whether the terminal needs the user ([`needs_user`]).
     #[must_use]
     pub fn needs_user(&self) -> bool {

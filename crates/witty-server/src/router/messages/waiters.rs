@@ -284,10 +284,12 @@ impl Messages {
         }
     }
 
-    /// The agent host ends with this server, so a wake it said nothing of may never reach its agent: what is announced
-    /// to that waits for a notice again. If the wake did reach it, the agent is told twice.
-    pub(super) fn wakes_lost(&mut self) {
-        for (t, wakes) in std::mem::take(&mut self.waiters.wakes) {
+    /// The agent host says no more of its wakes in the terminals `which` picks: it ends with this server, or has dropped
+    /// them. One it said nothing of may never reach its agent, so what is announced to that waits for a notice again. If
+    /// the wake did reach it, the agent is told twice.
+    pub(super) fn wakes_lost(&mut self, which: impl Fn(TerminalId) -> bool) {
+        let lost: Vec<_> = self.waiters.wakes.extract_if(|t, _| which(*t)).collect();
+        for (t, wakes) in lost {
             let party = self.mailbox.party_at(t);
             let party = party.filter(|p| wakes.iter().any(|w| w.is(p)));
             if let Some(p) = party.map(|p| p.id) {

@@ -659,3 +659,90 @@ fn turning_a_terminal_off_stops_its_messages() {
     rig.h.from(1, set(b.terminal, true), at(0));
     rig.sent(a, "Level map", at(0));
 }
+
+/// A session that is seen again makes two agents one, under the older id. A question that is open then is about that one:
+/// it names the agent, and its pair is one of agents that the messages name.
+#[test]
+fn a_question_follows_an_agent_that_becomes_another() {
+    for joined in ["receiver", "sender"] {
+        let mut rig = Rig::new();
+        let old = rig.agent(CLAUDE, 3, "Old map");
+        rig.process(old, None);
+        let (a, b, _c) = asking(&mut rig);
+        subscribe(&mut rig, 2, true);
+        assert_eq!(
+            feed(&mut rig, 2)[0].pairs[0].asking,
+            Some(a.terminal.into())
+        );
+        rig.h.sent(1);
+        let (resumes, title) = match joined {
+            "receiver" => (b, "Level map"),
+            _ => (a, "Encounters"),
+        };
+        rig.event(AgentEvent::Session {
+            terminal: resumes.terminal,
+            session: old.session(),
+        });
+        let mailbox = &rig.h.r.messages.mailbox;
+        let party = mailbox.party_at(resumes.terminal).expect("open");
+        assert_eq!(
+            (party.id.get(), party.name.as_str()),
+            (1, title),
+            "{joined}"
+        );
+        assert_eq!(rig.h.r.needs_you_count(), 1, "{joined}");
+        let view = rig.h.r.messages.views.of(a.terminal);
+        assert_eq!(view.asking.as_deref(), Some("Level map"), "{joined}");
+        let last = feed(&mut rig, 2).pop().expect("a part");
+        let other = if joined == "receiver" { 2 } else { 3 };
+        let asked = PairView {
+            a: 1,
+            b: other,
+            stopped: false,
+            asking: Some(a.terminal.into()),
+        };
+        assert_eq!(last.pairs, [asked], "{joined}");
+        let ids: Vec<u64> = last
+            .messages
+            .iter()
+            .flat_map(|m| [m.from.id, m.to.id])
+            .collect();
+        assert!(ids.contains(&1), "{joined}: {ids:?}");
+        assert!(
+            ids.iter().all(|id| [1, other].contains(id)),
+            "{joined}: {ids:?}"
+        );
+    }
+}
+
+/// Which question it is goes with the name: the next one can be about an agent of the same name.
+#[test]
+fn a_view_says_which_question_is_open() {
+    let mut rig = Rig::new();
+    let (a, _b, mut first) = asking(&mut rig);
+    let c = rig.agent(CLAUDE, 3, "Level map");
+    let to = rig
+        .h
+        .r
+        .messages
+        .mailbox
+        .party_at(c.terminal)
+        .expect("open")
+        .id;
+    let to = format!("a{to}", to = to.get());
+    for _ in 0..6 {
+        rig.sent(a, &to, at(1000));
+        rig.read(c);
+    }
+    let mut second = rig.message(a, &to, at(1000));
+    assert!(matches!(recv(&mut second), ControlReply::Ask { .. }));
+    let shown = |rig: &Rig| {
+        let view = rig.h.r.messages.views.of(a.terminal);
+        (view.asking.is_some(), view.question)
+    };
+    assert_eq!(shown(&rig), (true, 1), "the oldest");
+    rig.answer(&mut first, "accept", Duration::from_secs(4), at(5000));
+    assert_eq!(shown(&rig), (true, 2));
+    rig.answer(&mut second, "accept", Duration::from_secs(4), at(5000));
+    assert_eq!(shown(&rig), (false, 0));
+}

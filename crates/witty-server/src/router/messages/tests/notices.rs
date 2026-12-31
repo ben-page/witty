@@ -186,6 +186,26 @@ fn a_message_announced_again_does_not_fail_with_its_first_wake() {
     assert_eq!(rig.read(a).len(), 1);
 }
 
+/// The agent host drops the wakes of a kind that is turned off and says nothing of them. What they announced waits, and
+/// is announced once messages are on again.
+#[test]
+fn a_kind_turned_off_and_on_again_is_told_what_waits() {
+    let mut rig = Rig::new();
+    let a = rig.agent(CLAUDE, 1, "Encounters");
+    let b = rig.agent(CODEX, 2, "Level map");
+    rig.sent(a, "Level map", at(0));
+    assert_eq!(rig.wakes(), [b.terminal]);
+    rig.event(messaging(CODEX, false));
+    assert_eq!(rig.h.r.messages.unsettled(b.terminal), 0, "none is awaited");
+    rig.event(messaging(CODEX, true));
+    assert_eq!(rig.wakes(), [b.terminal], "a new one");
+    // A command that ran all the while says nothing of the new one.
+    rig.event(wake_failed(b, 1));
+    assert_eq!(rig.h.r.messages.unsettled(b.terminal), 1);
+    assert_eq!(rig.read(b).len(), 1);
+    assert_eq!(rig.read(a), []);
+}
+
 /// The agent goes on to another session (`/new` in Codex) while the wake for the old one runs. It is still the agent
 /// that the message is for, so its sender is told.
 #[test]
