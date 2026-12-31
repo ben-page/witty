@@ -393,6 +393,15 @@ fn composition(
     }
 }
 
+/// Git with this process's environment and program (which answers its password prompts), its settings and what the user
+/// trusts kept in the folder `state`.
+fn git(state: &Path) -> witty_git::Git {
+    witty_git::Git::new(std::env::vars_os())
+        .with_askpass(std::env::current_exe().ok())
+        .with_settings(Box::new(witty_persist::JsonGitSettings::new(state)))
+        .with_trust(Box::new(witty_persist::JsonGitTrust::new(state)))
+}
+
 /// Configures the server on `services` and `locks` (copies to hand over in an upgrade), runs it with `serve` until
 /// it ends, and ends as it did: a server handed over exits with [`SERVER_HANDED_OVER`] at once, and one that did not
 /// take over (an upgrade's new server) exits 1 at once, once the keeper has handled its report; neither drops anything
@@ -437,18 +446,15 @@ fn run_server(
         spawner,
         at_start,
     );
+    #[cfg(feature = "test-hooks")]
+    witty_server_app::test_hooks::patience(&mut cfg);
     cfg.layouts = Box::new(JsonLayoutStore::new(&base.state));
     cfg.layout_codec = Some(Arc::new(JsonLayoutCodec));
     cfg.mailbox = Box::new(JsonMailboxStore::new(&base.state));
     cfg.integration_dir = integration_dir;
     cfg.host_name = witty_platform::host_name();
     cfg.context = context;
-    cfg.git = Some(Arc::new(
-        witty_git::Git::new(std::env::vars_os())
-            .with_askpass(std::env::current_exe().ok())
-            .with_settings(Box::new(witty_persist::JsonGitSettings::new(&base.state)))
-            .with_trust(Box::new(witty_persist::JsonGitTrust::new(&base.state))),
-    ));
+    cfg.git = Some(Arc::new(git(&base.state)));
     cfg.hosting_providers = vec![
         Arc::new(witty_hosting::GitHubCli::new()),
         Arc::new(witty_hosting::GitLabCli::new()),

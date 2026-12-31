@@ -11,6 +11,7 @@
 
 mod support;
 
+use std::ffi::OsStr;
 use std::io::ErrorKind;
 use std::path::Path;
 use std::process::{Child, Stdio};
@@ -24,6 +25,29 @@ use support::{
 use witty_platform::{Stream, connect_at, peer_pid};
 use witty_protocol::CrashProtectionOffView::{self, KeeperLost, NoKeeper};
 use witty_protocol::{ClientMsg, ServerMsg};
+use witty_server::Intervals;
+
+/// A terminal that a busy machine starts later than production allows is still started, so the window waiting for it is
+/// not closed (#840). A server the keeper starts in place of a killed one is as patient.
+#[test]
+fn a_start_slower_than_productions_limit_still_opens() {
+    require_keeper();
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let runtime = runtime_dir(tmp.path(), "run");
+    let limit = Intervals::default().start_wait;
+    let late = (limit + limit / 10).as_millis().to_string();
+    let env: [(&str, &OsStr); 1] = [("WITTY_TEST_SLOW_START_MS", late.as_ref())];
+    let (mut started, stream) = start_with(tmp.path(), &runtime, None, &env);
+    let (window, _) = first_terminal(stream);
+    drop(window);
+
+    let mut window = Window::attach(started.crash_server(tmp.path(), &runtime));
+    window.workspace(|w| !w.tabs.is_empty());
+    window.send(&ClientMsg::NewTab { cwd_from: None });
+    window.workspace(|w| w.tabs.len() == 2);
+
+    started.stop(tmp.path());
+}
 
 #[test]
 fn the_server_is_the_keepers_child() {

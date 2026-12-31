@@ -1,6 +1,6 @@
 //! Triggers for the end-to-end tests, built only with the `test-hooks` feature (`cargo test` turns it on; a
 //! shipped build never has it). A server the keeper restarts gets the environment of the one it replaces, so each
-//! trigger is a file the test makes when it wants it, not the variable alone.
+//! trigger is a file the test makes when it wants it, not the variable alone; the two times are for every server.
 //!
 //! - `WITTY_TEST_PANIC_FILE=<path>`: the next terminal started while a file exists at `<path>` panics the router
 //!   instead, with no terminal to blame (a new tab's start blames none), once: the file is removed first, so the
@@ -15,6 +15,9 @@
 //!   ([`kill_after_register`]): the earliest crash that terminal can outlive. From the moment the file exists the
 //!   link's writer thread sends nothing more ([`park_if_killing`]), so only what was sent on the caller's own thread
 //!   reaches the keeper, however long the kill takes.
+//! - `WITTY_TEST_PATIENCE_MS=<n>`: how long a terminal's start and a client's handshake may take, in place of
+//!   production's limits ([`patience`]), which a busy machine can exceed.
+//! - `WITTY_TEST_SLOW_START_MS=<n>`: every terminal starts that much later, as on a busy machine.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -24,6 +27,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use witty_core::TerminalId;
+use witty_server::ServerConfig;
 use witty_term::ports::{PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
 
 /// The environment variable naming the trigger file.
@@ -39,6 +43,12 @@ const HOLD_START: &str = "WITTY_TEST_HOLD_START";
 /// The environment variable naming the file that has the server kill itself after a `Register`.
 #[cfg(target_os = "linux")]
 const KILL_AFTER_REGISTER: &str = "WITTY_TEST_KILL_AFTER_REGISTER";
+
+/// The environment variable giving a terminal's start and a client's handshake this many milliseconds.
+const PATIENCE: &str = "WITTY_TEST_PATIENCE_MS";
+
+/// The environment variable holding every terminal's start back this many milliseconds.
+const SLOW_START: &str = "WITTY_TEST_SLOW_START_MS";
 
 /// [`kill_after_register`] is about to remove its file and kill this process.
 #[cfg(target_os = "linux")]
@@ -134,15 +144,68 @@ pub fn park_if_killing() {
     }
 }
 
-/// `spawner`, panicking as `WITTY_TEST_PANIC_FILE` asks when it is set.
+/// The time the variable `name` gives, if it is set.
+///
+/// # Panics
+/// It is set to something other than a number of milliseconds: the test that set it would mean nothing.
+fn millis(name: &str) -> Option<Duration> {
+    let value = std::env::var_os(name)?;
+    let ms = value.to_str().and_then(|v| v.parse().ok());
+    assert!(ms.is_some(), "test hook: {name} is {}", value.display());
+    ms.map(Duration::from_millis)
+}
+
+/// Gives a terminal's start and a client's handshake the time `WITTY_TEST_PATIENCE_MS` names, if it is set.
+pub fn patience(cfg: &mut ServerConfig) {
+    if let Some(limit) = millis(PATIENCE) {
+        cfg.intervals.start_wait = limit;
+        cfg.exit_waits.handshake = limit;
+    }
+}
+
+/// `spawner`, late as `WITTY_TEST_SLOW_START_MS` asks and panicking as `WITTY_TEST_PANIC_FILE` does, when they are set.
 #[must_use]
-pub fn spawner(spawner: Arc<dyn TerminalSpawner>) -> Arc<dyn TerminalSpawner> {
+pub fn spawner(mut spawner: Arc<dyn TerminalSpawner>) -> Arc<dyn TerminalSpawner> {
+    if let Some(late) = millis(SLOW_START) {
+        spawner = Arc::new(LateSpawn {
+            inner: spawner,
+            late,
+        });
+    }
     match std::env::var_os(PANIC_FILE) {
         Some(file) => Arc::new(PanicOnSpawn {
             inner: spawner,
             file: PathBuf::from(file),
         }),
         None => spawner,
+    }
+}
+
+/// A spawner whose every start is `late`.
+struct LateSpawn {
+    inner: Arc<dyn TerminalSpawner>,
+    late: Duration,
+}
+
+impl TerminalSpawner for LateSpawn {
+    fn spawn(
+        &self,
+        id: TerminalId,
+        spec: SpawnSpec,
+        sink: Arc<dyn TerminalSink>,
+    ) -> Result<Box<dyn TerminalIo>, PtyError> {
+        thread::sleep(self.late);
+        self.inner.spawn(id, spec, sink)
+    }
+
+    #[cfg(unix)]
+    fn adopt(
+        &self,
+        id: TerminalId,
+        spec: witty_term::ports::AdoptSpec,
+        sink: Arc<dyn TerminalSink>,
+    ) -> Result<Box<dyn TerminalIo>, PtyError> {
+        self.inner.adopt(id, spec, sink)
     }
 }
 
@@ -188,6 +251,16 @@ mod tests {
         let spawner = PanicOnSpawn {
             inner: scripts.clone(),
             file: dir.path().join("unarmed"),
+        };
+        witty_pty::testing::conformance::spawner(&spawner, Some(&scripts));
+    }
+
+    #[test]
+    fn late_spawn_terminal_contract() {
+        let scripts = witty_pty::testing::ScriptedSpawner::new();
+        let spawner = LateSpawn {
+            inner: scripts.clone(),
+            late: Duration::from_millis(1),
         };
         witty_pty::testing::conformance::spawner(&spawner, Some(&scripts));
     }

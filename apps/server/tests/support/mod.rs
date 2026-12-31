@@ -44,7 +44,10 @@ pub fn runtime_dir(tmp: &Path, name: &str) -> PathBuf {
 
 /// `witty-server` with its own runtime directory and the state, config and
 /// home directories under `tmp`, stdin and stdout closed. It starts no tray
-/// helper: one built beside it would join the user's own session bus.
+/// helper: one built beside it would join the user's own session bus. A
+/// terminal's start and a window's handshake may take a minute, which only
+/// bounds a hang: a busy machine can exceed production's 2 s, and the window
+/// is then closed (#840).
 pub fn server_command(tmp: &Path, runtime: &Path) -> Command {
     server_command_at(Path::new(env!("CARGO_BIN_EXE_witty-server")), tmp, runtime)
 }
@@ -62,6 +65,7 @@ pub fn server_command_at(exe: &Path, tmp: &Path, runtime: &Path) -> Command {
         .env("HOME", tmp)
         .env("SHELL", "/bin/sh")
         .env("WITTY_TRAY", "0")
+        .env("WITTY_TEST_PATIENCE_MS", "60000")
         .env_remove("WITTY_LOG")
         // Agents' own folders are under `HOME` then.
         .env_remove("CLAUDE_CONFIG_DIR")

@@ -182,7 +182,7 @@ fn assert_only_fakes(cmd: &Command, tmp: &Path, fakes: &Path) {
         .collect();
     found.sort();
     assert_eq!(found, ["claude", "codex"]);
-    let known = ["SHELL", "WITTY_TRAY", "PATH"];
+    let known = ["SHELL", "WITTY_TRAY", "WITTY_TEST_PATIENCE_MS", "PATH"];
     for name in set.keys() {
         let ours = known.contains(name) || name.starts_with("XDG_") || name.ends_with("HOME");
         assert!(ours || *name == "CLAUDE_CONFIG_DIR", "{name} is passed on");
