@@ -237,15 +237,21 @@ fn the_working_folder_and_foreground_are_what_the_script_says() {
     assert!(!h.io.shell_replaced());
     script.set_replaced(true);
     assert!(h.io.shell_replaced());
-    assert_eq!(h.io.foreground_command(), None);
+    let front = h.io.shell_pid() + 1;
+    assert_eq!(h.io.foreground_command(front, &|_| true), None);
     let command = ForegroundCommand {
         name: "ssh".into(),
         argv: vec!["ssh".into(), "build-box".into()],
         stdin_is_terminal: true,
     };
     script.set_foreground_command(Some(command.clone()));
-    assert_eq!(h.io.foreground_command(), Some(command));
-    assert_eq!(script.command_reads(), 2);
+    assert_eq!(h.io.foreground_command(front, &|_| false), None);
+    let shell = h.io.shell_pid();
+    assert_eq!(h.io.foreground_command(shell, &|_| true), None);
+    assert_eq!((script.name_reads(), script.argument_reads()), (3, 0));
+    let read = h.io.foreground_command(front, &|name| name == "ssh");
+    assert_eq!(read, Some(command));
+    assert_eq!((script.name_reads(), script.argument_reads()), (4, 1));
     script.set_cwd(Some("/somewhere".into()));
     assert_eq!(h.io.cwd().as_deref(), Some("/somewhere"));
     assert!(h.io.cwd_is_canonical());
@@ -257,7 +263,7 @@ fn the_working_folder_and_foreground_are_what_the_script_says() {
     assert_eq!((h.io.cwd(), h.io.foreground_pid()), (None, None));
     assert!(!h.io.cwd_is_canonical());
     assert!(!h.io.shell_replaced());
-    assert_eq!(h.io.foreground_command(), None);
+    assert_eq!(h.io.foreground_command(front, &|_| true), None);
 }
 
 /// A scripted terminal has no PTY or process of its own: the keeper holds nothing for it.

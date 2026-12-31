@@ -206,16 +206,24 @@ pub trait TerminalIo: Send + Sync {
     fn shell_replaced(&self) -> bool {
         false
     }
-    /// The name and arguments of the process [`foreground_pid`](Self::foreground_pid) names, asked for now, and
-    /// whether its standard input is this terminal. `None` once the process this terminal started has exited, or when
-    /// the OS does not say. A shell starts a program in two steps, so just after the start this can still be the
-    /// shell's.
+    /// The name and arguments of process `pid`, which [`foreground_pid`](Self::foreground_pid) gave just before, and
+    /// whether its standard input is this terminal. `None` when its name isn't `wanted`, once the process this terminal
+    /// started has exited, or when the OS does not say. A shell starts a program in two steps, so just after the start
+    /// the name can still be the shell's.
     ///
-    /// Costs a [`foreground_pid`](Self::foreground_pid), three small `/proc` reads of that one process and one look at
-    /// its standard input, and copies the arguments: ask when the foreground changed, not on every poll. Does not
-    /// block. An argument can hold a password: never log one. The default is `None`. A wrapper must forward this call,
-    /// or its terminal is never named after an ssh host.
-    fn foreground_command(&self) -> Option<ForegroundCommand> {
+    /// Costs a pidfd exit check and one small `/proc` read, of the name, which waits for nothing the process does. Only
+    /// a wanted name costs more: two more reads, one look at the standard input and a copy of the arguments. **That
+    /// can block**: the arguments are in the process's own memory, so the read waits while the process changes its
+    /// memory map or that memory comes from disk, with no limit. So want only the few small programs you know, and ask
+    /// when the foreground changed, not on every poll.
+    ///
+    /// An argument can hold a password: never log one. The default is `None`. A wrapper must forward this call, or its
+    /// terminal is never named after an ssh host.
+    fn foreground_command(
+        &self,
+        _pid: u32,
+        _wanted: &dyn Fn(&str) -> bool,
+    ) -> Option<ForegroundCommand> {
         None
     }
     /// The shell's current working folder as the OS reports it, for when the

@@ -227,6 +227,11 @@ impl Rig {
         self.terminal().place.as_ref().map(|p| p.label.as_str())
     }
 
+    /// How often the name of the program in front was read, and how often its arguments were too.
+    fn reads(&self) -> (usize, usize) {
+        (self.script().name_reads(), self.script().argument_reads())
+    }
+
     fn status(&self) -> Status {
         self.h.r.status.board().status(self.t)
     }
@@ -248,7 +253,7 @@ fn a_second_look_finds_ssh_when_the_first_saw_the_shell() {
     rig.runs(SSH, &["ssh", "build-box"]);
     rig.poll();
     assert_eq!(rig.title(), "build-box");
-    assert_eq!(rig.script().command_reads(), 2);
+    assert_eq!(rig.reads(), (2, 1), "the shell's name, then all of ssh's");
 }
 
 #[test]
@@ -267,25 +272,36 @@ fn a_launched_ssh_is_named_after_a_slow_login_shell() {
 #[test]
 fn a_terminal_is_read_only_while_a_look_can_find_something() {
     let mut rig = Rig::new();
-    let script = rig.script();
     rig.back_in_the_shell();
     rig.polls(5);
-    assert_eq!(script.command_reads(), 0, "a shell at its prompt");
+    assert_eq!(rig.reads(), (0, 0), "a shell at its prompt");
 
     rig.runs(600, &["vim", "ssh"]);
     rig.polls(10);
-    assert_eq!(script.command_reads(), 3, "a program nobody knows, for 1 s");
+    assert_eq!(rig.reads(), (3, 0), "a program nobody knows, for 1 s");
 
     rig.runs(SSH, &["ssh", "build-box"]);
     rig.polls(10);
-    assert_eq!(script.command_reads(), 4, "a program that was found");
+    assert_eq!(rig.reads(), (4, 1), "a program that was found");
 
     let mut rig = Rig::new();
     rig.h.r.status.mark_command(rig.t);
-    let script = rig.script();
     rig.runs(rig.shell_pid(), &["vim"]);
     rig.polls(100);
-    assert_eq!(script.command_reads(), 61, "a launched command, for 30 s");
+    assert_eq!(rig.reads(), (61, 0), "a launched command, for 30 s");
+}
+
+/// A second question could name another process than the one whose arrival or exit the poll goes by.
+#[test]
+fn a_find_goes_by_the_process_the_poll_saw() {
+    let mut rig = Rig::new();
+    let asked = rig.script().foreground_reads();
+    rig.poll();
+    let each_poll = rig.script().foreground_reads() - asked;
+    rig.runs(SSH, &["ssh", "build-box"]);
+    rig.poll();
+    assert_eq!(rig.place(), Some("build-box"));
+    assert_eq!(rig.script().foreground_reads(), asked + 2 * each_poll);
 }
 
 #[test]
@@ -296,7 +312,7 @@ fn a_server_without_providers_reads_nothing() {
     h.terminal(t).set_foreground(Some(SSH));
     poll(&mut h);
     poll(&mut h);
-    assert_eq!(h.terminal(t).command_reads(), 0);
+    assert_eq!(h.terminal(t).name_reads(), 0);
 }
 
 #[test]
@@ -472,7 +488,7 @@ fn a_slow_mosh_is_named_before_and_after_it_connects() {
     );
     rig.polls(20);
     assert_eq!(rig.title(), "build-box");
-    assert_eq!(rig.script().command_reads(), 1);
+    assert_eq!(rig.reads(), (1, 1));
 }
 
 #[test]
@@ -514,7 +530,7 @@ fn a_remote_shells_marks_keep_the_place() {
     rig.prints("\x1b]2;htop\x07");
     rig.poll();
     assert_eq!(rig.title(), "build-box · htop");
-    assert_eq!(rig.script().command_reads(), 1);
+    assert_eq!(rig.reads(), (1, 1));
     // Its prompt stays too: a minute of silence is no work.
     rig.polls(120);
     assert_ne!(rig.status(), Status::Working);
@@ -595,7 +611,7 @@ fn a_title_while_ssh_is_in_front_is_the_places() {
     rig.prints(RESET_TITLE);
     rig.poll();
     assert_eq!(rig.title(), "build-box");
-    assert_eq!(rig.script().command_reads(), 1, "still the first find");
+    assert_eq!(rig.reads(), (1, 1), "still the first find");
 }
 
 #[test]

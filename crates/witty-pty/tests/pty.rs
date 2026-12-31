@@ -206,15 +206,22 @@ fn the_front_command_is_read_with_its_arguments() {
         wait_until("the program to run", Duration::from_secs(5), || {
             screen(&*h.io).contains("ready")
         });
-        let command = h.io.foreground_command().expect("a program in front");
+        let pid = h.io.foreground_pid().expect("a process in front");
+        let read = |name: &'static str| h.io.foreground_command(pid, &move |n| n == name);
+        assert_eq!(read("vim"), None, "another name is wanted");
+        let command = read("ssh").expect("a program in front");
         assert_eq!(command.name, "ssh");
         assert_eq!(command.args_of("ssh"), ["build-box"]);
         assert_eq!(command.stdin_is_terminal, stdin_is_terminal, "{input:?}");
+        let own = || h.io.foreground_command(std::process::id(), &|_| true);
+        let own_name = own().expect("this test's process").name;
+        assert_ne!(own_name, "ssh", "the process asked for is the one read");
         h.io.kill();
         h.exited
             .recv_timeout(Duration::from_secs(5))
             .expect("exited");
-        assert_eq!(h.io.foreground_command(), None, "the process has ended");
+        assert_eq!(read("ssh"), None, "the process has ended");
+        assert_eq!(own(), None, "nor is any other process read then");
     }
 }
 

@@ -63,7 +63,9 @@ struct Inner {
     /// What [`TerminalIo::foreground_command`] says until the end ([`TerminalScript::set_foreground_command`]).
     command: Mutex<Option<ForegroundCommand>>,
     /// How many times [`TerminalIo::foreground_command`] was called.
-    command_reads: AtomicUsize,
+    name_reads: AtomicUsize,
+    /// How many of those calls wanted the name.
+    argument_reads: AtomicUsize,
     /// The pause's calls, in order, each with the name of the thread it ran on ([`TerminalScript::pause_calls`]).
     pause_calls: Mutex<Vec<(&'static str, Option<String>)>>,
 }
@@ -145,7 +147,8 @@ impl TerminalScript {
             foreground_reads: AtomicUsize::new(0),
             replaced_reads: AtomicUsize::new(0),
             command: Mutex::new(None),
-            command_reads: AtomicUsize::new(0),
+            name_reads: AtomicUsize::new(0),
+            argument_reads: AtomicUsize::new(0),
             pause_calls: Mutex::new(Vec::new()),
         }))
     }
@@ -355,14 +358,21 @@ impl TerminalScript {
     }
 
     /// The front program [`TerminalIo::foreground_command`] reports from now on (at first, none), until the terminal
-    /// ends. The foreground process stays the one the script set.
+    /// ends. The foreground process stays the one the script set; of any other process nothing is known.
     pub fn set_foreground_command(&self, command: Option<ForegroundCommand>) {
         *self.0.command.lock() = command;
     }
 
-    /// How many times [`TerminalIo::foreground_command`] was called (a PTY terminal's call reads `/proc`).
-    pub fn command_reads(&self) -> usize {
-        self.0.command_reads.load(Ordering::SeqCst)
+    /// How many times [`TerminalIo::foreground_command`] was called (a PTY terminal's call reads the name from
+    /// `/proc`).
+    pub fn name_reads(&self) -> usize {
+        self.0.name_reads.load(Ordering::SeqCst)
+    }
+
+    /// How many of the [`name_reads`](Self::name_reads) found a wanted name (a PTY terminal then reads the arguments
+    /// too, which can wait for the program).
+    pub fn argument_reads(&self) -> usize {
+        self.0.argument_reads.load(Ordering::SeqCst)
     }
 
     /// The terminal's emulator state.
@@ -473,12 +483,19 @@ impl TerminalIo for ScriptedTerminal {
         !self.0.0.ended.load(Ordering::Acquire) && self.0.0.replaced.load(Ordering::Acquire)
     }
 
-    fn foreground_command(&self) -> Option<ForegroundCommand> {
-        self.0.0.command_reads.fetch_add(1, Ordering::SeqCst);
-        if self.0.0.ended.load(Ordering::Acquire) {
+    fn foreground_command(
+        &self,
+        pid: u32,
+        wanted: &dyn Fn(&str) -> bool,
+    ) -> Option<ForegroundCommand> {
+        self.0.0.name_reads.fetch_add(1, Ordering::SeqCst);
+        if self.0.0.ended.load(Ordering::Acquire) || *self.0.0.foreground.lock() != Some(pid) {
             return None;
         }
-        self.0.0.command.lock().clone()
+        let command = self.0.0.command.lock().clone();
+        let command = command.filter(|command| wanted(&command.name))?;
+        self.0.0.argument_reads.fetch_add(1, Ordering::SeqCst);
+        Some(command)
     }
 
     fn cwd(&self) -> Option<String> {

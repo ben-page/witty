@@ -277,8 +277,12 @@ impl TerminalIo for Hooked {
     fn foreground_pid(&self) -> Option<u32> {
         self.inner.foreground_pid()
     }
-    fn foreground_command(&self) -> Option<witty_core::ForegroundCommand> {
-        self.inner.foreground_command()
+    fn foreground_command(
+        &self,
+        pid: u32,
+        wanted: &dyn Fn(&str) -> bool,
+    ) -> Option<witty_core::ForegroundCommand> {
+        self.inner.foreground_command(pid, wanted)
     }
     fn shell_pid(&self) -> u32 {
         self.inner.shell_pid()

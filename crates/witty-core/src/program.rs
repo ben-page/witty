@@ -44,12 +44,18 @@ impl ForegroundCommand {
 
 /// Recognises one kind of program from its name and arguments, and says where it works.
 ///
-/// `recognise` has no error: what it can't read it leaves out. It is pure, so it may be called on any
-/// thread and never blocks, and calls don't depend on each other. It never keeps or returns a password.
+/// `recognise` has no error: what it can't read it leaves out. Both questions are pure, so they may be
+/// asked on any thread and never block, and calls don't depend on each other. It never keeps or returns a
+/// password.
 pub trait ProgramProvider: Send + Sync {
     /// A short, stable name for the provider.
     fn id(&self) -> &'static str;
-    /// What `command` says, or `None` when it isn't this provider's or says nothing.
+    /// Whether a program called `name` (`/proc/<pid>/comm`) can be this provider's. Only such a program's
+    /// arguments are read, because that read can wait for the program: answer for few names, of programs
+    /// that use little memory.
+    fn answers_for(&self, name: &str) -> bool;
+    /// What `command` says, or `None` when it isn't this provider's or says nothing: always for a name it
+    /// doesn't [answer for](Self::answers_for).
     fn recognise(&self, command: &ForegroundCommand) -> Option<ProgramFact>;
 }
 

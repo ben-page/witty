@@ -5,6 +5,8 @@ use super::{ForegroundCommand, Place, ProgramFact, ProgramProvider, Prompt};
 const SSH: &str = "ssh";
 const MOSH: &str = "mosh";
 const MOSH_CLIENT: &str = "mosh-client";
+/// The wrapper's first line runs perl through `env`, so its process has perl's name.
+const PERL: &str = "perl";
 
 /// ssh's exit code for its own errors, such as a lost connection; any other is the remote command's.
 const SSH_ERROR: i32 = 255;
@@ -60,12 +62,15 @@ impl ProgramProvider for SshProvider {
         "ssh"
     }
 
+    fn answers_for(&self, name: &str) -> bool {
+        matches!(name, SSH | MOSH | MOSH_CLIENT | PERL)
+    }
+
     fn recognise(&self, command: &ForegroundCommand) -> Option<ProgramFact> {
         let mut fact = match command.name.as_str() {
             SSH => ssh(command.args_of(SSH))?,
             MOSH => mosh(command.args_of(MOSH))?,
-            // The wrapper's first line runs perl through `env`, so its process has perl's name.
-            "perl" => mosh(script_args(&command.argv, MOSH)?)?,
+            PERL => mosh(script_args(&command.argv, MOSH)?)?,
             MOSH_CLIENT => mosh_client(command.args_of(MOSH_CLIENT)),
             _ => return None,
         };
@@ -370,6 +375,49 @@ mod tests {
             );
         }
         assert_eq!(SshProvider.id(), "ssh");
+    }
+
+    /// Only the arguments of a program with such a name are read.
+    #[test]
+    fn only_a_name_it_answers_for_is_recognised() {
+        let lines: [&[&str]; 3] = [
+            &["ssh", "build-box"],
+            &["perl", "/usr/bin/mosh", "build-box"],
+            &["mosh-client", "-# build-box |", "192.0.2.1", "60001"],
+        ];
+        let recognised = |name: &str| {
+            lines
+                .iter()
+                .any(|argv| SshProvider.recognise(&command(name, argv)).is_some())
+        };
+        for name in [super::SSH, MOSH, MOSH_CLIENT, PERL] {
+            assert!(
+                SshProvider.answers_for(name) && recognised(name),
+                "{name:?}"
+            );
+        }
+        for name in [
+            "",
+            "SSH",
+            "ssh ",
+            "sshd",
+            "ssh-agent",
+            "scp",
+            "sftp",
+            "et",
+            "mosh-server",
+            "perl5.40.0",
+            "python3",
+            "env",
+            "fish",
+            "bash",
+            "vim",
+        ] {
+            assert!(
+                !SshProvider.answers_for(name) && !recognised(name),
+                "{name:?}"
+            );
+        }
     }
 
     #[test]

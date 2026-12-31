@@ -16,22 +16,27 @@ type Device = (u32, u32);
 const OWN_TERMINAL: Device = (5, 0);
 
 /// The name and arguments of process `pid`, capped as in [`ProcIdentity`](crate::ProcIdentity), and whether its
-/// standard input is the terminal it runs in. `None` if the process is gone or cannot be read.
+/// standard input is the terminal it runs in. `None` if the process is gone or cannot be read, or if its name isn't
+/// `wanted`: then nothing but the name is read.
+///
+/// The name comes from what the kernel holds and waits for nothing the process does. The arguments are read from the
+/// process's memory, so they wait while it changes its memory map, as a large program that starts others does, or while
+/// that memory is fetched from disk. Nothing limits that wait. So want only programs that are small.
 ///
 /// The terminal is the one that controls the process, so a process in front of a PTY is compared with that PTY. An
 /// input that cannot be looked at, such as another user's, counts as another file.
 ///
-/// Every part is read from one opened `/proc/<pid>` folder, so all describe one process: three files, and one look at
-/// the input that asks no file server.
+/// Every part is read from one opened `/proc/<pid>` folder, so all describe one process: one file for the name, then two
+/// more, and one look at the input that asks no file server.
 #[must_use]
-pub fn foreground_command(pid: u32) -> Option<ForegroundCommand> {
-    read(Path::new("/proc"), pid)
+pub fn foreground_command(pid: u32, wanted: &dyn Fn(&str) -> bool) -> Option<ForegroundCommand> {
+    read(Path::new("/proc"), pid, wanted)
 }
 
 /// [`foreground_command`] of a tree laid out as `/proc`.
-fn read(root: &Path, pid: u32) -> Option<ForegroundCommand> {
+fn read(root: &Path, pid: u32, wanted: &dyn Fn(&str) -> bool) -> Option<ForegroundCommand> {
     let dir = open_proc_dir_in(root, pid)?;
-    let name = read_comm(&dir)?;
+    let name = read_comm(&dir).filter(|name| wanted(name))?;
     let argv = parse_cmdline(&read_proc_file(&dir, "cmdline", CMDLINE_MAX_BYTES as u64)?);
     let stat = String::from_utf8(read_proc_file(&dir, "stat", PROC_LINE_MAX_BYTES)?).ok()?;
     // Printed as a signed number.
@@ -64,7 +69,10 @@ fn reads_from(dir: &OwnedFd, terminal: Device) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write;
     use std::os::unix::fs::symlink;
+
+    use rustix::fs::{Mode, OFlags};
 
     use super::*;
 
@@ -92,10 +100,38 @@ mod tests {
     #[test]
     fn the_name_and_arguments_are_read() {
         let root = tree(0, None);
-        let command = read(root.path(), 40).expect("a process");
+        let command = read(root.path(), 40, &|name| name == "ssh").expect("a process");
         assert_eq!(command.name, "ssh");
         assert_eq!(command.argv, ["ssh", "build-box"]);
-        assert_eq!(read(root.path(), 41), None, "no such process");
+        assert_eq!(read(root.path(), 41, &|_| true), None, "no such process");
+    }
+
+    /// Reading the arguments can wait for the process, so its name decides first.
+    #[test]
+    fn only_a_wanted_program_has_more_than_its_name_read() {
+        // As much as one read of the arguments takes, so that a read ends without an end of file.
+        const FULL: usize = CMDLINE_MAX_BYTES;
+        for (wanted, read_too) in [("vim", false), ("ssh", true)] {
+            let root = tree(NULL, Some("/dev/null"));
+            let [cmdline, stat] = ["cmdline", "stat"].map(|file| {
+                let path = root.path().join("40").join(file);
+                std::fs::remove_file(&path).expect("remove the file");
+                let kind = FileType::Fifo;
+                rustix::fs::mknodat(rustix::fs::CWD, &path, kind, Mode::RUSR | Mode::WUSR, 0)
+                    .expect("a pipe in its place");
+                // Never waits: a machine short of pipe space fails the test.
+                let flags = OFlags::RDWR | OFlags::NONBLOCK | OFlags::CLOEXEC;
+                let pipe = rustix::fs::open(&path, flags, Mode::empty()).expect("open the pipe");
+                let mut pipe = std::fs::File::from(pipe);
+                pipe.write_all(&vec![b'x'; FULL]).expect("fill the pipe");
+                pipe
+            });
+            let _ = read(root.path(), 40, &|name| name == wanted);
+            for pipe in [cmdline, stat] {
+                let left = rustix::io::ioctl_fionread(&pipe).expect("what is left");
+                assert_eq!(left < FULL as u64, read_too, "{wanted}: {left} left");
+            }
+        }
     }
 
     #[test]
@@ -109,7 +145,7 @@ mod tests {
             ("nothing", NULL, None, false),
             ("no terminal", 0, Some("/dev/tty"), false),
         ] {
-            let command = read(tree(tty, stdin).path(), 40).expect("a process");
+            let command = read(tree(tty, stdin).path(), 40, &|_| true).expect("a process");
             assert_eq!(command.stdin_is_terminal, expected, "{what}");
         }
     }

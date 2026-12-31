@@ -80,7 +80,10 @@ pub fn terminal_io<T: TerminalIo + ?Sized>(
             stdin_is_terminal: true,
         }));
     }
-    let front = io.foreground_command().expect("a program in front");
+    assert_eq!(io.foreground_command(pid, &|_| false), None, "not wanted");
+    let front = io
+        .foreground_command(pid, &|_| true)
+        .expect("a program in front");
     assert!(!front.name.is_empty() && !front.argv.is_empty());
     assert!(front.stdin_is_terminal);
     if let Some(script) = script {
@@ -305,6 +308,6 @@ pub fn spawner<T: TerminalSpawner + ?Sized>(spawner: &T, scripts: Option<&Script
     }
     assert_eq!(new.foreground_pid(), None);
     assert!(!new.foreground_is_shell());
-    assert_eq!(new.foreground_command(), None);
+    assert_eq!(new.foreground_command(new.shell_pid(), &|_| true), None);
     refusals(spawner, scripts);
 }

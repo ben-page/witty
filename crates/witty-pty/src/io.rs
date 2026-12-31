@@ -545,8 +545,16 @@ impl TerminalIo for TerminalHandle {
                 .is_some_and(|name| !shell_name::is_shell(&name, self.started_as.as_deref()))
     }
 
-    fn foreground_command(&self) -> Option<ForegroundCommand> {
-        self.foreground_pid().and_then(foreground_command)
+    fn foreground_command(
+        &self,
+        pid: u32,
+        wanted: &dyn Fn(&str) -> bool,
+    ) -> Option<ForegroundCommand> {
+        // Once the child has exited the pid may name another process.
+        if self.pidfd.has_exited() {
+            return None;
+        }
+        foreground_command(pid, wanted)
     }
 
     fn cwd(&self) -> Option<String> {

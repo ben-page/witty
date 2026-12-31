@@ -106,7 +106,8 @@ impl Programs {
     /// `status`. True when either may have changed. Call after the poll's sample, because a prompt counts only once the
     /// status knows that a program is in front.
     ///
-    /// Reads at most the one front process ([`TerminalIo::foreground_command`]), and nothing once it is recognised.
+    /// Reads at most the name of the one front process, and its arguments only when a provider answers for that name
+    /// ([`TerminalIo::foreground_command`]); nothing once it is recognised.
     pub(super) fn poll(
         &mut self,
         (t, h): (TerminalId, &dyn TerminalIo),
@@ -129,11 +130,11 @@ impl Programs {
             changed |= status.program_left(t, shell, now);
             changed |= model.set_place(t, None);
         }
-        let fact = step
-            .read
-            .then(|| h.foreground_command())
-            .flatten()
-            .and_then(|command| self.providers.iter().find_map(|p| p.recognise(&command)));
+        let fact = pid.filter(|_| step.read).and_then(|pid| {
+            let wanted = |name: &str| self.providers.iter().any(|p| p.answers_for(name));
+            let command = h.foreground_command(pid, &wanted)?;
+            self.providers.iter().find_map(|p| p.recognise(&command))
+        });
         if let Some(ProgramFact { place, prompt }) = fact {
             look.found();
             changed |= model.set_place(t, place);
