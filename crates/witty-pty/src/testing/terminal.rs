@@ -56,6 +56,8 @@ struct Inner {
     foreground: Mutex<Option<u32>>,
     /// What [`TerminalIo::shell_replaced`] says until the end ([`TerminalScript::set_replaced`]).
     replaced: AtomicBool,
+    /// How many times [`TerminalIo::foreground_pid`] was called.
+    foreground_reads: AtomicUsize,
     /// How many times [`TerminalIo::shell_replaced`] was called.
     replaced_reads: AtomicUsize,
     /// What [`TerminalIo::foreground_command`] says until the end ([`TerminalScript::set_foreground_command`]).
@@ -140,6 +142,7 @@ impl TerminalScript {
             cwd_reads: AtomicUsize::new(0),
             foreground: Mutex::new(Some(shell_pid)),
             replaced: AtomicBool::new(false),
+            foreground_reads: AtomicUsize::new(0),
             replaced_reads: AtomicUsize::new(0),
             command: Mutex::new(None),
             command_reads: AtomicUsize::new(0),
@@ -346,6 +349,11 @@ impl TerminalScript {
         self.0.replaced_reads.load(Ordering::SeqCst)
     }
 
+    /// How many times [`TerminalIo::foreground_pid`] was called (a PTY terminal's call is an ioctl).
+    pub fn foreground_reads(&self) -> usize {
+        self.0.foreground_reads.load(Ordering::SeqCst)
+    }
+
     /// The front program [`TerminalIo::foreground_command`] reports from now on (at first, none), until the terminal
     /// ends. The foreground process stays the one the script set.
     pub fn set_foreground_command(&self, command: Option<ForegroundCommand>) {
@@ -449,6 +457,7 @@ impl TerminalIo for ScriptedTerminal {
     }
 
     fn foreground_pid(&self) -> Option<u32> {
+        self.0.0.foreground_reads.fetch_add(1, Ordering::SeqCst);
         if self.0.0.ended.load(Ordering::Acquire) {
             return None;
         }

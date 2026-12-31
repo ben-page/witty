@@ -155,21 +155,44 @@ impl Programs {
 }
 
 impl Router {
+    /// Whether the recognised program of terminal `t` has left the front since the last poll. One ioctl, and only for a
+    /// terminal with a recognised program.
+    fn program_has_left(&self, t: TerminalId) -> bool {
+        self.programs.found_pid(t).is_some_and(|found| {
+            self.terminals.get(t).and_then(TerminalIo::foreground_pid) != Some(found)
+        })
+    }
+
     /// Whether command mark `ev` of terminal `t` says that its recognised program has left. A shell on the far side of
-    /// ssh sends marks too, so it does only when another process is in front now (one ioctl, and only for a terminal
-    /// with a recognised program).
+    /// ssh sends marks too, so it does only when another process is in front now.
     pub(super) fn mark_ends_program(&self, t: TerminalId, ev: &CommandEvent) -> bool {
-        matches!(ev, CommandEvent::Prompt | CommandEvent::Finished(_))
-            && self.programs.found_pid(t).is_some_and(|found| {
-                self.terminals.get(t).and_then(TerminalIo::foreground_pid) != Some(found)
-            })
+        matches!(ev, CommandEvent::Prompt | CommandEvent::Finished(_)) && self.program_has_left(t)
+    }
+
+    /// Terminal `t`'s output sets its title. A shell without marks tells the end of ssh first by its prompt's title,
+    /// which is then its own, not the far side's. True when the program had left and that changed anything.
+    pub(super) fn retitle(&mut self, t: TerminalId, title: String) -> bool {
+        let changed = self.program_has_left(t) && self.program_left(t);
+        self.model.set_title(t, title);
+        changed
     }
 
     /// The recognised program of terminal `t` has left: its place and prompt go, and the next poll looks afresh, also
     /// at the same process brought back to the front. True when anything changed.
     pub(super) fn program_left(&mut self, t: TerminalId) -> bool {
+        let shell = self
+            .terminals
+            .get(t)
+            .is_some_and(|h| self.shell_owns(t, h.foreground_pid(), h));
         self.programs.forget(t);
-        let status = self.status.apply(t, StatusInput::Prompt(None), self.now.at);
-        self.model.set_place(t, None) | status
+        let now = self.now.at;
+        // The shell's return goes first, as in a poll: its end mark can still come, and is judged by the prompt that
+        // the shell came back from.
+        let returned = shell
+            && self
+                .status
+                .apply(t, StatusInput::ForegroundShell(true), now);
+        let ended = self.status.apply(t, StatusInput::Prompt(None), now);
+        self.model.set_place(t, None) | returned | ended
     }
 }

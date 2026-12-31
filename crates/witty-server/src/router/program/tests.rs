@@ -117,6 +117,9 @@ struct Rig {
 
 const SSH: u32 = 501;
 
+/// Takes the title away (an empty OSC 2).
+const RESET_TITLE: &str = "\x1b]2;\x07";
+
 fn command(argv: &[&str]) -> ForegroundCommand {
     ForegroundCommand {
         name: argv[0].into(),
@@ -383,6 +386,140 @@ fn a_local_mark_ends_the_place_before_the_next_poll() {
     assert_eq!(info.place, None);
     assert!(!info.title_from_place);
     assert_ne!(info.title, "htop");
+}
+
+#[test]
+fn the_shells_title_before_the_poll_ends_the_place_and_is_kept() {
+    for custom in [false, true] {
+        let mut rig = Rig::in_ssh();
+        if custom {
+            let tab = rig.view.tabs[0].id;
+            let title = Some(WireName::cut("deploys"));
+            let now = rig.h.r.now;
+            rig.h.from(1, ClientMsg::RenameTab { tab, title }, now);
+        }
+        rig.prints("\x1b]2;htop\x07");
+        rig.poll();
+        assert_eq!(rig.title(), "build-box · htop");
+        rig.back_in_the_shell();
+        rig.prints("\x1b]2;~/app\x07");
+        assert_eq!(rig.place(), None, "sent before the poll, custom: {custom}");
+        assert_eq!(rig.title(), "~/app");
+        rig.poll();
+        assert_eq!(rig.place(), None);
+        assert_eq!(rig.title(), "~/app", "the poll keeps it");
+    }
+}
+
+/// The shell's title is the host's name, as in a folder called that: only the place tells the two views apart.
+#[test]
+fn a_place_that_ends_without_a_new_name_is_sent() {
+    let mut rig = Rig::in_ssh();
+    rig.back_in_the_shell();
+    rig.prints("\x1b]2;build-box\x07");
+    assert_eq!(rig.title(), "build-box");
+    assert_eq!(rig.place(), None);
+}
+
+/// A shell's return would drop what the next program reports of its work.
+#[test]
+fn a_title_of_the_next_program_is_not_the_shells_return() {
+    let mut rig = Rig::in_ssh();
+    rig.runs(600, &["make"]);
+    rig.prints("\x1b]7501;state=working\x07");
+    rig.prints("\x1b]2;all\x07");
+    let info = rig.h.r.model.terminal(rig.t).expect("its record");
+    assert_eq!(info.place, None);
+    assert_eq!(rig.status(), Status::Working);
+}
+
+#[test]
+fn a_title_reset_before_the_poll_ends_the_place() {
+    let mut rig = Rig::in_ssh();
+    rig.back_in_the_shell();
+    rig.prints(RESET_TITLE);
+    assert_eq!(rig.place(), None);
+    assert_eq!(rig.title(), "terminal");
+}
+
+#[test]
+fn a_title_while_ssh_is_in_front_is_the_places() {
+    let mut rig = Rig::in_ssh();
+    rig.prints("\x1b]2;htop\x07");
+    rig.poll();
+    assert_eq!(rig.title(), "build-box · htop");
+    rig.prints(RESET_TITLE);
+    rig.poll();
+    assert_eq!(rig.title(), "build-box");
+    assert_eq!(rig.script().command_reads(), 1, "still the first find");
+}
+
+#[test]
+fn a_title_asks_what_is_in_front_only_with_a_recognised_program() {
+    let mut rig = Rig::new();
+    for (what, pid) in [("a shell", rig.shell_pid()), ("another program", 600)] {
+        rig.runs(pid, &["vim"]);
+        rig.poll();
+        let reads = rig.script().foreground_reads();
+        rig.prints(&format!("\x1b]2;~/app\x07{RESET_TITLE}"));
+        assert_eq!(rig.script().foreground_reads(), reads, "{what}");
+    }
+    let mut rig = Rig::in_ssh();
+    let reads = rig.script().foreground_reads();
+    rig.prints("\x1b]2;htop\x07");
+    assert_eq!(rig.script().foreground_reads(), reads + 1, "ssh");
+}
+
+/// The shell's title can come before its end mark, and before the poll.
+#[test]
+fn a_title_first_leaves_the_end_of_ssh_judged_as_it_was() {
+    for (exit, failed) in [(255, true), (1, false)] {
+        for poll_between in [false, true] {
+            let mut rig = Rig::new();
+            rig.prints(&format!("{PROMPT}{START}"));
+            rig.runs(SSH, &["ssh", "build-box"]);
+            rig.polls(30);
+            rig.back_in_the_shell();
+            rig.prints("\x1b]2;~/app\x07");
+            assert_eq!(rig.place(), None);
+            if poll_between {
+                rig.poll();
+            }
+            assert_ne!(rig.status(), Status::Working);
+            rig.prints(&format!("\x1b]133;D;{exit}\x07{PROMPT}"));
+            rig.polls(2);
+            let what = format!("exit {exit}, poll between: {poll_between}");
+            assert_eq!(rig.status() == Status::Failed, failed, "{what}");
+            assert_ne!(rig.status(), Status::Done, "{what}");
+        }
+    }
+}
+
+/// No poll sees the shell between the two, only its title does.
+#[test]
+fn one_ssh_after_another_with_a_title_between_starts_afresh() {
+    for (pid, host) in [(SSH + 1, "db-1"), (SSH, "build-box")] {
+        let mut rig = Rig::new();
+        rig.prints(&format!("{PROMPT}{START}"));
+        rig.runs(SSH, &["ssh", "build-box"]);
+        rig.polls(30);
+        rig.prints("\x1b]2;htop\x07");
+        rig.back_in_the_shell();
+        rig.prints("\x1b]2;~/app\x07");
+        // The view of the title before it is still paced.
+        let info = rig.h.r.model.terminal(rig.t).expect("its record");
+        assert_eq!(info.place, None);
+        rig.runs(pid, &["ssh", host]);
+        rig.poll();
+        assert_eq!(rig.title(), host);
+        assert_eq!(rig.place(), Some(host));
+        // Its time is its own: losing it at once is no lost connection of the first one's length.
+        rig.back_in_the_shell();
+        rig.prints(&format!("\x1b]133;D;255\x07{PROMPT}"));
+        rig.polls(2);
+        assert_ne!(rig.status(), Status::Failed, "{host}");
+        assert_eq!(rig.title(), "~/app", "the shell's title is still there");
+    }
 }
 
 #[test]

@@ -565,11 +565,11 @@ impl Router {
         for ev in events.drain(..) {
             match ev {
                 TermEvent::Title(title) => {
-                    self.model.set_title(t, title);
+                    restatused |= self.retitle(t, title);
                     retitled = true;
                 }
                 TermEvent::ResetTitle => {
-                    self.model.set_title(t, DEFAULT_TITLE.to_owned());
+                    restatused |= self.retitle(t, DEFAULT_TITLE.to_owned());
                     retitled = true;
                 }
                 // The folder names the tab when the program sets no title. Its host decides whether paths link.

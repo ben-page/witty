@@ -231,7 +231,9 @@ fn the_working_folder_and_foreground_are_what_the_script_says() {
     assert_eq!(h.io.foreground_pid(), Some(h.io.shell_pid()));
     assert!(h.io.foreground_is_shell());
     script.set_foreground(Some(h.io.shell_pid() + 1));
+    let reads = script.foreground_reads();
     assert!(!h.io.foreground_is_shell());
+    assert_eq!(script.foreground_reads(), reads + 1);
     assert!(!h.io.shell_replaced());
     script.set_replaced(true);
     assert!(h.io.shell_replaced());

@@ -176,7 +176,7 @@ impl Router {
 
     /// `StatusBoard::shell_owns`, but not for a process recognised as a program such as ssh. A shell that became one
     /// keeps its pid, and the marks of the shell on the far side then end the command that the board goes by.
-    fn shell_owns(&self, t: TerminalId, pid: Option<u32>, h: &dyn TerminalIo) -> bool {
+    pub(super) fn shell_owns(&self, t: TerminalId, pid: Option<u32>, h: &dyn TerminalIo) -> bool {
         self.status.board().shell_owns(t, pid, h) && self.programs.found_pid(t) != pid
     }
 
