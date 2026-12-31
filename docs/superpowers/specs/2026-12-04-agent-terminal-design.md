@@ -115,7 +115,7 @@ Zed + delta was considered as an alternative and rejected. As far as we could te
 | **Tab** | One entry in a workspace’s ordered tab list. A terminal tab holds one or more terminals in a split layout. A Git tab holds a repository picker or a chosen checkout and its current page. |
 | **Terminal** | One pane: one PTY and its process tree. This is the unit that has a title, status, folder and context (e.g. repo/worktree/branch), and appears in the Overview. Terminals can be moved freely between tabs, workspaces and windows; a scratch terminal can be promoted to a tab. |
 | **Session** | What a terminal is running, recorded so it can be restored: the working folder plus either an **agent session** (agent, its session ID, its resume command) or a **command session** (the last command run, e.g. `tail -f app.log`). A plain idle shell is a command session with no command. |
-| **Context** | Facts about where a terminal is, reported by context providers: git (repo, worktree, branch) in v1; ssh host, database, etc. via plugins in v3. Context drives tab labels and the Overview's **sub-groups inside a workspace**. It never moves terminals. |
+| **Context** | Facts about where a terminal is, reported by context providers: git (repo, worktree, branch) in v1; ssh host and database in v3 (#806). Context drives tab labels and the Overview's **sub-groups inside a workspace**. It never moves terminals. |
 
 There is **no separate "group" concept** (owner's decision): the workspace is the grouping unit.
 
@@ -254,7 +254,7 @@ how to run it: `docs/rules/process/releasing.md`.
 
 ### 7.6 Overview (inbox + session manager in one) and tray
 - **One Overview window** replaces Zellij's separate session manager and inbox. You open it from the tray icon, the menu, the command palette or a shortcut.
-- **Arranged by workspace.** Each workspace is a section; it shows its window if it's open, or is marked detached. Inside a workspace, terminals are **sub-grouped by context**: by worktree when they're in a git repo (the common case, a per-repo workspace), with terminals that have no context listed plainly. Context-provider plugins (v3) can contribute additional sub-group arrangements (e.g. by ssh host or database); when more than one applies, the user picks which to use for each workspace (my call).
+- **Arranged by workspace.** Each workspace is a section; it shows its window if it's open, or is marked detached. Inside a workspace, terminals are **sub-grouped by context**: by worktree when they're in a git repo (the common case, a per-repo workspace), with terminals that have no context listed plainly. A terminal on an ssh host or database is sub-grouped by that instead of its local worktree (v3, #806).
 
 ```
 ▾ terminal-emulator                       window 1
