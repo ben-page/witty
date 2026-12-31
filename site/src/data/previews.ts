@@ -29,6 +29,7 @@ const descriptions = {
 };
 
 const diagrams = {
+  recovery: 'On Linux, a running witty-keeper keeps jobs alive through a server crash. After a reboot or a crash without the keeper, Witty restores the layout with fresh shells and asks before resuming a known agent session.',
   sessions: 'The same test run continues on the Witty server while the window is closed. When you reopen it, the results are waiting.',
   windows: 'Single window groups all workspaces. Freeform lets you group some. Window per workspace keeps each separate.',
   extensions: 'Witty reads Claude Code transcripts, Codex history and hooks, and Antigravity status reports and hooks.',

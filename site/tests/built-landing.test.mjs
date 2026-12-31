@@ -148,6 +148,21 @@ test('single_window_keeps_project_context_visible_across_workspaces', () => {
   }
 });
 
+test('the_tour_distinguishes_live_crash_protection_from_resuming_after_reboot', () => {
+  for (const topic of ['overview', 'terminal']) {
+    const point = elements(topicPage(topic), 'article').find(a => /crash.*reboot/i.test(text(a)));
+    assert.ok(point, topic);
+    assert.match(text(point), /resume/i);
+    const [img] = elements(point, 'img');
+    assert.match(attr(img, 'alt'), /fresh shells/i);
+    const guide = elements(elements(point, 'figcaption')[0], 'a')[0];
+    assert.equal(attr(guide, 'href'), BASE + 'docs/workspaces/#after-a-crash-a-reboot-or-an-upgrade');
+  }
+  const terminal = text(elements(topicPage('terminal'), 'main')[0]);
+  assert.match(terminal, /Linux.*witty-keeper/i);
+  assert.match(terminal, /choose.*Claude Code.*Codex/i);
+});
+
 test('git_shows_the_workflow_and_indexes_the_other_tools', () => {
   const view = topicPage('git');
   const copy = text(elements(view, 'main')[0]).toLowerCase();

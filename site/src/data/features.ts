@@ -1,6 +1,7 @@
 import { BASE, REPO_URL } from '../../site.config.mjs';
 
 const docs = BASE + 'docs/';
+const recoveryGuide = docs + 'workspaces/#after-a-crash-a-reboot-or-an-upgrade';
 const source = REPO_URL + '/blob/main/';
 
 export const features = [
@@ -11,7 +12,7 @@ export const features = [
       ['activity', 'Know which agent needs you', 'Spot requests from Claude Code, Codex and Antigravity across projects. Reply right from Overview.', docs + 'agents/', 'needs-you'],
       ['branch', 'Review changes beside your terminal', 'Use the built-in Git client to stage lines, merge and rebase. Open any revision in the File Browser.', docs + 'workspaces/#git-tabs', 'git'],
       ['keyboard', 'Choose your controls and layout', 'Use shortcuts, the command palette or the mouse. Put tabs and menus at the top or bottom.', docs + 'settings/#tabs', 'light'],
-      ['terminal', 'Keep sessions running', 'Close the window while tests run. Reopen it to the same terminals, complete with their output.', docs + 'keep-terminals-running/', 'sessions'],
+      ['terminal', 'Resume after a crash or reboot', 'Jobs keep running when you close a window. After a reboot, your tabs return and you choose which agents to resume.', recoveryGuide, 'recovery'],
     ],
   },
   {
@@ -61,7 +62,8 @@ export const features = [
   {
     slug: 'terminal', name: 'Terminal',
     points: [
-      ['terminal', 'Close the window, keep the work', 'A background server keeps jobs alive. After logout or a reboot, your layout returns with fresh shells and you choose which sessions to resume.', docs + 'keep-terminals-running/', 'sessions'],
+      ['windows', 'Resume after a crash or reboot', 'After a reboot, fresh shells open in your saved folders. Choose which Claude Code or Codex sessions to resume.', recoveryGuide, 'recovery'],
+      ['terminal', 'Keep jobs running', 'Close the window while tests run. On Linux, witty-keeper can even keep jobs alive if the Witty server crashes.', docs + 'keep-terminals-running/', 'sessions'],
       ['image', 'See plots and screenshots inline', 'Display Kitty graphics, sixel and iTerm2 images. Ctrl+click a local file path to read it alongside your session.', docs + 'inline-images/', 'images'],
       ['search', 'Find the output you need', 'Search scrollback, jump between prompts and select text from the keyboard. Use a screen reader to follow terminal output.', docs + 'accessibility/', 'search'],
       ['check', 'Terminal Ninja coverage', 'Witty covers all 37 features in the Linux matrix. The recorded run passed 33 by default. Three need optional settings. In-band resize arrived later.', source + 'docs/engineering/terminal-ninja.md', 'protocols'],
