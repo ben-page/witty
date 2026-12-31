@@ -44,7 +44,11 @@ fn drawn(app: &mut ClientApp) -> Vec<(u64, f32)> {
 
 /// Turns the wheel over the list by `dy` points and lets it come to rest.
 pub(super) fn wheel(app: &mut ClientApp, dy: f32) {
-    let at = app.panel_rect(term(1)).center();
+    wheel_at(app, app.panel_rect(term(1)).center(), dy);
+}
+
+/// The same with the pointer at `at`.
+pub(super) fn wheel_at(app: &mut ClientApp, at: Pos2, dy: f32) {
     app.frame(vec![
         Event::PointerMoved(at),
         Event::MouseWheel {
@@ -55,7 +59,7 @@ pub(super) fn wheel(app: &mut ClientApp, dy: f32) {
             modifiers: Modifiers::NONE,
         },
     ]);
-    for _ in 0..30 {
+    for _ in 0..8 {
         app.frame(FrameIn::idle());
     }
 }

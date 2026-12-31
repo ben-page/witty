@@ -4,6 +4,7 @@
 //! The lines at the bottom are in the order of the agents' ids, not of their messages, so a new message reorders no
 //! button. Past a third of the page they scroll. Only the lines in view are laid out: the heights of all are kept until
 //! the feed, the width, the font or the scale changes. The note above the messages scrolls too, where the page is low.
+//! A page too low for its parts scrolls as a whole, with the note in full.
 
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
@@ -18,6 +19,7 @@ use witty_protocol::{ClientMsg, MessagesStateView, MessagesView, TerminalId};
 use super::rows::{ListFrame, ListState, Viewpoint, messages_ui, whole_pixels};
 use crate::app::activity::OutputCache;
 use crate::chrome::ChromeColors;
+use crate::galley_cache::{AtlasState, atlas_was_reset};
 use crate::kept_text;
 use crate::messages::{MessageFeed, WITTY};
 use crate::tabs::char_width;
@@ -27,12 +29,17 @@ use crate::uncut::whole_tooltip;
 const FOOT_GAP: f32 = 8.0;
 /// The space between two lines at the bottom, in points.
 const LINE_GAP: f32 = 4.0;
-/// The space above a line that names the agent of the button under it, in points.
+/// The space above a line that names the agent of the button under it, in points, on top of [`LINE_GAP`]: 8 in all.
 const NAME_GAP: f32 = 4.0;
 /// The part of the page the other agents' lines may take before they scroll.
 const PARTNERS_SHARE: f32 = 1.0 / 3.0;
 /// The part of the room above those lines that the note may take beside messages before it scrolls.
 const NOTE_SHARE: f32 = 0.5;
+/// The least height of the messages, and of the note above them, in points: about a line. A page without room for it
+/// scrolls as a whole.
+const LEAST_H: f32 = 24.0;
+/// Most height of the messages, and of the partners' lines, in a page that scrolls as a whole, in points.
+const LOW_H: f32 = 64.0;
 
 /// What a Messages page draws from.
 pub(in crate::app) struct PageFrame<'a> {
@@ -41,6 +48,12 @@ pub(in crate::app) struct PageFrame<'a> {
     pub(in crate::app) view: &'a MessagesView,
     pub(in crate::app) feed: &'a MessageFeed,
     pub(in crate::app) kept: &'a mut PageState,
+}
+
+impl PageFrame<'_> {
+    fn has_messages(&self) -> bool {
+        self.feed.of_terminal(self.term).next().is_some()
+    }
 }
 
 /// What a Messages page keeps between frames.
@@ -63,10 +76,12 @@ struct Partners {
     content: Heights,
 }
 
-/// How high each partner's lines are, for one [`Fit`].
+/// How high each partner's lines are, for one [`Fit`] and one font atlas.
 #[derive(Default)]
 struct Heights {
     fit: Option<Fit>,
+    /// A new font comes with a new atlas, also under the same [`FontId`].
+    atlas: Option<AtlasState>,
     each: Vec<f32>,
 }
 
@@ -99,7 +114,8 @@ pub(in crate::app) enum Ask {
     Copy(String),
 }
 
-/// The page, in the rest of `ui`; `now` is in milliseconds since the Unix epoch.
+/// The page, in the rest of `ui`; it scrolls as a whole where that is too low for its parts. `now` is in milliseconds
+/// since the Unix epoch.
 pub(in crate::app) fn page_ui(
     ui: &mut Ui,
     page: &mut PageFrame<'_>,
@@ -107,54 +123,115 @@ pub(in crate::app) fn page_ui(
     outputs: &mut OutputCache,
     now: u64,
 ) -> Option<Ask> {
-    let mut ask = None;
-    let foot = Foot {
-        term: page.term,
-        view: page.view,
-        feed: page.feed,
-        colors,
-    };
-    let PageState { list, partners } = &mut *page.kept;
-    foot.find(partners);
+    let area = ui.available_rect_before_wrap();
+    let foot = Foot::of(page, colors);
+    foot.find(&mut page.kept.partners);
+    let has_messages = page.has_messages();
+    let has_note = has_note(page.view);
 
     // From the bottom up: the switch, the partners, the messages, and the note at the top.
-    let area = ui.available_rect_before_wrap();
     let turn_h = foot.turn(&mut Pen::measuring(ui, area.width()), &mut None);
+    let share = if page.kept.partners.ids.is_empty() {
+        0.0
+    } else {
+        PARTNERS_SHARE
+    };
+    let note_least = if has_note { LEAST_H + FOOT_GAP } else { 0.0 };
+    let others = turn_h + LINE_GAP + FOOT_GAP + note_least + LEAST_H;
+    if area.height() * (1.0 - share) < others {
+        return ScrollArea::vertical()
+            .id_salt(("witty-low-messages", page.term))
+            .auto_shrink(false)
+            .min_scrolled_height(0.0)
+            .show(ui, |ui| low_page_ui(ui, page, colors, outputs, now))
+            .inner;
+    }
     let turn = area.with_min_y(area.bottom() - turn_h);
-    let Partners {
-        ids,
-        of,
-        page: heights,
-        ..
-    } = &mut *partners;
-    foot.measure(ui, area.width(), ids, *of, heights);
-    let partners_h = heights.total().min(area.height() * PARTNERS_SHARE);
+    let partners_h = foot.partners_height(ui, area.width(), &mut page.kept.partners);
     let gap = if turn_h > 0.0 { LINE_GAP } else { 0.0 };
     let bottom = turn.top() - gap;
-    let lines = Rect::from_x_y_ranges(area.x_range(), bottom - partners_h..=bottom);
-    let mut rest = area.with_max_y((lines.top() - FOOT_GAP).max(area.top()));
+    let top = bottom - partners_h.min(area.height() * PARTNERS_SHARE);
+    let partners = Rect::from_x_y_ranges(area.x_range(), top..=bottom);
+    let mut list = area.with_max_y(top - FOOT_GAP);
 
-    let has_messages = page.feed.of_terminal(page.term).next().is_some();
-    if has_note(page.view) {
+    let mut ask = None;
+    if has_note {
         let share = if has_messages { NOTE_SHARE } else { 1.0 };
-        let most = (rest.height() * share).max(0.0);
-        let shown = ui.scope_builder(UiBuilder::new().max_rect(rest), |ui| {
+        let shown = ui.scope_builder(UiBuilder::new().max_rect(list), |ui| {
             ScrollArea::vertical()
                 .id_salt(("witty-message-note", page.term))
-                .max_height(most)
+                .max_height(list.height() * share)
                 .min_scrolled_height(0.0)
                 .auto_shrink([false, true])
                 .show(ui, |ui| note_ui(ui, page.view, colors, &mut ask))
         });
-        let note_h = shown
-            .inner
-            .inner_rect
-            .height()
-            .min(shown.inner.content_size.y);
-        rest.min.y = (rest.top() + note_h + FOOT_GAP).min(rest.bottom());
+        let shown = shown.inner;
+        let note_h = shown.inner_rect.height().min(shown.content_size.y);
+        list.min.y = (list.top() + note_h + FOOT_GAP).min(list.bottom());
     }
+    let places = Places {
+        list,
+        partners,
+        turn,
+    };
+    let asked = parts_ui(ui, &places, page, colors, outputs, now);
+    ask.or(asked)
+}
 
-    ui.scope_builder(UiBuilder::new().max_rect(rest), |ui| {
+/// The page in a `ui` that scrolls, as high as its parts need: from the top down, the whole note, and the messages and
+/// the partners each at most [`LOW_H`] high.
+pub(in crate::app) fn low_page_ui(
+    ui: &mut Ui,
+    page: &mut PageFrame<'_>,
+    colors: &ChromeColors,
+    outputs: &mut OutputCache,
+    now: u64,
+) -> Option<Ask> {
+    let foot = Foot::of(page, colors);
+    foot.find(&mut page.kept.partners);
+    let mut ask = None;
+    if has_note(page.view) {
+        note_ui(ui, page.view, colors, &mut ask);
+    }
+    let (min, width) = (ui.cursor().min, ui.available_width());
+    let under = |top: f32, height: f32| Rect::from_min_size(pos2(min.x, top), vec2(width, height));
+    let line_h = ui.text_style_height(&TextStyle::Body);
+    let list = under(min.y, if page.has_messages() { LOW_H } else { line_h });
+    let partners_h = foot.partners_height(ui, width, &mut page.kept.partners);
+    let partners = under(list.bottom() + FOOT_GAP, partners_h.min(LOW_H));
+    let turn_h = foot.turn(&mut Pen::measuring(ui, width), &mut None);
+    let turn = under(partners.bottom() + LINE_GAP, turn_h);
+    let places = Places {
+        list,
+        partners,
+        turn,
+    };
+    let asked = parts_ui(ui, &places, page, colors, outputs, now);
+    ui.advance_cursor_after_rect(list.union(turn));
+    ask.or(asked)
+}
+
+/// Where the parts under the note are.
+struct Places {
+    list: Rect,
+    partners: Rect,
+    turn: Rect,
+}
+
+/// The messages, the partners and the switch, each in its place.
+fn parts_ui(
+    ui: &mut Ui,
+    places: &Places,
+    page: &mut PageFrame<'_>,
+    colors: &ChromeColors,
+    outputs: &mut OutputCache,
+    now: u64,
+) -> Option<Ask> {
+    let mut ask = None;
+    let foot = Foot::of(page, colors);
+    let has_messages = page.has_messages();
+    let PageState { list, partners } = &mut *page.kept;
+    ui.scope_builder(UiBuilder::new().max_rect(places.list), |ui| {
         if has_messages {
             let mut f = ListFrame {
                 feed: page.feed,
@@ -177,17 +254,19 @@ pub(in crate::app) fn page_ui(
         } else {
             "No messages yet."
         };
-        if rest.height() >= ui.text_style_height(&TextStyle::Body) {
+        if places.list.height() >= ui.text_style_height(&TextStyle::Body) {
             ui.label(RichText::new(words).color(colors.dim));
         }
     });
-
     if !partners.ids.is_empty() {
-        ui.scope_builder(UiBuilder::new().max_rect(lines), |ui| {
+        ui.scope_builder(UiBuilder::new().max_rect(places.partners), |ui| {
             foot.partners_ui(ui, partners, &mut ask);
         });
     }
-    foot.turn(&mut Pen::at(ui, turn.min, area.width()), &mut ask);
+    foot.turn(
+        &mut Pen::at(ui, places.turn.min, places.turn.width()),
+        &mut ask,
+    );
     ask
 }
 
@@ -239,7 +318,16 @@ struct Foot<'a> {
     colors: &'a ChromeColors,
 }
 
-impl Foot<'_> {
+impl<'a> Foot<'a> {
+    fn of(page: &PageFrame<'a>, colors: &'a ChromeColors) -> Self {
+        Self {
+            term: page.term,
+            view: page.view,
+            feed: page.feed,
+            colors,
+        }
+    }
+
     /// Brings `partners` up to date. None while messages are turned off here: nothing goes to them then. An agent that
     /// two parties turned out to be may have written to itself, and is no partner.
     fn find(&self, partners: &mut Partners) {
@@ -285,15 +373,24 @@ impl Foot<'_> {
             font: TextStyle::Button.resolve(ui.style()),
             padding: ui.spacing().button_padding,
         });
-        if heights.fit == fit {
+        let atlas = AtlasState::of(ui.ctx());
+        if heights.fit == fit && !atlas_was_reset(heights.atlas.as_ref(), &atlas) {
             return;
         }
         heights.fit = fit;
+        heights.atlas = Some(atlas);
         heights.each.clear();
         let height = |&(this, other): &(u64, u64)| {
             self.partner(&mut Pen::measuring(ui, width), this, other, &mut None)
         };
         heights.each.extend(ids.iter().map(height));
+    }
+
+    /// The height of all the partners' lines in a page `width` wide.
+    fn partners_height(&self, ui: &Ui, width: f32, partners: &mut Partners) -> f32 {
+        let Partners { ids, of, page, .. } = partners;
+        self.measure(ui, width, ids, *of, page);
+        page.total()
     }
 
     /// The partners' lines, in a scroll area as high as `ui`.

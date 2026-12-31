@@ -2,6 +2,8 @@
 //! subscribes, what each message shows and does, and the controls for each partner. `list` holds the long feed's
 //! tests: what is laid out, and where the list stands as messages arrive.
 
+use std::sync::Arc;
+
 use egui::{Event, FullOutput, OutputCommand, Pos2, Rect, Shape, vec2};
 use witty_protocol::{
     AgentMessageView, AgentView, ClientMsg, DeliveryView, MessagesStateView, PairView, PartyView,
@@ -14,7 +16,9 @@ use super::super::test_support::{
     FrameIn, button, button_in, shapes, split, term, term_view, text,
 };
 use crate::command::Command;
+use crate::system_fonts::SystemFonts;
 use crate::test_events::primary;
+use crate::test_frame::{FOREIGN, HasForeign};
 
 mod list;
 
@@ -749,36 +753,193 @@ fn an_agent_is_no_partner_of_itself() {
     assert!(!drawn.iter().any(|t| t.contains("Stop")), "{drawn:?}");
 }
 
-/// Makes terminal 1's pane a quarter of the window.
-fn lower(app: &mut ClientApp) {
+/// Makes terminal 1's pane `height` points high.
+fn lower(app: &mut ClientApp, height: f32) {
     let sep = app.mirror.separators()[0];
-    app.mirror.set_ratio(&sep, 0.25);
-    app.relayout();
-    idle(app);
+    let mut ratio = 0.5;
+    for _ in 0..4 {
+        ratio *= height / app.panel_rect(term(1)).height();
+        app.mirror.set_ratio(&sep, ratio);
+        idle(app);
+    }
+    let got = app.panel_rect(term(1)).height();
+    assert!((got - height).abs() < 0.5, "{got} for {height}");
 }
 
-/// The lines of the partners scroll above the switch, however low the pane.
+/// The texts drawn that start with `start`, each with where it is and where it is cut.
+fn drawn_as(out: &FullOutput, start: &str) -> Vec<(Rect, Rect)> {
+    let at = |s: &egui::epaint::ClippedShape| match &s.shape {
+        Shape::Text(t) if t.galley.text().starts_with(start) => {
+            Some((t.galley.rect.translate(t.pos.to_vec2()), s.clip_rect))
+        }
+        _ => None,
+    };
+    out.shapes.iter().filter_map(at).collect()
+}
+
+/// `n` messages of four lines, each to another agent.
+fn four_lines_to(n: u64) -> Vec<AgentMessageView> {
+    (1..=n)
+        .map(|i| {
+            let to = party(10 + i, &format!("Agent {i}"), None);
+            message(
+                i,
+                encounters(),
+                to,
+                &format!("message {i}\nand\nthree\nmore"),
+            )
+        })
+        .collect()
+}
+
+fn restart() -> MessagesStateView {
+    MessagesStateView::NeedsRestart {
+        command: WireText::cut("claude --resume 7f3a41c2-90de-4b52-a1c7-0d7b5e2f6a11"),
+        other_tab: true,
+    }
+}
+
+/// The messages end above the partners' lines and those above the switch, however low the pane, and the newest message
+/// scrolls clear of them.
 #[test]
-fn in_a_low_pane_the_partners_stay_above_the_switch() {
-    let mut app = page_of_width(160.0, MessagesStateView::On);
-    lower(&mut app);
-    let to = |id| party(id, &format!("Agent {id}"), None);
-    let messages = (2..=5).map(|id| message(id, encounters(), to(id), "Hello"));
-    app.deliver(feed(true, messages.collect(), Vec::new()));
-    let out = idle(&mut app);
-    let turn = button_in(&out, "Turn off messages", app.panel_rect(term(1)));
-    let mut partners = 0;
-    for s in &out.shapes {
-        if matches!(&s.shape, Shape::Text(t) if t.galley.text() == "Agent 2") {
-            partners += 1;
-            assert!(
-                s.clip_rect.bottom() <= turn.top(),
-                "{:?} {turn:?}",
-                s.clip_rect
-            );
+fn in_a_low_pane_no_part_covers_the_next() {
+    for width in [360.0, 160.0] {
+        for state in [MessagesStateView::On, restart()] {
+            for height in [180.0, 159.0, 144.0] {
+                let of = format!("{width} x {height}, {state:?}");
+                let mut app = page_of_width(width, state.clone());
+                lower(&mut app, height);
+                app.deliver(feed(true, four_lines_to(4), Vec::new()));
+                // Down to the end: where the page scrolls as a whole, not all is in view at once.
+                let (mut clear, mut both) = (false, false);
+                for _ in 0..12 {
+                    let out = idle(&mut app);
+                    let message = drawn_as(&out, "message 4");
+                    let partners = drawn_as(&out, "Stop messages");
+                    if let (Some((message, list)), Some((_, partners))) =
+                        (message.first(), partners.first())
+                    {
+                        both = true;
+                        assert!(
+                            list.bottom() <= partners.top(),
+                            "{of}: {list:?} {partners:?}"
+                        );
+                        clear |= list.is_positive() && message.bottom() <= list.bottom() + 0.5;
+                    }
+                    let turn = drawn_as(&out, "Turn off messages");
+                    if let (Some((turn, _)), Some((_, partners))) = (turn.first(), partners.first())
+                    {
+                        assert!(
+                            partners.bottom() <= turn.top(),
+                            "{of}: {partners:?} {turn:?}"
+                        );
+                    }
+                    list::wheel(&mut app, -20.0);
+                }
+                assert!(
+                    both && clear,
+                    "{of}: the newest message ends above the partners"
+                );
+            }
         }
     }
-    assert_eq!(partners, 1);
+}
+
+/// Where the page is lower than its foot, it scrolls under the header; where there is no room under the header, the
+/// header scrolls with it.
+#[test]
+fn in_a_very_low_pane_the_header_is_free_and_the_rest_scrolls() {
+    let why = WireText::cut("Witty does not know its session yet.");
+    let not_yet = MessagesStateView::NotYet { why };
+    for (state, label) in [
+        (MessagesStateView::TurnedOff, "Turn on messages"),
+        (MessagesStateView::On, "Turn off messages"),
+        (not_yet, "Turn off messages"),
+        (restart(), "Copy command"),
+    ] {
+        for (width, height) in [(160.0, 120.0), (160.0, 72.0), (160.0, 37.0), (360.0, 72.0)] {
+            let label = match label {
+                "Turn off messages" if width > 200.0 => "Turn off messages here",
+                "Turn on messages" if width > 200.0 => "Turn on messages here",
+                label => label,
+            };
+            let of = format!("{width} x {height}, {state:?}");
+            let mut app = page_of_width(width, state.clone());
+            lower(&mut app, height);
+            app.deliver(feed(true, four_lines_to(3), Vec::new()));
+            let out = idle(&mut app);
+            let header = drawn_as(&out, "Commands")[0].0;
+            for s in &out.shapes {
+                let Shape::Text(t) = &s.shape else { continue };
+                let text = t.galley.text();
+                let seen = t.visual_bounding_rect().intersect(s.clip_rect);
+                let covers = seen.is_positive() && seen.intersects(header);
+                assert!(!covers || text == "Commands", "{of}: {text:?} at {seen:?}");
+            }
+            let panel = app.panel_rect(term(1));
+            let [switch, close] = ["Messages", "×"].map(|b| button_in(&out, b, panel));
+            assert!(switch.right() < close.left(), "{of}: {switch:?} {close:?}");
+            // The switch works.
+            click_in_panel(&mut app, "Commands");
+            let page = app.mirror.panel_page(term(1));
+            assert_eq!(page, crate::messages::PanelPage::Commands, "{of}");
+            click_in_panel(&mut app, "Messages");
+            app.deliver(feed(true, four_lines_to(3), Vec::new()));
+
+            // The note is at the top, the switch that turns messages off at the bottom.
+            let mut seen = false;
+            for _ in 0..40 {
+                let out = idle(&mut app);
+                let whole = |&(at, clip): &(Rect, Rect)| clip.expand(0.5).contains_rect(at);
+                // The first is the button's own; its tooltip may come after it.
+                seen = drawn_as(&out, label).first().is_some_and(whole);
+                if seen {
+                    break;
+                }
+                let under = app.panel_rect(term(1)).center_bottom() - vec2(0.0, 10.0);
+                list::wheel_at(&mut app, under, -10.0);
+            }
+            assert!(seen, "{of}: {label:?} scrolls into view");
+            app.take_sent();
+            let out = click_in_panel(&mut app, label);
+            let mut got = copied(&out);
+            got.extend(copied(&idle(&mut app)));
+            assert!(asked(&app).len() + got.len() > 0, "{of}: a click works");
+        }
+    }
+}
+
+/// The lines' heights are measured again when a font arrives, though the text style names the same one.
+#[test]
+fn partners_lines_take_the_height_of_a_new_font() {
+    let provider = || SystemFonts::ready_with(Arc::new(HasForeign { scale: 4.0 }));
+    let show = |fonts| {
+        let mut app = page_of_width(360.0, MessagesStateView::On);
+        app.system_fonts = fonts;
+        let name = FOREIGN.repeat(30);
+        let to = |id| party(id, &name, None);
+        let messages = (2..=3).map(|id| message(id, encounters(), to(id), "Hello"));
+        let pairs = vec![asking(1, 2, 1)];
+        app.deliver(feed(true, messages.collect(), pairs));
+        idle(&mut app);
+        app
+    };
+    let lines = |app: &mut ClientApp| {
+        let out = idle(app);
+        [
+            drawn_as(&out, "This agent asks"),
+            drawn_as(&out, "Stop messages"),
+        ]
+        .concat()
+    };
+    let mut app = show(SystemFonts::none());
+    let before = lines(&mut app);
+    app.system_fonts = provider();
+    let after = lines(&mut app);
+    let want = lines(&mut show(provider()));
+    let high = |lines: &[(Rect, Rect)]| lines[0].0.height();
+    assert!(high(&before) < high(&want), "more rows in the larger font");
+    assert_eq!(after, want);
 }
 
 /// In a low, narrow pane the note is higher than the page: it scrolls, so its button can be reached.
@@ -792,7 +953,7 @@ fn a_note_scrolls_in_a_low_pane() {
             other_tab: true,
         },
     );
-    lower(&mut app);
+    lower(&mut app, 180.0);
     let panel = app.panel_rect(term(1));
     list::wheel(&mut app, -500.0);
     let out = idle(&mut app);

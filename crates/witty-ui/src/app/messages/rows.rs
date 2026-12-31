@@ -181,6 +181,8 @@ pub(in crate::app) fn messages_ui<'a>(
     let mut area = ScrollArea::vertical()
         .id_salt(("witty-messages", viewpoint))
         .auto_shrink(false)
+        // egui's least height would run past a low page's room for the list.
+        .min_scrolled_height(0.0)
         .animated(false);
     if let Some(offset) = f.list.next.take() {
         area = area.vertical_scroll_offset(offset);

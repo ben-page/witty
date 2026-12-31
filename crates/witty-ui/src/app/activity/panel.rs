@@ -18,10 +18,10 @@ use egui::{
 use witty_config::PanelSide;
 use witty_protocol::EntryStateView;
 
-use super::PanelFrame;
 use super::output::output_ui;
+use super::{PanelFrame, PanelOutcome};
 use crate::activity::{ActivityPanel, RowView, row_text, running_duration};
-use crate::app::messages::panel::page_ui;
+use crate::app::messages::panel::{low_page_ui, page_ui};
 use crate::chrome::segmented::segmented;
 use crate::chrome::{ChromeColors, EDGE_W};
 use crate::kept_text;
@@ -34,11 +34,19 @@ const HEADER: &str = "Agent activity";
 const PAD: f32 = 6.0;
 /// The space kept under the header, in points, beside the items' own spacing.
 const HEADER_GAP: f32 = 6.0;
+/// In a panel lower than this inside, which leaves no room for a button under
+/// the header, the header scrolls with the Messages page, in points.
+const HEADER_SCROLLS: f32 = 68.0;
 /// What the switch between the pages takes beside its names and their padding,
 /// in points.
 const SWITCH_EDGES: f32 = 8.0;
 /// The room the header keeps for the close button, in points.
 const CLOSE_W: f32 = 36.0;
+/// A header narrower than this, the narrowest panel's beside a scroll bar, has
+/// a smaller close button, in points.
+const TIGHT_W: f32 = 140.0;
+/// The space beside that button's `×`, in points.
+const TIGHT_PAD: f32 = 4.0;
 /// The space beside a page's name in a narrow panel, in points.
 const NARROW_PAD: f32 = 2.0;
 /// Width of a row's mark column, in points.
@@ -80,34 +88,57 @@ pub(super) fn panel_ui(
             .layout(Layout::top_down(Align::Min)),
     );
     ui.set_clip_rect(inner.intersect(ui.clip_rect()));
-    ui.horizontal(|ui| {
-        match f.page {
-            Some(page) => f.out.page = switch(ui, page, f.colors),
-            None => {
-                ui.strong(HEADER);
-            }
-        }
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if ui
-                .small_button("×")
-                .on_hover_text("Hide the activity panel")
-                .clicked()
-            {
-                f.out.close = true;
-            }
-        });
-    });
-    ui.allocate_space(vec2(0.0, HEADER_GAP));
     if let Some(page) = &mut f.messages {
-        f.out.ask = page_ui(&mut ui, page, f.colors, f.outputs, f.now);
+        let mut out = PanelOutcome::default();
+        if inner.height() < HEADER_SCROLLS {
+            ScrollArea::vertical()
+                .id_salt(("witty-low-panel", f.term.0))
+                .auto_shrink(false)
+                .min_scrolled_height(0.0)
+                .show(&mut ui, |ui| {
+                    header(ui, f.page, f.colors, &mut out);
+                    out.ask = low_page_ui(ui, page, f.colors, f.outputs, f.now);
+                });
+        } else {
+            header(&mut ui, f.page, f.colors, &mut out);
+            out.ask = page_ui(&mut ui, page, f.colors, f.outputs, f.now);
+        }
+        f.out = out;
         return;
     }
+    header(&mut ui, f.page, f.colors, &mut f.out);
     match panel {
         Some(p) if p.entries().len() > 0 => rows_ui(&mut ui, p, f),
         _ => {
             ui.label(RichText::new("No commands yet.").color(f.colors.dim));
         }
     }
+}
+
+/// The panel's top line: its title, or the switch between its pages with `page` the shown one, and the close button.
+fn header(ui: &mut Ui, page: Option<PanelPage>, colors: &ChromeColors, out: &mut PanelOutcome) {
+    let tight = ui.available_width() < TIGHT_W;
+    ui.horizontal(|ui| {
+        match page {
+            Some(page) => out.page = switch(ui, page, colors),
+            None => {
+                ui.strong(HEADER);
+            }
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if tight {
+                ui.spacing_mut().button_padding.x = TIGHT_PAD;
+            }
+            if ui
+                .small_button("×")
+                .on_hover_text("Hide the activity panel")
+                .clicked()
+            {
+                out.close = true;
+            }
+        });
+    });
+    ui.allocate_space(vec2(0.0, HEADER_GAP));
 }
 
 /// The switch between the panel's pages, `now` the shown one; the page picked.

@@ -75,7 +75,7 @@
 //! bytes of OS strings (it spawns through `portable-pty`), `witty-server` and
 //! `witty-agents`. The `unsafe` items
 //! are `dup_master_fd` and `attach_pty` (feature `pty`), the `pre_exec` hook of [`die_with_parent`], the
-//! `localtime_r`/`mktime` calls behind [`local_time`] and
+//! `localtime_r`, `mktime` and `tzset` calls behind [`local_time`] and
 //! [`next_local_midnight`] and, with feature `wayland`, the two
 //! foreign-pointer adoptions behind `WaylandSession::new` (eframe's
 //! `wl_display` and the window's `wl_surface`) and the libxkbcommon calls of
