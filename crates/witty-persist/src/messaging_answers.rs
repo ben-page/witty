@@ -67,6 +67,8 @@ struct ItemDto {
     state: Option<StateDto>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     changing: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    told: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     set_up: Option<EntryDto>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -107,6 +109,7 @@ impl ItemDto {
             adapter: adapter_id(&self.adapter)?,
             state: self.state.map(Into::into),
             changing: self.changing,
+            told: self.told,
             set_up: self.set_up.map(|e| ServerEntry {
                 command: e.command,
                 runtime_dir: e.runtime_dir,
@@ -127,6 +130,7 @@ impl From<&MessagingAnswer> for ItemDto {
             adapter: a.adapter.as_str().to_owned(),
             state: a.state.map(Into::into),
             changing: a.changing,
+            told: a.told,
             set_up: a.set_up.as_ref().map(|e| EntryDto {
                 command: e.command.clone(),
                 runtime_dir: e.runtime_dir.clone(),

@@ -243,6 +243,7 @@ pub fn messaging_store_conformance<S: MessagingStore>(
         vec![
             MessagingAnswer {
                 changing: true,
+                told: true,
                 ..answer("codex", None)
             },
             MessagingAnswer {

@@ -380,6 +380,9 @@ pub struct MessagingAnswer {
     /// The agent's configuration is being changed. It is stored before the first change and until the last one is done,
     /// so whoever finds it in a store knows that a server stopped in between and that anything of Witty's can be left.
     pub changing: bool,
+    /// The user was told what became of it: that something of Witty's can be left, or that a yes does not count. They are
+    /// told once, however many servers find it so.
+    pub told: bool,
     /// The entry that was set up when they were turned on. A yes without one does not count until the user gives it
     /// again, though what it added can still be there.
     pub set_up: Option<ServerEntry>,
@@ -400,6 +403,7 @@ impl MessagingAnswer {
             adapter,
             state: None,
             changing: false,
+            told: false,
             set_up: None,
             since: None,
             reloaded: false,
