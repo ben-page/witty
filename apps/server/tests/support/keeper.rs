@@ -19,7 +19,7 @@ use witty_protocol::{
     WireText, WorkspaceView, write_client_msg,
 };
 
-use super::systemd::{TestUnit, require_journal, require_user_manager, unit_log};
+use super::systemd::{TestUnit, require_user_manager, unit_log};
 use super::{Stray, keeper_log, keeper_pid, server_command};
 
 pub const LIVENESS: Duration = Duration::from_secs(12);
@@ -250,8 +250,6 @@ pub fn start_in_unit(tmp: &Path, runtime: &Path, props: &[&str]) -> (Started, St
     });
     let keeper = keeper.unwrap_or_else(|| panic!("the keeper does not run; {}", log()));
     let (started, stream) = connect(runtime, keeper, log);
-    // Once all that runs is held, so a failure here ends it.
-    require_journal(&unit);
     (started, stream, unit)
 }
 

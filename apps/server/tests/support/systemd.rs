@@ -8,10 +8,8 @@ use std::process::{Command, Stdio};
 
 use super::keeper::poll;
 
-/// systemd's ids for two of its log messages: a unit has started, and a unit lost a process to the kernel's memory
-/// killer.
-const STARTED: &str = "MESSAGE_ID=39f53479d3a045ac8e11786248231fbf";
-const MEMORY_KILL: &str = "MESSAGE_ID=fe6faa94e7774663a0da52717891d8ef";
+/// The property that counts the processes of a unit the kernel killed for memory.
+const MEMORY_KILLS: &str = "OOMKills";
 
 /// Process `pid`'s cgroup, the path on the `0::` line of `/proc/<pid>/cgroup`; `None` once it has gone.
 fn cgroup_of(pid: u32) -> Option<String> {
@@ -56,8 +54,8 @@ fn cgroup_dir(cgroup: &str) -> PathBuf {
     Path::new("/sys/fs/cgroup").join(cgroup.trim_start_matches('/'))
 }
 
-/// Fails, naming what is missing, unless `systemd-run --user` can start a unit whose memory can be limited. Returns the
-/// socket of the user's bus. Whether the journal can be read shows only once a unit has started: [`require_journal`].
+/// Fails, naming what is missing, unless `systemd-run --user` can start a unit whose memory can be limited and whose
+/// memory kills systemd counts. Starts nothing. Returns the socket of the user's bus.
 pub fn require_user_manager() -> PathBuf {
     let runtime =
         std::env::var_os("XDG_RUNTIME_DIR").expect("no XDG_RUNTIME_DIR in the environment");
@@ -74,17 +72,12 @@ pub fn require_user_manager() -> PathBuf {
         controllers.split_whitespace().any(|c| c == "memory"),
         "the systemd user manager has no memory controller, only: {controllers}"
     );
-    bus
-}
-
-/// Fails unless the journal shows the start of `unit`, which is running: [`wait_for_memory_kill`] would otherwise wait
-/// for a message it can never see. `journalctl` succeeds and prints nothing when it may read no journal.
-pub fn require_journal(unit: &TestUnit) {
-    let what = format!(
-        "the user's journal cannot be read: it does not show the start of {}",
-        unit.name
+    // A property systemd does not know is empty. The user manager always runs in this unit.
+    assert!(
+        !property("init.scope", MEMORY_KILLS).is_empty(),
+        "this systemd does not count memory kills: no unit property {MEMORY_KILLS} (systemd 259 has it)"
     );
-    poll(&what, || logged(&unit.name, STARTED).then_some(()));
+    bus
 }
 
 /// The user service a test's starter runs in, and with it every process that is placed nowhere else. Dropped, it stops
@@ -93,15 +86,19 @@ pub struct TestUnit {
     name: String,
     /// The sandbox's runtime directory: the processes with it in their environment are the test's.
     runtime: PathBuf,
+    /// Runs `systemctl` with these arguments. A field, so that a test of the check reaches no systemd.
+    systemctl: fn(&[&str]) -> Result<(), String>,
 }
 
 impl TestUnit {
-    /// A new name for the service of the sandbox whose runtime directory is `runtime`; the caller starts it.
-    pub fn new(runtime: &Path) -> Self {
+    /// A new name for the service of the sandbox whose runtime directory is `runtime`; the caller starts it. `runtime`
+    /// must be the test's own: with the user's, the user's scopes would count as the test's.
+    pub(super) fn new(runtime: &Path) -> Self {
         let nonce = std::fs::read_to_string("/proc/sys/kernel/random/uuid").expect("a random name");
         Self {
             name: format!("witty-test-{}.service", nonce.trim_end()),
             runtime: runtime.to_owned(),
+            systemctl: |args| output_of("systemctl", args).map(drop),
         }
     }
 
@@ -114,7 +111,7 @@ impl TestUnit {
     fn change(&self, verb: &str, unit: &str, args: &[&str]) -> Result<(), String> {
         let own = cgroup_of(std::process::id()).ok_or("the test's own unit is unknown")?;
         check_ours(unit, &own, &self.name, &self.scopes())?;
-        output_of("systemctl", &[&["--user", verb, unit], args].concat()).map(drop)
+        (self.systemctl)(&[&["--user", verb, unit], args].concat())
     }
 
     /// The scopes Witty made that hold a process of this sandbox.
@@ -201,11 +198,22 @@ fn sandbox_scope<'a>(
         .then_some(unit)
 }
 
+/// How many memory kills in `unit` systemd has dealt with; `None` for a unit that has gone.
+fn memory_kills(unit: &str) -> Option<u64> {
+    let kills = property(unit, MEMORY_KILLS);
+    let kills = kills
+        .parse()
+        .unwrap_or_else(|e| panic!("{MEMORY_KILLS} of {unit} is {kills:?}: {e}"));
+    // What systemd answers when it has no cgroup to count in.
+    (kills != u64::MAX).then_some(kills)
+}
+
 /// Waits until systemd has dealt with a memory kill in `unit`: the unit runs on, or has stopped whole.
 pub fn wait_for_memory_kill(unit: &str) {
     poll(&format!("systemd handles a memory kill in {unit}"), || {
-        // The log first: once it has the message, systemd has also decided whether the unit stops.
-        let killed = logged(unit, MEMORY_KILL);
+        // The count first: systemd raises it and decides whether the unit stops in one step, so a unit that is still
+        // active after that runs on.
+        let killed = memory_kills(unit).is_some_and(|kills| kills > 0);
         match property(unit, "ActiveState").as_str() {
             "active" => killed,
             state => state == "inactive" || state == "failed",
@@ -214,22 +222,12 @@ pub fn wait_for_memory_kill(unit: &str) {
     });
 }
 
-/// Whether systemd logged the message `id` about `unit`. Fails if `journalctl` does.
-fn logged(unit: &str, id: &str) -> bool {
-    let lines = journal(&[&format!("USER_UNIT={unit}"), id])
-        .unwrap_or_else(|e| panic!("the user's journal cannot be read: {e}"));
-    !lines.is_empty()
-}
-
-/// The journal's lines that match `matches`, empty if there are none, or why `journalctl` failed.
-fn journal(matches: &[&str]) -> Result<String, String> {
-    let args = [&["--quiet", "--no-pager", "--output=short-iso"], matches].concat();
-    output_of("journalctl", &args)
-}
-
-/// What systemd logged about `unit`, or why that cannot be read, for failure messages.
+/// What systemd logged about `unit`, for failure messages. Best effort: the journal may be unreadable, or have dropped
+/// lines when it was flooded.
 pub fn unit_log(unit: &str) -> String {
-    let lines = journal(&[&format!("USER_UNIT={unit}")])
+    let matches = format!("USER_UNIT={unit}");
+    let args = ["--quiet", "--no-pager", "--output=short-iso", &matches];
+    let lines = output_of("journalctl", &args)
         .unwrap_or_else(|e| format!("the user's journal cannot be read: {e}"));
     format!("{unit}:\n{lines}\n")
 }
@@ -283,6 +281,28 @@ mod tests {
 
         assert_eq!(check(SERVICE), Ok(()));
         assert!(check("witty-test-other.service").is_err());
+    }
+
+    /// `systemctl` as a unit that may be changed reaches it here: nothing runs, and what was asked comes back.
+    fn asked(args: &[&str]) -> Result<(), String> {
+        Err(format!("asked: {}", args.join(" ")))
+    }
+
+    #[test]
+    fn a_change_is_checked_against_the_unit_this_process_really_runs_in() {
+        let own = unit_of(std::process::id());
+        // Each unit is the test's service by name, so only where this process runs can refuse one.
+        let stop = |name: &str| {
+            let unit = TestUnit {
+                name: name.to_owned(),
+                runtime: PathBuf::from("/tmp/ours/run"),
+                systemctl: asked,
+            };
+            unit.change("stop", name, &[])
+        };
+
+        assert_eq!(stop(SERVICE), Err(format!("asked: --user stop {SERVICE}")));
+        assert_eq!(stop(&own), Err(format!("{own} holds the test itself")));
     }
 
     #[test]

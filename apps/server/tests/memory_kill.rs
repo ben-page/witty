@@ -13,7 +13,7 @@ use support::{require_keeper, runtime_dir};
 use witty_protocol::ClientMsg;
 
 #[test]
-#[ignore = "needs a systemd user manager with the memory controller and a readable journal"]
+#[ignore = "needs a systemd user manager with the memory controller that counts memory kills (systemd 259)"]
 fn a_memory_kill_in_one_terminal_leaves_the_server_and_the_others_running() {
     require_keeper();
     let tmp = tempfile::tempdir().expect("tempdir");
