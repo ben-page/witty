@@ -1,8 +1,8 @@
 //! What goes on for each kind of agent about messages (ADR-0022): at most one thread that changes its configuration,
 //! and what waits for the end of that.
 //!
-//! What the user says meanwhile waits here, and the latest of it wins; a "no" is stored at once. Nothing begins while the
-//! user is asked about the kind: a removal beside the question would change what it shows.
+//! What the user says meanwhile waits here, and the latest of it wins; a "no" is stored at once. Nothing begins while
+//! the user is asked about the kind: a removal beside the question would change what it shows.
 
 use std::sync::atomic::Ordering;
 
