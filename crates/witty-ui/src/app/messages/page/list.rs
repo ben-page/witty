@@ -20,7 +20,7 @@ use witty_protocol::{
 };
 
 use super::super::panel::{Ask, restart_ui};
-use super::super::rows::{HEAD_SIZE, short_time_text};
+use super::super::rows::{HEAD_SIZE, short_time_text, whole_pixels};
 use super::Sources;
 use super::naming::{details, names, whole_names};
 use crate::chrome::ChromeColors;
@@ -67,6 +67,28 @@ struct Blocked {
     term: TerminalId,
     name: String,
     state: MessagesStateView,
+}
+
+impl Blocked {
+    /// Why it cannot, in words.
+    fn why(&self) -> &str {
+        match &self.state {
+            MessagesStateView::NotYet { why } => why,
+            _ => "Can't receive messages until it restarts.",
+        }
+    }
+
+    /// Why it cannot, in as many lines as that takes in a row `width` wide, and the row's height with them. Agents share
+    /// a reason, so one out of view costs a lookup.
+    fn why_lines(&self, ui: &Ui, width: f32) -> (Arc<Galley>, f32) {
+        let small = FontId::proportional(HEAD_SIZE);
+        let why = self.why();
+        let room = (width - 2.0 * PAD).max(1.0);
+        let lines = kept_text::wrapped(ui.ctx(), why, &small, room, || why.to_owned());
+        let first = lines.rows.first().map_or(0.0, |r| r.height());
+        let more = whole_pixels(ui, (lines.size().y - first).max(0.0));
+        (lines, ROW_H + more)
+    }
 }
 
 /// What the rows were built from.
@@ -288,10 +310,13 @@ impl Conversations {
         let mut turned = None;
         for agent in &self.blocked {
             let is_shown = self.how.is_some_and(|h| h.0 == agent.term);
-            if in_view(top, ROW_H) && blocked_ui(ui, place(top, ROW_H), agent, is_shown, s.colors) {
+            let (why, height) = agent.why_lines(ui, width);
+            if in_view(top, height)
+                && blocked_ui(ui, place(top, height), agent, why, is_shown, s.colors)
+            {
                 turned = Some((!is_shown).then_some((agent.term, 0.0)));
             }
-            top += ROW_H;
+            top += height;
             if let Some((_, height)) = self.how.as_mut().filter(|_| is_shown) {
                 let how = place(top, *height);
                 // Its height is known once it was drawn.
@@ -467,18 +492,28 @@ impl Line {
     }
 }
 
-/// The row of an agent that cannot take part, in `rect`: its name and why. Whether what to do about it is to be shown,
-/// or hidden again.
-fn blocked_ui(ui: &Ui, rect: Rect, agent: &Blocked, is_shown: bool, c: &ChromeColors) -> bool {
+/// The row of an agent that cannot take part, in `rect`: its name and the lines `why`. Whether what to do about it is to
+/// be shown, or hidden again.
+fn blocked_ui(
+    ui: &Ui,
+    rect: Rect,
+    agent: &Blocked,
+    why: Arc<Galley>,
+    is_shown: bool,
+    c: &ChromeColors,
+) -> bool {
     let ctx = ui.ctx();
     let id = Id::unique(("witty-blocked-agent", agent.term));
     let small = FontId::proportional(HEAD_SIZE);
-    let (why, can_restart) = match &agent.state {
-        MessagesStateView::NotYet { why } => (why.as_str(), false),
-        _ => ("Can't receive messages until it restarts.", true),
-    };
+    let can_restart = matches!(agent.state, MessagesStateView::NeedsRestart { .. });
     let row = ui.interact(rect, id, Sense::hover());
-    row.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("{}: {why}", agent.name)));
+    row.widget_info(|| {
+        WidgetInfo::labeled(
+            Role::Label,
+            true,
+            format!("{}: {}", agent.name, agent.why()),
+        )
+    });
 
     let line = Line::of(rect, 0);
     let mut clicked = false;
@@ -508,13 +543,11 @@ fn blocked_ui(ui: &Ui, rect: Rect, agent: &Blocked, is_shown: bool, c: &ChromeCo
     line.start(ui, name.galley, c.text);
 
     let line = Line::of(rect, 1);
-    let glyph = |ch| char_width(ui, ch, &small);
-    let text = kept_text::cut(ctx, why, &small, line.right - line.left, glyph);
-    line.start(ui, text.galley, c.dim);
-    if name.cut || text.cut {
-        whole_tooltip(&row, agent.term, || {
-            Some(format!("{}\n{why}", agent.name).into())
-        });
+    let first = why.rows.first().map_or(0.0, |r| r.height());
+    let at = pos2(line.left, line.y - first / 2.0);
+    ui.painter().galley(at, why, c.dim);
+    if name.cut {
+        whole_tooltip(&row, agent.term, || Some(agent.name.as_str().into()));
     }
     clicked
 }

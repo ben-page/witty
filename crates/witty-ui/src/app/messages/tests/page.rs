@@ -897,6 +897,59 @@ fn an_agent_that_cannot_take_part_is_listed_with_what_to_do() {
     }
 }
 
+/// Every line of the reason shows, and nothing covers it, whether the list is narrow or low.
+#[test]
+fn the_reason_an_agent_cannot_take_part_is_never_cut() {
+    let why = "Witty does not know its session yet. A message waits until it does.";
+    for size in [WIDE, LEAST_WIDE, NARROW, (240.0, 700.0), (900.0, 330.0)] {
+        for messages in [talks(), Vec::new()] {
+            let mut app = open(messages, Vec::new());
+            let view = restarts(&app, true);
+            app.overview_view(view);
+            look(&mut app, size);
+            // A low list scrolls: to its end.
+            let at = sheet(&app, size).list.left_center() + vec2(20.0, 0.0);
+            let wheel = Event::MouseWheel {
+                source: egui::MouseWheelSource::Unknown,
+                unit: egui::MouseWheelUnit::Point,
+                delta: vec2(0.0, -2000.0),
+                phase: egui::TouchPhase::Move,
+                modifiers: Modifiers::NONE,
+            };
+            events(&mut app, size, vec![Event::PointerMoved(at), wheel]);
+            for _ in 0..10 {
+                look(&mut app, size);
+            }
+            let out = look(&mut app, size);
+            let drawn = |text: &str| {
+                let found = out.shapes.iter().find_map(|s| match &s.shape {
+                    Shape::Text(t) if t.galley.text() == text => {
+                        Some((t.galley.rect.translate(t.pos.to_vec2()), s.clip_rect, t))
+                    }
+                    _ => None,
+                });
+                found.unwrap_or_else(|| panic!("{size:?}: {text:?} is drawn"))
+            };
+            let (reason, clip, galley) = drawn(why);
+            assert!(!galley.galley.elided, "{size:?}");
+            assert!(
+                clip.expand(0.5).contains_rect(reason),
+                "{size:?}: {reason:?} in {clip:?}"
+            );
+            let (name, ..) = drawn("Loot");
+            assert!(
+                name.bottom() <= reason.top() + 1.0,
+                "{size:?}: {name:?} {reason:?}"
+            );
+            // The agent above has a reason that wraps too in the narrowest sheet.
+            if size.1 > 400.0 {
+                let (above, ..) = drawn("Can't receive messages until it restarts.");
+                assert!(above.bottom() < name.top(), "{size:?}: {above:?} {name:?}");
+            }
+        }
+    }
+}
+
 /// Selects the first word of `label` with a double click.
 fn select_word(app: &mut ClientApp, label: &str) {
     let out = look(app, WIDE);
