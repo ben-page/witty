@@ -98,6 +98,7 @@ pub(super) fn messaging(adapter: &str, on: bool) -> AgentEvent {
         }
         .to_owned(),
         on,
+        change: None,
         caller: if adapter == CODEX {
             CallerId::Session
         } else {

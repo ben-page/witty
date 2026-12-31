@@ -128,10 +128,16 @@ impl Router {
                 adapter,
                 name,
                 on,
+                change,
                 caller,
                 waits,
             } => {
-                let kind = Kind { on, caller, waits };
+                let kind = Kind {
+                    on,
+                    change,
+                    caller,
+                    waits,
+                };
                 let names = &mut self.messages.kind_names;
                 names.insert(adapter.clone(), WireName::cut(name));
                 self.messages.set_kind(adapter, kind, now);

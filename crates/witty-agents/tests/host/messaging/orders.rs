@@ -2,7 +2,7 @@
 //! is another chance to remove it, just as the user is asked. All the orders are in the crate's own tests.
 
 use crossbeam_channel::{Receiver, Sender};
-use witty_core::{ConsentChoiceCore, ConsentState};
+use witty_core::{AgentEvent, ConsentChoiceCore, ConsentState, MessagingChange};
 
 use super::rig::*;
 use super::vendors::*;
@@ -32,6 +32,60 @@ fn asked_beside_a_removal(kind: &str, program: &str, check: &str) -> (Rig, Asked
 fn let_go(r: &Rig, held: Held) {
     *r.fakes.gate.lock().unwrap() = None;
     drop(held);
+}
+
+/// What the page says of `kind` until messages are on, or rest: (on, what is done), each once.
+fn page(seen: &[AgentEvent]) -> Vec<(bool, Option<MessagingChange>)> {
+    let told = seen.iter().filter_map(|e| match e {
+        AgentEvent::Messaging { on, change, .. } => Some((*on, *change)),
+        _ => None,
+    });
+    let mut told: Vec<_> = told.collect();
+    told.dedup();
+    told
+}
+
+/// The commands take seconds.
+#[test]
+fn the_page_hears_that_messages_are_being_turned_on_or_off() {
+    use MessagingChange::{TurningOff, TurningOn};
+    for (kind, _, [_, check, _]) in KINDS {
+        let mut r = rig();
+        let q = r.ask(kind);
+        r.host.barrier();
+        let held = r.hold();
+        r.answer(&q, ConsentChoiceCore::Add);
+        assert_eq!(
+            page(&r.host.barrier()),
+            [(false, Some(TurningOn))],
+            "{kind}"
+        );
+        let_go(&r, held);
+        let seen = r.host.collect_until("messages on", is_on);
+        assert_eq!(page(&seen), [(true, None)], "{kind}");
+        r.rest();
+        r.host.barrier();
+
+        let held = r.hold();
+        r.turn_off(kind);
+        let seen = r.host.barrier();
+        assert_eq!(page(&seen).last(), Some(&(false, Some(TurningOff))));
+        let_go(&r, held);
+        r.rest();
+        assert_eq!(page(&r.host.barrier()), [(false, None)], "{kind}");
+
+        // It says no more of it once that failed.
+        r.breaks(check, "it cannot");
+        let q = r.ask(kind);
+        r.host.barrier();
+        r.answer(&q, ConsentChoiceCore::Add);
+        let is_notice = crate::support::is_notice;
+        let mut seen = r.host.collect_until("a notice", is_notice);
+        r.rest();
+        seen.extend(r.host.barrier());
+        assert_eq!(page(&seen).first(), Some(&(false, Some(TurningOn))));
+        assert_eq!(page(&seen).last(), Some(&(false, None)));
+    }
 }
 
 #[test]

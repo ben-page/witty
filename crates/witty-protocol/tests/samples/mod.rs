@@ -24,8 +24,8 @@ use witty_protocol::{
     WorkspaceView,
 };
 use witty_protocol::{
-    AgentMessageView, DeliveryView, KindView, MessagesStateView, MessagesView, PairView, PartyView,
-    UndeliveredView,
+    AgentMessageView, DeliveryView, KindChangeView, KindView, MessagesStateView, MessagesView,
+    PairView, PartyView, UndeliveredView,
 };
 
 /// An enum's index table and its samples.
@@ -1148,10 +1148,20 @@ fn agent_messages() -> ServerMsg {
             adapter: WireText::cut("codex"),
             name: witty_protocol::WireName::cut("Codex"),
             on: true,
+            change: Some(KindChangeView::TurningOff),
         }]
         .into(),
     }
 }
+
+wire_enum!(
+    kind_change_view,
+    KindChangeView,
+    [
+        ("TurningOn", 0, KindChangeView::TurningOn => KindChangeView::TurningOn),
+        ("TurningOff", 1, KindChangeView::TurningOff => KindChangeView::TurningOff),
+    ]
+);
 
 wire_enum!(
     delivery_view,

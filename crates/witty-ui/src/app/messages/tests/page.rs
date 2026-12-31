@@ -7,8 +7,8 @@ mod turning_on;
 use egui::{Key, Modifiers, ViewportCommand, ViewportId};
 use witty_platform::conformance::allocations;
 use witty_protocol::{
-    AttachTo, KindView, OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace, TabId,
-    WindowId, WorkspaceId,
+    AttachTo, KindChangeView, KindView, OverviewTab, OverviewTerminal, OverviewView,
+    OverviewWorkspace, TabId, WindowId, WorkspaceId,
 };
 
 use super::super::super::empty_window::EmptyWindow;
@@ -66,6 +66,7 @@ fn kind(adapter: &str, name: &str, on: bool) -> KindView {
         adapter: WireText::cut(adapter),
         name: WireName::cut(name),
         on,
+        change: None,
     }
 }
 
@@ -506,6 +507,29 @@ fn turning_a_kind_on_sends_set_agent_messages() {
     ];
     app.deliver(told(false, Vec::new(), Vec::new(), &now));
     assert!(has(&mut app, WIDE, "Codex: On") && has(&mut app, WIDE, "Claude Code: Off"));
+}
+
+/// It takes seconds. A second click meanwhile would be another wish.
+#[test]
+fn a_kind_that_is_being_changed_says_so_and_takes_no_click() {
+    let mut app = open(talks(), Vec::new());
+    for (change, label) in [
+        (KindChangeView::TurningOn, "Codex: Turning on…"),
+        (KindChangeView::TurningOff, "Codex: Turning off…"),
+    ] {
+        let mut codex = kind("codex", "Codex", false);
+        codex.change = Some(change);
+        app.deliver(told(false, Vec::new(), Vec::new(), &[codex]));
+        for size in [WIDE, NARROW] {
+            click_on(&mut app, size, label);
+            assert_eq!(changes(&app), [], "{label}");
+            assert!(has(&mut app, size, label));
+        }
+    }
+    let codex = kind("codex", "Codex", true);
+    app.deliver(told(false, Vec::new(), Vec::new(), &[codex]));
+    click_on(&mut app, WIDE, "Codex: On");
+    assert_eq!(changes(&app).len(), 1);
 }
 
 #[test]

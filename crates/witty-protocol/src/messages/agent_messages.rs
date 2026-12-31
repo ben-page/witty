@@ -113,6 +113,17 @@ pub struct KindView {
     pub name: WireName,
     /// Whether the user turned messages on for it.
     pub on: bool,
+    /// What is being done about that. A wish for the other waits until it is done.
+    pub change: Option<KindChangeView>,
+}
+
+/// What is being done to the configuration of one kind of agent.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KindChangeView {
+    /// Messages are being turned on. They are not on yet.
+    TurningOn,
+    /// What they needed is being removed. They are off already.
+    TurningOff,
 }
 
 /// Messages in one terminal's agent.

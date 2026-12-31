@@ -13,7 +13,7 @@ mod event;
 mod messages;
 mod setup;
 
-pub use event::{AgentEvent, AskedAgain, AskedIn, CallerId};
+pub use event::{AgentEvent, AskedAgain, AskedIn, CallerId, MessagingChange};
 pub use messages::{ActivityEvent, AgentInput, AgentOutput, CommandOutcome};
 pub use setup::{
     AfterSetup, AgentMessaging, CommandOutput, MCP_SERVER_NAME, MessagingSettings, MessagingSetup,

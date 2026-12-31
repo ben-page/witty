@@ -40,8 +40,8 @@ pub use agent::{
     AgentSessionId, AskedAgain, AskedIn, CallerId, CommandOutcome, CommandOutput,
     ConsentChoiceCore, DetectContext, Detection, ForegroundProcess, GlobalIntegration,
     IntegrationError, LaunchPlan, LaunchRequest, MAX_ADAPTER_ID, MAX_FIND_DEPTH, MAX_HOOK_PAYLOAD,
-    MAX_KEY_LEN, MCP_SERVER_NAME, MESSAGE_NOTICE, MessagingSettings, MessagingSetup,
-    MonitorContext, ServerEntry, SetupCommands, SetupEntry,
+    MAX_KEY_LEN, MCP_SERVER_NAME, MESSAGE_NOTICE, MessagingChange, MessagingSettings,
+    MessagingSetup, MonitorContext, ServerEntry, SetupCommands, SetupEntry,
 };
 pub use catalog::{
     CatalogPort, CatalogRequest, TemplateNode, WorkspaceCatalog, valid_template_shape,

@@ -65,6 +65,7 @@ fn event_of(adapter: &str, on: bool) -> AgentEvent {
         adapter: AdapterId::new(adapter).expect("adapter id"),
         name: adapter.to_owned(),
         on,
+        change: None,
         caller: if adapter == CODEX {
             CallerId::Session
         } else {

@@ -165,6 +165,7 @@ macro_rules! every_enum {
         $check(&samples::handoff_request());
         $check(&samples::overview_request());
         $check(&samples::attention_view());
+        $check(&samples::kind_change_view());
         $check(&samples::delivery_view());
         $check(&samples::undelivered_view());
         $check(&samples::messages_state_view());

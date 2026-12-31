@@ -15,9 +15,9 @@ mod term;
 mod views;
 
 pub use agent_messages::{
-    AgentMessageView, DeliveryView, KindView, MAX_AGENT_KINDS, MAX_AGENT_MESSAGES, MAX_AGENT_PAIRS,
-    MAX_MESSAGE_TEXT, MAX_MESSAGES_PART, MAX_NOT_YET, MAX_RESTART_COMMAND, MessagesStateView,
-    MessagesView, PairView, PartyView, UndeliveredView, asks_line,
+    AgentMessageView, DeliveryView, KindChangeView, KindView, MAX_AGENT_KINDS, MAX_AGENT_MESSAGES,
+    MAX_AGENT_PAIRS, MAX_MESSAGE_TEXT, MAX_MESSAGES_PART, MAX_NOT_YET, MAX_RESTART_COMMAND,
+    MessagesStateView, MessagesView, PairView, PartyView, UndeliveredView, asks_line,
 };
 pub use client::{BroadcastChoice, BroadcastInput, ClientMsg, LayoutLaunch, PaneAction, PaneLayer};
 pub use git::{

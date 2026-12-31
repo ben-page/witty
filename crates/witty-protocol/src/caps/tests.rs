@@ -554,6 +554,7 @@ fn a_full_part_of_the_message_feed_fits_the_frame() {
         adapter: text_at(),
         name: widest_name(),
         on: true,
+        change: Some(crate::KindChangeView::TurningOff),
     };
     let len = framed_len(&ServerMsg::AgentMessages {
         reset: true,

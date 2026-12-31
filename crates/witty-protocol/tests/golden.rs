@@ -1646,8 +1646,8 @@ fn terminal_progress_states_are_pinned() {
 #[test]
 fn messages_between_agents_are_pinned() {
     use witty_protocol::{
-        AgentMessageView, DeliveryView, KindView, MessagesStateView, MessagesView, PairView,
-        PartyView, UndeliveredView,
+        AgentMessageView, DeliveryView, KindChangeView, KindView, MessagesStateView, MessagesView,
+        PairView, PartyView, UndeliveredView,
     };
     let term = TerminalId(7);
     assert_bytes(
@@ -1704,13 +1704,22 @@ fn messages_between_agents_are_pinned() {
             adapter: WireText::cut("c"),
             name: WireName::cut("C"),
             on: true,
+            change: None,
         }]
         .into(),
     };
     assert_bytes(
         &feed,
-        "27 00 00 00 2d 01 01 09 01 01 41 01 43 01 07 02 01 42 01 43 00 02 68 69 05 04 03 01 03 01 01 02 00 01 07 01 06 01 01 63 01 43 01",
+        "28 00 00 00 2d 01 01 09 01 01 41 01 43 01 07 02 01 42 01 43 00 02 68 69 05 04 03 01 03 01 01 02 00 01 07 01 06 01 01 63 01 43 01 00",
     );
+    for (change, bytes) in [
+        (KindChangeView::TurningOn, "05 00 00 00 00 00 00 01 00"),
+        (KindChangeView::TurningOff, "05 00 00 00 00 00 00 01 01"),
+    ] {
+        let mut kind = KindView::default();
+        kind.change = Some(change);
+        assert_bytes(&kind, bytes);
+    }
     let messages = MessagesView {
         count: 2,
         state: MessagesStateView::NotYet {

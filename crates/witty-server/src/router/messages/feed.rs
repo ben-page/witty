@@ -9,11 +9,11 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use witty_agents::AgentCmd;
 use witty_core::messaging::{MessageId, PartyId, QuestionId, SendError, Sender};
-use witty_core::{Model, TerminalId, WindowId, shell_line};
+use witty_core::{MessagingChange, Model, TerminalId, WindowId, shell_line};
 use witty_protocol::convert::{adapter_id, message_view, party_view};
 use witty_protocol::{
-    AgentMessageView, KindView, MAX_AGENT_MESSAGES, MAX_MESSAGES_PART, MessagesStateView,
-    MessagesView, PairView, PartyView, ServerMsg, WireName, WireText, WireVec,
+    AgentMessageView, KindChangeView, KindView, MAX_AGENT_MESSAGES, MAX_MESSAGES_PART,
+    MessagesStateView, MessagesView, PairView, PartyView, ServerMsg, WireName, WireText, WireVec,
 };
 
 use super::replies::{NO_SESSION_YET, NO_WAITER, Refusal};
@@ -98,6 +98,13 @@ impl Feed {
         self.parties.clear();
         self.pairs.clear();
         self.kinds.clear();
+    }
+}
+
+fn change_view(change: MessagingChange) -> KindChangeView {
+    match change {
+        MessagingChange::TurningOn => KindChangeView::TurningOn,
+        MessagingChange::TurningOff => KindChangeView::TurningOff,
     }
 }
 
@@ -270,6 +277,7 @@ impl Messages {
                 adapter: WireText::cut(id.as_str()),
                 name: self.kind_names.get(id).cloned().unwrap_or_default(),
                 on: kind.on,
+                change: kind.change.map(change_view),
             })
             .collect();
         kinds.sort_by(|a, b| a.adapter.cmp(&b.adapter));

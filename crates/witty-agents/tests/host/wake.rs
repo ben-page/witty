@@ -527,6 +527,7 @@ fn announced(consent: Box<dyn MessagingStore>) -> Vec<(String, bool, CallerId, b
             adapter,
             name,
             on,
+            change: None,
             caller,
             waits,
         } => {

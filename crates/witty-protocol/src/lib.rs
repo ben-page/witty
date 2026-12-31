@@ -58,9 +58,9 @@ pub use messages::{
     WorkspaceTarget, WorkspaceView, needs_user,
 };
 pub use messages::{
-    AgentMessageView, DeliveryView, KindView, MAX_AGENT_KINDS, MAX_AGENT_MESSAGES, MAX_AGENT_PAIRS,
-    MAX_MESSAGE_TEXT, MAX_MESSAGES_PART, MAX_NOT_YET, MAX_RESTART_COMMAND, MessagesStateView,
-    MessagesView, PairView, PartyView, UndeliveredView, asks_line,
+    AgentMessageView, DeliveryView, KindChangeView, KindView, MAX_AGENT_KINDS, MAX_AGENT_MESSAGES,
+    MAX_AGENT_PAIRS, MAX_MESSAGE_TEXT, MAX_MESSAGES_PART, MAX_NOT_YET, MAX_RESTART_COMMAND,
+    MessagesStateView, MessagesView, PairView, PartyView, UndeliveredView, asks_line,
 };
 pub use positions::{
     MAX_QUICK_MATCHES, Pos, PosRange, QuickExpressions, QuickMatchView, ScreenView, SpanKind,
@@ -173,6 +173,6 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 /// - 64: workspace summaries count the terminals that need the user.
 /// - 65: `TermUpdate::failed_rows` and `SpanKind::PreviousFailed` (#115).
 /// - 66: messages between agents: `SubscribeMessages` with `ServerMsg::AgentMessages`, `SetPairStopped`,
-///   `DiscardMessage`, `SetTerminalMessages`, `SetAgentMessages`, and `AgentView::messages`. Consent for them:
-///   `ConsentView::kind`, `Consent::about` and `ServerMsg::ConsentWithdrawn`.
+///   `DiscardMessage`, `SetTerminalMessages`, `SetAgentMessages` with `KindView::change`, and `AgentView::messages`.
+///   Consent for them: `ConsentView::kind`, `Consent::about` and `ServerMsg::ConsentWithdrawn`.
 pub const PROTO_VERSION: u32 = 66;

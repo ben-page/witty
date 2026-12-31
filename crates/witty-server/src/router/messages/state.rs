@@ -10,7 +10,7 @@ use witty_core::messaging::{
     AgentProcess, Answer, Mailbox, MessageId, Party, QuestionId, SavedMailbox, SeenAgent,
     clean_name,
 };
-use witty_core::{AdapterId, AgentSessionId, CallerId, TerminalId, UnixMillis};
+use witty_core::{AdapterId, AgentSessionId, CallerId, MessagingChange, TerminalId, UnixMillis};
 use witty_protocol::WireName;
 
 use super::consent::AskedKinds;
@@ -46,6 +46,8 @@ impl ControlSink for ControlEvents {
 #[derive(Clone, Copy)]
 pub(super) struct Kind {
     pub(super) on: bool,
+    /// What the host is doing about that.
+    pub(super) change: Option<MessagingChange>,
     pub(super) caller: CallerId,
     /// A waiter of the agent's own takes its notices.
     pub(super) waits: bool,

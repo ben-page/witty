@@ -80,6 +80,11 @@ impl HostThread {
     /// Goes on with what waits for the agents of `id`, until something runs for them or the user has to answer.
     pub(super) fn go_on(&mut self, id: &AdapterId) {
         while self.begin_next(id) {}
+        if self.messages.is_change_news(id)
+            && let Some(a) = self.adapters.iter().find(|a| a.id == *id).cloned()
+        {
+            self.announce_messaging_of(&a);
+        }
     }
 
     /// Whether the next may follow at once.

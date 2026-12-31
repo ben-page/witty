@@ -105,6 +105,7 @@ impl Control {
             adapter: AdapterId::new(CLAUDE).expect("adapter id"),
             name: "Claude Code".to_owned(),
             on: true,
+            change: None,
             caller: CallerId::Terminal,
             waits: true,
         });

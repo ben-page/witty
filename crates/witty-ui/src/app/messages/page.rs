@@ -14,8 +14,8 @@ use egui::{TextStyle, UiBuilder};
 use witty_config::Action;
 use witty_platform::{LocalTime, local_time};
 use witty_protocol::{
-    ClientMsg, ConsentKindView, ConsentView, KindView, MAX_AGENT_ID, OverviewRequest, OverviewView,
-    WireText,
+    ClientMsg, ConsentKindView, ConsentView, KindChangeView, KindView, MAX_AGENT_ID,
+    OverviewRequest, OverviewView, WireText,
 };
 
 use self::list::Conversations;
@@ -392,9 +392,17 @@ fn kinds_ui(ui: &mut Ui, s: &Sources<'_>) -> Option<Ask> {
     ask
 }
 
-/// One kind's switch; whether it was clicked.
+/// One kind's switch; whether it was clicked. While the kind is being changed, it says so and takes no click.
 fn kind_ui(ui: &mut Ui, kind: &KindView) -> bool {
     let name = &kind.name;
+    if let Some(change) = kind.change {
+        let doing = match change {
+            KindChangeView::TurningOn => "Turning on…",
+            KindChangeView::TurningOff => "Turning off…",
+        };
+        ui.add_enabled(false, Button::new(format!("{name}: {doing}")));
+        return false;
+    }
     let (is, turn) = if kind.on {
         ("On", "off")
     } else {

@@ -228,18 +228,19 @@ enum Aim {
 
 impl HostThread {
     /// Tells the server which agents can exchange messages, and which may.
-    pub(super) fn announce_messaging(&self) {
-        for a in &self.adapters {
-            self.announce_messaging_of(a);
+    pub(super) fn announce_messaging(&mut self) {
+        for a in self.adapters.clone() {
+            self.announce_messaging_of(&a);
         }
     }
 
-    pub(super) fn announce_messaging_of(&self, a: &Registered) {
+    pub(super) fn announce_messaging_of(&mut self, a: &Registered) {
         if let Some((caller, waits)) = a.messaging {
             self.sink.event(AgentEvent::Messaging {
                 adapter: a.id.clone(),
                 name: a.name.clone(),
                 on: self.messages.on(&a.id),
+                change: self.messages.tell_change(&a.id),
                 caller,
                 waits,
             });

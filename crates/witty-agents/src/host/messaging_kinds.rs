@@ -6,7 +6,7 @@
 
 use std::sync::atomic::Ordering;
 
-use witty_core::{AdapterId, MessagingAnswer, WindowId};
+use witty_core::{AdapterId, MessagingAnswer, MessagingChange, WindowId};
 
 use super::messaging_consent::{Messages, Question};
 use super::messaging_gate::Pass;
@@ -22,6 +22,8 @@ pub(super) struct Kind {
     pub(super) used: Option<Setup>,
     /// What the user wants after that.
     pub(super) then: Option<Then>,
+    /// What the server was told last of what is being done.
+    told: Option<MessagingChange>,
 }
 
 pub(super) enum Then {
@@ -74,6 +76,37 @@ impl Kind {
 }
 
 impl Messages {
+    /// What is being done for `id`, as far as the user is concerned. What waits for their answer to a question is not.
+    fn change(&self, id: &AdapterId) -> Option<MessagingChange> {
+        let kind = self.kinds.get(id)?;
+        let undoes = match kind.doing() {
+            Some(Doing::Off(_)) => true,
+            Some(_) => kind.undo.is_some(),
+            None => kind.undo.is_some() && !self.is_asking(id),
+        };
+        if matches!(kind.then, Some(Then::On(_))) {
+            Some(MessagingChange::TurningOn)
+        } else if undoes {
+            Some(MessagingChange::TurningOff)
+        } else {
+            matches!(kind.doing(), Some(Doing::On { .. })).then_some(MessagingChange::TurningOn)
+        }
+    }
+
+    /// The same, for the server to be told.
+    pub(super) fn tell_change(&mut self, id: &AdapterId) -> Option<MessagingChange> {
+        let change = self.change(id);
+        if let Some(kind) = self.kinds.get_mut(id) {
+            kind.told = change;
+        }
+        change
+    }
+
+    /// Whether something else is being done for `id` than the server was told.
+    pub(super) fn is_change_news(&self, id: &AdapterId) -> bool {
+        self.change(id) != self.kinds.get(id).and_then(|k| k.told)
+    }
+
     pub(super) fn kind(&mut self, id: &AdapterId) -> &mut Kind {
         self.kinds.entry(id.clone()).or_default()
     }

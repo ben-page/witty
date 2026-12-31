@@ -6,11 +6,11 @@ use std::time::Duration;
 use super::rig::*;
 use witty_agents::{AgentCmd, ControlClient, ControlReply};
 use witty_core::messaging::{Delivery, MAX_KEPT_MESSAGES, PairStop, PartyId};
-use witty_core::{AgentEvent, TerminalId as CoreId, WindowId, WorkspaceId};
+use witty_core::{AgentEvent, MessagingChange, TerminalId as CoreId, WindowId, WorkspaceId};
 use witty_protocol::{
-    AgentMessageView, AttachTo, AttentionView, ClientMsg, DeliveryView, KindView, LaunchSpec,
-    MAX_MESSAGES_PART, MessagesStateView, MessagesView, PairView, ServerMsg, StatusView,
-    TerminalView, UndeliveredView, WireName, WireText, WireVec,
+    AgentMessageView, AttachTo, AttentionView, ClientMsg, DeliveryView, KindChangeView, KindView,
+    LaunchSpec, MAX_MESSAGES_PART, MessagesStateView, MessagesView, PairView, ServerMsg,
+    StatusView, TerminalView, UndeliveredView, WireName, WireText, WireVec,
 };
 
 /// One [`ServerMsg::AgentMessages`].
@@ -127,6 +127,7 @@ fn a_subscriber_gets_every_message_then_changes() {
         adapter: WireText::cut(adapter),
         name: WireName::cut(name),
         on: true,
+        change: None,
     };
     let kinds = [kind(CLAUDE, "Claude Code"), kind(CODEX, "Codex")];
     assert!(parts.iter().all(|p| p.kinds == kinds && p.pairs.is_empty()));
@@ -147,6 +148,31 @@ fn a_subscriber_gets_every_message_then_changes() {
     // A turn that changes nothing sends nothing.
     rig.h.tick(at(10));
     assert_eq!(feed(&mut rig, 1), []);
+}
+
+/// Turning messages on or off takes seconds, and the window says so meanwhile.
+#[test]
+fn a_kind_says_what_is_being_done_about_it() {
+    let mut rig = Rig::new();
+    rig.pair();
+    subscribe(&mut rig, 1, true);
+    feed(&mut rig, 1);
+    let mut told = |state: bool, doing: Option<MessagingChange>| {
+        let mut ev = messaging(CODEX, state);
+        if let AgentEvent::Messaging { change, .. } = &mut ev {
+            *change = doing;
+        }
+        rig.event(ev);
+        let parts = feed(&mut rig, 1);
+        let kind = parts.last()?.kinds.iter().find(|k| k.name == "Codex")?;
+        Some((kind.on, kind.change))
+    };
+    let off = told(false, Some(MessagingChange::TurningOff));
+    assert_eq!(off, Some((false, Some(KindChangeView::TurningOff))));
+    assert_eq!(told(false, None), Some((false, None)));
+    let on = told(false, Some(MessagingChange::TurningOn));
+    assert_eq!(on, Some((false, Some(KindChangeView::TurningOn))));
+    assert_eq!(told(true, None), Some((true, None)));
 }
 
 #[test]

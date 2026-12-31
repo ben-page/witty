@@ -33,6 +33,15 @@ pub enum AskedAgain {
     Earlier,
 }
 
+/// What Witty is doing to the configuration of one kind of agent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MessagingChange {
+    /// It sets up what messages need. They are not on yet.
+    TurningOn,
+    /// It removes what it had set up. They are off already.
+    TurningOff,
+}
+
 /// What the agent host tells the server, through an [`AgentSink`](crate::AgentSink).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AgentEvent {
@@ -164,6 +173,8 @@ pub enum AgentEvent {
         name: String,
         /// Whether messages are on for it.
         on: bool,
+        /// What is being done about that.
+        change: Option<MessagingChange>,
         /// How one that calls is identified.
         caller: CallerId,
         /// Whether a waiter of its own takes the notice, so that the server gives it. Otherwise the host wakes it.
