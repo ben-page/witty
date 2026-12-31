@@ -125,8 +125,8 @@ what is saved each workspace's, tab's and terminal's id, which every restore kee
   pending when the keeper asks refuses it before any window is told `Upgrading` ("terminal N has a command still to
   type; try again in a moment"), as input a program has not read does. The old server exits on success without
   carrying it, and carrying it needs the versioned state part (a `TAKEOVER_PROTO` bump, so every upgrade between
-  builds would fall to step 3). A re-run waits at most `rerun_prompt` (5 s) plus `editor_fallback`, so a retry soon
-  after works.
+  builds would fall to step 3). A re-run waits at most `rerun_prompt` (5 s) plus `editor_fallback` (2 s), so a
+  retry soon after works.
 
 ### Windows return through the layout
 - **Every saved id is kept, in every restore.** Saved workspaces, tabs and terminals keep their ids (`Model::restore`),

@@ -19,7 +19,8 @@ pub struct Intervals {
     /// How long a re-run waits for the reopened shell's first prompt before it is dropped with a notice.
     pub rerun_prompt: Duration,
     /// After the first prompt, how long a re-run waits for the line editor to turn bracketed paste on before it
-    /// types anyway.
+    /// types anyway. Too short for a line editor on a busy machine, and a multi-line command runs line by line; a
+    /// shell that never turns it on waits this long.
     pub editor_fallback: Duration,
     /// How often a re-run that waits on its line editor looks at the terminal's paste mode (at most
     /// `editor_fallback`).
@@ -66,7 +67,7 @@ impl Default for Intervals {
             placement_wait: Duration::from_millis(250),
             start_wait: Duration::from_secs(2),
             rerun_prompt: Duration::from_secs(5),
-            editor_fallback: Duration::from_millis(150),
+            editor_fallback: Duration::from_secs(2),
             editor_poll: Duration::from_millis(10),
             quick_exit: Duration::from_secs(2),
             close_grace: Duration::from_secs(2),
@@ -94,7 +95,7 @@ mod tests {
         assert_eq!(i.placement_wait, Duration::from_millis(250));
         assert_eq!(i.start_wait, Duration::from_secs(2));
         assert_eq!(i.rerun_prompt, Duration::from_secs(5));
-        assert_eq!(i.editor_fallback, Duration::from_millis(150));
+        assert_eq!(i.editor_fallback, Duration::from_secs(2));
         assert_eq!(i.editor_poll, Duration::from_millis(10));
         assert_eq!(i.quick_exit, Duration::from_secs(2));
         assert_eq!(i.close_grace, Duration::from_secs(2));

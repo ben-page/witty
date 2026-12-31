@@ -126,7 +126,7 @@ fish.
 Pick that session in Recently Closed. Witty asks first, and shows the whole command:
 
 - **Reopen and Run** opens the session in its folder and types the command at the new shell's first prompt, once the
-  shell's line editor is reading. Witty waits for the editor to turn on bracketed paste, or 150 ms after the prompt if
+  shell's line editor is reading. Witty waits for the editor to turn on bracketed paste, or 2 seconds after the prompt if
   it never does, so a long command arrives whole and a multi-line command runs as one command line. If no prompt
   appears within 5 seconds, Witty doesn't type it and says so.
 - **Just Reopen** opens the shell in the folder and runs nothing.
@@ -198,7 +198,7 @@ agent = "claude-code"               # optional agent id: a-z, 0-9, _ and -, up t
   out of history, so Witty records no command for it. A repeat that bash rewrites before Witty sees it (`echo hi >f`,
   an `if` line, a line starting with a space) isn't recorded either.
 - **Bracketed paste off.** If your line editor never turns bracketed paste on (bash's `set enable-bracketed-paste
-  off`), a re-run is typed 150 ms after the prompt, and a multi-line command runs line by line.
+  off`), a re-run is typed 2 seconds after the prompt, and a multi-line command runs line by line.
 - **Prompt frameworks.** Witty takes its history baseline after a shared-history `PROMPT_COMMAND` with
   bash-preexec 0.6 and 0.7. bash-preexec removes `ignorespace` from `HISTCONTROL` and changes `ignoreboth` to
   `ignoredups`, so a leading space alone no longer keeps a line out of history. Starship and powerlevel10k

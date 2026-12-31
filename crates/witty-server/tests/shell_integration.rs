@@ -588,12 +588,12 @@ fn rerun_multi_line(case: &ShellCase) {
 
 /// A prompt event that keeps fish from its line editor, after the prompt mark, for longer than production waits for it
 /// before it types a re-run anyway.
-const SLOW_EDITOR: &str = "function slow_editor --on-event fish_prompt; sleep 0.4; end\n";
+const SLOW_EDITOR: &str = "function slow_editor --on-event fish_prompt; sleep 2.4; end\n";
 
 /// The re-run waits for the line editor however late it is, so a loaded machine does not change what is typed (#738).
 #[test]
 fn fish_multi_line_command_waits_for_a_slow_line_editor() {
-    let slow = Duration::from_millis(400);
+    let slow = Duration::from_millis(2_400);
     assert!(slow > Intervals::default().editor_fallback);
     rerun_multi_line(&ShellCase {
         rc: &[(".config/fish/config.fish", SLOW_EDITOR)],

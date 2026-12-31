@@ -295,6 +295,8 @@ fn a_due_rerun_does_not_pull_the_wake_into_the_past_while_a_handoff_runs() {
 
     let mut cfg = config();
     cfg.store = Box::new(Preloaded);
+    // Due before the layout save the reopen leaves pending.
+    cfg.intervals.editor_fallback = std::time::Duration::from_millis(150);
     let mut h = RouterHarness::new(cfg);
     h.next_poll = RouterHarness::at(3_600_000).at;
     h.attach(1, AttachTo::Default);
