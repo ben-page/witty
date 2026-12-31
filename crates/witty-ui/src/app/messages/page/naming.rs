@@ -9,6 +9,7 @@ use witty_protocol::{OverviewView, PartyView};
 use super::list::Entry;
 use crate::kept_text;
 use crate::messages::{Conversation, MessageFeed};
+use crate::overview::SCRATCH_TITLE;
 use crate::tabs::char_width;
 
 /// What stands between two agents' names.
@@ -44,7 +45,7 @@ pub(super) fn details(all: &[Conversation<'_>], view: Option<&OverviewView>) -> 
     details
 }
 
-/// Where `party`'s terminal is: its workspace and the number of its tab.
+/// Where `party`'s terminal is: its workspace, and the number of its tab or that it is the scratch terminal.
 fn place(party: &PartyView, view: Option<&OverviewView>) -> String {
     let Some(term) = party.term else {
         return "closed".to_owned();
@@ -53,6 +54,9 @@ fn place(party: &PartyView, view: Option<&OverviewView>) -> String {
         let holds = |t: &witty_protocol::OverviewTab| t.terminals.iter().any(|t| t.view.id == term);
         if let Some(tab) = ws.tabs.iter().position(holds) {
             return format!("{}, tab {}", ws.name, tab + 1);
+        }
+        if ws.scratch_terminal.iter().any(|t| t.view.id == term) {
+            return format!("{}, {SCRATCH_TITLE}", ws.name);
         }
     }
     "elsewhere".to_owned()

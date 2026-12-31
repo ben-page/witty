@@ -74,7 +74,7 @@ pub use actions::{Outcome, RowAction, outcome, quit_all_text, row_actions};
 pub(crate) use card::CARD_GAP;
 pub(crate) use feedback::OverviewFacts;
 pub(crate) use keys::OVERVIEW_KEPT;
-pub(crate) use model::terminal_title;
+pub(crate) use model::{SCRATCH_TITLE, terminal_title};
 #[cfg(test)]
 pub use model::{rows, select_next};
 #[cfg(test)]

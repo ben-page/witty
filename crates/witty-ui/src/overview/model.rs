@@ -26,7 +26,7 @@ use crate::search::SEARCH_CUT_NOTICE;
 use crate::status::listed_status;
 
 /// The title the scratch terminal's row carries.
-pub(super) const SCRATCH_TITLE: &str = "scratch";
+pub(crate) const SCRATCH_TITLE: &str = "scratch";
 
 /// A terminal with the tab it sits in.
 struct Entry<'a> {

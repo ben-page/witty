@@ -702,6 +702,51 @@ fn conversations_that_read_the_same_are_told_apart() {
     );
 }
 
+/// The view `all_on` gives, with the terminal of `Level map` as the scratch terminal, whose agent takes part as `state`.
+fn with_scratch(app: &ClientApp, state: MessagesStateView) -> OverviewView {
+    let agents = [
+        (1, "Encounters", MessagesStateView::On),
+        (12, "Level map", state),
+    ];
+    let mut ws = workspace(app, "game", &agents);
+    let mut tabs = std::mem::take(&mut ws.tabs).into_vec();
+    let mut scratch = tabs.pop().expect("its tab");
+    ws.scratch_terminal = std::mem::take(&mut scratch.terminals).into_vec().pop();
+    ws.tabs = WireVec::cut(tabs);
+    let mut view = OverviewView::default();
+    view.workspaces = [ws].into();
+    view
+}
+
+#[test]
+fn an_agent_in_the_scratch_terminal_is_listed_when_it_cannot_take_part() {
+    let mut app = open(Vec::new(), Vec::new());
+    let restart = MessagesStateView::NeedsRestart {
+        command: WireText::cut("claude --resume abc"),
+        other_tab: false,
+    };
+    let view = with_scratch(&app, restart);
+    app.overview_view(view);
+    assert!(has(&mut app, WIDE, "Level map"));
+    click_on(&mut app, WIDE, "Show how");
+    assert!(has(&mut app, WIDE, "claude --resume abc"));
+}
+
+#[test]
+fn a_conversation_with_the_scratch_terminal_says_so() {
+    let map = |id, t| party(id, "Level map", Some(t));
+    let messages = vec![
+        message(1, encounters(), map(5, 12), "one"),
+        message(2, encounters(), map(6, 1), "two"),
+    ];
+    let mut app = open(messages, Vec::new());
+    let view = with_scratch(&app, MessagesStateView::On);
+    app.overview_view(view);
+    let shown = texts(&mut app, WIDE);
+    let part = "game, tab 1 ↔ game, scratch";
+    assert!(shown.iter().any(|t| t.starts_with(part)), "{shown:?}");
+}
+
 #[test]
 fn one_column_shows_the_list_or_the_conversation() {
     let mut app = open(talks(), vec![asking(1, 2, 1)]);

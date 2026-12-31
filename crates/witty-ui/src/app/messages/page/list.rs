@@ -26,7 +26,7 @@ use super::naming::{details, names, whole_names};
 use crate::chrome::ChromeColors;
 use crate::kept_text;
 use crate::messages::{Conversation, MessageFeed, WITTY, state_words};
-use crate::overview::terminal_title;
+use crate::overview::{SCRATCH_TITLE, terminal_title};
 use crate::tabs::char_width;
 use crate::uncut::whole_tooltip;
 
@@ -217,12 +217,11 @@ impl Conversations {
     /// The agents that cannot take part now, in the Overview's order.
     fn find_blocked(&mut self, view: Option<&OverviewView>) {
         self.blocked.clear();
-        for tab in view
-            .iter()
-            .flat_map(|v| &v.workspaces)
-            .flat_map(|w| &w.tabs)
-        {
-            for t in &tab.terminals {
+        for ws in view.iter().flat_map(|v| &v.workspaces) {
+            let tabs = ws.tabs.iter();
+            let in_tabs = tabs.flat_map(|tab| tab.terminals.iter().map(|t| (t, &*tab.title)));
+            let scratch = ws.scratch_terminal.iter().map(|t| (t, SCRATCH_TITLE));
+            for (t, title) in in_tabs.chain(scratch) {
                 let Some(agent) = &t.view.agent else { continue };
                 match agent.messages.state {
                     MessagesStateView::NeedsRestart { .. } | MessagesStateView::NotYet { .. } => {}
@@ -230,7 +229,7 @@ impl Conversations {
                     | MessagesStateView::On
                     | MessagesStateView::TurnedOff => continue,
                 }
-                let name = clean_name(&terminal_title(t, &tab.title));
+                let name = clean_name(&terminal_title(t, title));
                 if lower(&name).contains(&self.needle) {
                     self.blocked.push(Blocked {
                         term: t.view.id,
