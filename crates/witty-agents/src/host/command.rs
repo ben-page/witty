@@ -5,6 +5,7 @@ use std::io::{self, ErrorKind, PipeReader, Read};
 use std::os::unix::process::CommandExt as _;
 use std::path::Path;
 use std::process::{Command, ExitStatus, Stdio};
+use std::str::Chars;
 use std::time::{Duration, Instant};
 
 use witty_core::truncate_chars;
@@ -167,7 +168,9 @@ fn reason(name: &str, first: Option<&String>, status: ExitStatus, output: &str) 
             "the installed {name} does not understand '{name} {subcommand}'. Updating {name} may help"
         );
     }
-    let mut lines = output.lines().map(str::trim).filter(|l| !l.is_empty());
+    // A carriage return starts the line again, as a progress line does.
+    let lines: Vec<String> = output.split(['\n', '\r']).map(plain).collect();
+    let mut lines = lines.iter().map(|l| l.trim()).filter(|l| !l.is_empty());
     let words = lines
         .clone()
         .find_map(error_text)
@@ -180,6 +183,43 @@ fn reason(name: &str, first: Option<&String>, status: ExitStatus, output: &str) 
         }
         (None, Some(code)) => format!("{name} failed (exit {code})"),
         (None, None) => format!("{name} failed ({status})"),
+    }
+}
+
+/// `line` without escape sequences and control characters: a program can colour its words even where no terminal shows
+/// them.
+fn plain(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\u{1b}' => skip_escape(&mut chars),
+            '\t' => out.push(' '),
+            c if c.is_control() => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// Takes what belongs to an escape sequence, its first character aside: to the end of `chars` if it has no end.
+fn skip_escape(chars: &mut Chars<'_>) {
+    match chars.next() {
+        // Colours, the cursor.
+        Some('[') => {
+            chars.find(|c| ('@'..='~').contains(c));
+        }
+        // A title or a link, up to a bell or `ESC \`.
+        Some(']' | 'P' | 'X' | '^' | '_') => {
+            if chars.find(|c| matches!(c, '\u{7}' | '\u{1b}')) == Some('\u{1b}') {
+                chars.next();
+            }
+        }
+        // A character set.
+        Some(' '..='/') => {
+            chars.find(|c| !(' '..='/').contains(c));
+        }
+        _ => {}
     }
 }
 

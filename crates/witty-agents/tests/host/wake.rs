@@ -551,6 +551,26 @@ fn a_flood_of_output_is_read_and_cut() {
     assert!(why.len() < 512, "{}", why.len());
 }
 
+/// A program can colour its words, name the window or draw a progress line even where nobody looks.
+#[test]
+fn a_reason_has_no_escape_codes() {
+    let fails = |printed: &str| {
+        let script = format!("printf '{printed}' >&2; exit 1");
+        sh(&script, &[], WAIT).unwrap_err()
+    };
+    let coloured =
+        r"\033[33mwarning\033[0m: old\n\033[1;31mError:\033[0m no \033[4mrollout\033[m found\n";
+    assert_eq!(fails(coloured), "sh: no rollout found");
+    assert_eq!(
+        fails(r"\033]0;codex\007\033]8;;http://x\033\\Error: a\tb\a\033(B\n"),
+        "sh: a b"
+    );
+    assert_eq!(fails(r"working\rError: gone\r\n"), "sh: gone");
+    // One that never ends hides its own line at most.
+    assert_eq!(fails(r"\033[31\n\033]0;x\nplain \033"), "sh: plain");
+    assert_eq!(fails(r"\033[0m\n"), "sh failed (exit 1)");
+}
+
 #[test]
 fn a_failure_says_in_one_short_line_why() {
     let error = "Error: failed to queue: no rollout found for thread id x (code -32603)";
