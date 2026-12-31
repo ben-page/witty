@@ -113,15 +113,12 @@ struct Unkept {
 /// Runs a copy of `witty-server` in the sandbox `tmp`, alone in its folder and with nothing else on `PATH`, so it finds
 /// no keeper to start, and connects to the server it started.
 fn start_without_a_keeper(tmp: &Path, runtime: &Path) -> (Unkept, Stream) {
-    let bin = tmp.join("bin");
-    std::fs::create_dir(&bin).expect("bin dir");
-    let exe = bin.join("witty-server");
-    std::fs::copy(env!("CARGO_BIN_EXE_witty-server"), &exe).expect("copy witty-server");
+    let exe = server_without_a_keeper(tmp);
+    let bin = exe.parent().expect("the copy's folder");
     use_sh(tmp);
-    // A child another test forked during the copy holds the copy open for writing until it execs.
     let out = poll("the copied witty-server runs", || {
         let mut cmd = server_command_at(&exe, tmp, runtime);
-        match cmd.env("PATH", &bin).stderr(Stdio::piped()).output() {
+        match cmd.env("PATH", bin).stderr(Stdio::piped()).output() {
             Err(e) if e.kind() == ErrorKind::ExecutableFileBusy => None,
             out => Some(out.expect("run the copied witty-server")),
         }

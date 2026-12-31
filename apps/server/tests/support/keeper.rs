@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::thread;
@@ -20,7 +20,7 @@ use witty_protocol::{
 };
 
 use super::systemd::{TestUnit, require_user_manager, unit_log};
-use super::{Stray, keeper_log, keeper_pid, server_command};
+use super::{Stray, keeper_log, keeper_pid, server_command, server_command_at};
 
 pub const LIVENESS: Duration = Duration::from_secs(12);
 
@@ -190,18 +190,35 @@ pub fn start_with(
     connect(runtime, keeper, || keeper_log(tmp))
 }
 
-/// Connects to the server that `keeper` (its pid and handle) runs, once it answers: a starter also succeeds with the
-/// server still starting. A failure shows what `log` gives.
+/// A copy of `witty-server`, alone in a folder of the sandbox `tmp`: with that folder as its `PATH` it finds no keeper
+/// to start. A child another test forked during the copy holds it open for writing until it execs, and until then it
+/// cannot be run.
+pub fn server_without_a_keeper(tmp: &Path) -> PathBuf {
+    let bin = tmp.join("bin");
+    std::fs::create_dir(&bin).expect("bin dir");
+    let exe = bin.join("witty-server");
+    std::fs::copy(env!("CARGO_BIN_EXE_witty-server"), &exe).expect("copy witty-server");
+    exe
+}
+
+/// Connects to the server in `runtime`, once it answers: a starter also succeeds with the server still starting. A
+/// failure shows what `log` gives. Returns the server and its pid with the connection.
+fn connect_server(runtime: &Path, log: impl Fn() -> String) -> (Stray, u32, Stream) {
+    let sock = runtime.join("witty").join("server.sock");
+    let stream = try_poll(LIVENESS, || connect_at(&sock).ok())
+        .unwrap_or_else(|| panic!("the server does not answer; {}", log()));
+    let pid = peer_pid(&stream).expect("the server's pid");
+    let server = Stray::open(pid, "witty-server").expect("the server runs");
+    (server, pid, stream)
+}
+
+/// [`connect_server`], the server the one that `keeper` (its pid and handle) runs.
 fn connect(
     runtime: &Path,
     (keeper_pid, keeper): (u32, Stray),
     log: impl Fn() -> String,
 ) -> (Started, Stream) {
-    let sock = runtime.join("witty").join("server.sock");
-    let stream = try_poll(LIVENESS, || connect_at(&sock).ok())
-        .unwrap_or_else(|| panic!("the server does not answer; {}", log()));
-    let server_pid = peer_pid(&stream).expect("the server's pid");
-    let server = Stray::open(server_pid, "witty-server").expect("the server runs");
+    let (server, server_pid, stream) = connect_server(runtime, log);
     let started = Started {
         keeper_pid,
         keeper,
@@ -215,14 +232,41 @@ fn connect(
 /// it launches; each of `props` is one more property of the service. The sandbox gets a link to the user's bus. A
 /// `config.toml` the test wrote is kept.
 pub fn start_in_unit(tmp: &Path, runtime: &Path, props: &[&str]) -> (Started, Stream, TestUnit) {
+    let unit = run_in_unit(&server_command(tmp, runtime), tmp, runtime, props);
+    let log = || format!("{}{}", unit_log(unit.name()), keeper_log(tmp));
+    let keeper = try_poll(LIVENESS, || {
+        let pid = keeper_pid(tmp)?;
+        Some((pid, Stray::open(pid, "witty-keeper")?))
+    });
+    let keeper = keeper.unwrap_or_else(|| panic!("the keeper does not run; {}", log()));
+    let (started, stream) = connect(runtime, keeper, log);
+    (started, stream, unit)
+}
+
+/// [`start_in_unit`] with no keeper to be found ([`server_without_a_keeper`]), so the starter starts the server itself.
+/// Returns the server and its pid too; it is killed on drop, so a test that panics leaves nothing running. For one test
+/// thread, as the copy is run only once.
+pub fn start_in_unit_without_a_keeper(
+    tmp: &Path,
+    runtime: &Path,
+    props: &[&str],
+) -> (Stray, u32, Stream, TestUnit) {
+    let exe = server_without_a_keeper(tmp);
+    let mut command = server_command_at(&exe, tmp, runtime);
+    command.env("PATH", exe.parent().expect("the copy's folder"));
+    let unit = run_in_unit(&command, tmp, runtime, props);
+    let (server, pid, stream) = connect_server(runtime, || unit_log(unit.name()));
+    (server, pid, stream, unit)
+}
+
+/// Runs `command`, a starter in the sandbox `tmp`, as [`start_in_unit`] says.
+fn run_in_unit(command: &Command, tmp: &Path, runtime: &Path, props: &[&str]) -> TestUnit {
     let bus = require_user_manager();
     std::os::unix::fs::symlink(bus, runtime.join("bus")).expect("link the user's bus");
     if !tmp.join("config/witty/config.toml").exists() {
         use_sh(tmp);
     }
     let unit = TestUnit::new(runtime);
-    let log = || format!("{}{}", unit_log(unit.name()), keeper_log(tmp));
-    let command = server_command(tmp, runtime);
     let mut cmd = Command::new("systemd-run");
     cmd.args(["--user", "--collect", "--quiet"])
         .arg(format!("--unit={}", unit.name()))
@@ -248,15 +292,9 @@ pub fn start_in_unit(tmp: &Path, runtime: &Path, props: &[&str]) -> (Started, St
         "systemd-run exited with {}; stderr:\n{}{}",
         out.status,
         String::from_utf8_lossy(&out.stderr),
-        log()
+        unit_log(unit.name())
     );
-    let keeper = try_poll(LIVENESS, || {
-        let pid = keeper_pid(tmp)?;
-        Some((pid, Stray::open(pid, "witty-keeper")?))
-    });
-    let keeper = keeper.unwrap_or_else(|| panic!("the keeper does not run; {}", log()));
-    let (started, stream) = connect(runtime, keeper, log);
-    (started, stream, unit)
+    unit
 }
 
 impl Started {

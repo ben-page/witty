@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use support::keeper::*;
 use support::systemd::*;
-use support::{Stray, require_keeper, runtime_dir};
+use support::{Stray, keeper_pid, require_keeper, runtime_dir};
 use witty_protocol::ClientMsg;
 
 #[test]
@@ -90,6 +90,33 @@ fn the_server_outlives_the_unit_it_was_started_in() {
     });
 
     started.stop(tmp.path());
+}
+
+/// The starter then places the server itself.
+#[test]
+#[ignore = "needs a systemd user manager with the memory controller that counts memory kills (systemd 259)"]
+fn a_server_without_a_keeper_outlives_the_unit_it_was_started_in() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let runtime = runtime_dir(tmp.path(), "run");
+    let (server, pid, stream, test_unit) =
+        start_in_unit_without_a_keeper(tmp.path(), &runtime, &[STAYS]);
+    drop(stream);
+    assert!(keeper_pid(tmp.path()).is_none(), "a keeper started");
+    let unit = unit_of(pid);
+    assert!(
+        unit.starts_with("witty-server-"),
+        "the server runs in {unit}"
+    );
+    // Logged after the server first answers.
+    let logged = format!("unit=\"{unit}\"");
+    poll("the server's log names its unit", || {
+        server_log(tmp.path()).contains(&logged).then_some(())
+    });
+
+    test_unit.stop();
+
+    assert!(!server.has_exited(), "the server ended");
+    assert!(server.stop(LIVENESS), "the server kept running");
 }
 
 /// The program forks at once, so a program that ran before it was placed would leave its child behind.
