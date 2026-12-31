@@ -446,6 +446,25 @@ fn a_take_back_the_window_never_saw_land_goes_out_again_when_focused() {
 }
 
 #[test]
+fn a_take_back_a_hidden_window_never_saw_land_goes_out_again_when_focused() {
+    let mut app = sized_split();
+    app.deliver(ServerMsg::TermUpdate(sized(1, 2, TAKEN)));
+    app.frame(FrameIn::idle());
+    let own = [resize(term(1), pane_size(&app, term(1)))];
+    assert_eq!(size_msgs(app.take_sent()), own, "taken back");
+    // Hidden before that lands here, so no pass draws it while it is away. The preview types again.
+    app.frame(FrameIn::idle().hidden().focused(false));
+    app.deliver(ServerMsg::TermUpdate(sized(1, 3, TAKEN)));
+    app.frame(FrameIn::idle().hidden().focused(false));
+    assert_eq!(size_msgs(app.take_sent()), vec![]);
+    // Restored with the focus: the window takes its size back again, once.
+    for sent in [&own[..], &[]] {
+        app.frame(FrameIn::idle());
+        assert_eq!(size_msgs(app.take_sent()), sent);
+    }
+}
+
+#[test]
 fn the_caret_of_a_larger_terminal_stays_in_its_pane() {
     let mut app = sized_split();
     app.frame(FrameIn::idle().focused(false));

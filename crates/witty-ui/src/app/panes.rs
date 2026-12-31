@@ -291,6 +291,20 @@ impl ClientApp {
         self.mirror.lay_out(area, &input);
     }
 
+    /// Whether the window is in use now: focused, with its Overview closed
+    /// (looking at an open Overview, or its preview with the keys, takes
+    /// nothing back). When that starts, the panes may take their sizes back
+    /// again ([`crate::mirror::Mirror::in_use_again`]). Called in every pass's
+    /// `logic` too, since a hidden window has no pane pass to see its focus go.
+    pub(super) fn note_in_use(&mut self) -> bool {
+        let in_use = super::window_has_focus(&self.ctx) && self.overview.is_none();
+        if in_use && !self.was_in_use {
+            self.mirror.in_use_again();
+        }
+        self.was_in_use = in_use;
+        in_use
+    }
+
     /// Sends each pane's grid size when its terminal should take it
     /// ([`crate::term_view::ResizeTracker::to_send`]) and attaches the pane
     /// menus (the scratch terminal's last, so it is on top). Returns a
@@ -307,12 +321,8 @@ impl ClientApp {
         let mut target_pick = None;
         let shift = ui.input(|i| i.modifiers.shift);
         let scratch = self.mirror.scratch_pane().map(|p| p.term);
-        // Looking (an open Overview, its preview with the keys) takes nothing back.
-        let in_use = super::window_has_focus(&self.ctx) && self.overview.is_none();
-        if in_use && !self.was_in_use {
-            self.mirror.in_use_again();
-        }
-        self.was_in_use = in_use;
+        // Again after `logic`: a key in this pass can have closed the Overview.
+        let in_use = self.note_in_use();
         for i in 0..self.mirror.pane_count() {
             let Some(&PaneRect {
                 term,

@@ -12,8 +12,8 @@ impl ClientApp {
     /// One pass of the window's logic at `now` (the frame's time, read once
     /// by its caller), in its order: the window session, the server connection, the
     /// server's messages, the link worker's replies, a `Raise`, the window
-    /// focus and settings work, the tokens and launches, a dropped tab and the raise after it, the
-    /// title, then the closes.
+    /// focus and settings work, whether the window is in use, the tokens and
+    /// launches, a dropped tab and the raise after it, the title, then the closes.
     pub(super) fn logic_frame(
         &mut self,
         ctx: &egui::Context,
@@ -30,6 +30,7 @@ impl ClientApp {
         self.poll_image_copy();
         self.carry_out_raise(frame, now);
         self.frame_free_logic(ctx, now);
+        self.note_in_use();
         self.reveal_tokens(frame, now);
         self.expire_clipboard();
         self.drop_stale_paste(now);
