@@ -3,11 +3,11 @@
 use std::sync::Arc;
 use std::thread;
 
-use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
+use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded, unbounded};
 use parking_lot::Mutex;
 use witty_agents::{
-    AgentCmd, AgentRow, Ancestor, Caller, ControlClient, ControlListener, ControlReply,
-    ControlRequest, MessageRow,
+    AgentCmd, AgentRow, Ancestor, Caller, ControlCall, ControlClient, ControlListener,
+    ControlReply, ControlRequest, MessageRow, ReplySender,
 };
 use witty_core::messaging::{AgentProcess, SavedMailbox};
 use witty_core::{
@@ -18,7 +18,7 @@ use witty_protocol::{AttachTo, ClientMsg, KeyCode, KeyEvent, KeyKind, KeyName};
 use crate::ServerConfig;
 use crate::router::agents::tests::Recorder;
 use crate::router::test_support::{self, LIVENESS, RouterHarness};
-use crate::router::{Moment, RouterMsg};
+use crate::router::{ControlEvents, Moment, RouterMsg};
 
 pub(super) const CLAUDE: &str = "claude-code";
 pub(super) const CODEX: &str = "codex";
@@ -82,6 +82,8 @@ pub(super) struct Rig {
     peers: Sender<AgentProcess>,
     unread: Receiver<AgentProcess>,
     dir: tempfile::TempDir,
+    /// What the control socket reports to.
+    pub(super) sink: Arc<ControlEvents>,
     _listener: ControlListener,
 }
 
@@ -121,7 +123,7 @@ impl Rig {
                 let name = "agent".to_owned();
                 vec![Ancestor { process, name }]
             }),
-            sink,
+            sink.clone(),
         )
         .expect("control socket");
         let mut h = RouterHarness::new(cfg);
@@ -134,6 +136,7 @@ impl Rig {
             peers,
             unread,
             dir,
+            sink,
             _listener: listener,
         };
         rig.event(messaging(CLAUDE, true));
@@ -195,6 +198,25 @@ impl Rig {
         });
     }
 
+    /// The host learns of `who` from its hook alone, so its process stays unknown.
+    pub(super) fn detect_by_hook(&mut self, who: Who, title: &str) {
+        let terminal = who.terminal;
+        self.event(AgentEvent::Detected {
+            terminal,
+            adapter: AdapterId::new(who.adapter).expect("adapter id"),
+            name: who.adapter.to_owned(),
+            icon: None,
+        });
+        self.event(AgentEvent::Session {
+            terminal,
+            session: who.session(),
+        });
+        self.event(AgentEvent::Title {
+            terminal,
+            title: title.to_owned(),
+        });
+    }
+
     /// [`open`](Self::open) and [`detect`](Self::detect).
     pub(super) fn agent(&mut self, adapter: &'static str, window: u64, title: &str) -> Who {
         let who = self.open(adapter, window);
@@ -228,6 +250,30 @@ impl Rig {
         let mut c = ControlClient::connect(&path, LIVENESS).expect("connect");
         c.send(request).expect("send");
         c
+    }
+
+    /// The next message from outside, which must be a call.
+    pub(super) fn next_call(&self) -> ControlCall {
+        match self.h.r.rx.recv_timeout(LIVENESS).expect("a message") {
+            RouterMsg::Control(call) => call,
+            _ => panic!("not a call"),
+        }
+    }
+
+    /// `client` hangs up, and its connection, which `reply` and `gone` belong to, takes no reply any more.
+    pub(super) fn hang_up(&self, client: ControlClient, reply: &ReplySender, gone: &Receiver<()>) {
+        drop(client);
+        let ended = gone.recv_timeout(LIVENESS);
+        assert_eq!(ended, Err(RecvTimeoutError::Disconnected));
+        let mut taken = false;
+        while reply.send(ControlReply::Replaced).is_ok() {
+            taken = true;
+        }
+        if taken {
+            // Those were lost with the connection. The report is this function's, not the test's.
+            let m = self.h.r.rx.recv_timeout(LIVENESS).expect("a message");
+            assert!(matches!(m, RouterMsg::ControlUndelivered(_)));
+        }
     }
 
     /// Handles the next message from outside at `now`.
@@ -300,7 +346,12 @@ impl Rig {
 
     /// The user presses `key` in `who`'s window.
     pub(super) fn key(&mut self, who: Who, key: KeyCode, mods: u8, now: Moment) {
-        let mut event = KeyEvent::new(key, KeyKind::Press);
+        self.key_of(KeyKind::Press, who, key, mods, now);
+    }
+
+    /// The user holds or lets go of a key, as `kind` says.
+    pub(super) fn key_of(&mut self, kind: KeyKind, who: Who, key: KeyCode, mods: u8, now: Moment) {
+        let mut event = KeyEvent::new(key, kind);
         event.mods = mods;
         let term = who.terminal.into();
         self.h.from(who.window, ClientMsg::Key { term, event }, now);

@@ -7,7 +7,8 @@ use std::time::Instant;
 use crossbeam_channel::{Receiver, Sender, TryRecvError};
 use witty_agents::{ConnectionId, ControlCall, ControlSink, ReplySender};
 use witty_core::messaging::{
-    AgentProcess, Answer, Mailbox, Party, QuestionId, SavedMailbox, SeenAgent,
+    AgentProcess, Answer, Mailbox, MessageId, Party, QuestionId, SavedMailbox, SeenAgent,
+    clean_name,
 };
 use witty_core::{AdapterId, AgentSessionId, CallerId, TerminalId, UnixMillis};
 
@@ -67,7 +68,6 @@ pub(super) struct OpenQuestion {
     pub(super) id: QuestionId,
     pub(super) terminal: TerminalId,
     process: Option<AgentProcess>,
-    pub(super) asked: Instant,
     reply: ReplySender,
     /// Disconnects when its connection ends.
     gone: Receiver<()>,
@@ -77,7 +77,6 @@ impl OpenQuestion {
     pub(super) fn new(
         id: QuestionId,
         asker: (TerminalId, Option<AgentProcess>),
-        at: Instant,
         reply: ReplySender,
         gone: Receiver<()>,
     ) -> Self {
@@ -86,12 +85,22 @@ impl OpenQuestion {
             id,
             terminal,
             process,
-            asked: at,
             reply,
             gone,
         }
     }
 }
+
+/// Messages given to a connection, which marked them read.
+struct Reading {
+    connection: ConnectionId,
+    messages: Vec<MessageId>,
+    gone: Receiver<()>,
+}
+
+/// Most readings kept whose connection has ended. The report that a reply was lost follows that end at once, so one this
+/// far back arrived.
+const MAX_ENDED_READINGS: usize = 64;
 
 /// Whether the connection that `gone` belongs to has ended.
 pub(super) fn is_gone(gone: &Receiver<()>) -> bool {
@@ -105,6 +114,8 @@ pub(in crate::router) struct Messages {
     agents: HashMap<TerminalId, Agent>,
     questions: HashMap<ConnectionId, OpenQuestion>,
     pub(super) waiters: Waiters,
+    /// The replies that carried messages, oldest first, in case one never reaches its peer.
+    readings: Vec<Reading>,
     /// Something changed that a notice may be due for.
     pub(super) stale: bool,
     /// When a notice that is held for the user's keys is due.
@@ -132,6 +143,7 @@ impl Messages {
             agents: HashMap::new(),
             questions: HashMap::new(),
             waiters: Waiters::default(),
+            readings: Vec::new(),
             stale: false,
             wake_at: None,
             unsaved: false,
@@ -218,18 +230,12 @@ impl Messages {
         name: String,
         now: UnixMillis,
     ) {
-        let old = self
-            .agents
-            .get(&t)
-            .and_then(|a| Some((a.adapter == adapter, a.process?)));
-        let process = match old {
-            Some((true, process)) => Some(process),
-            Some((false, process)) => {
-                self.end_process(t, process, now);
-                None
-            }
-            None => None,
-        };
+        let same = self.agents.get(&t).filter(|a| a.adapter == adapter);
+        let process = same.and_then(|a| a.process);
+        if same.is_none() && self.agents.contains_key(&t) {
+            // The new one may not be followed, so the mailbox would not learn of it.
+            self.agent_left(t, now);
+        }
         self.agents.insert(
             t,
             Agent {
@@ -245,15 +251,13 @@ impl Messages {
     }
 
     /// No agent is in front of terminal `t` any more. With its process known it is only stopped, until that ends.
-    pub(super) fn ended(&mut self, t: TerminalId) {
+    pub(super) fn ended(&mut self, t: TerminalId, now: UnixMillis) {
         let Some(a) = self.agents.get_mut(&t) else {
             return;
         };
         a.detected = false;
         if a.process.is_none() {
-            self.agents.remove(&t);
-            self.mailbox.agent_left(t);
-            self.touch();
+            self.agent_left(t, now);
         }
     }
 
@@ -289,6 +293,17 @@ impl Messages {
         self.touch();
     }
 
+    /// The agent in terminal `t` has gone, with its process if that was known.
+    fn agent_left(&mut self, t: TerminalId, now: UnixMillis) {
+        self.withdraw(now, Some(&Refusal::exited()), |q| q.terminal == t);
+        // Only its own waiter: one of another process can be the next agent's, which is not seen yet.
+        if let Some(old) = self.agents.remove(&t).and_then(|a| a.process) {
+            self.end_process(t, old, now);
+        }
+        self.mailbox.agent_left(t);
+        self.touch();
+    }
+
     /// Lets go of what the connections of terminal `t`'s agent process `old` wait for.
     fn end_process(&mut self, t: TerminalId, old: AgentProcess, now: UnixMillis) {
         self.withdraw(now, Some(&Refusal::exited()), |q| {
@@ -318,7 +333,7 @@ impl Messages {
     pub(super) fn see(
         &mut self,
         t: TerminalId,
-        name: String,
+        name: &str,
         tab_name: Option<String>,
         now: UnixMillis,
     ) {
@@ -328,7 +343,8 @@ impl Messages {
         let seen = SeenAgent {
             adapter: a.adapter.clone(),
             agent_name: a.name.clone(),
-            name,
+            // Without the mark that changes while an agent works, or each change would be one to save.
+            name: clean_name(name),
             tab_name,
             session: a.session.clone(),
             process: a.process,
@@ -426,5 +442,50 @@ impl Messages {
         if !self.questions.is_empty() {
             self.withdraw(now, None, |q| is_gone(&q.gone));
         }
+    }
+
+    // The replies that carried messages.
+
+    /// `connection` was given the messages `ids`. Remembered until it is certain that they arrived.
+    pub(super) fn keep_reading(
+        &mut self,
+        connection: ConnectionId,
+        ids: Vec<MessageId>,
+        gone: Receiver<()>,
+    ) {
+        if ids.is_empty() {
+            return;
+        }
+        let ended = self.readings.iter().filter(|r| is_gone(&r.gone)).count();
+        let mut excess = ended.saturating_sub(MAX_ENDED_READINGS);
+        self.readings.retain(|r| {
+            let drop = excess > 0 && is_gone(&r.gone);
+            excess -= usize::from(drop);
+            !drop
+        });
+        self.readings.push(Reading {
+            connection,
+            messages: ids,
+            gone,
+        });
+    }
+
+    /// The messages `ids` never reached their reader.
+    pub(super) fn reading_lost(&mut self, ids: &[MessageId], now: UnixMillis) {
+        self.mailbox.read_lost(ids, now);
+        self.touch();
+    }
+
+    /// The last reply on `connection` was not written.
+    pub(super) fn undelivered(&mut self, connection: ConnectionId, now: UnixMillis) {
+        let i = self
+            .readings
+            .iter()
+            .position(|r| r.connection == connection);
+        if let Some(i) = i {
+            let lost = self.readings.remove(i);
+            self.reading_lost(&lost.messages, now);
+        }
+        self.notice_undelivered(connection);
     }
 }

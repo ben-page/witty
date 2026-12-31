@@ -30,7 +30,7 @@ pub(super) use state::Messages;
 use super::Router;
 use crate::view::{ViewInputs, terminal_title};
 use replies::{Refusal, agent_row, message_row, question, state_word};
-use state::{Kind, OpenQuestion, is_gone};
+use state::{Kind, OpenQuestion};
 
 /// An answer this soon after its question is a program's: no person is that fast. It means that the agent could not show
 /// the question.
@@ -60,7 +60,7 @@ impl Router {
                 terminal
             }
             AgentEvent::Ended { terminal } => {
-                self.messages.ended(terminal);
+                self.messages.ended(terminal, now);
                 return;
             }
             AgentEvent::Process { terminal, process } => {
@@ -86,8 +86,14 @@ impl Router {
                 self.follow_agents();
                 return;
             }
-            AgentEvent::WakeFailed { terminal, why } => {
-                if let Some(p) = self.messages.mailbox.party_at(terminal).map(|p| p.id) {
+            AgentEvent::WakeFailed {
+                terminal,
+                session,
+                why,
+            } => {
+                let party = self.messages.mailbox.party_at(terminal);
+                if let Some(p) = party.filter(|p| p.session.as_ref() == Some(&session)) {
+                    let p = p.id;
                     self.messages.mailbox.wake_failed(p, why, now);
                     self.messages.touch();
                 }
@@ -117,7 +123,7 @@ impl Router {
             .and_then(|ws| self.model.workspace(ws))
             .and_then(|ws| ws.tabs.iter().find(|tab| tab.terminals() == [t]))
             .and_then(|tab| tab.custom_title.clone());
-        self.messages.see(t, name, tab_name, self.now.unix_ms);
+        self.messages.see(t, &name, tab_name, self.now.unix_ms);
     }
 
     /// [`follow_agent`](Self::follow_agent) for every agent: names change without an event of the agent host.
@@ -197,16 +203,12 @@ impl Router {
             }
             ControlRequest::Read { caller } => {
                 let me = self.calling_party(&caller, process)?;
-                if is_gone(&call.gone) {
-                    // Nobody would see them, and they would count as read.
-                    return Ok(None);
-                }
-                let read = self.messages.mailbox.read(me);
-                let mailbox = &self.messages.mailbox;
-                let messages = read.into_iter().map(|m| message_row(m, mailbox)).collect();
-                Ok(Some(ControlReply::Messages { messages }))
+                self.read_messages(me, call.connection, &call.reply, call.gone);
+                Ok(None)
             }
-            ControlRequest::Answer { action } => self.question_answered(call.connection, &action),
+            ControlRequest::Answer { action } => {
+                self.question_answered(call.connection, &action, call.answered_after)
+            }
             ControlRequest::Wait {
                 caller,
                 reconnecting,
@@ -308,6 +310,25 @@ impl Router {
         ControlReply::Agents { agents }
     }
 
+    /// Replies with the unread messages of `me`. Where the reply never reaches its peer, they are unread again.
+    fn read_messages(
+        &mut self,
+        me: PartyId,
+        connection: ConnectionId,
+        reply: &ReplySender,
+        gone: crossbeam_channel::Receiver<()>,
+    ) {
+        let read = self.messages.mailbox.read(me);
+        let ids: Vec<MessageId> = read.iter().map(|m| m.id).collect();
+        let mailbox = &self.messages.mailbox;
+        let messages = read.into_iter().map(|m| message_row(m, mailbox)).collect();
+        if reply.send(ControlReply::Messages { messages }).is_ok() {
+            self.messages.keep_reading(connection, ids, gone);
+        } else {
+            self.messages.reading_lost(&ids, self.now.unix_ms);
+        }
+    }
+
     /// Replies to a send the mailbox took: the message's state once its receiver was told, or the question for the user.
     fn sent(
         &mut self,
@@ -331,7 +352,7 @@ impl Router {
                     return Err(Refusal::exited());
                 };
                 let taken = reply.send(ask).is_ok();
-                let open = OpenQuestion::new(q.id, (t, process), self.now.at, reply, gone);
+                let open = OpenQuestion::new(q.id, (t, process), reply, gone);
                 self.messages.open_question(connection, open);
                 if !taken {
                     self.withdraw_question(connection);
@@ -366,14 +387,20 @@ impl Router {
 
     // The questions.
 
-    /// The agent's user answered the question open on `connection`, or something answered for them.
-    fn question_answered(&mut self, connection: ConnectionId, action: &str) -> Outcome {
+    /// The agent's user answered the question open on `connection`, or something answered for them, `after` it was asked.
+    fn question_answered(
+        &mut self,
+        connection: ConnectionId,
+        action: &str,
+        after: Option<Duration>,
+    ) -> Outcome {
         // One that has ended had its last reply, so this one goes nowhere.
         let Some(q) = self.messages.take_question(connection) else {
             return Err(Refusal::question_ended());
         };
-        let waited = self.now.at.saturating_duration_since(q.asked);
-        let (answer, refusal) = if waited <= ANSWERED_BY_NO_ONE {
+        // Not this turn's time: a router that is late would take a program's answer for a person's.
+        let by_no_one = after.is_none_or(|after| after <= ANSWERED_BY_NO_ONE);
+        let (answer, refusal) = if by_no_one {
             (Answer::Withdrawn, Refusal::not_shown())
         } else {
             match action {
@@ -406,7 +433,7 @@ impl Router {
     /// The last reply on `connection` never reached its peer.
     pub(super) fn control_undelivered(&mut self, connection: ConnectionId) {
         self.withdraw_question(connection);
-        self.messages.undelivered(connection);
+        self.messages.undelivered(connection, self.now.unix_ms);
     }
 
     // The timers.

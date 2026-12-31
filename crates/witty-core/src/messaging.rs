@@ -28,11 +28,11 @@ pub use message::{
     Sender, Undelivered,
 };
 pub use pair::{Pair, PairStop};
-pub use party::{AgentProcess, Party, PartyId, SeenAgent};
+pub use party::{AgentProcess, Party, PartyId, SeenAgent, clean_name};
 pub use saved::SavedMailbox;
 
 use dialog::Dialog;
-use party::Entry;
+use party::{Entry, Presence};
 
 /// Messages a pair of agents exchanges before the user is asked, unless a setting says otherwise.
 pub const DEFAULT_PAUSE_AFTER: u8 = 6;
@@ -329,6 +329,40 @@ impl Mailbox {
             }
         }
         out
+    }
+
+    /// The reply that carried the messages `ids`, read just now, never reached their reader: they are unread again and
+    /// wait for a notice. Only those that still count as read change. For a receiver whose terminal has closed since
+    /// they fail, as its unread mail did then, and their senders are told.
+    ///
+    /// Call it once for each such reply. More than [`MAX_UNREAD`] can be unread after it, which only stops new ones.
+    pub fn read_lost(&mut self, ids: &[MessageId], now: UnixMillis) {
+        let mut closed = BTreeSet::new();
+        let mut changed = false;
+        for &id in ids {
+            let Some(i) = self.index(id) else {
+                continue;
+            };
+            if self.messages[i].state != Delivery::Read {
+                continue;
+            }
+            changed = true;
+            self.set_state(id, Delivery::Waiting);
+            let to = self.messages[i].to;
+            if self
+                .parties
+                .get(&to)
+                .is_some_and(|e| e.presence == Presence::Closed)
+            {
+                closed.insert(to);
+            }
+        }
+        for p in closed {
+            self.fail_mail(p, &Undelivered::Closed, now, Delivery::is_unread);
+        }
+        if changed {
+            self.tidy();
+        }
     }
 
     /// The user pressed a key in terminal `t`; `enter` if it was Enter. Any key holds notices there

@@ -103,3 +103,66 @@ fn only_unread_mail_can_be_discarded() {
     assert!(!m.discard(id));
     assert_eq!((m.read(b), m.due_notices(NOW, |_| true)), (vec![], vec![]));
 }
+
+#[test]
+fn a_reading_that_was_lost_is_unread_and_announced_again() {
+    let (mut m, a, b, c) = three();
+    let lost = [sent(&mut m, a, b), sent(&mut m, c, b)];
+    m.due_notices(NOW, |_| true);
+    assert_eq!(ids(&m.read(b)), lost);
+    // A later reader got only what came since.
+    let later = sent(&mut m, a, b);
+    assert_eq!(ids(&m.read(b)), [later]);
+    m.take_changes();
+    m.read_lost(&lost, NOW);
+    assert_eq!(m.take_changes(), lost);
+    assert_eq!(state(&m, lost[0]), Delivery::Waiting);
+    assert_eq!(state(&m, later), Delivery::Read);
+    assert_eq!(m.due_notices(NOW, |_| true), [b]);
+    assert_eq!(ids(&m.read(b)), lost);
+}
+
+/// The reader's ids are all it says: what became of them since is looked up.
+#[test]
+fn only_what_counts_as_read_can_be_unread_again() {
+    let (mut m, a, b, _) = three();
+    let discarded = sent(&mut m, a, b);
+    m.discard(discarded);
+    let failed = sent(&mut m, a, b);
+    m.due_notices(NOW, |_| true);
+    m.wake_failed(b, "no".into(), NOW);
+    let notified = sent(&mut m, a, b);
+    m.due_notices(NOW, |_| true);
+    let before: Vec<_> = m.messages().to_vec();
+    m.take_changes();
+    m.read_lost(&[discarded, failed, notified, MessageId::from(99)], NOW);
+    assert_eq!(m.messages(), before);
+    assert_eq!(m.take_changes(), []);
+}
+
+#[test]
+fn a_lost_reading_waits_for_a_reader_that_exited_and_outlives_its_sender() {
+    let (mut m, a, b, _) = three();
+    let id = sent(&mut m, a, b);
+    m.read(b);
+    m.agent_left(term(2));
+    m.terminal_closed(term(1), NOW);
+    m.read_lost(&[id], NOW);
+    assert_eq!(state(&m, id), Delivery::Waiting);
+    assert_eq!(m.due_notices(NOW, |_| true), [], "nobody is there");
+    assert_eq!(m.agent_seen(seen(2, "Level map", 202, "s-b"), NOW), b);
+    assert_eq!(ids(&m.read(b)), [id]);
+}
+
+#[test]
+fn a_lost_reading_fails_once_its_readers_terminal_has_closed() {
+    let (mut m, a, b, _) = three();
+    let lost = [sent(&mut m, a, b), sent(&mut m, a, b)];
+    m.read(b);
+    m.terminal_closed(term(2), NOW);
+    m.read_lost(&lost, NOW);
+    assert_eq!(state(&m, lost[1]), Delivery::Failed(Undelivered::Closed));
+    let told = m.read(a);
+    assert_eq!(told.len(), 1, "both in one message");
+    assert_eq!(told[0].from, Sender::Witty);
+}

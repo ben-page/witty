@@ -1,9 +1,10 @@
 //! Notices: through an agent's waiter or the agent host, once, and never while the user types.
 
 use super::rig::*;
-use witty_agents::ControlReply;
-use witty_core::MESSAGE_NOTICE;
-use witty_protocol::{ClientMsg, KeyCode, WireText};
+use crate::router::RouterMsg;
+use witty_agents::{ControlReply, ControlRequest, ControlSink as _};
+use witty_core::{AgentEvent, AgentSessionId, MESSAGE_NOTICE, TerminalId};
+use witty_protocol::{ClientMsg, KeyCode, KeyKind, KeyName, WireText};
 
 fn is_notice(reply: &ControlReply) -> bool {
     matches!(reply, ControlReply::Notice { text } if text == MESSAGE_NOTICE)
@@ -56,6 +57,18 @@ fn text_and_pastes_hold_a_notice() {
     }
 }
 
+/// A key held down is still the user at the keyboard.
+#[test]
+fn a_held_key_holds_a_notice() {
+    let mut rig = Rig::new();
+    let a = rig.agent(CLAUDE, 1, "Encounters");
+    let b = rig.agent(CODEX, 2, "Level map");
+    let enter = KeyCode::Named(KeyName::Enter);
+    rig.key_of(KeyKind::Repeat, b, enter, 0, at(1000));
+    assert_eq!(rig.sent(a, "Level map", at(2000)), "waiting");
+    assert_eq!(rig.wakes(), []);
+}
+
 /// Keys in a terminal without an agent, and in one with nothing to save, save nothing.
 #[test]
 fn a_key_saves_nothing() {
@@ -72,6 +85,29 @@ fn a_key_saves_nothing() {
     assert_eq!(rig.kept.0.lock().len(), before);
 }
 
+fn wake_failed(terminal: TerminalId, session: AgentSessionId) -> AgentEvent {
+    AgentEvent::WakeFailed {
+        terminal,
+        session,
+        why: "it is gone".to_owned(),
+    }
+}
+
+/// The failure of a wake for the agent that was there before says nothing of the one there now.
+#[test]
+fn a_failed_wake_of_an_old_session_changes_nothing() {
+    let mut rig = Rig::new();
+    let a = rig.agent(CLAUDE, 1, "Encounters");
+    let b = rig.agent(CODEX, 2, "Level map");
+    let next = Who { pid: 555, ..b };
+    rig.process(b, None);
+    rig.detect(next, "Level map");
+    rig.sent(a, "Level map", at(0));
+    rig.event(wake_failed(b.terminal, b.session()));
+    assert_eq!(rig.read(next).len(), 1);
+    assert_eq!(rig.read(a), []);
+}
+
 /// The agent host could not wake it: the sender is told, by Witty.
 #[test]
 fn a_failed_wake_is_reported_to_the_sender() {
@@ -80,8 +116,7 @@ fn a_failed_wake_is_reported_to_the_sender() {
     let b = rig.agent(CODEX, 2, "Level map");
     rig.sent(a, "Level map", at(0));
     assert_eq!(rig.wakes(), [b.terminal]);
-    let (terminal, why) = (b.terminal, "it is gone".to_owned());
-    rig.event(witty_core::AgentEvent::WakeFailed { terminal, why });
+    rig.event(wake_failed(b.terminal, b.session()));
     assert_eq!(rig.read(b), []);
     let told = rig.read(a);
     assert_eq!((told.len(), told[0].from.as_str()), (1, "Witty"));
@@ -165,8 +200,29 @@ fn an_undelivered_notice_is_given_again() {
     rig.sent(a, "Level map", at(0));
     recv(&mut waiter);
     let connection = rig.h.r.messages.last_noticed(b.terminal).expect("a notice");
-    let lost = crate::router::RouterMsg::ControlUndelivered(connection);
-    rig.h.msg(lost, at(0));
+    rig.sink.undelivered(connection);
+    rig.arrives(at(0));
+    let mut next = rig.wait(b, false, at(0));
+    assert!(is_notice(&recv(&mut next)));
+}
+
+/// A waiter that left as its notice was given never got it: the next one does.
+#[test]
+fn a_notice_for_a_waiter_that_has_left_is_given_again() {
+    let mut rig = Rig::new();
+    let (a, b) = rig.pair();
+    let caller = b.caller();
+    let reconnecting = false;
+    let wait = ControlRequest::Wait {
+        caller,
+        reconnecting,
+    };
+    let c = rig.request(b.process(), &wait);
+    let call = rig.next_call();
+    let (reply, gone) = (call.reply.clone(), call.gone.clone());
+    rig.h.msg(RouterMsg::Control(call), at(0));
+    rig.hang_up(c, &reply, &gone);
+    assert_eq!(rig.sent(a, "Level map", at(0)), "waiting");
     let mut next = rig.wait(b, false, at(0));
     assert!(is_notice(&recv(&mut next)));
 }
@@ -194,6 +250,24 @@ fn a_waiter_that_is_back_before_its_agent_is_told_again() {
     rig.detect(b, "Level map");
     assert!(is_notice(&recv(&mut waiter)));
     assert_eq!(rig.read(b).len(), 1);
+}
+
+/// An agent's first waiter can come before the host has seen that the agent took another's place.
+#[test]
+fn a_waiter_that_is_there_before_its_agent_replaces_another_is_kept() {
+    let mut rig = Rig::new();
+    let old = rig.open(CODEX, 1);
+    rig.detect_by_hook(old, "Encounters");
+    let b = rig.agent(CODEX, 2, "Level map");
+    let new = Who {
+        adapter: CLAUDE,
+        pid: 555,
+        ..old
+    };
+    let mut waiter = rig.wait(new, false, at(0));
+    rig.detect(new, "Encounters");
+    rig.sent(b, "Encounters", at(0));
+    assert!(is_notice(&recv(&mut waiter)));
 }
 
 /// A waiter of a process that turns out not to be the agent is let go.

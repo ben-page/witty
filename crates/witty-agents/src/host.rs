@@ -575,8 +575,9 @@ impl HostThread {
             AgentCmd::Consent { adapter, choice } => self.on_consent(&adapter, choice),
             AgentCmd::ConsentDropped { adapter } => self.consent.dropped(&adapter),
             // No adapter has a way to be woken, so none is announced as having one.
-            AgentCmd::Wake { terminal, .. } => self.sink.event(AgentEvent::WakeFailed {
+            AgentCmd::Wake { terminal, session } => self.sink.event(AgentEvent::WakeFailed {
                 terminal,
+                session,
                 why: "this agent cannot be woken".to_owned(),
             }),
         }

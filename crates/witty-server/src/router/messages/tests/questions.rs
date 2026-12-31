@@ -1,15 +1,16 @@
 //! The question at the limit: asked on the sender's connection, answered there, and withdrawn with it.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use super::rig::*;
-use crate::router::Wake;
 use crate::router::test_support::LIVENESS;
+use crate::router::{RouterMsg, Wake};
 use witty_agents::{ControlClient, ControlReply, ControlRequest};
-use witty_core::AgentEvent;
 use witty_core::messaging::{Delivery, Sender, Undelivered};
+use witty_core::{AgentEvent, TerminalId as CoreId};
 use witty_protocol::{
-    BroadcastChoice, BroadcastInput, ClientMsg, KeyCode, KeyName, SplitDir, TerminalId, WireText,
+    BroadcastChoice, BroadcastInput, ClientMsg, KeyCode, KeyEvent, KeyKind, KeyName, SplitDir,
+    TerminalId, WireText,
 };
 
 /// Six messages between the two at `at(0)`.
@@ -34,11 +35,24 @@ fn seventh(rig: &mut Rig, a: Who, b: Who) -> ControlClient {
     c
 }
 
-/// The answer `action`, which arrives `ms` after the question.
+/// The answer `action`, which arrives `ms` after the question and is handled at once.
 fn answer(rig: &mut Rig, c: &mut ControlClient, action: &str, ms: u64) -> ControlReply {
+    answer_handled(rig, c, action, ms, ms)
+}
+
+/// The answer `action`, which arrives `ms` after the question and is handled `handled` after it.
+fn answer_handled(
+    rig: &mut Rig,
+    c: &mut ControlClient,
+    action: &str,
+    ms: u64,
+    handled: u64,
+) -> ControlReply {
     let action = action.to_owned();
     c.send(&ControlRequest::Answer { action }).expect("send");
-    rig.arrives(at(1000 + ms));
+    let mut call = rig.next_call();
+    call.answered_after = Some(Duration::from_millis(ms));
+    rig.h.msg(RouterMsg::Control(call), at(1000 + handled));
     recv(c)
 }
 
@@ -122,6 +136,31 @@ fn an_answer_faster_than_a_person_is_none() {
     }
 }
 
+/// A busy router does not turn a program's answer into the user's.
+#[test]
+fn a_fast_answer_that_is_handled_late_is_none() {
+    let mut rig = Rig::new();
+    let (a, b) = rig.pair();
+    let mut c = seventh(&mut rig, a, b);
+    let reply = answer_handled(&mut rig, &mut c, "accept", 13, 5000);
+    assert_eq!(code(reply), "not_shown");
+    assert_eq!(newest(&rig), STOPPED);
+}
+
+/// Enter held down on the No of the form goes on in the prompt under it.
+#[test]
+fn a_held_enter_does_not_lift_the_stop() {
+    let mut rig = Rig::new();
+    let (a, b) = rig.pair();
+    let mut c = seventh(&mut rig, a, b);
+    rig.enter(a, at(3000));
+    assert_eq!(code(answer(&mut rig, &mut c, "decline", 2001)), "declined");
+    let enter = KeyCode::Named(KeyName::Enter);
+    rig.key_of(KeyKind::Repeat, a, enter, 0, at(3100));
+    let refused = recv(&mut rig.message(a, "Level map", at(4000)));
+    assert_eq!(code(refused), "stopped");
+}
+
 #[test]
 fn an_unknown_answer_sends_nothing() {
     let mut rig = Rig::new();
@@ -178,6 +217,74 @@ fn an_agent_that_exits_ends_its_question() {
     }
 }
 
+/// One that the host knows by its hook alone, as Codex with a flag it does not know.
+#[test]
+fn an_agent_without_a_known_process_ends_its_question_too() {
+    let mut rig = Rig::new();
+    let a = rig.open(CODEX, 1);
+    rig.detect_by_hook(a, "Encounters");
+    let b = rig.agent(CODEX, 2, "Level map");
+    let mut c = seventh(&mut rig, a, b);
+    let terminal = a.terminal;
+    rig.event(AgentEvent::Ended { terminal });
+    assert_eq!(open_questions(&rig), 0);
+    assert_eq!(code(recv(&mut c)), "exited");
+    // The next one there is not held up by it: the user's Enter restarts its count.
+    let next = Who { pid: 555, ..a };
+    rig.detect_by_hook(next, "Encounters");
+    rig.sent(next, "Level map", at(2000));
+    assert!(rig.count().contains(&1), "{:?}", rig.count());
+    rig.enter(next, at(2000));
+    assert!(!rig.count().contains(&1), "{:?}", rig.count());
+}
+
+/// Another kind of agent in its place, with nothing said of its end.
+#[test]
+fn an_agent_of_another_kind_ends_the_question_of_one_without_a_known_process() {
+    let mut rig = Rig::new();
+    let a = rig.open(CODEX, 1);
+    rig.detect_by_hook(a, "Encounters");
+    let b = rig.agent(CODEX, 2, "Level map");
+    let mut c = seventh(&mut rig, a, b);
+    let next = Who {
+        adapter: CLAUDE,
+        pid: 555,
+        ..a
+    };
+    rig.detect_by_hook(next, "Encounters");
+    assert_eq!(open_questions(&rig), 0);
+    assert_eq!(code(recv(&mut c)), "exited");
+}
+
+/// A new process in the terminal, with nothing said of the old one's end.
+#[test]
+fn an_agent_replaced_in_place_loses_its_question_and_its_waiter() {
+    let mut rig = Rig::new();
+    let (a, b) = rig.pair();
+    let mut waiter = rig.wait(a, false, at(0));
+    let mut c = seventh(&mut rig, a, b);
+    recv(&mut waiter);
+    rig.read(a);
+    let mut waiter = rig.wait(a, false, at(1000));
+    let next = Who { pid: 555, ..a };
+    rig.process(a, Some(next.process()));
+    assert_eq!(open_questions(&rig), 0);
+    assert_eq!(code(recv(&mut c)), "exited");
+    assert!(!rig.h.r.messages.has_waiter(a.terminal));
+    assert_eq!(code(recv(&mut waiter)), "exited");
+}
+
+#[test]
+fn turning_a_kind_off_ends_its_questions() {
+    let mut rig = Rig::new();
+    let (a, b) = rig.pair();
+    let mut c = seventh(&mut rig, a, b);
+    rig.event(messaging(CLAUDE, false));
+    assert_eq!(open_questions(&rig), 0);
+    assert_eq!(code(recv(&mut c)), "kind_off");
+    assert_eq!(newest(&rig), STOPPED);
+}
+
 /// Only a key of a window is the user.
 #[test]
 fn an_agent_cannot_reset_the_count() {
@@ -230,7 +337,7 @@ fn enter_while_the_agent_is_suspended_is_the_shells() {
     assert_eq!(rig.count(), Vec::<u32>::new());
 }
 
-/// A key pressed in every selected terminal of a tab counts in each, and an open question keeps its terminal out of it.
+/// The question is the sender's: its terminal needs the user, not the receiver's.
 #[test]
 fn a_terminal_that_asks_needs_the_user() {
     let mut rig = Rig::new();
@@ -241,11 +348,8 @@ fn a_terminal_that_asks_needs_the_user() {
     assert!(!rig.h.r.messages.asks_in(b.terminal), "only the sender's");
 }
 
-/// A key for every selected pane of a tab would answer the question of one of them.
-#[test]
-fn a_broadcast_key_does_not_reach_a_question() {
-    let mut rig = Rig::new();
-    let (a, b) = rig.pair();
+/// Splits `a`'s tab. Gives the new pane, and a broadcast of `input` to both that the user reviewed in window 1.
+fn broadcast(rig: &mut Rig, a: Who, input: BroadcastInput) -> (CoreId, ClientMsg) {
     let (term, dir) = (a.terminal.into(), SplitDir::Down);
     rig.h.from(1, ClientMsg::Split { term, dir }, at(0));
     let focused = true;
@@ -254,19 +358,48 @@ fn a_broadcast_key_does_not_reach_a_question() {
     let tab = &rig.h.r.model.workspace(ws).expect("workspace").tabs[0];
     let (tab, focused, panes) = (tab.id, tab.focused().expect("a pane"), tab.terminals());
     assert_eq!(panes.len(), 2);
-    let panes = [panes[0], panes[1]].map(|t| (TerminalId::from(t), BroadcastChoice::Selected));
-    let broadcast = ClientMsg::Broadcast {
+    let members = [panes[0], panes[1]].map(|t| (TerminalId::from(t), BroadcastChoice::Selected));
+    let msg = ClientMsg::Broadcast {
         tab: tab.into(),
         focused: focused.into(),
-        members: panes.into(),
-        input: BroadcastInput::Text(WireText::cut("x")),
+        members: members.into(),
+        input,
     };
+    (panes[1], msg)
+}
+
+/// A key for every selected pane of a tab would answer the question of one of them.
+#[test]
+fn a_broadcast_key_does_not_reach_a_question() {
+    let mut rig = Rig::new();
+    let (a, b) = rig.pair();
+    let (_, x) = broadcast(&mut rig, a, BroadcastInput::Text(WireText::cut("x")));
     let script = rig.h.terminal(a.terminal);
-    rig.h.from(1, broadcast.clone(), at(0));
+    rig.h.from(1, x.clone(), at(0));
     assert_eq!(script.take_written(), b"x");
     let _c = seventh(&mut rig, a, b);
-    rig.h.from(1, broadcast, at(2000));
+    rig.h.from(1, x, at(2000));
     assert_eq!(script.take_written(), b"");
+}
+
+/// The user's Enter in every selected pane is theirs in each.
+#[test]
+fn a_broadcast_enter_restarts_the_counts_of_every_pane() {
+    let mut rig = Rig::new();
+    let (a, _b) = rig.pair();
+    let key = KeyEvent::new(KeyCode::Named(KeyName::Enter), KeyKind::Press);
+    let (terminal, enter) = broadcast(&mut rig, a, BroadcastInput::Key(key));
+    let c = Who {
+        terminal,
+        pid: 301,
+        ..a
+    };
+    rig.detect(c, "Loot");
+    rig.sent(a, "Level map", at(0));
+    rig.sent(c, "Level map", at(0));
+    assert_eq!(rig.count(), [1, 1]);
+    rig.h.from(1, enter, at(1000));
+    assert_eq!(rig.count(), Vec::<u32>::new());
 }
 
 /// `pause_after` applies from the start and from a reload on.

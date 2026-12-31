@@ -159,7 +159,9 @@ key in that terminal, so that a turn doesn't start under their fingers. A draft 
   the notice when it is resumed. Needs Codex 0.149.0.
 - **Any other agent** is listed as unable to receive. There is no typing fallback.
 
-An agent that ends its turn without reading is not woken again for the same message. It shows as unread.
+An agent that ends its turn without reading is not woken again for the same message. It shows as unread. The one
+exception is a waiter that reconnects after a server restart: unread mail is then announced once more, because the
+server cannot tell a notice that was ignored from one that was lost with the connection.
 
 ### 5.4 What the receiver sees
 

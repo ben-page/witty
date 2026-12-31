@@ -10,6 +10,7 @@ use crate::control::{
 use crossbeam_channel::TryRecvError;
 use std::io::{Read as _, Write as _};
 use std::os::unix::net::UnixStream;
+use std::time::Instant;
 use witty_core::messaging::AgentProcess;
 
 /// How long a test waits for what must happen before failing.
@@ -260,6 +261,31 @@ fn a_question_is_answered_on_its_connection() {
         assert_ended(&mut client);
     }
     assert!(server.lost.is_empty());
+}
+
+/// The sink can be slow on both sides of a question: the time is the connection's.
+#[test]
+fn an_answer_says_how_long_its_question_was_out() {
+    let server = serve(PATIENT);
+    let (mut client, call) = server.asked(&list());
+    assert_eq!(call.answered_after, None);
+    // The second question is timed for itself.
+    for _ in 0..2 {
+        let before = Instant::now();
+        call.reply.send(ask()).unwrap();
+        client.recv().unwrap();
+        let shown = Instant::now();
+        let least = shown.elapsed();
+        let action = "accept".to_owned();
+        client.send(&ControlRequest::Answer { action }).unwrap();
+        let answer = server.call();
+        let most = before.elapsed();
+        let after = answer.answered_after.expect("the time of an answer");
+        assert!(
+            (least..=most).contains(&after),
+            "{least:?} {after:?} {most:?}"
+        );
+    }
 }
 
 #[test]

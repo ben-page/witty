@@ -97,8 +97,8 @@ impl Messages {
         }
     }
 
-    /// The last reply on `connection` was not written.
-    pub(super) fn undelivered(&mut self, connection: ConnectionId) {
+    /// The last reply on `connection` was not written: if it was a notice, that is lost.
+    pub(super) fn notice_undelivered(&mut self, connection: ConnectionId) {
         let notice = self
             .waiters
             .noticed

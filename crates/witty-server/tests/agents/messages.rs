@@ -390,6 +390,42 @@ fn messages_survive_a_restart_of_the_server() {
     assert_eq!(messages[0].from, "Encounters");
 }
 
+/// A new server gives out the ids of terminals again. Another agent in one of them is not a new session of the agent
+/// that was saved with it, whose mail waits.
+#[test]
+fn a_reused_terminal_id_does_not_fail_saved_mail() {
+    let state = tempfile::tempdir().expect("state");
+    let mut rig = Rig::on(state.path());
+    let (_a, a) = rig.agent(CODEX, 101, "Encounters");
+    let (_b, b) = rig.agent(CODEX, 102, "Level map");
+    rig.send(a, "Level map", "the north gate is open");
+    rig.server.stop();
+    rig.server.wait_exit();
+    drop(rig);
+
+    let rig = Rig::on(state.path());
+    let (_c, first) = attach(&rig.server);
+    let (_d, second) = attach(&rig.server);
+    let mut terminals = [first, second];
+    terminals.sort_by_key(|t| *t != b.terminal);
+    let [reused, other] = terminals;
+    assert_eq!(reused, b.terminal, "the ids start again");
+    let stranger = Who {
+        terminal: reused,
+        pid: 901,
+        ..b
+    };
+    rig.detect(stranger, "Loot");
+    let back = Who {
+        terminal: other,
+        ..b
+    };
+    rig.detect(back, "Level map");
+    let got = rig.read(back);
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].text, "the north gate is open");
+}
+
 /// The loop itself wakes when a connection with an open question ends: the next message asks again.
 #[test]
 fn a_dropped_connection_withdraws_the_question() {

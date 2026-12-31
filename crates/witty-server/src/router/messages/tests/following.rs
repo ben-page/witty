@@ -2,6 +2,7 @@
 
 use super::rig::*;
 use witty_agents::ControlRequest;
+use witty_core::AgentEvent;
 use witty_core::messaging::{Delivery, Undelivered};
 use witty_protocol::ClientMsg;
 
@@ -23,6 +24,25 @@ fn a_message_is_saved_with_the_call() {
     rig.read(b);
     rig.saved();
     assert_eq!(waiting(&rig.kept), 0);
+}
+
+/// Agents put a mark before their title that changes while they work. The name without it is what is kept.
+#[test]
+fn a_changed_activity_mark_saves_nothing() {
+    let mut rig = Rig::new();
+    let (a, b) = rig.pair();
+    rig.list(b);
+    rig.saved();
+    let before = rig.kept.0.lock().len();
+    for mark in ["✳", "✶", "⠋"] {
+        rig.event(AgentEvent::Title {
+            terminal: a.terminal,
+            title: format!("{mark} Encounters"),
+        });
+        assert_eq!(rig.list(b)[0].name, "Encounters");
+    }
+    rig.saved();
+    assert_eq!(rig.kept.0.lock().len(), before);
 }
 
 /// A server whose user never turned messages on writes no file for them.

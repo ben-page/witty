@@ -108,6 +108,8 @@ pub enum AgentEvent {
     WakeFailed {
         /// The terminal.
         terminal: TerminalId,
+        /// The session that was to be woken. The terminal can have another agent by now.
+        session: AgentSessionId,
         /// The reason.
         why: String,
     },

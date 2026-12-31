@@ -13,7 +13,7 @@ use std::io;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, TryRecvError, select};
 use witty_core::messaging::AgentProcess;
@@ -64,6 +64,9 @@ pub struct ControlCall {
     /// The agent that the calling process belongs to: its nearest ancestor that is not a shell, read when it
     /// connected. `None` when there is none or it cannot be told.
     pub agent_process: Option<AgentProcess>,
+    /// For an answer, how long after its question was given to the peer it came. The connection's own threads time it,
+    /// so it does not grow while the call waits for the sink. `None` for every other request.
+    pub answered_after: Option<Duration>,
     /// Takes the replies.
     pub reply: ReplySender,
     /// Never holds a message. It disconnects as soon as the connection closes, whichever side closed it.
@@ -270,7 +273,7 @@ pub(super) fn serve(stream: &Stream, opening: Slot, shared: &Shared) {
         id: next_connection(),
         agent_process,
         gone: gone.clone(),
-        asked: AtomicBool::new(false),
+        asked: Mutex::default(),
     };
     let refusal = thread::scope(|threads| {
         let writer = thread::Builder::new()
@@ -321,19 +324,31 @@ struct Connection {
     id: ConnectionId,
     agent_process: Option<AgentProcess>,
     gone: Receiver<()>,
-    /// Whether a question was asked and not answered yet.
-    asked: AtomicBool,
+    /// When the question that is not answered yet was given to the peer.
+    asked: Mutex<Option<Instant>>,
 }
 
 impl Connection {
-    fn call(&self, request: ControlRequest, reply: ReplySender) -> ControlCall {
+    /// The call for `request`; for an answer, `answered_after` is how long its question was out.
+    fn call(
+        &self,
+        request: ControlRequest,
+        reply: ReplySender,
+        answered_after: Option<Duration>,
+    ) -> ControlCall {
         ControlCall {
             connection: self.id,
             request,
             agent_process: self.agent_process,
+            answered_after,
             reply,
             gone: self.gone.clone(),
         }
+    }
+
+    /// A thread that panicked with the lock left a plain time, which is still right.
+    fn asked(&self) -> MutexGuard<'_, Option<Instant>> {
+        self.asked.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -370,26 +385,35 @@ fn read_requests(
     let reply = first.take()?;
     // Never a sender of its own while the request is open, which would hide that all others are gone.
     let again: Weak<Outbox> = Arc::downgrade(&reply.0);
-    shared.sink.call(connection.call(request, reply));
+    shared.sink.call(connection.call(request, reply, None));
     loop {
         let request = match next_request(&mut lines, stream, None) {
             Ok(request) => request,
             Err(end) => return end,
         };
-        let answers = matches!(request, ControlRequest::Answer { .. })
-            && connection.asked.swap(false, Ordering::AcqRel);
-        if !answers {
+        let asked = match request {
+            ControlRequest::Answer { .. } => connection.asked().take(),
+            ControlRequest::List { .. }
+            | ControlRequest::Send { .. }
+            | ControlRequest::Reply { .. }
+            | ControlRequest::Read { .. }
+            | ControlRequest::Wait { .. } => None,
+        };
+        let Some(asked) = asked else {
             return Some(ControlReply::error(
                 "bad_request",
                 "This connection has an open request and takes no other.",
             ));
-        }
+        };
+        let answered_after = Some(asked.elapsed());
         if shared.stop.load(Ordering::Acquire) {
             return None;
         }
         // Without a sender left, the writer ends the connection.
         let reply = ReplySender(again.upgrade()?);
-        shared.sink.call(connection.call(request, reply));
+        shared
+            .sink
+            .call(connection.call(request, reply, answered_after));
     }
 }
 
@@ -459,7 +483,7 @@ fn write_queued(
     let asks = matches!(queued.reply, ControlReply::Ask { .. });
     if asks {
         // Before the write: the answer can come at once.
-        connection.asked.store(true, Ordering::Release);
+        *connection.asked() = Some(Instant::now());
     }
     match write_reply(stream, &queued.reply, timeout) {
         Written::Yes => {
@@ -607,7 +631,7 @@ mod tests {
                 id: next_connection(),
                 agent_process: None,
                 gone,
-                asked: AtomicBool::new(false),
+                asked: Mutex::default(),
             };
             assert!(write_replies(&stream, &replies, &connection, &shared));
             drop(stream);

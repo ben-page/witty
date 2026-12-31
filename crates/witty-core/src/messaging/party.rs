@@ -112,9 +112,11 @@ fn is_activity_mark(c: char) -> bool {
     )
 }
 
-/// A title as a name: [`clean_line`] without the activity marks before it. Cleaning a name again
+/// A title as the [`name`](Party::name) of an agent: one line of at most [`MAX_DISPLAY_NAME`] characters, without
+/// control characters and the activity marks before it. Cleaning a name again
 /// changes nothing, so a name and what an agent typed for it compare equal.
-pub(super) fn clean_name(raw: &str) -> String {
+#[must_use]
+pub fn clean_name(raw: &str) -> String {
     let line = clean_line(raw, usize::MAX);
     let mut name = line.as_str();
     while let Some(rest) = name.strip_prefix(is_activity_mark) {

@@ -2,9 +2,7 @@
 
 use super::rig::*;
 use crate::router::RouterMsg;
-use crate::router::test_support::LIVENESS;
-use crossbeam_channel::RecvTimeoutError;
-use witty_agents::ControlRequest;
+use witty_agents::{ControlRequest, ControlSink as _};
 use witty_core::AgentEvent;
 
 #[test]
@@ -44,15 +42,66 @@ fn a_reader_that_has_left_marks_nothing_read() {
     rig.sent(a, "Level map", at(0));
     let caller = b.caller();
     let c = rig.request(b.process(), &ControlRequest::Read { caller });
-    let call = rig.h.r.rx.recv_timeout(LIVENESS).expect("the call");
-    drop(c);
-    let RouterMsg::Control(call) = call else {
-        panic!("not a call")
-    };
-    let ended = call.gone.recv_timeout(LIVENESS);
-    assert_eq!(ended, Err(RecvTimeoutError::Disconnected));
+    let call = rig.next_call();
+    rig.hang_up(c, &call.reply, &call.gone);
     rig.h.msg(RouterMsg::Control(call), at(0));
     assert_eq!(rig.read(b).len(), 1);
+}
+
+/// A reply that was taken but not written: its messages come back, once, and are announced again.
+#[test]
+fn messages_whose_reply_was_lost_are_unread_again() {
+    let mut rig = Rig::new();
+    let a = rig.agent(CLAUDE, 1, "Encounters");
+    let b = rig.agent(CODEX, 2, "Level map");
+    rig.sent(a, "Level map", at(0));
+    rig.sent(a, "Level map", at(0));
+    let caller = b.caller();
+    let mut c = rig.request(b.process(), &ControlRequest::Read { caller });
+    let call = rig.next_call();
+    let connection = call.connection;
+    rig.h.msg(RouterMsg::Control(call), at(0));
+    recv(&mut c);
+    // A later one, read by another reader meanwhile, stays read.
+    rig.sent(a, "Level map", at(0));
+    assert_eq!(rig.read(b).len(), 1);
+    rig.wakes();
+    rig.sink.undelivered(connection);
+    rig.arrives(at(0));
+    assert_eq!(rig.wakes(), [b.terminal], "they are announced again");
+    assert_eq!(rig.read(b).len(), 2);
+    // Read by the second reader, they are no longer the first one's.
+    rig.sink.undelivered(connection);
+    rig.arrives(at(0));
+    assert_eq!(rig.read(b), []);
+}
+
+/// A process that takes the place of another has a session of its own, though it is not known yet.
+#[test]
+fn a_new_process_does_not_keep_the_old_session() {
+    let mut rig = Rig::new();
+    let a = rig.agent(CODEX, 1, "Encounters");
+    let next = Who { pid: 555, ..a };
+    rig.process(a, Some(next.process()));
+    let caller = a.caller();
+    let refused = rig.ask(next, &ControlRequest::List { caller }, at(0));
+    assert_eq!(code(refused), "unknown_session");
+}
+
+/// An agent whose kind is off is not followed. The one it took the place of has gone all the same.
+#[test]
+fn an_agent_replaced_by_one_that_is_off_is_not_listed() {
+    let mut rig = Rig::new();
+    let a = rig.agent(CODEX, 1, "Encounters");
+    let b = rig.agent(CODEX, 2, "Level map");
+    rig.event(messaging(CLAUDE, false));
+    let next = Who {
+        adapter: CLAUDE,
+        pid: 555,
+        ..a
+    };
+    rig.detect(next, "Encounters");
+    assert_eq!(rig.list(b), []);
 }
 
 /// Two terminals on one session are not told apart, so neither may read for the other.

@@ -136,11 +136,14 @@ impl Router {
     }
 }
 
-/// Whether `event` is the Enter key with no modifier held. The locks do not count.
+/// Whether `event` is a press of the Enter key with no modifier held. The locks do not count, nor does a key held down:
+/// it was pressed for what was on the screen before.
 fn is_enter(event: &KeyEvent) -> bool {
     /// Shift, alt, ctrl, super, hyper and meta ([`KeyEvent::mods`]).
     const HELD: u8 = 0b0011_1111;
-    matches!(event.key, KeyCode::Named(KeyName::Enter | KeyName::KpEnter)) && event.mods & HELD == 0
+    event.kind == KeyKind::Press
+        && matches!(event.key, KeyCode::Named(KeyName::Enter | KeyName::KpEnter))
+        && event.mods & HELD == 0
 }
 
 /// Encodes input with `encode` from terminal `h`'s published input modes and

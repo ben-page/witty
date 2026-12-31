@@ -65,7 +65,10 @@ fn any_order_of_calls_keeps_the_mailbox_whole() {
             }
             5 => guarded += u32::from(press(&mut m, &screen, t, pick(2) == 0, now)),
             6 => {
-                m.read(a);
+                let read = ids(&m.read(a));
+                if pick(2) == 0 {
+                    m.read_lost(&read, now);
+                }
             }
             7 => {
                 m.due_notices(now, |_| true);
@@ -185,6 +188,18 @@ fn check(m: &Mailbox) {
     let distinct: BTreeSet<_> = open.iter().collect();
     assert!(!open.contains(&None) && distinct.len() == open.len());
     let mut restored = saved.clone();
+    // A dialog is not saved, so an agent that only a dialog still names goes with it.
+    let named = |id: PartyId| {
+        let in_messages = saved
+            .messages
+            .iter()
+            .any(|m| m.to == id || m.from == Sender::Agent(id));
+        in_messages || saved.pairs.iter().any(|p| p.has(id))
+    };
+    restored.parties.retain(|p| {
+        let in_dialog = m.dialogs.iter().any(|d| d.from == p.id || d.to == p.id);
+        !in_dialog || m.is_open(p.id) || p.terminal.is_some() || named(p.id)
+    });
     for message in &mut restored.messages {
         if message.state == Delivery::NotSent {
             message.state = Delivery::Failed(Undelivered::UserStopped);
