@@ -211,9 +211,9 @@ impl World {
         self.has_entry() && self.with_settings(|s| s.is_added(settings.as_deref())) != Some(false)
     }
 
-    fn has_any(&self) -> bool {
+    fn has_settings(&self) -> bool {
         let settings = self.settings().unwrap_or_default();
-        self.has_entry() || String::from_utf8(settings).unwrap().contains(EXE)
+        String::from_utf8(settings).unwrap().contains(EXE)
     }
 }
 
@@ -346,8 +346,7 @@ impl<'a> Run<'a> {
             Step::Off => {
                 let stored = self.world.stored();
                 // Otherwise there is nothing to turn off but a yes that waits, and no answer is stored.
-                let any =
-                    stored.is_some_and(|a| a.changing || a.state == Some(ConsentState::Added));
+                let any = stored.is_some_and(|a| a.changing || a.state.is_some());
                 let answer = if any { step } else { Step::NotNow };
                 self.last = Some((answer, self.notices.len()));
                 self.question = None;
@@ -425,16 +424,25 @@ impl<'a> Run<'a> {
         }
         // A yes that no longer counts leaves everything until the user answers.
         let doubted = state == Some(ConsentState::Added) && !on;
-        let told = self.notices.iter().any(|n| n.contains(world.remove));
-        if !on && !doubted && (world.has_any() || stored.is_some_and(|a| a.changing)) {
-            assert!(told, "left without a word");
+        let told = |part: &str| self.notices.iter().any(|n| n.contains(part));
+        if !on && !doubted {
+            let entry = told(world.remove);
+            let file = world.fakes.settings.display();
+            let settings = told(&format!("{file} may still have Witty's hook"));
+            assert!(entry || !world.has_entry(), "an entry left without a word");
+            assert!(
+                settings || !world.has_settings(),
+                "settings left without a word"
+            );
+            let changing = stored.is_some_and(|a| a.changing);
+            assert!(entry || settings || !changing, "left without a word");
         }
         let unfinished = self.notices.iter().filter(|n| n.contains("did not finish"));
         assert!(unfinished.count() <= 1, "told twice");
     }
 }
 
-/// How the agent's own commands do.
+/// How changing the agent's configuration does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Commands {
     Work,
@@ -442,6 +450,8 @@ enum Commands {
     NeverAdd,
     /// The one that removes it fails.
     NeverRemove,
+    /// They work, and the user made the settings file read-only.
+    ReadOnlySettings,
 }
 
 fn begin(world: &World, before: Before, commands: Commands) -> Run<'_> {
@@ -472,6 +482,15 @@ fn begin(world: &World, before: Before, commands: Commands) -> Run<'_> {
     }
     if commands == Commands::NeverAdd {
         breaks(world.add);
+    }
+    if commands == Commands::ReadOnlySettings {
+        let file = &world.fakes.settings;
+        if world.settings().is_none() {
+            fs::write(file, "{}").unwrap();
+        }
+        let mut access = fs::metadata(file).unwrap().permissions();
+        access.set_readonly(true);
+        fs::set_permissions(file, access).unwrap();
     }
     let mut run = Run::new(world);
     if before == Before::LeftOver {
@@ -562,7 +581,16 @@ fn every_order_of_steps_ends_well() {
     let mut threads = Vec::new();
     for kind in KINDS {
         for before in BEFORE {
-            for commands in [Commands::Work, Commands::NeverAdd, Commands::NeverRemove] {
+            for commands in [
+                Commands::Work,
+                Commands::NeverAdd,
+                Commands::NeverRemove,
+                Commands::ReadOnlySettings,
+            ] {
+                // Codex has none.
+                if commands == Commands::ReadOnlySettings && kind.0 == "codex" {
+                    continue;
+                }
                 threads.push(std::thread::spawn(move || {
                     let mut seen = Seen::default();
                     sweep(kind, (before, commands), &mut Vec::new(), 5, &mut seen);
