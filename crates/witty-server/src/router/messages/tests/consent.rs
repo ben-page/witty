@@ -202,6 +202,20 @@ fn what_no_window_could_show_is_asked_once_one_has_the_terminal() {
     assert_eq!(offers(&rig), Vec::<Vec<TerminalId>>::new());
 }
 
+/// It would be dropped in each window again.
+#[test]
+fn a_question_that_is_too_long_is_not_offered_to_the_next_window() {
+    let (mut rig, a, _) = two_windows();
+    let mut long = asks(AskedIn::Terminal(a.terminal), CLAUDE, 1);
+    if let AgentEvent::MessagesConsentNeeded { command, .. } = &mut long {
+        *command = "x".repeat(MAX_COMMAND + 1);
+    }
+    rig.event(long);
+    assert_eq!(rig.cmds.take(), [dropped(1)]);
+    rig.open(CLAUDE, 3);
+    assert_eq!(offers(&rig), Vec::<Vec<TerminalId>>::new());
+}
+
 /// The user closes the window with the question in it.
 #[test]
 fn a_question_that_went_with_its_window_is_offered_to_the_next() {
