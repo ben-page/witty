@@ -16,11 +16,11 @@ use witty_protocol::{
     CrashProtectionOffView, CursorShape, EncodedRow, EntryStateView, HandoffRequest, KeyCode,
     KeyEvent, KeyKind, KeyName, LaunchCwd, LaunchPlace, LaunchSpec, LinkTargetView, LinkView,
     NotificationView, NotifySourceView, OccasionView, OverviewTab, OverviewTerminal, OverviewView,
-    OverviewWorkspace, PROTO_VERSION, PlacedView, Pos, PosRange, Run, ScratchView, ScreenView,
-    SearchFrom, SearchOutcome, SearchQuery, ServerMsg, SpanKind, StatusView, Style, TabId, TabView,
-    TermUpdate, TerminalId, TerminalView, UrgencyView, WindowModeView, WireChars, WireName,
-    WirePath, WireText, WireToken, WireVec, WorkspaceId, WorkspaceSummary, WorkspaceTarget,
-    WorkspaceView, flags, write_msg,
+    OverviewWorkspace, PROTO_VERSION, PlaceView, PlacedView, Pos, PosRange, Run, ScratchView,
+    ScreenView, SearchFrom, SearchOutcome, SearchQuery, ServerMsg, SpanKind, StatusView, Style,
+    TabId, TabView, TermUpdate, TerminalId, TerminalView, UrgencyView, WindowModeView, WireChars,
+    WireName, WirePath, WireText, WireToken, WireVec, WorkspaceId, WorkspaceSummary,
+    WorkspaceTarget, WorkspaceView, flags, write_msg,
 };
 
 fn framed<T: serde::Serialize>(msg: &T) -> Vec<u8> {
@@ -42,8 +42,8 @@ fn assert_bytes<T: serde::Serialize>(msg: &T, want: &str) {
 }
 
 #[test]
-fn proto_version_is_67() {
-    assert_eq!(PROTO_VERSION, 67);
+fn proto_version_is_68() {
+    assert_eq!(PROTO_VERSION, 68);
     assert_bytes(
         &ClientMsg::ArrangePane {
             tab: TabId(2),
@@ -301,7 +301,7 @@ fn client_messages_are_pinned() {
             proto: PROTO_VERSION,
             client_version: "witty".into(),
         },
-        "08 00 00 00 00 43 05 77 69 74 74 79",
+        "08 00 00 00 00 44 05 77 69 74 74 79",
     );
     // Appended in PROTO_VERSION 3: Attach is ClientMsg variant 20 (0x14),
     // ClaimDroppedTab variant 23 (0x17).
@@ -567,6 +567,7 @@ fn server_messages_are_pinned() {
     // `status` (Idle), `status_msg` and `agent` (both None): `00 00 00`; PROTO_VERSION 19 appends
     // its `profile` (None): `00`; PROTO_VERSION 20 its `held_command` (None): `00`.
     // Versions 57 and 59 append cwd and progress, both None. Version 67 puts the title (empty: `00`) after the id.
+    // Version 68 appends the place (None).
     let mut ctx = ContextView::default();
     ctx.repo = WirePath::new("/r/.git").expect("fits");
     ctx.repo_name = WireName::cut("r");
@@ -581,7 +582,7 @@ fn server_messages_are_pinned() {
     ws.resize_after_return = [TerminalId::from(9)].into();
     assert_bytes(
         &ServerMsg::Workspace(ws),
-        "25 00 00 00 02 07 00 00 00 00 01 09 00 01 07 2f 72 2f 2e 67 69 74 01 72 00 01 04 6d 61 69 6e 00 00 00 00 00 00 00 00 01 09",
+        "26 00 00 00 02 07 00 00 00 00 01 09 00 01 07 2f 72 2f 2e 67 69 74 01 72 00 01 04 6d 61 69 6e 00 00 00 00 00 00 00 00 00 01 09",
     );
     assert_bytes(
         &ServerMsg::RepoOffer {
@@ -727,17 +728,17 @@ fn overview_messages_are_pinned() {
     // workspaces: len 1; workspace: id 7, name "w", window None, detached
     // Some(1000 = e8 07), active_tab 0, tabs len 1; tab: id 3, title "t",
     // status 6, terminals len 1; terminal: view (id 5, title "sh" (in the view since PROTO_VERSION 65), context None, status 6,
-    // no message, no agent, no profile, no held command, cwd or progress), attention 1 (Muted),
+    // no message, no agent, no profile, no held command, cwd, progress or place), attention 1 (Muted),
     // looking false, busy true; scratch None; desktop: three false bools; truncated (since PROTO_VERSION 24);
     // crash_protection_off None (since PROTO_VERSION 33, last).
     assert_bytes(
         &ServerMsg::Overview(overview.clone()),
-        "25 00 00 00 11 01 07 01 77 00 01 e8 07 00 01 03 01 74 06 01 05 02 73 68 00 06 00 00 00 00 00 00 01 00 01 00 00 00 00 00 00",
+        "26 00 00 00 11 01 07 01 77 00 01 e8 07 00 01 03 01 74 06 01 05 02 73 68 00 06 00 00 00 00 00 00 00 01 00 01 00 00 00 00 00 00",
     );
     overview.truncated = true;
     assert_bytes(
         &ServerMsg::Overview(overview),
-        "25 00 00 00 11 01 07 01 77 00 01 e8 07 00 01 03 01 74 06 01 05 02 73 68 00 06 00 00 00 00 00 00 01 00 01 00 00 00 00 01 00",
+        "26 00 00 00 11 01 07 01 77 00 01 e8 07 00 01 03 01 74 06 01 05 02 73 68 00 06 00 00 00 00 00 00 00 01 00 01 00 00 00 00 01 00",
     );
 }
 
@@ -1048,7 +1049,25 @@ fn held_commands_are_pinned() {
     ws.terminals = [term].into();
     assert_bytes(
         &ServerMsg::Workspace(ws),
-        "1b 00 00 00 02 07 00 00 00 00 01 09 00 00 00 00 00 00 01 04 6d 61 6b 65 00 01 00 01 32 00 00",
+        "1c 00 00 00 02 07 00 00 00 00 01 09 00 00 00 00 00 00 01 04 6d 61 6b 65 00 01 00 01 32 00 00 00",
+    );
+}
+
+/// Appended in `PROTO_VERSION` 68, last in `TerminalView`: Some is 01, then the label and the heading.
+#[test]
+fn a_terminals_place_is_pinned() {
+    let mut term = TerminalView::default();
+    term.id = TerminalId::from(9);
+    term.place = Some(PlaceView {
+        label: WireName::cut("db"),
+        heading: WireName::cut("db (psql)"),
+    });
+    let mut ws = WorkspaceView::default();
+    ws.id = WorkspaceId::from(7);
+    ws.terminals = [term].into();
+    assert_bytes(
+        &ServerMsg::Workspace(ws),
+        "21 00 00 00 02 07 00 00 00 00 01 09 00 00 00 00 00 00 00 00 00 01 02 64 62 09 64 62 20 28 70 73 71 6c 29 00 00",
     );
 }
 

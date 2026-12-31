@@ -511,6 +511,10 @@ fn widest_terminal_view() -> crate::TerminalView {
         profile: Some(widest_name()),
         held_command: Some(text_at()),
         cwd: Some(longest_path()),
+        place: Some(crate::PlaceView {
+            label: widest_name(),
+            heading: widest_name(),
+        }),
     }
 }
 

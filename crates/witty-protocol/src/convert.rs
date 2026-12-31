@@ -15,6 +15,7 @@
 //!   wire)
 //! - [`context_view`]: `TerminalContext` to `ContextView`, or `None` (a repo or worktree path over
 //!   [`MAX_ARG`](crate::MAX_ARG) bytes gives no context, since a cut path names another folder)
+//! - [`place_view`]: `Place` to `PlaceView`, or `None` (nothing to show)
 //! - `AgentInfo` to `AgentView`, `ActivityEntry` to `ActivityEntryView`, `SessionRecord` to `SessionView`
 //!   ([`session_views`] for a list), [`notification_view`] (a terminal's `TerminalNotification`)
 //! - [`party_view`] and [`message_view`]: an agent that exchanges messages, and one message; `Delivery` to
@@ -36,16 +37,17 @@ mod messages;
 use witty_core::{
     ActivityEntry, AdapterId, AgentInfo, Attention, Branch, ConsentChoiceCore, EntryState, Launch,
     Layout, LinkTarget, MAX_SPLIT_DEPTH, MAX_SPLIT_RATIO, MIN_SPLIT_RATIO, NotifySource, Occasion,
-    Refusal, SessionRecord, Status, TerminalContext, TerminalNotification, Urgency, WorkspaceDest,
+    Place, Refusal, SessionRecord, Status, TerminalContext, TerminalNotification, Urgency,
+    WorkspaceDest,
 };
 
 use crate::{
     ActivityEntryView, AgentView, AttentionView, BranchView, ConsentChoice, ContextView,
     EntryStateView, LaunchSpec, LayoutError, LayoutNode, LayoutView, LinkTargetView, MAX_AGENT_ID,
     MAX_CLOSED_SESSIONS, MAX_COMMAND, MAX_LAYOUT_DEPTH, MAX_NOTIFY_BODY, MAX_NOTIFY_TITLE,
-    MessagesView, NotificationView, NotifySourceView, OccasionView, SessionView, SplitDir,
-    StatusView, TerminalId, UrgencyView, WireChars, WireName, WirePath, WireText, WireVec,
-    WorkspaceTarget,
+    MessagesView, NotificationView, NotifySourceView, OccasionView, PlaceView, SessionView,
+    SplitDir, StatusView, TerminalId, UrgencyView, WireChars, WireName, WirePath, WireText,
+    WireVec, WorkspaceTarget,
 };
 
 // A layout the server builds (at most `MAX_SPLIT_DEPTH` deep) always passes the wire's depth check.
@@ -378,6 +380,16 @@ pub fn context_view(ctx: &TerminalContext) -> Option<ContextView> {
             None => None,
         },
         branch: BranchView::from(&git.branch),
+    })
+}
+
+/// Where a terminal's front program works, on the wire; `None` for a place with an empty label.
+#[must_use]
+pub fn place_view(place: &Place) -> Option<PlaceView> {
+    let label = place.label();
+    (!label.is_empty()).then(|| PlaceView {
+        label: WireName::cut(label),
+        heading: WireName::cut(place.heading()),
     })
 }
 

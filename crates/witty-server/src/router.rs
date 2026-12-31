@@ -64,6 +64,7 @@ mod panics;
 #[cfg(test)]
 mod placed_tests;
 mod placement;
+mod program;
 mod queries;
 mod reattach;
 mod refresh;
@@ -110,6 +111,7 @@ use connections::{Connection, Connections};
 use context::{ContextLookups, ContextToRouter};
 use overview::Overview;
 use placement::Placement;
+use program::Programs;
 use queries::LinkLookup;
 use tab_drop::TabDrop;
 use takeover::Takeover;
@@ -212,6 +214,8 @@ pub(crate) struct Router {
     now: Moment,
     /// Every live terminal's status, the clock it counts from and the poll.
     status: StatusTracker,
+    /// Recognises what is in front of each terminal.
+    programs: Programs,
     scanner: Option<crate::installed::Scanner>,
     /// The agent host and the activity feed.
     agents: Agents,
@@ -326,6 +330,7 @@ impl Router {
             placement: Placement::new(cfg.intervals.placement_wait),
             now,
             status: StatusTracker::new(now.at, cfg.intervals.busy_poll),
+            programs: Programs::new(cfg.programs),
             agents: Agents::new(cfg.agents, cfg.hook_socket),
             messages,
             control,

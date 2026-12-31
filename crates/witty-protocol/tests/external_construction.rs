@@ -65,6 +65,10 @@ fn terminal_view(id: u64) -> TerminalView {
         profile: Some(witty_protocol::WireName::cut("Claude Code here")),
         cwd: None,
         held_command: Some(witty_protocol::WireText::cut("make")),
+        place: Some(witty_protocol::PlaceView {
+            label: witty_protocol::WireName::cut("build-box"),
+            heading: witty_protocol::WireName::cut("build-box"),
+        }),
     }
 }
 

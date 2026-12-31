@@ -5,6 +5,7 @@ use crate::command::CommandState;
 use crate::context::{RepoId, TerminalContext};
 use crate::ids::{TabId, TerminalId, WindowId, WorkspaceId};
 use crate::layout::Layout;
+use crate::program::Place;
 use crate::saved::SavedTerminal;
 use crate::session::SessionRecord;
 use crate::time::UnixSeconds;
@@ -69,6 +70,10 @@ pub struct TerminalInfo {
     pub id: TerminalId,
     /// Last title reported by the program.
     pub title: String,
+    /// Where its front program works, when that is not here. Never saved.
+    pub place: Option<Place>,
+    /// Whether [`title`](Self::title) was set from there, not by the local shell.
+    pub title_from_place: bool,
     /// Last known working folder and how it is known.
     pub cwd: Cwd,
     /// The shell's command cycle, from integration marks.

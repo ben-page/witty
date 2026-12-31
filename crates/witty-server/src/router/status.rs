@@ -19,6 +19,7 @@ use std::time::Instant;
 
 use witty_core::{Attention, StatusInput, TerminalId, TerminalNotification, WindowId, WorkspaceId};
 use witty_protocol::{ServerMsg, needs_user};
+use witty_term::ports::TerminalIo;
 
 use super::Router;
 use super::view_pace::ViewCause;
@@ -46,6 +47,7 @@ impl Router {
     pub(super) fn untrack_status(&mut self, t: TerminalId) {
         self.terminals.uncount_output(t);
         self.status.forget(t);
+        self.programs.forget(t);
     }
 
     /// How many live terminals need the user (`witty_protocol::needs_user`) and are not muted (as
@@ -137,19 +139,22 @@ impl Router {
     /// each, shared with the busy flags of `poll_busy` and the agent host's
     /// foreground reports; the shell owns the foreground when that pid is
     /// its own, except in a terminal running a launch's command or a program
-    /// that replaced the shell: `StatusBoard::shell_owns`), reports status app
+    /// that replaced the shell: `shell_owns`), looks at a program
+    /// new in front (`Programs::poll`), reports status app
     /// changes to the agent host, and lets due timers fire.
     pub(super) fn poll_status(&mut self) {
         let now = self.now.at;
         let mut changed: Vec<TerminalId> = Vec::new();
         for (t, h) in self.terminals.iter() {
             let pid = h.foreground_pid();
-            let shell = self.status.board().shell_owns(t, pid, h);
+            let shell = self.shell_owns(t, pid, h);
             // The Overview shows each terminal's busy flag.
             if self.status.board().sampled_shell_foreground(t) != Some(shell) {
                 self.overview.mark_stale();
             }
-            if self.status.sample(t, self.terminals.activity(), shell, now) {
+            let sampled = self.status.sample(t, self.terminals.activity(), shell, now);
+            let front = (&mut self.status, &mut self.model);
+            if self.programs.poll((t, h), (pid, shell), front, now) | sampled {
                 changed.push(t);
             }
             self.agents.foreground(t, pid, shell);
@@ -169,6 +174,12 @@ impl Router {
         self.status_changed(&changed, ViewCause::Immediate);
     }
 
+    /// `StatusBoard::shell_owns`, but not for a process recognised as a program such as ssh. A shell that became one
+    /// keeps its pid, and the marks of the shell on the far side then end the command that the board goes by.
+    fn shell_owns(&self, t: TerminalId, pid: Option<u32>, h: &dyn TerminalIo) -> bool {
+        self.status.board().shell_owns(t, pid, h) && self.programs.found_pid(t) != pid
+    }
+
     /// Whether closing terminal `t` would end a running program, for the busy
     /// flags: one in front at the last poll (asked of the terminal before the
     /// first), or an agent behind the shell. False for a terminal the router
@@ -184,9 +195,8 @@ impl Router {
     /// own foreground with no agent behind it, and once `t`'s process has ended.
     pub(super) fn running_now(&self, t: TerminalId) -> bool {
         self.terminals.get(t).is_some_and(|h| {
-            h.foreground_pid().is_some_and(|pid| {
-                self.agents.background(t) || !self.status.board().shell_owns(t, Some(pid), h)
-            })
+            h.foreground_pid()
+                .is_some_and(|pid| self.agents.background(t) || !self.shell_owns(t, Some(pid), h))
         })
     }
 

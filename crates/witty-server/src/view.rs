@@ -141,6 +141,10 @@ fn status_terminal_view(t: TerminalId, model: &Model, inputs: &ViewInputs<'_>) -
             .terminal(t)
             .and_then(|i| i.held.as_deref())
             .and_then(|c| WireText::try_new(c).ok()),
+        place: model
+            .terminal(t)
+            .and_then(|i| i.place.as_ref())
+            .and_then(convert::place_view),
     }
 }
 
@@ -283,23 +287,27 @@ pub(crate) fn tab_title(
 /// A terminal's title, first of: its detected agent's session name
 /// (the adapter's title, never its display name, which is for the UI); the
 /// title of its root status record (OSC 7501); its title from the program
-/// (OSC 0/2); the last part of its folder ([`terminal_cwd`]); `terminal`.
+/// (OSC 0/2); the last part of its folder ([`terminal_cwd`]); `terminal`. While
+/// its front program works elsewhere, the place's name, then the first of those
+/// titles that was set from there ([`Place::title`](witty_core::Place::title)).
 pub(crate) fn terminal_title(t: TerminalId, model: &Model, inputs: &ViewInputs<'_>) -> String {
     let info = model.terminal(t);
-    if let Some(title) = info
+    let place = info.and_then(|i| i.place.as_ref());
+    let own = info
         .and_then(|i| i.detected.as_ref())
         .and_then(|a| a.title.as_deref())
         .filter(|t| !t.is_empty())
-    {
-        return title.to_owned();
+        .or_else(|| inputs.status.title(t).filter(|t| !t.is_empty()))
+        .or_else(|| {
+            // With a place, only a title set from there: the local shell's says nothing of it.
+            info.filter(|i| place.is_none() || i.title_from_place)
+                .map(|i| i.title.as_str())
+                .filter(|t| !t.is_empty() && *t != DEFAULT_TITLE)
+        });
+    if let Some(place) = place {
+        return place.title(own);
     }
-    if let Some(title) = inputs.status.title(t).filter(|t| !t.is_empty()) {
-        return title.to_owned();
-    }
-    if let Some(title) = info
-        .map(|i| i.title.as_str())
-        .filter(|t| !t.is_empty() && *t != DEFAULT_TITLE)
-    {
+    if let Some(title) = own {
         return title.to_owned();
     }
     terminal_cwd(t, model)

@@ -415,6 +415,7 @@ fn run_server(
 ) -> anyhow::Result<()> {
     let Services {
         context,
+        programs,
         agents,
         discovery,
         inbox,
@@ -454,6 +455,7 @@ fn run_server(
     cfg.integration_dir = integration_dir;
     cfg.host_name = witty_platform::host_name();
     cfg.context = context;
+    cfg.programs = programs;
     cfg.git = Some(Arc::new(git(&base.state)));
     cfg.hosting_providers = vec![
         Arc::new(witty_hosting::GitHubCli::new()),

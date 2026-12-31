@@ -587,3 +587,25 @@ fn a_terminal_that_asks_needs_the_user_whatever_its_status() {
         "Asks: keep messaging Price API?"
     );
 }
+
+#[test]
+fn a_place_is_shown_by_its_label_and_heading() {
+    use crate::MAX_TITLE;
+    use witty_core::Place;
+
+    let ssh = |host: String| place_view(&Place::Ssh { host });
+    let view = ssh("build-box".into()).expect("a host");
+    assert_eq!(view.label, "build-box");
+    assert_eq!(view.heading, "build-box");
+    let staging = place_view(&Place::Database {
+        program: "psql".into(),
+        host: None,
+        database: Some("staging".into()),
+    })
+    .expect("a database");
+    assert_eq!(staging.label, "staging");
+    assert_eq!(staging.heading, "staging (psql)");
+    let long = ssh("\u{e9}".repeat(300)).expect("a long name is cut");
+    assert_eq!(long.label, "\u{e9}".repeat(MAX_TITLE));
+    assert_eq!(ssh(String::new()), None, "nothing to show");
+}

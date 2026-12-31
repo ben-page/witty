@@ -79,6 +79,7 @@ fn server_config(cmd: String, scrollback: usize, state: &Path) -> ServerConfig {
 fn services(cfg: &mut ServerConfig, runtime: &Path, state: &Path) -> anyhow::Result<()> {
     let Services {
         context,
+        programs,
         agents,
         discovery,
         inbox,
@@ -86,6 +87,7 @@ fn services(cfg: &mut ServerConfig, runtime: &Path, state: &Path) -> anyhow::Res
         integration_dir,
     } = compose(&Composition::bench(runtime, state)).context("compose the server's services")?;
     cfg.context = context;
+    cfg.programs = programs;
     cfg.agents = agents;
     cfg.discovery = Some(discovery);
     cfg.inbox = inbox;

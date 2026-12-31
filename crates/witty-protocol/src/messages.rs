@@ -39,6 +39,7 @@ pub use views::{
     ConsentAbout, ConsentChoice, ConsentKindView, ConsentView, ContextView, CrashProtectionOffView,
     DesktopServicesView, EntryStateView, LinkTargetView, LinkView, NotificationView,
     NotifySourceView, OccasionView, OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace,
-    PlacedView, ProgressView, ScratchView, SessionView, StatusView, TabView, TerminalView,
-    UrgencyView, WindowModeView, WorkspaceSummary, WorkspaceTarget, WorkspaceView, needs_user,
+    PlaceView, PlacedView, ProgressView, ScratchView, SessionView, StatusView, TabView,
+    TerminalView, UrgencyView, WindowModeView, WorkspaceSummary, WorkspaceTarget, WorkspaceView,
+    needs_user,
 };

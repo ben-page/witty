@@ -42,6 +42,7 @@ mod git;
 mod invariants;
 mod names;
 mod overview;
+mod place;
 mod promote;
 mod restore;
 mod scratch;
@@ -436,6 +437,8 @@ impl Model {
             TerminalInfo {
                 id,
                 title: DEFAULT_TITLE.to_owned(),
+                place: None,
+                title_from_place: false,
                 cwd: cwd.map_or(Cwd::Unknown, Cwd::Observed),
                 command: CommandState::default(),
                 profile: launch.profile.clone(),
@@ -727,10 +730,15 @@ impl Model {
         })
     }
 
-    /// Sets a terminal's title; unknown terminals are ignored.
+    /// Sets a terminal's title. It counts as the [place](Self::set_place)'s while there is one, unless it is the
+    /// command line that leads there. Unknown terminals are ignored.
     pub fn set_title(&mut self, t: TerminalId, title: String) {
         checked!(self, {
             if let Some(info) = self.terminals.get_mut(&t) {
+                info.title_from_place = info
+                    .place
+                    .as_ref()
+                    .is_some_and(|p| !place::is_command_line(&title, p));
                 info.title = title;
             }
         });

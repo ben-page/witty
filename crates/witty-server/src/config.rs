@@ -13,7 +13,8 @@ use witty_agents::AgentService;
 use witty_core::messaging::{DEFAULT_PAUSE_AFTER, SavedMailbox};
 use witty_core::{
     ContextFolder, ContextKey, ContextService, ContextSink, ContextSpawner, LayoutCodec,
-    LayoutStore, MailboxStore, SavedLayout, SessionStore, StatusThresholds, StoreError, TerminalId,
+    LayoutStore, MailboxStore, ProgramProvider, SavedLayout, SessionStore, StatusThresholds,
+    StoreError, TerminalId,
 };
 use witty_protocol::CrashProtectionOffView;
 use witty_pty::IntegrationDir;
@@ -60,6 +61,9 @@ pub struct ServerConfig {
     pub selection_limit: usize,
     /// Resolves terminals' contexts; [`NoContext`] for none.
     pub context: Box<dyn ContextSpawner>,
+    /// Say where a terminal's front program works, such as an ssh host; the first that recognises it answers. With
+    /// none, no program is read.
+    pub programs: Vec<Box<dyn ProgramProvider>>,
     /// Explicit reads for Git tabs, independent of the terminal context service.
     pub git: Option<Arc<dyn witty_core::git::Reader>>,
     /// Git hosting provider adapters (`gh`, `glab`, etc.), independent of local Git workers.
@@ -134,8 +138,8 @@ impl ServerConfig {
     /// `spawner` and applies `settings` at start. Every other field has its
     /// production default; the composition root, a tool or a test sets the
     /// fields it needs: no saved layouts or messages, no shell integration scripts, no
-    /// host name, no context, no agents, no tray helper, no keeper (and nothing said of it), no reloads, no locks or
-    /// layout codec to hand over, and no takeover hold.
+    /// host name, no context, no program providers, no agents, no tray helper, no keeper (and nothing said of it), no
+    /// reloads, no locks or layout codec to hand over, and no takeover hold.
     #[must_use]
     pub fn new(
         store: Box<dyn SessionStore>,
@@ -155,6 +159,7 @@ impl ServerConfig {
             exit_waits: ExitWaits::default(),
             selection_limit: MAX_SELECTION_BYTES,
             context: Box::new(NoContext),
+            programs: Vec::new(),
             git: None,
             hosting_providers: Vec::new(),
             hosting_prefs: None,

@@ -65,6 +65,7 @@ fn rich_agent_terminal(id: u64) -> TerminalView {
     TerminalView {
         title: WireName::default(),
         progress: None,
+        place: None,
         id: term(id),
         context: Some(ContextView {
             repo: path("/home/dev/repo/.git"),
@@ -92,6 +93,7 @@ fn plain_shell_terminal(id: u64, status: StatusView) -> TerminalView {
     TerminalView {
         title: WireName::default(),
         progress: None,
+        place: None,
         id: term(id),
         context: Some(ContextView {
             repo: path("/home/dev/repo/.git"),

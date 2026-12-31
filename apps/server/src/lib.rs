@@ -30,7 +30,7 @@ use witty_agents::{
     SystemRunner, system_ancestors,
 };
 use witty_context::{GitProvider, HostConfig, HostSpawner};
-use witty_core::{AgentAdapter, ContextSpawner};
+use witty_core::{AgentAdapter, ContextSpawner, ProgramProvider, SshProvider};
 use witty_persist::{JsonConsentStore, JsonMessagingStore};
 use witty_pty::{IntegrationDir, install_shell_integration};
 use witty_server::{AgentEvents, Discovery, NoAgents, RouterInbox};
@@ -128,6 +128,8 @@ impl Composition {
 pub struct Services {
     /// Resolves terminals' contexts: the git provider.
     pub context: Box<dyn ContextSpawner>,
+    /// Say where a terminal's front program works: ssh.
+    pub programs: Vec<Box<dyn ProgramProvider>>,
     /// The agent host, or [`NoAgents`] when it did not start.
     pub agents: Arc<dyn AgentService>,
     /// The registered launch commands and this platform's program finder.
@@ -183,6 +185,7 @@ pub fn compose(c: &Composition) -> anyhow::Result<Services> {
             )
             .with_probe_guard(guard),
         ),
+        programs: vec![Box::new(SshProvider)],
         agents,
         discovery,
         inbox,

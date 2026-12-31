@@ -264,11 +264,18 @@ impl Router {
     /// the caller publishes (true when it changed); a prompt follows the
     /// terminal's folder or asks for its context again
     /// ([`follow_prompt`](Self::follow_prompt): a command may have changed
-    /// folder or switched branches) and readies a pending re-run, at once.
+    /// folder or switched branches) and readies a pending re-run, at once. It
+    /// also tells that a recognised program such as ssh has left.
     pub(super) fn on_command_event(&mut self, t: TerminalId, ev: &CommandEvent) -> bool {
-        let changed = self
+        let left = self.mark_ends_program(t, ev);
+        let at_prompt = matches!(ev, CommandEvent::Prompt);
+        // The status ignores a prompt mark while it knows of a program's own prompt, so that goes first.
+        let mut changed = left && at_prompt && self.program_left(t);
+        changed |= self
             .status
             .apply(t, StatusInput::Command(ev.clone()), self.now.at);
+        // The exit status is judged by the program that gave it, so here that goes last.
+        changed |= left && !at_prompt && self.program_left(t);
         let CommandEvent::Prompt = ev else {
             return changed;
         };

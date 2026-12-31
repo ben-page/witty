@@ -77,6 +77,15 @@ pub struct ContextView {
     pub branch: BranchView,
 }
 
+/// Where a terminal's front program works, when that is not this machine: an ssh host or a database.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
+pub struct PlaceView {
+    /// Its short name, which the terminal's title starts with (at most 256 chars; the server cuts a longer one).
+    pub label: WireName,
+    /// The name over a group of terminals there (at most 256 chars; the server cuts a longer one).
+    pub heading: WireName,
+}
+
 /// Terminal progress. A missing percentage means indeterminate.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProgressView {
@@ -114,6 +123,9 @@ pub struct TerminalView {
     pub cwd: Option<WirePath>,
     /// Most relevant active progress report, independent of attention.
     pub progress: Option<ProgressView>,
+    /// Where its front program works, when that is not this machine. Its context and folder are then still the local
+    /// ones ([`local_context`](Self::local_context)).
+    pub place: Option<PlaceView>,
 }
 
 /// One workspace in the list of every workspace.
@@ -459,6 +471,12 @@ pub fn needs_user(status: StatusView, asking: bool) -> bool {
 }
 
 impl TerminalView {
+    /// Its git context, unless its front program works elsewhere: the context describes this machine.
+    #[must_use]
+    pub fn local_context(&self) -> Option<&ContextView> {
+        self.context.as_ref().filter(|_| self.place.is_none())
+    }
+
     /// The agent the user is asked about here: whether this terminal's agent may go on exchanging messages with it.
     #[must_use]
     pub fn asking(&self) -> Option<&WireName> {
@@ -631,5 +649,16 @@ mod tests {
                 "Witty started without witty-keeper; server.log says why.",
             ]
         );
+    }
+
+    #[test]
+    fn a_terminal_elsewhere_has_no_local_context() {
+        use super::{ContextView, PlaceView, TerminalView};
+        let mut view = TerminalView::default();
+        assert_eq!(view.local_context(), None);
+        view.context = Some(ContextView::default());
+        assert_eq!(view.local_context(), view.context.as_ref());
+        view.place = Some(PlaceView::default());
+        assert_eq!(view.local_context(), None);
     }
 }

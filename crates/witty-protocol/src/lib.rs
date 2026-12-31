@@ -52,10 +52,10 @@ pub use messages::{
     LayoutError, LayoutLaunch, LayoutNode, LayoutView, LinkTargetView, LinkView, MAX_INSTALLED,
     MAX_LAYOUT_DEPTH, Modes, MouseEvent, MouseKind, MouseMode, NotificationView, NotifySourceView,
     OccasionView, OverviewRequest, OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace,
-    PaneAction, PaneLayer, PlacedView, ProgressView, ScratchView, ScreenColors, ServerMsg,
-    SessionId, SessionView, SplitDir, StatusView, TabContentView, TabId, TabView, TermUpdate,
-    TerminalId, TerminalView, UrgencyView, WindowId, WindowModeView, WorkspaceId, WorkspaceSummary,
-    WorkspaceTarget, WorkspaceView, needs_user,
+    PaneAction, PaneLayer, PlaceView, PlacedView, ProgressView, ScratchView, ScreenColors,
+    ServerMsg, SessionId, SessionView, SplitDir, StatusView, TabContentView, TabId, TabView,
+    TermUpdate, TerminalId, TerminalView, UrgencyView, WindowId, WindowModeView, WorkspaceId,
+    WorkspaceSummary, WorkspaceTarget, WorkspaceView, needs_user,
 };
 pub use messages::{
     AgentMessageView, DeliveryView, KindChangeView, KindView, MAX_AGENT_KINDS, MAX_AGENT_MESSAGES,
@@ -176,4 +176,5 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 ///   `DiscardMessage`, `SetTerminalMessages`, `SetAgentMessages` with `KindView::change`, and `AgentView::messages`.
 ///   Consent for them: `ConsentView::kind`, `ConsentView::file_exists`, `Consent::about` and `ServerMsg::ConsentWithdrawn`.
 /// - 67: every terminal view carries its title, in place of the Overview terminal's own title and the tab's folder.
-pub const PROTO_VERSION: u32 = 67;
+/// - 68: a terminal view can carry the place its front program works in, an ssh host or a database (#806).
+pub const PROTO_VERSION: u32 = 68;

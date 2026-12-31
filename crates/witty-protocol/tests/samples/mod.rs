@@ -159,6 +159,10 @@ fn terminal_view() -> TerminalView {
     view.agent = Some(agent);
     view.profile = Some(witty_protocol::WireName::cut("Claude Code here"));
     view.held_command = Some(witty_protocol::WireText::cut("npm run dev"));
+    view.place = Some(witty_protocol::PlaceView {
+        label: witty_protocol::WireName::cut("staging"),
+        heading: witty_protocol::WireName::cut("staging (psql)"),
+    });
     view
 }
 
