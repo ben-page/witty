@@ -108,7 +108,7 @@ prompt:
   or turns into **Gone quiet** after 30 seconds of silence.
 - **Disconnecting shows neither Done nor Failed**, because `ssh` ends with the result of your last remote command.
   The exception is an error of its own, such as a lost connection: if `ssh` exits with code 255 after 10 seconds or
-  more, the tab shows Failed.
+  more, the tab shows Failed. This needs [shell integration](shell-integration.md).
 - Status reports, bells and notifications from the host work as they do for a local program.
 
 A single remote command (`ssh build-box make`), a tunnel (`ssh -N`) and `ssh` with its input from a file or a pipe keep
@@ -122,12 +122,12 @@ reports in OSC 7501, the window title the program sets, then the folder.
 ### On another machine
 
 While `ssh` or `mosh` is in front, the tab says which host it is on. The host comes first, as you typed it but without
-the user name and port, so you can still read it on a narrow tab. The title set on the host follows, as in
-`build-box · htop`; it can also be a remote agent's session name. Without one, the tab says `build-box`. A title you
-gave the tab stays as it is. When you disconnect, the tab gets its local name back.
+the user name and port. It is the last part to be cut on a narrow tab, and the tooltip shows it in full. The title set
+on the host follows, as in `build-box · htop`; it can also be a remote agent's session name. Without one, the tab says
+`build-box`. A title you gave the tab stays as it is. When you disconnect, the tab gets its local name back.
 
 - **The name is where the command first connected.** A second `ssh` typed on that host doesn't change it.
-- **A script with another name can hide `ssh`.** If it works for more than a second before it starts `ssh`, Witty
+- **A script you type at the shell can hide `ssh`.** If it works for more than a second before it starts `ssh`, Witty
   doesn't recognise the host. If it is quicker, Witty does only when the script starts `ssh` with `exec`.
 
 The tab also [hides the local branch](workspaces.md#branch-label-and-repo-marker), and the
