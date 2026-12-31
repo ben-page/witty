@@ -20,6 +20,7 @@ use witty_protocol::ClientMsg;
 #[ignore = "needs a systemd user manager with the memory controller that counts memory kills (systemd 259)"]
 fn a_memory_kill_in_one_terminal_leaves_the_server_and_the_others_running() {
     require_keeper();
+    require_memory_kills();
     let tmp = tempfile::tempdir().expect("tempdir");
     let runtime = runtime_dir(tmp.path(), "run");
     let (started, stream, test_unit) = start_in_unit(tmp.path(), &runtime, &[]);
@@ -64,7 +65,7 @@ fn a_memory_kill_in_one_terminal_leaves_the_server_and_the_others_running() {
 }
 
 #[test]
-#[ignore = "needs a systemd user manager with the memory controller that counts memory kills (systemd 259)"]
+#[ignore = "needs a systemd user manager and cgroup v2"]
 fn the_server_outlives_the_unit_it_was_started_in() {
     require_keeper();
     let tmp = tempfile::tempdir().expect("tempdir");
@@ -94,7 +95,7 @@ fn the_server_outlives_the_unit_it_was_started_in() {
 
 /// The starter then places the server itself.
 #[test]
-#[ignore = "needs a systemd user manager with the memory controller that counts memory kills (systemd 259)"]
+#[ignore = "needs a systemd user manager and cgroup v2"]
 fn a_server_without_a_keeper_outlives_the_unit_it_was_started_in() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let runtime = runtime_dir(tmp.path(), "run");
@@ -121,7 +122,7 @@ fn a_server_without_a_keeper_outlives_the_unit_it_was_started_in() {
 
 /// The program forks at once, so a program that ran before it was placed would leave its child behind.
 #[test]
-#[ignore = "needs a systemd user manager with the memory controller that counts memory kills (systemd 259)"]
+#[ignore = "needs a systemd user manager and cgroup v2"]
 fn a_programs_children_are_in_its_terminals_scope() {
     require_keeper();
     let tmp = tempfile::tempdir().expect("tempdir");
@@ -146,7 +147,7 @@ fn a_programs_children_are_in_its_terminals_scope() {
 }
 
 #[test]
-#[ignore = "needs a systemd user manager with the memory controller that counts memory kills (systemd 259)"]
+#[ignore = "needs a systemd user manager and cgroup v2"]
 fn a_program_that_left_the_terminal_outlives_it() {
     require_keeper();
     let tmp = tempfile::tempdir().expect("tempdir");
@@ -186,7 +187,7 @@ fn a_program_that_left_the_terminal_outlives_it() {
 
 /// Logout stops the target a desktop's apps are part of, and with it these scopes.
 #[test]
-#[ignore = "needs a systemd user manager with the memory controller that counts memory kills (systemd 259)"]
+#[ignore = "needs a systemd user manager and cgroup v2"]
 fn scopes_end_with_what_the_server_is_part_of() {
     require_keeper();
     let tmp = tempfile::tempdir().expect("tempdir");

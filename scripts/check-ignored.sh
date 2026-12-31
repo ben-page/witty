@@ -18,9 +18,9 @@
 #   latency interactive Wayland desktop only. Needs PipeWire screen sharing, /dev/uinput and Alacritty.
 #         Builds the spike. Follow the capture prompt, then leave the keyboard and mouse alone.
 #   systemd witty-server-app's tests/memory_kill.rs (a memory kill in one terminal, and what the server and the
-#         terminals' programs outlive, on the real systemd user manager; needs systemd 259 and cgroup v2 with the
-#         memory controller, and fails naming what is missing; one test thread); builds witty-keeper first,
-#         which it needs beside witty-server
+#         terminals' programs outlive, on the real systemd user manager; needs cgroup v2, and for the memory kill
+#         also the memory controller and systemd 259; a test fails naming what it misses; one test thread); builds
+#         witty-keeper first, which it needs beside witty-server
 # Prints `<set>: Passed: N, Failed: M` per set, summed over its commands. Exit 0 when every command of every requested
 # set ran tests and none failed; 1 when a set failed, one of its commands ran zero tests (a filter that matches
 # nothing exits 0 in cargo; named), a build failed (named) or cargo failed; 2 on a bad argument or a missing

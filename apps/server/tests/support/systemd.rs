@@ -61,20 +61,23 @@ fn cgroup_dir(cgroup: &str) -> PathBuf {
     Path::new("/sys/fs/cgroup").join(cgroup.trim_start_matches('/'))
 }
 
-/// Fails, naming what is missing, unless `systemd-run --user` can start a unit whose memory can be limited and whose
-/// memory kills systemd counts. Starts nothing. Returns the socket of the user's bus.
+/// Fails, naming what is missing, unless `systemd-run --user` can start a unit, in cgroup v2. Starts nothing. Returns
+/// the socket of the user's bus.
 pub fn require_user_manager() -> PathBuf {
     let runtime =
         std::env::var_os("XDG_RUNTIME_DIR").expect("no XDG_RUNTIME_DIR in the environment");
     let bus = Path::new(&runtime).join("bus");
     assert!(bus.exists(), "no user bus at {}", bus.display());
     output_of("systemd-run", &["--version"]).unwrap_or_else(|e| panic!("no systemd-run: {e}"));
-    let show = ["--user", "show", "--value", "--property=ControlGroup"];
-    let cgroup =
-        output_of("systemctl", &show).unwrap_or_else(|e| panic!("no systemd user manager: {e}"));
-    let controllers = cgroup_dir(&cgroup).join("cgroup.controllers");
-    let controllers = std::fs::read_to_string(&controllers)
-        .unwrap_or_else(|e| panic!("no cgroup v2: read {}: {e}", controllers.display()));
+    manager_controllers();
+    bus
+}
+
+/// Fails, naming what is missing, unless the memory of a user unit can be limited and systemd counts its memory kills,
+/// beside what [`require_user_manager`] asks for. Starts nothing.
+pub fn require_memory_kills() {
+    require_user_manager();
+    let controllers = manager_controllers();
     assert!(
         controllers.split_whitespace().any(|c| c == "memory"),
         "the systemd user manager has no memory controller, only: {controllers}"
@@ -84,7 +87,16 @@ pub fn require_user_manager() -> PathBuf {
         !property("init.scope", MEMORY_KILLS).is_empty(),
         "this systemd does not count memory kills: no unit property {MEMORY_KILLS} (systemd 259 has it)"
     );
-    bus
+}
+
+/// The cgroup controllers the user manager has, separated by spaces.
+fn manager_controllers() -> String {
+    let show = ["--user", "show", "--value", "--property=ControlGroup"];
+    let cgroup =
+        output_of("systemctl", &show).unwrap_or_else(|e| panic!("no systemd user manager: {e}"));
+    let file = cgroup_dir(&cgroup).join("cgroup.controllers");
+    std::fs::read_to_string(&file)
+        .unwrap_or_else(|e| panic!("no cgroup v2: read {}: {e}", file.display()))
 }
 
 /// A property for [`start_in_unit`](super::keeper::start_in_unit): the service stays when no process is left in it, as
