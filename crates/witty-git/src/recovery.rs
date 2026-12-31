@@ -193,7 +193,12 @@ pub(crate) fn save_tip(task: &Task<'_>, old_oid: &str) -> Result<(), Problem> {
     if existing == format!("{name}\0{old_oid}\0\n").as_bytes() {
         return Ok(());
     }
-    if !existing.is_empty() {
+    // `for-each-ref` skips a symbolic ref whose target is missing, and Git 2.47 replaces one even when the
+    // expected old value is zero.
+    let symbolic = task
+        .read
+        .paths(&["symbolic-ref", "--quiet", &name], &[], 4096, true)?;
+    if !existing.is_empty() || symbolic.cut || !symbolic.bytes.is_empty() {
         return Err(Problem::new(
             "This recovery ref already points elsewhere. Inspect it in Git before proceeding.",
         ));
