@@ -29,7 +29,7 @@ Zed + delta was considered as an alternative and rejected. As far as we could te
 - Free-form **workspaces** (the equivalent of Zellij sessions) are the only grouping concept, with an optional auto workspace per repo. The Overview sub-groups terminals by worktree inside a workspace. Non-git terminals are handled gracefully.
 - Highly customizable through settings; any reasonable personal preference is a setting (e.g. scrolling vs. wrapping tabs).
 - Very good performance, verified against Alacritty (see §6).
-- Pluggable: launch profiles, agent adapters, context providers.
+- Extensible in-tree: launch profiles, agent adapters and context providers. Plugins are a deferred idea (§4.3).
 
 **Non-goals**
 - Multiplayer / shared workspaces and a web client.
@@ -40,6 +40,10 @@ Zed + delta was considered as an alternative and rejected. As far as we could te
 - Restoring process state across reboots (restore is browser-style, §9).
 - A general control CLI that runs commands, acts on windows or streams events (owner's decision, 2026-12-31). Agents use
   the MCP tools. The launch flags of `witty` stay.
+- A connection manager that stores passwords or keys. ssh hosts come from `~/.ssh/config`, and ssh signs in (owner's
+  decision, 2026-12-31).
+- Output triggers (#70), tmux control mode (#74), a cursor trail (#73), a visual bell, background blur and a theme
+  editor (owner's decision, 2026-12-31). Popular colour schemes are a backlog idea (#134).
 
 **Anti-goals (failure even if it "works")**
 - Heavy or sluggish: worse typing latency or throughput than mainstream GPU terminals, or noticeable idle CPU.
@@ -67,8 +71,8 @@ Zed + delta was considered as an alternative and rejected. As far as we could te
 - gpui (Zed): best text and ready-made docks, but heavier and its API is churning during the move to a standalone repo.
 - If the spike fails its targets, revisit (iced is the fallback).
 
-### 4.3 Plugins (v3)
-- **WASM plugins run in wasmtime, with Rust as the only officially supported SDK (CHOSEN)**, plus **declarative rules in the settings file** for simple cases. The sandbox is cross-platform with capability permissions and runs near native speed.
+### 4.3 Plugins (deferred, not scheduled: #20)
+- **WASM plugins run in wasmtime, with Rust as the only officially supported SDK (CHOSEN, for when plugins are built)**. Until then, agent adapters and context providers are built into Witty. The sandbox is cross-platform with capability permissions and runs near native speed.
 - Rejected: native Rust dylibs (no sandbox, unstable ABI); out-of-process plugins in any language (no cross-platform sandbox, and the owner doesn't want Python or Java plugins in the mix).
 - **Hard rule:** plugins are event-driven and never sit on the input or render path. Every call has a time limit. A slow plugin can delay a label update, never a keystroke.
 
@@ -418,24 +422,23 @@ Built ([ADR-0034](../../adr/0034-saved-workspace-layouts-and-restore.md); user g
   - Still missing after that → take it back to the owner before relaxing any §6 target.
 - Code is not kept by default.
 
-## 11. Version 3 — opening it up
-- WASM plugin host (wasmtime, typed interface via WIT/component model), Rust SDK, capability permissions shown to the user at install, time limits, event-driven only.
-- Plugin kinds: launch profiles (already config), **agent adapters**, **context providers**.
-- Context providers: ssh (remote host), postgres/other DB CLIs (engine · host · database). Their output drives tab labels **and** extra Overview sub-group arrangements inside a workspace (e.g. by host or by database).
-- Declarative settings-file rules for the easy cases (e.g. "process `psql` → label from `-d`").
-- Dedicated adapters for agents that don't emit OSC 7501 (Gemini CLI, Aider, Cursor CLI).
-- **Getting-started window** (my call to place it here; the owner said "eventually"). On first run it detects installed agents and offers their integrations (e.g. Claude hooks), explaining each change. It sets up shell integration, then picks font, theme and tab style. New users will just type `claude`, so the out-of-the-box experience depends on this.
-- Open scrollback in `$EDITOR`.
-- From other terminals (survey, 2026-12-06):
-  - Output triggers: regex rules that highlight, notify or set status (#70).
-  - Shell integration over ssh (#71).
-  - Appearance settings: minimum contrast, font features, visual bell, background blur (#72).
-  - Cursor trail animation, off by default (#73).
-  - tmux control mode (`tmux -CC`): remote tmux windows as Witty tabs (#74). This is a client feature; §4.1 rejects tmux only as Witty's own server.
-  - Command blocks: each command and its output as one unit, as in Warp (#115).
-  - [Inline images](../../user/inline-images.md) support direct Kitty graphics including animations, sixel and iTerm2
-    OSC 1337 (#56). The terminal retains bounded image data on reconnect. Windows decode it independently.
-    Server upgrades clear the images. Image commands cannot open local files, download data or use shared memory.
+## 11. Version 3 — ssh, databases and finishing touches
+- **Names for remote and database terminals (#806).** A tab names its ssh host, or its database's engine, host and
+  database, and the Overview can group by them inside a workspace. These are in-tree context providers. An idle remote
+  prompt doesn't show Working. Nothing is installed on the remote host.
+- **SSH hosts in the New Tab menu (#807),** read from `~/.ssh/config`. Witty stores no passwords or keys.
+- **Send Files, then Download (#808),** on an ssh tab. Witty runs the user's `scp` with the tab's host and options, and
+  asks ssh's sign-in questions in its own dialog. The copy is a second connection, so a host with a password or 2FA
+  asks again. There is no remote file browser.
+- **Failed commands (#115):** a red mark beside a command that failed, and a Previous Failed Command action. Commands
+  get no headers and don't collapse.
+- **Text settings (#72):** minimum contrast between text and background, and OpenType font features.
+- [Inline images](../../user/inline-images.md) support direct Kitty graphics including animations, sixel and iTerm2
+  OSC 1337 (#56). The terminal retains bounded image data on reconnect. Windows decode it independently.
+  Server upgrades clear the images. Image commands cannot open local files, download data or use shared memory.
+
+**Backlog, not scheduled:** WASM plugins (#20, §4.3), loading shell integration on a remote host (#71), adapters for
+more agents (#809), a getting-started window (#810) and opening scrollback in `$EDITOR` (#811).
 
 ## 11a. Later — Windows (after Linux is in good shape)
 - ConPTY via portable-pty, named-pipe IPC, PowerShell shell integration (required for folder tracking), Windows notifications and tray, and an installer.
