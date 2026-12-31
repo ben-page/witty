@@ -24,9 +24,11 @@ impl Model {
 /// Whether `title` is the command line that led to `place`: a shell shows it while the command runs, and that report
 /// can come after the program was seen in front.
 pub(super) fn is_command_line(title: &str, place: &Place) -> bool {
-    title
-        .strip_prefix(place.command())
-        .is_some_and(|rest| rest.starts_with(' '))
+    place.commands().any(|command| {
+        title
+            .strip_prefix(command)
+            .is_some_and(|rest| rest.starts_with(' '))
+    })
 }
 
 #[cfg(test)]
@@ -78,6 +80,36 @@ mod tests {
         assert_eq!(title(&m, t), ("ssh build-box", false));
         m.set_title(t, "sshfs".into());
         assert_eq!(title(&m, t), ("sshfs", true));
+    }
+
+    #[test]
+    fn a_command_line_is_the_shells_also_for_mosh() {
+        let (mut m, t) = one_terminal();
+        m.set_place(t, Some(ssh("build-box")));
+        for (text, places) in [
+            ("ssh build-box", false),
+            ("mosh build-box", false),
+            ("mosh", true),
+            ("moshpit", true),
+            ("psql staging", true),
+        ] {
+            m.set_title(t, text.into());
+            assert_eq!(title(&m, t), (text, places));
+        }
+        let program = "psql".to_owned();
+        let (host, database) = (None, Some("staging".to_owned()));
+        m.set_place(
+            t,
+            Some(Place::Database {
+                program,
+                host,
+                database,
+            }),
+        );
+        for (text, places) in [("psql staging", false), ("mosh build-box", true)] {
+            m.set_title(t, text.into());
+            assert_eq!(title(&m, t), (text, places));
+        }
     }
 
     #[test]

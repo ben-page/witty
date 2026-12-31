@@ -98,6 +98,12 @@ impl Place {
         }
     }
 
+    /// Every command that can get there: a place over ssh doesn't say whether mosh led to it.
+    pub(crate) fn commands(&self) -> impl Iterator<Item = &str> {
+        let mosh = matches!(self, Self::Ssh { .. }).then_some("mosh");
+        std::iter::once(self.command()).chain(mosh)
+    }
+
     /// The short name of the place.
     #[must_use]
     pub fn label(&self) -> String {
