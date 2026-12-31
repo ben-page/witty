@@ -7,7 +7,7 @@ use std::time::Instant;
 use crossbeam_channel::{Receiver, Sender, TryRecvError};
 use witty_agents::{ConnectionId, ControlCall, ControlSink, ReplySender};
 use witty_core::messaging::{
-    AgentProcess, Answer, Mailbox, MessageId, Party, QuestionId, SavedMailbox, SeenAgent,
+    AgentProcess, Answer, Mailbox, MessageId, Party, PartyId, QuestionId, SavedMailbox, SeenAgent,
     clean_name,
 };
 use witty_core::{AdapterId, AgentSessionId, CallerId, MessagingChange, TerminalId, UnixMillis};
@@ -504,6 +504,7 @@ impl Messages {
         a.seen = Some(seen.clone());
         let process = a.process;
         let p = self.mailbox.agent_seen(seen, now);
+        self.forget_sessions_shown_elsewhere();
         self.touch();
         let Some(process) = process else {
             return;
@@ -515,6 +516,28 @@ impl Messages {
         self.waiters.dismiss(&Refusal::not_the_agent(), |w| {
             w.terminal == t && w.process != process
         });
+    }
+
+    /// An agent keeps the last session it was seen with while it shows none, as for a moment in a rename. It does not
+    /// when another terminal's agent has that session now, or a message for one would reach the other.
+    fn forget_sessions_shown_elsewhere(&mut self) {
+        let shows_none = self
+            .agents
+            .iter()
+            .filter(|(_, a)| a.detected && a.session.is_none());
+        let taken: Vec<PartyId> = shows_none
+            .filter_map(|(t, a)| {
+                let p = self.mailbox.party_at(*t)?;
+                let kept = p.session.as_ref().filter(|_| p.adapter == a.adapter)?;
+                let mut others = self.agents.values().filter(|o| o.adapter == a.adapter);
+                others
+                    .any(|o| o.session.as_ref() == Some(kept))
+                    .then_some(p.id)
+            })
+            .collect();
+        for p in taken {
+            self.mailbox.forget_session(p);
+        }
     }
 
     /// Terminal `t` closed.

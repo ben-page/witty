@@ -102,6 +102,13 @@ impl Mailbox {
         id
     }
 
+    /// The session that party `p` is known by turned out to be another agent's. It has none until its own is seen.
+    pub fn forget_session(&mut self, p: PartyId) {
+        if let Some(e) = self.parties.get_mut(&p) {
+            e.party.session = None;
+        }
+    }
+
     /// Makes the parties in `same` one: `party`, which is open.
     fn open_as(&mut self, same: &BTreeSet<PartyId>, party: Party) {
         for old in same.iter().filter(|p| **p != party.id) {

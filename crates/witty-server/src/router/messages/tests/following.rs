@@ -1,7 +1,7 @@
 //! What is saved, and what a server that ends or takes over does with it.
 
 use super::rig::*;
-use witty_agents::ControlRequest;
+use witty_agents::{ControlReply, ControlRequest};
 use witty_core::AgentEvent;
 use witty_core::messaging::{Delivery, Undelivered};
 use witty_protocol::ClientMsg;
@@ -56,6 +56,64 @@ fn nothing_is_saved_while_messages_are_off() {
     rig.pair();
     rig.saved();
     assert_eq!(rig.kept.0.lock().len(), before);
+}
+
+/// The agent host took it from one terminal, whose title or hook did not mean it, for the one that shows it.
+#[test]
+fn a_session_that_turns_out_to_be_another_terminals_is_that_ones() {
+    for taken_first in [true, false] {
+        let mut rig = Rig::new();
+        let a = rig.agent(CODEX, 1, "Encounters");
+        let b = rig.open(CODEX, 2);
+        let thread = Who { pid: a.pid, ..b };
+        let cleared = AgentEvent::SessionCleared {
+            terminal: a.terminal,
+        };
+        if taken_first {
+            rig.event(cleared.clone());
+        }
+        rig.detect(b, "Level map");
+        rig.event(AgentEvent::Session {
+            terminal: b.terminal,
+            session: thread.session(),
+        });
+        if !taken_first {
+            rig.event(cleared);
+        }
+        let caller = thread.caller();
+        let mut sent = rig.send(
+            b.process(),
+            &ControlRequest::Send {
+                caller: caller.clone(),
+                to: "Encounters".to_owned(),
+                text: "hello".to_owned(),
+            },
+            at(0),
+        );
+        let sent = recv(&mut sent);
+        assert!(matches!(sent, ControlReply::Sent { .. }), "{sent:?}");
+        // The other one reads its mail once its own session is known.
+        let ControlReply::Messages { messages } =
+            rig.ask(b, &ControlRequest::Read { caller }, at(0))
+        else {
+            panic!("no messages")
+        };
+        assert!(messages.is_empty(), "{messages:?}");
+        rig.h.tick(at(60_000));
+        assert_eq!(rig.wakes(), [], "nobody knows whom to wake there");
+        let own = Who { pid: 700, ..a };
+        rig.event(AgentEvent::Session {
+            terminal: a.terminal,
+            session: own.session(),
+        });
+        let caller = own.caller();
+        let ControlReply::Messages { messages } =
+            rig.ask(a, &ControlRequest::Read { caller }, at(60_000))
+        else {
+            panic!("no messages")
+        };
+        assert_eq!(messages.len(), 1);
+    }
 }
 
 /// The terminals that end for a restart come back, so what waits for their agents is kept.
