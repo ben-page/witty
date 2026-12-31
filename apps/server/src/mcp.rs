@@ -330,8 +330,8 @@ impl Session {
             "jsonrpc": "2.0", "id": id, "method": "elicitation/create",
             "params": {"message": question, "requestedSchema": form()},
         }));
-        // Cancelled since it had its id: the question may have been taken back before the client had it.
-        if !self.calls.is_open(key) {
+        // Cancelled while it was sent. Taken back only now, as a client ignores that for a dialog it does not have yet.
+        if !self.calls.sent(key, &id) {
             self.take_back(&id);
         }
         true

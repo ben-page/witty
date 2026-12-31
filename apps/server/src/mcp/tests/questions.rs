@@ -221,6 +221,118 @@ fn a_cancelled_call_closes_its_control_connection() {
     client.result(4);
 }
 
+/// Where [`HoldsDialog`] stops.
+#[derive(Clone, Copy, Debug)]
+enum Hold {
+    BeforeTheDialog,
+    AfterTheDialog,
+}
+
+/// Stops the thread that writes a dialog, right before or after the client has it, until the test lets it go on.
+struct HoldsDialog {
+    pipe: PipeWriter,
+    hold: Hold,
+    held: Sender<()>,
+    go_on: Receiver<()>,
+}
+
+impl Write for HoldsDialog {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let stop = || {
+            self.held.send(()).unwrap();
+            self.go_on.recv_timeout(WAIT).unwrap();
+        };
+        let dialog = String::from_utf8_lossy(bytes).contains("elicitation/create");
+        if dialog && matches!(self.hold, Hold::BeforeTheDialog) {
+            stop();
+        }
+        self.pipe.write_all(bytes)?;
+        if dialog && matches!(self.hold, Hold::AfterTheDialog) {
+            stop();
+        }
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.pipe.flush()
+    }
+}
+
+#[test]
+fn a_question_cancelled_while_it_is_sent_is_taken_back_once() {
+    let witty = Witty::start();
+    for hold in [Hold::BeforeTheDialog, Hold::AfterTheDialog] {
+        let (held, stopped) = unbounded();
+        let (release, go_on) = unbounded();
+        let holds = |pipe| HoldsDialog {
+            pipe,
+            hold,
+            held,
+            go_on,
+        };
+        let mut client = Client::through(holds, witty.claude(), LONG);
+        client.request(
+            0,
+            "initialize",
+            &json!({"capabilities": {"elicitation": {}}}),
+        );
+        assert_eq!(client.next()["id"], 0);
+        client.send_message(1);
+        let call = witty.next();
+        ask(&call);
+        stopped.recv_timeout(WAIT).unwrap();
+        client.send(&json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 1}}));
+        // The cancel has been carried out.
+        assert!(ends(&call));
+        release.send(()).unwrap();
+        let dialog = client.dialog();
+        client.withdrawn(&dialog);
+        client.sync();
+        client.close();
+        let more: Vec<Value> = client.lines.iter().collect();
+        assert_eq!(more, [json!(null); 0], "{hold:?}");
+    }
+}
+
+/// The three orders in which a question's sender and a cancel can meet, and an answer that comes first.
+#[test]
+fn a_question_has_one_take_back() {
+    let begin = |calls: &OpenCalls| {
+        let Ok((key, _)) = calls.begin(&json!(1)) else {
+            panic!("the call did not begin");
+        };
+        key
+    };
+    let cancel = |calls: &OpenCalls| calls.cancel(&json!(1));
+
+    let calls = OpenCalls::default();
+    let key = begin(&calls);
+    assert_eq!(cancel(&calls), None);
+    assert_eq!(calls.ask(key), None, "cancelled before it was asked");
+
+    let key = begin(&calls);
+    let question = calls.ask(key).unwrap();
+    assert_eq!(cancel(&calls), None, "still being sent");
+    assert!(!calls.sent(key, &question), "its sender takes it back");
+
+    let key = begin(&calls);
+    let question = calls.ask(key).unwrap();
+    assert!(calls.sent(key, &question));
+    assert_eq!(cancel(&calls), Some(question));
+
+    // The end of stdin cancels as a client does.
+    let key = begin(&calls);
+    let question = calls.ask(key).unwrap();
+    assert_eq!(calls.cancel_all(), [""; 0]);
+    assert!(!calls.sent(key, &question));
+
+    let key = begin(&calls);
+    let question = calls.ask(key).unwrap();
+    calls.answer(&question, Some("decline"));
+    assert_eq!(cancel(&calls), None);
+    assert!(calls.sent(key, &question), "an answered question has ended");
+}
+
 #[test]
 fn a_call_that_waits_to_be_sent_again_can_be_cancelled() {
     let witty = Witty::start();

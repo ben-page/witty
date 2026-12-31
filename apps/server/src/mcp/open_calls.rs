@@ -54,6 +54,8 @@ struct Inner {
     calls: Vec<OpenCall>,
     last_key: u64,
     last_question: u64,
+    /// Questions whose calls were cancelled before the client had been sent them.
+    withdrawn: Vec<String>,
 }
 
 struct OpenCall {
@@ -64,18 +66,14 @@ struct OpenCall {
     _open: Sender<Infallible>,
     connection: Option<ControlCloser>,
     asked: Asked,
-    /// The open question's id.
-    question: Option<String>,
+    question: Option<Question>,
 }
 
-impl OpenCall {
-    /// Closes the call's connection and gives its open question.
-    fn cut(self) -> Option<String> {
-        if let Some(connection) = self.connection {
-            connection.close();
-        }
-        self.question
-    }
+/// A question without an answer.
+struct Question {
+    id: String,
+    /// The client has been sent it.
+    sent: bool,
 }
 
 impl OpenCalls {
@@ -115,21 +113,33 @@ impl OpenCalls {
         })
     }
 
-    /// Whether call `key` was neither finished nor cancelled.
-    pub(super) fn is_open(&self, key: CallKey) -> bool {
-        self.lock().call(key).is_some()
-    }
-
-    /// Opens a question for call `key` and gives its id; `None` when the call was cancelled.
+    /// Opens a question for call `key` and gives its id; `None` when the call was cancelled. The caller sends it to
+    /// the client, then says so with [`sent`](Self::sent).
     pub(super) fn ask(&self, key: CallKey) -> Option<String> {
         let mut inner = self.lock();
         let number = inner.last_question + 1;
         let call = inner.call(key)?;
         let id = format!("witty-{number}");
         call.asked = Asked::Open;
-        call.question = Some(id.clone());
+        call.question = Some(Question {
+            id: id.clone(),
+            sent: false,
+        });
         inner.last_question = number;
         Some(id)
+    }
+
+    /// The client has been sent `question` of call `key`. False when the call was cancelled meanwhile: the caller then
+    /// takes the question back.
+    pub(super) fn sent(&self, key: CallKey, question: &str) -> bool {
+        let mut inner = self.lock();
+        if let Some(open) = inner.call(key).and_then(|c| c.question.as_mut()) {
+            open.sent = true;
+        }
+        let withdrawn = inner.withdrawn.iter().position(|q| q == question);
+        withdrawn
+            .map(|at| inner.withdrawn.swap_remove(at))
+            .is_none()
     }
 
     /// Passes the user's answer to `question` on to Witty. With no `action` the user was not asked, so the question is
@@ -138,7 +148,8 @@ impl OpenCalls {
         let connection = {
             let mut inner = self.lock();
             let mut calls = inner.calls.iter_mut();
-            let Some(call) = calls.find(|c| c.question.as_deref() == Some(question)) else {
+            let Some(call) = calls.find(|c| c.question.as_ref().is_some_and(|q| q.id == question))
+            else {
                 return;
             };
             call.question = None;
@@ -168,7 +179,7 @@ impl OpenCalls {
         };
         Ended {
             asked: std::mem::replace(&mut call.asked, Asked::No),
-            open: call.question.take(),
+            open: call.question.take().map(|q| q.id),
         }
     }
 
@@ -180,22 +191,37 @@ impl OpenCalls {
     }
 
     /// Cancels the call the client names `id`: closes its connection, so that Witty ends what is open there, and gives
-    /// the question to take back.
+    /// the question to take back. One that is still being sent is taken back by its sender ([`sent`](Self::sent)).
     pub(super) fn cancel(&self, id: &Value) -> Option<String> {
         let mut inner = self.lock();
         let at = inner.calls.iter().position(|c| c.id == *id)?;
-        inner.calls.swap_remove(at).cut()
+        let call = inner.calls.swap_remove(at);
+        inner.cut(call)
     }
 
-    /// Cancels every call and gives the questions to take back.
+    /// Cancels every call and gives the questions to take back, as [`cancel`](Self::cancel) does.
     pub(super) fn cancel_all(&self) -> Vec<String> {
-        let calls = std::mem::take(&mut self.lock().calls);
-        calls.into_iter().filter_map(OpenCall::cut).collect()
+        let mut inner = self.lock();
+        let calls = std::mem::take(&mut inner.calls);
+        calls.into_iter().filter_map(|c| inner.cut(c)).collect()
     }
 }
 
 impl Inner {
     fn call(&mut self, key: CallKey) -> Option<&mut OpenCall> {
         self.calls.iter_mut().find(|c| c.key == key)
+    }
+
+    /// Closes the connection of `call` and gives its open question if the client has been sent it.
+    fn cut(&mut self, call: OpenCall) -> Option<String> {
+        if let Some(connection) = call.connection {
+            connection.close();
+        }
+        let question = call.question?;
+        if question.sent {
+            return Some(question.id);
+        }
+        self.withdrawn.push(question.id);
+        None
     }
 }
