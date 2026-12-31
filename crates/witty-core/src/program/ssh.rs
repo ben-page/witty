@@ -2,9 +2,8 @@
 
 use super::{ForegroundCommand, Place, ProgramFact, ProgramProvider, Prompt};
 
-/// The program names answered for.
-const NAMES: [&str; 2] = [SSH, MOSH_CLIENT];
 const SSH: &str = "ssh";
+const MOSH: &str = "mosh";
 const MOSH_CLIENT: &str = "mosh-client";
 
 /// ssh's exit code for its own errors, such as a lost connection; any other is the remote command's.
@@ -14,16 +13,46 @@ const SSH_ERROR: i32 = 255;
 const SSH_FLAGS: &str = "246ACKMXYZagkqsvxy";
 /// ssh's options with a value, attached or in the next argument.
 const SSH_VALUES: &str = "BbcDEeFIiJLlmOoPpQRSWw";
-/// The wrapper's long options whose value can't hold a space.
-const MOSH_VALUES: [&str; 5] = [
-    "--port",
-    "--predict",
-    "--family",
-    "--bind-server",
-    "--experimental-remote-ip",
+
+/// What follows an option of the `mosh` wrapper.
+#[derive(Clone, Copy)]
+enum MoshOption {
+    /// Nothing.
+    Flag,
+    /// A value that can't hold a space.
+    Word,
+    /// A value that can hold spaces.
+    Words,
+    /// Nothing: the wrapper prints something and connects nowhere.
+    Prints,
+}
+
+/// The wrapper's options (`scripts/mosh.pl`, mosh 1.3.2 to 1.4.0). A value is attached with `=` or is the next argument.
+const MOSH_OPTIONS: [(&str, MoshOption); 21] = [
+    ("-a", MoshOption::Flag),
+    ("-n", MoshOption::Flag),
+    ("-4", MoshOption::Flag),
+    ("-6", MoshOption::Flag),
+    ("-o", MoshOption::Flag),
+    ("--predict-overwrite", MoshOption::Flag),
+    ("--ssh-pty", MoshOption::Flag),
+    ("--no-ssh-pty", MoshOption::Flag),
+    ("--init", MoshOption::Flag),
+    ("--no-init", MoshOption::Flag),
+    ("-p", MoshOption::Word),
+    ("--port", MoshOption::Word),
+    ("--predict", MoshOption::Word),
+    ("--family", MoshOption::Word),
+    ("--bind-server", MoshOption::Word),
+    ("--experimental-remote-ip", MoshOption::Word),
+    ("--ssh", MoshOption::Words),
+    ("--server", MoshOption::Words),
+    ("--client", MoshOption::Words),
+    ("--help", MoshOption::Prints),
+    ("--version", MoshOption::Prints),
 ];
 
-/// Recognises ssh, and the `mosh-client` that the `mosh` wrapper becomes.
+/// Recognises ssh, the `mosh` wrapper while it connects, and the `mosh-client` it becomes.
 pub struct SshProvider;
 
 impl ProgramProvider for SshProvider {
@@ -32,12 +61,13 @@ impl ProgramProvider for SshProvider {
     }
 
     fn recognise(&self, command: &ForegroundCommand) -> Option<ProgramFact> {
-        let name = NAMES.into_iter().find(|name| *name == command.name)?;
-        let args = command.args_of(name);
-        let mut fact = if name == SSH {
-            ssh(args)?
-        } else {
-            mosh_client(args)
+        let mut fact = match command.name.as_str() {
+            SSH => ssh(command.args_of(SSH))?,
+            MOSH => mosh(command.args_of(MOSH))?,
+            // The wrapper's first line runs perl through `env`, so its process has perl's name.
+            "perl" => mosh(script_args(&command.argv, MOSH)?)?,
+            MOSH_CLIENT => mosh_client(command.args_of(MOSH_CLIENT)),
+            _ => return None,
         };
         if !command.stdin_is_terminal {
             fact.prompt = None;
@@ -134,49 +164,88 @@ fn host_of(destination: &str) -> Option<String> {
     (!host.is_empty() && !host.contains(char::is_control)).then_some(host)
 }
 
-/// What `mosh-client` says. It is at a prompt whatever it runs, and its exit code means nothing.
+/// The arguments of `script`, if that is what the interpreter at the start of `line` runs.
+fn script_args<'a>(line: &'a [String], script: &str) -> Option<&'a [String]> {
+    let (file, args) = line.get(1..)?.split_first()?;
+    (file.rsplit('/').next() == Some(script)).then_some(args)
+}
+
+/// What the `mosh` wrapper says, or `None` when it connects nowhere. It keeps its process when it becomes
+/// `mosh-client`, so it answers the same.
+fn mosh(args: &[String]) -> Option<ProgramFact> {
+    match mosh_destination(args.iter().map(String::as_str), false) {
+        MoshDestination::Nowhere => None,
+        MoshDestination::Unknown => Some(at_mosh(None)),
+        MoshDestination::Host(host) => Some(at_mosh(host_of(host))),
+    }
+}
+
+/// What `mosh-client` says. The wrapper starts it as `mosh-client "-# ARGS |" IP PORT`, with `ARGS` its own
+/// arguments joined by spaces.
 fn mosh_client(args: &[String]) -> ProgramFact {
+    let original = args
+        .first()
+        .and_then(|arg| arg.strip_prefix("-# ")?.strip_suffix(" |"));
+    at_mosh(
+        original.and_then(|line| match mosh_destination(line.split(' '), true) {
+            MoshDestination::Host(host) => host_of(host),
+            MoshDestination::Nowhere | MoshDestination::Unknown => None,
+        }),
+    )
+}
+
+/// mosh is at a prompt whatever it runs, and its exit code means nothing.
+fn at_mosh(host: Option<String>) -> ProgramFact {
     ProgramFact {
-        place: mosh_host(args).map(|host| Place::Ssh { host }),
+        place: host.map(|host| Place::Ssh { host }),
         prompt: Some(Prompt::default()),
     }
 }
 
-/// The host typed to the `mosh` wrapper, which starts the client as `mosh-client "-# ARGS |" IP PORT`,
-/// with `ARGS` its own arguments joined by spaces (`scripts/mosh.pl`, mosh 1.3.2 to 1.4.0).
-///
-/// The quoting is lost, so an option whose value may hold spaces (`--ssh`, `--server`, `--client`)
-/// gives no host, and so does an option not listed here: it may be followed by its value.
-fn mosh_host(args: &[String]) -> Option<String> {
-    let original = args.first()?.strip_prefix("-# ")?.strip_suffix(" |")?;
-    let mut words = original.split(' ');
+/// Where a `mosh` command line leads.
+enum MoshDestination<'a> {
+    /// `[user@]host`, as typed.
+    Host(&'a str),
+    /// It can't be told apart.
+    Unknown,
+    /// It names no host, or only prints something.
+    Nowhere,
+}
+
+/// Reads the wrapper's arguments up to the host. In a line that was `joined` by spaces the quoting is lost, so an
+/// option whose value may hold spaces hides the host. So does an option not listed here: it may be followed by its
+/// value.
+fn mosh_destination<'a>(
+    mut words: impl Iterator<Item = &'a str>,
+    joined: bool,
+) -> MoshDestination<'a> {
     while let Some(word) = words.next() {
-        match word {
-            "--" => return host_of(words.next()?),
-            "-a"
-            | "-n"
-            | "-4"
-            | "-6"
-            | "-o"
-            | "--predict-overwrite"
-            | "--ssh-pty"
-            | "--no-ssh-pty"
-            | "--init"
-            | "--no-init" => {}
-            _ if word == "-p" || MOSH_VALUES.contains(&word) => {
-                words.next()?;
-            }
-            // A value attached with `=`.
-            _ if word.starts_with('-') => {
-                let (option, _) = word.split_once('=')?;
-                if !MOSH_VALUES.contains(&option) {
-                    return None;
+        if word == "--" {
+            break;
+        }
+        if !word.starts_with('-') {
+            return MoshDestination::Host(word);
+        }
+        let (name, attached) = match word.split_once('=') {
+            Some((name, _)) => (name, true),
+            None => (word, false),
+        };
+        let known = MOSH_OPTIONS.iter().find(|(option, _)| *option == name);
+        match known.map(|(_, takes)| *takes) {
+            Some(MoshOption::Flag) if !attached => {}
+            Some(MoshOption::Prints) if !attached => return MoshDestination::Nowhere,
+            Some(MoshOption::Words) if joined => return MoshDestination::Unknown,
+            Some(MoshOption::Word | MoshOption::Words) => {
+                if !attached {
+                    words.next();
                 }
             }
-            _ => return host_of(word),
+            _ => return MoshDestination::Unknown,
         }
     }
-    None
+    words
+        .next()
+        .map_or(MoshDestination::Nowhere, MoshDestination::Host)
 }
 
 #[cfg(test)]
@@ -293,7 +362,7 @@ mod tests {
 
     #[test]
     fn other_programs_are_not_ssh() {
-        for name in ["ssh-keygen", "scp", "mosh", "sshd"] {
+        for name in ["ssh-keygen", "scp", "mosh-server", "sshd", "perl"] {
             assert_eq!(
                 SshProvider.recognise(&command(name, &[name, "build-box"])),
                 None,
@@ -305,7 +374,7 @@ mod tests {
 
     #[test]
     fn every_name_answered_for_runs_elsewhere() {
-        for name in NAMES {
+        for name in [super::SSH, MOSH, MOSH_CLIENT] {
             assert!(runs_elsewhere(name, [name]), "{name}");
             let argv = [name, "build-box"];
             assert!(
@@ -359,5 +428,85 @@ mod tests {
             SshProvider.recognise(&by_hand),
             Some(fact(None, Some(Prompt::default())))
         );
+    }
+
+    const MOSH_PROMPT: Option<Prompt> = Some(Prompt { failure_exit: None });
+
+    /// The `mosh` wrapper, a perl script, run with `args`: as its first line starts it, and as a distribution's that
+    /// names perl's own path does.
+    fn wrapper(args: &[&str]) -> Option<ProgramFact> {
+        let [by_env, by_path] =
+            [("perl", "perl"), ("mosh", "/usr/bin/perl")].map(|(name, perl)| {
+                let line = [&[perl, "/usr/bin/mosh"], args].concat();
+                SshProvider.recognise(&command(name, &line))
+            });
+        assert_eq!(by_env, by_path, "{args:?}");
+        by_env
+    }
+
+    #[test]
+    fn the_mosh_wrapper_names_the_host_while_it_connects() {
+        for args in [
+            &["build-box"][..],
+            &["me@build-box"],
+            &["-a", "-4", "-o", "--no-init", "build-box"],
+            &["-p", "60001", "--predict", "never", "build-box"],
+            &["-p=60001", "--family=inet", "build-box"],
+            &["build-box", "tmux", "attach"],
+            &["build-box", "--", "htop", "--help"],
+            &["--", "build-box"],
+            // Its arguments are still apart, so a value may hold spaces.
+            &["--ssh=ssh -p 2222", "build-box"],
+            &["--ssh", "ssh -p 2222", "build-box"],
+            &["--server=LANG=C mosh-server", "build-box"],
+            &["--client", "/opt/my tools/mosh-client", "build-box"],
+            // A value may start with a dash.
+            &["--ssh", "--help", "build-box"],
+        ] {
+            let expected = Some(fact(Some("build-box"), MOSH_PROMPT));
+            assert_eq!(wrapper(args), expected, "{args:?}");
+        }
+    }
+
+    #[test]
+    fn a_mosh_wrapper_with_an_unknown_option_has_no_place() {
+        for args in [
+            &["--pred", "never", "build-box"][..],
+            &["--local", "build-box"],
+            &["--init=1", "build-box"],
+        ] {
+            assert_eq!(wrapper(args), Some(fact(None, MOSH_PROMPT)), "{args:?}");
+        }
+    }
+
+    #[test]
+    fn a_mosh_wrapper_that_connects_nowhere_says_nothing() {
+        for args in [
+            &[][..],
+            &["--help"],
+            &["--version"],
+            &["-a", "--help", "build-box"],
+            &["-p"],
+            &["-p", "60001"],
+            &["--ssh=ssh"],
+            &["--"],
+        ] {
+            assert_eq!(wrapper(args), None, "{args:?}");
+        }
+    }
+
+    #[test]
+    fn perl_is_the_mosh_wrapper_only_when_it_runs_it() {
+        for argv in [
+            &["perl", "/usr/bin/other", "mosh", "build-box"][..],
+            &["perl", "-e", "1", "mosh", "build-box"],
+            &["perl"],
+        ] {
+            assert_eq!(
+                SshProvider.recognise(&command("perl", argv)),
+                None,
+                "{argv:?}"
+            );
+        }
     }
 }
