@@ -24,6 +24,8 @@
 //!   by the filter or the search. A repository is one id, so its worktrees are never compared with each other.
 //! - A heading inside a card: every worktree of that card's tabs ([`WorktreeLabels`]), hidden terminals' included.
 //!
+//! A terminal on an ssh host or a database counts for none of them: its folder is not where it works.
+//!
 //! So filtering, searching and folding never change a label.
 
 use std::borrow::Cow;
@@ -200,9 +202,8 @@ impl<'a> WorktreeLabels<'a> {
         ))
     }
 
-    /// The label of `c`'s worktree; its path when it was not among those compared.
-    pub(crate) fn get<'s>(&'s self, c: &'s ContextView) -> &'s str {
-        let key = worktree_key(c);
+    /// The label of the worktree `key` (see [`worktree_key`]); its path when it was not among those compared.
+    pub(crate) fn get<'s>(&'s self, key: &'s str) -> &'s str {
         self.0.get(key).map_or(key, String::as_str)
     }
 }

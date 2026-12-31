@@ -124,7 +124,7 @@ pub struct TerminalView {
     /// Most relevant active progress report, independent of attention.
     pub progress: Option<ProgressView>,
     /// Where its front program works, when that is not this machine. Its context and folder are then still the local
-    /// ones ([`local_context`](Self::local_context)).
+    /// ones ([`local_context`](Self::local_context), [`local_cwd`](Self::local_cwd)).
     pub place: Option<PlaceView>,
 }
 
@@ -477,6 +477,12 @@ impl TerminalView {
         self.context.as_ref().filter(|_| self.place.is_none())
     }
 
+    /// Its working folder, unless its front program works elsewhere: the folder is on this machine.
+    #[must_use]
+    pub fn local_cwd(&self) -> Option<&str> {
+        self.cwd.as_deref().filter(|_| self.place.is_none())
+    }
+
     /// The agent the user is asked about here: whether this terminal's agent may go on exchanging messages with it.
     #[must_use]
     pub fn asking(&self) -> Option<&WireName> {
@@ -652,13 +658,15 @@ mod tests {
     }
 
     #[test]
-    fn a_terminal_elsewhere_has_no_local_context() {
+    fn a_terminal_elsewhere_has_no_local_context_or_folder() {
         use super::{ContextView, PlaceView, TerminalView};
         let mut view = TerminalView::default();
-        assert_eq!(view.local_context(), None);
+        assert_eq!((view.local_context(), view.local_cwd()), (None, None));
         view.context = Some(ContextView::default());
+        view.cwd = crate::WirePath::new("/work/app");
         assert_eq!(view.local_context(), view.context.as_ref());
+        assert_eq!(view.local_cwd(), Some("/work/app"));
         view.place = Some(PlaceView::default());
-        assert_eq!(view.local_context(), None);
+        assert_eq!((view.local_context(), view.local_cwd()), (None, None));
     }
 }

@@ -20,12 +20,12 @@ fn in_clone(t: OverviewTerminal, folder: &str) -> OverviewTerminal {
 }
 
 /// A workspace `name` in window `id`, with one tab holding `terms`.
-fn one_tab(id: u64, name: &str, terms: Vec<OverviewTerminal>) -> OverviewWorkspace {
+pub(super) fn one_tab(id: u64, name: &str, terms: Vec<OverviewTerminal>) -> OverviewWorkspace {
     ws(id, name, Some(id), None, vec![tab(id * 10, "a", terms)])
 }
 
 /// The repo lines of the workspace rows in `r`.
-fn repo_lines(r: &[Row]) -> Vec<&str> {
+pub(super) fn repo_lines(r: &[Row]) -> Vec<&str> {
     r.iter()
         .filter_map(|row| match row {
             Row::Workspace { repo_line, .. } => Some(repo_line.as_str()),
@@ -35,7 +35,7 @@ fn repo_lines(r: &[Row]) -> Vec<&str> {
 }
 
 /// The worktree headings in `r`.
-fn headings(r: &[Row]) -> Vec<&str> {
+pub(super) fn headings(r: &[Row]) -> Vec<&str> {
     r.iter()
         .filter_map(|row| match row {
             Row::Group { label, .. } => Some(label.as_str()),
@@ -45,7 +45,7 @@ fn headings(r: &[Row]) -> Vec<&str> {
 }
 
 /// The workspace grouping of `v` cut by `opts`, in window 1.
-fn listed(v: &OverviewView, opts: &ListOptions) -> Vec<Row> {
+pub(super) fn listed(v: &OverviewView, opts: &ListOptions) -> Vec<Row> {
     rows(
         v,
         &[],
@@ -57,7 +57,7 @@ fn listed(v: &OverviewView, opts: &ListOptions) -> Vec<Row> {
 }
 
 /// The workspace grouping searched for `query`.
-fn searched(query: &str) -> ListOptions {
+pub(super) fn searched(query: &str) -> ListOptions {
     ListOptions {
         query: query.to_owned(),
         ..workspace_list(StateFilter::All)

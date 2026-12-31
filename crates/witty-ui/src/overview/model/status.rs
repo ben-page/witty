@@ -84,7 +84,7 @@ fn closed_rows(closed: &[SessionView], query: &str, collapsed: &Collapsed, out: 
     let searching = !query.is_empty();
     let sessions: Vec<&SessionView> = closed
         .iter()
-        .filter(|s| super::matches(query, &s.title, "", s.cwd.as_deref(), None))
+        .filter(|s| super::matches(query, [Some(&*s.title), s.cwd.as_deref()]))
         .collect();
     if sessions.is_empty() {
         return;

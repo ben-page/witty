@@ -132,14 +132,15 @@ pub enum Row {
         /// Its terminals are hidden.
         collapsed: bool,
     },
-    /// A sub-group of a workspace's terminals: one worktree, when the
-    /// workspace's terminals are in more than one.
+    /// A sub-group of a workspace's terminals: one worktree, or one ssh host or
+    /// database, when the workspace's terminals are in more than one.
     Group {
         /// The worktree's folder name (the repository's name for a bare one),
         /// or the end of its path when another in the workspace has that
-        /// name.
+        /// name; a host's or database's own heading.
         label: String,
-        /// Representative terminal for Open Git in this window.
+        /// Representative terminal for Open Git in this window; none for a host
+        /// or database.
         git: Option<(WorkspaceId, TerminalId)>,
     },
     /// A status heading of the status grouping (not selectable).
@@ -168,7 +169,8 @@ pub enum Row {
         title: String,
         /// Its workspace's name.
         ws_name: String,
-        /// Its working directory.
+        /// Its working directory; none on another host or a database, as its
+        /// branch.
         folder: Option<String>,
         /// The status it is listed under: Needs you while its agent asks the user.
         status: StatusView,

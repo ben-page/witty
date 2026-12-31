@@ -1,11 +1,11 @@
 //! The list by workspace: each workspace's section with its terminals,
-//! sub-grouped by worktree, and the repo line of a workspace's header
+//! sub-grouped by worktree, host or database, and the repo line of a workspace's header
 //! (Recently closed is in the status view). A child of `model`, so it
 //! reaches the row builders there.
 
 use std::collections::{HashMap, HashSet};
 
-use witty_protocol::{ContextView, OverviewTerminal, OverviewWorkspace, WindowId};
+use witty_protocol::{ContextView, OverviewTerminal, OverviewWorkspace, TerminalView, WindowId};
 
 use super::{Entry, SCRATCH_TITLE, terminal_matches, terminal_row, terminal_title};
 use crate::context::{RepoLabels, WorktreeLabels, branch_label, worktree_key};
@@ -46,7 +46,7 @@ pub(super) fn workspace_view(
             tab_contexts(ws).chain(
                 ws.scratch_terminal
                     .iter()
-                    .filter_map(|t| t.view.context.as_ref()),
+                    .filter_map(|t| t.view.local_context()),
             )
         })),
     };
@@ -59,12 +59,36 @@ pub(super) fn workspace_view(
     }
 }
 
-/// The git contexts of the terminals in `ws`'s tabs, in tab then pane order.
-fn tab_contexts(ws: &OverviewWorkspace) -> impl Iterator<Item = &ContextView> {
+/// The terminals in `ws`'s tabs, in tab then pane order.
+fn tab_terminals(ws: &OverviewWorkspace) -> impl Iterator<Item = &TerminalView> {
     ws.tabs
         .iter()
         .flat_map(|tab| &tab.terminals)
-        .filter_map(|t| t.view.context.as_ref())
+        .map(|t| &t.view)
+}
+
+/// The git contexts of the terminals in `ws`'s tabs that work on this machine.
+fn tab_contexts(ws: &OverviewWorkspace) -> impl Iterator<Item = &ContextView> {
+    tab_terminals(ws).filter_map(TerminalView::local_context)
+}
+
+/// What a terminal is listed under when its workspace's terminals are in more than one place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum GroupKey<'a> {
+    /// The heading of an ssh host or a database.
+    Remote(&'a str),
+    /// A worktree on this machine (see [`worktree_key`]).
+    Worktree(&'a str),
+}
+
+impl<'a> GroupKey<'a> {
+    /// `None` for a terminal on this machine that is in no repository.
+    fn of(t: &'a TerminalView) -> Option<Self> {
+        match &t.place {
+            Some(remote) => Some(Self::Remote(&remote.heading)),
+            None => t.local_context().map(|c| Self::Worktree(worktree_key(c))),
+        }
+    }
 }
 
 fn workspace_rows(
@@ -114,10 +138,10 @@ fn workspace_rows(
         return;
     }
 
-    // Sub-groups only when the workspace spans worktrees; in one, the
-    // header already names it.
-    if spans_worktrees(&contexts) {
-        worktree_groups(ws, &contexts, &entries, here, out);
+    // Sub-groups only when the workspace spans several places; in one, the
+    // header or the terminals' titles already name it.
+    if differ(tab_terminals(ws).filter_map(GroupKey::of)) {
+        groups(ws, &contexts, &entries, here, out);
     } else {
         for e in &entries {
             out.push(terminal_row(ws, e.tab, &e.title, e.term, here, false));
@@ -128,10 +152,10 @@ fn workspace_rows(
     }
 }
 
-/// `entries` under a [`Row::Group`] per worktree, in order of first
-/// appearance, then those without context, ungrouped. The headings are told
-/// apart among all of the workspace's `contexts`, shown or not.
-fn worktree_groups(
+/// `entries` under a [`Row::Group`] per host, database or worktree, in order of
+/// first appearance, then those in none, ungrouped. The worktrees' headings are
+/// told apart among all of the workspace's `contexts`, shown or not.
+fn groups(
     ws: &OverviewWorkspace,
     contexts: &[&ContextView],
     entries: &[Entry<'_>],
@@ -139,42 +163,49 @@ fn worktree_groups(
     out: &mut Vec<Row>,
 ) {
     let labels = WorktreeLabels::of(contexts.iter().copied());
-    let mut groups: Vec<(&ContextView, Vec<&Entry<'_>>)> = Vec::new();
-    let mut group_of: HashMap<&str, usize> = HashMap::new();
+    let mut groups: Vec<(GroupKey<'_>, Vec<&Entry<'_>>)> = Vec::new();
+    let mut group_of: HashMap<GroupKey<'_>, usize> = HashMap::new();
+    let mut ungrouped = Vec::new();
     for e in entries {
-        if let Some(c) = &e.term.view.context {
-            let at = *group_of.entry(worktree_key(c)).or_insert(groups.len());
-            match groups.get_mut(at) {
-                Some((_, members)) => members.push(e),
-                None => groups.push((c, vec![e])),
-            }
+        let Some(key) = GroupKey::of(&e.term.view) else {
+            ungrouped.push(e);
+            continue;
+        };
+        let at = *group_of.entry(key).or_insert(groups.len());
+        match groups.get_mut(at) {
+            Some((_, members)) => members.push(e),
+            None => groups.push((key, vec![e])),
         }
     }
-    for (c, members) in groups {
-        out.push(Row::Group {
-            label: labels.get(c).to_owned(),
-            git: members
-                .first()
-                .filter(|_| here)
-                .map(|e| (ws.id, e.term.view.id)),
+    for (key, members) in groups {
+        out.push(match key {
+            GroupKey::Remote(heading) => Row::Group {
+                label: heading.to_owned(),
+                git: None,
+            },
+            GroupKey::Worktree(root) => Row::Group {
+                label: labels.get(root).to_owned(),
+                git: members
+                    .first()
+                    .filter(|_| here)
+                    .map(|e| (ws.id, e.term.view.id)),
+            },
         });
         for e in members {
             out.push(terminal_row(ws, e.tab, &e.title, e.term, here, true));
         }
     }
-    for e in entries.iter().filter(|e| e.term.view.context.is_none()) {
+    for e in ungrouped {
         out.push(terminal_row(ws, e.tab, &e.title, e.term, here, false));
     }
 }
 
-/// Whether `contexts` are in more than one worktree.
-fn spans_worktrees(contexts: &[&ContextView]) -> bool {
-    contexts
-        .first()
-        .is_some_and(|f| contexts.iter().any(|c| worktree_key(c) != worktree_key(f)))
+/// Whether `keys` has two different ones.
+fn differ<K: PartialEq>(mut keys: impl Iterator<Item = K>) -> bool {
+    keys.next().is_some_and(|first| keys.any(|k| k != first))
 }
 
-/// What a workspace's header shows of its terminals' git `contexts`, each
+/// What a workspace's header shows of its local terminals' git `contexts`, each
 /// repo by its label in `labels`:
 /// - none: nothing;
 /// - one repo in one worktree: `repo · branch`, the branch the most of them
@@ -204,7 +235,7 @@ pub(in crate::overview) fn repo_line(
     }
     let label = labels.get(first);
     let repo = if label == ws_name { "" } else { label };
-    if spans_worktrees(contexts) {
+    if differ(contexts.iter().map(|c| worktree_key(c))) {
         return repo.to_owned();
     }
     match most_reported_branch(contexts) {

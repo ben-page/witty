@@ -3,9 +3,9 @@
 //!
 //! `row_types` holds the row and option types. Here are the list's entry
 //! point and the row builders its children share: `status` (the list by
-//! status) and `workspace` (the list by workspace, with its worktree groups
-//! and repo line), which takes its repository and worktree names from
-//! `crate::context`.
+//! status) and `workspace` (the list by workspace, with its groups by worktree,
+//! host or database and its repo line), which takes its repository and
+//! worktree names from `crate::context`.
 
 mod status;
 mod workspace;
@@ -56,9 +56,10 @@ pub(crate) fn terminal_title(t: &OverviewTerminal, tab_title: &str) -> String {
 /// matches `opts.filter` or is `keep` (the selected row, pinned while its
 /// status no longer matches), and matches the query; a workspace with
 /// nothing left disappears. Recently closed is not listed. Inside a workspace the
-/// terminals are grouped by worktree when its terminals are in more than one
-/// (those without context follow ungrouped); in one worktree or none they
-/// are listed in tab order with no group. The scratch terminal is last.
+/// terminals are grouped by where they are, a worktree or a host or database,
+/// when they are in more than one place (those in none follow ungrouped); in
+/// one or none they are listed in tab order with no group. The scratch terminal
+/// is last.
 ///
 /// By status: a heading per status that has terminals (see
 /// [`STATUS_ORDER`](super::row_types::STATUS_ORDER)), its terminals in workspace, tab, then pane order (a
@@ -143,23 +144,24 @@ fn notices(view: &OverviewView, query_cut: bool) -> Vec<Row> {
     out
 }
 
-/// Whether a terminal matches `query` (lowercased and trimmed, as [`rows`]
-/// makes it): a substring of its title, workspace name, folder or branch
-/// label.
-pub(super) fn matches(
-    query: &str,
-    title: &str,
-    ws_name: &str,
-    folder: Option<&str>,
-    branch: Option<&str>,
-) -> bool {
+/// Whether one of `fields` contains `query` (lowercased and trimmed, as
+/// [`rows`] makes it).
+fn matches<const N: usize>(query: &str, fields: [Option<&str>; N]) -> bool {
     query.is_empty()
-        || [Some(title), Some(ws_name), folder, branch]
+        || fields
             .into_iter()
             .flatten()
             .any(|field| field.to_lowercase().contains(query))
 }
 
+/// The branch label of a terminal's folder; none on another host or a database.
+fn local_branch(t: &OverviewTerminal) -> Option<String> {
+    branch_label(&t.view.local_context()?.branch)
+}
+
+/// Whether a terminal's row is found by `query`: by its title, its workspace's
+/// name, and where it is, which is its folder or branch label, or else the host
+/// or database it is on (a name the user gave the tab leaves that out).
 fn terminal_matches(
     query: &str,
     ws: &OverviewWorkspace,
@@ -168,17 +170,16 @@ fn terminal_matches(
 ) -> bool {
     // The branch label is only built when there is something to match.
     query.is_empty() || {
-        let branch = t
-            .view
-            .context
-            .as_ref()
-            .and_then(|c| branch_label(&c.branch));
+        let branch = local_branch(t);
         matches(
             query,
-            title,
-            &ws.name,
-            t.view.cwd.as_deref(),
-            branch.as_deref(),
+            [
+                Some(title),
+                Some(&ws.name),
+                t.view.local_cwd(),
+                branch.as_deref(),
+                t.view.place.as_ref().map(|p| p.heading.as_str()),
+            ],
         )
     }
 }
@@ -215,15 +216,11 @@ fn terminal_row(
         tab,
         title: title.to_owned(),
         ws_name: ws.name.to_string(),
-        folder: t.view.cwd.as_deref().map(str::to_owned),
+        folder: t.view.local_cwd().map(str::to_owned),
         status: listed_status(&t.view),
         asks: t.view.asking().map(|other| asks_line(other)),
         progress: t.view.progress,
-        branch: t
-            .view
-            .context
-            .as_ref()
-            .and_then(|c| branch_label(&c.branch)),
+        branch: local_branch(t),
         attention: t.attention,
         here,
         grouped,

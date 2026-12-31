@@ -77,7 +77,8 @@ pub struct TabDeco {
 }
 
 /// Refills `out` with one [`TabDeco`] per tab of `ws`, from each tab's
-/// first pane, which its title is from too. Reuses `out`'s capacity.
+/// first pane, which its title is from too: none for a pane on another host,
+/// whose context is not where it works. Reuses `out`'s capacity.
 pub fn tab_decos(
     ws: &WorkspaceView,
     palette: &[Rgb; 16],
@@ -101,7 +102,7 @@ pub fn tab_decos(
                 let first = tab.first()?;
                 let term = ws.terminals.iter().find(|t| t.id == first)?;
                 let show_branch = term.agent.is_none() || show_agent_branches;
-                Some((term.context.as_ref()?, show_branch))
+                Some((term.local_context()?, show_branch))
             }
         })
         .collect();
@@ -280,6 +281,37 @@ mod tests {
             tab_decos(&ws, &palette(), false, &mut out);
             assert_eq!(out, alone, "focus on {focused}");
         }
+    }
+
+    #[test]
+    fn a_tab_on_another_host_has_no_deco() {
+        let main = BranchView::Named(witty_protocol::WireName::cut("main"));
+        let mut remote = term(1, Some(ctx("/r/.git", Some("/r"), main.clone())));
+        remote.place = Some(witty_protocol::PlaceView {
+            label: witty_protocol::WireName::cut("build-box"),
+            heading: witty_protocol::WireName::cut("build-box"),
+        });
+        // A local clone of the same name: the remote tab's folder does not make its label longer.
+        let mut clone = ctx("/fork/.git", Some("/fork"), main);
+        clone.repo_name = witty_protocol::WireName::cut("name-of-/r");
+        let mut git = tab(1);
+        git.content = witty_protocol::TabContentView::Git {
+            folder: witty_protocol::WirePath::new("/r"),
+            source: None,
+            page: witty_protocol::GitPageView::History,
+        };
+        let mut ws = WorkspaceView::default();
+        ws.terminals = [remote, term(2, Some(clone))].into();
+        ws.tabs = [tab(1), tab(2)].into();
+        let mut out = Vec::new();
+        tab_decos(&ws, &palette(), true, &mut out);
+        assert_eq!(out[0], TabDeco::default());
+        assert_eq!(out[1].branch.as_deref(), Some("main"));
+        assert_eq!(out[1].repo_label, None);
+        // A Git tab shows a folder on this machine: what is known of it stays.
+        ws.tabs = [git].into();
+        tab_decos(&ws, &palette(), true, &mut out);
+        assert_eq!(out[0].branch.as_deref(), Some("main"));
     }
 
     #[test]

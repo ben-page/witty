@@ -462,3 +462,72 @@ fn a_renamed_tabs_tooltip_names_its_panes_own_title() {
         ["Idle", "editor", "dev", "vim", "/src/witty", "main"]
     );
 }
+
+/// `pane` with a program in front that works on the place called `label`, listed under `heading`.
+fn connected(mut pane: TerminalView, label: &str, heading: &str) -> TerminalView {
+    pane.place = Some(witty_protocol::PlaceView {
+        label: witty_protocol::WireName::cut(label),
+        heading: witty_protocol::WireName::cut(heading),
+    });
+    pane
+}
+
+#[test]
+fn a_connected_tabs_tooltip_names_the_place_instead_of_the_local_folder() {
+    use witty_protocol::{AgentView, WireName, WireText};
+    let title = "staging \u{b7} psql";
+    let local = pane(0, title, "/src/app/crates", "/src/app", "main");
+    let mut term = connected(local, "staging", "staging (psql)");
+    term.agent = Some(AgentView {
+        name: WireName::cut("Helper"),
+        ..Default::default()
+    });
+    term.status_msg = Some(WireText::cut("Running tests"));
+    term.profile = Some(WireName::cut("Notes"));
+    let list = split_tab(std::slice::from_ref(&term));
+    let mut bar = marked_bar(&list, &[], RepoMarker::Dot);
+    bar.terminals.insert(term.id, term);
+    let at = bar.rects[0].center();
+    let (shown, _) = tip_at(&mut bar, &list, at);
+    assert_eq!(
+        shown,
+        [
+            "Idle",
+            title,
+            "dev",
+            "Helper \u{b7} Running tests",
+            "Connected to staging (psql)",
+            "Profile Notes",
+        ]
+    );
+}
+
+#[test]
+fn a_split_tabs_tooltip_names_each_panes_place() {
+    let remote = connected(
+        pane(1, "build-box", "/src/app/crates", "/src/app", "main"),
+        "build-box",
+        "build-box",
+    );
+    let local = pane(2, "zsh", "/src/app", "/src/app", "main");
+    let list = split_tab(&[remote.clone(), local.clone()]);
+    let mut bar = marked_bar(&list, &[], RepoMarker::Dot);
+    bar.terminals
+        .extend([(remote.id, remote), (local.id, local)]);
+    let at = bar.rects[0].center();
+    let (shown, _) = tip_at(&mut bar, &list, at);
+    assert_eq!(
+        shown,
+        [
+            "build-box",
+            "dev \u{b7} 2 panes",
+            "Idle",
+            "build-box",
+            "Connected to build-box",
+            "Idle",
+            "zsh \u{b7} focused",
+            "/src/app",
+            "main",
+        ]
+    );
+}

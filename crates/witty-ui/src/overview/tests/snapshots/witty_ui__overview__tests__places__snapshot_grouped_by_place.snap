@@ -1,0 +1,13 @@
+---
+source: crates/witty-ui/src/overview/tests/places.rs
+expression: "render(&all_rows(&mixed(), &[], Some(1)))"
+---
+▾ ops  app · main  window 1 (here)
+  build-box
+    build-box · htop  [Working]
+    build-box  [Idle]
+  app
+    vim  [Idle]  main
+  staging (psql)
+    staging · psql  [Idle]
+  zsh  [Idle]

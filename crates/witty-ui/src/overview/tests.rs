@@ -3,8 +3,10 @@
 //! tests share: a view's parts (`term`, `tab`, `ws`, `view`), the overlay's
 //! sample view and the overlay opened on it (`open`), and its keys
 //! (`press`, `frame`) and messages (`sent`). The child `repo` holds the repo
-//! line's tests; `asking`, a terminal whose agent asks the user; `offers`, what a row offers by status and attention, steps
-//! from a row that cannot be selected and a fold under a filter.
+//! line's tests; `places`, a terminal on an ssh host or a database; `asking`,
+//! a terminal whose agent asks the user; `offers`, what a row offers by status
+//! and attention, steps from a row that cannot be selected and a fold under a
+//! filter.
 
 use witty_protocol::{
     AttachTo, AttentionView, BranchView, ClientMsg, ContextView, CrashProtectionOffView,
@@ -23,6 +25,7 @@ use witty_protocol::OverviewRequest;
 
 mod asking;
 mod offers;
+mod places;
 mod repo;
 
 pub(super) fn term(id: u64, title: &str, status: StatusView) -> OverviewTerminal {

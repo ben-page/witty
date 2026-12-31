@@ -351,7 +351,8 @@ fn terminals(
 }
 
 /// What a pane's lines say under its title: its agent and message, its folder,
-/// its worktree when that is another folder, its branch and its profile.
+/// its worktree when that is another folder, its branch and its profile. For a pane on an ssh host or a database, the
+/// place stands for its folder, worktree and branch, which are on this machine.
 fn pane_details(term: &TerminalView, home: Option<&str>) -> Vec<String> {
     let mut out = Vec::new();
     let agent = term.agent.as_ref().map(|a| a.name.as_str());
@@ -364,9 +365,12 @@ fn pane_details(term: &TerminalView, home: Option<&str>) -> Vec<String> {
     if !doing.is_empty() {
         out.push(doing.join(" · "));
     }
-    let context = term.context.as_ref();
+    if let Some(place) = &term.place {
+        out.push(format!("Connected to {}", place.heading));
+    }
+    let context = term.local_context();
     let worktree = context.and_then(|c| c.worktree.as_deref());
-    let cwd = term.cwd.as_deref();
+    let cwd = term.local_cwd();
     if let Some(folder) = cwd.or(worktree) {
         out.push(shorten(folder, home).into_owned());
     }
