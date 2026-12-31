@@ -653,7 +653,7 @@ mod tests {
             .collect();
         assert_eq!(default_bindings(), expected);
         assert_eq!(bindings(&KeyOverrides::default()).unwrap(), expected);
-        assert_eq!(Action::ALL.len(), 88);
+        assert_eq!(Action::ALL.len(), 89);
         assert!(
             "open_git"
                 .parse::<Action>()
