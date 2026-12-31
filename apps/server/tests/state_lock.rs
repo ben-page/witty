@@ -3,6 +3,9 @@
 //! server keeps running. Started the usual way (no `--foreground`, so through
 //! the keeper), the second server's starter says why on stderr (#344).
 //!
+//! A server that was killed is not running, though a program it was starting can hold copies of its locks and its
+//! socket for a moment: the next server waits for them (#840).
+//!
 //! Each server runs with every XDG directory and `HOME` in temp dirs, so it can
 //! never reach a server the user is running; the test signals only the
 //! children it spawned, and the keeper it caused, checked by name.
@@ -11,11 +14,13 @@
 mod support;
 
 use std::io::Read as _;
-use std::path::Path;
-use std::process::{Child, ExitStatus, Stdio};
+use std::os::fd::{AsFd, BorrowedFd};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use support::{Stray, keeper_log, keeper_pid, require_keeper, runtime_dir, server_command};
+use witty_platform::{connect_at, peer_pid};
 
 /// How long each step waits: twice this stays under the 30 s after which the
 /// first server, with no client, exits on its own.
@@ -63,6 +68,74 @@ fn wait_for(path: &Path, child: &mut ChildGuard) {
             panic!("the server exited ({status}) before {}", path.display());
         }
         assert!(Instant::now() < deadline, "no {}", path.display());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// What a child process of a test is told to leave behind: the sandbox.
+const LEAVE: &str = "WITTY_TEST_LEAVE_BEHIND";
+
+/// Not a test by itself: run by [`a_killed_servers_leftovers_are_waited_for`] in a process of its own, it takes what a
+/// server has, gives a program copies of it that go once `<sandbox>/hold` does, and ends as a killed server would,
+/// cleaning nothing up.
+#[test]
+fn leaves_a_killed_servers_socket_and_locks() {
+    let Some(tmp) = std::env::var_os(LEAVE).map(PathBuf::from) else {
+        return;
+    };
+    let dir = tmp.join("run").join("witty");
+    witty_platform::create_private_dir_all(&dir).expect("the runtime folder");
+    let server = witty_platform::lock_server(&dir).expect("the server lock");
+    let state = witty_platform::lock_state(&tmp.join("state").join("witty")).expect("the state");
+    let listener = witty_platform::listen_at(&dir.join("server.sock")).expect("listen");
+    let copy = |fd: BorrowedFd<'_>| Stdio::from(fd.try_clone_to_owned().expect("a copy"));
+    Command::new("/bin/sh")
+        .args(["-c", "while [ -e \"$1\" ]; do sleep 0.02; done", "sh"])
+        .arg(tmp.join("hold"))
+        .stdin(copy(server.as_fd()))
+        .stdout(copy(state.as_fd()))
+        .stderr(Stdio::from(witty_platform::listener_into_fd(listener)))
+        .spawn()
+        .expect("the program that holds them");
+    std::process::exit(0);
+}
+
+/// A server killed while it starts a program leaves that program's process copies of its locks and its socket, until it
+/// runs the program. A connection to the socket then succeeds, but nobody answers it.
+#[test]
+fn a_killed_servers_leftovers_are_waited_for() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let runtime = runtime_dir(tmp.path(), "run");
+    let hold = tmp.path().join("hold");
+    std::fs::write(&hold, "").expect("the hold file");
+    let left = Command::new(std::env::current_exe().expect("this test"))
+        .args(["--exact", "leaves_a_killed_servers_socket_and_locks"])
+        .env(LEAVE, tmp.path())
+        .stdout(Stdio::null())
+        .status()
+        .expect("run the helper");
+    assert!(left.success(), "{left}");
+    let socket = runtime.join("witty").join("server.sock");
+    connect_at(&socket).expect("the dead server's socket seems to answer");
+
+    let log = tmp.path().join("next.log");
+    let mut next = server(tmp.path(), &runtime, &log);
+    let read = || std::fs::read_to_string(&log).unwrap_or_default();
+    let deadline = Instant::now() + LIVENESS;
+    while !read().contains("waiting for its lock") {
+        let ended = next.0.try_wait().expect("try_wait");
+        assert!(ended.is_none(), "exited with {ended:?}; log:\n{}", read());
+        assert!(Instant::now() < deadline, "no wait; log:\n{}", read());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    std::fs::remove_file(&hold).expect("let the program go");
+
+    let own = Some(next.0.id());
+    let deadline = Instant::now() + LIVENESS;
+    while connect_at(&socket).ok().and_then(|s| peer_pid(&s)) != own {
+        let ended = next.0.try_wait().expect("try_wait");
+        assert!(ended.is_none(), "exited with {ended:?}; log:\n{}", read());
+        assert!(Instant::now() < deadline, "no answer; log:\n{}", read());
         std::thread::sleep(Duration::from_millis(10));
     }
 }

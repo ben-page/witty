@@ -5,7 +5,9 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use anyhow::Context;
-use witty_platform::{PlatformError, StateLock, lock_state};
+use witty_platform::{PlatformError, StateLock, connect_at};
+#[cfg(target_os = "linux")]
+use witty_platform::{ProcessHandle, peer_pid};
 use witty_server::STORE_WAIT;
 
 /// How long a server started while another finishes waits for the server
@@ -19,7 +21,6 @@ const LOCK_BACKOFF: Duration = Duration::from_millis(20);
 /// The longest pause between tries of the server lock.
 const LOCK_BACKOFF_MAX: Duration = Duration::from_millis(500);
 /// The pause between tries in [`while_held`]: a child between its `fork` and its `exec` lets go within milliseconds.
-#[cfg(target_os = "linux")]
 const HELD_RETRY: Duration = Duration::from_millis(20);
 
 /// Sleeps `d`, cut short at `deadline`; `false` once `deadline` has passed.
@@ -32,10 +33,31 @@ pub(crate) fn pause_until(deadline: Instant, d: Duration) -> bool {
     true
 }
 
+/// Whether a server that still runs answers on `socket`.
+///
+/// Connecting is not enough. A server that was killed while it started a program leaves that program's process copies
+/// of its socket and its locks until its `exec` closes them (close-on-exec), and a connection to such a socket
+/// succeeds though nobody will accept it. The kernel names the process that listens, so that one is looked at too.
+pub(crate) fn server_runs(socket: &Path) -> bool {
+    let Ok(stream) = connect_at(socket) else {
+        return false;
+    };
+    // A process that cannot be told counts as running: this server then steps aside, as for any that answers.
+    #[cfg(target_os = "linux")]
+    if let Some(pid) = peer_pid(&stream) {
+        return match ProcessHandle::open(pid) {
+            Ok(server) => !server.has_exited(),
+            Err(_) => Path::new("/proc").join(pid.to_string()).exists(),
+        };
+    }
+    drop(stream);
+    true
+}
+
 /// Takes the server lock with `lock`. While another process holds it: if a
 /// server `answers` on the socket, it is running, and `None` is returned at
 /// once; if none answers, a server is finishing (it stops listening first and
-/// lets go of the lock last), so the lock is tried again after a `pause`
+/// lets go of the lock last) or was killed ([`server_runs`]), so the lock is tried again after a `pause`
 /// that starts at [`LOCK_BACKOFF`] and doubles up to [`LOCK_BACKOFF_MAX`],
 /// until `pause` says the wait is over (`None`).
 ///
@@ -75,7 +97,6 @@ pub(crate) fn take_lock<L>(
 /// # Errors
 /// The last failure of `take`: [`PlatformError::AlreadyRunning`] or [`PlatformError::StateInUse`] when it was still
 /// held at the end, any other at once.
-#[cfg(target_os = "linux")]
 pub(crate) fn while_held<T>(
     mut take: impl FnMut() -> Result<T, PlatformError>,
     pause: &mut impl FnMut(Duration) -> bool,
@@ -94,14 +115,6 @@ pub(crate) fn while_held<T>(
             other => return other,
         }
     }
-}
-
-/// Takes the state folder's lock, so two servers never write the same store files (#299).
-///
-/// # Errors
-/// As [`state_lock_or_without`].
-pub(crate) fn take_state_lock(state: &Path) -> anyhow::Result<Option<StateLock>> {
-    state_lock_or_without(lock_state(state))
 }
 
 /// The state folder's lock as `locked` gave it, or `None` to run without it.

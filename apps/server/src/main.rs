@@ -135,8 +135,8 @@ use anyhow::Context;
 use crossbeam_channel::Receiver;
 use witty_persist::{JsonLayoutCodec, JsonLayoutStore, JsonMailboxStore, JsonSessionStore};
 use witty_platform::{
-    Listener, PlatformError, ServerLock, StateLock, config_path, connect_at, listen_at,
-    lock_server, runtime_dir, socket_path_in, state_dir,
+    Listener, PlatformError, ServerLock, StateLock, config_path, listen_at, lock_server,
+    lock_state, runtime_dir, socket_path_in, state_dir,
 };
 use witty_protocol::keeper::SERVER_HANDED_OVER;
 use witty_pty::PtySpawner;
@@ -152,7 +152,9 @@ use crate::log::{
 use crate::mcp::mcp_server;
 use crate::settings::{forward_reloads, live_settings, load_at_start, warn_settings_errors};
 use crate::signals::spawn_signal_thread;
-use crate::state_lock::{LOCK_WAIT, pause_until, take_lock, take_state_lock};
+use crate::state_lock::{
+    LOCK_WAIT, pause_until, server_runs, state_lock_or_without, take_lock, while_held,
+};
 use crate::tray_helper::tray_launcher;
 use crate::wait::waiting_hook;
 
@@ -303,10 +305,15 @@ fn take_locks(base: &Base<'_>) -> anyhow::Result<Option<Held>> {
     // The lock comes first: bind and listen are separate steps, so a second
     // server starting at the same moment could otherwise take the socket.
     let lock_deadline = Instant::now() + LOCK_WAIT;
+    let mut pause = |d| pause_until(lock_deadline, d);
+    let mut was_held = false;
     let lock = take_lock(
         || lock_server(&base.dir),
-        || connect_at(&base.socket).is_ok(),
-        |d| pause_until(lock_deadline, d),
+        || {
+            was_held = true;
+            server_runs(&base.socket)
+        },
+        &mut pause,
     )
     .context("take the server lock")?;
     let Some(server_lock) = lock else {
@@ -314,9 +321,19 @@ fn take_locks(base: &Base<'_>) -> anyhow::Result<Option<Held>> {
     };
     // Before the listener, so no client reaches a server that will not run. Taken after the server
     // lock, so dropped before it: a server waiting for a finishing one's server lock finds the
-    // state folder free.
-    let state_lock = take_state_lock(&base.state)?;
-    let listener = match listen_at(&base.socket) {
+    // state folder free. What lets go of a killed server's locks and socket closes them one by one, so after a wait
+    // for the first the others are waited for too.
+    let state_lock = state_lock_or_without(if was_held {
+        while_held(|| lock_state(&base.state), &mut pause)
+    } else {
+        lock_state(&base.state)
+    })?;
+    let listener = if was_held {
+        while_held(|| listen_at(&base.socket), &mut pause)
+    } else {
+        listen_at(&base.socket)
+    };
+    let listener = match listener {
         Ok(l) => l,
         Err(PlatformError::AlreadyRunning { .. }) => {
             tracing::info!("a server is already listening; exiting");

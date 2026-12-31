@@ -17,7 +17,7 @@ use std::time::Instant;
 
 use support::keeper::{LIVENESS, Window, leaves, poll, use_sh};
 use support::{runtime_dir, server_command};
-use witty_platform::connect_at;
+use witty_platform::{connect_at, peer_pid};
 use witty_protocol::{
     ClientMsg, ConsentChoice, ConsentKindView, ConsentView, KindView, MessagesStateView, ServerMsg,
     TerminalId, WireText,
@@ -216,7 +216,11 @@ impl Rig {
         let server = cmd.arg("--foreground").stderr(Stdio::null()).spawn();
         let server = Started(server.expect("start witty-server"));
         let socket = runtime.join("witty").join("server.sock");
-        let stream = poll("the server answers", || connect_at(&socket).ok());
+        // This one: right after a kill the old server's socket can still answer (see `state_lock`'s tests).
+        let own = Some(server.0.id());
+        let stream = poll("the server answers", || {
+            connect_at(&socket).ok().filter(|s| peer_pid(s) == own)
+        });
         let mut window = Window::attach(stream);
         let first = leaves(&window.workspace(|w| !w.tabs.is_empty()), 0)[0];
         window.send(&ClientMsg::SubscribeMessages { on: true });
