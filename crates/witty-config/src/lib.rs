@@ -27,8 +27,8 @@ pub use io::{
 };
 pub use schema::{
     ACTIVITY_PANEL_WIDTH_MAX, ACTIVITY_PANEL_WIDTH_MIN, AGENT_PANELS, Action,
-    ActivityPanelSettings, AgentPanel, Applies, Category, Chord, ChordCheck, ChordModifier,
-    ClipboardSettings, ColorScheme, CommandSplitError, CursorSettings, CursorStyle,
+    ActivityPanelSettings, AgentMessagesSettings, AgentPanel, Applies, Category, Chord, ChordCheck,
+    ChordModifier, ClipboardSettings, ColorScheme, CommandSplitError, CursorSettings, CursorStyle,
     DEFAULT_UI_FONT_SIZE, DEFAULT_UNFOCUSED_DIM, DEFAULT_WORD_CHARS, Entry, FileRead, FontFeature,
     FontSettings, GpuSettings, Installed, InstalledAgent, InstalledShell, KNOWN_AGENTS,
     KeyOverrides, KeyboardSettings, Kind, LinksSettings, Loaded, MAX_CONFIRM_OVER_KIB,

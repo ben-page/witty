@@ -24,10 +24,10 @@ use crate::schema::selection::MAX_WORD_CHARS_BYTES;
 use crate::schema::settings::{
     ACTIVITY_PANEL_WIDTH_MAX, ACTIVITY_PANEL_WIDTH_MIN, ActivityPanelSettings, ColorScheme,
     DEFAULT_EMOJI_FONT, DEFAULT_UI_FONT, FontSettings, MAX_CONTRAST, MAX_FONT_FALLBACKS,
-    MAX_FONT_FEATURES, MAX_FONT_SIZE, MAX_OPACITY, MAX_SCROLLBACK, MAX_STATUS_SECS,
-    MAX_UI_FONT_SIZE, MIN_CONTRAST, MIN_FONT_SIZE, MIN_OPACITY, MIN_UI_FONT_SIZE, PanelChoice,
-    Settings, TAB_MAX_WIDTH_MAX, TAB_MAX_WIDTH_MIN, emoji_font_or_default, family_or_default,
-    spelling, ui_font_or_default,
+    MAX_FONT_FEATURES, MAX_FONT_SIZE, MAX_OPACITY, MAX_PAUSE_AFTER, MAX_SCROLLBACK,
+    MAX_STATUS_SECS, MAX_UI_FONT_SIZE, MIN_CONTRAST, MIN_FONT_SIZE, MIN_OPACITY, MIN_UI_FONT_SIZE,
+    PanelChoice, Settings, TAB_MAX_WIDTH_MAX, TAB_MAX_WIDTH_MIN, emoji_font_or_default,
+    family_or_default, spelling, ui_font_or_default,
 };
 
 /// A page of the settings dialog.
@@ -50,7 +50,7 @@ pub enum Category {
     Shortcuts,
     /// The profile list (no entries: the dialog draws the list).
     Profiles,
-    /// The activity panel and the status thresholds.
+    /// The activity panel, the status thresholds and messages between agents.
     Agents,
     /// Notifications and the tray icon.
     Notifications,
@@ -1230,6 +1230,22 @@ static ENTRIES: &[Entry] = &[
         previews: false,
         read: |s| int(s.status.busy_min_secs),
         write: |s, v| set_int(&mut s.status.busy_min_secs, v),
+    },
+    Entry {
+        key: "agent_messages.pause_after",
+        category: Category::Agents,
+        label: "Ask after this many messages",
+        hint: Some("Between two agents, without you"),
+        kind: Kind::Int {
+            min: 1,
+            max: MAX_PAUSE_AFTER as i64,
+            step: 1,
+            unit: "",
+        },
+        applies: Applies::Now,
+        previews: false,
+        read: |s| int(s.agent_messages.pause_after),
+        write: |s, v| set_int(&mut s.agent_messages.pause_after, v),
     },
     // Notifications
     Entry {

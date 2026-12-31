@@ -918,6 +918,8 @@ editor = \"nvim +{line} {file}\"
 confirm_over_kib = 0
 [clipboard]
 program_writes = \"ask\"
+[agent_messages]
+pause_after = 7
 ";
 
 #[test]
@@ -959,6 +961,7 @@ fn every_top_level_key_loads_into_its_field() {
         links,
         paste,
         clipboard,
+        agent_messages,
     } = &l.settings;
     for (key, differs) in [
         ("font", *font != d.font),
@@ -1000,6 +1003,7 @@ fn every_top_level_key_loads_into_its_field() {
         ("links", *links != d.links),
         ("paste", *paste != d.paste),
         ("clipboard", *clipboard != d.clipboard),
+        ("agent_messages", *agent_messages != d.agent_messages),
     ] {
         assert!(differs, "{key} kept its default");
     }
@@ -1087,6 +1091,30 @@ fn status_settings_validate_ranges() {
     }
     let p = write(&dir, "[status]\nbogus = 1\n");
     assert!(matches!(load_strict(&p), Err(ConfigError::Parse { .. })));
+}
+
+#[test]
+fn pause_after_must_be_1_to_50() {
+    let dir = tempfile::tempdir().unwrap();
+    let default = Settings::default().agent_messages.pause_after;
+    assert_eq!(default, witty_core::messaging::DEFAULT_PAUSE_AFTER);
+    let load = |n: u16| {
+        let text = format!("[agent_messages]\npause_after = {n}\n");
+        load_strict(&write(&dir, &text)).map(|s| s.agent_messages.pause_after)
+    };
+    for good in [1, 6, 50] {
+        assert_eq!(load(good).map(u16::from).unwrap(), good);
+    }
+    for bad in [0, 51] {
+        match load(bad).unwrap_err() {
+            ConfigError::Invalid { message, .. } => {
+                assert!(message.contains("agent_messages.pause_after"), "{message}");
+            }
+            e => panic!("{bad}: unexpected {e:?}"),
+        }
+    }
+    // More than its type holds is an error too.
+    load(300).unwrap_err();
 }
 
 #[test]

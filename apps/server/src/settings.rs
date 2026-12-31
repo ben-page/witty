@@ -6,7 +6,6 @@ use std::time::Duration;
 
 use witty_config::{ProgramWrites, StatusSettings};
 use witty_core::StatusThresholds;
-use witty_core::messaging::DEFAULT_PAUSE_AFTER;
 use witty_server::{ClipboardWrites, LiveSettings, shell_choice};
 use witty_term::ports::EmulatorSettings;
 
@@ -66,7 +65,7 @@ pub(crate) fn live_settings(s: &witty_config::Settings) -> LiveSettings {
             })
             .collect(),
         clipboard_writes: clipboard_writes(s.clipboard.program_writes),
-        pause_after: DEFAULT_PAUSE_AFTER,
+        pause_after: s.agent_messages.pause_after,
     }
 }
 
@@ -125,7 +124,9 @@ mod tests {
         s.status.busy_min_secs = 5;
         s.notifications.enabled = false;
         s.tray.enabled = false;
+        s.agent_messages.pause_after = 9;
         let live = live_settings(&s);
+        assert_eq!(live.pause_after, 9);
         assert_eq!(live.shell, vec!["/bin/zsh".to_owned(), "-l".to_owned()]);
         assert!(!live.fallback_shells.contains(&live.shell));
         assert!(live.fallback_shells.contains(&vec!["/bin/sh".to_owned()]));

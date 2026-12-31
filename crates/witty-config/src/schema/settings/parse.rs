@@ -255,6 +255,7 @@ impl<'a> Loader<'a> {
             "links" => take!(links),
             "paste" => take!(paste),
             "clipboard" => take!(clipboard),
+            "agent_messages" => take!(agent_messages),
             unknown => {
                 let path = self.path.to_owned();
                 let key = Some(unknown.to_owned());

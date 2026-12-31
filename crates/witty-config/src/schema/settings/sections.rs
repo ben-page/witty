@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+use witty_core::messaging::DEFAULT_PAUSE_AFTER;
 
 use super::color::ColorScheme;
 use super::features::{FontFeature, MAX_FONT_FEATURES};
@@ -590,6 +591,43 @@ impl Check for StatusSettings {
     }
 }
 
+/// Messages between agents (`[agent_messages]`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+#[non_exhaustive]
+pub struct AgentMessagesSettings {
+    /// How many messages two agents exchange without the user before Witty asks whether they may go on
+    /// (1..=50). Default 6.
+    pub pause_after: u8,
+}
+
+impl Default for AgentMessagesSettings {
+    fn default() -> Self {
+        Self {
+            pause_after: DEFAULT_PAUSE_AFTER,
+        }
+    }
+}
+
+/// Largest `[agent_messages] pause_after`.
+pub(crate) const MAX_PAUSE_AFTER: u8 = 50;
+
+impl Check for AgentMessagesSettings {
+    /// `pause_after` outside 1..=[`MAX_PAUSE_AFTER`].
+    fn problems(&self) -> Vec<Problem> {
+        if (1..=MAX_PAUSE_AFTER).contains(&self.pause_after) {
+            return Vec::new();
+        }
+        vec![
+            Problem::new(format!(
+                "agent_messages.pause_after {} is out of range 1..={MAX_PAUSE_AFTER}",
+                self.pause_after
+            ))
+            .at("pause_after"),
+        ]
+    }
+}
+
 /// Which side of its terminal the activity panel sits on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -866,6 +904,8 @@ pub struct Settings {
     pub paste: PasteSettings,
     /// What programs may do with the clipboard (`[clipboard]`).
     pub clipboard: ClipboardSettings,
+    /// Messages between agents (`[agent_messages]`).
+    pub agent_messages: AgentMessagesSettings,
 }
 
 impl Default for Settings {
@@ -901,6 +941,7 @@ impl Default for Settings {
             links: LinksSettings::default(),
             paste: PasteSettings::default(),
             clipboard: ClipboardSettings::default(),
+            agent_messages: AgentMessagesSettings::default(),
         }
     }
 }
@@ -990,6 +1031,7 @@ impl Settings {
             links,
             paste,
             clipboard,
+            agent_messages,
         } = self;
         let mut out = Vec::new();
         let mut add = |key, ps: Vec<Problem>| out.extend(ps.into_iter().map(|p| (key, p)));
@@ -1023,6 +1065,7 @@ impl Settings {
         add("links", links.problems());
         add("paste", paste.problems());
         add("clipboard", clipboard.problems());
+        add("agent_messages", agent_messages.problems());
         if let Some((pair, ps)) = Pair::ALL.iter().find_map(|r| {
             let ps = r.check(self);
             (!ps.is_empty()).then_some((r, ps))

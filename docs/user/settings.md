@@ -534,6 +534,15 @@ since those variables usually name terminal editors. emacs starts as a GUI edito
 `--no-window-system` or `--tty` among its arguments it opens in a tab. In the settings dialog, `editor` is **Open files
 in** on the Terminal page: blank or `auto` is automatic. See [Links](links.md) for what opens where.
 
+## `[agent_messages]`
+
+| Setting | Default | Range |
+|---|---|---|
+| `pause_after` | `6` | 1 to 50; after this many messages between two agents without you, Witty asks you before the next one |
+
+A change applies at once. The count between two agents starts again when you press Enter in either agent's terminal or
+let them go on. In the settings dialog it is **Ask after this many messages**, on the Agents page.
+
 ## `[notifications]` and `[tray]`
 
 | Setting | Default | Range |
