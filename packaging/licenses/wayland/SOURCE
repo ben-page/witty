@@ -1,0 +1,5 @@
+https://github.com/Smithay/wayland-rs
+Commit a3d7927d87799b2955bf491b51c7c2a3a82da661
+BSD-3-Clause.txt, LGPL-2.1-or-later.txt and MIT-CMU.txt are from
+wayland-protocols-plasma/plasma-wayland-protocols/LICENSES (from the wayland-protocols-plasma 0.3.12 crate).
+scripts/protocol-notices.py --write generates the other files from the locked crates.

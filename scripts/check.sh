@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Pre-commit gate: fmt, script tests, clippy (the workspace, then each shipped app alone), Windows and macOS checks,
-# docs (the workspace, then each library crate alone), tests, cargo-deny. Runs from the repo root. Every cargo command that resolves dependencies runs `--locked`, so
+# docs (the workspace, then each library crate alone), tests, cargo-deny, Wayland protocol notices. Runs from the repo root. Every cargo command that resolves dependencies runs `--locked`, so
 # a stale Cargo.lock fails here.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -45,3 +45,5 @@ for dir in crates/*/; do
 done
 cargo test --locked --workspace
 cargo deny --locked check
+# cargo-deny reads the licence a crate declares, not the labels in the protocol files it generates code from.
+python3 -I scripts/protocol-notices.py

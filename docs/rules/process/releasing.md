@@ -59,6 +59,9 @@ for a download. For a release without one, record the results, tag the chosen co
   explicitly in `packaging/about.toml` or vendor them under `packaging/licenses/` (ADR-0062). The apps share one
   config but have different dependency graphs. Expect `config found for a crate not present in the graph` when a
   clarification applies only to another app.
+- **After updating a Wayland binding crate, run `python3 -I scripts/protocol-notices.py --write` and update its rows in
+  `packaging/licenses/supplemental.txt`.** Read the diff for a new licence label (ADR-0062). Enforced by:
+  `scripts/check.sh`.
 
 ## GitHub release pipeline
 

@@ -11,13 +11,16 @@ ok()  { PASS=$((PASS+1)); echo "PASS $1"; }
 bad() { FAIL=$((FAIL+1)); FAILED+=("$1"); echo "FAIL $1: $2"; }
 # Points D at a throwaway tree holding copies of check.sh and install.sh, a stub scripts/tests/run-all.sh (the real
 # one would recurse into this suite), two library crate directories (crates/witty-a, crates/witty-b) and a stand-in
-# cargo in $D/bin. $D/cargo.log has one line per cargo call.
+# cargo in $D/bin. $D/cargo.log has one line per cargo call. A stub scripts/protocol-notices.py logs there too and exits
+# with $NOTICES_RC (default 0).
 # CARGO_FAILS=<word> makes the stand-in cargo fail on a call whose arguments contain <word>. CARGO_TREE_OUT=<text> is
 # what a `cargo tree` call prints (nothing by default).
 sandbox() {
   D="$TMP/$1"; mkdir -p "$D/bin" "$D/tree/scripts/tests" "$D/tree/crates/witty-a" "$D/tree/crates/witty-b"
   cp "$HERE/scripts/check.sh" "$HERE/scripts/install.sh" "$D/tree/scripts/"
   printf '#!/bin/sh\necho "run-all" >>"%s/cargo.log"\n' "$D" >"$D/tree/scripts/tests/run-all.sh"
+  printf 'import os, sys\nprint("protocol-notices", file=open("%s/cargo.log", "a"))\nsys.exit(int(os.environ.get("NOTICES_RC", 0)))\n' "$D" \
+    >"$D/tree/scripts/protocol-notices.py"
   cat >"$D/bin/cargo" <<STUB
 #!/bin/sh
 echo "\$*" >>"$D/cargo.log"
@@ -31,10 +34,16 @@ run() { PATH="$D/bin:$SYS_PATH" bash "$D/tree/scripts/check.sh" 2>&1; }
 
 t_every_cargo_call_is_locked() {
   sandbox a; out="$(run)"; rc=$?
-  cargo_calls="$(grep -v -e '^run-all$' -e '^fmt' "$D/cargo.log")"
+  cargo_calls="$(grep -v -e '^run-all$' -e '^protocol-notices$' -e '^fmt' "$D/cargo.log")"
   unlocked="$(grep -v -e '--locked' <<<"$cargo_calls")"
   [ $rc -eq 0 ] && [ -n "$cargo_calls" ] && [ -z "$unlocked" ] \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc unlocked=$unlocked out=$out"
+}
+t_a_stale_protocol_notice_fails_the_gate() {
+  sandbox q; out="$(run)"; rc=$?
+  local stale=0; NOTICES_RC=1 run >/dev/null || stale=$?
+  [ $rc -eq 0 ] && [ $stale -eq 1 ] && [ "$(grep -c '^protocol-notices$' "$D/cargo.log")" = 2 ] \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc stale=$stale log=$(cat "$D/cargo.log") out=$out"
 }
 t_each_app_is_checked_alone() {
   sandbox b; out="$(run)"; rc=$?
@@ -159,6 +168,7 @@ t_the_gate_runs_every_step_in_order() {
     echo "doc --locked -p witty-b --no-deps"
     echo "test --locked --workspace"
     echo "deny --locked check"
+    echo "protocol-notices"
   } >"$D/expected.log"
   [ $rc -eq 0 ] && diff "$D/expected.log" "$D/cargo.log" >"$D/diff.out" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc diff=$(cat "$D/diff.out" 2>/dev/null) out=$out"

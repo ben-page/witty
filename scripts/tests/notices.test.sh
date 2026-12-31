@@ -56,7 +56,7 @@ t_a_stale_vendored_line_fails() {
 
 t_the_unicode_tables_notice_supplements_the_crate_licence() {
   cp -r "$HERE/packaging/licenses/regex-syntax" licenses/
-  cp "$HERE/packaging/licenses/supplemental.txt" licenses/
+  grep '^regex-syntax ' "$HERE/packaging/licenses/supplemental.txt" >licenses/supplemental.txt
   sed 's/paint/regex-syntax/g; s/1\.2\.3/0.8.12/g' client.json >regex.json
   generate regex.json
   python3 -I - <<'PY'
@@ -68,6 +68,99 @@ output = Path("notices").read_bytes()
 assert output.count(b"regex-syntax 0.8.12\n\n" + notice) == 1
 assert b"regex-syntax 0.8.12\n\nShared terms" in output
 PY
+}
+
+t_the_wayland_protocol_notices_reach_the_archive() {
+  cp -r "$HERE/packaging/licenses/wayland" licenses/
+  grep '^wayland-protocols-plasma ' "$HERE/packaging/licenses/supplemental.txt" >licenses/supplemental.txt
+  sed 's/paint/wayland-protocols-plasma/g; s/1\.2\.3/0.3.12/g' client.json >plasma.json
+  generate plasma.json
+  python3 -I - <<'PY'
+from pathlib import Path
+output = Path("notices").read_text()
+assert """/blur.xml
+  SPDX-FileCopyrightText: 2015 Martin Gräßlin
+  SPDX-FileCopyrightText: 2015 Marco Martin
+
+  SPDX-License-Identifier: LGPL-2.1-or-later
+""" in output
+for name in ("LGPL-2.1-or-later", "MIT-CMU", "BSD-3-Clause"):
+    text = Path(f"licenses/wayland/{name}.txt").read_text()
+    assert output.count("wayland-protocols-plasma 0.3.12\n\n" + text) == 1, name
+assert "GNU LESSER GENERAL PUBLIC LICENSE" in output
+PY
+}
+
+# binding_crate LICENCE LABEL: a stand-in cargo that reports one crate, bindings 1.0.0, declaring LICENCE. Its source
+# names one protocol file, which carries LABEL.
+binding_crate() {
+  mkdir -p bin bindings/src bindings/protocols
+  cat >bin/cargo <<STUB
+#!/bin/sh
+cat <<'JSON'
+{"packages": [
+  {"name": "bindings", "version": "1.0.0", "source": "registry+example", "license": "$1",
+   "manifest_path": "$PWD/bindings/Cargo.toml", "dependencies": [{"name": "wayland-scanner"}]},
+  {"name": "paint", "version": "1.2.3", "source": "registry+example", "license": "MIT",
+   "manifest_path": "$PWD/paint/Cargo.toml", "dependencies": []}
+]}
+JSON
+STUB
+  chmod +x bin/cargo
+  echo 'generate!("./protocols/glow.xml");' >bindings/src/lib.rs
+  cat >bindings/protocols/glow.xml <<XML
+<protocol name="glow">
+  <copyright><![CDATA[
+    SPDX-FileCopyrightText: 2015 Example Author
+
+    SPDX-License-Identifier: $2
+  ]]></copyright>
+</protocol>
+XML
+  touch bindings/protocols/unused.xml
+}
+
+protocol_notices() {
+  PATH="$PWD/bin:$PATH" python3 -I "$HERE/scripts/protocol-notices.py" --licenses licenses "$@"
+}
+
+t_protocol_notices_are_written_from_the_locked_crates() {
+  binding_crate MIT LGPL-2.1-or-later
+  printf '%s\n' 'bindings 1.0.0 wayland/bindings.txt' 'bindings 1.0.0 wayland/LGPL-2.1-or-later.txt' \
+    >licenses/supplemental.txt
+  protocol_notices --write
+  protocol_notices
+  grep -Fxq 'protocols/glow.xml' licenses/wayland/bindings.txt
+  grep -Fxq '  SPDX-FileCopyrightText: 2015 Example Author' licenses/wayland/bindings.txt
+  if grep -Fq 'unused.xml' licenses/wayland/bindings.txt; then return 1; fi
+}
+
+t_a_changed_protocol_notice_fails() {
+  binding_crate MIT MIT
+  echo 'bindings 1.0.0 wayland/bindings.txt' >licenses/supplemental.txt
+  protocol_notices --write
+  sed -i 's/Example Author/Another Author/' bindings/protocols/glow.xml
+  local rc=0
+  protocol_notices 2>err || rc=$?
+  [[ $rc == 1 && $(wc -l <err) == 1 ]]
+  grep -Fq 'bindings.txt does not match bindings 1.0.0' err
+}
+
+t_a_protocol_label_without_its_licence_text_fails() {
+  binding_crate MIT LGPL-2.1-or-later
+  echo 'bindings 1.0.0 wayland/bindings.txt' >licenses/supplemental.txt
+  local rc=0
+  protocol_notices --write 2>err || rc=$?
+  [[ $rc == 1 && $(wc -l <err) == 1 ]]
+  grep -Fq 'supplemental.txt lacks: bindings 1.0.0 wayland/LGPL-2.1-or-later.txt' err
+}
+
+t_protocol_notices_refuse_a_lock_without_bindings() {
+  binding_crate MIT MIT
+  rm bindings/protocols/glow.xml
+  local rc=0
+  protocol_notices 2>err || rc=$?
+  [[ $rc == 2 ]]
 }
 
 t_a_missing_supplemental_text_fails() {

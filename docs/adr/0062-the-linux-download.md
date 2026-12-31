@@ -49,6 +49,31 @@ excluding procedural macros. We kept 19 more from macro dependencies in the repo
 `packaging/licenses/supplemental.txt`. Its versioned entries preserve terms such as the Unicode data
 notice shipped inside `regex-syntax` (#726). Review them when updating the dependency.
 
+Ship the notices of the Wayland protocol files that binding crates generate code from, whatever licence
+the crate declares (#727). `scripts/protocol-notices.py --write` copies each file's notice from the locked
+crates into `packaging/licenses/wayland/`, and `scripts/check.sh` fails when a notice or the text of a
+licence it names is missing or out of date. `cargo deny` reads only the declared licence, so it
+does not see these labels:
+
+- `wayland-protocols-plasma` 0.3.12 and `wayland-protocols-misc` 0.3.12 declare MIT. KDE labels 17 of the
+  30 files the first generates from, and `server-decoration.xml` in the second, LGPL-2.1-or-later. The
+  other files with a notice in the six binding crates carry permissive terms. `fullscreen-shell.xml` has
+  no notice.
+- Both crates come in through winit and smithay-clipboard. A build compiles every protocol in them. Of
+  the LGPL-labelled ones, only winit's window blur (`blur.xml`) is used: the stripped `witty` program
+  contains the names of its two interfaces and their five requests, and no interface name from the others.
+  winit binds the protocol when the compositor offers it. Witty never asks for blur.
+- Upstream views differ on whether the label reaches generated code. A wayland-rs maintainer says it does
+  not ([wayland-rs#796](https://github.com/Smithay/wayland-rs/issues/796), open). Fedora labelled its
+  `wayland-protocols-misc` package `LGPL-2.1-or-later AND MIT` and added the licence text
+  ([review](https://bugzilla.redhat.com/show_bug.cgi?id=2344240)). A request to make winit's blur optional
+  for this reason is open ([winit#4833](https://github.com/rust-windowing/winit/issues/4833)). KDE has
+  since relicensed `appmenu.xml` to MIT, but not `blur.xml`
+  ([commit](https://github.com/KDE/plasma-wayland-protocols/commit/d5e0289c15)).
+
+These are facts as of 2026-12-31, not a legal conclusion. Shipping the notices does not settle whether
+[ADR-0008](0008-license-mit-or-apache.md)'s rule against copyleft dependencies covers `blur.xml`.
+
 Test the archive in fresh containers with `scripts/package-smoke.sh`. Require Ubuntu 24.04, Ubuntu 26.04,
 Debian 13 and current Fedora to pass. Try Ubuntu 22.04 and Debian 12 too. File an issue for a failed
 trial and leave it off the download page. As an ordinary user, verify the checksum, unpack, install twice,

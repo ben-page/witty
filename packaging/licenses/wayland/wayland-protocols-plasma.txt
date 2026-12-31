@@ -1,0 +1,171 @@
+The Wayland bindings in this crate are generated from the protocol files listed here. The files
+are in the crate's source, https://crates.io/crates/wayland-protocols-plasma/0.3.12. Each file's notice follows its name.
+
+plasma-wayland-protocols/src/protocols/appmenu.xml
+  SPDX-FileCopyrightText: 2017 David Edmundson
+
+  SPDX-License-Identifier: LGPL-2.1-or-later
+
+plasma-wayland-protocols/src/protocols/blur.xml
+  SPDX-FileCopyrightText: 2015 Martin Gräßlin
+  SPDX-FileCopyrightText: 2015 Marco Martin
+
+  SPDX-License-Identifier: LGPL-2.1-or-later
+
+plasma-wayland-protocols/src/protocols/contrast.xml
+  SPDX-FileCopyrightText: 2015 Martin Gräßlin
+  SPDX-FileCopyrightText: 2015 Marco Martin
+
+  SPDX-License-Identifier: LGPL-2.1-or-later
+
+plasma-wayland-protocols/src/protocols/dpms.xml
+  SPDX-FileCopyrightText: 2015 Martin Gräßlin
+
+  SPDX-License-Identifier: LGPL-2.1-or-later
+
+plasma-wayland-protocols/src/protocols/fake-input.xml
+  SPDX-FileCopyrightText: 2015 Martin Gräßlin
+
+  SPDX-License-Identifier: LGPL-2.1-or-later
+
+plasma-wayland-protocols/src/protocols/fullscreen-shell.xml
+  (The file has no notice.)
+
+plasma-wayland-protocols/src/protocols/idle.xml
+  SPDX-FileCopyrightText: 2015 Martin Gräßlin
+
+  SPDX-License-Identifier: LGPL-2.1-or-later
+
+plasma-wayland-protocols/src/protocols/kde-external-brightness-v1.xml
+  SPDX-FileCopyrightText: 2024 Xaver Hugl <xaver.hugl@gmail.com>
+
+  SPDX-License-Identifier: MIT-CMU
+
+plasma-wayland-protocols/src/protocols/kde-lockscreen-overlay-v1.xml
+  SPDX-FileCopyrightText: 2022 Aleix Pol Gonzalez <aleixpol@kde.org>
+
+  SPDX-License-Identifier: LGPL-2.1-or-later
+
+plasma-wayland-protocols/src/protocols/kde-output-device-v2.xml
+  SPDX-FileCopyrightText: 2008-2011 Kristian Høgsberg
+  SPDX-FileCopyrightText: 2010-2011 Intel Corporation
+  SPDX-FileCopyrightText: 2012-2013 Collabora, Ltd.
+  SPDX-FileCopyrightText: 2015 Sebastian Kügler <sebas@kde.org>
+  SPDX-FileCopyrightText: 2021 Méven Car <meven.car@enioka.com>
+
+  SPDX-License-Identifier: MIT-CMU
+
+plasma-wayland-protocols/src/protocols/kde-output-management-v2.xml
+  SPDX-FileCopyrightText: 2008-2011 Kristian Høgsberg
+  SPDX-FileCopyrightText: 2010-2011 Intel Corporation
+  SPDX-FileCopyrightText: 2012-2013 Collabora, Ltd.
+  SPDX-FileCopyrightText: 2015 Sebastian Kügler <sebas@kde.org>
+  SPDX-FileCopyrightText: 2021 Méven Car <meven.car@enioka.com>
+  SPDX-FileCopyrightText: 2023 Xaver Hugl <xaver.hugl@kde.org>
+
+  SPDX-License-Identifier: MIT-CMU
+
+plasma-wayland-protocols/src/protocols/kde-output-order-v1.xml
+  SPDX-FileCopyrightText: 2022 Xaver Hugl <xaver.hugl@gmail.com>
+
+  SPDX-License-Identifier: MIT-CMU
+
+plasma-wayland-protocols/src/protocols/kde-primary-output-v1.xml
+  SPDX-FileCopyrightText: 2021 Aleix Pol Gonzalez <aleixpol@kde.org>
+
+  SPDX-License-Identifier: MIT-CMU
+
+plasma-wayland-protocols/src/protocols/kde-screen-edge-v1.xml
+  SPDX-FileCopyrightText: 2023 Vlad Zahorodnii
+
+  SPDX-License-Identifier: MIT-CMU
+
+plasma-wayland-protocols/src/protocols/keystate.xml
+  SPDX-FileCopyrightText: 2019 Aleix Pol Gonzalez <aleixpol@kde.org>
+
+  SPDX-License-Identifier: LGPL-2.1-or-later
+
+plasma-wayland-protocols/src/protocols/org-kde-plasma-virtual-desktop.xml
+  SPDX-FileCopyrightText: 2018 Marco Martin
+
+  SPDX-License-Identifier: LGPL-2.1-or-later
+
+plasma-wayland-protocols/src/protocols/output-management.xml
+  SPDX-FileCopyrightText: 2008-2011 Kristian Høgsberg
+  SPDX-FileCopyrightText: 2010-2011 Intel Corporation
+  SPDX-FileCopyrightText: 2012-2013 Collabora, Ltd.
+  SPDX-FileCopyrightText: 2015 Sebastian Kügler <sebas@kde.org>
+
+  SPDX-License-Identifier: MIT-CMU
+
+plasma-wayland-protocols/src/protocols/outputdevice.xml
+  SPDX-FileCopyrightText: 2008-2011 Kristian Høgsberg
+  SPDX-FileCopyrightText: 2010-2011 Intel Corporation
+  SPDX-FileCopyrightText: 2012-2013 Collabora, Ltd.
+  SPDX-FileCopyrightText: 2015 Sebastian Kügler <sebas@kde.org>
+
+  SPDX-License-Identifier: MIT-CMU
+
+plasma-wayland-protocols/src/protocols/plasma-shell.xml
+  SPDX-FileCopyrightText: 2013-2014 Pier Luigi Fiorini
+
+  SPDX-License-Identifier: LGPL-2.1-or-later
+
+plasma-wayland-protocols/src/protocols/plasma-window-management.xml
+  SPDX-FileCopyrightText: 2013-2014 Pier Luigi Fiorini
+
+  SPDX-License-Identifier: LGPL-2.1-or-later
+
+plasma-wayland-protocols/src/protocols/remote-access.xml
+  SPDX-FileCopyrightText: 2016 Oleg Chernovskiy
+
+  SPDX-License-Identifier: LGPL-2.1-or-later
+
+plasma-wayland-protocols/src/protocols/server-decoration-palette.xml
+  SPDX-FileCopyrightText: 2017 David Edmundson
+
+  SPDX-License-Identifier: LGPL-2.1-or-later
+
+plasma-wayland-protocols/src/protocols/server-decoration.xml
+  SPDX-FileCopyrightText: 2015 Martin Gräßlin
+
+  SPDX-License-Identifier: LGPL-2.1-or-later
+
+plasma-wayland-protocols/src/protocols/shadow.xml
+  SPDX-FileCopyrightText: 2015 Martin Gräßlin
+
+  SPDX-License-Identifier: LGPL-2.1-or-later
+
+plasma-wayland-protocols/src/protocols/slide.xml
+  SPDX-FileCopyrightText: 2015 Martin Gräßlin
+  SPDX-FileCopyrightText: 2015 Marco Martin
+
+  SPDX-License-Identifier: LGPL-2.1-or-later
+
+plasma-wayland-protocols/src/protocols/surface-extension.xml
+  This file is part of the plugins of the Qt Toolkit.
+  SPDX-FileCopyrightText: 2012 Digia Plc and/or its subsidiary(-ies).
+  Contact: http://www.qt-project.org/legal
+
+  SPDX-License-Identifier: BSD-3-Clause
+
+plasma-wayland-protocols/src/protocols/text-input-unstable-v2.xml
+  SPDX-FileCopyrightText: 2012, 2013 Intel Corporation
+  SPDX-FileCopyrightText: 2015, 2016 Jan Arne Petersen
+
+  SPDX-License-Identifier: MIT-CMU
+
+plasma-wayland-protocols/src/protocols/text-input.xml
+  SPDX-FileCopyrightText: 2012, 2013 Intel Corporation
+
+  SPDX-License-Identifier: MIT-CMU
+
+plasma-wayland-protocols/src/protocols/wayland-eglstream-controller.xml
+  SPDX-FileCopyrightText: 2017-2018, NVIDIA CORPORATION. All rights reserved.
+
+  SPDX-License-Identifier: MIT
+
+plasma-wayland-protocols/src/protocols/zkde-screencast-unstable-v1.xml
+  SPDX-FileCopyrightText: 2020-2021 Aleix Pol Gonzalez <aleixpol@kde.org>
+
+  SPDX-License-Identifier: LGPL-2.1-or-later
