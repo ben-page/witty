@@ -17,7 +17,7 @@ use crate::test_witty::{WAIT, Witty, claude_caller, ends, refuse};
 
 /// A time for sending again that no test reaches.
 const LONG: Duration = Duration::from_secs(600);
-const QUESTION: &str = "A and B have exchanged 6 messages without you. Let them continue?";
+const QUESTION: &str = "\"A\" and \"B\" have exchanged 6 messages without you. Let them continue?";
 
 impl Witty {
     fn claude(&self) -> Agent {

@@ -31,7 +31,7 @@ fn seventh(rig: &mut Rig, a: Who, b: Who) -> ControlClient {
     };
     assert_eq!(
         question,
-        "Encounters and Level map have exchanged 6 messages without you. Let them continue?"
+        "\"Encounters\" and \"Level map\" have exchanged 6 messages without you. Let them continue?"
     );
     c
 }
@@ -453,7 +453,7 @@ fn a_question_after_a_lost_answer_says_so() {
     };
     assert_eq!(
         question,
-        "Witty may have lost your last answer about messages between Encounters and Level map. Let them continue?"
+        "Witty may have lost your last answer about messages between \"Encounters\" and \"Level map\". Let them continue?"
     );
     let pairs = rig.h.r.messages.pair_views();
     let told: Vec<_> = pairs.iter().map(|p| (p.asking, p.without_user)).collect();

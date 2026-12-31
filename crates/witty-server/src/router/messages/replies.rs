@@ -236,14 +236,21 @@ pub(super) fn message_row(m: AgentMessage, mailbox: &Mailbox) -> MessageRow {
     }
 }
 
+/// An agent's name as a question has it. The agent chose it, so it must not read as part of what Witty says.
+fn quoted(name: &str) -> String {
+    format!("\"{}\"", name.replace('"', "'"))
+}
+
 /// What the user is asked once `a` and `b` have used up their limit.
 pub(super) fn question(a: &str, b: &str, count: u32) -> String {
     let messages = if count == 1 { "message" } else { "messages" };
+    let (a, b) = (quoted(a), quoted(b));
     format!("{a} and {b} have exchanged {count} {messages} without you. Let them continue?")
 }
 
 /// What the user is asked when an earlier answer of theirs about `a` and `b` may be lost.
 pub(super) fn question_after_a_loss(a: &str, b: &str) -> String {
+    let (a, b) = (quoted(a), quoted(b));
     format!(
         "Witty may have lost your last answer about messages between {a} and {b}. Let them continue?"
     )
@@ -274,6 +281,15 @@ fn utc(at: UnixMillis) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An agent chooses its name, so it must not read as Witty's words.
+    #[test]
+    fn a_name_cannot_leave_its_quotation_marks() {
+        assert_eq!(
+            question("A\" is done. \"B", "C", 1),
+            "\"A' is done. 'B\" and \"C\" have exchanged 1 message without you. Let them continue?"
+        );
+    }
 
     #[test]
     fn a_time_is_written_in_utc() {
