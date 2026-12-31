@@ -4,7 +4,7 @@
 
 use witty_protocol::{OverviewWorkspace, SessionView, StatusView, WindowId};
 
-use super::{SCRATCH_TITLE, terminal_matches, terminal_row, terminal_title};
+use super::{SCRATCH_TITLE, listed_status, terminal_matches, terminal_row, terminal_title};
 use crate::overview::row_types::{Collapsed, Keep, Row, STATUS_ORDER};
 
 pub(super) fn status_view(
@@ -37,7 +37,7 @@ pub(super) fn status_view(
             }
             let under = match keep {
                 Some(k) if k.term == t.view.id => k.status,
-                _ => t.view.status,
+                _ => listed_status(&t.view),
             };
             placed.push((under, terminal_row(ws, tab, &title, t, is_here, false)));
         }

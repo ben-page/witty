@@ -56,6 +56,7 @@ fn terminal(id: u64, ws: &str, folder: Option<&str>, branch: Option<&str>) -> Ro
         ws_name: ws.to_owned(),
         folder: folder.map(str::to_owned),
         status: StatusView::Done,
+        asks: None,
         branch: branch.map(str::to_owned),
         attention: AttentionView::default(),
         here: false,

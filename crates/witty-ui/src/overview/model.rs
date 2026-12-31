@@ -16,8 +16,8 @@ pub(super) use workspace::repo_line;
 use workspace::workspace_view;
 
 use witty_protocol::{
-    MAX_OVERVIEW_TERMINALS, OverviewTerminal, OverviewView, OverviewWorkspace, SessionView, TabId,
-    WindowId,
+    MAX_OVERVIEW_TERMINALS, OverviewTerminal, OverviewView, OverviewWorkspace, SessionView,
+    StatusView, TabId, TerminalView, WindowId, asks_line,
 };
 
 use super::row_types::{Collapsed, GroupBy, Keep, ListOptions, Row};
@@ -200,6 +200,15 @@ pub(super) fn ordered_workspaces(view: &OverviewView) -> Vec<&OverviewWorkspace>
     ordered
 }
 
+/// The status a terminal is listed under and shows: Needs you while its agent asks the user, whatever its own is.
+pub(super) fn listed_status(t: &TerminalView) -> StatusView {
+    if t.needs_user() {
+        StatusView::NeedsYou
+    } else {
+        t.status
+    }
+}
+
 fn terminal_row(
     ws: &OverviewWorkspace,
     tab: Option<TabId>,
@@ -215,7 +224,8 @@ fn terminal_row(
         title: title.to_owned(),
         ws_name: ws.name.to_string(),
         folder: t.view.cwd.as_deref().map(str::to_owned),
-        status: t.view.status,
+        status: listed_status(&t.view),
+        asks: t.view.asking().map(|other| asks_line(other)),
         progress: t.view.progress,
         branch: t
             .view

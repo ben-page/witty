@@ -2,8 +2,8 @@
 //! the visible stop control and ordinary input after cancellation.
 use super::{ClientApp, Dialog, dialog_frame};
 use witty_protocol::{
-    BroadcastChoice, BroadcastInput, ClientMsg, MAX_WORKSPACE_TERMINALS, StatusView, TabId,
-    TerminalId, WireVec, WorkspaceId,
+    BroadcastChoice, BroadcastInput, ClientMsg, MAX_WORKSPACE_TERMINALS, TabId, TerminalId,
+    WireVec, WorkspaceId,
 };
 
 #[cfg(test)]
@@ -57,7 +57,7 @@ impl Review {
 }
 
 fn blocked(v: &witty_protocol::TerminalView) -> bool {
-    v.status == StatusView::NeedsYou || v.held_command.is_some()
+    v.needs_user() || v.held_command.is_some()
 }
 
 impl ClientApp {

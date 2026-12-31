@@ -12,6 +12,7 @@ use super::actions::RowAction;
 use super::card;
 pub(super) use super::card::{CARD_GAP, CARD_PAD, CardPart};
 use super::list_state::Entry;
+use super::model::listed_status;
 use super::overlay_types::SHOW_FILTERS;
 use super::row_types::{GroupBy, Place, Row, StateFilter};
 use crate::status::marker;
@@ -50,8 +51,11 @@ pub(super) struct RowText {
     /// The second line in two-line mode: a status-view terminal's
     /// workspace · folder · branch, a workspace header's repo line · place;
     /// the missing parts left out. A notice's second line, if it has one,
-    /// is shown in every mode.
+    /// is shown in every mode, and so is what a terminal's agent asks.
     pub(super) sub: String,
+    /// `sub` has what the terminal's agent asks the user: the row takes two
+    /// lines in every mode.
+    pub(super) asks: bool,
     /// A workspace header's repo line (see `model::repo_line`).
     pub(super) repo: String,
     /// Where the row sits in its workspace's card.
@@ -171,12 +175,15 @@ pub(super) fn texts(rows: &[Row], group: GroupBy, home: Option<&str>) -> Vec<Row
                     ws_name,
                     folder,
                     status,
+                    asks,
                     branch,
                     attention,
                     grouped,
                     ..
                 } => {
                     t.main.clone_from(title);
+                    t.asks = asks.is_some();
+                    let asks = asks.as_deref().unwrap_or_default();
                     if !ws_name.is_empty() {
                         t.heading = format!("{title} \u{2014} {ws_name}");
                     }
@@ -187,7 +194,7 @@ pub(super) fn texts(rows: &[Row], group: GroupBy, home: Option<&str>) -> Vec<Row
                             .as_deref()
                             .map_or_else(String::new, |f| short_folder(f, home, FOLDER_CHARS));
                         t.branch = branch.clone().unwrap_or_default();
-                        let parts = [ws_name.as_str(), &t.folder, &t.branch];
+                        let parts = [asks, ws_name.as_str(), &t.folder, &t.branch];
                         t.sub = parts
                             .iter()
                             .filter(|p| !p.is_empty())
@@ -207,6 +214,7 @@ pub(super) fn texts(rows: &[Row], group: GroupBy, home: Option<&str>) -> Vec<Row
                         }
                         t.detail = parts.join("  ");
                         t.status_word = marker(*status).map(|m| m.label);
+                        asks.clone_into(&mut t.sub);
                     }
                 }
                 Row::ClosedHeader { count, .. } => {
@@ -231,10 +239,11 @@ pub(super) fn texts(rows: &[Row], group: GroupBy, home: Option<&str>) -> Vec<Row
 }
 
 /// Whether a row takes two lines: a status-view terminal or a workspace
-/// header as `lines` says, any other row when it has a second line.
+/// header as `lines` says, any other row when it has a second line, and a
+/// terminal whose agent asks the user always.
 pub(super) fn two_lines(t: &RowText, lines: Lines) -> bool {
     if t.by_status {
-        lines.status
+        lines.status || t.asks
     } else if t.card.is_header() {
         lines.header
     } else {
@@ -306,7 +315,7 @@ pub(super) fn show_labels(view: Option<&OverviewView>) -> Vec<String> {
                 .flat_map(|t| &t.terminals)
                 .chain(&w.scratch_terminal)
         })
-        .map(|t| t.view.status)
+        .map(|t| listed_status(&t.view))
         .collect();
     SHOW_FILTERS
         .iter()

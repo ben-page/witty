@@ -142,10 +142,17 @@ impl RowPaint<'_> {
     /// a point smaller.
     fn two_lines(&self, text: &RowText) -> Rect {
         let title = self.main(&text.main, self.right, self.colors.text);
-        let sub = FontId::proportional(self.font.size - 1.0);
-        let y = self.rect.bottom() - ROW_H / 2.0 + 1.0;
-        self.fit(&text.sub, self.left, self.right, y, (&sub, self.dim));
+        self.second_line(text);
         title
+    }
+
+    /// A row's `sub`, if it has one, on its second line.
+    fn second_line(&self, text: &RowText) {
+        if !text.sub.is_empty() {
+            let sub = FontId::proportional(self.font.size - 1.0);
+            let y = self.rect.bottom() - ROW_H / 2.0 + 1.0;
+            self.fit(&text.sub, self.left, self.right, y, (&sub, self.dim));
+        }
     }
 
     /// The least room `title` keeps: [`TITLE_MIN_W`], or its own width when it
@@ -218,6 +225,7 @@ impl RowPaint<'_> {
     /// word in the status's colour with the branch and marks before it. The
     /// branch and marks are left out where they would leave the title less than
     /// its least ([`Self::title_least`]); then the status word gives way.
+    /// What its agent asks the user is on a second line.
     fn workspace_terminal(&self, text: &RowText, status: StatusView) -> Rect {
         let mut end = self.right;
         let ink = self.colors.status_text.of(status);
@@ -245,6 +253,7 @@ impl RowPaint<'_> {
         } else {
             end
         };
+        self.second_line(text);
         self.main(&text.main, title_end, self.colors.text)
     }
 
@@ -295,11 +304,7 @@ impl RowPaint<'_> {
         };
         self.main(&text.main, detail_left - COL_GAP, color);
         self.fit_right(&text.detail, detail_left, self.right, Cut::Start, self.dim);
-        if !text.sub.is_empty() {
-            let sub = FontId::proportional(self.font.size - 1.0);
-            let y = self.rect.bottom() - ROW_H / 2.0 + 1.0;
-            self.fit(&text.sub, self.left, self.right, y, (&sub, self.dim));
-        }
+        self.second_line(text);
     }
 }
 
@@ -380,12 +385,10 @@ pub(super) fn paint_row(
             if let Some(m) = marker(*status) {
                 paint_marker(&p.painter, icon, m);
             }
-            let title = if two {
-                p.two_lines(text)
-            } else if text.by_status {
-                p.one_line(text)
-            } else {
-                p.workspace_terminal(text, *status)
+            let title = match (text.by_status, two) {
+                (true, true) => p.two_lines(text),
+                (true, false) => p.one_line(text),
+                (false, _) => p.workspace_terminal(text, *status),
             };
             if let Some(progress) = progress {
                 crate::status::paint_progress(&p.painter, title, *progress);

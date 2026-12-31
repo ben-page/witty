@@ -15,7 +15,7 @@ use witty_protocol::{AttachTo, OverviewRequest};
 use super::ClientApp;
 use super::empty_window::EmptyWindow;
 use super::overview_tests::{
-    move_keyboard, row_center, with_overview, with_preview, with_two_cards,
+    move_keyboard, row_center, with_overview, with_preview, with_two_cards, witty_view,
 };
 use super::test_support::{AREA, FrameIn, callback_rects, shapes};
 use crate::chrome::{MIN_CONTRAST, contrast32};

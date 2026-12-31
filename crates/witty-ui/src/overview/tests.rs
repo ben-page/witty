@@ -3,7 +3,7 @@
 //! tests share: a view's parts (`term`, `tab`, `ws`, `view`), the overlay's
 //! sample view and the overlay opened on it (`open`), and its keys
 //! (`press`, `frame`) and messages (`sent`). The child `repo` holds the repo
-//! line's tests; `offers`, what a row offers by status and attention, steps
+//! line's tests; `asking`, a terminal whose agent asks the user; `offers`, what a row offers by status and attention, steps
 //! from a row that cannot be selected and a fold under a filter.
 
 use witty_protocol::{
@@ -21,6 +21,7 @@ use crate::window_target::WindowTarget;
 use witty_config::{RowLayout, WindowMode, default_bindings};
 use witty_protocol::OverviewRequest;
 
+mod asking;
 mod offers;
 mod repo;
 

@@ -170,8 +170,10 @@ pub enum Row {
         ws_name: String,
         /// Its working directory.
         folder: Option<String>,
-        /// Its status.
+        /// The status it is listed under: Needs you while its agent asks the user.
         status: StatusView,
+        /// What its agent asks the user about its messages, if it does.
+        asks: Option<String>,
         /// The terminal's progress, independent of its attention marker.
         progress: Option<witty_protocol::ProgressView>,
         /// Its branch label, if it has git context.

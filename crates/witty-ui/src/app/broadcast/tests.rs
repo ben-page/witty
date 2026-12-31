@@ -3,7 +3,7 @@ use super::*;
 use crate::app::test_support::{FrameIn, text};
 use crate::paste_check::PasteKind;
 use witty_config::Action;
-use witty_protocol::TerminalView;
+use witty_protocol::{StatusView, TerminalView};
 
 fn split_window() -> ClientApp {
     let mut app = ClientApp::keyboard_on_1();
@@ -87,6 +87,33 @@ fn review_excludes_prompts_and_held_commands_and_rejects_zoom() {
     assert!(app.broadcast.is_none());
     app.zoom_pane(TerminalId(1));
     assert!(app.review().is_none());
+}
+
+/// The server gives no broadcast to a terminal whose agent asks the user about its messages, as to one that needs them.
+#[test]
+fn review_excludes_an_agent_that_asks() {
+    let asking = |app: &ClientApp| {
+        let mut ws = app.mirror.workspace().unwrap().clone();
+        let mut agent = witty_protocol::AgentView::default();
+        agent.messages.asking = Some(witty_protocol::WireName::cut("Level map"));
+        ws.terminals[1].agent = Some(agent);
+        ws
+    };
+    let mut app = split_window();
+    let ws = asking(&app);
+    app.show(ws);
+    let review = app.review().unwrap();
+    let choices: Vec<_> = review.members.iter().map(|&(_, c)| c).collect();
+    assert_eq!(
+        choices,
+        [BroadcastChoice::Unchecked, BroadcastChoice::Excluded]
+    );
+    assert_eq!(review.labels[1], "Pane 2 · Terminal 2 · Needs you");
+    // One that starts to ask ends it.
+    let mut app = active();
+    let ws = asking(&app);
+    app.show(ws);
+    assert!(app.broadcast.is_none());
 }
 
 #[test]

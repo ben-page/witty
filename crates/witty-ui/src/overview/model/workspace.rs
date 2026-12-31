@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use witty_protocol::{ContextView, OverviewTerminal, OverviewWorkspace, WindowId};
 
-use super::{Entry, SCRATCH_TITLE, terminal_matches, terminal_row, terminal_title};
+use super::{Entry, SCRATCH_TITLE, listed_status, terminal_matches, terminal_row, terminal_title};
 use crate::context::{RepoLabels, WorktreeLabels, branch_label, worktree_key};
 use crate::overview::row_types::{Collapsed, Keep, ListOptions, Place, Row, StateFilter};
 
@@ -51,7 +51,7 @@ pub(super) fn workspace_view(
     };
     for ws in order {
         let shown = |t: &OverviewTerminal, title: &str| {
-            (filter.shows(t.view.status) || kept == Some(t.view.id))
+            (filter.shows(listed_status(&t.view)) || kept == Some(t.view.id))
                 && terminal_matches(query, ws, title, t)
         };
         workspace_rows(ws, &sections, &shown, out);

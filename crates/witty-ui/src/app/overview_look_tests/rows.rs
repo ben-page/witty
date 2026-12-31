@@ -106,3 +106,40 @@ fn no_line_is_drawn_between_a_cards_rows() {
         }
     }
 }
+
+/// The row of an agent that asks the user says what it asks, in either grouping and with one-line rows.
+#[test]
+fn an_asking_terminals_question_is_drawn() {
+    for group in [GroupBy::Status, GroupBy::Workspace] {
+        let mut app = styled(with_overview());
+        let mut view = witty_view(&app);
+        let mut agent = witty_protocol::AgentView::default();
+        agent.messages.asking = Some(witty_protocol::WireName::cut("Level map"));
+        view.workspaces[0].tabs[0].terminals[0].view.agent = Some(agent);
+        app.overview_view(view);
+        app.overview.as_mut().expect("open").set_group(group);
+        app.refresh_overview();
+        app.frame(FrameIn::idle().after(0.1));
+        let out = app.frame(FrameIn::new(vec![egui::Event::PointerGone]).after(0.1));
+        let drawn = shapes(&out).into_iter().find_map(|s| match s {
+            Shape::Text(t)
+                if t.galley
+                    .text()
+                    .starts_with("Asks: keep messaging Level map?") =>
+            {
+                Some(t.pos)
+            }
+            _ => None,
+        });
+        let i = app
+            .overview
+            .as_ref()
+            .expect("open")
+            .rows()
+            .iter()
+            .position(|r| matches!(r, Row::Terminal { id, .. } if id.0 == 1))
+            .expect("listed");
+        let at = drawn.unwrap_or_else(|| panic!("not drawn by {group:?}"));
+        assert!(row_rect(&app, i).contains(at), "in its row, by {group:?}");
+    }
+}
