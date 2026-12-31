@@ -136,8 +136,21 @@ This is off until you [turn it on](#turning-messages-on-and-off) for each kind o
 message is waiting, and reads it itself. Each agent keeps its own permissions: a message never answers a permission
 prompt, and it is marked as coming from an agent, not from you.
 
-After 6 messages between two agents without you, Witty asks you before the next one. Pressing Enter in either agent's
-terminal starts the count again. Change the number with [`pause_after`](settings.md#agent_messages).
+An idle agent starts a turn for the message at once. One that is working takes it after its turn. What you have typed at
+its prompt stays there and isn't sent, and an open permission prompt stays open. If you stop a Codex turn with **Esc**,
+Codex takes the message after its next turn.
+
+After 6 messages between two agents without you, Witty asks you before the next one. The question opens in the terminal
+of the agent that wants to send, with **No** chosen, and waits as long as you need. The Overview lists that terminal
+under **Needs you**, and [notifications and the tray](notifications-and-tray.md) show it like anything else that needs
+you.
+
+- **Yes** sends the message and starts the count again.
+- **No** and **Esc** stop the messages between the two. They go on when you next press Enter in that agent's terminal,
+  or choose **Allow messages** on the Messages page.
+
+Pressing Enter in either agent's terminal also starts the count again. Change the number with
+[`pause_after`](settings.md#agent_messages).
 
 ### Reading the messages
 
@@ -155,7 +168,8 @@ command palette, or with a shortcut of your own (`agent_messages`, see [Keyboard
   narrow window click it or press **Enter** to open it, and **All conversations** goes back. Drag across a message to
   select its text.
 - **Search** looks in the agents' names and in the text of the messages.
-- **Stop messages** ends the messages between the two agents until you choose **Allow messages**.
+- **Stop messages** ends the messages between the two agents until you choose **Allow messages**. A question that is
+  already open stays open, but **Yes** then sends nothing.
 - **When Witty asks whether two agents may go on**, the conversation says so. The **Go to** button, or **Enter**, closes
   the Overview and shows the terminal with the question.
 - **The buttons at the bottom** show whether messages are on for each kind of agent. Click one to turn them on or off.
@@ -167,9 +181,18 @@ command palette, or with a shortcut of your own (`agent_messages`, see [Keyboard
 Claude Code and Codex also have tools of their own for messages between sessions: `SendMessage` in Claude Code and
 `send_message_to_thread` in Codex. Witty doesn't show, count or stop what is sent with those.
 
-A Claude Code session whose last turn ended with an error, such as a lost sign-in, isn't told about new messages. After
-about 10 seconds the Messages page lists it with "It isn't waiting for messages". What was sent to it stays at
-**Waiting** until you write to it and a turn ends normally, or until it starts again.
+**When a Claude Code session isn't told.** If a turn that a message started ends with an error, such as a lost sign-in,
+the session isn't told about new messages. After about 10 seconds the Messages page lists it with "It isn't waiting for
+messages". What was sent to it stays at **Waiting** until you write to it and a turn ends normally, or until it starts
+again. The same goes for an open session after you turned messages off and on again.
+
+**Claude Code's background sessions can't use messages.** The left arrow at an empty prompt moves the session to the
+background, and it stays there when you open it again. To get its messages back, press the left arrow, stop the session
+with **Ctrl+X**, leave Claude Code, and run `claude --resume` in the same terminal. A `claude -p` that an agent runs
+can't read or answer that agent's messages either.
+
+**A restart or an upgrade of the Witty server** keeps the messages. A question that was open closes, its message is not
+sent, and the agent is told to send it again.
 
 ### Turning messages on and off
 
