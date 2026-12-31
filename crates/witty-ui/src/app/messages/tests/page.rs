@@ -1162,6 +1162,47 @@ fn a_clicked_page_takes_what_is_typed() {
     }
 }
 
+/// Text typed while the tabs have the keyboard starts a search, on both pages that have one of their own, and the
+/// keyboard goes there. A space presses the tab, as Enter does.
+#[test]
+fn typing_on_the_tabs_starts_a_search() {
+    for (to, steps) in [("Messages", 1), ("Manage", 2)] {
+        let mut app = window(0, 1, MessagesStateView::On);
+        crate::chrome::apply_style(&app.ctx, &app.chrome);
+        app.run(Command::OpenOverview);
+        look(&mut app, WIDE);
+        click_on(&mut app, WIDE, "Workspaces");
+        for _ in 0..steps {
+            events(&mut app, WIDE, vec![press(Key::ArrowRight)]);
+            look(&mut app, WIDE);
+        }
+        let shows = |app: &mut ClientApp, text: &str| {
+            let out = look(app, WIDE);
+            shapes(&out)
+                .into_iter()
+                .any(|s| matches!(s, Shape::Text(t) if t.galley.text() == text))
+        };
+        let hint = if to == "Messages" {
+            "Search messages"
+        } else {
+            "Filter by name or path"
+        };
+        for keys in [vec![press(Key::Space), typed(" ")], vec![press(Key::Enter)]] {
+            events(&mut app, WIDE, keys);
+            assert!(shows(&mut app, hint), "{to}: the search is empty");
+        }
+        for part in ["d", "ra", "gon"] {
+            events(&mut app, WIDE, vec![typed(part)]);
+        }
+        assert!(shows(&mut app, "dragon"), "{to}");
+        // The keyboard has left the tabs.
+        events(&mut app, WIDE, vec![press(Key::ArrowLeft)]);
+        assert!(shows(&mut app, "dragon"), "{to}: still open");
+        events(&mut app, WIDE, vec![typed("i")]);
+        assert!(shows(&mut app, "dragoin"), "{to}: the caret moved");
+    }
+}
+
 /// Gives the open page's tab `label` egui's focus, as Tab does.
 fn focus_tab(app: &mut ClientApp, label: &str) {
     let at = place(app, WIDE, label).center();

@@ -131,13 +131,13 @@ impl Manager {
             .map(str::to_owned);
         let mut enter = false;
         let empty = self.picker.empty();
-        let body = |filter: &mut Ui, show: &mut Ui, ui: &mut Ui| {
+        let body = |typed: bool, filter: &mut Ui, show: &mut Ui, ui: &mut Ui| {
             if adding.is_none() {
                 if busy {
                     filter.disable();
                     show.disable();
                 }
-                self.rows.search(filter, show, chrome, &mut pick);
+                self.rows.search(filter, show, typed, chrome, &mut pick);
             }
             ui.add_enabled_ui(!busy, |ui| {
                 let height = ui.available_height();

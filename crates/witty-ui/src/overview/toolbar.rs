@@ -42,6 +42,15 @@ pub(crate) struct Picked {
     pub(crate) by_key: bool,
 }
 
+/// What the user did on the tabs.
+pub(crate) struct TabsUsed {
+    pub(crate) picked: Option<Picked>,
+    pub(crate) close: bool,
+    /// Text was typed while egui's focus was on them: it is for the page's
+    /// search, which takes the keyboard before it is drawn.
+    pub(crate) typed: bool,
+}
+
 /// What the keyboard does on the tabs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TabKeys {
@@ -111,15 +120,15 @@ fn controls(
     let keyboard_is_on = |item| s.keyboard() == KeyboardAt::Toolbar && s.toolbar_item() == item;
     let parts = toolbar_layout::parts(rect);
     let from_left = Layout::left_to_right(Align::Center);
-    let (picked, close) = tabs(
+    let used = tabs(
         ui,
         rect,
         Tab::List(s.list().options().group),
         TabKeys::Outlined(keyboard_is_on(ToolbarItem::GroupBy)),
         c,
     );
-    clicks.tab = picked.map(|p| p.tab);
-    clicks.close = close;
+    clicks.tab = used.picked.map(|p| p.tab);
+    clicks.close = used.close;
     (clicks.search, clicks.caret) = in_part(ui, parts.search, from_left, |ui| {
         let has_keyboard = keyboard_is_on(ToolbarItem::Search);
         search_box(ui, s, parts.search.width(), has_keyboard, c, preedit)
@@ -139,7 +148,7 @@ pub(crate) fn tabs(
     current: Tab,
     keys: TabKeys,
     c: &ChromeColors,
-) -> (Option<Picked>, bool) {
+) -> TabsUsed {
     const CHOICES: [Tab; 4] = [
         Tab::List(GroupBy::Status),
         Tab::List(GroupBy::Workspace),
@@ -147,7 +156,7 @@ pub(crate) fn tabs(
         Tab::Manage,
     ];
     let parts = toolbar_layout::parts(rect);
-    let tab = in_part(
+    let (picked, typed) = in_part(
         ui,
         parts.group,
         Layout::left_to_right(Align::Center),
@@ -177,24 +186,28 @@ pub(crate) fn tabs(
                 None,
                 c,
             );
-            let beside = match keys {
+            let (beside, typed) = match keys {
                 TabKeys::Outlined(on) => {
                     if let Some(selected) = drawn.current.filter(|_| on) {
                         focus_outline(ui, selected, 3);
                     }
-                    None
+                    (None, false)
                 }
                 TabKeys::Focus { take } => {
                     if let Some(id) = drawn.current_id.filter(|_| take) {
                         ui.memory_mut(|m| m.request_focus(id));
                     }
-                    drawn.focused.and_then(|i| beside(ui, i))
+                    let beside = drawn.focused.and_then(|i| beside(ui, i));
+                    (beside, drawn.focused.is_some() && types(ui))
                 }
             };
             let clicked = drawn.picked.map(|i| (i, false));
-            let (i, by_key) = clicked.or(beside.map(|i| (i, true)))?;
-            let tab = *CHOICES.get(i)?;
-            Some(Picked { tab, by_key })
+            let picked = clicked.or(beside.map(|i| (i, true)));
+            let picked = picked.and_then(|(i, by_key)| {
+                let tab = *CHOICES.get(i)?;
+                Some(Picked { tab, by_key })
+            });
+            (picked, typed)
         },
     );
     let close = in_part(
@@ -207,7 +220,20 @@ pub(crate) fn tabs(
                 .clicked()
         },
     );
-    (tab, close)
+    TabsUsed {
+        picked,
+        close,
+        typed,
+    }
+}
+
+/// Whether this frame types text other than a space, which presses the tab.
+fn types(ui: &Ui) -> bool {
+    let is_text = |t: &str| t.chars().any(|c| !c.is_whitespace() && !c.is_control());
+    ui.input(|i| {
+        let mut events = i.events.iter();
+        events.any(|e| matches!(e, egui::Event::Text(t) if is_text(t)))
+    })
 }
 
 /// The index of the tab that Left or Right goes to from the focused tab `i`.

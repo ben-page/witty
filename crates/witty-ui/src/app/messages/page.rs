@@ -147,6 +147,11 @@ impl ClientApp {
     }
 }
 
+/// The search box's id.
+fn search_id() -> egui::Id {
+    egui::Id::unique("witty-message-search")
+}
+
 /// Whether this frame's events ask for a copy. They no longer do then: the search box would copy its own selection.
 fn take_copy(ctx: &Context) -> bool {
     ctx.input_mut(|i| {
@@ -185,7 +190,11 @@ impl MessagesPage {
             (Tab::Messages, on_tabs),
             rects,
             s.colors,
-            |search, _, content| {
+            |typed, search, _, content| {
+                if typed {
+                    // Before the box is drawn, which takes the text then.
+                    search.memory_mut(|m| m.request_focus(search_id()));
+                }
                 self.search_ui(search, s, two_columns, &mut ask);
                 self.content_ui(content, s, two_columns, &mut ask);
             },
@@ -208,7 +217,7 @@ impl MessagesPage {
         ask: &mut Option<Ask>,
     ) {
         let edit = TextEdit::singleline(&mut self.query)
-            .id_salt("witty-message-search")
+            .id(search_id())
             .hint_text("Search messages")
             .desired_width(f32::INFINITY);
         let id = ui.make_persistent_id("witty-message-search-keys");

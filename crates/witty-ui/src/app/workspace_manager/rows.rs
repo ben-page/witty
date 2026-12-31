@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use egui::{Key, ScrollArea, TextEdit, Ui};
+use egui::{Id, Key, ScrollArea, TextEdit, Ui};
 use witty_core::{CatalogRequest, WorkspaceCatalog};
 use witty_protocol::{WorkspaceId, WorkspaceSummary};
 
@@ -195,17 +195,30 @@ impl Rows {
         self.focused = false;
     }
 
+    /// Draws the filter in `ui` and what belongs beside it in `show`. `typed`: text was typed on the tabs, which goes
+    /// to the filter.
     pub(super) fn search(
         &mut self,
         ui: &mut Ui,
         show: &mut Ui,
+        typed: bool,
         chrome: &ChromeColors,
         pick: &mut Pick,
     ) {
+        let id = Id::unique("witty-manager-filter");
+        if typed {
+            // As soon as it is enabled.
+            self.focused = false;
+            if ui.is_enabled() {
+                // Before the field is drawn, which takes the text then.
+                ui.memory_mut(|m| m.request_focus(id));
+            }
+        }
         let field = text_field(
             ui,
             chrome,
             TextEdit::singleline(&mut self.filter)
+                .id(id)
                 .hint_text("Filter by name or path")
                 .desired_width(f32::INFINITY),
         );

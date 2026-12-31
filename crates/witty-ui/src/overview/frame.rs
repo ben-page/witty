@@ -142,15 +142,16 @@ pub(crate) fn layout(window: Rect, pane_area: Rect, has_workspace: bool) -> Over
 
 /// A page that takes the whole sheet, `tab`'s: Manage or Messages. It uses egui's modal
 /// input for its editable fields, with the same sheet, toolbar and footer as the terminal
-/// views, across both columns. `on_tabs` gives the tabs the keyboard. Returns the picked
-/// tab, whether to close, and what `footer` returned.
+/// views, across both columns. `on_tabs` gives the tabs the keyboard. `body` draws the search, what
+/// belongs beside it and the content; it is told first whether text was typed on the tabs, for the
+/// search to take. Returns the picked tab, whether to close, and what `footer` returned.
 pub(crate) fn sheet_page<R>(
     ctx: &egui::Context,
     id: Id,
     (tab, on_tabs): (toolbar::Tab, bool),
     r: &OverlayRects,
     c: &ChromeColors,
-    body: impl FnOnce(&mut egui::Ui, &mut egui::Ui, &mut egui::Ui),
+    body: impl FnOnce(bool, &mut egui::Ui, &mut egui::Ui, &mut egui::Ui),
     footer: impl FnOnce(&mut egui::Ui) -> R,
 ) -> (Option<toolbar::Picked>, bool, R) {
     let area = egui::Area::new(id)
@@ -173,7 +174,7 @@ pub(crate) fn sheet_page<R>(
             ui.set_max_size(r.sheet.size());
             ui.set_min_size(r.sheet.size());
             let keys = toolbar::TabKeys::Focus { take: on_tabs };
-            let (tab, close) = toolbar::tabs(ui, r.toolbar, tab, keys, c);
+            let used = toolbar::tabs(ui, r.toolbar, tab, keys, c);
             let parts = toolbar_layout::parts(r.toolbar);
             let mut control = |rect| {
                 ui.new_child(
@@ -188,14 +189,14 @@ pub(crate) fn sheet_page<R>(
             let mut content =
                 ui.new_child(egui::UiBuilder::new().max_rect(r.list.with_max_x(right)));
             content.shrink_clip_rect(content.max_rect());
-            body(&mut filter, &mut show, &mut content);
+            body(used.typed, &mut filter, &mut show, &mut content);
             let mut row = ui.new_child(
                 egui::UiBuilder::new()
                     .max_rect(r.footer.with_max_x(right))
                     .layout(egui::Layout::right_to_left(egui::Align::Center)),
             );
             row.shrink_clip_rect(row.max_rect());
-            (tab, close, footer(&mut row))
+            (used.picked, used.close, footer(&mut row))
         });
     let (tab, close, actions) = modal.inner;
     (
