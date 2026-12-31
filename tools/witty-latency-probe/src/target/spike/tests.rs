@@ -4,6 +4,7 @@ use std::os::linux::net::SocketAddrExt as _;
 use std::os::unix::net::{SocketAddr, UnixListener};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 use super::super::test_support::strings;
 use super::super::{Launches, TargetError};
@@ -63,8 +64,10 @@ fn spike_check_wants_both_binaries() {
     assert!(check(&server, &client).is_ok());
 }
 
-/// A script that ignores its arguments and sleeps; its command line holds
-/// `dir`. Written by a child `sh`, so this process never holds a writable
+/// A script that ignores its arguments and stops until it is killed; its
+/// command line holds `dir`. It starts no process of its own: a fork has its
+/// parent's command line until it runs a program, and would count as one more
+/// here. Written by a child `sh`, so this process never holds a writable
 /// descriptor of a file it runs (a fork on another test thread would
 /// make the run fail with ETXTBSY).
 fn script(dir: &Path, name: &str) -> PathBuf {
@@ -72,7 +75,7 @@ fn script(dir: &Path, name: &str) -> PathBuf {
     let status = Command::new("sh")
         .args([
             "-c",
-            r#"printf '#!/bin/sh\nsleep 30\n:\n' > "$1" && chmod +x "$1""#,
+            r#"printf '#!/bin/sh\nkill -STOP $$\n' > "$1" && chmod +x "$1""#,
             "sh",
         ])
         .arg(&path)
@@ -108,6 +111,9 @@ fn processes_running_from(dir: &Path) -> Vec<u32> {
         .collect()
 }
 
+/// Bounds a wait that only a hang makes long.
+const HANG: Duration = Duration::from_secs(30);
+
 #[test]
 fn a_spike_launch_starts_the_client_once_the_server_listens() {
     let dir = tempfile::tempdir().unwrap();
@@ -118,8 +124,15 @@ fn a_spike_launch_starts_the_client_once_the_server_listens() {
     let _listener = listen_as_launch(7000);
     let mut running = spawn(&launches, &server, &client, false).unwrap();
     running.check_alive().unwrap();
-    // Both children run: the server, and the client started after it.
-    let pids = processes_running_from(dir.path());
+    // Both children run: the server, and the client started after it. A
+    // started child's command line is empty for a moment: the kernel closes
+    // the pipe `Command::spawn` waits on before it fills the line in (#839).
+    let deadline = Instant::now() + HANG;
+    let mut pids = processes_running_from(dir.path());
+    while pids.len() < 2 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+        pids = processes_running_from(dir.path());
+    }
     assert_eq!(pids.len(), 2, "{pids:?}");
     drop(running);
     assert_eq!(processes_running_from(dir.path()), Vec::<u32>::new());
