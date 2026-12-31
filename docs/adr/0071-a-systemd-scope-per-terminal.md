@@ -1,0 +1,89 @@
+# 0071. A systemd scope per terminal, and one for the server and its keeper
+
+- Status: Accepted
+- Date: 2026-12-31
+- Deciders: owner, Claude session
+- Related: ADR-0021 (who links D-Bus), ADR-0037 (the keeper), ADR-0060 (the server's threads)
+
+## Context
+A desktop runs Witty as one systemd user unit, whose default is `OOMPolicy=stop`. When the kernel killed one program
+for memory in any terminal, systemd stopped that unit: every terminal, the server and the keeper ended (#798). The
+keeper could not help from inside the same unit.
+
+A memory kill in one terminal must leave the server, the keeper, the other terminals and that terminal's own shell
+running. It must not do so at the price of a terminal that opens noticeably later, a slow bus that stops one from
+opening, or a program that lives longer or shorter than before.
+
+## Decision
+- **Each terminal's program runs in a transient systemd scope of its own**, `witty-terminal-<id>-<nonce>.scope`. The
+  server asks the user's systemd for it over D-Bus. Memory use then also shows per terminal.
+- **The keeper and the servers it starts share one scope**, `witty-server-<nonce>.scope`. The process that starts the
+  keeper places it, or places the server when it starts without a keeper; servers inherit the keeper's. Without it, a
+  memory kill of a window or of a Git process in the first window's unit would still end every terminal. A server run
+  by hand with `--foreground` stays where it is.
+- **A program never runs before it is placed.** The forked child reports its pid and waits before `exec`. It is let go
+  once `/proc/<pid>/cgroup` names the scope. systemd's reply is not enough: in 14 of 15 trials it came before the move.
+- **Placing is bounded, and a failure never fails a start.** It has 500 ms. After that, or on any error, the program
+  starts where its starter runs, as before. The child also lets itself go after 1 s, and a cancelled start ends it.
+- **After a bus that cannot be reached, or any placement that ran out of time, none is tried for 30 s,** so a restore
+  of many terminals pays the wait once. That includes a placement systemd accepted but did not carry out in time. A
+  refusal starts no pause.
+- **The scope's properties:** `CollectMode=inactive-or-failed`, `TimeoutStopUSec` 10 s (as desktop app units have),
+  `OOMPolicy=continue`, and `PartOf` copied from the unit the asking process runs in, so logout ends what it ended
+  before. systemd before 253 has no `OOMPolicy` for scopes and does not stop them on a memory kill, so a refused
+  request is made once more without it.
+- **A program whose `PartOf` cannot be read is not placed.** A scope without it could outlive logout. Its cost: no
+  protection where systemd refuses that read.
+- **Witty never stops a scope.** Closing, quitting, a crash and an upgrade signal the same processes as before, and a
+  program that left its terminal's session lives on as before. A scope goes when its last process does. One change:
+  stopping the unit of the window that came first no longer ends the server.
+- **Scopes are used only where all of these hold;** elsewhere programs start as before:
+  - Linux, with the asking process in cgroup v2 below `user@<uid>.service`. In a login session's own scope
+    (`session-N.scope`) programs can outlive the user manager, and moving them would end them with it.
+  - The bus is `$XDG_RUNTIME_DIR/bus`, never `DBUS_SESSION_BUS_ADDRESS`, which can name a private or an ended bus. So a
+    sandboxed build with a runtime folder of its own never reaches the user's systemd.
+  - The bus sees the asking process under the pid it has for itself. In a container with its own pids, a pid sent to
+    systemd could name an unrelated process.
+- **The server program links D-Bus for this one use**, an exception to ADR-0021. Its reason, a bus stall beside
+  terminal I/O, does not apply: a thread of its own (`witty-scopes`) owns the connection, and the router waits for it
+  no longer than for any start. The `witty-server` crate and the keeper still link none.
+- **Boundaries.** `witty-dbus` holds systemd's names and calls. `witty-platform` holds the port (`ProcessScopes`), the
+  held spawn (`spawn_placed`) and, behind feature `systemd-scopes`, `SystemdScopes`. `witty-pty`'s `ScopedPtySpawner`
+  takes the port. Only `apps/server` turns the feature on and composes the two.
+
+## Alternatives considered
+- **A helper program that joins the scope, then runs the shell.** It keeps D-Bus out of the server, but adds a program
+  start per terminal, and a missing program or folder is no longer a failed start the server can report.
+- **An `OOMPolicy=continue` drop-in for the desktop's unit.** Unit names differ per desktop, and `systemd-oomd` and
+  memory accounting would still see one unit.
+- **A memory limit, total or per terminal.** Rejected: it would end legitimate work while memory is free.
+- **Moving the terminals, the server or the keeper that already run when a new build takes over.** Not done: they stay
+  in the unit they were started in. A terminal gets its scope when it is opened again, and the keeper and its servers
+  get theirs at the first start after everything was quit.
+- **A scope without `PartOf` when it cannot be read.** Rejected, as above.
+- **Comparing the child's start time before each request,** against the pid race below. It narrows the window without
+  closing it.
+
+## Consequences
+- **A new tab takes about 16 ms longer.** From the request to the new shell's first output, the median of 20 starts was
+  34 ms with scopes (17 to 48 ms) and 18 ms without (17 to 20 ms), taken in turns on two servers of a release build,
+  at a load average of 35 on 32 CPUs. The first terminal, whose placement also connects to the bus, took 37 ms, and
+  19 ms without. Counting it changes neither median. Updates go out at 60 Hz, so times step by about 17 ms. "Without"
+  is the same build with no bus to reach.
+- **Accepted limits,** none of which stops a terminal from opening:
+  - Starts that overlap can delay each other by up to 1 s: a held child has a copy of the pipe on which another start
+    waits for its `exec`.
+  - The worker of a cancelled start can take up to 500 ms to return.
+  - Connecting to a bus that no longer accepts has no time limit. The scopes thread then stays blocked, and terminals
+    get no scopes until the bus accepts or the server restarts. Until then one start in every 30 s waits its 500 ms.
+  - A start cancelled during its placement frees the pid. A request can still go out for it until the deadline, and
+    would move another of the user's processes that the kernel has given it to.
+  - A held child that something else kills is not noticed: its placement runs out of time and starts the 30 s pause.
+  - A keeper started close to the end of the background start's 2 s can pass it by up to 500 ms.
+- A placement that failed shows only in the server's log: the start of a pause at `warn`, the rest at `debug`. The
+  process that places the keeper or the server has no log, so the server logs the unit it runs in as it starts.
+- Tests: the calls, the hold and the placement run against an in-process bus in the gate. The rest needs a real systemd
+  user manager: `apps/server/tests/memory_kill.rs`, run by `scripts/check-ignored.sh systemd`. That test needs systemd
+  259, the first to count a unit's memory kills; the feature does not.
+- NOT MEASURED: systemd before 259, and so the second request without `OOMPolicy` on a real systemd; an actual logout
+  (the tests compare `PartOf` only); desktops other than the one it was built on.

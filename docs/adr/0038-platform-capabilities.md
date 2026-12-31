@@ -1,6 +1,6 @@
 # 0038. Platform capabilities are cfg-selected modules, and the gate checks Windows and macOS builds
 
-- Status: Accepted (2026-12-11); revised 2026-12-13 (#448); revised 2026-12-13 (#477); revised 2026-12-13 (#475); revised 2026-12-14 (#525); revised 2026-12-15 (#611); revised 2026-12-15 (#656); revised 2026-12-15 (#283); revised 2026-12-16 (#651); revised 2026-12-16 (#173); revised 2026-12-16 (#361, #363)
+- Status: Accepted (2026-12-11); revised 2026-12-13 (#448); revised 2026-12-13 (#477); revised 2026-12-13 (#475); revised 2026-12-14 (#525); revised 2026-12-15 (#611); revised 2026-12-15 (#656); revised 2026-12-15 (#283); revised 2026-12-16 (#651); revised 2026-12-16 (#173); revised 2026-12-16 (#361, #363); revised 2026-12-31 (#798)
 - Date: 2026-12-11
 - Deciders: owner, Claude session
 - Related: ADR-0021
@@ -23,7 +23,9 @@ functions. The capabilities now live in `src/unix/`, one file each, and the root
 - **A capability chosen at run time, or that a caller fakes, is a trait**: `WindowSession`, `TokenSource` and
   `Activator` (`window.rs`, feature `window-session`). Which session a window gets depends on its display
   (`window_session`): Wayland's (feature `wayland`), X11's (feature `x11`), none elsewhere.
-  `MountTable` (`mounts.rs`) and its portable `NoMountTable` are the same: a caller fakes the table.
+  `MountTable` (`mounts.rs`) and its portable `NoMountTable` are the same: a caller fakes the table. So is
+  `ProcessScopes` (`src/unix/scope.rs`, Linux), which puts a process in a control group of its own; `SystemdScopes`
+  (feature `systemd-scopes`, which only `apps/server` enables) implements it (ADR-0071).
 - **Filesystem calls with a deadline are a portable module** (`probe.rs`: `Prober`, `ProbeGuard`, `ProbeError`,
   `PathKind`). They use std threads and channels and make no OS call: the one OS fact, the mount table, comes through
   the `MountTable` trait, and `NoMountTable` on a target with none. The context host and the windows' file checks share
@@ -86,7 +88,8 @@ functions. The capabilities now live in `src/unix/`, one file each, and the root
 - It proves one thing: no OS code outside `src/unix/` and the desktop modules, in those crates' libraries (for
   `witty-latency-probe`, its stub binary: its library is empty off Linux) with default features and `window-session`,
   and no warning there on either target. It does not check their tests, features `conformance`, `pty`, `wayland`,
-  `x11` or `desktop-settings`, or any other crate, and it proves nothing about running on Windows or macOS.
+  `x11`, `desktop-settings` or `systemd-scopes`, or any other crate, and it proves nothing about running on Windows or
+  macOS.
 - On Windows the root holds the portable names only: `PlatformError`, `ActivationToken`, `MAX_ACTIVATION_TOKEN`,
   `launch`, `MonospaceFamilies`, the editor plan (`EditorEnv`, `EditorSetting`, `OpenPlan`, `plan_open`), the key
   tap's types (`KeyTap`, `NoKeyTap`, `KeyAction`, `KeyMods`, `KeyRecord`, `KeypadKey`, `RecordedKey`, `HeldKeys`,
@@ -121,6 +124,9 @@ supplies the names `src/unix/` supplies, or the callers that use a missing one s
   shell (`claude &`) is then not seen as running (ADR-0019).
 - The mount table (Linux only): `MAX_MOUNT_TABLE_BYTES`, `ProcMountTable`, `mount_table` (a port with none returns
   `NoMountTable`; the context host then refuses per path only).
+- A control group per program (Linux only): `PLACE_LIMIT`, `ProcessScopes`, `ScopeError`, `ScopeLabel`,
+  `spawn_placed`; with feature `systemd-scopes`, `SystemdScopes`. A port without them starts every program beside the
+  server, as Linux does where there is no systemd (ADR-0071).
 - Random and time: `random_nonce`, `monotonic_ns`, `next_local_midnight`.
 - PTY plumbing (feature `pty`): `dup_master_fd`, `set_nonblocking`; on Linux also `Waker`, `Writable`,
   `poll_writable_or_woken`.
@@ -241,3 +247,6 @@ library crates that depend on `witty-config` stop compiling for Windows through 
   the full modifier set on a connection of its own, and a key record names a keypad key or the main twin of one
   (`RecordedKey`). `HeldKeys` and `MAX_HELD_KEYS` (before, `HeldKeypadKeys` and `MAX_HELD_KEYPAD_KEYS`) were in the
   Windows root already, missing from the list.
+- 2026-12-31 (#798): Added, replacing no text: `ProcessScopes` in the trait bullet, the control group names in "What a
+  port must supply", and feature `systemd-scopes` among those the cross checks leave out. Why: each terminal's program,
+  and the server with its keeper, runs in a systemd scope of its own (ADR-0071).

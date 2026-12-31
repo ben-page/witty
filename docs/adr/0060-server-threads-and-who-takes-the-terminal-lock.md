@@ -1,6 +1,6 @@
 # 0060. The server's threads, and who takes a terminal's lock
 
-- Status: Accepted
+- Status: Accepted; revised 2026-12-31 (#798)
 - Date: 2026-12-16
 - Deciders: owner, Claude session
 
@@ -32,6 +32,7 @@ tray helper.
 |---|---|---|
 | **Per terminal** | | |
 | `witty-start-<t>` | One attempt to start the program, including folder lookup and PTY setup | The router takes the result, or the abandoned call returns and the worker kills any late child |
+| `witty-hold` | Placing the held program of one start in its systemd scope (ADR-0071) | The program is let go, 500 ms at most, or the start fails or is cancelled |
 | `witty-pty-read-<t>` | Reading and parsing the output, its events, the report of the exit | The output ends, or the program has exited and its last output is read (at most 4 MiB), or a wait on the PTY fails |
 | `witty-pty-write-<t>` | Every write to the PTY: input, and the terminal's own replies | Its queue closes, a write fails, or the terminal ends or is let go while a write waits |
 | `witty-pty-kill-<t>` | `SIGKILL` for a program still running 2 s after its `SIGHUP` | The program ends, or the kill |
@@ -57,6 +58,8 @@ tray helper.
 | `witty-installed` | Looking up installed agents and shells at startup and on request, one scan at a time | The router drops the request channel and any active scan finishes |
 | `witty-keeper-link-read`, `witty-keeper-link-write` | The socket to the keeper | The connection's end |
 | `witty-signals` | `SIGINT`, `SIGTERM`, `SIGHUP` | The process's end |
+| `witty-scopes` | The connection to the user's systemd, and each request for a scope (ADR-0071) | The server's end; a call it is in returns first |
+| `dbus-read`, `dbus-dispatch` | That connection's incoming messages | The connection's end |
 | `witty-tray-wait` | Starting the tray helper and waiting for its end | The helper's end |
 | **While an upgrade runs** (ADR-0055) | | |
 | `witty-takeover` | The conversation with the other build's server, on both sides | The conversation's end; the router bounds each stage |
@@ -210,3 +213,4 @@ writing to sockets. The others:
   the other window's.”
 - 2026-12-20 added the discovery worker to the table. The login shell and filesystem lookups run off the router.
 - 2026-12-30 (#136) added the threads that wake agents and those of the control socket to the table.
+- 2026-12-31 (#798) added the threads that place a program in a systemd scope to the table (ADR-0071).

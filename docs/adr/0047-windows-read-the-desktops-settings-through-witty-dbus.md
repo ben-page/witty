@@ -1,6 +1,6 @@
 # 0047. Windows read the desktop's settings through witty-dbus
 
-- Status: Accepted; revised 2026-12-22 (#784)
+- Status: Accepted; revised 2026-12-22 (#784); revised 2026-12-31 (#798)
 - Date: 2026-12-12
 - Deciders: owner, Claude session
 
@@ -12,19 +12,20 @@ in the tray helper only. The owner decided on 2026-12-10 that windows may use it
 an amendment on ADR-0021's status line.
 
 ## Decision
-This adds to ADR-0021's "Our own D-Bus client (`witty-dbus`)" a second user, the windows; its rule that the server
-never links `witty-dbus` or `witty-tray` stands.
+This adds to ADR-0021's "Our own D-Bus client (`witty-dbus`)" a second user, the windows; its rule that the
+`witty-server` crate never links `witty-dbus` or `witty-tray` stands.
 
 - **If the bundled family is unavailable, a window reads the portal's `monospace-font-name` once at startup**
   through `witty-dbus` on a background thread. The portal has 1 s to answer before Witty falls back to fontconfig.
 - **The call lives in `witty-platform`, behind feature `desktop-settings`**, which only `witty-ui` enables. The
-  server stays free of D-Bus: `cargo tree -p witty-server -e all | grep -c witty-dbus` prints 0.
+  `witty-server` crate stays free of D-Bus: `cargo tree -p witty-server -e all | grep -c witty-dbus` prints 0. The
+  server program reaches `witty-dbus` through another feature, `systemd-scopes`, to ask systemd for scopes (ADR-0071).
 - As with feature `wayland` (ADR-0021, "Feature unification"), a `cargo build --workspace` unifies the feature into
   every dependent's `witty-platform`; `cargo tree -p witty-server` has no path to it.
 
 ## Alternatives considered
-- **The server or the tray helper asks the portal and tells the windows.** A wire change, and the server would link
-  D-Bus or wait on the helper for a window's font.
+- **The server or the tray helper asks the portal and tells the windows.** A wire change, and the server would wait
+  on the portal or on the helper for a window's font.
 - **A D-Bus crate in the windows.** ADR-0021 rejected zbus and its async runtime; `witty-dbus` already speaks the
   portal's `ReadOne`.
 - **fontconfig only.** Its `monospace` match need not be the font the user picked in the desktop's settings (#353).
@@ -55,3 +56,13 @@ text in **Context**, **Decision** and **Consequences**, respectively.
 >   background thread, within 1 s; no answer (no bus, no portal, a late answer) falls back to fontconfig's.
 
 > - A change to the desktop's font reaches a window at its next start.
+
+2026-12-31 (#798) let the server program link `witty-dbus` to ask systemd for scopes (ADR-0071). This replaced the
+following text: in **Decision**, in the first paragraph and in the bullet "The call lives in `witty-platform`", and in
+**Alternatives considered**, in the first bullet, respectively.
+
+> its rule that the server never links `witty-dbus` or `witty-tray` stands.
+
+> The server stays free of D-Bus: `cargo tree -p witty-server -e all | grep -c witty-dbus` prints 0.
+
+> A wire change, and the server would link D-Bus or wait on the helper for a window's font.
