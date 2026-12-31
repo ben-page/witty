@@ -6,9 +6,10 @@ use super::party::Presence;
 use super::{MAX_KEPT_MESSAGES, Mailbox, MessageId, PartyId, Sender, Undelivered};
 use crate::ids::TerminalId;
 
-/// Most agents kept only because the user turned them off or stopped a pair they are in: they are not
-/// open, and no kept message names them. The ones with the fewest stops go first, being off counted as
-/// one, the oldest of them before the others, and what the user decided for them goes with them.
+/// Most agents kept only for what holds if they come back: a pair they are in is stopped or asks the user
+/// first, or they are off. They are not open, and no kept message names them. The ones in the fewest
+/// stopped pairs go first, among those the ones in the fewest pairs that ask first (one that is only off is
+/// in none of either), then the oldest. What the user decided for them goes with them.
 const MAX_DEPARTED: usize = 200;
 
 impl Mailbox {
@@ -54,7 +55,7 @@ impl Mailbox {
 
     /// Drops the parties and pairs that nothing needs. A party that is not open stays while a message
     /// or a dialog names it (`named`), while it is the last agent of its terminal, or while it could come
-    /// back and is off or in a pair the user stopped.
+    /// back and is off or in a pair that the user stopped or that asks first.
     fn drop_unneeded(&mut self, named: &HashSet<PartyId>) {
         loop {
             let before = self.parties.len();
@@ -82,20 +83,27 @@ impl Mailbox {
             })
             .map(|(id, _)| *id)
             .collect();
-        // Few stops first, then the oldest: an agent that many were kept apart from goes last, since
-        // all those stops would go with it.
+        // How many of an agent's pairs are stopped, and how many ask first. An agent that many were kept apart from
+        // goes last, since all those stops would go with it.
         let off = self.parties.values().filter(|e| !e.party.enabled);
-        let mut stops: BTreeMap<PartyId, usize> = off.map(|e| (e.party.id, 1)).collect();
-        for pair in self.pairs.values().filter(|p| p.stopped.is_some()) {
+        let mut held: BTreeMap<PartyId, (usize, usize)> =
+            off.map(|e| (e.party.id, (0, 0))).collect();
+        for pair in self.pairs.values() {
+            let (stopped, asks) = (pair.stopped.is_some(), pair.answer_may_be_lost());
+            if !stopped && !asks {
+                continue;
+            }
             for p in [pair.a, pair.b] {
-                *stops.entry(p).or_default() += 1;
+                let (stops, questions) = held.entry(p).or_default();
+                *stops += usize::from(stopped);
+                *questions += usize::from(asks);
             }
         }
-        let mut departed: Vec<(usize, PartyId)> = stops
+        let mut departed: Vec<((usize, usize), PartyId)> = held
             .into_iter()
             .filter(|(p, _)| !needed.contains(p))
             .filter(|(p, _)| self.party(*p).is_some_and(|p| p.session.is_some()))
-            .map(|(p, stops)| (stops, p))
+            .map(|(p, held)| (held, p))
             .collect();
         departed.sort_unstable();
         needed.extend(departed.iter().rev().take(MAX_DEPARTED).map(|(_, p)| *p));

@@ -283,3 +283,44 @@ fn a_shown_text_holds_nothing_that_changes_how_it_reads() {
         assert!(shown_text(raw).len() <= raw.len());
     }
 }
+
+/// The saved messages could not be read. Until the user answers, the question comes in later starts too.
+#[test]
+fn agents_that_ask_first_do_so_after_another_cold_start() {
+    let mut m = Mailbox::restore(SavedMailbox::default(), 6);
+    m.ask_every_pair();
+    m.keep_terminals(|_| false);
+    m.agent_seen(seen(1, "Encounters", 101, "s-a"), NOW);
+    m.agent_seen(seen(2, "Level map", 102, "s-b"), NOW);
+    let mut m = Mailbox::restore(m.saved(), 6);
+    m.keep_terminals(|_| false);
+    let a = m.agent_seen(seen(11, "Encounters", 301, "s-a"), NOW);
+    let b = m.agent_seen(seen(12, "Level map", 302, "s-b"), NOW);
+    asked(&mut m, a, b);
+}
+
+/// Each session that was in a terminal that is off is off too. Those are no reason to forget a Stop, nor who asks first.
+#[test]
+fn sessions_that_are_off_push_out_no_stop_and_no_question() {
+    let (mut m, a, b, _) = three();
+    m.set_pair_stopped(a, b, true);
+    m.ask_every_pair();
+    m.agent_seen(seen(4, "Music", 104, "s-d"), NOW);
+    m.agent_seen(seen(5, "Sound", 105, "s-e"), NOW);
+    let first = m.agent_seen(seen(9, "Off", 900, "s-off"), NOW);
+    m.set_enabled(first, false);
+    // As a later start has it: agents that are new ask nobody.
+    let mut m = Mailbox::restore(m.saved(), 6);
+    m.keep_terminals(|_| true);
+    for t in [1, 2, 4, 5] {
+        m.terminal_closed(term(t), NOW);
+    }
+    for i in 0..201 {
+        m.agent_seen(seen(9, "Off", 1000 + i, &format!("s-off-{i}")), NOW);
+        m.agent_left(term(9));
+    }
+    assert_eq!(m.pairs().filter(|p| p.stopped.is_some()).count(), 1);
+    let d = m.agent_seen(seen(14, "Music", 304, "s-d"), NOW);
+    let e = m.agent_seen(seen(15, "Sound", 305, "s-e"), NOW);
+    asked(&mut m, d, e);
+}
