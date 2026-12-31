@@ -96,6 +96,17 @@ impl StatusTracker {
         self.board.sample(t, activity, fg_shell, now)
     }
 
+    /// The recognised program in front of `t` has left (`StatusBoard::program_left`).
+    pub(in crate::router) fn program_left(
+        &mut self,
+        t: TerminalId,
+        fg_shell: bool,
+        now: Instant,
+    ) -> bool {
+        let now = self.since_start(now);
+        self.board.program_left(t, fg_shell, now)
+    }
+
     /// The output half of a sample of `t` at `now` (`StatusBoard::sample_output`).
     pub(in crate::router) fn sample_output(
         &mut self,

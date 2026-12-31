@@ -157,6 +157,23 @@ impl StatusBoard {
         changed
     }
 
+    /// The recognised program in front of `t` has left, and now the shell has the foreground (`fg_shell`) or another
+    /// program does. The shell started that one, so it was back in between, whether or not a poll saw it: what its
+    /// return ends, ends here. True when `t`'s status, message or title changed.
+    pub(crate) fn program_left(&mut self, t: TerminalId, fg_shell: bool, now: Duration) -> bool {
+        let Some(s) = self.slots.get_mut(&t) else {
+            return false;
+        };
+        let mut changed = s.engine.apply(StatusInput::ForegroundShell(true), now);
+        changed |= s.engine.apply(StatusInput::Prompt(None), now);
+        if !fg_shell {
+            changed |= s.engine.apply(StatusInput::ForegroundShell(false), now);
+        }
+        // Told already, so the next sample must not drop what is said until then.
+        s.fg_shell = Some(fg_shell);
+        changed
+    }
+
     /// The output half of [`sample`](Self::sample): output since the last
     /// sample becomes one `Output` at `now`, however much arrived. Nothing
     /// else is sampled: not the foreground, not the timers. True when `t`'s

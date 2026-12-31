@@ -331,6 +331,150 @@ fn one_ssh_after_another_starts_afresh() {
     }
 }
 
+/// `state=working` with the title "deploy", in base64.
+const DEPLOY: &str = "\x1b]7501;state=working:title=ZGVwbG95\x07";
+
+/// ssh with a prompt, and ssh that runs one command.
+const OLD_SSH: [&[&str]; 2] = [&["ssh", "build-box"], &["ssh", "build-box", "make"]];
+
+#[test]
+fn a_program_status_goes_with_its_host() {
+    for old in OLD_SSH {
+        let mut rig = Rig::new();
+        rig.runs(SSH, old);
+        rig.poll();
+        rig.prints(DEPLOY);
+        rig.poll();
+        assert_eq!(rig.title(), "build-box · deploy");
+        assert_eq!(rig.status(), Status::Working);
+        // No poll, mark or title shows the shell between the two.
+        rig.runs(SSH + 1, &["ssh", "db-1"]);
+        rig.polls(3);
+        assert_eq!(rig.title(), "db-1", "after {old:?}");
+        assert_ne!(rig.status(), Status::Working, "after {old:?}");
+    }
+}
+
+/// `ssh a; ssh b` and `ssh a; make` on one line: a poll that sees the shell between the two makes no difference.
+#[test]
+fn a_shell_no_poll_saw_changes_no_status() {
+    let after = |old: &[&str], next: &[&str], exit: u32, seen: bool| {
+        let mut rig = Rig::new();
+        rig.prints(&format!("{PROMPT}{START}"));
+        rig.runs(SSH, old);
+        rig.polls(30);
+        rig.prints(DEPLOY);
+        rig.poll();
+        if seen {
+            rig.back_in_the_shell();
+            rig.poll();
+        }
+        rig.runs(SSH + 1, next);
+        let mut shown = Vec::new();
+        for _ in 0..25 {
+            rig.poll();
+            shown.push((rig.status(), rig.title().to_owned()));
+        }
+        rig.back_in_the_shell();
+        rig.prints(&format!("\x1b]133;D;{exit}\x07{PROMPT}"));
+        rig.polls(2);
+        shown.push((rig.status(), rig.title().to_owned()));
+        shown
+    };
+    for old in OLD_SSH {
+        for (next, exit, end) in [
+            (&["ssh", "db-1"][..], 255, Status::Failed),
+            (&["make"], 0, Status::Done),
+            (&["make"], 2, Status::Failed),
+        ] {
+            let unseen = after(old, next, exit, false);
+            let what = format!("{old:?}, then {next:?} with {exit}");
+            assert_eq!(unseen, after(old, next, exit, true), "{what}");
+            assert_eq!(
+                unseen.last().map(|(status, _)| *status),
+                Some(end),
+                "{what}"
+            );
+        }
+    }
+}
+
+/// What the next program says before the poll is its own, and is not thrown away with the old one's.
+#[test]
+fn what_the_next_program_says_before_the_poll_is_kept() {
+    for old in OLD_SSH {
+        for (what, says, status) in [
+            ("a report", DEPLOY, Status::Working),
+            ("a bell", "\x07", Status::NeedsYou),
+            ("a notification", "\x1b]9;ready\x07", Status::NeedsYou),
+        ] {
+            let mut rig = Rig::new();
+            rig.runs(SSH, old);
+            rig.poll();
+            rig.runs(600, &["make"]);
+            rig.prints(says);
+            rig.polls(3);
+            assert_eq!(rig.status(), status, "{what} after {old:?}");
+            assert_eq!(rig.place(), None);
+        }
+    }
+    let mut rig = Rig::in_ssh();
+    rig.runs(SSH + 1, &["ssh", "db-1"]);
+    rig.prints(DEPLOY);
+    rig.polls(3);
+    assert_eq!(rig.title(), "db-1 · deploy");
+
+    let mut rig = Rig::in_ssh();
+    rig.runs(600, &["make"]);
+    rig.prints("\x1b]9;4;1;40\x07");
+    rig.polls(3);
+    assert!(rig.terminal().progress.is_some());
+}
+
+/// The shell can print a status at its prompt. The poll drops it only when it is the first to see the shell back.
+#[test]
+fn what_the_shell_says_before_the_poll_is_kept() {
+    let mut rig = Rig::in_ssh();
+    rig.back_in_the_shell();
+    rig.prints(DEPLOY);
+    rig.polls(3);
+    assert_eq!(rig.title(), "deploy");
+    assert_eq!(rig.place(), None);
+}
+
+/// A host that cannot be shown is no place, so nothing else tells the Overview that the shell is back.
+#[test]
+fn the_overview_shows_the_shell_back_without_a_place() {
+    let mut rig = Rig::new();
+    rig.runs(SSH, &["ssh", "build\u{1b}box"]);
+    // Later output then changes no status, which the Overview would show.
+    rig.prints("$ ");
+    rig.polls(3);
+    assert_eq!(rig.status(), Status::NewOutput);
+    assert_eq!(rig.h.r.programs.found_pid(rig.t), Some(SSH));
+    assert!(rig.overview.workspaces[0].tabs[0].terminals[0].busy);
+    rig.back_in_the_shell();
+    rig.prints(&format!("{END}{PROMPT}"));
+    rig.polls(3);
+    assert!(!rig.overview.workspaces[0].tabs[0].terminals[0].busy);
+}
+
+/// The wrapper connects for longer than the looks last, then becomes `mosh-client` with the same pid.
+#[test]
+fn a_slow_mosh_is_named_before_and_after_it_connects() {
+    let mut rig = Rig::new();
+    rig.runs(SSH, &["perl", "/usr/bin/mosh", "build-box"]);
+    rig.polls(5);
+    assert_eq!(rig.title(), "build-box");
+    rig.runs(
+        SSH,
+        &["mosh-client", "-# build-box |", "192.0.2.1", "60001"],
+    );
+    rig.polls(20);
+    assert_eq!(rig.title(), "build-box");
+    assert_eq!(rig.script().command_reads(), 1);
+}
+
 #[test]
 fn another_program_after_ssh_has_no_place() {
     let mut rig = Rig::in_ssh();

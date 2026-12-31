@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use witty_core::{CommandEvent, Model, ProgramFact, ProgramProvider, StatusInput, TerminalId};
+use witty_term::TermEvent;
 use witty_term::ports::TerminalIo;
 
 use super::Router;
@@ -125,7 +126,7 @@ impl Programs {
         let step = look.poll(pid.map(|pid| Front { pid, shell }), window, now);
         let mut changed = false;
         if step.left {
-            changed |= status.apply(t, StatusInput::Prompt(None), now);
+            changed |= status.program_left(t, shell, now);
             changed |= model.set_place(t, None);
         }
         let fact = step
@@ -169,12 +170,20 @@ impl Router {
         matches!(ev, CommandEvent::Prompt | CommandEvent::Finished(_)) && self.program_has_left(t)
     }
 
-    /// Terminal `t`'s output sets its title. A shell without marks tells the end of ssh first by its prompt's title,
-    /// which is then its own, not the far side's. True when the program had left and that changed anything.
-    pub(super) fn retitle(&mut self, t: TerminalId, title: String) -> bool {
-        let changed = self.program_has_left(t) && self.program_left(t);
-        self.model.set_title(t, title);
-        changed
+    /// Called before `ev` of terminal `t` is applied. What a program or a prompt says of itself comes from what is in
+    /// front now, so a recognised program that has left goes first, and takes nothing of it along. True when that
+    /// changed anything.
+    pub(super) fn event_ends_program(&mut self, t: TerminalId, ev: &TermEvent) -> bool {
+        matches!(
+            ev,
+            TermEvent::Title(_)
+                | TermEvent::ResetTitle
+                | TermEvent::Progress(_)
+                | TermEvent::ProgramStatus(_)
+                | TermEvent::Bell
+                | TermEvent::Notification(_)
+        ) && self.program_has_left(t)
+            && self.program_left(t)
     }
 
     /// The recognised program of terminal `t` has left: its place and prompt go, and the next poll looks afresh, also
@@ -184,15 +193,12 @@ impl Router {
             .terminals
             .get(t)
             .is_some_and(|h| self.shell_owns(t, h.foreground_pid(), h));
+        // The Overview shows each terminal's busy flag.
+        if self.status.board().sampled_shell_foreground(t) != Some(shell) {
+            self.overview.mark_stale_from_output();
+        }
         self.programs.forget(t);
-        let now = self.now.at;
-        // The shell's return goes first, as in a poll: its end mark can still come, and is judged by the prompt that
-        // the shell came back from.
-        let returned = shell
-            && self
-                .status
-                .apply(t, StatusInput::ForegroundShell(true), now);
-        let ended = self.status.apply(t, StatusInput::Prompt(None), now);
-        self.model.set_place(t, None) | returned | ended
+        let status = self.status.program_left(t, shell, self.now.at);
+        self.model.set_place(t, None) | status
     }
 }

@@ -563,13 +563,14 @@ impl Router {
         // have changed).
         let mut reported = false;
         for ev in events.drain(..) {
+            restatused |= self.event_ends_program(t, &ev);
             match ev {
                 TermEvent::Title(title) => {
-                    restatused |= self.retitle(t, title);
+                    self.model.set_title(t, title);
                     retitled = true;
                 }
                 TermEvent::ResetTitle => {
-                    restatused |= self.retitle(t, DEFAULT_TITLE.to_owned());
+                    self.model.set_title(t, DEFAULT_TITLE.to_owned());
                     retitled = true;
                 }
                 // The folder names the tab when the program sets no title. Its host decides whether paths link.
