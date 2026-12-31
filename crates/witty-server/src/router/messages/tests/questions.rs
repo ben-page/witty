@@ -357,6 +357,32 @@ fn a_question_about_an_agent_without_a_known_process_ends_with_it() {
     assert_eq!(code(recv(&mut c)), "receiver_exited");
 }
 
+/// The terminal's own switch does the same as its kind's.
+#[test]
+fn turning_messages_off_in_the_receivers_terminal_ends_the_question() {
+    let mut rig = Rig::new();
+    let (a, b) = rig.pair();
+    let mut c = seventh(&mut rig, a, b);
+    let term = b.terminal.into();
+    rig.h.from(
+        2,
+        ClientMsg::SetTerminalMessages { term, on: false },
+        at(2000),
+    );
+    assert_eq!(open_questions(&rig), 0);
+    assert_eq!(rig.h.r.needs_you_count(), 0);
+    let ControlReply::Error { code, text } = recv(&mut c) else {
+        panic!("no refusal")
+    };
+    assert_eq!(code, "receiver_off");
+    assert_eq!(
+        text,
+        "Messages between agents are turned off for that agent. The user can turn them on in Witty."
+    );
+    let stopped = |p: &Pair| p.stopped.is_some();
+    assert!(!rig.h.r.messages.mailbox.pairs().any(stopped));
+}
+
 /// The agent that asks hears what ended its question, and not that the user said no.
 #[test]
 fn turning_the_receivers_kind_off_ends_the_question() {
@@ -372,7 +398,7 @@ fn turning_the_receivers_kind_off_ends_the_question() {
     assert_eq!(code, "receiver_off");
     assert_eq!(
         text,
-        "Messages between agents are turned off for that agent's kind. The user can turn them on in Witty."
+        "Messages between agents are turned off for that agent. The user can turn them on in Witty."
     );
     assert_eq!(newest(&rig), STOPPED);
 }

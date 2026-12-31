@@ -435,7 +435,8 @@ impl Router {
         }
     }
 
-    /// The user turns messages on or off for the agent in terminal `t`. A question it asks ends with them.
+    /// The user turns messages on or off for the agent in terminal `t`. The questions it asks, and those about it, end
+    /// with them.
     pub(in crate::router) fn set_terminal_messages(&mut self, t: TerminalId, on: bool) {
         let Some(p) = self.messages.mailbox.party_at(t).map(|p| p.id) else {
             return;
@@ -443,8 +444,10 @@ impl Router {
         self.messages.mailbox.set_enabled(p, on);
         if !on {
             let off = Refusal::from(SendError::TurnedOff);
+            let now = self.now.unix_ms;
+            self.messages.withdraw(now, Some(&off), |q| q.terminal == t);
             self.messages
-                .withdraw(self.now.unix_ms, Some(&off), |q| q.terminal == t);
+                .withdraw_about(&[t], &Refusal::receiver_off(), now);
         }
         self.messages.touch();
     }

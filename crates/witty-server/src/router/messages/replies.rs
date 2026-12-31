@@ -58,11 +58,11 @@ impl Refusal {
         )
     }
 
-    /// As [`kind_off`](Self::kind_off), for the agent that asked about a message to one of that kind.
+    /// Messages are off for the agent that a question is about, or for its kind.
     pub(super) fn receiver_off() -> Self {
         Self::new(
             "receiver_off",
-            "Messages between agents are turned off for that agent's kind. The user can turn them on in Witty.",
+            "Messages between agents are turned off for that agent. The user can turn them on in Witty.",
         )
     }
 

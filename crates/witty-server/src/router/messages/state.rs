@@ -623,7 +623,12 @@ impl Messages {
 
     /// [`withdraw`](Self::withdraw)s the questions about the agents in `terminals`, for those that ask. Call it while the
     /// mailbox still has the agents there. Before a restart they stay: the same agents come back after it.
-    fn withdraw_about(&mut self, terminals: &[TerminalId], why: &Refusal, now: UnixMillis) {
+    pub(super) fn withdraw_about(
+        &mut self,
+        terminals: &[TerminalId],
+        why: &Refusal,
+        now: UnixMillis,
+    ) {
         if self.phase == Phase::Frozen {
             return;
         }
