@@ -124,20 +124,20 @@ fi
 # own_pids [COMM]: PIDs of processes carrying our BENCH_TAG (optionally only those named COMM),
 # never this shell or its subshells.
 own_pids() {
-  local d pid comm
-  for d in /proc/[0-9]*; do
-    pid=${d#/proc/}
+  local path pid comm
+  # One grep reads every environ. A process or two for each pid on the machine takes seconds on a busy host, and
+  # kill_own and the wait loops scan repeatedly.
+  while IFS= read -r path; do
+    pid=${path#/proc/}
+    pid=${pid%/environ}
     [ "$pid" = "$$" ] || [ "$pid" = "$BASHPID" ] || [ "$pid" = "$OWNER_PID" ] && continue
-    [ -r "$d/environ" ] || continue
-    comm=$(cat "$d/comm" 2>/dev/null) || continue
-    case $comm in tr | grep | cat) continue ;; esac # this scan's own helpers
+    { read -r comm <"/proc/$pid/comm"; } 2>/dev/null || continue
+    case $comm in tr | grep | cat) continue ;; esac # another scan's helpers
     if [ -n "${1:-}" ]; then
       [ "$comm" = "$1" ] || continue
     fi
-    # One process reads the file: a pipe into `grep -q` would kill `tr` on a long environment, and pipefail would
-    # turn a match into a miss.
-    grep -qzxF "BENCH_TAG=$BENCH_TAG" "$d/environ" 2>/dev/null && echo "$pid"
-  done
+    echo "$pid"
+  done <<<"$(grep -lzxF "BENCH_TAG=$BENCH_TAG" /proc/[0-9]*/environ 2>/dev/null)"
   return 0 # the last process scanned not matching is not a failure (set -e callers)
 }
 
