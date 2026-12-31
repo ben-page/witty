@@ -17,14 +17,15 @@
 #   pty   20 s paste progress trace under output flood on a Linux PTY
 #   latency interactive Wayland desktop only. Needs PipeWire screen sharing, /dev/uinput and Alacritty.
 #         Builds the spike. Follow the capture prompt, then leave the keyboard and mouse alone.
-#   systemd witty-server-app's tests/memory_kill.rs (a memory kill in one terminal, and what the server and the
-#         terminals' programs outlive, on the real systemd user manager; needs cgroup v2, and for the memory kill
-#         also the memory controller and systemd 259; a test fails naming what it misses; one test thread); builds
-#         witty-keeper first, which it needs beside witty-server
+#   systemd witty-server-app's tests/memory_kill.rs (a memory kill in one terminal, what the server and the
+#         terminals' programs outlive, and a window the tray opens, on the real systemd user manager; needs cgroup v2,
+#         for the memory kill also the memory controller and systemd 259, and for the tray dbus-daemon and busctl; a
+#         test fails naming what it misses; one test thread); builds witty-keeper and witty-tray first, which it needs
+#         beside witty-server
 # Prints `<set>: Passed: N, Failed: M` per set, summed over its commands. Exit 0 when every command of every requested
 # set ran tests and none failed; 1 when a set failed, one of its commands ran zero tests (a filter that matches
 # nothing exits 0 in cargo; named), a build failed (named) or cargo failed; 2 on a bad argument or a missing
-# dbus-daemon or systemd-run (named, before any cargo run). Runs from the repo root, with `--locked` like
+# dbus-daemon, systemd-run or busctl (named, before any cargo run). Runs from the repo root, with `--locked` like
 # scripts/check.sh.
 set -uo pipefail
 shopt -s lastpipe  # Keep run_command's counters in this shell while streaming prompts.
@@ -39,14 +40,17 @@ for set in "${sets[@]}"; do
   esac
 done
 for set in "${sets[@]}"; do
-  if [ "$set" = dbus ] && ! command -v dbus-daemon >/dev/null 2>&1; then
-    echo "check-ignored: dbus-daemon not found; the dbus set needs it" >&2
-    exit 2
-  fi
-  if [ "$set" = systemd ] && ! command -v systemd-run >/dev/null 2>&1; then
-    echo "check-ignored: systemd-run not found; the systemd set needs it" >&2
-    exit 2
-  fi
+  case "$set" in
+    dbus) needs=(dbus-daemon) ;;
+    systemd) needs=(systemd-run dbus-daemon busctl) ;;
+    *) needs=() ;;
+  esac
+  for tool in "${needs[@]}"; do
+    if ! command -v "$tool" >/dev/null 2>&1; then
+      echo "check-ignored: $tool not found; the $set set needs it" >&2
+      exit 2
+    fi
+  done
 done
 
 # Runs one command of set `$set` and adds its counts to `passed` and `failed`; sets `status` to 1 when cargo failed
@@ -119,7 +123,7 @@ for set in "${sets[@]}"; do
     pty) run_command cargo test --locked -p witty-pty --test pty -- --ignored --exact --nocapture large_paste_flood_progress_trace ;;
     latency) run_latency ;;
     systemd)
-      run_build cargo build --locked -p witty-keeper-app
+      run_build cargo build --locked -p witty-keeper-app -p witty-tray-app
       run_command cargo test --locked -p witty-server-app --test memory_kill -- --ignored --test-threads=1
       ;;
   esac

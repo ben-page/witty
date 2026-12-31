@@ -25,7 +25,7 @@ pub fn unit_of(pid: u32) -> String {
 }
 
 /// What `program` prints, or why it failed.
-fn output_of(program: &str, args: &[&str]) -> Result<String, String> {
+pub fn output_of(program: &str, args: &[&str]) -> Result<String, String> {
     let out = Command::new(program)
         .args(args)
         .stdin(Stdio::null())
@@ -221,7 +221,8 @@ fn sandbox_scope<'a>(
 ) -> Option<&'a str> {
     let unit = cgroup.rsplit('/').next()?;
     let name = unit.strip_suffix(".scope")?;
-    if !name.starts_with("witty-terminal-") && !name.starts_with("witty-server-") {
+    let made = ["witty-terminal-", "witty-server-", "witty-window-"];
+    if !made.iter().any(|prefix| name.starts_with(prefix)) {
         return None;
     }
     let ours = [b"XDG_RUNTIME_DIR=", runtime.as_os_str().as_encoded_bytes()].concat();
@@ -290,6 +291,21 @@ mod tests {
         assert!(may_change_scope_of(
             b"HOME=/tmp/ours\0XDG_RUNTIME_DIR=/tmp/ours/run\0"
         ));
+    }
+
+    #[test]
+    fn each_kind_of_scope_is_recognised_and_no_other() {
+        let environ = || Some(b"XDG_RUNTIME_DIR=/tmp/ours/run\0".to_vec());
+        let known = |unit| sandbox_scope(unit, environ, Path::new("/tmp/ours/run")).is_some();
+        for unit in [
+            SCOPE,
+            "witty-server-1-abc.scope",
+            "witty-window-1-abc.scope",
+        ] {
+            assert!(known(unit), "{unit}");
+        }
+        assert!(!known("other-1-abc.scope"));
+        assert!(!known("witty-window-1-abc.service"));
     }
 
     #[test]

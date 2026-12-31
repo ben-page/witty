@@ -103,8 +103,8 @@ opening, or a program that lives longer or shorter than before.
 - Tests: the calls, the hold and the placement run against an in-process bus in the gate. The rest needs a real systemd
   user manager and cgroup v2: `apps/server/tests/memory_kill.rs`, run by `scripts/check-ignored.sh systemd`. Only its
   memory kill test also needs the memory controller and systemd 259, the first to count a unit's memory kills; the
-  feature does not. No test opens a window from the tray on a real systemd: it was done once by hand, with the tray on
-  a private bus. The window ran in the server's scope before the change and in one of its own after it.
+  feature does not. Its test of a window the tray opens also needs `dbus-daemon` and `busctl`: the tray runs on a
+  private bus, and a stand-in takes the place of the client.
 - NOT MEASURED: systemd before 259, and so the second request without `OOMPolicy` on a real systemd; `systemd-oomd`; an
   actual logout (a test stops the unit that the one Witty started in is bound to, and the scopes end); desktops other
   than the one it was built on, and so a compositor that runs as a user service.
@@ -130,3 +130,9 @@ opening, or a program that lives longer or shorter than before.
   > - A window opened from the tray runs in the server's scope, because the server starts the tray. So does what that window opens, such as links and files.
 
   Why: `systemd-oomd` kills all of the cgroup it picks, so a browser opened from such a window could end every terminal.
+- 2026-12-31 (#841): a test opens a window from the tray on a real systemd. Replaced, in Consequences, in "Tests", the
+  sentences:
+
+  > No test opens a window from the tray on a real systemd: it was done once by hand, with the tray on a private bus. The window ran in the server's scope before the change and in one of its own after it.
+
+  Why: a check done once by hand does not notice a later change.

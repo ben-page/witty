@@ -115,6 +115,15 @@ pub fn turn_messages_on(tmp: &Path) {
 const BUILD_KEEPER: &str = "cargo build -p witty-keeper-app";
 const BUILD_CLIENT: &str = "cargo build -p witty-client-app";
 
+/// Fails unless `witty-tray` sits beside the server under test; see [`require_built`].
+#[allow(
+    dead_code,
+    reason = "not every test crate that shares this module needs the tray helper"
+)]
+pub fn require_tray() {
+    require_built("witty-tray", "cargo build -p witty-tray-app");
+}
+
 /// Fails unless `witty-keeper` sits beside the server under test, where the server looks first; see [`require_built`].
 #[allow(
     dead_code,

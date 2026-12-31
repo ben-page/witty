@@ -232,7 +232,17 @@ fn connect(
 /// it launches; each of `props` is one more property of the service. The sandbox gets a link to the user's bus. A
 /// `config.toml` the test wrote is kept.
 pub fn start_in_unit(tmp: &Path, runtime: &Path, props: &[&str]) -> (Started, Stream, TestUnit) {
-    let unit = run_in_unit(&server_command(tmp, runtime), tmp, runtime, props);
+    start_command_in_unit(&server_command(tmp, runtime), tmp, runtime, props)
+}
+
+/// [`start_in_unit`], the starter being `command`.
+pub fn start_command_in_unit(
+    command: &Command,
+    tmp: &Path,
+    runtime: &Path,
+    props: &[&str],
+) -> (Started, Stream, TestUnit) {
+    let unit = run_in_unit(command, tmp, runtime, props);
     let log = || format!("{}{}", unit_log(unit.name()), keeper_log(tmp));
     let keeper = try_poll(LIVENESS, || {
         let pid = keeper_pid(tmp)?;

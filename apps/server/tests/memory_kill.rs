@@ -1,7 +1,8 @@
 //! Which systemd units the server, the keeper and the terminals' programs run in, and what that does to how long they
 //! live. A program the kernel kills for memory ends alone: the server, the keeper, the other terminals and the
 //! program's own shell run on, though they were all started from one unit that such a kill stops whole. Stopping that
-//! unit ends none of them either, and a program lives as long as it would without scopes.
+//! unit ends none of them either, and a program lives as long as it would without scopes. A window the tray opens runs
+//! apart from the server too.
 //!
 //! On the real systemd user manager, so ignored: `scripts/check-ignored.sh systemd` runs them. Sandboxed (see
 //! `support`), and `TestUnit` changes no unit but the test's own.
@@ -9,11 +10,15 @@
 
 mod support;
 
+use std::fs::Permissions;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
 use support::keeper::*;
 use support::systemd::*;
-use support::{Stray, keeper_pid, require_keeper, runtime_dir};
+use support::{Stray, keeper_pid, require_keeper, require_tray, runtime_dir, server_command_at};
 use witty_protocol::ClientMsg;
 
 #[test]
@@ -183,6 +188,127 @@ fn a_program_that_left_the_terminal_outlives_it() {
     assert!(left.kill(LIVENESS), "the program outlived SIGKILL");
 
     started.stop(tmp.path());
+}
+
+/// The server starts the tray helper, so a window the tray opens would run in the server's scope, and a memory kill of
+/// what the window opened could end every terminal.
+///
+/// Nothing here reaches the user's desktop: the tray is on a bus of its own, and the programs are copies beside a
+/// stand-in for the client, which a tray started from the build's folder would open for real.
+#[test]
+#[ignore = "needs a systemd user manager, cgroup v2, dbus-daemon and busctl"]
+fn a_window_the_tray_opens_has_a_scope_of_its_own() {
+    require_keeper();
+    require_tray();
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let runtime = runtime_dir(tmp.path(), "run");
+    let bus = PrivateBus::start(tmp.path());
+    let window_file = tmp.path().join("window.pid");
+    let bin = programs_with_a_stand_in_client(tmp.path(), &window_file);
+    let mut command = server_command_at(&bin.join("witty-server"), tmp.path(), &runtime);
+    command
+        .env("WITTY_TRAY", "1")
+        .env("DBUS_SESSION_BUS_ADDRESS", &bus.address)
+        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+        .env_remove("DISPLAY")
+        .env_remove("WAYLAND_DISPLAY");
+    let (started, stream, _test_unit) =
+        start_command_in_unit(&command, tmp.path(), &runtime, &[STAYS]);
+    // The first window starts the tray.
+    let (_window, _) = first_terminal(stream);
+    let (tray_pid, _tray) = poll("the tray helper", || {
+        let pid = child_named(started.server_pid, "witty-tray")?;
+        Some((pid, Stray::open(pid, "witty-tray")?))
+    });
+    let server_unit = unit_of(started.server_pid);
+    assert_eq!(unit_of(tray_pid), server_unit, "the tray's unit");
+
+    bus.click_new_window(tray_pid);
+
+    let window_pid = pid_in(&window_file);
+    let window = poll("the window", || Stray::open(window_pid, "sleep"));
+    let unit = unit_of(window_pid);
+    assert!(
+        unit.starts_with("witty-window-"),
+        "the window runs in {unit}, the server in {server_unit}"
+    );
+
+    started.stop(tmp.path());
+    assert!(!window.has_exited(), "the window ended with the server");
+}
+
+/// Copies of the server, the keeper and the tray helper in a folder of the sandbox `tmp`, and beside them a `witty`
+/// that opens nothing: it writes its pid to `window_file` and stays.
+fn programs_with_a_stand_in_client(tmp: &Path, window_file: &Path) -> PathBuf {
+    let bin = tmp.join("bin");
+    std::fs::create_dir(&bin).expect("bin dir");
+    let built = Path::new(env!("CARGO_BIN_EXE_witty-server"));
+    for name in ["witty-server", "witty-keeper", "witty-tray"] {
+        std::fs::copy(built.with_file_name(name), bin.join(name)).expect("copy a program");
+    }
+    let client = bin.join("witty");
+    let script = format!(
+        "#!/bin/sh\necho $$ > '{}'\nexec sleep 600\n",
+        window_file.display()
+    );
+    std::fs::write(&client, script).expect("the stand-in client");
+    std::fs::set_permissions(&client, Permissions::from_mode(0o700)).expect("make it a program");
+    bin
+}
+
+/// A `dbus-daemon` of the test's own, killed on drop. It knows no services, so it starts none for a name nobody has:
+/// the user's notification service would come up on the user's desktop.
+struct PrivateBus {
+    daemon: Child,
+    address: String,
+}
+
+impl PrivateBus {
+    fn start(tmp: &Path) -> Self {
+        let address = format!("unix:path={}", tmp.join("session-bus").display());
+        let config = tmp.join("session-bus.conf");
+        let text = format!(
+            "<busconfig><type>session</type><listen>{address}</listen><auth>EXTERNAL</auth>\
+             <policy context=\"default\"><allow send_destination=\"*\"/>\
+             <allow eavesdrop=\"true\"/><allow own=\"*\"/></policy></busconfig>"
+        );
+        std::fs::write(&config, text).expect("the bus's settings");
+        let daemon = Command::new("dbus-daemon")
+            .arg("--nofork")
+            .arg(format!("--config-file={}", config.display()))
+            .env_remove("DBUS_SESSION_BUS_ADDRESS")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .spawn()
+            .expect("run dbus-daemon");
+        Self { daemon, address }
+    }
+
+    /// Clicks "New Window" in the menu of the tray icon that process `tray` shows, once it is there.
+    fn click_new_window(&self, tray: u32) {
+        /// The item's id, `NEW_WINDOW` in `witty-tray`'s `menu::ids`.
+        const NEW_WINDOW: &str = "3";
+        let address = format!("--address={}", self.address);
+        let icon = format!("org.kde.StatusNotifierItem-{tray}-1");
+        let menu = [
+            &address,
+            "call",
+            &icon,
+            "/MenuBar",
+            "com.canonical.dbusmenu",
+        ];
+        let event = ["Event", "isvu", NEW_WINDOW, "clicked", "i", "0", "0"];
+        poll("a click on the tray's menu", || {
+            output_of("busctl", &[&menu[..], &event].concat()).ok()
+        });
+    }
+}
+
+impl Drop for PrivateBus {
+    fn drop(&mut self) {
+        let _ = self.daemon.kill();
+        let _ = self.daemon.wait();
+    }
 }
 
 /// Logout stops the target a desktop's apps are part of, and with it these scopes.
