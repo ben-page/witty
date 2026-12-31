@@ -364,7 +364,7 @@ impl Rows<'_, '_> {
 
 /// `height` up to the next pixel. egui rounds where a scrolled content starts, so with whole heights a corrected one
 /// moves no text by a fraction.
-fn whole_pixels(ui: &Ui, height: f32) -> f32 {
+pub(super) fn whole_pixels(ui: &Ui, height: f32) -> f32 {
     let ppp = ui.pixels_per_point();
     (height * ppp).ceil() / ppp
 }

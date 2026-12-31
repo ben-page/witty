@@ -168,6 +168,7 @@ impl Twins {
                     now: NOW,
                     covered: None,
                     outputs,
+                    page: None,
                     messages: None,
                     out: PanelOutcome::default(),
                 };

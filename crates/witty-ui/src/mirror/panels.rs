@@ -85,10 +85,6 @@ impl Mirror {
             &self.activity.panels,
             self.panel_preference(term, settings),
         );
-        // A page nobody picked is worked out anew when the panel opens again.
-        if self.activity.pages.get(&term).is_some_and(|p| !p.picked) {
-            self.activity.pages.remove(&term);
-        }
         self.invalidate_layout();
         chosen
     }
@@ -121,6 +117,14 @@ impl Mirror {
         self.activity
             .pages
             .insert(term, KeptPage { page, picked: true });
+    }
+
+    /// Forgets the page of each closed panel, unless the user picked it: it is worked out anew when the panel opens
+    /// again.
+    pub(super) fn forget_closed_pages(&mut self, settings: &ActivityPanelSettings) {
+        let mut pages = std::mem::take(&mut self.activity.pages);
+        pages.retain(|&term, p| p.picked || self.activity_panel_open(term, settings));
+        self.activity.pages = pages;
     }
 
     /// Keeps the page `term`'s panel shows while it stays open, so a command or a message that arrives switches none.

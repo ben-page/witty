@@ -142,6 +142,7 @@ impl Out {
                         now: 0,
                         covered: None,
                         outputs,
+                        page: None,
                         messages: None,
                         out: PanelOutcome::default(),
                     };

@@ -81,8 +81,8 @@ pub(super) fn panel_ui(
     );
     ui.set_clip_rect(inner.intersect(ui.clip_rect()));
     ui.horizontal(|ui| {
-        match &f.messages {
-            Some((page, _)) => f.out.page = switch(ui, *page, f.colors),
+        match f.page {
+            Some(page) => f.out.page = switch(ui, page, f.colors),
             None => {
                 ui.strong(HEADER);
             }
@@ -98,7 +98,7 @@ pub(super) fn panel_ui(
         });
     });
     ui.allocate_space(vec2(0.0, HEADER_GAP));
-    if let Some((PanelPage::Messages, page)) = &mut f.messages {
+    if let Some(page) = &mut f.messages {
         f.out.ask = page_ui(&mut ui, page, f.colors, f.outputs, f.now);
         return;
     }

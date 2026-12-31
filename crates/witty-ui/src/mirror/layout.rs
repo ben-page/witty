@@ -107,6 +107,7 @@ impl Mirror {
     /// is carved from its pane first, so the grid rect (and the `Resize` the
     /// window sends) is what is left for the terminal.
     pub(crate) fn lay_out(&mut self, area: Rect, input: &LayoutInput<'_>) {
+        self.forget_closed_pages(input.panel);
         self.lay_out_tab(area, input);
         self.lay_out_scratch(input);
     }

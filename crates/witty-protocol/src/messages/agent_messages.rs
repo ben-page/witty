@@ -141,7 +141,7 @@ pub enum MessagesStateView {
     NeedsRestart {
         /// The command that resumes its session (at most 1 KiB).
         command: WireText<MAX_RESTART_COMMAND>,
-        /// It has to run in another tab, since the agent keeps running.
+        /// It has to run in another tab: closing the agent ends its terminal.
         other_tab: bool,
     },
     /// It cannot take part yet.

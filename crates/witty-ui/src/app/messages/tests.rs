@@ -493,7 +493,10 @@ fn switching_pages_moves_nothing_outside_the_panel() {
 #[test]
 fn an_agent_that_needs_a_restart_shows_the_command_to_copy() {
     let command = "claude --resume 7f3a-41";
-    for (other_tab, words) in [(false, "here"), (true, "another tab")] {
+    for (other_tab, words) in [
+        (false, "Exit this agent, then run this here:"),
+        (true, "Close this agent, then run this in another tab:"),
+    ] {
         let mut app = page(MessagesStateView::NeedsRestart {
             command: WireText::cut(command),
             other_tab,
@@ -501,7 +504,7 @@ fn an_agent_that_needs_a_restart_shows_the_command_to_copy() {
         let out = idle(&mut app);
         let drawn = drawn_in(&out, app.panel_rect(term(1)));
         assert!(drawn.iter().any(|t| t == command), "{drawn:?}");
-        assert!(drawn.iter().any(|t| t.contains(words)), "{drawn:?}");
+        assert!(drawn.iter().any(|t| t == words), "{drawn:?}");
         let out = click_in_panel(&mut app, "Copy command");
         let mut got = copied(&out);
         got.extend(copied(&app.frame(FrameIn::idle())));
@@ -516,6 +519,8 @@ fn an_agent_that_cannot_take_part_yet_says_why() {
         why: WireText::cut(why),
     });
     assert!(shows(&mut app, why));
+    app.deliver(feed(true, Vec::new(), Vec::new()));
+    assert!(shows(&mut app, "No messages yet."), "under the note");
 }
 
 #[test]
@@ -533,9 +538,9 @@ fn messages_are_turned_off_and_on_here() {
     assert_eq!(asked(&app), [set(true)]);
 }
 
-/// Every control is named, and Tab reaches it.
+/// Every control has a name and can be given the focus through accessibility.
 #[test]
-fn every_control_is_named_and_reached_by_keyboard() {
+fn every_control_is_named_and_can_take_the_focus() {
     let mut m = message(7, encounters(), level_map(), "Hello");
     m.state = DeliveryView::Waiting;
     let mut app = holding(vec![m], Vec::new());
@@ -614,4 +619,207 @@ fn the_narrowest_panel_holds_its_texts() {
         let messages = button_in(&out, "Messages", panel);
         assert!(messages.right() <= button_in(&out, "×", panel).left());
     }
+}
+
+/// Whether the panel of terminal 1 shows `wanted` after its layout follows what changed.
+fn shows_now(app: &mut ClientApp, wanted: &str) -> bool {
+    app.relayout();
+    shows(app, wanted)
+}
+
+/// A page nobody picked is worked out anew each time the panel opens by itself.
+#[test]
+fn a_page_nobody_picked_goes_when_the_panel_closes_by_itself() {
+    // One message opens the panel, another session in the terminal closes it, and its commands open it again.
+    let mut app = window(0, 0, MessagesStateView::On);
+    app.open_panel(term(1));
+    assert_eq!(app.mirror.panels(), [], "nothing to show yet");
+    agent(&mut app, 1, 1, MessagesStateView::On);
+    assert!(shows_now(&mut app, "Loading…"));
+    agent(&mut app, 1, 0, MessagesStateView::On);
+    app.relayout();
+    idle(&mut app);
+    assert_eq!(app.mirror.panels(), []);
+    subscriptions(&app);
+    ran_commands(&mut app, 2);
+    assert!(shows_now(&mut app, "cargo test 1"));
+    assert_eq!(subscriptions(&app), [false; 0]);
+}
+
+/// The same with commands first: then only a message, and the panel opens on it.
+#[test]
+fn a_page_nobody_picked_goes_when_the_commands_go() {
+    let mut app = window(0, 0, MessagesStateView::On);
+    app.open_panel(term(1));
+    ran_commands(&mut app, 2);
+    assert!(shows_now(&mut app, "cargo test 1"));
+    ran_commands(&mut app, 0);
+    app.relayout();
+    idle(&mut app);
+    assert_eq!(app.mirror.panels(), []);
+    agent(&mut app, 1, 1, MessagesStateView::On);
+    assert!(shows_now(&mut app, "Loading…"));
+}
+
+/// A picked page outlasts the same.
+#[test]
+fn a_picked_page_stays_when_the_panel_closes_by_itself() {
+    let mut app = window(2, 1, MessagesStateView::On);
+    app.open_panel(term(1));
+    click_in_panel(&mut app, "Messages");
+    ran_commands(&mut app, 0);
+    agent(&mut app, 1, 0, MessagesStateView::On);
+    app.relayout();
+    idle(&mut app);
+    assert_eq!(app.mirror.panels(), []);
+    ran_commands(&mut app, 2);
+    assert!(shows_now(&mut app, "Loading…"));
+}
+
+/// Terminal 1's panel on its Messages page, `width` points wide.
+fn page_of_width(width: f32, state: MessagesStateView) -> ClientApp {
+    let mut app = window(0, 1, state);
+    app.settings.get_mut().activity_panel.width_px = width;
+    crate::chrome::apply_style(&app.ctx, &app.chrome);
+    app.open_panel(term(1));
+    idle(&mut app);
+    app
+}
+
+/// "Stop <name>" would read as stopping the agent. Where the whole does not fit, the name has a line of its own.
+#[test]
+fn a_button_that_stops_messages_says_messages() {
+    let name = "Balance the loot tables for the third act of the game";
+    let hello = || message(1, encounters(), party(3, name, Some(13)), "Hello");
+    for width in [160.0, 360.0] {
+        for stop in [true, false] {
+            let mut app = page_of_width(width, MessagesStateView::On);
+            app.ctx.enable_accesskit();
+            let pairs = if stop { vec![] } else { vec![stopped(1, 3)] };
+            app.deliver(feed(true, vec![hello()], pairs));
+            let out = idle(&mut app);
+            let panel = app.panel_rect(term(1));
+            let label = if stop {
+                "Stop messages"
+            } else {
+                "Allow messages"
+            };
+            let button = button_in(&out, label, panel);
+            let above = shapes(&out).into_iter().any(|s| match s {
+                Shape::Text(t) => {
+                    let at = t.visual_bounding_rect();
+                    t.galley.text().starts_with("Balance") && at.bottom() <= button.top()
+                }
+                _ => false,
+            });
+            assert!(above, "{width}: the name is above its button");
+            let update = out.platform_output.accesskit_update.as_ref();
+            let whole = format!("{label} with {name}");
+            let nodes = &update.expect("accesskit is on").nodes;
+            assert!(nodes.iter().any(|(_, n)| n.label() == Some(&whole)));
+            app.take_sent();
+            click_in_panel(&mut app, label);
+            let stopped = stop;
+            assert_eq!(
+                asked(&app),
+                [ClientMsg::SetPairStopped {
+                    a: 1,
+                    b: 3,
+                    stopped
+                }]
+            );
+        }
+    }
+    let mut app = page_of_width(160.0, MessagesStateView::On);
+    assert!(shows(&mut app, "Turn off messages"));
+    let mut app = page_of_width(160.0, MessagesStateView::TurnedOff);
+    assert!(shows(&mut app, "Turn on messages"));
+}
+
+/// Two parties that turned out to be one leave messages from an agent to itself.
+#[test]
+fn an_agent_is_no_partner_of_itself() {
+    let mut app = holding(
+        vec![message(1, encounters(), encounters(), "Hello")],
+        Vec::new(),
+    );
+    let out = idle(&mut app);
+    let drawn = drawn_in(&out, app.panel_rect(term(1)));
+    assert!(drawn.iter().any(|t| t == "Hello"), "{drawn:?}");
+    assert!(!drawn.iter().any(|t| t.contains("Stop")), "{drawn:?}");
+}
+
+/// Makes terminal 1's pane a quarter of the window.
+fn lower(app: &mut ClientApp) {
+    let sep = app.mirror.separators()[0];
+    app.mirror.set_ratio(&sep, 0.25);
+    app.relayout();
+    idle(app);
+}
+
+/// The lines of the partners scroll above the switch, however low the pane.
+#[test]
+fn in_a_low_pane_the_partners_stay_above_the_switch() {
+    let mut app = page_of_width(160.0, MessagesStateView::On);
+    lower(&mut app);
+    let to = |id| party(id, &format!("Agent {id}"), None);
+    let messages = (2..=5).map(|id| message(id, encounters(), to(id), "Hello"));
+    app.deliver(feed(true, messages.collect(), Vec::new()));
+    let out = idle(&mut app);
+    let turn = button_in(&out, "Turn off messages", app.panel_rect(term(1)));
+    let mut partners = 0;
+    for s in &out.shapes {
+        if matches!(&s.shape, Shape::Text(t) if t.galley.text() == "Agent 2") {
+            partners += 1;
+            assert!(
+                s.clip_rect.bottom() <= turn.top(),
+                "{:?} {turn:?}",
+                s.clip_rect
+            );
+        }
+    }
+    assert_eq!(partners, 1);
+}
+
+/// In a low, narrow pane the note is higher than the page: it scrolls, so its button can be reached.
+#[test]
+fn a_note_scrolls_in_a_low_pane() {
+    let command = "claude --resume 7f3a41c2-90de-4b52-a1c7-0d7b5e2f6a11";
+    let mut app = page_of_width(
+        160.0,
+        MessagesStateView::NeedsRestart {
+            command: WireText::cut(command),
+            other_tab: true,
+        },
+    );
+    lower(&mut app);
+    let panel = app.panel_rect(term(1));
+    list::wheel(&mut app, -500.0);
+    let out = idle(&mut app);
+    let button = button_in(&out, "Copy command", panel);
+    let clip = out
+        .shapes
+        .iter()
+        .find(|s| matches!(&s.shape, Shape::Text(t) if t.galley.text() == "Copy command"))
+        .map(|s| s.clip_rect)
+        .expect("drawn");
+    assert!(
+        clip.expand(0.5).contains_rect(button),
+        "{button:?} in {clip:?}"
+    );
+    let out = click_in_panel(&mut app, "Copy command");
+    let mut got = copied(&out);
+    got.extend(copied(&app.frame(FrameIn::idle())));
+    assert_eq!(got, [command]);
+}
+
+#[test]
+fn a_panel_on_its_commands_keeps_no_list_of_messages() {
+    let mut app = window(1, 1, MessagesStateView::On);
+    app.open_panel(term(1));
+    idle(&mut app);
+    assert_eq!(app.messages.pages.len(), 0);
+    click_in_panel(&mut app, "Messages");
+    idle(&mut app);
+    assert_eq!(app.messages.pages.len(), 1);
 }

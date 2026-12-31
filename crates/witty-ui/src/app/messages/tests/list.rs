@@ -43,7 +43,7 @@ fn drawn(app: &mut ClientApp) -> Vec<(u64, f32)> {
 }
 
 /// Turns the wheel over the list by `dy` points and lets it come to rest.
-fn wheel(app: &mut ClientApp, dy: f32) {
+pub(super) fn wheel(app: &mut ClientApp, dy: f32) {
     let at = app.panel_rect(term(1)).center();
     app.frame(vec![
         Event::PointerMoved(at),
@@ -165,4 +165,36 @@ fn drawn_hellos(app: &mut ClientApp) -> usize {
     let out = idle(app);
     let drawn = drawn_in(&out, app.panel_rect(term(1)));
     drawn.iter().filter(|t| *t == "Hello").count()
+}
+
+/// A settled frame costs the same for each partner's line, in view or not.
+#[test]
+fn an_unchanged_frame_allocates_nothing_for_a_partner() {
+    isolated(|| {
+        let cost = |n: u64| {
+            let messages = (1..=n)
+                .map(|i| {
+                    let to = party(100 + i, &format!("Agent {i}"), None);
+                    message(i, encounters(), to, "Hello")
+                })
+                .collect();
+            let mut app = holding(messages, Vec::new());
+            for _ in 0..10 {
+                app.frame(FrameIn::idle());
+            }
+            let out = idle(&mut app);
+            let drawn = drawn_in(&out, app.panel_rect(term(1)));
+            let stops = drawn.iter().filter(|t| t.starts_with("Stop")).count();
+            let [cost] = settled_costs(|| [allocations(|| app.frame(FrameIn::idle())).1]);
+            (stops, cost)
+        };
+        // All in view, without a scroll bar.
+        let few = [1, 2, 3].map(cost);
+        assert_eq!(few.map(|c| c.0), [1, 2, 3]);
+        assert_eq!(few.map(|c| c.1), [few[0].1; 3]);
+        // More than fit, which costs a scroll bar once.
+        let many = [20, 40].map(cost);
+        assert_eq!(many[0], many[1]);
+        assert!(many[0].0 < 6, "only lines in view are drawn: {many:?}");
+    });
 }

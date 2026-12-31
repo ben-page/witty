@@ -73,6 +73,7 @@ pub(crate) struct MessageFeed {
     /// The first part has arrived.
     loaded: bool,
     generation: u64,
+    revision: u64,
 }
 
 impl MessageFeed {
@@ -95,6 +96,7 @@ impl MessageFeed {
         } else if !self.loaded {
             return;
         }
+        self.revision += 1;
         for m in messages {
             self.meet(&m.from);
             self.meet(&m.to);
@@ -133,6 +135,7 @@ impl MessageFeed {
     pub(crate) fn clear(&mut self) {
         *self = Self {
             generation: self.generation + 1,
+            revision: self.revision + 1,
             ..Self::default()
         };
     }
@@ -146,6 +149,11 @@ impl MessageFeed {
     /// never changes.
     pub(crate) fn generation(&self) -> u64 {
         self.generation
+    }
+
+    /// Another number after each change.
+    pub(crate) fn revision(&self) -> u64 {
+        self.revision
     }
 
     /// Message `id`.

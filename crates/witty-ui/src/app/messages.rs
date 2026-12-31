@@ -11,8 +11,7 @@ use std::collections::HashMap;
 
 use witty_protocol::{ClientMsg, ServerMsg, TerminalId};
 
-use self::panel::Ask;
-use self::rows::ListState;
+use self::panel::{Ask, PageState};
 use super::ClientApp;
 use crate::ConnState;
 use crate::messages::{MessageFeed, PanelPage};
@@ -28,8 +27,8 @@ pub(super) struct MessagesUi {
     feed: MessageFeed,
     /// The server was last asked to send them.
     subscribed: bool,
-    /// Where each panel's list stands.
-    lists: HashMap<TerminalId, ListState>,
+    /// What each Messages page keeps between frames.
+    pages: HashMap<TerminalId, PageState>,
 }
 
 impl MessagesUi {
@@ -39,8 +38,8 @@ impl MessagesUi {
     }
 
     /// What `term`'s Messages page draws from.
-    pub(super) fn page(&mut self, term: TerminalId) -> (&MessageFeed, &mut ListState) {
-        (&self.feed, self.lists.entry(term).or_default())
+    pub(super) fn page(&mut self, term: TerminalId) -> (&MessageFeed, &mut PageState) {
+        (&self.feed, self.pages.entry(term).or_default())
     }
 
     /// Takes a part of the feed. One that was on its way when the subscription ended changes nothing.
@@ -55,7 +54,7 @@ impl MessagesUi {
         self.subscribed = on;
         if !on {
             self.feed.clear();
-            self.lists.clear();
+            self.pages.clear();
         }
     }
 }

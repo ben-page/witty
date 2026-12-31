@@ -48,8 +48,10 @@ struct PanelFrame<'a> {
     covered: Option<Rect>,
     /// The expanded outputs' layouts and selections.
     outputs: &'a mut OutputCache,
-    /// The agent's messages and the page shown, while its panel has both.
-    messages: Option<(PanelPage, PageFrame<'a>)>,
+    /// The page shown, while the panel has two.
+    page: Option<PanelPage>,
+    /// What the Messages page draws from, while it is the page shown.
+    messages: Option<PageFrame<'a>>,
     out: PanelOutcome,
 }
 
@@ -166,15 +168,17 @@ impl ClientApp {
             let (term, rect) = self.mirror.panels()[i];
             self.mirror.keep_shown_page(term);
             let panel = self.mirror.activity_panels().get(&term);
-            let messages = self.mirror.agent_messages(term).map(|view| {
-                let (feed, list) = self.messages.page(term);
-                let page = PageFrame {
+            let view = self.mirror.agent_messages(term);
+            let page = view.map(|_| self.mirror.panel_page(term));
+            let shown = view.filter(|_| page == Some(PanelPage::Messages));
+            let messages = shown.map(|view| {
+                let (feed, kept) = self.messages.page(term);
+                PageFrame {
                     term,
                     view,
                     feed,
-                    list,
-                };
-                (self.mirror.panel_page(term), page)
+                    kept,
+                }
             });
             let mut frame = PanelFrame {
                 term,
@@ -182,6 +186,7 @@ impl ClientApp {
                 now,
                 covered,
                 outputs: &mut self.activity_outputs,
+                page,
                 messages,
                 out: PanelOutcome::default(),
             };
