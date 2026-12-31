@@ -868,7 +868,7 @@ fn restarts(app: &ClientApp, other_tab: bool) -> OverviewView {
 fn an_agent_that_cannot_take_part_is_listed_with_what_to_do() {
     for (other_tab, says) in [
         (true, "Close this agent, then run this in another tab:"),
-        (false, "Exit this agent, then run this here:"),
+        (false, "Exit this agent, then run this in the same tab:"),
     ] {
         let mut app = open(talks(), Vec::new());
         let view = restarts(&app, other_tab);

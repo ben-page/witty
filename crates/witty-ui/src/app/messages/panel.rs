@@ -264,7 +264,7 @@ pub(super) fn restart_ui(
     ui.label(if other_tab {
         "Close this agent, then run this in another tab:"
     } else {
-        "Exit this agent, then run this here:"
+        "Exit this agent, then run this in the same tab:"
     });
     Frame::new()
         .fill(colors.field)

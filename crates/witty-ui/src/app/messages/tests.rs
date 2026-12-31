@@ -501,7 +501,7 @@ fn switching_pages_moves_nothing_outside_the_panel() {
 fn an_agent_that_needs_a_restart_shows_the_command_to_copy() {
     let command = "claude --resume 7f3a-41";
     for (other_tab, words) in [
-        (false, "Exit this agent, then run this here:"),
+        (false, "Exit this agent, then run this in the same tab:"),
         (true, "Close this agent, then run this in another tab:"),
     ] {
         let mut app = page(MessagesStateView::NeedsRestart {
