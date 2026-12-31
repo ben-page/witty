@@ -47,8 +47,17 @@ impl Damage {
 
     /// Marks every row in the range.
     pub(crate) fn mark_range(&mut self, rows: Range<u16>) {
-        for row in rows.start..rows.end.min(self.rows) {
-            self.mark(row);
+        let (start, end) = (
+            usize::from(rows.start),
+            usize::from(rows.end.min(self.rows)),
+        );
+        // A word at a time: each scroll of the screen marks all its rows.
+        for (index, word) in self.bits.iter_mut().enumerate() {
+            let first = index * 64;
+            let (from, to) = (start.max(first), end.min(first + 64));
+            if from < to {
+                *word |= (u64::MAX >> (64 - (to - from))) << (from - first);
+            }
         }
     }
 
@@ -121,6 +130,21 @@ mod tests {
         rows.clear();
         assert!(!damage.take(&mut rows));
         assert_eq!(rows, Vec::<u16>::new());
+    }
+
+    #[test]
+    fn a_range_marks_its_rows_and_no_other() {
+        let mut damage = Damage::new(130);
+        damage.take(&mut Vec::new());
+        for start in 0..=131 {
+            for end in 0..=132 {
+                damage.mark_range(start..end);
+                let mut rows = Vec::new();
+                damage.take(&mut rows);
+                let want: Vec<u16> = (start..end.min(130)).collect();
+                assert_eq!(rows, want, "{start}..{end}");
+            }
+        }
     }
 
     #[test]
