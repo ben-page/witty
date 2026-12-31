@@ -112,9 +112,7 @@ fn main() -> anyhow::Result<ExitCode> {
     let mut service = TrayService::new(
         notifier,
         icon,
-        ProcessLauncher {
-            exe: launch::sibling_binary(launch::CLIENT_PROGRAM),
-        },
+        ProcessLauncher::new(launch::sibling_binary(launch::CLIENT_PROGRAM)),
         FileConfigWriter {
             path: config_path.clone(),
         },

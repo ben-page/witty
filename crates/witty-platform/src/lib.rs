@@ -24,7 +24,7 @@
 //!   `SIGKILL` when the thread that started it ends.
 //! - A program in a control group of its own (`unix/scope.rs`, Linux): the port [`ProcessScopes`], and
 //!   [`spawn_placed`], which holds the program back until it is there. `SystemdScopes` (feature `systemd-scopes`,
-//!   which only `apps/server` enables) asks the user's systemd for a transient scope.
+//!   which only `apps/server` and `apps/tray` enable) asks the user's systemd for a transient scope.
 //! - The process (`unix/process.rs`): its priority, standard streams, user database entry, host name and a new
 //!   session ([`new_session`]).
 //! - `/proc` (`unix/procfs.rs`, Linux): [`ProcFs`], a process's identity, parent, working directory and group, and

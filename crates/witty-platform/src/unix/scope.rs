@@ -38,6 +38,8 @@ pub enum ScopeLabel {
     Terminal(TerminalId),
     /// The server and its keeper.
     Server,
+    /// A window started from outside every window.
+    Window,
 }
 
 /// Why a process was not placed. It runs where it was.

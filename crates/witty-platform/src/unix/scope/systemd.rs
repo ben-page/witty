@@ -292,6 +292,10 @@ fn name_and_description(label: ScopeLabel) -> Result<(String, String), ScopeErro
             format!("witty-server-{nonce}.scope"),
             "Witty server".to_owned(),
         ),
+        ScopeLabel::Window => (
+            format!("witty-window-{nonce}.scope"),
+            "Witty window".to_owned(),
+        ),
     })
 }
 

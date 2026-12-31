@@ -1,6 +1,6 @@
 # 0071. A systemd scope per terminal, and one for the server and its keeper
 
-- Status: Accepted; revised 2026-12-31 (#803)
+- Status: Accepted; revised 2026-12-31 (#803, #805)
 - Date: 2026-12-31
 - Deciders: owner, Claude session
 - Related: ADR-0021 (who links D-Bus), ADR-0037 (the keeper), ADR-0060 (the server's threads)
@@ -21,6 +21,9 @@ opening, or a program that lives longer or shorter than before.
   keeper places it, or places the server when it starts without a keeper; servers inherit the keeper's. Without it, a
   memory kill of a window or of a Git process in the first window's unit would still end every terminal. A server run
   by hand with `--foreground` stays where it is.
+- **A window that the tray opens runs in a scope of its own too**, `witty-window-<nonce>.scope`, which the tray asks
+  for. The server starts the tray, so the window and what it opens, such as a browser, would otherwise run in the
+  server's scope. A window started by the desktop or by another window runs where its starter does.
 - **A program runs only once it is placed, or its placement has failed.** The forked child reports its pid and waits
   before `exec`. It is let go once `/proc/<pid>/cgroup` names the scope. systemd's reply is not enough: in 14 of 15
   trials it came before the move.
@@ -35,8 +38,8 @@ opening, or a program that lives longer or shorter than before.
 - **A scope is `PartOf` every unit in the `PartOf` and the `BindsTo` of the unit the asking process runs in,** so the
   end of the session, which stops that unit, stops the scopes too. Desktops make their apps `PartOf` the session. A
   compositor that runs as a user service can be tied to it by `BindsTo` alone, and what it starts runs in its unit. The
-  scope has no `BindsTo` of its own, which would start the other unit. A terminal's scope copies the list from the
-  server's.
+  scope has no `BindsTo` of its own, which would start the other unit. The scopes of terminals and of the
+  tray's windows copy the list from the server's.
 - **A program is not placed when either list cannot be read.** Its scope could outlive logout. The cost: no protection
   where systemd refuses that read.
 - **Witty never stops a scope.** Closing, quitting, a crash and an upgrade signal the same processes as before, and a
@@ -54,7 +57,8 @@ opening, or a program that lives longer or shorter than before.
   no longer than for any start. The `witty-server` crate and the keeper still link none.
 - **Boundaries.** `witty-dbus` holds systemd's names and calls. `witty-platform` holds the port (`ProcessScopes`), the
   held spawn (`spawn_placed`) and, behind feature `systemd-scopes`, `SystemdScopes`. `witty-pty`'s `ScopedPtySpawner`
-  takes the port. Only `apps/server` turns the feature on and composes the two.
+  takes the port. Only `apps/server`, which composes the two, and `apps/tray`, which starts windows with
+  `spawn_placed`, turn the feature on.
 
 ## Alternatives considered
 - **A helper program that joins the scope, then runs the shell.** It keeps D-Bus out of the server, but adds a program
@@ -82,6 +86,7 @@ opening, or a program that lives longer or shorter than before.
   - While a bus accepts no connection, terminals get no scopes and one start in every 30 s waits its 500 ms. A connect
     is given up after 10 s, so scopes are back with the first start after a pause once the bus accepts. Each connect
     given up leaves a thread that waits until the bus accepts it or goes away.
+  - The tray waits for each window it starts, and does nothing else until the window is placed or its 500 ms are over.
   - A start cancelled during its placement frees the pid. A request can still go out for it until the deadline, and
     would move another of the user's processes that the kernel has given it to.
   - A held child that something else kills is not noticed: its placement runs out of time and starts the 30 s pause.
@@ -93,14 +98,13 @@ opening, or a program that lives longer or shorter than before.
     that outlive logout until the user manager stops.
   - `BindsTo` also stops a unit when the other one ends by itself. `PartOf` follows only a stop or restart by systemd,
     so the scopes then run on.
-  - A window opened from the tray runs in the server's scope, because the server starts the tray. So does what that
-    window opens, such as links and files.
 - A placement that failed shows only in the server's log: the start of a pause at `warn`, the rest at `debug`. The
   process that places the keeper or the server has no log, so the server logs the unit it runs in as it starts.
 - Tests: the calls, the hold and the placement run against an in-process bus in the gate. The rest needs a real systemd
   user manager and cgroup v2: `apps/server/tests/memory_kill.rs`, run by `scripts/check-ignored.sh systemd`. Only its
   memory kill test also needs the memory controller and systemd 259, the first to count a unit's memory kills; the
-  feature does not.
+  feature does not. No test opens a window from the tray on a real systemd: it was done once by hand, with the tray on
+  a private bus. The window ran in the server's scope before the change and in one of its own after it.
 - NOT MEASURED: systemd before 259, and so the second request without `OOMPolicy` on a real systemd; `systemd-oomd`; an
   actual logout (a test stops the unit that the one Witty started in is bound to, and the scopes end); desktops other
   than the one it was built on, and so a compositor that runs as a user service.
@@ -112,3 +116,17 @@ opening, or a program that lives longer or shorter than before.
   > - Connecting to a bus that no longer accepts has no time limit. The scopes thread then stays blocked, and terminals get no scopes until the bus accepts or the server restarts. Until then one start in every 30 s waits its 500 ms.
 
   Why: one bus that stopped accepting for a while took the scopes away until it accepted again or the server restarted.
+- 2026-12-31 (#805): a window that the tray opens gets a scope. Replaced, in Decision, in "A scope is `PartOf` every
+  unit", the sentence:
+
+  > A terminal's scope copies the list from the server's.
+
+  in "Boundaries", the sentence:
+
+  > Only `apps/server` turns the feature on and composes the two.
+
+  and, in Consequences, in "Limits of what the scopes protect and when they end", the item:
+
+  > - A window opened from the tray runs in the server's scope, because the server starts the tray. So does what that window opens, such as links and files.
+
+  Why: `systemd-oomd` kills all of the cgroup it picks, so a browser opened from such a window could end every terminal.

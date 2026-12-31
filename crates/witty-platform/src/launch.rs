@@ -10,7 +10,7 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
 use std::thread;
 
@@ -212,8 +212,19 @@ fn own_in(exe: io::Result<PathBuf>, name: &str, exists: impl Fn(&Path) -> bool) 
 /// # Errors
 /// The process could not be started; the thread could not be started (then no process was); or the thread ended
 /// without answering ("the reaper thread stopped").
-pub fn spawn_reaped(cmd: Command, thread_name: &str) -> io::Result<()> {
-    spawn_watched(cmd, thread_name, |waited| {
+pub fn spawn_reaped(mut cmd: Command, thread_name: &str) -> io::Result<()> {
+    spawn_reaped_with(move || cmd.spawn(), thread_name)
+}
+
+/// [`spawn_reaped`] for a child that `spawn` starts, on the thread, in a way of its own.
+///
+/// # Errors
+/// As [`spawn_reaped`]; a process that could not be started is `spawn`'s error.
+pub fn spawn_reaped_with(
+    spawn: impl FnOnce() -> io::Result<Child> + Send + 'static,
+    thread_name: &str,
+) -> io::Result<()> {
+    spawn_reaped_on(spawn, on_thread(thread_name), |waited| {
         if let Err(e) = waited {
             tracing::warn!(error = %e, "could not wait for a window process");
         }
@@ -226,31 +237,29 @@ pub fn spawn_reaped(cmd: Command, thread_name: &str) -> io::Result<()> {
 /// # Errors
 /// As [`spawn_reaped`].
 pub fn spawn_watched(
-    cmd: Command,
+    mut cmd: Command,
     thread_name: &str,
     ended: impl FnOnce(io::Result<ExitStatus>) + Send + 'static,
 ) -> io::Result<()> {
-    spawn_reaped_on(
-        cmd,
-        |reap| {
-            thread::Builder::new()
-                .name(thread_name.to_owned())
-                .spawn(reap)
-                .map(drop)
-        },
-        ended,
-    )
+    spawn_reaped_on(move || cmd.spawn(), on_thread(thread_name), ended)
 }
 
-/// [`spawn_watched`], its thread started by `start`, which runs the job it is given on a new thread or fails.
+/// Runs a job on a new thread named `name`.
+fn on_thread(name: &str) -> impl FnOnce(Box<dyn FnOnce() + Send>) -> io::Result<()> {
+    let thread = thread::Builder::new().name(name.to_owned());
+    |job| thread.spawn(job).map(drop)
+}
+
+/// [`spawn_watched`] for a child that `spawn` starts, its thread started by `start`, which runs the job it is given on
+/// a new thread or fails.
 fn spawn_reaped_on(
-    mut cmd: Command,
+    spawn: impl FnOnce() -> io::Result<Child> + Send + 'static,
     start: impl FnOnce(Box<dyn FnOnce() + Send>) -> io::Result<()>,
     ended: impl FnOnce(io::Result<ExitStatus>) + Send + 'static,
 ) -> io::Result<()> {
     let (spawned_tx, spawned) = mpsc::sync_channel(1);
     start(Box::new(move || {
-        let mut child = match cmd.spawn() {
+        let mut child = match spawn() {
             Ok(child) => {
                 let _ = spawned_tx.send(Ok(()));
                 child
@@ -505,7 +514,7 @@ mod tests {
     fn a_reaper_thread_that_cannot_start_is_an_error() {
         // The thread spawns the child, so a thread that never starts leaves no child to become a zombie.
         let no_thread = spawn_reaped_on(
-            lists_its_tests(),
+            || lists_its_tests().spawn(),
             |_reap| Err(io::Error::other("no threads left")),
             |_| {},
         );
@@ -553,7 +562,7 @@ mod tests {
     fn a_watch_that_cannot_start_reports_no_end() {
         let (tx, rx) = mpsc::channel::<io::Result<ExitStatus>>();
         let no_thread = spawn_reaped_on(
-            lists_its_tests(),
+            || lists_its_tests().spawn(),
             |_reap| Err(io::Error::other("no threads left")),
             move |waited| {
                 let _ = tx.send(waited);
@@ -590,7 +599,7 @@ mod tests {
     #[test]
     fn a_reaper_thread_that_ends_before_answering_is_an_error() {
         let dropped = spawn_reaped_on(
-            lists_its_tests(),
+            || lists_its_tests().spawn(),
             |reap| {
                 drop(reap);
                 Ok(())
@@ -608,7 +617,7 @@ mod tests {
         // The spawn's answer comes from the thread: a program that cannot start fails only once the thread runs.
         let (ran_tx, ran) = std::sync::mpsc::channel();
         let missing = spawn_reaped_on(
-            Command::new("/nonexistent/witty-launch-test"),
+            || Command::new("/nonexistent/witty-launch-test").spawn(),
             |reap| {
                 thread::Builder::new()
                     .name("witty-test-reap".to_owned())

@@ -15,9 +15,10 @@ pub enum Launch {
 
 /// Starts a window process.
 ///
-/// Contract: called on the service's thread, so it must not wait for the window (spawn and return); `token` is
-/// the desktop activation token the window should raise itself with (Wayland `XDG_ACTIVATION_TOKEN`, X11
-/// `DESKTOP_STARTUP_ID`), or `None`, in which case any token the helper inherited must not be passed on.
+/// Contract: called on the service's thread, so it must not wait for the window (spawn and return, in half a second at
+/// the most); `token` is the desktop activation token the window should raise itself with (Wayland
+/// `XDG_ACTIVATION_TOKEN`, X11 `DESKTOP_STARTUP_ID`), or `None`, in which case any token the helper inherited must not
+/// be passed on.
 pub trait Launcher: Send {
     /// Starts a window showing `what`.
     ///

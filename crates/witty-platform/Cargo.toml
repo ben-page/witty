@@ -80,8 +80,9 @@ x11 = ["window-session", "dep:x11rb"]
 ## runs them because witty-ui turns it on (else `cargo test -p witty-platform --features desktop-settings`).
 desktop-settings = ["dep:witty-dbus"]
 ## `SystemdScopes`: a transient scope for each program, from the user's systemd (`witty-dbus`). Only `apps/server`
-## enables it; the `witty-server` crate and the keeper link no D-Bus (ADR-0021). Without it the port and the held spawn
-## (`unix/scope.rs`) still build. Its tests run only with it: `cargo test -p witty-platform --features systemd-scopes`.
+## and `apps/tray` enable it; the `witty-server` crate and the keeper link no D-Bus (ADR-0021). Without it the port and
+## the held spawn (`unix/scope.rs`) still build. Its tests run only with it:
+## `cargo test -p witty-platform --features systemd-scopes`.
 systemd-scopes = ["dep:witty-dbus"]
 
 [dev-dependencies]

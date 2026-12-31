@@ -9,7 +9,8 @@
 //! reading the server. The one exception: a starter (`NotifierStarter`, `TrayStarter`) makes a bus call on the
 //! loop's thread when the user turns the setting on, so the loop may block for that call. Notification ids come
 //! back from the worker over a channel. The
-//! [`Launcher`] and the [`ConfigWriter`] run on the loop's thread: they only spawn a process or replace a file.
+//! [`Launcher`] and the [`ConfigWriter`] run on the loop's thread: they only spawn a process, which may take half
+//! a second when systemd does not answer, or replace a file.
 //!
 //! # The pause timer and the hidden icon
 //!

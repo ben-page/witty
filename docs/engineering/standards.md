@@ -34,7 +34,7 @@ shared
   config, persist ─► platform, core    (persist: the server's stores, and the client's state)
   protocol        ─► core
   platform        ─► core, and dbus with its features desktop-settings (only ui enables it) and systemd-scopes
-                     (only apps/server enables it)
+                     (only apps/server and apps/tray enable it)
 
 no workspace dependency
   core   domain model + ports (traits). Pure Rust: no I/O, threads, OS, GUI or serde.
@@ -88,7 +88,7 @@ tests/e2e/     # witty-e2e: end-to-end tests, the real server and witty-ui's con
 
 `witty-term`'s API is written in wire types (`Pos`, `PosRange`, rows) on purpose: `witty-server`, its main consumer, forwards to the wire; `witty-pty` uses only its wire-free parts (ADR-0020).
 
-`witty-server` never depends on `witty-dbus` or `witty-tray`, nor does `witty-keeper-app` (check: `cargo tree -p <crate> -e all | grep -c witty-dbus` prints 0 for each). `apps/tray` depends on both. Two others reach `witty-dbus`, each only via a feature of `witty-platform`: the windows read the desktop's settings with `desktop-settings`, which only `witty-ui` enables (ADR-0047), and the server program asks systemd for scopes with `systemd-scopes`, which only `apps/server` enables (ADR-0071).
+`witty-server` never depends on `witty-dbus` or `witty-tray`, nor does `witty-keeper-app` (check: `cargo tree -p <crate> -e all | grep -c witty-dbus` prints 0 for each). `apps/tray` depends on both. Two others reach `witty-dbus`, each only via a feature of `witty-platform`: the windows read the desktop's settings with `desktop-settings`, which only `witty-ui` enables (ADR-0047), and the server program asks systemd for scopes with `systemd-scopes`, which `apps/server` and `apps/tray` enable (ADR-0071).
 
 **Tools** (`tools/*`) sit outside the layering in §1.1: no product crate depends on a tool, and a tool may use any crate. A tool's `src/main.rs` is a composition root with the `apps/*` allowances: `anyhow`, `println!`/`eprintln!` for output, and construction of the concrete adapters. A tool with a library (`src/lib.rs`, e.g. `witty-latency-probe`) keeps its logic and tests there, and that library follows §2 in full (typed errors with `thiserror`, no `println!`, rustdoc, lints). An app's library target may hold composition that a tool also runs, so the tool times what ships: `apps/server/src/lib.rs` composes the server's services for both `witty-server` and `witty-drainbench --services`. A tool whose dependencies the gate must not carry (another project's engine, a git source) sits under `tools/` but in the root `exclude` list, with its own lockfile and a check script run by hand: `tools/vt-reference` and `scripts/check-vt-reference.sh` (ADR-0059).
 

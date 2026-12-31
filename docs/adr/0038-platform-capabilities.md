@@ -1,6 +1,6 @@
 # 0038. Platform capabilities are cfg-selected modules, and the gate checks Windows and macOS builds
 
-- Status: Accepted (2026-12-11); revised 2026-12-13 (#448); revised 2026-12-13 (#477); revised 2026-12-13 (#475); revised 2026-12-14 (#525); revised 2026-12-15 (#611); revised 2026-12-15 (#656); revised 2026-12-15 (#283); revised 2026-12-16 (#651); revised 2026-12-16 (#173); revised 2026-12-16 (#361, #363); revised 2026-12-31 (#798)
+- Status: Accepted (2026-12-11); revised 2026-12-13 (#448); revised 2026-12-13 (#477); revised 2026-12-13 (#475); revised 2026-12-14 (#525); revised 2026-12-15 (#611); revised 2026-12-15 (#656); revised 2026-12-15 (#283); revised 2026-12-16 (#651); revised 2026-12-16 (#173); revised 2026-12-16 (#361, #363); revised 2026-12-31 (#798); revised 2026-12-31 (#805)
 - Date: 2026-12-11
 - Deciders: owner, Claude session
 - Related: ADR-0021
@@ -25,7 +25,7 @@ functions. The capabilities now live in `src/unix/`, one file each, and the root
   (`window_session`): Wayland's (feature `wayland`), X11's (feature `x11`), none elsewhere.
   `MountTable` (`mounts.rs`) and its portable `NoMountTable` are the same: a caller fakes the table. So is
   `ProcessScopes` (`src/unix/scope.rs`, Linux), which puts a process in a control group of its own; `SystemdScopes`
-  (feature `systemd-scopes`, which only `apps/server` enables) implements it (ADR-0071).
+  (feature `systemd-scopes`, which `apps/server` and `apps/tray` enable) implements it (ADR-0071).
 - **Filesystem calls with a deadline are a portable module** (`probe.rs`: `Prober`, `ProbeGuard`, `ProbeError`,
   `PathKind`). They use std threads and channels and make no OS call: the one OS fact, the mount table, comes through
   the `MountTable` trait, and `NoMountTable` on a target with none. The context host and the windows' file checks share
@@ -250,3 +250,5 @@ library crates that depend on `witty-config` stop compiling for Windows through 
 - 2026-12-31 (#798): Added, replacing no text: `ProcessScopes` in the trait bullet, the control group names in "What a
   port must supply", and feature `systemd-scopes` among those the cross checks leave out. Why: each terminal's program,
   and the server with its keeper, runs in a systemd scope of its own (ADR-0071).
+- 2026-12-31 (#805), Decision: "(feature `systemd-scopes`, which only `apps/server` enables)". Why: the tray asks for a
+  scope for each window it opens (ADR-0071).

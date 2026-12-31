@@ -445,18 +445,26 @@ fn scopes_are_used_only_below_the_user_manager() {
 fn two_scopes_of_one_terminal_have_different_names() {
     let desk = Desk::moving();
     let scopes = desk.scopes();
-    for label in [terminal(7), terminal(7), ScopeLabel::Server] {
+    let labels = [
+        terminal(7),
+        terminal(7),
+        ScopeLabel::Server,
+        ScopeLabel::Window,
+    ];
+    for label in labels {
         assert_eq!(scopes.place(PID, label, later()), Ok(()));
     }
     let starts = desk.calls("StartTransientUnit");
     let names: Vec<String> = starts.iter().map(name_in).collect();
-    assert_eq!(names.len(), 3);
+    assert_eq!(names.len(), 4);
     assert_ne!(names[0], names[1]);
-    for (name, prefix) in
-        names
-            .iter()
-            .zip(["witty-terminal-7-", "witty-terminal-7-", "witty-server-"])
-    {
+    let prefixes = [
+        "witty-terminal-7-",
+        "witty-terminal-7-",
+        "witty-server-",
+        "witty-window-",
+    ];
+    for (name, prefix) in names.iter().zip(prefixes) {
         let nonce = name
             .strip_prefix(prefix)
             .and_then(|rest| rest.strip_suffix(".scope"));

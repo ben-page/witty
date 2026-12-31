@@ -15,7 +15,7 @@ doc = false   # the library `witty-tray` has the same doc name; its docs are the
 witty-tray.workspace = true
 witty-dbus.workspace = true
 witty-config.workspace = true
-witty-platform.workspace = true
+witty-platform = { workspace = true, features = ["systemd-scopes"] }   # a scope for each window it starts (ADR-0071)
 witty-protocol.workspace = true
 anyhow.workspace = true
 crossbeam-channel.workspace = true
