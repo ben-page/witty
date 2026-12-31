@@ -121,7 +121,7 @@ struct TimedMonitor {
 impl AgentMonitor for TimedMonitor {
     fn handle(&mut self, input: AgentInput) -> Vec<AgentOutput> {
         let text = match input {
-            AgentInput::Hook { json } => String::from_utf8(json).unwrap(),
+            AgentInput::Hook { json, .. } => String::from_utf8(json).unwrap(),
             AgentInput::FileMissing { path } => path,
             _ => return Vec::new(),
         };
@@ -404,7 +404,7 @@ fn start(h: &mut HostThread, n: u64) {
 }
 
 fn hook(h: &mut HostThread, n: u64, script: &str) {
-    h.on_hook(t(n), None, script.as_bytes().to_vec());
+    h.on_hook(t(n), None, None, script.as_bytes().to_vec());
 }
 
 /// The titles and ends sent so far, as `"<terminal>:<title>"` and `"<terminal>:ended"`.
@@ -649,6 +649,7 @@ impl AgentSink for SendsW {
                 .send(HostMsg::Hook {
                     terminal: t(2),
                     adapter: None,
+                    process: None,
                     json: b"w 1".to_vec(),
                 })
                 .unwrap();
@@ -690,6 +691,7 @@ fn messages_that_arrived_run_before_a_waiting_terminals_next_slice() {
         tx.send(HostMsg::Hook {
             terminal: t(2),
             adapter: None,
+            process: None,
             json: x.as_bytes().to_vec(),
         })
         .unwrap();
@@ -917,10 +919,10 @@ fn a_matched_process_can_open_and_change_its_lock_after_detection() {
         serde_json::json!({"hookEventName":event,"conversationId":session,"rootConversationId":session,
             "toolCall":{"name":"run_command","id":"a","args":{"CommandLine":"pwd"}}}).to_string().into_bytes()
     };
-    h.on_hook(t(1), Some(&id), event(2, "SessionStart"));
+    h.on_hook(t(1), Some(&id), None, event(2, "SessionStart"));
     turn.store(3, Ordering::Relaxed);
-    h.on_hook(t(1), Some(&id), event(3, "SessionStart"));
-    h.on_hook(t(1), Some(&id), event(3, "PreToolUse"));
+    h.on_hook(t(1), Some(&id), None, event(3, "SessionStart"));
+    h.on_hook(t(1), Some(&id), None, event(3, "PreToolUse"));
     assert!(
         rx.try_iter()
             .any(|e| matches!(e, AgentEvent::Activity { .. }))

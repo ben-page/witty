@@ -110,7 +110,10 @@ fn start(id: &str) -> AgentInput {
         .reduce_hook(raw.to_string().as_bytes())
         .unwrap();
     assert!(!String::from_utf8_lossy(&json).contains("unrelated field"));
-    AgentInput::Hook { json }
+    AgentInput::Hook {
+        json,
+        own_process: false,
+    }
 }
 
 fn session(id: &str) -> AgentOutput {
@@ -221,7 +224,10 @@ fn hook(v: &Value) -> AgentInput {
         .unwrap()
         .reduce_hook(v.to_string().as_bytes())
         .unwrap();
-    AgentInput::Hook { json }
+    AgentInput::Hook {
+        json,
+        own_process: false,
+    }
 }
 
 #[test]
@@ -312,7 +318,7 @@ fn tool_hooks_are_bounded_and_exclude_other_tools() {
     let mut v = sample(1);
     v["toolCall"]["args"]["CommandLine"] = json!("\0".repeat(100_000));
     v["lastUserInput"] = json!("discard me");
-    let AgentInput::Hook { json } = hook(&v) else {
+    let AgentInput::Hook { json, .. } = hook(&v) else {
         unreachable!()
     };
     assert!(json.len() < crate::HOOK_LINE_MAX - 256);

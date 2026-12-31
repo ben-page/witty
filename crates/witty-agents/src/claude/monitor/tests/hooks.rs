@@ -107,7 +107,10 @@ fn interrupted_bash_hook_survives_reduction() {
         br#"{"hook_event_name":"PostToolUseFailure","tool_name":"Bash","tool_use_id":"wait","error":"Interrupted","is_interrupt":true}"#,
     ).unwrap();
     assert_eq!(
-        monitor.handle(AgentInput::Hook { json }),
+        monitor.handle(AgentInput::Hook {
+            json,
+            own_process: false
+        }),
         [AgentOutput::Activity(ActivityEvent::CommandFinished {
             key: ActivityKey::new("wait").unwrap(),
             outcome: CommandOutcome::Interrupted,

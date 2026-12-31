@@ -145,7 +145,7 @@ use witty_server_app::{Composition, HookSocket, OnFailure, Services, ShellIntegr
 use witty_term::ports::TerminalSpawner;
 
 use crate::daemon::{daemonize, serve_exit};
-use crate::hook::{agent_adapters, agent_configs, hook_client};
+use crate::hook::{agent_adapters, agent_configs, agent_process, hook_client};
 use crate::log::{
     Foreground, KeeperArg, TAKE_OVER_ARG, init_tracing, latency_trace, parse_foreground,
 };
@@ -187,6 +187,7 @@ fn main() -> anyhow::Result<ExitCode> {
                 std::io::stdin(),
                 adapter.first().map(String::as_str),
                 agent_adapters,
+                agent_process,
                 std::env::var_os("WITTY_TERMINAL_ID"),
                 std::env::var_os("WITTY_HOOK_SOCKET"),
             ))

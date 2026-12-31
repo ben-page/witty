@@ -38,7 +38,13 @@ pub enum AgentInput {
     Hook {
         /// The raw JSON.
         json: Vec<u8>,
+        /// Whether the terminal's foreground process itself ran the hook, by what the hook client says. False also when
+        /// that is not known. An agent's hook can also run in a server that many terminals share, with the environment
+        /// of the one that started it.
+        own_process: bool,
     },
+    /// Another terminal's monitor of the same adapter has named this session, which this one names too.
+    SessionElsewhere(AgentSessionId),
     /// A periodic wake-up.
     Tick,
     /// The answer to [`AgentOutput::Find`].

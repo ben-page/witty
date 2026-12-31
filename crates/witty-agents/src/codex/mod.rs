@@ -153,6 +153,10 @@ impl AgentAdapter for CodexAdapter {
         Some(self)
     }
 
+    fn hooks_are_shared(&self) -> bool {
+        true
+    }
+
     fn messaging(&self) -> Option<&dyn AgentMessaging> {
         Some(self)
     }
@@ -214,6 +218,8 @@ struct Monitor {
     hooks: hooks::Hooks,
     /// A `SessionStart` established this id before a title matched it.
     hook_session: bool,
+    /// The foreground process is a Codex CLI on this machine.
+    local: bool,
 }
 
 impl Monitor {
@@ -226,7 +232,9 @@ impl Monitor {
         self.hook_session = false;
         self.index = Index::default();
         self.resolve(&mut out);
-        if let Some(p) = process.filter(|p| local_cli(p))
+        let cli = process.filter(|p| local_cli(p));
+        self.local = cli.is_some();
+        if let Some(p) = cli
             && let Some(home) = &self.home
             && p.env_var("CODEX_HOME")
                 .is_none_or(|v| v.is_empty() || Path::new(v) == home)
@@ -274,17 +282,35 @@ impl Monitor {
         if next.as_ref().map(|(id, _)| id) == self.session.as_ref() {
             return;
         }
+        let next = next.map(|(id, name)| (id, name.clone()));
+        self.leave(out);
+        if let Some((id, name)) = next {
+            self.select(id, Some(name), out);
+        } else {
+            out.push(AgentOutput::SessionCleared);
+            out.push(AgentOutput::Title(String::new()));
+        }
+    }
+
+    /// Lets go of the session, if there is one, with what was shown of it.
+    fn leave(&mut self, out: &mut Vec<AgentOutput>) {
         if self.session.take().is_some() {
             self.hooks = hooks::Hooks::default();
             self.rollout.stop(out);
             out.push(AgentOutput::ActivityReset);
         }
-        if let Some((id, name)) = next {
-            self.select(id, Some(name.clone()), out);
-        } else {
+    }
+
+    /// Another terminal has session `id` too. One of them is wrong unless both show it, so a hook's word is not enough.
+    fn elsewhere(&mut self, id: &AgentSessionId) -> Vec<AgentOutput> {
+        let mut out = Vec::new();
+        if self.hook_session && self.session.as_ref() == Some(id) {
+            self.hook_session = false;
+            self.leave(&mut out);
             out.push(AgentOutput::SessionCleared);
             out.push(AgentOutput::Title(String::new()));
         }
+        out
     }
 }
 
@@ -305,7 +331,8 @@ impl AgentMonitor for Monitor {
             AgentInput::FileReset { path } if self.watch.as_ref() == Some(&path) => {
                 self.index = Index::default();
             }
-            AgentInput::Hook { json } => return self.on_hook(&json),
+            AgentInput::Hook { json, own_process } => return self.on_hook(&json, own_process),
+            AgentInput::SessionElsewhere(id) => return self.elsewhere(&id),
             AgentInput::Tick => {
                 let mut out = self.hooks.tick(self.rollout.replaying());
                 if !out.is_empty() {

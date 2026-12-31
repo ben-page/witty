@@ -8,8 +8,8 @@ use std::time::Instant;
 use witty_core::TerminalId;
 use witty_core::messaging::AgentProcess;
 use witty_core::{
-    ActivityEvent, AdapterId, AgentEvent, AgentInput, AgentMonitor, AgentOutput, AgentSink,
-    Detection, ForegroundProcess,
+    ActivityEvent, AdapterId, AgentEvent, AgentInput, AgentMonitor, AgentOutput, AgentSessionId,
+    AgentSink, Detection, ForegroundProcess,
 };
 use witty_core::{truncate_bytes, truncate_chars};
 
@@ -53,6 +53,10 @@ pub(super) struct Agent {
     /// The adapter's file roots: a read or watch outside them is refused.
     pub(super) roots: Arc<[PathBuf]>,
     pub(super) watches: Vec<Watch>,
+    /// The session the monitor names now.
+    pub(super) session: Option<AgentSessionId>,
+    /// It named one since the other terminals were last told.
+    pub(super) named_now: bool,
 }
 
 /// Only a legacy hook is evidence for an unnamed adapter.
@@ -279,7 +283,12 @@ fn run(
             outputs
         };
         for o in outputs {
+            if matches!(o, AgentOutput::SessionCleared) {
+                agent.session = None;
+            }
             if let AgentOutput::Session(session) = &o {
+                agent.session = Some(session.clone());
+                agent.named_now = true;
                 t.named = Some(Named {
                     session: session.clone(),
                     adapter: agent.adapter,

@@ -16,6 +16,7 @@ use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use serde_json::Value;
 use witty_core::AdapterId;
 use witty_core::TerminalId;
+use witty_core::messaging::AgentProcess;
 use witty_platform::{
     Listener, Stream, accept, listen_at, listener_fd, listener_into_fd, peer_is_us,
     set_read_timeout, shutdown_listener, wake_accept,
@@ -229,11 +230,12 @@ fn serve(stream: &Stream, host: &Sender<HostMsg>, line_timeout: Duration) {
         tracing::debug!("hook connection dropped: no line within the limits");
         return;
     };
-    if let Some((terminal, adapter, json)) = parse_line(&line) {
+    if let Some(hook) = parse_line(&line) {
         let _ = host.send(HostMsg::Hook {
-            terminal,
-            adapter,
-            json,
+            terminal: hook.terminal,
+            adapter: hook.adapter,
+            process: hook.process,
+            json: hook.json,
         });
     } else {
         tracing::debug!("malformed hook line ignored");
@@ -273,38 +275,64 @@ fn read_line(stream: &Stream, timeout: Duration) -> Option<Vec<u8>> {
     }
 }
 
-/// The line a hook client sends: `{"terminal":<terminal>,"adapter":"<adapter>","event":<event>}`
-/// and a newline, where `event` is a JSON object. `None` if `event` holds a newline or the line,
-/// newline excluded, is longer than [`HOOK_LINE_MAX`]: an event is dropped whole, never cut.
+/// The line a hook client sends: `{"terminal":<terminal>,"adapter":"<adapter>","process":<process>,"event":<event>}`
+/// and a newline, where `event` is a JSON object. `process` is the agent process that ran the hook, as
+/// `{"pid":<pid>,"start_ticks":<ticks>}`; the line has none when it is not known. `None` if `event` holds a newline or
+/// the line, newline excluded, is longer than [`HOOK_LINE_MAX`]: an event is dropped whole, never cut.
 #[must_use]
-pub fn hook_line(terminal: u64, adapter: &AdapterId, event: &[u8]) -> Option<Vec<u8>> {
+pub fn hook_line(
+    terminal: u64,
+    adapter: &AdapterId,
+    process: Option<AgentProcess>,
+    event: &[u8],
+) -> Option<Vec<u8>> {
     if event.contains(&b'\n') {
         return None;
     }
     // An adapter id is `[a-z0-9_-]`: nothing in it needs escaping in JSON.
-    let mut line =
-        format!("{{\"terminal\":{terminal},\"adapter\":\"{adapter}\",\"event\":").into_bytes();
+    let mut line = format!("{{\"terminal\":{terminal},\"adapter\":\"{adapter}\",").into_bytes();
+    if let Some(AgentProcess { pid, start_ticks }) = process {
+        let field = format!("\"process\":{{\"pid\":{pid},\"start_ticks\":{start_ticks}}},");
+        line.extend_from_slice(field.as_bytes());
+    }
+    line.extend_from_slice(b"\"event\":");
     line.extend_from_slice(event);
     line.extend_from_slice(b"}\n");
     (line.len() <= HOOK_LINE_MAX + 1).then_some(line)
 }
 
-/// `{"terminal":<u64>,"adapter":"<id>","event":{…}}` as the terminal, the adapter and the
-/// event's JSON. A line with no `adapter` names none (a hook client from a build before lines
-/// named their adapter); one whose `adapter` is not a valid id is refused.
-fn parse_line(line: &[u8]) -> Option<(TerminalId, Option<AdapterId>, Vec<u8>)> {
+/// What a hook line says.
+#[derive(Debug, PartialEq, Eq)]
+struct HookLine {
+    terminal: TerminalId,
+    adapter: Option<AdapterId>,
+    process: Option<AgentProcess>,
+    json: Vec<u8>,
+}
+
+/// Reads a line as [`hook_line`] writes it. A line with no `adapter` names none (a hook client from a build
+/// before lines named their adapter); one whose `adapter` is not a valid id is refused. A line without a whole
+/// `process` does not say what ran the hook.
+fn parse_line(line: &[u8]) -> Option<HookLine> {
     let v: Value = serde_json::from_slice(line).ok()?;
     let terminal = v.get("terminal")?.as_u64()?;
     let adapter = match v.get("adapter") {
         None => None,
         Some(a) => Some(AdapterId::new(a.as_str()?).ok()?),
     };
+    let process = v.get("process").and_then(|p| {
+        Some(AgentProcess {
+            pid: p.get("pid")?.as_u64()?.try_into().ok()?,
+            start_ticks: p.get("start_ticks")?.as_u64()?,
+        })
+    });
     let event = v.get("event").filter(|e| e.is_object())?;
-    Some((
-        TerminalId::from(terminal),
+    Some(HookLine {
+        terminal: TerminalId::from(terminal),
         adapter,
-        serde_json::to_vec(event).ok()?,
-    ))
+        process,
+        json: serde_json::to_vec(event).ok()?,
+    })
 }
 
 #[cfg(test)]
@@ -314,11 +342,10 @@ mod tests {
 
     #[test]
     fn parse_line_takes_terminal_and_event_object() {
-        let (t, adapter, json) =
-            parse_line(br#"{"terminal":7,"event":{"hook_event_name":"Stop"}}"#).unwrap();
-        assert_eq!(t, TerminalId::from(7));
-        assert_eq!(adapter, None, "a line without an id names no adapter");
-        assert_eq!(json, br#"{"hook_event_name":"Stop"}"#);
+        let line = parse_line(br#"{"terminal":7,"event":{"hook_event_name":"Stop"}}"#).unwrap();
+        assert_eq!(line.terminal, TerminalId::from(7));
+        assert_eq!(line.adapter, None, "a line without an id names no adapter");
+        assert_eq!(line.json, br#"{"hook_event_name":"Stop"}"#);
         for bad in [
             &br#"{"terminal":"7","event":{}}"#[..],
             br#"{"terminal":-1,"event":{}}"#,
@@ -333,11 +360,11 @@ mod tests {
 
     #[test]
     fn parse_line_takes_the_adapter_id_and_drops_a_bad_one() {
-        let (t, adapter, json) =
+        let line =
             parse_line(br#"{"terminal":7,"adapter":"claude-code","event":{"a":1}}"#).unwrap();
-        assert_eq!(t, TerminalId::from(7));
-        assert_eq!(adapter, Some(AdapterId::new("claude-code").unwrap()));
-        assert_eq!(json, br#"{"a":1}"#);
+        assert_eq!(line.terminal, TerminalId::from(7));
+        assert_eq!(line.adapter, Some(AdapterId::new("claude-code").unwrap()));
+        assert_eq!(line.json, br#"{"a":1}"#);
         let long = format!(
             r#"{{"terminal":7,"adapter":"{}","event":{{}}}}"#,
             "a".repeat(65)
@@ -425,27 +452,56 @@ mod tests {
     fn the_hook_clients_line_is_what_the_listener_reads() {
         let event = br#"{"hook_event_name":"Stop"}"#;
         let claude = AdapterId::new("claude-code").unwrap();
-        let line = crate::hook_line(7, &claude, event).unwrap();
+        let process = AgentProcess {
+            pid: 42,
+            start_ticks: u64::MAX,
+        };
+        let line = crate::hook_line(7, &claude, Some(process), event).unwrap();
         let got = read_back(line.clone()).unwrap();
         assert_eq!(
             parse_line(&got),
-            Some((TerminalId::from(7), Some(claude.clone()), event.to_vec()))
+            Some(HookLine {
+                terminal: TerminalId::from(7),
+                adapter: Some(claude.clone()),
+                process: Some(process),
+                json: event.to_vec(),
+            })
         );
         // A line of exactly the limit is written and read.
         let fixed = line.len() - event.len();
         let pad = "x".repeat(HOOK_LINE_MAX + 1 - fixed - 8);
         let big = format!("{{\"k\":\"{pad}\"}}");
-        let at = crate::hook_line(7, &claude, big.as_bytes()).unwrap();
+        let at = crate::hook_line(7, &claude, Some(process), big.as_bytes()).unwrap();
         assert_eq!(at.len(), HOOK_LINE_MAX + 1);
         assert_eq!(read_back(at).unwrap().len(), HOOK_LINE_MAX);
         // One byte more is refused by the writer, and by the reader.
         let over = format!("{{\"k\":\"{pad}x\"}}");
-        assert_eq!(crate::hook_line(7, &claude, over.as_bytes()), None);
-        let mut raw = format!("{{\"terminal\":7,\"adapter\":\"claude-code\",\"event\":{over}}}\n")
-            .into_bytes();
+        assert_eq!(
+            crate::hook_line(7, &claude, Some(process), over.as_bytes()),
+            None
+        );
+        let mut raw = line[..fixed - 2].to_vec();
+        raw.extend_from_slice(format!("{over}}}\n").as_bytes());
         assert_eq!(raw.len(), HOOK_LINE_MAX + 2);
         assert_eq!(read_back(raw.clone()), None);
         raw.pop();
         assert_eq!(read_back(raw), None);
+    }
+
+    /// From an older hook client, one that could not tell, or one that sends something else.
+    #[test]
+    fn a_line_without_a_whole_process_does_not_say_what_ran_the_hook() {
+        for process in [
+            "",
+            r#""process":null,"#,
+            r#""process":{},"#,
+            r#""process":{"pid":42},"#,
+            r#""process":{"pid":"42","start_ticks":7},"#,
+            r#""process":{"pid":4294967296,"start_ticks":7},"#,
+        ] {
+            let line = format!(r#"{{"terminal":7,"adapter":"codex",{process}"event":{{}}}}"#);
+            let line = parse_line(line.as_bytes()).unwrap();
+            assert_eq!(line.process, None, "{process}");
+        }
     }
 }

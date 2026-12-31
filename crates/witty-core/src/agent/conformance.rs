@@ -6,8 +6,8 @@
 use std::fmt;
 
 use super::{
-    AgentAdapter, AgentInput, AgentIntegration, AgentMonitor, AgentOutput, DetectContext,
-    Detection, ForegroundProcess, MAX_FIND_DEPTH, MAX_HOOK_PAYLOAD, MonitorContext,
+    AgentAdapter, AgentInput, AgentIntegration, AgentMonitor, AgentOutput, AgentSessionId,
+    DetectContext, Detection, ForegroundProcess, MAX_FIND_DEPTH, MAX_HOOK_PAYLOAD, MonitorContext,
 };
 use crate::ids::TerminalId;
 
@@ -189,25 +189,35 @@ fn feed(monitor: &mut dyn AgentMonitor, input: AgentInput) -> Vec<AgentOutput> {
 fn garbage_inputs(samples: &[DetectContext], big: &[u8]) -> Vec<AgentInput> {
     let all_bytes: Vec<u8> = (0..=255).collect();
     let mut inputs = vec![
-        AgentInput::Hook { json: Vec::new() },
+        AgentInput::Hook {
+            json: Vec::new(),
+            own_process: false,
+        },
         AgentInput::Hook {
             json: garbage_bytes(512),
+            own_process: true,
         },
         AgentInput::Hook {
             json: garbage_bytes(64 * 1024),
+            own_process: true,
         },
         AgentInput::Hook {
             json: all_bytes.clone(),
+            own_process: true,
         },
         AgentInput::Hook {
             json: b"{\"a\":".to_vec(),
+            own_process: true,
         },
         AgentInput::Hook {
             json: b"null".to_vec(),
+            own_process: true,
         },
         AgentInput::Tick,
         AgentInput::Foreground(None),
     ];
+    let session = AgentSessionId::new("elsewhere").ok();
+    inputs.extend(session.map(AgentInput::SessionElsewhere));
     let odd_processes = [
         ForegroundProcess::default(),
         ForegroundProcess {

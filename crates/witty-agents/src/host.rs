@@ -160,6 +160,8 @@ pub(crate) struct Registered {
     /// How its agents exchange messages: how a caller is identified, and whether they wait for notices themselves.
     /// `None` if they cannot.
     messaging: Option<(CallerId, bool)>,
+    /// Its hooks may run outside the terminal they name.
+    shared_hooks: bool,
 }
 
 /// `roots` normalised ([`lexical`]) once, so a read or watch compares against them as they are.
@@ -200,6 +202,7 @@ impl Registered {
             adapter.messaging().map(|m| (m.caller(), m.waits()))
         })
         .flatten();
+        let shared_hooks = guarded("shared hooks", || adapter.hooks_are_shared());
         Some(Self {
             adapter,
             id,
@@ -208,6 +211,8 @@ impl Registered {
             roots,
             open_dirs,
             messaging,
+            // A panic is no word that they stay in their terminal.
+            shared_hooks: shared_hooks.unwrap_or(true),
         })
     }
 
@@ -238,10 +243,12 @@ impl Registered {
 /// What reaches the host thread.
 pub(crate) enum HostMsg {
     Cmd(AgentCmd),
-    /// A hook line for a terminal: the adapter it names, if any, and the event's JSON.
+    /// A hook line for a terminal: the adapter it names, if any, the agent process that ran the hook, if its client
+    /// could tell, and the event's JSON.
     Hook {
         terminal: TerminalId,
         adapter: Option<AdapterId>,
+        process: Option<AgentProcess>,
         json: Vec<u8>,
     },
     /// The stored answers about messages are this server's, if they are such a last save.
@@ -668,6 +675,7 @@ impl HostThread {
                 break;
             }
             self.resume_next();
+            self.settle_sessions();
         }
         self.messages.stop();
     }
@@ -679,8 +687,9 @@ impl HostThread {
             HostMsg::Hook {
                 terminal,
                 adapter,
+                process,
                 json,
-            } => self.on_hook(terminal, adapter.as_ref(), json),
+            } => self.on_hook(terminal, adapter.as_ref(), process, json),
             HostMsg::TakeAnswers { last, taken } => {
                 self.take_answers(last);
                 let _ = taken.send(());
@@ -910,6 +919,8 @@ impl HostThread {
             monitor,
             roots: Arc::clone(&a.roots),
             watches: Vec::new(),
+            session: None,
+            named_now: false,
         });
         self.sink.event(AgentEvent::Detected {
             terminal,
@@ -1004,7 +1015,16 @@ impl HostThread {
     /// the terminal by the hook alone ([`Detection::ByHook`]). The event then reaches the
     /// terminal's monitor only if the line names that monitor's adapter, or names none (a hook
     /// client from a build before lines named their adapter).
-    fn on_hook(&mut self, terminal: TerminalId, adapter: Option<&AdapterId>, json: Vec<u8>) {
+    ///
+    /// `process` ran the hook, if that is known. A hook that may have run outside the terminal it names is evidence of an
+    /// agent there only when the foreground process ran it.
+    fn on_hook(
+        &mut self,
+        terminal: TerminalId,
+        adapter: Option<&AdapterId>,
+        process: Option<AgentProcess>,
+        json: Vec<u8>,
+    ) {
         let Some(t) = self.terminals.get_mut(&terminal) else {
             return;
         };
@@ -1015,20 +1035,33 @@ impl HostThread {
         };
         // A hook can arrive before the next tick sees a new session lock.
         let refresh = t.tracks_open_files(&self.adapters);
-        if first {
-            if let Some(id) = adapter
-                && (!self.adapters.iter().any(|a| a.id == *id)
-                    || t.agent
-                        .as_ref()
-                        .is_some_and(|a| a.latest.is_local() && self.adapters[a.adapter].id != *id))
-            {
-                return;
-            }
+        if first
+            && let Some(id) = adapter
+            && (!self.adapters.iter().any(|a| a.id == *id)
+                || t.agent
+                    .as_ref()
+                    .is_some_and(|a| a.latest.is_local() && self.adapters[a.adapter].id != *id))
+        {
+            return;
+        }
+        let changed = (refresh || (first && !t.matched)) && self.resolve_foreground(terminal);
+        let Some(t) = self.terminals.get_mut(&terminal) else {
+            return;
+        };
+        let front = t.foreground.as_ref().map(|p| AgentProcess {
+            pid: p.pid,
+            start_ticks: p.start_ticks,
+        });
+        let own_process = process.is_some() && process == front;
+        let shared = self
+            .adapters
+            .iter()
+            .any(|a| Some(&a.id) == adapter && a.shared_hooks);
+        if first && (own_process || !shared) {
             t.hook = adapter
                 .cloned()
                 .map_or(HookSource::Legacy, HookSource::Named);
         }
-        let changed = (refresh || (first && !t.matched)) && self.resolve_foreground(terminal);
         if first || changed {
             self.detect(terminal, changed);
         }
@@ -1043,7 +1076,57 @@ impl HostThread {
                 return;
             }
         }
-        self.feed(terminal, AgentInput::Hook { json });
+        self.feed(terminal, AgentInput::Hook { json, own_process });
+    }
+
+    /// Tells the monitors that name the same session as another terminal's. The one that named it last is told only if
+    /// another still names it then, so it gives way to one that knows better.
+    fn settle_sessions(&mut self) {
+        let named: Vec<(TerminalId, usize, AgentSessionId)> = self
+            .terminals
+            .iter_mut()
+            .filter_map(|(&id, t)| {
+                let a = t.agent.as_mut()?;
+                let new = std::mem::take(&mut a.named_now);
+                Some((id, a.adapter, a.session.clone().filter(|_| new)?))
+            })
+            .collect();
+        for (terminal, adapter, session) in named {
+            for other in self.others_with(terminal, adapter, &session) {
+                self.session_elsewhere(other, &session);
+            }
+            if !self.others_with(terminal, adapter, &session).is_empty() {
+                self.session_elsewhere(terminal, &session);
+            }
+        }
+    }
+
+    /// The other terminals whose monitor of `adapter` names `session`.
+    fn others_with(
+        &self,
+        terminal: TerminalId,
+        adapter: usize,
+        session: &AgentSessionId,
+    ) -> Vec<TerminalId> {
+        let names = |t: &Terminal| {
+            let a = t.agent.as_ref();
+            a.is_some_and(|a| a.adapter == adapter && a.session.as_ref() == Some(session))
+        };
+        let others = self.terminals.iter().filter(|(id, _)| **id != terminal);
+        others
+            .filter(|(_, t)| names(t))
+            .map(|(id, _)| *id)
+            .collect()
+    }
+
+    fn session_elsewhere(&mut self, terminal: TerminalId, session: &AgentSessionId) {
+        self.feed(terminal, AgentInput::SessionElsewhere(session.clone()));
+        if let Some(t) = self.terminals.get_mut(&terminal)
+            && t.agent.as_ref().is_some_and(|a| a.session.is_none())
+        {
+            // It never had it, so nothing for that session goes there any more.
+            t.named = None;
+        }
     }
 
     /// Hands `input` to `terminal`'s monitor, if it has one (behind its waiting inputs, if any).

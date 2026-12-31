@@ -293,6 +293,36 @@ fn a_waiting_hook_outside_witty_ends_at_once_and_says_nothing() {
     assert_eq!((out.stdout, out.stderr), (Vec::new(), Vec::new()));
 }
 
+/// The test is the agent here. Its hooks run through a shell, as Codex runs them.
+#[test]
+fn a_hook_names_the_process_that_ran_it() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let socket = tmp.path().join("hooks.sock");
+    let listener = listen_at(&socket).expect("hook socket");
+    let mut hook = Command::new("sh");
+    clean(&mut hook);
+    let mut hook = hook
+        .args(["-c", &format!("'{SERVER}' hook codex; true")])
+        .env("WITTY_TERMINAL_ID", "5")
+        .env("WITTY_HOOK_SOCKET", &socket)
+        .stdin(Stdio::piped())
+        .spawn()
+        .map(Started)
+        .expect("run the hook");
+    let event =
+        r#"{"hook_event_name":"SessionStart","session_id":"bbbb0002-bbbb-4bbb-8bbb-000000000002"}"#;
+    let mut stdin = hook.0.stdin.take().expect("stdin");
+    stdin.write_all(event.as_bytes()).expect("the event");
+    drop(stdin);
+    let mut line = String::new();
+    let stream = accept(&listener).expect("the hook connects");
+    BufReader::new(&stream).read_line(&mut line).expect("line");
+    let line = json(&line);
+    assert_eq!(line["terminal"], 5);
+    assert_eq!(line["process"]["pid"], std::process::id(), "{line}");
+    assert!(line["process"]["start_ticks"].is_u64(), "{line}");
+}
+
 #[test]
 fn an_mcp_server_for_an_unknown_agent_is_a_usage_error_on_stderr() {
     let tmp = tempfile::tempdir().expect("tempdir");

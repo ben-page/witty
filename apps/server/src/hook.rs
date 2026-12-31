@@ -9,7 +9,10 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use witty_agents::{CLAUDE_CODE_ID, ClaudeConfig, CodexAdapter, hook_line};
+use witty_agents::{
+    CLAUDE_CODE_ID, ClaudeConfig, CodexAdapter, agent_among, hook_line, system_ancestors,
+};
+use witty_core::messaging::AgentProcess;
 use witty_core::{AdapterId, AgentAdapter, AgentError, MAX_HOOK_PAYLOAD};
 use witty_platform::{connect_at, peer_is_us};
 use witty_server_app::{hook_command, registered_adapters};
@@ -27,9 +30,9 @@ fn bare_hook_adapter() -> Result<AdapterId, AgentError> {
 
 /// `witty-server hook [<adapter-id>]`: reads a hook payload from `stdin` (at
 /// most 16 MiB), has the adapter named `adapter` among those `adapters`
-/// builds reduce it,
-/// and sends `{"terminal":<id>,"adapter":"<adapter-id>","event":{…}}` as one
-/// line to the hook socket after checking the server runs as this user. Runs
+/// builds reduce it, and sends that as one line ([`hook_line`]) to the hook socket
+/// after checking the server runs as this user. The line says that the agent
+/// process `ran_by` finds ran the hook. Runs
 /// before tracing is set up and prints nothing. Always exits 0, so a hook can
 /// never fail its agent: missing variables, an unknown or invalid adapter id, a
 /// bad payload, a panicking adapter, no server, or more than [`HOOK_TIMEOUT`]
@@ -38,6 +41,7 @@ pub(crate) fn hook_client(
     stdin: impl Read + Send + 'static,
     adapter: Option<&str>,
     adapters: impl FnOnce() -> Vec<Arc<dyn AgentAdapter>> + Send + 'static,
+    ran_by: impl FnOnce() -> Option<AgentProcess> + Send + 'static,
     terminal: Option<OsString>,
     socket: Option<OsString>,
 ) -> ExitCode {
@@ -54,7 +58,7 @@ pub(crate) fn hook_client(
     let worker = std::thread::Builder::new()
         .name("hook".to_owned())
         .spawn(move || {
-            send_hook(stdin, adapters, &id, terminal, Path::new(&socket));
+            send_hook(stdin, adapters, ran_by, &id, terminal, Path::new(&socket));
             let _ = done_tx.send(());
         });
     if worker.is_ok() {
@@ -68,6 +72,7 @@ pub(crate) fn hook_client(
 fn send_hook(
     stdin: impl Read,
     adapters: impl FnOnce() -> Vec<Arc<dyn AgentAdapter>>,
+    ran_by: impl FnOnce() -> Option<AgentProcess>,
     id: &AdapterId,
     terminal: u64,
     socket: &Path,
@@ -81,7 +86,7 @@ fn send_hook(
         return None;
     }
     let event = reduce_hook(adapters, id, &payload)?;
-    let line = hook_line(terminal, id, &event)?;
+    let line = hook_line(terminal, id, ran_by(), &event)?;
     let stream = connect_at(socket).ok()?;
     if !peer_is_us(&stream) {
         return None;
@@ -114,6 +119,12 @@ pub(crate) fn agent_configs() -> (Option<ClaudeConfig>, CodexAdapter) {
         ClaudeConfig::from_env(command.clone()),
         CodexAdapter::from_env().with_hook_command(command),
     )
+}
+
+/// The agent process that runs this hook client: its nearest ancestor that is not a shell. `None` where that cannot be
+/// read.
+pub(crate) fn agent_process() -> Option<AgentProcess> {
+    agent_among(&system_ancestors()(std::process::id()))
 }
 
 /// The [`registered_adapters`] from this process's environment: the list the

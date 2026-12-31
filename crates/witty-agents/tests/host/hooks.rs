@@ -145,6 +145,12 @@ pub(crate) fn hook_line_for(adapter: &str, terminal: u64, session_id: &str) -> S
     )
 }
 
+/// As [`hook_line_for`], for a hook that the agent process `pid` ran.
+pub(crate) fn hook_line_by(pid: u32, adapter: &str, terminal: u64, session_id: &str) -> String {
+    let process = format!("\"process\":{{\"pid\":{pid},\"start_ticks\":1}},\"event\"");
+    hook_line_for(adapter, terminal, session_id).replacen("\"event\"", &process, 1)
+}
+
 pub(crate) fn send_line(socket: &Path, line: &str) {
     let mut s = UnixStream::connect(socket).unwrap();
     s.write_all(line.as_bytes()).unwrap();

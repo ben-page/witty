@@ -56,7 +56,8 @@ Measured 2026-12-30 and 2026-12-31 on Linux with Claude Code 2.1.358 and codex-c
 - A `--no-daemon` session takes a queued message within 10 seconds when idle, or after its turn. After Esc it waits until the user completes a turn.
 - `codex queue` first shipped in 0.149.0.
 - **The shared server runs every thread's hooks with the environment of the terminal that started it,** `WITTY_TERMINAL_ID`
-  included. A hook's terminal is therefore not the terminal of its thread.
+  included. A hook's terminal is therefore not the terminal of its thread. The hook's parent process tells the two cases apart: the
+  shared server, or with `--no-daemon` the terminal's own `codex`.
 - Each Codex terminal also gives its agent `send_message_to_thread`, Codex's own messaging, which Witty can't count.
 
 ## Codex's automatic reviewer and a claimed approval

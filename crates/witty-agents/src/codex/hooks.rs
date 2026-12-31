@@ -105,7 +105,7 @@ fn reduced(payload: &[u8]) -> Option<Value> {
 }
 
 impl Monitor {
-    pub(super) fn on_hook(&mut self, bytes: &[u8]) -> Vec<AgentOutput> {
+    pub(super) fn on_hook(&mut self, bytes: &[u8], own_process: bool) -> Vec<AgentOutput> {
         // Validate socket input too. No hook can supply a file path.
         let Some(v) = reduced(bytes) else {
             return vec![];
@@ -116,11 +116,8 @@ impl Monitor {
         else {
             return vec![];
         };
-        if self.session.is_none() && v["hook_event_name"] == "SessionStart" {
-            self.hook_session = true;
-            let mut out = vec![];
-            self.select(id, None, &mut out);
-            return out;
+        if v["hook_event_name"] == "SessionStart" {
+            return self.on_start(id, own_process);
         }
         if self.session.as_ref() != Some(&id) {
             return vec![];
@@ -132,6 +129,20 @@ impl Monitor {
             .unwrap_or_default();
         if v["tool_name"] == "Bash" {
             self.rollout.retry(true, &mut out);
+        }
+        out
+    }
+
+    /// Session `id` started. It is this terminal's only if its own Codex CLI ran the hook: the server that several
+    /// terminals share runs the hooks of all their threads with the environment of the terminal that started it. A
+    /// session that the title gave stays.
+    fn on_start(&mut self, id: AgentSessionId, own_process: bool) -> Vec<AgentOutput> {
+        let mut out = vec![];
+        let titled = self.session.is_some() && !self.hook_session;
+        if own_process && self.local && !titled && self.session.as_ref() != Some(&id) {
+            self.leave(&mut out);
+            self.hook_session = true;
+            self.select(id, None, &mut out);
         }
         out
     }
@@ -307,6 +318,7 @@ impl Hooks {
 mod tests {
     use crate::CodexAdapter;
     use serde_json::{Value, json};
+    use witty_core::messaging::AgentProcess;
     use witty_core::{
         ActivityEvent::{CommandFinished, CommandStarted},
         AgentAdapter, AgentInput, AgentMonitor,
@@ -337,7 +349,10 @@ mod tests {
             .unwrap()
             .reduce_hook(payload.to_string().as_bytes())
             .unwrap();
-        AgentInput::Hook { json }
+        AgentInput::Hook {
+            json,
+            own_process: true,
+        }
     }
 
     fn row(n: usize) -> AgentInput {
@@ -347,22 +362,28 @@ mod tests {
         }
     }
 
-    fn monitor(local: bool) -> Box<dyn AgentMonitor> {
+    /// A Codex CLI's monitor, in session `ID` by its hook. Without `rollouts` its home is not the one Witty reads.
+    fn monitor(rollouts: bool) -> Box<dyn AgentMonitor> {
         let adapter = CodexAdapter::new(Some("/codex".into()));
         let (mut m, _) = adapter.monitor(MonitorContext {
             terminal: TerminalId::from(1),
             cwd: None,
             detection: Detection::ByHook,
-            foreground: local.then(|| ForegroundProcess {
+            foreground: Some(ForegroundProcess {
                 name: "codex".into(),
                 argv: vec!["codex".into()],
+                env: if rollouts {
+                    vec![]
+                } else {
+                    vec![("CODEX_HOME".into(), "/other".into())]
+                },
                 ..Default::default()
             }),
         });
         let mut hook = raw(0);
         hook["transcript_path"] = json!("/codex/auth.json");
         let out = m.handle(input(&hook));
-        if local {
+        if rollouts {
             let suffix = format!("-{ID}.jsonl");
             assert!(out.contains(&AgentOutput::FindNested {
                 root: ROOT.into(),
@@ -394,7 +415,7 @@ mod tests {
             "\0".repeat(crate::HOOK_LINE_MAX)
         ));
         let input_post = input(&post);
-        let AgentInput::Hook { json } = &input_post else {
+        let AgentInput::Hook { json, .. } = &input_post else {
             unreachable!()
         };
         let v: Value = serde_json::from_slice(json).unwrap();
@@ -405,7 +426,14 @@ mod tests {
                 .unwrap()
                 .starts_with("Process exited")
         );
-        assert!(crate::hook_line(u64::MAX, &CodexAdapter::new(None).id(), json).is_some());
+        let process = AgentProcess {
+            pid: u32::MAX,
+            start_ticks: u64::MAX,
+        };
+        assert!(
+            crate::hook_line(u64::MAX, &CodexAdapter::new(None).id(), Some(process), json)
+                .is_some()
+        );
         let mut m = monitor(true);
         assert!(
             matches!(&m.handle(input(&raw(3)))[..], [Activity(CommandStarted {command,..})] if command=="ls /witty-example-nonexistent")
@@ -519,7 +547,11 @@ mod tests {
         for n in [0, 1, 2, 6] {
             let mut foreign = raw(n);
             foreign["session_id"] = json!(OTHER);
-            assert_eq!(m.handle(input(&foreign)), [] as [AgentOutput; 0]);
+            let mut foreign = input(&foreign);
+            if let AgentInput::Hook { own_process, .. } = &mut foreign {
+                *own_process = false;
+            }
+            assert_eq!(m.handle(foreign), [] as [AgentOutput; 0]);
         }
     }
 

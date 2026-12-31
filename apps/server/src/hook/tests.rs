@@ -87,6 +87,7 @@ fn hook(
         Cursor::new(stdin.as_bytes().to_vec()),
         adapter,
         move || adapters,
+        || Some(AGENT),
         Some("5".into()),
         Some(socket.as_os_str().to_owned()),
     )
@@ -110,7 +111,13 @@ fn assert_sent_nothing(listener: &witty_platform::Listener, socket: &Path) {
     );
 }
 
-const REDUCED_LINE: &str = "{\"terminal\":5,\"adapter\":\"claude-code\",\"event\":{\"hook_event_name\":\"SessionStart\",\"session_id\":\"s-1\"}}\n";
+/// The agent process that runs the hooks.
+const AGENT: AgentProcess = AgentProcess {
+    pid: 42,
+    start_ticks: 7,
+};
+
+const REDUCED_LINE: &str = "{\"terminal\":5,\"adapter\":\"claude-code\",\"process\":{\"pid\":42,\"start_ticks\":7},\"event\":{\"hook_event_name\":\"SessionStart\",\"session_id\":\"s-1\"}}\n";
 
 /// A test adapter whose integration reduces every hook to `{"by":"<id>"}`, or panics.
 struct Named {
@@ -174,6 +181,7 @@ fn hook_client_exits_zero_without_env() {
             Cursor::new(PAYLOAD.as_bytes().to_vec()),
             None,
             registered,
+            || None,
             None,
             None
         ),
@@ -193,6 +201,7 @@ fn hook_client_exits_zero_without_env() {
                 Cursor::new(stdin.as_bytes().to_vec()),
                 None,
                 registered,
+                || None,
                 terminal.map(Into::into),
                 socket
             ),
@@ -231,7 +240,7 @@ fn hook_client_sends_the_adapter_id() {
     );
     assert_eq!(
         next_line(&listener),
-        "{\"terminal\":5,\"adapter\":\"other\",\"event\":{\"by\":\"other\"}}\n"
+        "{\"terminal\":5,\"adapter\":\"other\",\"process\":{\"pid\":42,\"start_ticks\":7},\"event\":{\"by\":\"other\"}}\n"
     );
 }
 
@@ -288,6 +297,7 @@ fn hook_client_survives_a_panic_building_the_adapters() {
         Cursor::new(PAYLOAD.as_bytes().to_vec()),
         None,
         || -> Vec<Arc<dyn AgentAdapter>> { panic!("a panicking adapter constructor") },
+        || Some(AGENT),
         Some("5".into()),
         Some(path.as_os_str().to_owned()),
     );
@@ -324,7 +334,9 @@ fn an_event_that_fits_only_without_the_id_is_dropped_whole() {
             .len()
     };
     // The event that makes the line without the id exactly the longest the socket takes.
-    let fits_without_id = HOOK_LINE_MAX + 1 - "{\"terminal\":5,\"event\":".len() - "}\n".len();
+    let fits_without_id = HOOK_LINE_MAX + 1
+        - "{\"terminal\":5,\"process\":{\"pid\":42,\"start_ticks\":7},\"event\":".len()
+        - "}\n".len();
     let pad = fits_without_id - reduced(0);
     assert!(pad <= 2048, "{pad}");
     assert_eq!(reduced(pad), fits_without_id);
@@ -339,7 +351,7 @@ fn an_event_that_fits_only_without_the_id_is_dropped_whole() {
     assert_sent_nothing(&listener, &path);
     // One byte less and it fits with the id.
     let shorter = HOOK_LINE_MAX + 1
-        - "{\"terminal\":5,\"adapter\":\"claude-code\",\"event\":".len()
+        - "{\"terminal\":5,\"adapter\":\"claude-code\",\"process\":{\"pid\":42,\"start_ticks\":7},\"event\":".len()
         - "}\n".len();
     let pad = shorter - reduced(0);
     assert_eq!(
@@ -371,6 +383,7 @@ fn hook_client_gives_up_after_a_second() {
             Endless(rx),
             None,
             registered,
+            || Some(AGENT),
             Some("5".into()),
             Some(path.into_os_string())
         ),
@@ -429,6 +442,6 @@ fn codex_hook_client_with_no_claude_sends_a_reduced_named_event() {
     );
     assert_eq!(
         next_line(&listener).as_bytes(),
-        hook_line(5, &AdapterId::new("codex").unwrap(), &reduced).unwrap()
+        hook_line(5, &AdapterId::new("codex").unwrap(), Some(AGENT), &reduced).unwrap()
     );
 }

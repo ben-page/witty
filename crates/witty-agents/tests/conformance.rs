@@ -113,6 +113,7 @@ fn session_start() -> AgentInput {
             r#"{{"hook_event_name":"SessionStart","session_id":"s-1","transcript_path":"{path}"}}"#
         )
         .into_bytes(),
+        own_process: false,
     }
 }
 

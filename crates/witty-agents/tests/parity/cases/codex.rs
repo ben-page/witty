@@ -111,6 +111,7 @@ fn codex_first_command_waits_for_the_verified_rollout() {
             .iter()
             .map(|&n| AgentInput::Hook {
                 json: integration.reduce_hook(&sample.expect.hooks[n]).unwrap(),
+                own_process: true,
             })
             .collect::<Vec<_>>();
         inputs.push(AgentInput::FileAppended {

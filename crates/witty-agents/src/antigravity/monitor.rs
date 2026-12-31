@@ -107,7 +107,7 @@ impl AgentMonitor for Monitor {
         }
         match input {
             AgentInput::Foreground(p) => self.follow(p),
-            AgentInput::Hook { json } if self.mode != Program::Excluded => {
+            AgentInput::Hook { json, .. } if self.mode != Program::Excluded => {
                 let Some(event) = hooks::parse(&json) else {
                     return vec![];
                 };

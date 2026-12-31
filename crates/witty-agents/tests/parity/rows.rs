@@ -163,7 +163,10 @@ fn from_hooks(c: &ParityCase) -> Result<Vec<AgentOutput>, String> {
         let json = integration
             .reduce_hook(bytes)
             .ok_or_else(|| format!("hook {} rejected", i + 1))?;
-        inputs.push(AgentInput::Hook { json });
+        inputs.push(AgentInput::Hook {
+            json,
+            own_process: true,
+        });
     }
     Ok(sim::drive(
         &*c.adapter,

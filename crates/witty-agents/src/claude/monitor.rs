@@ -200,7 +200,10 @@ impl AgentMonitor for ClaudeMonitor {
     fn handle(&mut self, input: AgentInput) -> Vec<AgentOutput> {
         let mut out = Vec::new();
         match input {
-            AgentInput::TerminalTitle(_) | AgentInput::FoundNested { .. } => {}
+            // A session is known here from this terminal's own process, so another's says nothing about it.
+            AgentInput::TerminalTitle(_)
+            | AgentInput::FoundNested { .. }
+            | AgentInput::SessionElsewhere(_) => {}
             AgentInput::Foreground(Some(p)) => self.follow(&p, &mut out),
             AgentInput::Foreground(None) => self.unfollow(),
             AgentInput::Tick => {
@@ -238,7 +241,7 @@ impl AgentMonitor for ClaudeMonitor {
                     out.push(AgentOutput::ActivityReset);
                 }
             }
-            AgentInput::Hook { json } => self.on_hook(&json, &mut out),
+            AgentInput::Hook { json, .. } => self.on_hook(&json, &mut out),
             AgentInput::Found {
                 root,
                 file_name,

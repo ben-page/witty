@@ -109,6 +109,7 @@ fn pidfile(id: &str, name: &str) -> Vec<u8> {
 fn hook(json: &str) -> AgentInput {
     AgentInput::Hook {
         json: json.as_bytes().to_vec(),
+        own_process: false,
     }
 }
 

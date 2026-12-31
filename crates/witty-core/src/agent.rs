@@ -331,6 +331,11 @@ pub trait AgentAdapter: Send + Sync {
     fn integration(&self) -> Option<&dyn AgentIntegration> {
         None
     }
+    /// Whether a hook can run outside the terminal it names, as in a server that several terminals share. Such a hook is
+    /// evidence of an agent in that terminal only when its foreground process ran it. Default: no.
+    fn hooks_are_shared(&self) -> bool {
+        false
+    }
     /// How this kind of agent takes part in messages between agents, if it can. Default: it cannot.
     fn messaging(&self) -> Option<&dyn AgentMessaging> {
         None
