@@ -18,9 +18,9 @@
 //!
 //! # Sending again
 //!
-//! A client may send a request again after a failed connect, or a `restarting` or `busy` error: it was not taken. After
-//! any other end without a reply it may have been carried out, so a message must not be sent again then. `List` and
-//! `Wait` change nothing and can always be repeated.
+//! A client may send a request again after a failed connect, or an error for which [`ControlReply::is_not_taken`] is true.
+//! After any other end without a reply it may have been carried out, so a message must not be sent again then. `List`
+//! and `Wait` change nothing and can always be repeated.
 
 use std::path::{Path, PathBuf};
 
@@ -32,6 +32,7 @@ mod wire;
 pub use client::{ControlClient, ControlCloser};
 pub use connection::{
     Ancestor, Ancestors, ConnectionClosed, ConnectionId, ControlCall, ControlSink, ReplySender,
+    agent_among,
 };
 pub use listener::{ControlListenError, ControlListener};
 pub use wire::{AgentRow, Caller, ControlReply, ControlRequest, MessageRow};

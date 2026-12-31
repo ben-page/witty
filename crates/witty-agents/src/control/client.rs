@@ -26,7 +26,8 @@ pub struct ControlClient {
     lines: LineReader,
 }
 
-/// Closes a [`ControlClient`]'s connection from another thread. It does not keep the connection open.
+/// Acts on a [`ControlClient`]'s connection from another thread, while the client waits for a reply: closes it, or
+/// answers a question. It does not keep the connection open.
 #[derive(Clone)]
 pub struct ControlCloser(Weak<Stream>);
 
@@ -79,11 +80,7 @@ impl ControlClient {
     /// `InvalidInput`, with nothing sent, for a request whose line is over 128 KiB; `TimedOut` when the server does
     /// not read it; another write failure.
     pub fn send(&mut self, request: &ControlRequest) -> io::Result<()> {
-        let line = to_line(request, REQUEST_LINE_MAX)?;
-        match write_line(&self.stream, &line, SEND_TIMEOUT) {
-            Err(e) if is_closed(&e) => Ok(()),
-            sent => sent,
-        }
+        write_request(&self.stream, request)
     }
 
     /// The next reply, for as long as it takes.
@@ -124,11 +121,34 @@ impl ControlCloser {
             let _ = shutdown_stream(&stream);
         }
     }
+
+    /// Sends the user's answer to the [`ControlReply::Ask`] that the client got, as [`ControlRequest::Answer`] has it.
+    /// Call it only while a question is open, when the client itself sends nothing. On a closed connection this
+    /// succeeds, as [`ControlClient::send`] does.
+    ///
+    /// # Errors
+    /// As [`ControlClient::send`].
+    pub fn answer(&self, action: &str) -> io::Result<()> {
+        let action = action.to_owned();
+        match self.0.upgrade() {
+            Some(stream) => write_request(&stream, &ControlRequest::Answer { action }),
+            None => Ok(()),
+        }
+    }
 }
 
 impl fmt::Debug for ControlCloser {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ControlCloser").finish_non_exhaustive()
+    }
+}
+
+/// Writes `request`. One that the other end no longer takes is no failure.
+fn write_request(stream: &Stream, request: &ControlRequest) -> io::Result<()> {
+    let line = to_line(request, REQUEST_LINE_MAX)?;
+    match write_line(stream, &line, SEND_TIMEOUT) {
+        Err(e) if is_closed(&e) => Ok(()),
+        sent => sent,
     }
 }
 
@@ -300,6 +320,22 @@ mod tests {
         assert_eq!(got, Err(io::ErrorKind::UnexpectedEof));
         assert_eq!(server.read(&mut [0; 1]).unwrap(), 0, "the server sees it");
         closer.close();
+    }
+
+    #[test]
+    fn another_thread_answers_while_recv_waits() {
+        let (mut client, mut server) = pair();
+        let closer = client.closer();
+        let waiting = thread::spawn(move || client.recv().map_err(|e| e.kind()));
+        closer.answer("accept").unwrap();
+        let want = b"{\"op\":\"answer\",\"action\":\"accept\"}\n";
+        let mut got = vec![0; want.len()];
+        server.read_exact(&mut got).unwrap();
+        assert_eq!(got, want);
+        server.write_all(b"{\"op\":\"replaced\"}\n").unwrap();
+        assert_eq!(waiting.join().unwrap(), Ok(ControlReply::Replaced));
+        // Its client is gone, so there is nobody to answer any more.
+        closer.answer("accept").unwrap();
     }
 
     #[test]

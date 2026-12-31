@@ -119,9 +119,9 @@ pub enum ControlReply {
         /// - `unanswered`: the server let go of the request without a reply. It may have carried it out.
         /// - `reply_too_long`: the reply's line is over the limit.
         ///
-        /// The server's own say why it did not do what was asked. Two of them pass by themselves, so the request can be
-        /// sent again after a moment: `restarting`, and `not_seen`: it has not found the agent in the caller's terminal
-        /// yet.
+        /// The server's own say why it did not do what was asked. Three of them pass by themselves, so the request can be
+        /// sent again after a moment: `restarting`; `not_seen`, when it has not found the agent in the caller's terminal
+        /// yet; and `unknown_session`, when it has not found the caller's session, which can also be outside Witty.
         code: String,
         /// The reason for people and agents.
         text: String,
@@ -251,7 +251,17 @@ impl ControlRequest {
     }
 }
 
+/// The errors of requests that were not taken.
+const NOT_TAKEN: [&str; 4] = ["restarting", "busy", "not_seen", "unknown_session"];
+
 impl ControlReply {
+    /// Whether this refuses a request before anything of it was done, for a reason that can pass by itself: the request
+    /// can be sent again after a moment.
+    #[must_use]
+    pub fn is_not_taken(&self) -> bool {
+        matches!(self, Self::Error { code, .. } if NOT_TAKEN.contains(&code.as_str()))
+    }
+
     pub(super) fn error(code: &str, text: &str) -> Self {
         Self::Error {
             code: code.to_owned(),
@@ -387,6 +397,23 @@ mod tests {
             terminal: Some(7),
             thread: None,
         }
+    }
+
+    #[test]
+    fn only_a_refusal_that_can_pass_is_not_taken() {
+        for (code, not_taken) in [
+            ("restarting", true),
+            ("busy", true),
+            ("not_seen", true),
+            ("unknown_session", true),
+            ("unanswered", false),
+            ("not_the_agent", false),
+            ("a later one", false),
+        ] {
+            let reply = ControlReply::error(code, "restarting");
+            assert_eq!(reply.is_not_taken(), not_taken, "{code}");
+        }
+        assert!(!ControlReply::Replaced.is_not_taken());
     }
 
     fn requests() -> Vec<(ControlRequest, &'static str)> {

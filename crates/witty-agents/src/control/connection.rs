@@ -525,9 +525,10 @@ pub(super) fn write_reply(stream: &Stream, reply: &ControlReply, timeout: Durati
     }
 }
 
-/// The agent process among `ancestors`: the nearest that is not a shell. An agent that another one runs, also
-/// through shells, is itself the answer, and not the outer one.
-pub(super) fn agent_among(ancestors: &[Ancestor]) -> Option<AgentProcess> {
+/// The agent process among `ancestors`, which are nearest first: the nearest that is not a shell. An agent that another
+/// one runs, also through shells, is itself the answer, and not the outer one.
+#[must_use]
+pub fn agent_among(ancestors: &[Ancestor]) -> Option<AgentProcess> {
     ancestors
         .iter()
         .find(|a| !SHELLS.contains(&a.name.as_str()))
