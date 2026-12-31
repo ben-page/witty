@@ -24,20 +24,21 @@ pub(super) fn details(all: &[Conversation<'_>], view: Option<&OverviewView>) -> 
         same.entry((a.min(b), a.max(b))).or_default().push(i);
     }
     let mut details = vec![String::new(); all.len()];
-    let both = |a: String, b: String| format!("{a}{BETWEEN}{b}");
+    let both = |a: &str, b: &str| format!("{a}{BETWEEN}{b}");
     let program = |p: &PartyView| p.agent.to_string();
     let place = |p: &PartyView| place(p, view);
     let id = |p: &PartyView| format!("agent {}", p.id);
     let kinds: [&dyn Fn(&PartyView) -> String; 3] = [&program, &place, &id];
     for rows in same.into_values().filter(|rows| rows.len() > 1) {
         for kind in kinds {
-            let named = rows.iter().map(|&i| both(kind(all[i].a), kind(all[i].b)));
-            let named: Vec<String> = named.collect();
-            let differ = named.iter().collect::<HashSet<_>>().len() == rows.len();
-            for (&i, name) in rows.iter().zip(named) {
-                details[i] = name;
+            let mut different = HashSet::new();
+            for &i in &rows {
+                let [a, b] = [all[i].a, all[i].b].map(|p| (p.name.as_str(), kind(p)));
+                details[i] = both(&a.1, &b.1);
+                // By name: the two can be the other way round in the next one.
+                different.insert(if a <= b { (a, b) } else { (b, a) });
             }
-            if differ {
+            if different.len() == rows.len() {
                 break;
             }
         }

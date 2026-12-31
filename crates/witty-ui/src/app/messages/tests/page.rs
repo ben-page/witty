@@ -702,6 +702,31 @@ fn conversations_that_read_the_same_are_told_apart() {
     );
 }
 
+/// The same two names and programs the other way round read the same, so the tabs tell them apart.
+#[test]
+fn conversations_named_the_other_way_round_are_told_apart() {
+    let agent = |id, name: &str, agent: &str, t: u64| PartyView {
+        agent: WireName::cut(agent),
+        ..party(id, name, Some(t))
+    };
+    let alpha = |id, t| agent(id, "Alpha", "Claude Code", t);
+    let beta = |id, t| agent(id, "Beta", "Codex", t);
+    let mut app = open(
+        vec![
+            message(1, alpha(1, 1), beta(2, 12), "one"),
+            message(2, beta(3, 12), alpha(4, 13), "two"),
+        ],
+        Vec::new(),
+    );
+    let shown = texts(&mut app, WIDE);
+    for part in ["game, tab 1 ↔ game, tab 2", "game, tab 2 ↔ game, tab 3"] {
+        assert!(
+            shown.iter().any(|t| t.starts_with(part)),
+            "{part}: {shown:?}"
+        );
+    }
+}
+
 /// The view `all_on` gives, with the terminal of `Level map` as the scratch terminal, whose agent takes part as `state`.
 fn with_scratch(app: &ClientApp, state: MessagesStateView) -> OverviewView {
     let agents = [
