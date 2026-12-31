@@ -29,6 +29,15 @@ pub mod colours {
     pub const NEW_OUTPUT: Color32 = Color32::from_rgb(0x8a, 0x8a, 0x8a);
 }
 
+/// The status a terminal is listed under and shows: Needs you while its agent asks the user, whatever its own is.
+pub(crate) fn listed_status(t: &TerminalView) -> StatusView {
+    if t.needs_user() {
+        StatusView::NeedsYou
+    } else {
+        t.status
+    }
+}
+
 /// A two-point track just below a title. A dashed fill means no percentage.
 /// Reuse the title's measured width so progress cannot move the tab or row.
 pub(crate) fn paint_progress(

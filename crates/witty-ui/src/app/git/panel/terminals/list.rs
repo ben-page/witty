@@ -226,7 +226,7 @@ fn session_row(
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(vec2(width, ROW_H), Sense::click());
     let (badge_text, badge_fill, badge_edge, badge_ink) =
-        status_badge_style(entry.term.status, entry.busy, c);
+        status_badge_style(entry.status(), entry.busy, c);
     let meta = identity_line(entry);
     let (sub_text, sub_color) = context_line(entry, selected, c, home);
 
@@ -327,7 +327,7 @@ fn paint_row_icons(
 ) {
     let p = ui.painter();
     let status_slot = Rect::from_center_size(pos2(left + 5.0, y), vec2(12.0, 12.0));
-    if let Some(m) = crate::status::marker(entry.term.status) {
+    if let Some(m) = crate::status::marker(entry.status()) {
         crate::tabs::draw_marker(p, status_slot, &m);
     } else if entry.busy {
         if let Some(m) = crate::status::marker(StatusView::Working) {

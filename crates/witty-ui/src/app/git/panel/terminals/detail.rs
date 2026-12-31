@@ -69,7 +69,7 @@ fn draw_detail_header(
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             let (badge_text, badge_fill, badge_edge, badge_ink) =
-                status_badge_style(entry.term.status, entry.busy, c);
+                status_badge_style(entry.status(), entry.busy, c);
             widgets::status_pill(ui, badge_text, badge_fill, badge_edge, badge_ink);
             paint_entry_icon(ui, entry, c);
             ui.add(
@@ -89,7 +89,7 @@ fn draw_detail_header(
             if entry.is_source {
                 widgets::status_pill(ui, "Source terminal", c.pill_on, c.hint_lit_edge, c.text);
             }
-            if entry.busy && entry.term.status != StatusView::Idle {
+            if entry.busy && entry.status() != StatusView::Idle {
                 widgets::status_pill(
                     ui,
                     "Command running",
@@ -307,26 +307,20 @@ fn draw_session_card(ui: &mut Ui, entry: &TerminalEntry<'_>, c: &ChromeColors, h
         detail_row(ui, "Status", c, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
-                if let Some(m) = crate::status::marker(entry.term.status) {
+                if let Some(m) = crate::status::marker(entry.status()) {
                     let (slot, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
                     crate::tabs::draw_marker(ui.painter(), slot, &m);
                 }
-                let text = if entry.busy && entry.term.status != StatusView::Idle {
-                    format!(
-                        "{} · Command running",
-                        status_label(entry.term.status, false)
-                    )
+                let text = if entry.busy && entry.status() != StatusView::Idle {
+                    format!("{} · Command running", status_label(entry.status(), false))
                 } else {
-                    status_label(entry.term.status, entry.busy).to_owned()
+                    status_label(entry.status(), entry.busy).to_owned()
                 };
-                let color = c
-                    .status_text
-                    .of(entry.term.status)
-                    .unwrap_or(if entry.busy {
-                        c.status_text.working
-                    } else {
-                        c.text
-                    });
+                let color = c.status_text.of(entry.status()).unwrap_or(if entry.busy {
+                    c.status_text.working
+                } else {
+                    c.text
+                });
                 ui.label(RichText::new(text).color(color).strong());
             });
         });

@@ -16,13 +16,14 @@ pub(super) use workspace::repo_line;
 use workspace::workspace_view;
 
 use witty_protocol::{
-    MAX_OVERVIEW_TERMINALS, OverviewTerminal, OverviewView, OverviewWorkspace, SessionView,
-    StatusView, TabId, TerminalView, WindowId, asks_line,
+    MAX_OVERVIEW_TERMINALS, OverviewTerminal, OverviewView, OverviewWorkspace, SessionView, TabId,
+    WindowId, asks_line,
 };
 
 use super::row_types::{Collapsed, GroupBy, Keep, ListOptions, Row};
 use crate::context::branch_label;
 use crate::search::SEARCH_CUT_NOTICE;
+use crate::status::listed_status;
 
 /// The title the scratch terminal's row carries.
 pub(super) const SCRATCH_TITLE: &str = "scratch";
@@ -198,15 +199,6 @@ pub(super) fn ordered_workspaces(view: &OverviewView) -> Vec<&OverviewWorkspace>
     detached.sort_by_key(|w| std::cmp::Reverse(w.detached_at_unix));
     ordered.extend(detached);
     ordered
-}
-
-/// The status a terminal is listed under and shows: Needs you while its agent asks the user, whatever its own is.
-pub(super) fn listed_status(t: &TerminalView) -> StatusView {
-    if t.needs_user() {
-        StatusView::NeedsYou
-    } else {
-        t.status
-    }
 }
 
 fn terminal_row(

@@ -12,10 +12,9 @@ use super::actions::RowAction;
 use super::card;
 pub(super) use super::card::{CARD_GAP, CARD_PAD, CardPart};
 use super::list_state::Entry;
-use super::model::listed_status;
 use super::overlay_types::SHOW_FILTERS;
 use super::row_types::{GroupBy, Place, Row, StateFilter};
-use crate::status::marker;
+use crate::status::{listed_status, marker};
 use crate::toast::{offer_label, whole_offer_label};
 
 /// A one-line row's height, in points.

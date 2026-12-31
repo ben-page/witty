@@ -4,8 +4,9 @@
 
 use witty_protocol::{OverviewWorkspace, SessionView, StatusView, WindowId};
 
-use super::{SCRATCH_TITLE, listed_status, terminal_matches, terminal_row, terminal_title};
+use super::{SCRATCH_TITLE, terminal_matches, terminal_row, terminal_title};
 use crate::overview::row_types::{Collapsed, Keep, Row, STATUS_ORDER};
+use crate::status::listed_status;
 
 pub(super) fn status_view(
     order: &[&OverviewWorkspace],

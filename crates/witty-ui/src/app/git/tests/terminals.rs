@@ -248,6 +248,46 @@ fn subtab_pills_and_query_filter_sessions_and_reset_restores_them() {
     assert_eq!(panel_text_positions(&out, "Plain shell").len(), 1);
 }
 
+/// The status filter and the count of those that need attention have the terminal of an agent that asks the user.
+#[test]
+fn an_agent_that_asks_needs_attention() {
+    let mut asking = rich_agent_terminal(1);
+    asking.status = StatusView::Working;
+    asking.status_msg = None;
+    asking.held_command = None;
+    if let Some(a) = &mut asking.agent {
+        a.messages.asking = Some(WireName::cut("Level map"));
+    }
+    let mut app = open_git_with_terminals(
+        &[(3, 1), (4, 2)],
+        vec![asking, plain_shell_terminal(2, StatusView::Working)],
+        Some(term(1)),
+    );
+    let mut ws = app.mirror.workspace().cloned().expect("ws");
+    ws.tabs[0].title = WireName::cut("Agent tab");
+    ws.tabs[1].title = WireName::cut("Plain shell");
+    app.show(ws);
+    click(&mut app, "Terminals");
+    let out = app.frame(FrameIn::idle().screen(window(1280.0, 960.0)));
+    let says = |out: &egui::FullOutput, part: &str| {
+        crate::app::test_support::shapes(out)
+            .iter()
+            .any(|s| matches!(s, egui::Shape::Text(t) if t.galley.text().contains(part)))
+    };
+    assert!(says(&out, "1 need attention"));
+    for (filter, agent, shell) in [(StatusView::NeedsYou, 1, 0), (StatusView::Working, 0, 1)] {
+        app.git
+            .views
+            .get_mut(&TabId(9))
+            .expect("view")
+            .terminals
+            .status_filter = Some(filter);
+        let out = app.frame(FrameIn::idle().screen(window(1280.0, 960.0)));
+        let shown = ["Agent tab", "Plain shell"].map(|t| panel_text_positions(&out, t).len());
+        assert_eq!(shown, [agent, shell], "{filter:?}");
+    }
+}
+
 #[test]
 fn empty_worktree_shows_framed_card_with_new_terminal_cta() {
     let mut app = open_git_with_terminals(&[(3, 1)], Vec::new(), None);

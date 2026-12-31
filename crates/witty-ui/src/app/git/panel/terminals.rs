@@ -68,12 +68,17 @@ impl TerminalEntry<'_> {
     }
 
     pub(super) fn is_active(&self) -> bool {
-        self.term.status != witty_protocol::StatusView::Idle || self.busy
+        self.status() != witty_protocol::StatusView::Idle || self.busy
+    }
+
+    /// The status it is listed under and shows.
+    pub(super) fn status(&self) -> witty_protocol::StatusView {
+        crate::status::listed_status(self.term)
     }
 
     pub(super) fn needs_attention(&self) -> bool {
         matches!(
-            self.term.status,
+            self.status(),
             witty_protocol::StatusView::NeedsYou
                 | witty_protocol::StatusView::Failed
                 | witty_protocol::StatusView::GoneQuiet
@@ -119,7 +124,7 @@ impl TerminalEntry<'_> {
             TerminalsTab::All | TerminalsTab::Agents | TerminalsTab::Active => {}
         }
         if let Some(status) = state.status_filter
-            && self.term.status != status
+            && self.status() != status
         {
             return false;
         }
@@ -130,7 +135,7 @@ impl TerminalEntry<'_> {
         let contains = |s: &str| s.to_lowercase().contains(&query);
         if contains(self.root)
             || contains(self.title)
-            || contains(status_label(self.term.status, self.busy))
+            || contains(status_label(self.status(), self.busy))
             || self.term.status_msg.as_deref().is_some_and(contains)
             || self.term.profile.as_deref().is_some_and(contains)
             || self.term.held_command.as_deref().is_some_and(contains)

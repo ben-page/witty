@@ -7,9 +7,10 @@ use std::collections::{HashMap, HashSet};
 
 use witty_protocol::{ContextView, OverviewTerminal, OverviewWorkspace, WindowId};
 
-use super::{Entry, SCRATCH_TITLE, listed_status, terminal_matches, terminal_row, terminal_title};
+use super::{Entry, SCRATCH_TITLE, terminal_matches, terminal_row, terminal_title};
 use crate::context::{RepoLabels, WorktreeLabels, branch_label, worktree_key};
 use crate::overview::row_types::{Collapsed, Keep, ListOptions, Place, Row, StateFilter};
+use crate::status::listed_status;
 
 /// What every section of one list shares.
 struct Sections<'a> {
