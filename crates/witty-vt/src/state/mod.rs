@@ -1,6 +1,7 @@
 //! The terminal's state: screens, cursor, modes and the state each later feature keeps.
 
 mod charset;
+mod command;
 mod modes;
 mod screen;
 mod screens;
@@ -15,6 +16,7 @@ pub use modes::{
 };
 
 pub(crate) use charset::{Charset, Charsets};
+pub(crate) use command::{Command, Stage};
 pub(crate) use modes::CursorStyle;
 pub(crate) use screen::{Cursor, Margins, SavedCursor, Screen};
 pub(crate) use screens::Screens;
@@ -63,6 +65,8 @@ pub(crate) struct State {
     pub(crate) cursor_style: CursorStyle,
     /// The host says the next text is from another machine or a container.
     pub(crate) elsewhere: bool,
+    /// The shell's current command.
+    pub(crate) command: Command,
     /// The last character printed, for `REP`.
     pub(crate) last_printed: Option<char>,
     pub(crate) title: TitleState,
@@ -101,6 +105,7 @@ impl State {
             links: Links::new(),
             cursor_style: CursorStyle::default(),
             elsewhere: false,
+            command: Command::default(),
             last_printed: None,
             title: TitleState::default(),
             sync: SyncState::default(),
@@ -140,6 +145,7 @@ impl State {
             links,
             cursor_style,
             elsewhere: _,
+            command,
             last_printed,
             title: _,
             sync,
@@ -158,6 +164,7 @@ impl State {
         *styles = Styles::new();
         *links = Links::new();
         *cursor_style = CursorStyle::default();
+        command.stage = Stage::None;
         *last_printed = None;
         sync.end();
         *viewport = Viewport::default();

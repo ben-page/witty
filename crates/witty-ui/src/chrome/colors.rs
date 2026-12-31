@@ -10,7 +10,9 @@ use egui::Color32;
 use witty_config::{ColorScheme, Rgb};
 
 use self::inks::{hint_fills, scope_colors};
-use super::contrast::{MIN_CONTRAST, color32, dim_text, ensure_contrast, mix, outread, rgb};
+use super::contrast::{
+    MIN_CONTRAST, MIN_MARK_CONTRAST, color32, dim_text, ensure_contrast, mix, outread, rgb,
+};
 use super::oklab::lightness;
 use super::roles::{self, MIN_SURFACE_GAP, Role};
 use crate::status::{StatusInks, colours::NEEDS_YOU};
@@ -153,6 +155,9 @@ pub struct ChromeColors {
     pub scroll_track: Color32,
     /// A scroll bar's thumb, the chrome's and the terminal's.
     pub scroll_thumb: Color32,
+    /// The bar beside a failed command: the scheme's red, moved in lightness
+    /// until it shows on the terminal.
+    pub failed_mark: Color32,
     /// The primary button's fill, a switch that is on, the selected segment:
     /// the scheme's blue, moved in lightness until `accent_text` reads on it.
     pub accent: Color32,
@@ -443,6 +448,12 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
         scrim: Color32::from_black_alpha(scrim_alpha(well, &[bg, well, menu_bar])),
         scroll_track: edge(Role::ScrollTrack),
         scroll_thumb: edge(Role::ScrollThumb),
+        failed_mark: color32(ensure_contrast(
+            scheme.palette[1],
+            &[bg],
+            MIN_MARK_CONTRAST,
+            dark,
+        )),
         accent: color32(accent),
         accent_text: color32(accent_text),
         scope_fill: color32(scope_fill),

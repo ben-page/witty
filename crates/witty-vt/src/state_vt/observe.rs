@@ -105,6 +105,7 @@ pub(crate) fn observe(t: &Terminal) -> Observed {
         cursor_style,
         last_printed: _,
         elsewhere: _, // The new host asks again before feeding text.
+        command: _, // Its positions name lines of this host only; replaying the marks finds the command again.
         title,
         sync: _,
         viewport: _,

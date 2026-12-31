@@ -188,6 +188,7 @@ const ACTION_NAMES: &[(Action, &str)] = &[
     (Action::QuickSelect, "Quick Select"),
     (Action::PreviousPrompt, "Previous Prompt"),
     (Action::NextPrompt, "Next Prompt"),
+    (Action::PreviousFailedCommand, "Previous Failed Command"),
     (Action::ScrollCommandToTop, "Scroll Command to Top"),
     (Action::SelectCommandOutput, "Select Command Output"),
     (Action::CopyLastOutput, "Copy Last Output"),

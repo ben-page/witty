@@ -836,6 +836,17 @@ static ENTRIES: &[Entry] = &[
         write: |s, v| set_bool(&mut s.shell_integration.enabled, v),
     },
     Entry {
+        key: "panes.mark_failed_commands",
+        category: Category::Terminal,
+        label: "Mark failed commands",
+        hint: Some("A red bar beside each command that failed; needs shell integration"),
+        kind: Kind::Switch,
+        applies: Applies::Now,
+        previews: false,
+        read: |s| SettingValue::Bool(s.panes.mark_failed_commands),
+        write: |s, v| set_bool(&mut s.panes.mark_failed_commands, v),
+    },
+    Entry {
         key: "links.open_text_file_previews",
         category: Category::Terminal,
         label: "Open text file previews",

@@ -212,6 +212,7 @@ fn context_menu(
                         for id in [
                             C::PreviousPrompt,
                             C::NextPrompt,
+                            C::PreviousFailedCommand,
                             C::ScrollCommandToTop,
                             C::SelectCommandOutput,
                             C::CopyLastOutput,

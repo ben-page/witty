@@ -96,6 +96,8 @@ struct Visible {
     sent_images: Option<push::SentImages>,
     /// Last palette written, kept until this view disappears.
     sent_colors: Option<Box<witty_protocol::ScreenColors>>,
+    /// The failed commands' rows last written, kept as `sent_starts` is.
+    sent_failed: Vec<u16>,
 }
 
 enum Event {
@@ -353,18 +355,26 @@ impl Session {
                 self.pending.push(s.id);
             }
             // A terminal still shown keeps what this session sent of it.
-            let (needs_full, primary, seen_releases, sent_starts, sent_images, sent_colors) =
-                match before {
-                    Some(v) => (
-                        v.needs_full,
-                        v.primary,
-                        v.seen_releases,
-                        std::mem::take(&mut v.sent_starts),
-                        v.sent_images.take(),
-                        v.sent_colors.take(),
-                    ),
-                    None => (true, false, None, Vec::new(), None, None),
-                };
+            let (
+                needs_full,
+                primary,
+                seen_releases,
+                sent_starts,
+                sent_images,
+                sent_colors,
+                sent_failed,
+            ) = match before {
+                Some(v) => (
+                    v.needs_full,
+                    v.primary,
+                    v.seen_releases,
+                    std::mem::take(&mut v.sent_starts),
+                    v.sent_images.take(),
+                    v.sent_colors.take(),
+                    std::mem::take(&mut v.sent_failed),
+                ),
+                None => (true, false, None, Vec::new(), None, None, Vec::new()),
+            };
             self.visible.push(Visible {
                 id: s.id,
                 state: s.state,
@@ -374,6 +384,7 @@ impl Session {
                 sent_starts,
                 sent_images,
                 sent_colors,
+                sent_failed,
             });
         }
         let visible = &self.visible;

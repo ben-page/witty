@@ -312,6 +312,16 @@ impl TermState {
         }
     }
 
+    /// Replaces `out` with the viewport rows that belong to a failed command's prompt or command line, top first.
+    pub fn failed_rows(&self, out: &mut Vec<u16>) {
+        out.clear();
+        out.extend((0..self.term.size().rows()).filter(|&row| {
+            self.term
+                .viewport_row(row)
+                .is_some_and(witty_vt::Row::is_failed)
+        }));
+    }
+
     /// The text of the viewport's rows, joined by `\n`, as `text_chunk` reads it. It is for tests and diagnostics:
     /// it allocates and visits every row, so the render path must not call it.
     #[must_use]

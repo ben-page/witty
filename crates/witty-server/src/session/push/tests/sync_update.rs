@@ -16,7 +16,7 @@ fn a_full_update_waits_for_a_synchronized_update_to_end() {
             snapshot(
                 lock(&state),
                 t,
-                (&mut full, &mut seen, primary, &[], None),
+                (&mut full, &mut seen, primary, &[], None, &[]),
                 1,
                 now,
                 &mut s
@@ -29,7 +29,7 @@ fn a_full_update_waits_for_a_synchronized_update_to_end() {
         let u = snapshot(
             lock(&state),
             t,
-            (&mut full, &mut seen, primary, &[], None),
+            (&mut full, &mut seen, primary, &[], None, &[]),
             2,
             now,
             &mut s,
@@ -62,7 +62,7 @@ fn a_newly_shown_session_waits_though_holds_were_released_before() {
         snapshot(
             lock(&state),
             t,
-            (&mut full, &mut seen, false, &[], None),
+            (&mut full, &mut seen, false, &[], None, &[]),
             1,
             now,
             &mut s
@@ -75,7 +75,7 @@ fn a_newly_shown_session_waits_though_holds_were_released_before() {
     let u = snapshot(
         lock(&state),
         t,
-        (&mut full, &mut seen, false, &[], None),
+        (&mut full, &mut seen, false, &[], None, &[]),
         2,
         now,
         &mut s,
@@ -103,7 +103,7 @@ fn a_full_update_is_sent_at_the_synchronized_update_deadline() {
             snapshot(
                 lock(&state),
                 t,
-                (&mut full, &mut seen, primary, &[], None),
+                (&mut full, &mut seen, primary, &[], None, &[]),
                 1,
                 now,
                 &mut s
@@ -114,7 +114,7 @@ fn a_full_update_is_sent_at_the_synchronized_update_deadline() {
         let u = snapshot(
             lock(&state),
             t,
-            (&mut full, &mut seen, primary, &[], None),
+            (&mut full, &mut seen, primary, &[], None, &[]),
             2,
             deadline,
             &mut s,

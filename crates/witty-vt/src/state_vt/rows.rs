@@ -215,6 +215,11 @@ impl Writer<'_> {
             write_osc(out, b"633;P;", b"WittyElsewhere=1");
         }
         self.write_marks(out, row);
+        // After the marks: a prompt mark clears it.
+        if row.is_failed() {
+            let value = if row.starts_failed() { b'1' } else { b'2' };
+            write_osc(out, b"633;P;WittyFailed=", &[value]);
+        }
         let entry = match (row.wraps(), cells.last()) {
             (true, Some(last)) if leading => Entry::Spacer(last.style()),
             (true, _) => Entry::Pending,
@@ -287,17 +292,18 @@ impl Writer<'_> {
             self.cwd = row.cwd().cloned();
             write_cwd(out, self.cwd.as_deref());
         }
+        // A row can hold the end of one command and the prompt of the next: in the order the shell wrote them.
+        if marks.contains(MarkKinds::COMMAND_END) {
+            write_command_end(out, row.exit_status());
+        }
         for (kind, payload) in [
+            (MarkKinds::OUTPUT, b'C'),
             (MarkKinds::PROMPT, b'P'),
             (MarkKinds::INPUT, b'B'),
-            (MarkKinds::OUTPUT, b'C'),
         ] {
             if marks.contains(kind) {
                 write_osc(out, b"133;", &[payload]);
             }
-        }
-        if marks.contains(MarkKinds::COMMAND_END) {
-            write_command_end(out, row.exit_status());
         }
     }
 
@@ -364,5 +370,6 @@ fn write_command_end(out: &mut Vec<u8>, status: Option<i32>) {
         }
         push_decimal(out, status.unsigned_abs());
     }
-    out.extend_from_slice(b"\x1b\\");
+    // The failed rows are written one by one, so this end must not mark any.
+    out.extend_from_slice(b";WittyRow=1\x1b\\");
 }

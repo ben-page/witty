@@ -133,11 +133,18 @@ impl ClientApp {
                 .term(term)
                 .is_some_and(|v| r.start.screen == v.oldest.screen && r.start >= v.oldest)
         }) else {
-            self.show_notice("No matching shell marks in this terminal.");
+            self.show_notice(if pending.kind == SpanKind::PreviousFailed {
+                "No failed command above."
+            } else {
+                "No matching shell marks in this terminal."
+            });
             return true;
         };
         match pending.kind {
-            SpanKind::PreviousPrompt | SpanKind::NextPrompt | SpanKind::CommandPrompt => {
+            SpanKind::PreviousPrompt
+            | SpanKind::NextPrompt
+            | SpanKind::PreviousFailed
+            | SpanKind::CommandPrompt => {
                 self.shell.landing = Some((term, range.start));
                 self.send(ClientMsg::ScrollToTop {
                     term,
@@ -282,6 +289,31 @@ mod tests {
             Some((CopyTarget::Clipboard, "one\ntwo".into()))
         );
         assert_eq!(app.selection.current(), selected.as_ref());
+    }
+
+    #[test]
+    fn previous_failed_goes_on_from_where_it_landed_and_says_when_none_is_left() {
+        let mut app = window(0);
+        let t = term(1);
+        let previous = Command::PreviousFailedCommand(t);
+        let request = ask(&mut app, previous, SpanKind::PreviousFailed, p(3));
+        answer(&mut app, request, 1, 1);
+        assert_eq!(
+            app.take_sent(),
+            [ClientMsg::ScrollToTop { term: t, at: p(1) }]
+        );
+        // Still on the live screen: the next search starts above the command it found.
+        let request = ask(&mut app, previous, SpanKind::PreviousFailed, p(1));
+        app.handle(ServerMsg::Span {
+            term: t,
+            request,
+            range: None,
+        });
+        assert_eq!(app.take_sent(), []);
+        assert_eq!(
+            app.notice.as_ref().map(|(text, _)| text.as_str()),
+            Some("No failed command above.")
+        );
     }
 
     #[test]

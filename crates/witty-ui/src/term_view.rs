@@ -46,6 +46,9 @@ pub struct TermView {
     /// The position of every viewport row's first cell, from the last update
     /// that carried them (empty until one does: positions are then unknown).
     pub row_starts: Vec<Pos>,
+    /// The viewport rows that belong to a failed command, in ascending order, from the last update that carried
+    /// them.
+    pub failed_rows: Vec<u16>,
     /// The oldest position the terminal's screen still holds.
     pub oldest: Pos,
     /// Decode buffer, reused so a row update allocates nothing.
@@ -153,6 +156,9 @@ impl TermView {
         // every full update, so a view's first update has them).
         if let Some(starts) = &u.row_starts {
             self.row_starts.clone_from(starts);
+        }
+        if let Some(failed) = &u.failed_rows {
+            self.failed_rows.clone_from(failed);
         }
         self.oldest = u.oldest;
         // From the terminal's own cells, before a preedit covers some.

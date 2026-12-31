@@ -181,17 +181,19 @@ impl ClientApp {
         }
     }
 
-    /// What draws over the panes: the separators, the scrollbars, the
+    /// What draws over the panes: the failed commands' bars, the separators, the scrollbars, the
     /// scratch terminal, the search bar or select mode's hint, the notice,
     /// the link pill and the Overview; then the command a pane menu or panel
     /// picked is carried out.
     fn pane_overlays(&mut self, ui: &mut Ui, laid: LaidOut) {
+        self.draw_failed_marks(ui, false);
         self.draw_lines(ui);
         self.draw_tab_scrollbars(ui);
         self.draw_layers(ui);
         // The scratch terminal covers the tab's bars under it; its own bar
         // comes after, over its fill.
         self.draw_scratch(ui);
+        self.draw_failed_marks(ui, true);
         self.draw_scratch_scrollbars(ui);
         self.draw_search_bar(ui);
         self.draw_select_hint(ui);

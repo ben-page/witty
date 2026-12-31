@@ -29,6 +29,9 @@ A later full reset uses the receiving server’s preference.
    prompt as `OSC 133;P` (`A` starts a fresh line, which would split the row), with an `OSC 7` first when the mark's
    stamp differs from the last one written. A flagged row also gets `OSC 633;P;WittyElsewhere=1 ST` after its text, even without
    marks. Only that exact first property sets the flag. It records no mark or folder and cannot clear a flag.
+   A row's marks go in the order the shell wrote them: D, C, P, B. The D has the option `WittyRow=1`: it restores the
+   row's exit status and flags no command. A failed command's rows get `OSC 633;P;WittyFailed=1 ST` on the first and
+   `=2` on the others, which flag the row and nothing else.
 3. The alternate screen, active or not, because `?47` and `?1049` leave its text, saved cursor and kitty stack behind:
    entered with `?47h`, its saved cursor and kitty stack, its rows, then left with `?47l` when the primary is active.
    When the alternate is active, a `CUP` to the primary cursor's place comes before the `?47h`: the switch leaves the

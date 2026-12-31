@@ -90,6 +90,7 @@ impl Command {
             | Self::SelectMode(_)
             | Self::QuickSelect(_)
             | Self::PreviousPrompt(_)
+            | Self::PreviousFailedCommand(_)
             | Self::NextPrompt(_)
             | Self::ScrollCommandToTop(_)
             | Self::SelectCommandOutput(_)

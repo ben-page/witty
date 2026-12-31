@@ -42,8 +42,8 @@ fn assert_bytes<T: serde::Serialize>(msg: &T, want: &str) {
 }
 
 #[test]
-fn proto_version_is_64() {
-    assert_eq!(PROTO_VERSION, 64);
+fn proto_version_is_65() {
+    assert_eq!(PROTO_VERSION, 65);
     assert_bytes(
         &ClientMsg::ArrangePane {
             tab: TabId(2),
@@ -301,7 +301,7 @@ fn client_messages_are_pinned() {
             proto: PROTO_VERSION,
             client_version: "witty".into(),
         },
-        "08 00 00 00 00 40 05 77 69 74 74 79",
+        "08 00 00 00 00 41 05 77 69 74 74 79",
     );
     // Appended in PROTO_VERSION 3: Attach is ClientMsg variant 20 (0x14),
     // ClaimDroppedTab variant 23 (0x17).
@@ -454,12 +454,18 @@ fn optional_row_starts_are_pinned() {
     u.row_starts = Some(vec![Pos::new(ScreenView::Primary, 300, 0)]);
     assert_bytes(
         &ServerMsg::TermUpdate(u.clone()),
-        "1f 00 00 00 03 07 00 04 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 01 00 ac 02 00 00 00 00 00 00",
+        "20 00 00 00 03 07 00 04 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 01 00 ac 02 00 00 00 00 00 00 00",
     );
     u.row_starts = None;
     assert_bytes(
+        &ServerMsg::TermUpdate(u.clone()),
+        "1b 00 00 00 03 07 00 04 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00",
+    );
+    // Since `PROTO_VERSION` 65 the update ends with the failed commands' rows, optional in the same way (#115).
+    u.failed_rows = Some(vec![0]);
+    assert_bytes(
         &ServerMsg::TermUpdate(u),
-        "1a 00 00 00 03 07 00 04 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00",
+        "1d 00 00 00 03 07 00 04 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 01 00",
     );
 }
 
@@ -512,14 +518,14 @@ fn server_messages_are_pinned() {
     let mut unset = u.clone();
     assert_bytes(
         &ServerMsg::TermUpdate(u),
-        "37 00 00 00 03 07 ac 02 04 02 01 01 01 01 01 02 01 02 03 00 81 10 02 68 69 01 01 02 cc 81 00 01 02 01 00 00 00 01 00 00 00 00 00 05 01 02 00 ac 02 00 00 ac 02 50 00 0c 00 00 00",
+        "38 00 00 00 03 07 ac 02 04 02 01 01 01 01 01 02 01 02 03 00 81 10 02 68 69 01 01 02 cc 81 00 01 02 01 00 00 00 01 00 00 00 00 00 05 01 02 00 ac 02 00 00 ac 02 50 00 0c 00 00 00 00",
     );
     // Appended in PROTO_VERSION 6: `CursorShape::Unset` is variant 3, the
     // cursor's last byte (after row 1, col 2, visible).
     unset.cursor.shape = CursorShape::Unset;
     assert_bytes(
         &ServerMsg::TermUpdate(unset),
-        "37 00 00 00 03 07 ac 02 04 02 01 01 01 01 01 02 01 02 03 00 81 10 02 68 69 01 01 02 cc 81 00 01 02 01 03 00 00 01 00 00 00 00 00 05 01 02 00 ac 02 00 00 ac 02 50 00 0c 00 00 00",
+        "38 00 00 00 03 07 ac 02 04 02 01 01 01 01 01 02 01 02 03 00 81 10 02 68 69 01 01 02 cc 81 00 01 02 01 03 00 00 01 00 00 00 00 00 05 01 02 00 ac 02 00 00 ac 02 50 00 0c 00 00 00 00",
     );
     assert_bytes(&CursorShape::Unset, "01 00 00 00 03");
     assert_bytes(&ServerMsg::WindowClosed, "01 00 00 00 08");
@@ -1557,6 +1563,7 @@ fn shell_navigation() {
     assert_bytes(&SpanKind::CommandPrompt, "01 00 00 00 04");
     assert_bytes(&SpanKind::CommandOutput, "01 00 00 00 05");
     assert_bytes(&SpanKind::LastCommandOutput, "01 00 00 00 06");
+    assert_bytes(&SpanKind::PreviousFailed, "01 00 00 00 07");
     assert_bytes(
         &ClientMsg::ScrollToTop {
             term: TerminalId::from(7),

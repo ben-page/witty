@@ -117,6 +117,7 @@ impl ClientApp {
             Command::SelectMode(term) => self.enter_select_mode(term),
             Command::QuickSelect(term) => self.begin_quick_select(term),
             Command::PreviousPrompt(t) => self.shell_request(t, SpanKind::PreviousPrompt),
+            Command::PreviousFailedCommand(t) => self.shell_request(t, SpanKind::PreviousFailed),
             Command::NextPrompt(t) => self.shell_request(t, SpanKind::NextPrompt),
             Command::ScrollCommandToTop(t) => self.shell_request(t, SpanKind::CommandPrompt),
             Command::SelectCommandOutput(t) => self.shell_request(t, SpanKind::CommandOutput),

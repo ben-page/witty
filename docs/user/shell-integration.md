@@ -36,6 +36,25 @@ a shell variable that is never exported, and remove it from the environment. bas
 files run, so nothing they start (`exec tmux`, `keychain`) inherits it, and it stays unexported under `set -a` or
 `setopt allexport`.
 
+## Failed commands
+
+A red bar at the left edge of the terminal marks each command that failed, beside its prompt and command line.
+Its output has no bar. **Previous Failed Command** in **Edit** jumps to the one before
+([shell commands](keyboard.md#shell-commands-and-quick-select)).
+
+A command failed when it ended with an exit status other than 0. Status 130 is left out: it means you stopped the
+command with Ctrl+C. The bar stays with the command for as long as it is in scrollback.
+
+To hide the bars, turn off **Mark failed commands** in Settings > Terminal, or write this in
+`~/.config/witty/config.toml`:
+
+```toml
+[panes]
+mark_failed_commands = false
+```
+
+Open terminals change at once. **Previous Failed Command** still works.
+
 ## Turn it off
 
 In `~/.config/witty/config.toml`:

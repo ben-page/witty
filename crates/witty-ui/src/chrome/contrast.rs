@@ -8,6 +8,9 @@ use witty_config::Rgb;
 /// Minimum WCAG contrast ratio of chrome text against the chrome fills.
 pub(crate) const MIN_CONTRAST: f32 = 4.5;
 
+/// The WCAG contrast a mark that is not text keeps against its background.
+pub(super) const MIN_MARK_CONTRAST: f32 = 3.0;
+
 /// Per channel `round(a + (b - a) * t)`: `a` moved the fraction `t` toward `b`.
 #[must_use]
 pub(super) fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {

@@ -76,7 +76,7 @@ moved by the rows a row change moves, and its column is cut to the new width.
 
 **Reflow** (`grid/reflow`): locate the cursor and the saved cursor by line and offset; take the held rows and the used
 screen rows; re-split each soft-wrapped line with `Rewrapper`, carrying a row's shell marks and exit status to the row
-that receives its first cell; rebuild `History` from the rows above the screen; relocate the cursor and the saved cursor
+that receives its first cell and its failed-command flag to every row that receives any of it; rebuild `History` from the rows above the screen; relocate the cursor and the saved cursor
 by their offsets (one past the last column is a pending wrap, beyond it clamps). Only the live cursor decides which rows
 are used and where the screen starts. Placement keeps the old screen-top text on screen with the rest of its line, so
 history rows joined to that line can move onto the screen; scrollback is not otherwise pulled down. In one column a wide

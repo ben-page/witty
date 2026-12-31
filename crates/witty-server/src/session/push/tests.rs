@@ -44,6 +44,7 @@ fn visible(state: &SharedTerm) -> Visible {
         sent_starts: Vec::new(),
         sent_images: None,
         sent_colors: None,
+        sent_failed: Vec::new(),
     }
 }
 
@@ -65,6 +66,7 @@ fn push_view(
             v.primary,
             &v.sent_starts,
             v.sent_colors.as_deref(),
+            &v.sent_failed,
         ),
         seq,
         Instant::now(),
@@ -77,7 +79,7 @@ fn push_view(
     let mut sent = Vec::new();
     let mut out = WriteOutcome::default();
     s.encoded = write_update(&mut sent, update, &mut out, write).expect("no write error");
-    v.written(&mut out, &mut s.row_starts);
+    v.written(&mut out, s);
     sent
 }
 
@@ -115,6 +117,7 @@ fn limited(sent: &mut Vec<TermUpdate>, m: &ServerMsg) -> io::Result<()> {
 }
 
 mod damage;
+mod failed_rows;
 mod latency;
 mod panics;
 mod row_starts;

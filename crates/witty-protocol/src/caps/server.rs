@@ -71,6 +71,16 @@ fn check_update(u: &TermUpdate) -> Result<(), CapError> {
             actual: starts.len(),
         });
     }
+    if let Some(failed) = &u.failed_rows {
+        check_len("failed rows", failed.len(), usize::from(u.rows))?;
+        if let Some(&row) = failed.iter().find(|&&row| row >= u.rows) {
+            return Err(CapError::TooLarge {
+                field: "failed row",
+                limit: usize::from(u.rows) - 1,
+                actual: usize::from(row),
+            });
+        }
+    }
     Ok(())
 }
 

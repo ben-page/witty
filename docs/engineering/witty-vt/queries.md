@@ -47,6 +47,13 @@ prompt. A command needs a prompt and a distinct output row. The bounded query de
 sharing the prompt row or having multiple output starts on different rows. A missing command never causes a
 search for an older command with output. The caller can discard the walk at any step.
 
+**Failed commands.** A command end arrives on the next prompt's row, so `ops::marks` keeps the running command's place
+in `State::command` and flags the command's own rows, from its prompt to the last row before its output, when the end
+has a status other than 0 and 130 (an interrupt). `Row::is_failed` reads the flag and `MarkQuery::PreviousFailed` finds
+the first row of the nearest flagged command above. The flags move with their rows through scrolling and reflow, and
+erasing a whole row clears them. A flag set on a history row counts as a change to the screen, because the viewport may
+show that row.
+
 A mark with more than 16 `;`-separated fields is no mark: nothing is recorded and no event is sent, as for an OSC
 cut at the size cap. The fields are counted before any is copied.
 

@@ -22,6 +22,18 @@ flags! {
     }
 }
 
+flags! {
+    /// What a row is to the shell command typed on it.
+    pub(crate) struct CommandRow(u8) {
+        /// The row belongs to the prompt or command line of a command that ran.
+        LINE = 1,
+        /// The first such row of its command.
+        FIRST = 2,
+        /// The command failed.
+        FAILED = 4,
+    }
+}
+
 /// Rarely used row data, allocated only while some exists.
 #[derive(Debug, Default)]
 #[cfg_attr(test, derive(Clone))]
@@ -53,6 +65,7 @@ pub struct Row {
     wraps: bool,
     elsewhere: bool,
     marks: MarkKinds,
+    command: CommandRow,
     extras: Option<Box<Extras>>,
     /// Where the row starts in its logical line, given by `History` when the row enters history, so that finding a
     /// held row's start, or the row holding an offset, does not walk the line. It fills padding the other fields
@@ -73,6 +86,7 @@ impl Row {
             wraps: false,
             elsewhere: false,
             marks: MarkKinds::empty(),
+            command: CommandRow::empty(),
             extras: None,
             history_start: 0,
         }
@@ -117,17 +131,36 @@ impl Row {
         self.elsewhere |= elsewhere;
     }
 
+    /// Whether the row belongs to the prompt or command line of a command that failed: one whose reported exit
+    /// status is neither 0 nor 130, which a shell gives for a command stopped with Ctrl+C.
+    #[must_use]
+    pub fn is_failed(&self) -> bool {
+        self.command.contains(CommandRow::FAILED)
+    }
+
+    /// Whether the row is the first one of a failed command ([`is_failed`](Self::is_failed)).
+    #[must_use]
+    pub fn starts_failed(&self) -> bool {
+        self.command
+            .contains(CommandRow::FAILED | CommandRow::FIRST)
+    }
+
+    pub(crate) fn command(&self) -> CommandRow {
+        self.command
+    }
+
+    pub(crate) fn set_command(&mut self, command: CommandRow) {
+        self.command = command;
+    }
+
     /// The shell marks that start on this row.
-    ///
-    /// No product code calls this yet; prompt navigation (#62) and command blocks (#115) will.
     #[must_use]
     pub fn marks(&self) -> MarkKinds {
         self.marks
     }
 
-    /// The exit status of a `COMMAND_END` mark on this row.
-    ///
-    /// No product code calls this yet; command blocks (#115) will show it, and failed-only filtering needs it.
+    /// The exit status of a `COMMAND_END` mark on this row: the status of the command above, as a shell reports it
+    /// at its next prompt. [`is_failed`](Self::is_failed) is on the command's own rows.
     #[must_use]
     pub fn exit_status(&self) -> Option<i32> {
         self.extras.as_ref().and_then(|extras| extras.exit_status)
@@ -373,6 +406,7 @@ impl Row {
         self.wraps = false;
         self.elsewhere = false;
         self.marks = MarkKinds::empty();
+        self.command = CommandRow::empty();
         self.extras = None;
     }
 
@@ -490,6 +524,8 @@ pub(crate) struct ObservedRow<S> {
     pub(crate) wraps: bool,
     pub(crate) elsewhere: bool,
     pub(crate) marks: MarkKinds,
+    /// Whether a failed command starts on the row (`Some(true)`) or goes on there.
+    pub(crate) failed: Option<bool>,
     pub(crate) exit_status: Option<i32>,
     pub(crate) cwd: Option<Arc<[u8]>>,
     pub(crate) zero_width: Vec<(usize, String)>,
@@ -506,6 +542,8 @@ impl Row {
             wraps,
             elsewhere,
             marks,
+            // `LINE` and `FIRST` without `FAILED` belong to a command that may still fail.
+            command: _,
             extras,
             history_start: _,
         } = self;
@@ -522,6 +560,7 @@ impl Row {
             wraps: *wraps,
             elsewhere: *elsewhere,
             marks: *marks,
+            failed: self.is_failed().then(|| self.starts_failed()),
             exit_status,
             cwd,
             zero_width,

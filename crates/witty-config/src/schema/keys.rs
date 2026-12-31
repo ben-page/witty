@@ -130,6 +130,7 @@ actions! {
     QuickSelect => "quick_select", "Label visible links and tokens to copy or open.";
     PreviousPrompt => "previous_prompt", "Move to the previous shell prompt.";
     NextPrompt => "next_prompt", "Move to the next shell prompt.";
+    PreviousFailedCommand => "previous_failed_command", "Move to the previous command that failed.";
     ScrollCommandToTop => "scroll_command_to_top", "Scroll the current command to the top.";
     SelectCommandOutput => "select_command_output", "Select the current command’s output.";
     CopyLastOutput => "copy_last_output", "Copy the last command’s output.";
@@ -651,7 +652,7 @@ mod tests {
             .collect();
         assert_eq!(default_bindings(), expected);
         assert_eq!(bindings(&KeyOverrides::default()).unwrap(), expected);
-        assert_eq!(Action::ALL.len(), 87);
+        assert_eq!(Action::ALL.len(), 88);
         assert!(
             "open_git"
                 .parse::<Action>()

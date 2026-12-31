@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use super::super::position::LineOffset;
-use super::super::{Cell, CellKind, MarkKinds, Row, Styles};
+use super::super::{Cell, CellKind, CommandRow, MarkKinds, Row, Styles};
 
 /// Rows of the new width, with where each starts in its line.
 pub(super) struct Rewrapped {
@@ -16,6 +16,7 @@ pub(super) struct Rewrapped {
 /// The shell metadata of an input row that has not yet reached an output row.
 struct Metadata {
     marks: MarkKinds,
+    command: CommandRow,
     exit_status: Option<i32>,
     cwd: Option<Arc<[u8]>>,
 }
@@ -39,6 +40,8 @@ pub(super) struct Rewrapper<'s> {
     continuing: bool,
     /// Unlike marks, this flag follows every part of the input row.
     elsewhere: bool,
+    /// Follows every part of the input row too, but `FIRST` only its start.
+    command: CommandRow,
     pending: Option<Metadata>,
 }
 
@@ -57,6 +60,7 @@ impl<'s> Rewrapper<'s> {
             fill: 0,
             continuing: false,
             elsewhere: false,
+            command: CommandRow::empty(),
             pending: None,
         }
     }
@@ -86,12 +90,14 @@ impl<'s> Rewrapper<'s> {
             return;
         }
         self.elsewhere = row.is_elsewhere();
+        self.command = row.command().difference(CommandRow::FIRST);
         if !self.continuing {
             self.open_row();
         }
         self.continuing = row.wraps();
         self.pending = Some(Metadata {
             marks: row.marks(),
+            command: row.command(),
             exit_status: row.exit_status(),
             cwd: row.cwd().cloned(),
         });
@@ -171,6 +177,7 @@ impl<'s> Rewrapper<'s> {
         };
         row.record_origin(self.elsewhere);
         row.set_marks(row.marks() | pending.marks);
+        row.set_command(row.command() | pending.command);
         if pending.exit_status.is_some() {
             row.set_exit_status(pending.exit_status);
         }
@@ -192,6 +199,7 @@ impl<'s> Rewrapper<'s> {
         let start = self.next_start();
         let mut row = take_row(&mut self.spare, self.cols);
         row.set_elsewhere(self.elsewhere);
+        row.set_command(self.command);
         self.rows.push(row);
         self.starts.push(start);
         self.fill = 0;

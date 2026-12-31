@@ -10,6 +10,7 @@
 //! them:
 //!
 //! - `TermUpdate.changed`: at most `rows` rows, each `index` below `rows`;
+//! - `TermUpdate.failed_rows`: at most `rows`, each below `rows` (`None` keeps the last set);
 //! - `TermUpdate.row_starts`: exactly `rows` positions when present (`None` keeps the last set);
 //! - a row's runs, their text and its zero-width marks (`EncodedRow`, `Run`): bounded by the frame and by the
 //!   update's columns when the client decodes the row (`decode_row`); the row encoding is unchanged by the capped

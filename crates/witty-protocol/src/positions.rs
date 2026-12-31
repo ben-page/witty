@@ -79,6 +79,8 @@ pub enum SpanKind {
     CommandOutput,
     /// Output at the live cursor, or of the previous command at a fresh prompt.
     LastCommandOutput,
+    /// Nearest failed command that starts strictly above the starting row, as a single cell.
+    PreviousFailed,
 }
 
 /// Two-letter labels cover up to this many visible matches.

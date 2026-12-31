@@ -23,6 +23,7 @@ Edit (e)
   ---
   v Previous Prompt
   n Next Prompt
+  e Previous Failed Command
   t Scroll Command to Top
   u Select Command Output
   l Copy Last Output

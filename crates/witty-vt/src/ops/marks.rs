@@ -1,8 +1,14 @@
 //! Recording shell marks on rows.
 
+use std::ops::RangeInclusive;
+
 use crate::event::{MarkProtocol, ShellMark};
-use crate::grid::MarkKinds;
+use crate::grid::{CommandRow, Grid, MarkKinds, Point, Row};
 use crate::ops::Ctx;
+use crate::state::{Stage, State};
+
+/// The status a shell gives a command that Ctrl+C ended (128 + SIGINT). The user stopped it: it did not fail.
+const INTERRUPTED: i32 = 130;
 
 /// What a recognised mark does to the grid.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,6 +88,14 @@ pub(crate) fn record(ctx: &mut Ctx<'_>, mark: &ShellMark) {
         screen.grid.row_mut(screen.cursor.row()).set_elsewhere(true);
         return;
     }
+    if let Some(command) = replayed_failure(mark) {
+        let screen = ctx.screen();
+        let row = i64::from(screen.cursor.row());
+        screen.grid.set_command(row, command);
+        // That command ended: the output mark replayed after it must not start it again.
+        ctx.state.command.stage = Stage::None;
+        return;
+    }
     let Some(action) = classify(mark) else {
         return;
     };
@@ -97,6 +111,149 @@ pub(crate) fn record(ctx: &mut Ctx<'_>, mark: &ShellMark) {
     row.set_cwd(cwd);
     if action.kinds.contains(MarkKinds::COMMAND_END) {
         row.set_exit_status(action.exit_status);
+    }
+    follow_command(ctx.state, mark, action);
+}
+
+/// What a handoff says its row is to a failed command: `633;P;WittyFailed=1` for the first row of one, `=2` for a
+/// later one.
+fn replayed_failure(mark: &ShellMark) -> Option<CommandRow> {
+    if mark.protocol != MarkProtocol::Osc633 || mark.kind != b'P' {
+        return None;
+    }
+    let failed = CommandRow::LINE | CommandRow::FAILED;
+    match mark.fields.first()?.as_slice() {
+        b"WittyFailed=1" => Some(failed | CommandRow::FIRST),
+        b"WittyFailed=2" => Some(failed),
+        _ => None,
+    }
+}
+
+/// Follows the shell's command from its prompt to its end, and marks its rows if it failed.
+///
+/// A command's rows are walked at most twice after each prompt, so the work is bounded by the text the program sent.
+fn follow_command(state: &mut State, mark: &ShellMark, action: MarkAction) {
+    let row = i64::from(state.screens.active().cursor.row());
+    if action.kinds.contains(MarkKinds::PROMPT) {
+        let grid = &mut state.screens.active_mut().grid;
+        grid.set_command(row, CommandRow::empty());
+        let start = state.screens.position_at(Point { row, col: 0 });
+        state.command.stage = start.map_or(Stage::None, Stage::Prompt);
+    } else if action.kinds.contains(MarkKinds::OUTPUT) {
+        start_command(state, row);
+    } else if action.kinds.contains(MarkKinds::COMMAND_END) {
+        if mark.option(b"WittyRow") == Some(b"1") {
+            state.command.stage = Stage::None;
+        } else {
+            let failed = action
+                .exit_status
+                .is_some_and(|status| status != 0 && status != INTERRUPTED);
+            end_command(state, row, failed);
+        }
+    }
+}
+
+/// The command typed at the current prompt starts its output on `row`: notes which rows it was typed on, so that a
+/// row erased while it runs is not marked when it ends.
+fn start_command(state: &mut State, row: i64) {
+    let prompt = match state.command.stage {
+        Stage::Prompt(at) => state.screens.locate(at).map(|at| at.row),
+        Stage::Redrawn => None,
+        // Another integration's mark for the same command, or output with no prompt.
+        Stage::None | Stage::Running(_) => return,
+    };
+    // The command line ended with a line break, unless the mark came before it.
+    let last = row - i64::from(state.screens.active().cursor.col() == 0);
+    let grid = &mut state.screens.active_mut().grid;
+    let Some(rows) = command_rows(grid, prompt, last, row) else {
+        state.command.stage = Stage::None;
+        return;
+    };
+    let (first, last) = (*rows.start(), *rows.end());
+    for at in rows {
+        let start = if at == first {
+            CommandRow::FIRST
+        } else {
+            CommandRow::empty()
+        };
+        grid.set_command(at, CommandRow::LINE | start);
+    }
+    // The row's end: after a reflow it is on the last row the text went to.
+    let col = grid.size().cols() - 1;
+    let end = state.screens.position_at(Point { row: last, col });
+    state.command.stage = end.map_or(Stage::None, Stage::Running);
+}
+
+/// The rows of the command line that ends on row `last`, less the blank ones a prompt starts with. It starts at
+/// `prompt`; when that is not a prompt above the output on `row` (the shell drew it again after a clear), at the
+/// start of the last row's line, looked for on the screen only.
+fn command_rows(
+    grid: &Grid,
+    prompt: Option<i64>,
+    last: i64,
+    row: i64,
+) -> Option<RangeInclusive<i64>> {
+    let is_prompt = |&at: &i64| {
+        at <= row
+            && grid
+                .row_at(at)
+                .is_some_and(|row| row.marks().contains(MarkKinds::PROMPT))
+    };
+    let (mut first, last) = match prompt.filter(is_prompt) {
+        Some(prompt) => (prompt, last.max(prompt)),
+        None if last < 0 => return None,
+        None => {
+            let wraps = |at: i64| grid.row_at(at).is_some_and(Row::wraps);
+            let start = (1..=last).rev().find(|&at| !wraps(at - 1));
+            (start.unwrap_or(0), last)
+        }
+    };
+    let blank = |at| grid.row_at(at).is_none_or(|row| row.occupied_len() == 0);
+    while first < last && blank(first) {
+        first += 1;
+    }
+    Some(first..=last)
+}
+
+/// The current command ended, its status reported on `row`.
+fn end_command(state: &mut State, row: i64, failed: bool) {
+    let (at, runs) = match state.command.stage {
+        Stage::Prompt(at) => (at, false),
+        Stage::Running(at) => (at, true),
+        Stage::None | Stage::Redrawn => return,
+    };
+    let place = state.screens.locate(at).map(|at| at.row);
+    // A command ends below the row it was typed on: this end is of the command before the prompt.
+    if place.is_some_and(|at| at >= row) {
+        return;
+    }
+    state.command.stage = Stage::None;
+    let Some(mut at) = place.filter(|_| failed) else {
+        return;
+    };
+    let grid = &mut state.screens.active_mut().grid;
+    if !runs {
+        // The shell never said where the output starts, so only the prompt's row is known.
+        grid.set_command(at, CommandRow::LINE | CommandRow::FIRST);
+    }
+    while let Some(command) = grid.row_at(at).map(Row::command)
+        && command.contains(CommandRow::LINE)
+    {
+        grid.set_command(at, command | CommandRow::FAILED);
+        if command.contains(CommandRow::FIRST) {
+            break;
+        }
+        at -= 1;
+    }
+    state.command.marked += 1;
+}
+
+/// The active screen's display was cleared. At a prompt, the shell draws the prompt again without marking it.
+pub(crate) fn display_cleared(state: &mut State) {
+    if let Stage::Prompt(at) = state.command.stage
+        && at.screen() == state.screens.kind()
+    {
+        state.command.stage = Stage::Redrawn;
     }
 }
 

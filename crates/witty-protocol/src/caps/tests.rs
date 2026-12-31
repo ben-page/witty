@@ -125,6 +125,23 @@ fn row_starts_must_match_rows_when_present() {
 }
 
 #[test]
+fn failed_rows_must_be_on_the_screen() {
+    let update = |failed: Option<Vec<u16>>| {
+        ServerMsg::TermUpdate(crate::TermUpdate {
+            cols: 80,
+            rows: 3,
+            failed_rows: failed,
+            ..crate::TermUpdate::default()
+        })
+    };
+    for ok in [None, Some(vec![]), Some(vec![0, 1, 2])] {
+        assert_eq!(validate_server_msg(&update(ok)), Ok(()));
+    }
+    assert!(validate_server_msg(&update(Some(vec![3]))).is_err());
+    assert!(validate_server_msg(&update(Some(vec![0, 0, 1, 2]))).is_err());
+}
+
+#[test]
 fn validate_server_rejects_bad_update() {
     use crate::{EncodedRow, TermUpdate};
     let mut u = TermUpdate {

@@ -76,6 +76,12 @@ impl History {
         self.rows.get(i)
     }
 
+    /// The row `i` places after the oldest, to change what it is to its command. Its text and wrap must stay: the
+    /// line index counts them.
+    pub(in crate::grid) fn get_mut(&mut self, i: usize) -> Option<&mut Row> {
+        self.rows.get_mut(i)
+    }
+
     /// The rows from the oldest to the newest.
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &Row> {
         self.rows.iter()

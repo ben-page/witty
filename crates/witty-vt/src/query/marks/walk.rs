@@ -5,6 +5,7 @@ use super::{
     Direction, Lines, MarkKinds, Point, Position, QueryError, Screens, TextRange, active_point,
     has_mark, to_position,
 };
+use crate::grid::Row;
 
 /// Which shell boundary or range to look up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,6 +15,8 @@ pub enum MarkQuery {
     PreviousPrompt,
     /// Nearest prompt strictly below the starting row.
     NextPrompt,
+    /// First row of the nearest failed command that starts strictly above the starting row.
+    PreviousFailed,
     /// Prompt at or above the starting row.
     CommandPrompt,
     /// Output of the command at the starting row.
@@ -44,6 +47,7 @@ pub struct MarkWalk {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
     Prompt(Direction),
+    Failed,
     Command,
     Output {
         prompt: Position,
@@ -67,6 +71,7 @@ pub(crate) fn mark_span(
     let cursor = i64::from(screen.cursor.row());
     let (row, phase) = match query {
         MarkQuery::PreviousPrompt => (at - 1, Phase::Prompt(Direction::Backward)),
+        MarkQuery::PreviousFailed => (at - 1, Phase::Failed),
         MarkQuery::NextPrompt => (at + 1, Phase::Prompt(Direction::Forward)),
         MarkQuery::CommandPrompt => (at, Phase::Prompt(Direction::Backward)),
         MarkQuery::CommandOutput => (at, Phase::Command),
@@ -120,6 +125,13 @@ pub(crate) fn walk_marks(
                     Direction::Backward => -1,
                 };
             }
+            Phase::Failed => {
+                if lines.row(row).is_some_and(Row::starts_failed) {
+                    let at = start_of(screens, row)?;
+                    return Ok(MarkStep::Done(Some(TextRange { start: at, end: at })));
+                }
+                row -= 1;
+            }
             Phase::Command if !is_prompt => row -= 1,
             Phase::Command => {
                 // Row metadata cannot separate input and output sharing a prompt row.
@@ -147,7 +159,7 @@ pub(crate) fn walk_marks(
         }
         if row < lines.top() || row > bottom {
             return match walk.phase {
-                Phase::Prompt(_) | Phase::Command => Ok(MarkStep::Done(None)),
+                Phase::Prompt(_) | Phase::Failed | Phase::Command => Ok(MarkStep::Done(None)),
                 Phase::Output { start, .. } => {
                     finish(screens, start, active_point(screens, walk.cursor)?.row)
                 }

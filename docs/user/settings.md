@@ -342,6 +342,7 @@ and where the preference came from.
 | Setting | Default | Range |
 |---|---|---|
 | `unfocused_dim` | `0.2` | 0.0 to 0.75; how far panes without the keyboard fade toward the background, 0.0 is off |
+| `mark_failed_commands` | `true` | `true` or `false`; a red bar beside each [command that failed](shell-integration.md#failed-commands). Applies at once |
 
 With more than one pane shown (a split, or the scratch terminal over a tab), the panes that do not have the keyboard
 are dimmed and their cursor is drawn as a hollow box; the pane you type in is drawn as is. The background itself does

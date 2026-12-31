@@ -28,7 +28,7 @@ fn scrollback(v: &TermView) -> Scrollback {
 
 /// `r` with every edge snapped to physical pixels, so a thumb in a lane whose
 /// edge is not on a pixel does not shimmer.
-fn snap_rect(r: Rect, ppp: f32) -> Rect {
+pub(super) fn snap_rect(r: Rect, ppp: f32) -> Rect {
     let snap = |v: f32| (v * ppp).round() / ppp;
     Rect::from_min_max(
         pos2(snap(r.min.x), snap(r.min.y)),

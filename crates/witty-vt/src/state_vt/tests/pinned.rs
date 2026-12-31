@@ -47,14 +47,25 @@ struct Pin {
 
 /// The pins of [`HEAD`]'s written state, oldest first. A build whose writer writes different bytes adds a pin named
 /// for its day and keeps the older ones: a pin is never deleted, and a break is excused in its `excused`.
-const PINNED: &[Pin] = &[Pin {
-    date: "2026-12-14",
-    text: include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/testdata/state-vt/2026-12-14.txt"
-    )),
-    excused: &[],
-}];
+const PINNED: &[Pin] = &[
+    Pin {
+        date: "2026-12-14",
+        text: include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/state-vt/2026-12-14.txt"
+        )),
+        excused: &[],
+    },
+    // A failed command's rows; a command end that marks none; a row's marks in the order the shell wrote them.
+    Pin {
+        date: "2026-12-31",
+        text: include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/state-vt/2026-12-31.txt"
+        )),
+        excused: &[],
+    },
+];
 
 /// Reverses `<[u8]>::escape_ascii`: `\t`, `\r`, `\n`, `\\`, `\'`, `\"` and `\xHH`; any other character stands for
 /// itself. A raw newline or carriage return is ignored, so a pin may be wrapped anywhere, in LF or CRLF. Panics on

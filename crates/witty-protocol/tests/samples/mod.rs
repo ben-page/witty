@@ -221,6 +221,7 @@ fn term_update() -> TermUpdate {
             .collect(),
     );
     update.oldest = Pos::new(ScreenView::Alternate, 7, 3);
+    update.failed_rows = Some(vec![3, 4]);
     update
 }
 
@@ -1082,6 +1083,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
     let mut unchanged = term_update();
     unchanged.full = false;
     unchanged.row_starts = None;
+    unchanged.failed_rows = None;
     let samples = vec![
         m(
             "Welcome",
@@ -1938,6 +1940,7 @@ wire_enum!(
         ("CommandPrompt", 4, SpanKind::CommandPrompt => SpanKind::CommandPrompt),
         ("CommandOutput", 5, SpanKind::CommandOutput => SpanKind::CommandOutput),
         ("LastCommandOutput", 6, SpanKind::LastCommandOutput => SpanKind::LastCommandOutput),
+        ("PreviousFailed", 7, SpanKind::PreviousFailed => SpanKind::PreviousFailed),
     ]
 );
 

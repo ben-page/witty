@@ -82,6 +82,8 @@ pub enum Command {
     QuickSelect(TerminalId),
     /// Move to the previous shell prompt.
     PreviousPrompt(TerminalId),
+    /// Move to the previous command that failed.
+    PreviousFailedCommand(TerminalId),
     /// Move to the next shell prompt.
     NextPrompt(TerminalId),
     /// Scroll the current command to the top.

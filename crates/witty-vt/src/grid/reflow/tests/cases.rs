@@ -23,6 +23,16 @@ pub(super) const CASES: &[Case] = &[
         },
     },
     Case {
+        name: "a failed command on wrapped rows",
+        build: || {
+            let mut grid = grid(6, 4, 10, &["ab", "cdefgh+", "ij", "kl"]);
+            let failed = CommandRow::LINE | CommandRow::FAILED;
+            grid.rows[1].set_command(failed | CommandRow::FIRST);
+            grid.rows[2].set_command(failed);
+            (grid, cursor(3, 1))
+        },
+    },
+    Case {
         name: "short lines",
         build: || {
             (

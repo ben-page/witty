@@ -142,6 +142,7 @@ pub(crate) fn span_kind(kind: WireSpanKind) -> SpanQuery {
         WireSpanKind::Word => SpanQuery::Text(witty_vt::SpanKind::Word),
         WireSpanKind::Line => SpanQuery::Text(witty_vt::SpanKind::Line),
         WireSpanKind::PreviousPrompt => SpanQuery::Marks(witty_vt::MarkQuery::PreviousPrompt),
+        WireSpanKind::PreviousFailed => SpanQuery::Marks(witty_vt::MarkQuery::PreviousFailed),
         WireSpanKind::NextPrompt => SpanQuery::Marks(witty_vt::MarkQuery::NextPrompt),
         WireSpanKind::CommandPrompt => SpanQuery::Marks(witty_vt::MarkQuery::CommandPrompt),
         WireSpanKind::CommandOutput => SpanQuery::Marks(witty_vt::MarkQuery::CommandOutput),

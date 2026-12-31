@@ -216,6 +216,9 @@ how to run it: `docs/rules/process/releasing.md`.
   neighbouring letters has no effect. One list serves every font; it never applies to fallbacks.
 - A minimum contrast for terminal text (`colors.minimum_contrast`, default off, #72). It moves a colour only as far as
   the ratio needs, and leaves box drawing, blocks and Powerline shapes alone.
+- A red bar beside the prompt and command line of a command that failed, unless Ctrl+C ended it (status 130), and a
+  Previous Failed Command action (#115). `panes.mark_failed_commands` (default on) hides the bars. Commands get no
+  headers and don't collapse.
 - Kitty keyboard protocol (#58), so programs such as Claude Code and Neovim can tell keys like Shift+Enter from Enter.
 - IME input with the preedit text drawn in the terminal (#59), for CJK and other composed input.
 - *Note (2026-12-09, v1 input plan):* input methods compose in the grid at the cursor (in the Overview's preview too, while it has the keys) and only committed text is typed; the kitty keyboard protocol is on by default and `[keyboard] kitty_protocol` turns it off. See `docs/user/keyboard.md`.
@@ -435,8 +438,6 @@ Built ([ADR-0034](../../adr/0034-saved-workspace-layouts-and-restore.md); user g
 - **Send Files, then Download (#808),** on an ssh tab. Witty runs the user's `scp` with the tab's host and options, and
   asks ssh's sign-in questions in its own dialog. The copy is a second connection, so a host with a password or 2FA
   asks again. There is no remote file browser.
-- **Failed commands (#115):** a red mark beside a command that failed, and a Previous Failed Command action. Commands
-  get no headers and don't collapse.
 - [Inline images](../../user/inline-images.md) support direct Kitty graphics including animations, sixel and iTerm2
   OSC 1337 (#56). The terminal retains bounded image data on reconnect. Windows decode it independently.
   Server upgrades clear the images. Image commands cannot open local files, download data or use shared memory.

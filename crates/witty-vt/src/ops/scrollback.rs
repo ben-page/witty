@@ -7,6 +7,7 @@ use crate::state::Screen;
 pub(crate) fn erase_display(ctx: &mut Ctx<'_>) {
     super::graphics::erase(ctx, |_, _| ((0, 0), (u16::MAX, u16::MAX)));
     clear(ctx.screen());
+    super::marks::display_cleared(ctx.state);
 }
 
 /// Clears history (`ED 3`) and returns the viewport to the live screen.

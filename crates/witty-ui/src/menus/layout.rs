@@ -103,6 +103,7 @@ const EDIT: &[Item] = &[
     Sep,
     Id(C::PreviousPrompt),
     Id(C::NextPrompt),
+    Id(C::PreviousFailedCommand),
     Id(C::ScrollCommandToTop),
     Id(C::SelectCommandOutput),
     Id(C::CopyLastOutput),

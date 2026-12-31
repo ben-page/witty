@@ -166,4 +166,5 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 /// - 62: `ServerMsg::ClipboardWrite::request` is optional: `None` for a write the settings allow without a question.
 /// - 63: `Style::flags` carries overline (SGR 53) in bit 11.
 /// - 64: workspace summaries count the terminals that need the user.
-pub const PROTO_VERSION: u32 = 64;
+/// - 65: `TermUpdate::failed_rows` and `SpanKind::PreviousFailed` (#115).
+pub const PROTO_VERSION: u32 = 65;

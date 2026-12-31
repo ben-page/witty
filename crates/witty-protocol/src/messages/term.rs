@@ -151,4 +151,7 @@ pub struct TermUpdate {
     pub images: Option<Box<crate::ImageSnapshot>>,
     /// Replacement palette, including a reset to defaults. None keeps the last palette even on a full update.
     pub colors: Option<Box<ScreenColors>>,
+    /// The viewport rows that belong to the prompt or command line of a failed command, in ascending order. `None`
+    /// when they are the ones this session last sent for the terminal; every full update carries them.
+    pub failed_rows: Option<Vec<u16>>,
 }

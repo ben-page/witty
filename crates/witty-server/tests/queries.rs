@@ -977,6 +977,35 @@ fn shell_spans_find_history_and_copy_exact_output() {
 }
 
 #[test]
+fn the_previous_failed_command_is_found_past_commands_that_succeeded() {
+    let (server, spawner) = server();
+    let (mut c, t) = attach(&server);
+    print(
+        &mut c,
+        &spawner,
+        t,
+        "\x1b]133;A\x07$ bad\r\n\x1b]133;C\x07no\r\n\x1b]133;D;1\x07\x1b]133;A\x07$ good\r\n\x1b]133;C\x07yes\r\n\x1b]133;D;0\x07\x1b]133;A\x07$ next",
+        "$ next",
+    );
+    let bad = wait_row(&mut c, t, "$ bad");
+    let next = wait_row(&mut c, t, "$ next");
+    let (bad, next) = (pos(&c, t, bad, 0), pos(&c, t, next, 0));
+    let mut span = |at| {
+        c.send(&ClientMsg::Span {
+            term: TerminalId::from(t),
+            request: 5,
+            at,
+            kind: SpanKind::PreviousFailed,
+            word_chars: WireText::default(),
+        });
+        c.wait_until("a span", |c| !c.spans.is_empty());
+        c.spans.pop().expect("an answer").1
+    };
+    assert_eq!(span(next), Some(PosRange::new(bad, bad)));
+    assert_eq!(span(bad), None);
+}
+
+#[test]
 fn quick_select_returns_only_the_requested_viewport_and_keeps_copy_targets_distinct() {
     let (server, spawner) = server();
     let (mut c, t) = attach(&server);

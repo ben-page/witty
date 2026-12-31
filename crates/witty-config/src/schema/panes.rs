@@ -19,12 +19,15 @@ pub struct PaneSettings {
     /// With more than one pane shown, how far the panes without the keyboard are dimmed toward
     /// the background, from 0.0 (off) to 0.75. Default [`DEFAULT_UNFOCUSED_DIM`].
     pub unfocused_dim: f32,
+    /// Draw a red bar beside each command that failed. Default `true`.
+    pub mark_failed_commands: bool,
 }
 
 impl Default for PaneSettings {
     fn default() -> Self {
         Self {
             unfocused_dim: DEFAULT_UNFOCUSED_DIM,
+            mark_failed_commands: true,
         }
     }
 }

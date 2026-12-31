@@ -42,6 +42,7 @@ crisp-dark divider #3c3c3d
 crisp-dark scrim #00000080
 crisp-dark scroll_track #303133
 crisp-dark scroll_thumb #595a5c
+crisp-dark failed_mark #fe6f63
 crisp-dark accent #44aefe
 crisp-dark accent_text #000000
 crisp-dark scope_fill #453b23
@@ -104,6 +105,7 @@ crisp-light divider #bdbdbc
 crisp-light scrim #00000080
 crisp-light scroll_track #c7c7c5
 crisp-light scroll_thumb #969695
+crisp-light failed_mark #ac2220
 crisp-light accent #1654b7
 crisp-light accent_text #ffffff
 crisp-light scope_fill #c5bdab
@@ -166,6 +168,7 @@ witty-dark divider #383838
 witty-dark scrim #00000080
 witty-dark scroll_track #2d2d2d
 witty-dark scroll_thumb #555555
+witty-dark failed_mark #cc6666
 witty-dark accent #81a2be
 witty-dark accent_text #000000
 witty-dark scope_fill #41371e
@@ -228,6 +231,7 @@ ayu-dark divider #2e2f32
 ayu-dark scrim #00000080
 ayu-dark scroll_track #222428
 ayu-dark scroll_thumb #494b4f
+ayu-dark failed_mark #f06b73
 ayu-dark accent #4fbfff
 ayu-dark accent_text #000000
 ayu-dark scope_fill #3a301b
@@ -290,6 +294,7 @@ ayu-mirage divider #44464b
 ayu-mirage scrim #00000080
 ayu-mirage scroll_track #373a40
 ayu-mirage scroll_thumb #60636a
+ayu-mirage failed_mark #f28273
 ayu-mirage accent #6acdff
 ayu-mirage accent_text #000000
 ayu-mirage scope_fill #4a422e
@@ -352,6 +357,7 @@ ayu-light divider #c8c8c8
 ayu-light scrim #00000080
 ayu-light scroll_track #d1d2d2
 ayu-light scroll_thumb #a0a0a1
+ayu-light failed_mark #e86768
 ayu-light accent #21a1e2
 ayu-light accent_text #000000
 ayu-light scope_fill #cdc6b5
@@ -414,6 +420,7 @@ catppuccin-latte divider #c0c0c2
 catppuccin-latte scrim #00000080
 catppuccin-latte scroll_track #c9cacc
 catppuccin-latte scroll_thumb #98999b
+catppuccin-latte failed_mark #d20f39
 catppuccin-latte accent #1e66f5
 catppuccin-latte accent_text #ffffff
 catppuccin-latte scope_fill #c7bfb0
@@ -476,6 +483,7 @@ catppuccin-frappe divider #56585f
 catppuccin-frappe scrim #00000080
 catppuccin-frappe scroll_track #494b55
 catppuccin-frappe scroll_thumb #747781
+catppuccin-frappe failed_mark #e78284
 catppuccin-frappe accent #8caaee
 catppuccin-frappe accent_text #000000
 catppuccin-frappe scope_fill #59503f
@@ -538,6 +546,7 @@ catppuccin-macchiato divider #494a51
 catppuccin-macchiato scrim #00000080
 catppuccin-macchiato scroll_track #3c3e48
 catppuccin-macchiato scroll_thumb #666873
+catppuccin-macchiato failed_mark #ed8796
 catppuccin-macchiato accent #8aadf4
 catppuccin-macchiato accent_text #000000
 catppuccin-macchiato scope_fill #4e4535
@@ -600,6 +609,7 @@ catppuccin-mocha divider #404046
 catppuccin-mocha scrim #00000080
 catppuccin-mocha scroll_track #34353d
 catppuccin-mocha scroll_thumb #5d5d67
+catppuccin-mocha failed_mark #f38ba8
 catppuccin-mocha accent #89b4fa
 catppuccin-mocha accent_text #000000
 catppuccin-mocha scope_fill #483e2c
@@ -662,6 +672,7 @@ dracula divider #4c4d52
 dracula scrim #00000080
 dracula scroll_track #404147
 dracula scroll_thumb #6a6b72
+dracula failed_mark #ff5555
 dracula accent #bd93f9
 dracula accent_text #000000
 dracula scope_fill #514834
@@ -724,6 +735,7 @@ everforest-dark divider #545759
 everforest-dark scrim #00000080
 everforest-dark scroll_track #474b4e
 everforest-dark scroll_thumb #72767a
+everforest-dark failed_mark #e67e80
 everforest-dark accent #7fbbb3
 everforest-dark accent_text #000000
 everforest-dark scope_fill #57503a
@@ -786,6 +798,7 @@ everforest-light divider #c7c5bf
 everforest-light scrim #00000080
 everforest-light scroll_track #d2cfc6
 everforest-light scroll_thumb #a09d95
+everforest-light failed_mark #f85552
 everforest-light accent #3a94c5
 everforest-light accent_text #000000
 everforest-light scope_fill #cfc3ab
@@ -848,6 +861,7 @@ github-dark divider #2e3032
 github-dark scrim #00000080
 github-dark scroll_track #232528
 github-dark scroll_thumb #4a4c50
+github-dark failed_mark #ff7b72
 github-dark accent #58a6ff
 github-dark accent_text #000000
 github-dark scope_fill #3a311b
@@ -910,6 +924,7 @@ github-light divider #cecece
 github-light scrim #00000080
 github-light scroll_track #d8d8d8
 github-light scroll_thumb #a6a6a6
+github-light failed_mark #cf222e
 github-light accent #0969da
 github-light accent_text #ffffff
 github-light scope_fill #d3cbba
@@ -972,6 +987,7 @@ gruvbox-dark divider #4a4a4a
 gruvbox-dark scrim #00000080
 gruvbox-dark scroll_track #3e3e3e
 gruvbox-dark scroll_thumb #686868
+gruvbox-dark failed_mark #d13831
 gruvbox-dark accent #458588
 gruvbox-dark accent_text #000000
 gruvbox-dark scope_fill #4f452c
@@ -1034,6 +1050,7 @@ gruvbox-light divider #c3c0b2
 gruvbox-light scrim #00000080
 gruvbox-light scroll_track #cfcab6
 gruvbox-light scroll_thumb #9d9885
+gruvbox-light failed_mark #cc241d
 gruvbox-light accent #458588
 gruvbox-light accent_text #000000
 gruvbox-light scope_fill #ccbf9e
@@ -1096,6 +1113,7 @@ kanagawa-wave divider #414145
 kanagawa-wave scrim #00000080
 kanagawa-wave scroll_track #35353a
 kanagawa-wave scroll_thumb #5e5e63
+kanagawa-wave failed_mark #c34043
 kanagawa-wave accent #7e9cd8
 kanagawa-wave accent_text #000000
 kanagawa-wave scope_fill #483e29
@@ -1158,6 +1176,7 @@ kanagawa-lotus divider #bcbaaa
 kanagawa-lotus scrim #00000080
 kanagawa-lotus scroll_track #c7c4ad
 kanagawa-lotus scroll_thumb #96937d
+kanagawa-lotus failed_mark #c84053
 kanagawa-lotus accent #4d699b
 kanagawa-lotus accent_text #ffffff
 kanagawa-lotus scope_fill #c5ba96
@@ -1220,6 +1239,7 @@ monokai divider #494a47
 monokai scrim #00000080
 monokai scroll_track #3d3e3b
 monokai scroll_thumb #676764
+monokai failed_mark #c9376b
 monokai accent #6a7ec8
 monokai accent_text #000000
 monokai scope_fill #4f452a
@@ -1282,6 +1302,7 @@ night-owl divider #2d353c
 night-owl scrim #00000080
 night-owl scroll_track #1f2a33
 night-owl scroll_thumb #46525c
+night-owl failed_mark #ef5350
 night-owl accent #82aaff
 night-owl accent_text #000000
 night-owl scope_fill #373524
@@ -1344,6 +1365,7 @@ nord divider #55575c
 nord scrim #00000080
 nord scroll_track #484b51
 nord scroll_thumb #72767d
+nord failed_mark #bf616a
 nord accent #81a1c1
 nord accent_text #000000
 nord scope_fill #58503c
@@ -1406,6 +1428,7 @@ one-dark divider #4c4e51
 one-dark scrim #00000080
 one-dark scroll_track #404246
 one-dark scroll_thumb #6a6d71
+one-dark failed_mark #e06c75
 one-dark accent #61afef
 one-dark accent_text #000000
 one-dark scope_fill #514933
@@ -1468,6 +1491,7 @@ one-light divider #c9c9c9
 one-light scrim #00000080
 one-light scroll_track #d3d3d3
 one-light scroll_thumb #a1a1a1
+one-light failed_mark #e45649
 one-light accent #4078f2
 one-light accent_text #000000
 one-light scope_fill #cfc7b6
@@ -1530,6 +1554,7 @@ rose-pine divider #39383d
 rose-pine scrim #00000080
 rose-pine scroll_track #2e2d34
 rose-pine scroll_thumb #56555d
+rose-pine failed_mark #eb6f92
 rose-pine accent #9ccfd8
 rose-pine accent_text #000000
 rose-pine scope_fill #433825
@@ -1592,6 +1617,7 @@ rose-pine-moon divider #45454d
 rose-pine-moon scrim #00000080
 rose-pine-moon scroll_track #393944
 rose-pine-moon scroll_thumb #62626e
+rose-pine-moon failed_mark #eb6f92
 rose-pine-moon accent #9ccfd8
 rose-pine-moon accent_text #000000
 rose-pine-moon scope_fill #4b4131
@@ -1654,6 +1680,7 @@ rose-pine-dawn divider #c6c4c2
 rose-pine-dawn scrim #00000080
 rose-pine-dawn scroll_track #d1ceca
 rose-pine-dawn scroll_thumb #9f9c99
+rose-pine-dawn failed_mark #b4637a
 rose-pine-dawn accent #56949f
 rose-pine-dawn accent_text #000000
 rose-pine-dawn scope_fill #cdc3af
@@ -1716,6 +1743,7 @@ solarized-dark divider #3e4a4e
 solarized-dark scrim #00000080
 solarized-dark scroll_track #2e3f45
 solarized-dark scroll_thumb #56696f
+solarized-dark failed_mark #dc322f
 solarized-dark accent #268bd2
 solarized-dark accent_text #000000
 solarized-dark scope_fill #424631
@@ -1778,6 +1806,7 @@ solarized-light divider #c7c5bf
 solarized-light scrim #00000080
 solarized-light scroll_track #d2cfc6
 solarized-light scroll_thumb #a09d95
+solarized-light failed_mark #dc322f
 solarized-light accent #268bd2
 solarized-light accent_text #000000
 solarized-light scope_fill #cfc3ab
@@ -1840,6 +1869,7 @@ tokyo-night divider #3c3c41
 tokyo-night scrim #00000080
 tokyo-night scroll_track #303137
 tokyo-night scroll_thumb #585960
+tokyo-night failed_mark #f7768e
 tokyo-night accent #7aa2f7
 tokyo-night accent_text #000000
 tokyo-night scope_fill #453a27
@@ -1902,6 +1932,7 @@ tokyo-night-storm divider #494b52
 tokyo-night-storm scrim #00000080
 tokyo-night-storm scroll_track #3d3f49
 tokyo-night-storm scroll_thumb #666974
+tokyo-night-storm failed_mark #f7768e
 tokyo-night-storm accent #7aa2f7
 tokyo-night-storm accent_text #000000
 tokyo-night-storm scope_fill #4f4636
@@ -1964,6 +1995,7 @@ tokyo-night-moon divider #46474e
 tokyo-night-moon scrim #00000080
 tokyo-night-moon scroll_track #3a3b45
 tokyo-night-moon scroll_thumb #63646f
+tokyo-night-moon failed_mark #ff757f
 tokyo-night-moon accent #82aaff
 tokyo-night-moon accent_text #000000
 tokyo-night-moon scope_fill #4c4331
@@ -2026,6 +2058,7 @@ tokyo-night-day divider #b2b2b4
 tokyo-night-day scrim #00000080
 tokyo-night-day scroll_track #bbbcbe
 tokyo-night-day scroll_thumb #8b8b8d
+tokyo-night-day failed_mark #f52a65
 tokyo-night-day accent #2e7de9
 tokyo-night-day accent_text #000000
 tokyo-night-day scope_fill #bbb3a5

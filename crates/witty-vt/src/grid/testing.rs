@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use crate::config::Size;
 use crate::grid::{
-    Cell, CellKind, ColumnResize, Grid, GridCursor, History, MarkKinds, Point, Row, StyleId, Styles,
+    Cell, CellKind, ColumnResize, CommandRow, Grid, GridCursor, History, MarkKinds, Point, Row,
+    StyleId, Styles,
 };
 
 /// Builds one row of `cols` cells from `text`: `中` is a wide cell and its spacer, a final `>` writes a leading
@@ -203,13 +204,14 @@ pub(crate) fn check_same_grid(grid: &Grid, expected: &Grid, to: &str) {
     }
 }
 
-/// Everything a reflow writes into a row: its cells, wrap and origin flags, shell marks, exit status, folder and each cell's
+/// Everything a reflow writes into a row: its cells, wrap and origin flags, shell marks, command flags, exit status, folder and each cell's
 /// zero-width text.
 type RowParts = (
     Vec<Cell>,
     bool,
     bool,
     MarkKinds,
+    CommandRow,
     Option<i32>,
     Option<Arc<[u8]>>,
     Vec<String>,
@@ -222,6 +224,7 @@ fn row_parts(row: &Row) -> RowParts {
         row.wraps(),
         row.is_elsewhere(),
         row.marks(),
+        row.command(),
         row.exit_status(),
         row.cwd().cloned(),
         zero_width.collect(),

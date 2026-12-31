@@ -42,6 +42,8 @@ struct Seen {
     cursor: CursorState,
     modes: Modes,
     kitty: KittyFlags,
+    /// Commands marked as failed: a mark can land on a history row, which has no damage.
+    failed_commands: u64,
 }
 
 impl Seen {
@@ -50,6 +52,7 @@ impl Seen {
             cursor: cursor_state(state),
             modes: state.modes,
             kitty: state.kitty_flags(),
+            failed_commands: state.command.marked,
         }
     }
 }

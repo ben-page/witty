@@ -24,6 +24,7 @@ pub(crate) use link::{Link, Links, Refused};
 pub(crate) use position::LineOffset;
 pub use position::Position;
 pub(crate) use reflow::{ColumnResize, GridCursor, SavedPlace};
+pub(crate) use row::CommandRow;
 pub(crate) use row::MAX_ZERO_WIDTH_PER_CELL;
 #[cfg(test)]
 pub(crate) use row::ObservedRow;
@@ -100,6 +101,33 @@ impl Grid {
     pub(crate) fn row_mut(&mut self, row: u16) -> &mut Row {
         self.damage.mark(row);
         &mut self.rows[usize::from(row)]
+    }
+
+    /// The row at `row` of [`Point`], live or in history.
+    pub(crate) fn row_at(&self, row: i64) -> Option<&Row> {
+        match usize::try_from(row) {
+            Ok(live) => self.rows.get(live),
+            Err(_) => self.history.get(self.history_index(row)?),
+        }
+    }
+
+    /// Sets what the row at `row` of [`Point`] is to its command. The row is not damaged: its cells are the same.
+    pub(crate) fn set_command(&mut self, row: i64, command: CommandRow) {
+        let row = match usize::try_from(row) {
+            Ok(live) => self.rows.get_mut(live),
+            Err(_) => self
+                .history_index(row)
+                .and_then(|index| self.history.get_mut(index)),
+        };
+        if let Some(row) = row {
+            row.set_command(command);
+        }
+    }
+
+    fn history_index(&self, row: i64) -> Option<usize> {
+        self.history
+            .len()
+            .checked_sub(usize::try_from(row.unsigned_abs()).ok()?)
     }
 
     /// Sets the tab-start bit of a cell. The bit is invisible, so the row is not damaged.

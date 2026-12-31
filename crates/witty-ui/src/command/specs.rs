@@ -441,6 +441,9 @@ commands! {
     /// Move to the next shell prompt.
     NextPrompt: "Next Prompt", Action::NextPrompt, |f| keys(f).map(Command::NextPrompt) =>
         letter('n');
+    /// Move to the previous command that failed.
+    PreviousFailedCommand: "Previous Failed Command", Action::PreviousFailedCommand, |f| keys(f).map(Command::PreviousFailedCommand) =>
+        letter('e');
     /// Scroll the current command to the top.
     ScrollCommandToTop: "Scroll Command to Top", Action::ScrollCommandToTop, |f| keys(f).map(Command::ScrollCommandToTop) =>
         letter('t');

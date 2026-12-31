@@ -2,11 +2,12 @@
 //!
 //! Every erased cell becomes the screen's blank (the pen's background only), a wide character cut at either end
 //! of an erased span loses its other half too, and erasing a row's last column ends its soft wrap. Shell marks
-//! stay. ED 0, EL 0 and ECH clear a pending wrap; ED 1, EL 1 and EL 2 keep it.
+//! stay, but a row erased whole no longer belongs to a command. ED 0, EL 0 and ECH clear a pending wrap; ED 1, EL 1 and EL 2 keep it.
 
 use std::num::NonZeroU16;
 use std::ops::Range;
 
+use crate::grid::CommandRow;
 use crate::ops::Ctx;
 use crate::state::Screen;
 
@@ -109,6 +110,7 @@ fn erase_cells(screen: &mut Screen, row: u16, cols: Range<u16>) {
         line.set_wraps(false);
         if cols.start == 0 {
             line.set_elsewhere(false);
+            line.set_command(CommandRow::empty());
         }
     }
 }

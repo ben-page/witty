@@ -30,6 +30,8 @@ pub(super) struct Scratch {
     /// Row starts: the last snapshot's when its update carried none, else a
     /// buffer recycled from an update written (see `Visible::written`).
     row_starts: Vec<Pos>,
+    /// The failed commands' rows, recycled the same way.
+    failed_rows: Vec<u16>,
 }
 
 impl Scratch {
@@ -40,6 +42,7 @@ impl Scratch {
             builder: RowBuilder::new(),
             encoded: Vec::new(),
             row_starts: Vec::new(),
+            failed_rows: Vec::new(),
         }
     }
 }
@@ -84,13 +87,21 @@ impl Visible {
     /// starts it carried become the last sent if any of its frames was
     /// written (every frame of a split update carries the same ones), and a
     /// dropped row asks for a full update, which carries them again. The
-    /// buffer not kept goes to `spare`, for the next snapshot.
-    fn written(&mut self, out: &mut WriteOutcome, spare: &mut Vec<Pos>) {
+    /// buffer not kept goes to `spare`, for the next snapshot. The failed
+    /// commands' rows are kept the same way.
+    fn written(&mut self, out: &mut WriteOutcome, spare: &mut Scratch) {
         if let Some(starts) = out.row_starts.take() {
-            *spare = if out.written > 0 {
+            spare.row_starts = if out.written > 0 {
                 std::mem::replace(&mut self.sent_starts, starts)
             } else {
                 starts
+            };
+        }
+        if let Some(failed) = out.failed_rows.take() {
+            spare.failed_rows = if out.written > 0 {
+                std::mem::replace(&mut self.sent_failed, failed)
+            } else {
+                failed
             };
         }
         if let Some(placements) = out.images.take() {
@@ -183,6 +194,7 @@ impl Session {
             primary,
             v.sent_starts.as_slice(),
             v.sent_colors.as_deref(),
+            v.sent_failed.as_slice(),
         );
         // Under the terminal's lock, before its state is read.
         let queued = self.latency.on().then(witty_platform::monotonic_ns);
@@ -228,7 +240,7 @@ impl Session {
         self.scratch.encoded = rows;
         *sent |= out.written > 0;
         if let Some(v) = self.visible.iter_mut().find(|v| v.id == id) {
-            v.written(&mut out, &mut self.scratch.row_starts);
+            v.written(&mut out, &mut self.scratch);
         }
         if let Some(queued) = queued
             && out.written > 0
@@ -277,6 +289,8 @@ struct WriteOutcome {
     /// The row starts the update carried (`None` when it carried none),
     /// handed back for reuse.
     row_starts: Option<Vec<Pos>>,
+    /// The failed commands' rows it carried, handed back too.
+    failed_rows: Option<Vec<u16>>,
     images: Option<SentImages>,
     colors: Option<Box<witty_protocol::ScreenColors>>,
 }
@@ -310,6 +324,7 @@ fn write_update<W>(
                 out.colors = Some(colors);
             }
             out.row_starts = std::mem::take(&mut u.row_starts);
+            out.failed_rows = std::mem::take(&mut u.failed_rows);
             Ok(u.changed)
         }
         Err(e) if e.kind() == io::ErrorKind::InvalidData => {
@@ -317,6 +332,7 @@ fn write_update<W>(
                 tracing::warn!(terminal = u.term.0, error = %e, "update dropped");
                 out.dropped = true;
                 out.row_starts = std::mem::take(&mut u.row_starts);
+                out.failed_rows = std::mem::take(&mut u.failed_rows);
                 u.changed.clear();
                 return Ok(u.changed);
             }
@@ -353,6 +369,7 @@ pub(super) type SnapshotState<'a> = (
     bool,
     &'a [Pos],
     Option<&'a witty_protocol::ScreenColors>,
+    &'a [u16],
 );
 
 /// One terminal's snapshot, as [`snapshot`] takes it.
@@ -390,11 +407,12 @@ impl<F> Snapshot for F where
 /// holds the terminal nothing is sent, not even a full update the session
 /// owes (`needs_full` stays set). The update carries the row starts when it
 /// is full or they differ from `sent_starts`, the last this session wrote for
-/// the terminal; otherwise `None`.
+/// the terminal; otherwise `None`. So do the failed commands' rows, against
+/// `sent_failed`.
 fn snapshot(
     mut st: TermGuard<'_>,
     id: TerminalId,
-    (needs_full, seen_releases, primary, sent_starts, sent_colors): SnapshotState<'_>,
+    (needs_full, seen_releases, primary, sent_starts, sent_colors, sent_failed): SnapshotState<'_>,
     seq: u64,
     now: Instant,
     s: &mut Scratch,
@@ -439,6 +457,7 @@ fn snapshot(
     let viewport_offset = st.viewport_offset();
     let history = st.history();
     st.row_starts(&mut s.row_starts);
+    st.failed_rows(&mut s.failed_rows);
     let oldest = st.oldest();
     let images = st.visible_images();
     let colors = if full {
@@ -451,6 +470,8 @@ fn snapshot(
     // Compared outside the lock. Left in the scratch when unchanged.
     let row_starts =
         (full || s.row_starts != sent_starts).then(|| std::mem::take(&mut s.row_starts));
+    let failed_rows =
+        (full || s.failed_rows != sent_failed).then(|| std::mem::take(&mut s.failed_rows));
     // The rows of the update last written are encoded over, their storage reused.
     encode_rows(&s.raw, &mut s.builder, &mut s.encoded);
     Some(TermUpdate {
@@ -468,6 +489,7 @@ fn snapshot(
         oldest,
         images,
         colors,
+        failed_rows,
     })
 }
 

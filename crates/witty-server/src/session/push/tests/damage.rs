@@ -11,7 +11,7 @@ fn only_the_primary_takes_the_damage() {
     let _ = snapshot(
         lock(&state),
         t,
-        (&mut full, &mut seen, true, &[], None),
+        (&mut full, &mut seen, true, &[], None, &[]),
         1,
         now,
         &mut s,
@@ -22,7 +22,7 @@ fn only_the_primary_takes_the_damage() {
     let u = snapshot(
         lock(&state),
         t,
-        (&mut full, &mut seen, false, &[], None),
+        (&mut full, &mut seen, false, &[], None, &[]),
         2,
         now,
         &mut s,
@@ -34,7 +34,7 @@ fn only_the_primary_takes_the_damage() {
     let u = snapshot(
         lock(&state),
         t,
-        (&mut full, &mut seen, true, &[], None),
+        (&mut full, &mut seen, true, &[], None, &[]),
         3,
         now,
         &mut s,
@@ -45,7 +45,7 @@ fn only_the_primary_takes_the_damage() {
         snapshot(
             lock(&state),
             t,
-            (&mut full, &mut seen, true, &[], None),
+            (&mut full, &mut seen, true, &[], None, &[]),
             4,
             now,
             &mut s
@@ -67,7 +67,7 @@ fn a_second_session_sees_an_expired_update_that_began_another() {
     let _ = snapshot(
         lock(&state),
         t,
-        (&mut consumer_full, &mut consumer_seen, true, &[], None),
+        (&mut consumer_full, &mut consumer_seen, true, &[], None, &[]),
         1,
         at(0),
         &mut s,
@@ -77,7 +77,7 @@ fn a_second_session_sees_an_expired_update_that_began_another() {
         snapshot(
             lock(&state),
             t,
-            (&mut full, &mut seen, false, &[], None),
+            (&mut full, &mut seen, false, &[], None, &[]),
             2,
             at(3000),
             &mut s
@@ -97,7 +97,7 @@ fn a_second_session_sees_an_expired_update_that_began_another() {
         snapshot(
             lock(&state),
             t,
-            (&mut consumer_full, &mut consumer_seen, true, &[], None),
+            (&mut consumer_full, &mut consumer_seen, true, &[], None, &[]),
             3,
             at(4500),
             &mut s
@@ -107,7 +107,7 @@ fn a_second_session_sees_an_expired_update_that_began_another() {
     let u = snapshot(
         lock(&state),
         t,
-        (&mut full, &mut seen, false, &[], None),
+        (&mut full, &mut seen, false, &[], None, &[]),
         4,
         at(4500),
         &mut s,
@@ -118,7 +118,7 @@ fn a_second_session_sees_an_expired_update_that_began_another() {
         snapshot(
             lock(&state),
             t,
-            (&mut full, &mut seen, false, &[], None),
+            (&mut full, &mut seen, false, &[], None, &[]),
             5,
             at(4500),
             &mut s

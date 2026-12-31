@@ -436,7 +436,7 @@ intermediates, and drop a sequence that overflows (engine behaviors table).
 | `OSC 133 ; N` · `OSC 133 ; P` | New command, prompt without a fresh line | Y | N | rare | v1 | |
 | `OSC 133 ; L` · `I` | Fresh line, (kitty) | I | N | rare | v3 | |
 | `OSC 133` options: `aid=`, `cl=`, `k=`, `special_key=`, `cmdline=`, `cmdline_url=`, `witty=` | | I | N | yes | v1 | Witty's scanner reads `witty=` and `cmdline_url` today. |
-| `OSC 633 ; A` · `OSC 633 ; B` · `OSC 633 ; C` · `OSC 633 ; D` · `OSC 633 ; E` · `OSC 633 ; P` | VS Code shell marks, command line, properties | N | N | yes | v1 | Every mark is emitted as an event. The engine reads `WittyElsewhere=1` as the first field of `P` to flag the cursor's row during handoff. |
+| `OSC 633 ; A` · `OSC 633 ; B` · `OSC 633 ; C` · `OSC 633 ; D` · `OSC 633 ; E` · `OSC 633 ; P` | VS Code shell marks, command line, properties | N | N | yes | v1 | Every mark is emitted as an event. The engine reads `WittyElsewhere=1` as the first field of `P` to flag the cursor's row during handoff, and `WittyFailed=1` or `=2` to flag a failed command's row. |
 | `OSC 777 ; notify ; title ; body` | Notification | Y | N | yes | v1 | Other verbs: ignore. |
 | `OSC 1337 ; File=` · `MultipartFile=` · `FilePart=` · `FileEnd` | iTerm2 images and files | P | N | yes | v3 | Images. rio: inline images behind its `graphics` feature. |
 | `OSC 1337 ; SetMark` · `CurrentDir=` · `RemoteHost=` · `SetUserVar=` · `ShellIntegrationVersion=` · `ClearScrollback` · `CursorShape=` | iTerm2 shell integration | N | N | rare | v3 | |

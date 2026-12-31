@@ -60,7 +60,8 @@
 //! `pointer` (mouse and wheel), `drags` (separator and activity panel edge
 //! drags), `scrollbar` (the scrollbar in the window), `chrome` (the menu bar,
 //! banner and tab bar drawn, the window's title and opacity), `panes` (the
-//! panes drawn: geometry, grids, paint, separators), `banner` (the banner's
+//! panes drawn: geometry, grids, paint, separators), `failed_marks` (the bars
+//! beside failed commands), `banner` (the banner's
 //! glue: its connection, its "Later", its drawing), `notice` (the notice line and
 //! the resize-mode hint), `render_changes` (what the renderer picks up when
 //! it is next locked), `ui_font` (live interface font loading),
@@ -135,6 +136,7 @@ mod drops;
 mod empty_window;
 #[cfg(test)]
 mod end_workspace_tests;
+mod failed_marks;
 mod focus_report;
 mod frame;
 #[cfg(test)]

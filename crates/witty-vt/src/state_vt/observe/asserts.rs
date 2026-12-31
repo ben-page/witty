@@ -233,6 +233,7 @@ impl Walk<'_> {
             wraps,
             elsewhere,
             marks,
+            failed,
             exit_status,
             cwd,
             zero_width,
@@ -250,6 +251,7 @@ impl Walk<'_> {
         self.differs(&format!("{path}.wraps"), wraps, &target.wraps);
         self.differs(&format!("{path}.elsewhere"), elsewhere, &target.elsewhere);
         self.differs(&format!("{path}.marks"), marks, &target.marks);
+        self.differs(&format!("{path}.failed"), failed, &target.failed);
         self.differs(
             &format!("{path}.exit_status"),
             exit_status,

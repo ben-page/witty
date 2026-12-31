@@ -86,7 +86,7 @@ order:
 - **File**: New Window **n**, Git Client **g**, File Browser **b**, Command Palette **p**, Settings **s**, Close Window **c**, Quit and End Everything
   **q**.
 - **Edit**: Copy **c**, Paste **p**, Paste Raw **r**, Select All **a**, Find **f**, Select Mode **m**,
-  Previous Prompt **v**, Next Prompt **n**, Scroll Command to Top **t**, Select Command Output **u**,
+  Previous Prompt **v**, Next Prompt **n**, Previous Failed Command **e**, Scroll Command to Top **t**, Select Command Output **u**,
   Copy Last Output **l**, Quick Select **q**, Font Bigger
   **b**, Font Smaller **s**, Font Reset **0**, Save Font Size as Default **d**, Witty Mode **w**.
 - In **Pane**, use Split Right **s**, Split Down **d**, Split with Profile **w**, Resize Panes **r**,
@@ -195,19 +195,21 @@ A selection larger than 63 MiB, made with the keyboard or the mouse, is not copi
 
 ## Shell commands and Quick Select
 
-Open **Edit**, the command palette or a terminal's right-click **Shell** submenu. All six actions
+Open **Edit**, the command palette or a terminal's right-click **Shell** submenu. All seven actions
 start without a shortcut. You can [bind keys](#remapping) for any of them.
 
 - **Previous Prompt** and **Next Prompt** jump between marked prompt rows. When you scroll back,
   the search starts from the top row. At the live screen it starts from the cursor or the prompt
   you just jumped to.
+- **Previous Failed Command** jumps the same way, but only to commands that
+  [failed](shell-integration.md#failed-commands).
 - **Scroll Command to Top** brings the current command's prompt as close to the top as history allows.
 - **Select Command Output** selects the marked output of the current command. Use **Ctrl+Shift+C**
   to put the selection on the clipboard.
 - **Copy Last Output** copies the output at the live cursor, stepping back one command at a new
   prompt. This works even while you browse older output.
 
-These five actions need shell integration that marks prompts and commands with OSC 133 or OSC 633.
+These six actions need shell integration that marks prompts and commands with OSC 133 or OSC 633.
 Witty can only use marks still in scrollback. An agent's activity panel has separate records.
 
 **Quick Select** labels visible links, paths, hashes and IP addresses with letters. Type the label
@@ -272,7 +274,7 @@ The menus are by noun.
 
 - **File**: New Window, [Git Client](workspaces.md#git-tabs), File Browser, Command Palette, Settings (the [Settings dialog](settings.md#the-settings-dialog), shown with
   its shortcut Ctrl+Comma), Close Window, Quit and End Everything.
-- **Edit**: Copy, Paste, Paste Raw, Select All, Find, Select Mode, Previous Prompt, Next Prompt, Scroll Command to Top,
+- **Edit**: Copy, Paste, Paste Raw, Select All, Find, Select Mode, Previous Prompt, Next Prompt, Previous Failed Command, Scroll Command to Top,
   Select Command Output, Copy Last Output, Quick Select, Font Bigger, Font Smaller, Font Reset, Save Font
   Size as Default, Witty Mode (checked while on).
 - **Pane** includes Split Right, Split Down, Split with Profile, Resize Panes,
@@ -357,7 +359,7 @@ Ctrl+Shift+2 and Ctrl+Shift+6 are how a US keyboard types Ctrl+@ (NUL; Emacs's s
 alternate file) in some terminals. While the second or sixth profile exists, Witty takes the chord; Ctrl+2 and Ctrl+6
 still send those keys. To give a chord back to programs, give the profile in that place its own `shortcut`.
 
-These actions have no shortcut until you bind one: `previous_prompt`, `next_prompt`,
+These actions have no shortcut until you bind one: `previous_prompt`, `next_prompt`, `previous_failed_command`,
 `scroll_command_to_top`, `select_command_output`, `copy_last_output`, `quick_select`, `paste_raw` (paste with control characters kept),
 `promote_scratch`, `stack_with`, `float_pane`, `pin_pane`, `dock_pane`, `broadcast_input`, `zoom_pane`, `swap_left`, `swap_right`, `swap_up`, `swap_down`, `promote_pane`, `move_tab_to_new_window`, `close_window`, `quit_all`, `resize_left`,
 `resize_right`, `resize_up`, `resize_down`, `close_tab`, `rename_tab`,

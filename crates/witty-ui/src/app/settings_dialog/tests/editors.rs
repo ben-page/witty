@@ -259,7 +259,7 @@ fn an_untouched_field_makes_no_edit() {
     let mut app = terminal_app(settings, None);
     for (label, background) in [
         ("Shell", "Scrollback"),
-        ("Open files in", "Shell integration"),
+        ("Open files in", "Editor runs in a tab"),
     ] {
         let at = field(&mut app, label).center();
         click(&mut app, big(), at);

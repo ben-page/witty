@@ -1,6 +1,6 @@
 //! Tests for resizing a grid.
 
-use super::super::{Cell, CellKind, LineOffset, MarkKinds, Point};
+use super::super::{Cell, CellKind, CommandRow, LineOffset, MarkKinds, Point};
 use super::*;
 use crate::config::Size;
 use crate::grid::History;
