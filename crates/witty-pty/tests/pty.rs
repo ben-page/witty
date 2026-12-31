@@ -433,17 +433,20 @@ fn blocked_writer(
 ) {
     let lifeline = Lifeline::new();
     let (sink, exited, _events) = TestSink::new();
-    // The holder is a subshell that ignores SIGHUP (the session leader's exit sends the
-    // foreground group one); its stdout and stderr are the slave. Neither it nor the shell ever
-    // reads the tty: both read the lifeline, so they end when the test does. The period ends
-    // the pid, so a half-parsed line is never taken for it.
+    // The holder ignores SIGHUP (the session leader's exit sends the foreground group one); its
+    // stdout and stderr are the slave. It prints its own pid once it ignores the signal: a pid the
+    // shell printed could be read, and the shell ended, before then. The `sh` it becomes keeps
+    // ignoring it, and `$$` there is its own pid (in a subshell, `$$` is the shell's). Neither it
+    // nor the shell ever reads the tty: both read the lifeline, so they end when the test does.
+    // The period ends the pid, so a half-parsed line is never taken for it.
     let trap = if shell_ignores_hup {
         "trap '' HUP; "
     } else {
         ""
     };
     let script = format!(
-        "stty -echo; {trap}(trap '' HUP; exec cat \"$1\") & echo \"holder=$!.\"; exec cat \"$1\""
+        "stty -echo; {trap}(trap '' HUP; exec sh -c 'echo \"holder=$$.\"; exec cat \"$1\"' sh \"$1\") & \
+         exec cat \"$1\""
     );
     let spec = SpawnSpec {
         shell: vec![
