@@ -1,13 +1,14 @@
-//! A minimal session-bus D-Bus client for Witty's tray helper (`witty-tray`) and for the windows' reads of the
-//! desktop's settings: bus addresses, SASL EXTERNAL authentication, the D-Bus wire format, and a [`Connection`]
-//! that makes calls, receives signals and exports objects.
+//! A minimal session-bus D-Bus client for Witty's tray helper (`witty-tray`), for the windows' reads of the
+//! desktop's settings, and for the server program's scopes: bus addresses, SASL EXTERNAL authentication, the D-Bus
+//! wire format, and a [`Connection`] that makes calls, receives signals and exports objects.
 //!
-//! This crate is used by the tray helper, and by the UI only through `witty-platform`'s feature `desktop-settings`
-//! (which only `witty-ui` enables), to read the desktop's settings from the settings portal ([`read_setting`]).
-//! It is never a dependency of the server or `witty-core` (ADR-0021, amended for #353). It depends on no other
-//! Witty crate and holds no product string: the caller supplies the uid to authenticate as and the application's
-//! identity ([`AppIdentity`]). Each desktop service's bus name, object path and capability strings are written here
-//! once; callers ask through this crate's functions.
+//! This crate is used by the tray helper; by the UI only through `witty-platform`'s feature `desktop-settings`
+//! (which only `witty-ui` enables), to read the desktop's settings from the settings portal ([`read_setting`]); and
+//! by the server program only through `witty-platform`, to ask systemd for scopes ([`start_scope`]). The
+//! `witty-server` crate and `witty-core` never depend on it (ADR-0021). It depends on no other Witty crate and holds
+//! no product string: the caller supplies the uid to authenticate as and the application's identity
+//! ([`AppIdentity`]). Each desktop service's bus name, object path and capability strings are written here once;
+//! callers ask through this crate's functions.
 //!
 //! The wire layer (`address`, `auth`, `value`, `wire`, `message`) is pure. Decoding treats every byte as hostile: a
 //! truncated frame, a huge length, deep nesting or a wrong-endian header is a [`DbusError`], never a panic, and no
@@ -46,6 +47,8 @@ mod settings;
 #[cfg(unix)]
 mod sni;
 mod sync;
+#[cfg(unix)]
+mod systemd;
 #[cfg(all(unix, feature = "testing"))]
 pub mod testing;
 mod token;
@@ -73,6 +76,8 @@ pub use rule::MatchRule;
 pub use settings::read_setting;
 #[cfg(unix)]
 pub use sni::{MAX_PIXMAP_SIZE, StatusNotifier, TrayEvent, TrayModel, tray_host_present};
+#[cfg(unix)]
+pub use systemd::{ScopeRequest, pid_on_bus, start_scope, unit_part_of};
 pub use value::{Signature, Value};
 pub use wire::{decode_body, encode_body};
 pub use witty_core::MAX_ACTIVATION_TOKEN;

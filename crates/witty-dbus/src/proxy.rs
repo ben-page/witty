@@ -7,18 +7,18 @@ use crate::{Connection, DbusError, Message, Signature, Value};
 
 /// The peer, object path and interface a family of calls goes to.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Proxy {
+pub(crate) struct Proxy<'a> {
     /// The well-known or unique name the call is addressed to.
     pub destination: &'static str,
     /// The object path.
-    pub path: &'static str,
+    pub path: &'a str,
     /// The interface whose member is called.
     pub interface: &'static str,
     /// How long [`Proxy::call`] waits for the reply.
     pub timeout: Duration,
 }
 
-impl Proxy {
+impl Proxy<'_> {
     /// The call to `member` with `body` of signature `signature`, addressed to this proxy.
     pub fn message(&self, member: &str, signature: Signature, body: Vec<Value>) -> Message {
         let mut m = Message::method_call(self.path, member);
@@ -52,7 +52,18 @@ impl Proxy {
 /// # Errors
 /// [`DbusError::Malformed`] when the reply holds no array, or an element is not a string.
 pub(crate) fn strings_of(reply: &Message, what: &'static str) -> Result<Vec<String>, DbusError> {
-    match reply.body.first() {
+    strings_in(reply.body.first(), what)
+}
+
+/// The strings of `value`, an `as`; `what` names it for the error.
+///
+/// # Errors
+/// [`DbusError::Malformed`] when `value` is not an array, or an element is not a string.
+pub(crate) fn strings_in(
+    value: Option<&Value>,
+    what: &'static str,
+) -> Result<Vec<String>, DbusError> {
+    match value {
         Some(Value::Array(_, items)) => items
             .iter()
             .map(|v| match v {

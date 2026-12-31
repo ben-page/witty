@@ -64,6 +64,8 @@ struct BusState {
     refuse_next_match: bool,
     /// Names `ListActivatableNames` reports after the bus's own.
     activatable: Vec<String>,
+    /// What `GetConnectionUnixProcessID` answers instead of this process's pid.
+    connection_pid: Option<u32>,
     /// Calls routed to a client and not yet answered: (caller's unique name, the call's serial) → the recipient's
     /// unique name.
     pending: HashMap<(String, u32), String>,
@@ -146,6 +148,12 @@ impl FakeBus {
     /// The fake never starts anything: an activatable name stays unowned until a client requests it.
     pub fn set_activatable(&self, names: &[&str]) {
         lock(&self.inner.state).activatable = names.iter().map(|&n| n.to_owned()).collect();
+    }
+
+    /// Makes `GetConnectionUnixProcessID` answer `pid`, as a bus in another pid namespace would, instead of this
+    /// process's pid.
+    pub fn set_connection_pid(&self, pid: u32) {
+        lock(&self.inner.state).connection_pid = Some(pid);
     }
 
     /// Writes `bytes` as they are to the client `to` (a unique or owned well-known name), for tests of how a

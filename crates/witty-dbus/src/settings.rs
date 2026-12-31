@@ -52,7 +52,7 @@ pub fn read_setting(
 }
 
 /// Calls to the settings portal, each waiting at most `timeout`.
-fn portal(timeout: Duration) -> Proxy {
+fn portal(timeout: Duration) -> Proxy<'static> {
     Proxy {
         destination: NAME,
         path: PATH,

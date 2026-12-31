@@ -1,0 +1,279 @@
+//! systemd's calls against a fake systemd on the in-process bus. What goes on the wire is written out here, not
+//! taken from the module's constants.
+
+use std::time::{Duration, Instant};
+
+use super::*;
+use crate::testing::{FakeBus, FakePeer};
+use crate::{Message, MessageType, Reply, Signature, Value};
+
+const WAIT: Duration = Duration::from_secs(5);
+const SYSTEMD: &str = "org.freedesktop.systemd1";
+const OBJECT: &str = "/org/freedesktop/systemd1";
+const UNIT_OBJECT: &str = "/org/freedesktop/systemd1/unit/app_2dterm_2escope";
+
+/// A systemd owning its bus name, whose manager object answers with `handler`.
+fn fake_systemd(
+    bus: &FakeBus,
+    handler: impl FnMut(&Message) -> Reply + Send + 'static,
+) -> FakePeer {
+    let peer = bus.peer(SYSTEMD);
+    peer.handle(OBJECT, handler);
+    peer
+}
+
+/// The reply to `StartTransientUnit`: the job's path.
+fn job() -> Reply {
+    Reply::Ok(
+        Signature::fixed("o"),
+        vec![Value::Path("/org/freedesktop/systemd1/job/1".into())],
+    )
+}
+
+fn refusal() -> Reply {
+    Reply::Error(
+        "org.freedesktop.DBus.Error.PropertyReadOnly".into(),
+        "Cannot set property OOMPolicy, or unknown property.".into(),
+    )
+}
+
+/// The method calls the bus routed to systemd.
+fn calls_to_systemd(bus: &FakeBus) -> Vec<Message> {
+    bus.log()
+        .into_iter()
+        .filter(|m| m.kind == MessageType::MethodCall && m.destination.as_deref() == Some(SYSTEMD))
+        .collect()
+}
+
+fn text(s: &str) -> Value {
+    Value::Str(s.to_owned())
+}
+
+fn strings(items: &[&str]) -> Value {
+    Value::Array(
+        Signature::fixed("s"),
+        items.iter().map(|s| text(s)).collect(),
+    )
+}
+
+fn property(name: &str, value: Value) -> Value {
+    Value::Struct(vec![text(name), Value::Variant(Box::new(value))])
+}
+
+/// The names of the properties a `StartTransientUnit` call carries, in order.
+fn property_names(call: &Message) -> Vec<String> {
+    let Some(Value::Array(_, properties)) = call.body.get(2) else {
+        panic!("no properties in {call:?}");
+    };
+    properties
+        .iter()
+        .map(|p| match p {
+            Value::Struct(fields) => match fields.first() {
+                Some(Value::Str(name)) => name.clone(),
+                other => panic!("no property name: {other:?}"),
+            },
+            other => panic!("not a property: {other:?}"),
+        })
+        .collect()
+}
+
+fn request(part_of: &[String]) -> ScopeRequest<'_> {
+    ScopeRequest {
+        name: "app-term.scope",
+        description: "A terminal",
+        pid: 4321,
+        part_of,
+    }
+}
+
+#[test]
+fn a_scope_is_asked_for_with_its_properties() {
+    let bus = FakeBus::new();
+    let _systemd = fake_systemd(&bus, |_| job());
+    let c = bus.connect();
+    let part_of = ["graphical-session.target".to_owned()];
+    start_scope(&c, &request(&part_of), WAIT).unwrap();
+
+    let calls = calls_to_systemd(&bus);
+    assert_eq!(calls.len(), 1);
+    let call = &calls[0];
+    assert_eq!(call.path.as_deref(), Some(OBJECT));
+    assert_eq!(
+        call.interface.as_deref(),
+        Some("org.freedesktop.systemd1.Manager")
+    );
+    assert_eq!(call.member.as_deref(), Some("StartTransientUnit"));
+    assert_eq!(call.signature.as_str(), "ssa(sv)a(sa(sv))");
+    assert_eq!(
+        call.body,
+        [
+            text("app-term.scope"),
+            text("fail"),
+            Value::Array(
+                Signature::fixed("(sv)"),
+                vec![
+                    property(
+                        "PIDs",
+                        Value::Array(Signature::fixed("u"), vec![Value::U32(4321)])
+                    ),
+                    property("Description", text("A terminal")),
+                    property("CollectMode", text("inactive-or-failed")),
+                    property("TimeoutStopUSec", Value::U64(10_000_000)),
+                    property("OOMPolicy", text("continue")),
+                    property("PartOf", strings(&["graphical-session.target"])),
+                ]
+            ),
+            Value::Array(Signature::fixed("(sa(sv))"), vec![]),
+        ]
+    );
+}
+
+#[test]
+fn an_empty_part_of_is_left_out() {
+    let bus = FakeBus::new();
+    let _systemd = fake_systemd(&bus, |_| job());
+    let c = bus.connect();
+    start_scope(&c, &request(&[]), WAIT).unwrap();
+    assert_eq!(
+        property_names(&calls_to_systemd(&bus)[0]),
+        [
+            "PIDs",
+            "Description",
+            "CollectMode",
+            "TimeoutStopUSec",
+            "OOMPolicy"
+        ]
+    );
+}
+
+#[test]
+fn a_refused_policy_is_tried_once_without_it() {
+    let bus = FakeBus::new();
+    let _systemd = fake_systemd(&bus, |m| {
+        if property_names(m).iter().any(|n| n == "OOMPolicy") {
+            refusal()
+        } else {
+            job()
+        }
+    });
+    let c = bus.connect();
+    let part_of = ["graphical-session.target".to_owned()];
+    start_scope(&c, &request(&part_of), WAIT).unwrap();
+
+    let calls = calls_to_systemd(&bus);
+    assert_eq!(calls.len(), 2);
+    assert_eq!(
+        property_names(&calls[1]),
+        [
+            "PIDs",
+            "Description",
+            "CollectMode",
+            "TimeoutStopUSec",
+            "PartOf"
+        ]
+    );
+}
+
+#[test]
+fn a_second_refusal_is_the_error() {
+    let bus = FakeBus::new();
+    let _systemd = fake_systemd(&bus, |_| refusal());
+    let c = bus.connect();
+    let started = start_scope(&c, &request(&[]), WAIT);
+    assert!(
+        matches!(&started, Err(DbusError::Remote { name, .. })
+            if name == "org.freedesktop.DBus.Error.PropertyReadOnly"),
+        "{started:?}"
+    );
+    assert_eq!(calls_to_systemd(&bus).len(), 2);
+}
+
+#[test]
+fn both_tries_share_one_timeout() {
+    let bus = FakeBus::new();
+    let limit = Duration::from_secs(2);
+    let mut asked = 0;
+    let _systemd = fake_systemd(&bus, move |_| {
+        asked += 1;
+        if asked > 1 {
+            return Reply::Ignore;
+        }
+        std::thread::sleep(Duration::from_millis(1500));
+        refusal()
+    });
+    let c = bus.connect();
+    let started = Instant::now();
+    let asked_for = start_scope(&c, &request(&[]), limit);
+    let took = started.elapsed();
+    assert!(
+        matches!(asked_for, Err(DbusError::Timeout(_))),
+        "{asked_for:?}"
+    );
+    // A timeout of its own for the second try would end at 3.5 s or later.
+    assert!(
+        took < limit + Duration::from_secs(1),
+        "gave up after {took:?}"
+    );
+}
+
+#[test]
+fn part_of_is_read_from_the_units_object() {
+    let bus = FakeBus::new();
+    let systemd = fake_systemd(&bus, |_| {
+        Reply::Ok(Signature::fixed("o"), vec![Value::Path(UNIT_OBJECT.into())])
+    });
+    systemd.handle(UNIT_OBJECT, |_| {
+        Reply::Ok(
+            Signature::fixed("v"),
+            vec![Value::Variant(Box::new(strings(&[
+                "graphical-session.target",
+                "app.slice",
+            ])))],
+        )
+    });
+    let c = bus.connect();
+    assert_eq!(
+        unit_part_of(&c, 4321, WAIT).unwrap(),
+        ["graphical-session.target", "app.slice"]
+    );
+
+    let calls = calls_to_systemd(&bus);
+    assert_eq!(calls.len(), 2);
+    let (find, get) = (&calls[0], &calls[1]);
+    assert_eq!(find.path.as_deref(), Some(OBJECT));
+    assert_eq!(
+        find.interface.as_deref(),
+        Some("org.freedesktop.systemd1.Manager")
+    );
+    assert_eq!(find.member.as_deref(), Some("GetUnitByPID"));
+    assert_eq!(find.signature.as_str(), "u");
+    assert_eq!(find.body, [Value::U32(4321)]);
+    assert_eq!(get.path.as_deref(), Some(UNIT_OBJECT));
+    assert_eq!(
+        get.interface.as_deref(),
+        Some("org.freedesktop.DBus.Properties")
+    );
+    assert_eq!(get.member.as_deref(), Some("Get"));
+    assert_eq!(get.signature.as_str(), "ss");
+    assert_eq!(
+        get.body,
+        [text("org.freedesktop.systemd1.Unit"), text("PartOf")]
+    );
+}
+
+#[test]
+fn pid_on_bus_is_the_buss_answer() {
+    let bus = FakeBus::new();
+    let c = bus.connect();
+    assert_eq!(pid_on_bus(&c, WAIT).unwrap(), std::process::id());
+    let asked = bus
+        .log()
+        .into_iter()
+        .find(|m| m.member.as_deref() == Some("GetConnectionUnixProcessID"))
+        .expect("the bus was asked");
+    assert_eq!(asked.destination.as_deref(), Some("org.freedesktop.DBus"));
+    assert_eq!(asked.body, [text(c.unique_name())]);
+
+    bus.set_connection_pid(7);
+    assert_eq!(pid_on_bus(&c, WAIT).unwrap(), 7);
+}

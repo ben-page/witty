@@ -31,7 +31,7 @@ fn call(c: &Connection, member: &str, body: Vec<Value>) -> Result<Message, DbusE
     c.call(bus_method(member, body), BUS_CALL_TIMEOUT)
 }
 
-fn first_u32(reply: &Message) -> Result<u32, DbusError> {
+pub(crate) fn first_u32(reply: &Message) -> Result<u32, DbusError> {
     match reply.body.first() {
         Some(Value::U32(v)) => Ok(*v),
         _ => Err(DbusError::Malformed("a bus reply without its u32")),

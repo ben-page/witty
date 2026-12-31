@@ -102,6 +102,7 @@ impl BusInner {
                     ),
                 }
             }
+            Some("GetConnectionUnixProcessID") => self.connection_pid(sender, msg, &arg),
             Some("ListActivatableNames") => {
                 let names = std::iter::once(BUS_NAME.to_owned())
                     .chain(lock(&self.state).activatable.iter().cloned())
@@ -127,6 +128,24 @@ impl BusInner {
                 sender,
                 error_name::UNKNOWN_METHOD,
                 "not on the fake bus",
+            ),
+        }
+    }
+
+    /// The pid of the connection named `name`: every client is this process, unless a test says otherwise.
+    fn connection_pid(&self, sender: &str, msg: &Message, name: &str) {
+        let pid = {
+            let state = lock(&self.state);
+            let known = state.clients.contains_key(name) || state.names.contains_key(name);
+            known.then(|| state.connection_pid.unwrap_or_else(std::process::id))
+        };
+        match pid {
+            Some(pid) => self.reply(msg, sender, vec![Value::U32(pid)], "u"),
+            None => self.error(
+                msg,
+                sender,
+                "org.freedesktop.DBus.Error.NameHasNoOwner",
+                "no owner",
             ),
         }
     }
