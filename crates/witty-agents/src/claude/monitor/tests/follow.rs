@@ -48,7 +48,6 @@ fn an_unnamed_process_is_followed_while_its_session_file_exists() {
     assert_eq!(m.handle(AgentInput::Tick), vec![read(PIDFILE)]);
 }
 
-/// A file left by an earlier process with the same pid names nothing.
 /// The session file says what the agent does. A version that doesn't is never taken for an idle one.
 #[test]
 fn the_session_file_says_whether_the_agent_is_idle() {
@@ -74,6 +73,7 @@ fn the_session_file_says_whether_the_agent_is_idle() {
     assert_eq!(told(""), no);
 }
 
+/// A file left by an earlier process with the same pid names nothing.
 #[test]
 fn a_session_file_from_a_reused_pid_is_ignored() {
     let (mut m, _) = start(Detection::ByProcess, Some(claude(42)));

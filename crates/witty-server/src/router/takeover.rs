@@ -33,8 +33,9 @@
 //!   once waits in the socket's queue for the new server), and `Released` sent (bounded); the router then ends
 //!   without dropping anything (`RouterEnd::HandedOver`), and the process exits 4 (`SERVER_HANDED_OVER`): no
 //!   terminal is ended, no other state saved, a tab still waiting for its placement is not placed, and what was held is
-//!   dropped, but a click that keeps agents from exchanging messages, which those saves have (the new server closes a program this one reaped meanwhile, from its pidfd; a held orphan is one of the
-//!   terminals it took from the keeper, so only the copies here go).
+//!   dropped, but a click that keeps agents from exchanging messages, which those saves have (the new server closes a
+//!   program this one reaped meanwhile, from its pidfd; a held orphan is one of the terminals it took from the keeper,
+//!   so only the copies here go).
 //!
 //! Every stage before `Ready` is bounded by `Intervals::takeover_wait` (`TAKEOVER_STATE_WAIT`), from the request to the
 //! state part sent, then to `Ready`. An abort (a bound passing, the new server's `Abort`, the channel closing or

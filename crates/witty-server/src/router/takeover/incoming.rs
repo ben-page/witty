@@ -4,9 +4,10 @@
 //! disk), takes the terminals from the keeper and reports them; on the router's word it says `Ready`, waits for
 //! `Released`, then for the listeners (those handed over, or its own, bound once the older server has exited), and,
 //! holding them, installs this build's shell integration scripts and reads the messages between agents and the user's
-//! answers about them, reporting each step ([`TakeoverMsg::Incoming`]). The older server's `Abort` ends the takeover wherever it comes; a channel it
-//! closed without one, its process gone after `Ready`, counts as `Released`. Its reads block: the router bounds each
-//! stage and shuts the channel down when a bound passes or it gives up, which ends a read here at once.
+//! answers about them, reporting each step ([`TakeoverMsg::Incoming`]). The older server's `Abort` ends the takeover
+//! wherever it comes; a channel it closed without one, its process gone after `Ready`, counts as `Released`. Its reads
+//! block: the router bounds each stage and shuts the channel down when a bound passes or it gives up, which ends a read
+//! here at once.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;

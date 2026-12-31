@@ -555,7 +555,8 @@ impl Router {
         self.takeover.is_active() || self.takeover.replaying()
     }
 
-    /// Gives the notices that are due, and notes the agents that nothing can give one to. Not while an upgrade runs: the other server gives them.
+    /// Gives the notices that are due, and notes the agents that nothing can give one to. Not while an upgrade runs:
+    /// the other server gives them.
     pub(super) fn run_notices(&mut self) {
         if self.hands_over() {
             return;

@@ -1,6 +1,6 @@
 # 0055. The upgrade as built
 
-- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516, #520, #523); revised 2026-12-15 (#577, #580, #661, #646, #644, #660, #669, #604, #671, #674, #647, #658); revised 2026-12-16 (#185, #412); revised 2026-12-17 (#695, #703); revised 2026-12-30 (#136)
+- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516, #520, #523); revised 2026-12-15 (#577, #580, #661, #646, #644, #660, #669, #604, #671, #674, #647, #658); revised 2026-12-16 (#185, #412); revised 2026-12-17 (#695, #703); revised 2026-12-30 and 2026-12-31 (#136)
 - Date: 2026-12-13
 - Deciders: owner, Claude session
 
@@ -65,13 +65,14 @@ what is saved each workspace's, tab's and terminal's id, which every restore kee
   (step 4), and the new window offers End Old Terminals… (Restart Now…'s stop and start, after a confirmation listing
   the terminals) and Keep Old Build.
 - **Input typed or pasted that a terminal took before the upgrade began is never cut off; what reaches the old server
-  once it has begun is held, replayed after an abort and dropped on success (#510), but for clicks that
-  keep agents from exchanging messages (#136).** The old server first tells every window `Upgrading`, so each shows the overlay while it waits, and writes the mouse releases owed for presses
-  already lost. It then waits for every terminal's writer to have written the input it holds
-  (`TerminalIo::input_waiting`), pauses the readers, and waits for the writers again, for anything queued while a
-  reader parked; both waits share one deadline. Waiting before the pause lets a program that blocks on writing its
-  echo, as a line editor does, read what it was sent while its output is still read. A terminal still holding input
-  at the deadline aborts the upgrade, since what waits in a writer would be lost when the old server exits.
+  once it has begun is held, replayed after an abort and dropped on success (#510), but for clicks that keep agents from
+  exchanging messages (#136).** The old server first tells every window `Upgrading`, so each shows the overlay while it
+  waits, and writes the mouse releases owed for presses already lost. It then waits for every terminal's writer to have
+  written the input it holds (`TerminalIo::input_waiting`), pauses the readers, and waits for the writers again, for
+  anything queued while a reader parked; both waits share one deadline. Waiting before the pause lets a program that
+  blocks on writing its echo, as a line editor does, read what it was sent while its output is still read. A terminal
+  still holding input at the deadline aborts the upgrade, since what waits in a writer would be lost when the old server
+  exits.
 - **A scroll or a resize still waiting for its terminal as the upgrade begins is held, not waited for (#412).** These
   run on the session of the window that asked, under the terminal's lock. Once the readers are paused, and before any
   screen is read, the old server has every one that has not run wait where it is, first in its window's session; one
