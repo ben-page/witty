@@ -3,6 +3,8 @@
 # PATH and a stub target/release/latency-probe that logs its arguments, so nothing builds, no window opens and no
 # screencast dialog can appear.
 # Run: bash scripts/tests/perf-latency.test.sh   (prints PASS/FAIL per test and `Passed: N, Failed: M`; exits non-zero on any failure)
+# `ok` and `bad` always succeed (SC2015), and the stub expands its own variables (SC2016).
+# shellcheck disable=SC2015,SC2016
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 TMP="$(mktemp -d)"
@@ -17,7 +19,7 @@ bad() { FAIL=$((FAIL+1)); FAILED+=("$1"); echo "FAIL $1: $2"; }
 REPO="$TMP/repo"; TOOLS="$TMP/tools"; BIN="$TMP/bin"
 mkdir -p "$REPO/target/release" "$TOOLS/tools/bin" "$BIN" "$TMP/tmp"
 git -C "$REPO" init -q -b main
-cp -r "$HERE/scripts" "$REPO/"; rm -rf "$REPO/scripts/tests"
+cp -R "$HERE/scripts" "$REPO/"; rm -rf "$REPO/scripts/tests"
 : >"$TOOLS/tools/bin/alacritty"
 printf '#!/bin/sh\n:\n' >"$BIN/cargo"
 printf '#!/bin/sh\nfor a in "$@"; do printf "%%s\\n" "$a"; done >>"$PROBE_ARGS"\n' >"$REPO/target/release/latency-probe"

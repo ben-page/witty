@@ -38,6 +38,8 @@
 # Extra arguments are passed to `latency-probe compare`.
 # Exit codes: the probe's (0 pass, 1 gate failed, 2 error, 130 cancelled);
 # if a build fails, cargo's exit code (usually 101).
+# bench-common.sh is sourced only in subshells, so what it sets stays there.
+# shellcheck disable=SC2031
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
