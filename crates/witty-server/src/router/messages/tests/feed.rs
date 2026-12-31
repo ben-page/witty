@@ -668,7 +668,7 @@ fn a_question_follows_an_agent_that_becomes_another() {
         let mut rig = Rig::new();
         let old = rig.agent(CLAUDE, 3, "Old map");
         rig.process(old, None);
-        let (a, b, _c) = asking(&mut rig);
+        let (a, b, mut c) = asking(&mut rig);
         subscribe(&mut rig, 2, true);
         assert_eq!(
             feed(&mut rig, 2)[0].pairs[0].asking,
@@ -712,6 +712,21 @@ fn a_question_follows_an_agent_that_becomes_another() {
             ids.iter().all(|id| [1, other].contains(id)),
             "{joined}: {ids:?}"
         );
+
+        // The user's Yes sends the message, from and to the agents as they are now.
+        let yes = Duration::from_secs(4);
+        let reply = rig.answer(&mut c, "accept", yes, at(5000));
+        assert!(
+            matches!(reply, ControlReply::Sent { .. }),
+            "{joined}: {reply:?}"
+        );
+        assert_eq!(rig.h.r.needs_you_count(), 0, "{joined}");
+        let last = feed(&mut rig, 2).pop().expect("a part");
+        assert_eq!(last.pairs, [], "{joined}");
+        let sent = last.messages.last().expect("the message");
+        let ends = if joined == "receiver" { (2, 1) } else { (1, 3) };
+        assert_eq!((sent.from.id, sent.to.id), ends, "{joined}");
+        assert_eq!(rig.read(b).len(), 1, "{joined}");
     }
 }
 
