@@ -20,7 +20,9 @@ use witty_core::{
 };
 
 use super::terminal::MAX_STEPS;
-use super::{AgentHostConfig, HostMsg, HostThread, Registered, SLOW_STEP, normalise_roots};
+use super::{
+    AgentHostConfig, HostMessaging, HostMsg, HostThread, Registered, SLOW_STEP, normalise_roots,
+};
 use crate::service::AgentCmd;
 
 #[test]
@@ -260,6 +262,7 @@ fn presence_host(dirs: &[&str]) -> HostThread {
         Arc::new(ChanSink(unbounded().0)),
         Box::new(Presence),
         AgentHostConfig::default(),
+        HostMessaging::off(),
     )
 }
 
@@ -373,6 +376,7 @@ fn host_with(
         Arc::new(ChanSink(tx)),
         Box::new(Scripted),
         cfg,
+        HostMessaging::off(),
     );
     let c = clock.clone();
     h.clock = Box::new(move || c.now());
@@ -719,6 +723,7 @@ fn the_slice_is_the_poll_interval() {
         Arc::new(ChanSink(tx)),
         Box::new(Scripted),
         cfg,
+        HostMessaging::off(),
     );
     assert_eq!(h.budget.slice, MS);
 }
@@ -795,15 +800,21 @@ fn the_host_meets_the_agent_service_contract() {
         Arc::new(ChanSink(tx)),
         Box::new(Scripted),
         AgentHostConfig::default(),
+        HostMessaging::off(),
     )
     .unwrap();
     let expected = ExpectedService {
         plan: Some(plan),
         resume: Some(vec!["claude".into(), "--resume=s-42".into()]),
         hooks: true,
+        control: true,
         ..ExpectedService::default()
     };
     agent_service_conformance(&*service, dir.path(), &expected);
+    assert!(matches!(
+        events.recv_timeout(Duration::from_secs(5)).unwrap(),
+        AgentEvent::Messaging { on: false, .. }
+    ));
     assert_eq!(
         events.recv_timeout(Duration::from_secs(5)).unwrap(),
         AgentEvent::Detected {
@@ -829,12 +840,14 @@ fn service_conformance_runs_for_codex() {
         Arc::new(ChanSink(tx)),
         Box::new(Scripted),
         AgentHostConfig::default(),
+        HostMessaging::off(),
     )
     .unwrap();
     let expected = ExpectedService {
         adapter: AdapterId::new("codex").unwrap(),
         argv: vec!["codex".into()],
         hooks: true,
+        control: true,
         ..ExpectedService::default()
     };
     assert_eq!(request_for(&expected).argv, ["codex"]);
@@ -878,6 +891,7 @@ fn a_matched_process_can_open_and_change_its_lock_after_detection() {
         Arc::new(ChanSink(tx)),
         Box::new(LateLock(turn.clone())),
         AgentHostConfig::default(),
+        HostMessaging::off(),
     );
     start(&mut h, 1);
     assert!(has_monitor(&h, 1));

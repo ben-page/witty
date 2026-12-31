@@ -23,7 +23,7 @@ use common::{
     Call, ClientOptions, FakeContext, FakeLog, LIVENESS, TestClient, TestServer, leaves,
     poll_until, script,
 };
-use witty_agents::{AgentHost, AgentHostConfig, SystemProcesses};
+use witty_agents::{AgentHost, AgentHostConfig, HostMessaging, SystemProcesses};
 use witty_core::{
     ContextKey, LayoutStore, SavedLayout, SessionId, SessionRecord, SessionStore, StoreError,
     UnixSeconds,
@@ -183,6 +183,7 @@ impl Older {
                 Arc::new(cfg.inbox.agent_events()),
                 Box::new(SystemProcesses::default()),
                 AgentHostConfig::default(),
+                HostMessaging::off(),
             )
             .expect("the agent host");
             cfg.agents = host;

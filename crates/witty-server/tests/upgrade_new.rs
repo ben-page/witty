@@ -931,6 +931,7 @@ fn a_new_server_says_it_can_hand_over_once_it_took_over() {
             Arc::new(cfg.inbox.agent_events()),
             Box::new(witty_agents::SystemProcesses::default()),
             witty_agents::AgentHostConfig::default(),
+            witty_agents::HostMessaging::off(),
         )
         .expect("the agent host");
     });

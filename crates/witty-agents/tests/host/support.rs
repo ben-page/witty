@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use witty_agents::{
     AgentCmd, AgentHost, AgentHostConfig, AgentService, ClaudeCodeAdapter, ClaudeConfig,
-    GenericAdapter,
+    GenericAdapter, HostMessaging,
 };
 use witty_core::TerminalId;
 use witty_core::{
@@ -319,6 +319,7 @@ pub(crate) fn start_boxed(
         Arc::new(ChanSink(tx)),
         procs,
         cfg,
+        HostMessaging::off(),
     )
     .unwrap();
     Host {
@@ -474,6 +475,11 @@ pub(crate) fn backups(dir: &Path, stem: &str) -> Vec<PathBuf> {
 
 pub(crate) fn is_notice(ev: &AgentEvent) -> bool {
     matches!(ev, AgentEvent::Notice(_))
+}
+
+/// How the host says at start whether a kind of agent exchanges messages.
+pub(crate) fn is_messaging(ev: &AgentEvent) -> bool {
+    matches!(ev, AgentEvent::Messaging { .. })
 }
 
 pub(crate) fn is_process(ev: &AgentEvent) -> bool {

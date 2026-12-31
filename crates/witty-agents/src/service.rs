@@ -2,10 +2,14 @@
 //! [`AgentEvent`](witty_core::AgentEvent)s through an [`AgentSink`](witty_core::AgentSink).
 
 use std::os::fd::OwnedFd;
+use std::path::Path;
+use std::sync::Arc;
 
 use witty_core::TerminalId;
 use witty_core::{AdapterId, AgentSessionId, ConsentChoiceCore, LaunchPlan, LaunchRequest};
 use witty_platform::Listener;
+
+use crate::control::ControlSink;
 
 /// A fact or request the server sends the agent host.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -110,4 +114,16 @@ pub trait AgentService: Send + Sync {
         drop(listener);
         false
     }
+    /// Serves the socket for the agents' calls at `path` from now on (ADR-0022): every call reaches `sink`. `false`
+    /// (logged) when it already serves one, or the socket cannot be bound. The default serves none. Callable on the
+    /// router thread: it binds a socket and starts a thread.
+    fn listen_control(&self, path: &Path, sink: Arc<dyn ControlSink>) -> bool {
+        let _ = (path, sink);
+        false
+    }
+    /// Stops serving the agents' calls and removes the socket file, for an upgrade: every connection closes, and the
+    /// new server can bind the path once this returns. Does nothing without such a socket. The default has none.
+    ///
+    /// Can wait more than a second for peers that do not read, so never call it on the router thread.
+    fn release_control(&self) {}
 }

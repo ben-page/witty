@@ -281,7 +281,9 @@ fn activity_snapshot_follows_a_moved_tab() {
 #[test]
 fn only_direct_interactive_codex_profiles_get_the_graphics_hint() {
     use std::sync::Arc;
-    use witty_agents::{AgentHost, AgentHostConfig, CodexAdapter, GenericAdapter, SystemProcesses};
+    use witty_agents::{
+        AgentHost, AgentHostConfig, CodexAdapter, GenericAdapter, HostMessaging, SystemProcesses,
+    };
 
     let state = tempfile::tempdir().expect("state");
     let (server, spawner) = common::TestServer::scripted_with(|cfg| {
@@ -295,6 +297,7 @@ fn only_direct_interactive_codex_profiles_get_the_graphics_hint() {
             Arc::new(cfg.inbox.agent_events()),
             Box::new(SystemProcesses::default()),
             AgentHostConfig::default(),
+            HostMessaging::off(),
         )
         .expect("agent host");
     });

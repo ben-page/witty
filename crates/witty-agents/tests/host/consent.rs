@@ -121,6 +121,7 @@ fn consent_add_needs_a_pending_question() {
         adapter: AdapterId::new(CLAUDE_CODE_ID).unwrap(),
         choice: ConsentChoiceCore::Add,
     };
+    h.expect("Messaging", is_messaging);
     h.send(add.clone());
     let seen = h.barrier();
     assert!(seen.is_empty(), "{seen:?}");

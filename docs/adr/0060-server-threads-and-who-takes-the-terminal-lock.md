@@ -50,6 +50,7 @@ tray helper.
 | `witty-ctx-probe`, `witty-ctx-reap` | Calls that may hang on a dead disk: file checks, and the reaping of a killed `git`. The context thread stops waiting for them; with 16 stuck it starts no more | The context thread lets go of it, or, once given up, the call returns; the process is reaped |
 | `witty-agents` | The agent adapters' work (ADR-0019) | The server lets go of it |
 | `witty-agents-hooks`, `witty-agents-hook` | The hook socket; one thread per hook line, 64 at most, 2 s each | As above; the line is read |
+| `witty-agents-wake` | One command that tells an agent that a message waits for it (ADR-0022), 4 at most, 10 s each | The command ends, or is killed |
 | `witty-config-watch` | Rereading a changed `config.toml`; the `notify` crate has a thread of its own beside it | The server's end |
 | `witty-installed` | Looking up installed agents and shells at startup and on request, one scan at a time | The router drops the request channel and any active scan finishes |
 | `witty-keeper-link-read`, `witty-keeper-link-write` | The socket to the keeper | The connection's end |
@@ -206,3 +207,4 @@ writing to sockets. The others:
   another window and get it back without knowing. It then does not send its size again, and the terminal can keep
   the other window's.”
 - 2026-12-20 added the discovery worker to the table. The login shell and filesystem lookups run off the router.
+- 2026-12-30 (#136) added the threads that wake agents to the table.

@@ -3,13 +3,18 @@
 
 use std::os::unix::net::UnixListener;
 use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
 
 use witty_core::{
     AdapterId, AgentSessionId, ConsentChoiceCore, LaunchPlan, LaunchRequest, TerminalId,
 };
 use witty_platform::listen_at;
 
-use crate::{AgentCmd, AgentService, CLAUDE_CODE_ID};
+use crate::{
+    AgentCmd, AgentService, CLAUDE_CODE_ID, Caller, ConnectionId, ControlCall, ControlClient,
+    ControlReply, ControlRequest, ControlSink,
+};
 
 /// What the fixture offers for a launch. The default offers no agent services.
 pub struct ExpectedService {
@@ -23,6 +28,8 @@ pub struct ExpectedService {
     pub resume: Option<Vec<String>>,
     /// Whether this service can take over a hook socket.
     pub hooks: bool,
+    /// Whether this service serves the agents' calls.
+    pub control: bool,
 }
 
 impl Default for ExpectedService {
@@ -33,6 +40,7 @@ impl Default for ExpectedService {
             plan: None,
             resume: None,
             hooks: false,
+            control: false,
         }
     }
 }
@@ -53,11 +61,11 @@ pub fn request_for(expected: &ExpectedService) -> LaunchRequest {
 }
 
 /// Exercise a service started without a hook socket. Supply a fresh private
-/// directory for both listeners. Returns the commands sent in order, for
+/// directory for its sockets. Returns the commands sent in order, for
 /// fixtures that record them. Resume is last for the restore panic fixture.
 ///
 /// # Panics
-/// On an incorrect plan, hook socket transition or resume command.
+/// On an incorrect plan, hook or control socket transition or resume command.
 pub fn agent_service_conformance(
     service: &impl AgentService,
     dir: &Path,
@@ -120,7 +128,59 @@ pub fn agent_service_conformance(
     assert!(service.copy_hook_listener().is_none());
     assert!(service.release_hooks().is_none());
 
+    control_conformance(service, dir, expected.control);
+
     let session = AgentSessionId::new("s-42").expect("session id");
     assert_eq!(service.resume_command(adapter, &session), expected.resume);
     commands
+}
+
+/// Answers every call with an empty list.
+struct Lists;
+
+impl ControlSink for Lists {
+    fn call(&self, call: ControlCall) {
+        let _ = call.reply.send(ControlReply::Agents { agents: Vec::new() });
+    }
+
+    fn undelivered(&self, _connection: ConnectionId) {}
+}
+
+/// Asserts that the service serves the agents' calls while it listens and no longer, and can start again: an upgrade that
+/// fails goes back to the server that had let go of the socket. One that serves none refuses.
+fn control_conformance(service: &impl AgentService, dir: &Path, serves: bool) {
+    // Nothing to stop.
+    service.release_control();
+    let path = dir.join("control.sock");
+    let other = dir.join("second-control.sock");
+    for round in 0..2 {
+        assert_eq!(
+            service.listen_control(&path, Arc::new(Lists)),
+            serves,
+            "round {round}"
+        );
+        assert!(
+            !service.listen_control(&other, Arc::new(Lists)),
+            "one control socket at a time"
+        );
+        assert!(!other.exists());
+        assert_eq!(path.exists(), serves);
+        if serves {
+            let mut client =
+                ControlClient::connect(&path, Duration::ZERO).expect("the control socket");
+            let caller = Caller {
+                adapter: CLAUDE_CODE_ID.into(),
+                terminal: Some(41),
+                thread: None,
+            };
+            client
+                .send(&ControlRequest::List { caller })
+                .expect("a call");
+            let reply = client.recv().expect("a reply");
+            assert_eq!(reply, ControlReply::Agents { agents: Vec::new() });
+        }
+        service.release_control();
+        assert!(!path.exists(), "the socket file goes with the listener");
+        assert!(ControlClient::connect(&path, Duration::ZERO).is_err());
+    }
 }

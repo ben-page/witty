@@ -1,5 +1,5 @@
 //! The Witty server's services, composed in one place: the git context host,
-//! the agent host with its adapters, consent store and hook socket, and the
+//! the agent host with its adapters, consent stores and hook socket, and the
 //! shell integration folder.
 //!
 //! `witty-server` (`src/main.rs`) runs them, and so does
@@ -18,13 +18,15 @@ pub mod takeover_faults;
 #[cfg(feature = "test-hooks")]
 pub mod test_hooks;
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::Context;
 use witty_agents::{
     AgentHost, AgentHostConfig, AgentHostError, AgentService, AntigravityAdapter,
-    ClaudeCodeAdapter, ClaudeConfig, CodexAdapter, GenericAdapter, SystemProcesses,
+    ClaudeCodeAdapter, ClaudeConfig, CodexAdapter, GenericAdapter, HostMessaging, SystemProcesses,
+    SystemRunner, system_ancestors,
 };
 use witty_context::{GitProvider, HostConfig, HostSpawner};
 use witty_core::{AgentAdapter, ContextSpawner};
@@ -75,7 +77,7 @@ pub enum ShellIntegration {
 pub struct Composition {
     /// The runtime folder: the hook socket and the shell integration folder go here.
     pub runtime: PathBuf,
-    /// The state folder: the consent store goes here.
+    /// The state folder: the consent stores go here.
     pub state: PathBuf,
     /// Claude Code's config folder and hook command ([`hook_command`]);
     /// `None` for no Claude Code adapter. An empty hook command leaves the
@@ -140,7 +142,7 @@ pub struct Services {
 
 /// Builds the server's services as `c` says: the shell integration folder in
 /// `c.runtime`, installed now or later as `c.shell_integration` says, the agent
-/// host (Claude Code, Codex, Antigravity and generic adapters, the consent store in `c.state`, the
+/// host (Claude Code, Codex, Antigravity and generic adapters, the consent stores in `c.state`, the
 /// hook socket in `c.runtime`, bound now or given later as `c.hook_socket`
 /// says) and the git context host.
 ///
@@ -218,7 +220,7 @@ pub fn registered_adapters(
 }
 
 /// Starts the agent host with the [`registered_adapters`] for `c`,
-/// the consent store in `c.state`, the hook socket in `c.runtime`, and
+/// the consent stores in `c.state`, the hook socket in `c.runtime`, and
 /// `events` as its sink. Returns the service and the hook socket's path for
 /// the terminals' environment; with no host (under [`OnFailure::RunWithout`]: logged, and
 /// terminals then run without agent features) the service does nothing and
@@ -237,6 +239,7 @@ fn start_agents(
             Arc::new(events.clone()),
             Box::new(SystemProcesses::default()),
             AgentHostConfig::default(),
+            messaging(&c.state),
         )
     };
     if c.hook_socket == HookSocket::Later {
@@ -255,6 +258,18 @@ fn start_agents(
         Some((host, socket)) => (host, socket),
         None => (Arc::new(NoAgents), None),
     })
+}
+
+/// What the agent host needs for messages between agents: the user's answers in `state`, and this server's environment
+/// for the commands that wake agents. A variable that is not UTF-8 is left out.
+fn messaging(state: &Path) -> HostMessaging {
+    let utf8 = |(k, v): (OsString, OsString)| Some((k.into_string().ok()?, v.into_string().ok()?));
+    HostMessaging {
+        consent: Box::new(JsonConsentStore::messaging(state)),
+        runner: Arc::new(SystemRunner),
+        env: std::env::vars_os().filter_map(utf8).collect(),
+        ancestors: system_ancestors(),
+    }
 }
 
 /// Starts the agent host through `start` with the hook socket at `socket`.
@@ -581,6 +596,7 @@ mod tests {
                 Arc::new(RouterInbox::new().agent_events()),
                 Box::new(SystemProcesses::default()),
                 AgentHostConfig::default(),
+                HostMessaging::off(),
             )
         };
         let unbindable = dir.path().join("missing-dir").join(HOOK_SOCKET);

@@ -6,7 +6,8 @@
 //! answers back as [`AgentInput`](witty_core::AgentInput)s. The [`AgentHost`] is the one
 //! thread that does that I/O, takes hook events from the hook socket, and writes an adapter's
 //! global integration after the user's consent. The server sees it as an [`AgentService`] and
-//! hears from it through an [`AgentSink`](witty_core::AgentSink). This crate depends on `witty-core` and
+//! hears from it through an [`AgentSink`](witty_core::AgentSink). It also has an agent told that messages wait for it,
+//! with the agent's own command ([`AgentCmd::Wake`]), run by a [`CommandRunner`]. This crate depends on `witty-core` and
 //! `witty-platform` only, never on the server, protocol or UI.
 //!
 //! Beside the hook socket, the [`ControlListener`] serves the socket through which agents message each other
@@ -84,7 +85,9 @@ pub use control::{
 };
 pub use generic::GenericAdapter;
 pub use hook_listener::{HOOK_LINE_MAX, hook_line};
-pub use host::{AgentHost, AgentHostConfig, AgentHostError};
+pub use host::{
+    AgentHost, AgentHostConfig, AgentHostError, CommandRunner, HostMessaging, SystemRunner,
+};
 pub use processes::{SystemProcesses, system_ancestors};
 pub use service::{AgentCmd, AgentService};
 

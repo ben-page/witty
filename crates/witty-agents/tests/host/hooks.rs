@@ -124,6 +124,7 @@ fn hook_for_an_unknown_terminal_is_ignored_and_host_drop_removes_socket() {
     let fx = fixture();
     let socket = fx.dir.path().join("hooks.sock");
     let mut h = fx.start(&MemStore::default(), Some(socket.clone()), procs("bash"));
+    h.expect("Messaging", is_messaging);
     let mut s = UnixStream::connect(&socket).unwrap();
     s.write_all(hook_line(77, "s-x").as_bytes()).unwrap();
     drop(s);

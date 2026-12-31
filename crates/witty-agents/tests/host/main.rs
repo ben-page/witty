@@ -19,3 +19,4 @@ mod scripted;
 mod settings;
 mod settings_guards;
 mod support;
+mod wake;

@@ -2,7 +2,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crossbeam_channel::{Sender, unbounded};
-use witty_agents::{AgentCmd, AgentHost, AgentService, CLAUDE_CODE_ID, GenericAdapter};
+use witty_agents::{
+    AgentCmd, AgentHost, AgentService, CLAUDE_CODE_ID, GenericAdapter, HostMessaging,
+};
 use witty_core::{AdapterId, ConsentChoiceCore, ForegroundProcess, LaunchRequest, ProcessLookup};
 use witty_core::{AgentEvent, AgentSink};
 
@@ -237,6 +239,7 @@ fn a_sink_that_panics_on_the_notice_does_not_abort_the_process() {
         Arc::new(PanicOnNotice(tx)),
         Box::new(PanicProcs),
         SHORT,
+        HostMessaging::off(),
     )
     .unwrap();
     host.send(AgentCmd::TerminalStarted {

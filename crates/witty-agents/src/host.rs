@@ -1,17 +1,19 @@
 //! The agent host: one thread (`witty-agents`) that detects agents, runs their monitors, does
-//! every file read and watch they ask for, takes hook events, and asks for and performs the
-//! consented settings write.
+//! every file read and watch they ask for, takes hook events, asks for and performs the
+//! consented settings write, and has agents told that messages wait for them.
 //!
 //! The server talks to it through [`AgentService`] and hears back through an [`AgentSink`];
 //! nothing here runs on the router, a PTY reader or the render loop.
 
 mod background;
 mod budget;
+mod command;
 mod consent;
 mod foreground;
 mod terminal;
 #[cfg(test)]
 mod tests;
+mod wake;
 
 use std::collections::{HashMap, VecDeque};
 use std::io;
@@ -25,16 +27,20 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, Sender, never, select, tick, unbounded};
 use witty_core::TerminalId;
 use witty_core::{
-    AdapterId, AgentAdapter, AgentInput, AgentSessionId, ConsentChoiceCore, DetectContext,
-    Detection, LaunchPlan, LaunchRequest, MonitorContext,
+    AdapterId, AgentAdapter, AgentInput, AgentSessionId, CallerId, ConsentChoiceCore,
+    DetectContext, Detection, LaunchPlan, LaunchRequest, MonitorContext,
 };
 use witty_core::{AgentEvent, AgentSink, ConsentState, ConsentStore, ProcessLookup};
 use witty_platform::{FileStamp, Listener, PlatformError};
 
 use self::budget::Budget;
+pub use self::command::{CommandRunner, SystemRunner};
 use self::consent::Consent;
 use self::foreground::Groups;
 use self::terminal::{Agent, Driven, HookSource, Pace, Terminal, drive, resume, start};
+pub use self::wake::HostMessaging;
+use self::wake::{Done, WAKE_LIMIT, Wakes, allowed};
+use crate::control::{Ancestors, ControlListener, ControlSink};
 use crate::files::{Watch, confine};
 use crate::guard::guarded;
 use crate::hook_listener::HOOK_LINE_TIMEOUT;
@@ -68,11 +74,13 @@ pub struct AgentHostConfig {
     pub tick_interval: Duration,
     /// How long a hook peer has to send its whole line.
     pub hook_line_timeout: Duration,
+    /// How long a command that wakes an agent may take, before it is killed.
+    pub wake_limit: Duration,
 }
 
 impl AgentHostConfig {
     /// A configuration polling every `poll_interval`, ticking every `tick_interval`, and giving a
-    /// hook peer `hook_line_timeout` for its line.
+    /// hook peer `hook_line_timeout` for its line. A command that wakes an agent has 10 s.
     #[must_use]
     pub const fn new(
         poll_interval: Duration,
@@ -83,12 +91,13 @@ impl AgentHostConfig {
             poll_interval,
             tick_interval,
             hook_line_timeout,
+            wake_limit: WAKE_LIMIT,
         }
     }
 }
 
 impl Default for AgentHostConfig {
-    /// Polls every 250 ms, ticks every 2 s and gives a hook peer 2 s for its line.
+    /// Polls every 250 ms, ticks every 2 s, and gives a hook peer 2 s for its line and a wake command 10 s.
     fn default() -> Self {
         Self::new(POLL_INTERVAL, TICK_INTERVAL, HOOK_LINE_TIMEOUT)
     }
@@ -127,6 +136,9 @@ pub(crate) struct Registered {
     /// a NUL or climbs above `/` is dropped. None if reading them panicked.
     pub(crate) roots: Arc<[PathBuf]>,
     open_dirs: Vec<String>,
+    /// How its agents exchange messages: how a caller is identified, and whether they wait for notices themselves.
+    /// `None` if they cannot.
+    messaging: Option<(CallerId, bool)>,
 }
 
 /// `roots` normalised ([`lexical`]) once, so a read or watch compares against them as they are.
@@ -163,6 +175,10 @@ impl Registered {
             .into_iter()
             .filter_map(|dir| confine(&roots, &dir)?.into_os_string().into_string().ok())
             .collect();
+        let messaging = guarded("messaging", || {
+            adapter.messaging().map(|m| (m.caller(), m.waits()))
+        })
+        .flatten();
         Some(Self {
             adapter,
             id,
@@ -170,6 +186,7 @@ impl Registered {
             icon,
             roots,
             open_dirs,
+            messaging,
         })
     }
 
@@ -209,7 +226,7 @@ pub(crate) enum HostMsg {
     Stop,
 }
 
-/// The running agent host. Dropping the last handle stops its thread and its hook socket.
+/// The running agent host. Dropping the last handle stops its thread, its hook socket and its control socket.
 pub struct AgentHost {
     tx: Sender<HostMsg>,
     adapters: Vec<Registered>,
@@ -217,13 +234,16 @@ pub struct AgentHost {
     hook_line_timeout: Duration,
     /// `None` without a hook socket, and once an upgrade released it.
     hooks: Mutex<Option<HookListener>>,
+    ancestors: Ancestors,
+    /// `None` until `listen_control`, and again once an upgrade released it.
+    control: Mutex<Option<ControlListener>>,
 }
 
 impl AgentHost {
     /// Starts the host thread, and the hook socket at `hook_socket` if given. Foreground
     /// processes come from `processes` (the composition root passes
     /// [`SystemProcesses`](crate::SystemProcesses); a test fakes it) and the intervals from `cfg`.
-    /// An interval under 1 ms is raised to 1 ms.
+    /// An interval under 1 ms is raised to 1 ms. `messaging` is what messages between agents need.
     ///
     /// # Errors
     /// [`AgentHostError::Listen`] if the hook socket cannot be bound (another server holds it);
@@ -235,14 +255,23 @@ impl AgentHost {
         sink: Arc<dyn AgentSink>,
         processes: Box<dyn ProcessLookup>,
         cfg: AgentHostConfig,
+        messaging: HostMessaging,
     ) -> Result<Arc<Self>, AgentHostError> {
         let (tx, rx) = unbounded();
         let hook_line_timeout = cfg.hook_line_timeout.max(MIN_INTERVAL);
         let hooks = hook_socket
             .map(|p| HookListener::start(&p, tx.clone(), hook_line_timeout))
             .transpose()?;
+        let ancestors = Arc::clone(&messaging.ancestors);
         let adapters: Vec<Registered> = adapters.into_iter().filter_map(Registered::read).collect();
-        let host = HostThread::new(adapters.clone(), consent, Arc::clone(&sink), processes, cfg);
+        let host = HostThread::new(
+            adapters.clone(),
+            consent,
+            Arc::clone(&sink),
+            processes,
+            cfg,
+            messaging,
+        );
         thread::Builder::new()
             .name(THREAD_NAME.to_owned())
             .spawn(move || run_guarded(host, &rx, &*sink))
@@ -255,6 +284,8 @@ impl AgentHost {
             adapters,
             hook_line_timeout,
             hooks: Mutex::new(hooks),
+            ancestors,
+            control: Mutex::new(None),
         }))
     }
 }
@@ -340,6 +371,36 @@ impl AgentService for AgentHost {
             }
         }
     }
+
+    fn listen_control(&self, path: &Path, sink: Arc<dyn ControlSink>) -> bool {
+        let mut control = self.control.lock().unwrap_or_else(PoisonError::into_inner);
+        if control.is_some() {
+            tracing::warn!("a second control socket was asked for; the first one stays");
+            return false;
+        }
+        match ControlListener::start(path, Arc::clone(&self.ancestors), sink) {
+            Ok(l) => {
+                *control = Some(l);
+                true
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "no control socket: agents cannot message each other");
+                false
+            }
+        }
+    }
+
+    fn release_control(&self) {
+        // Taken first, so that the lock is not held while this waits.
+        let control = self
+            .control
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(control) = control {
+            control.release();
+        }
+    }
 }
 
 /// The host thread's clock: read before and after each monitor step.
@@ -361,6 +422,9 @@ struct HostThread {
     cfg: AgentHostConfig,
     budget: Budget,
     clock: Clock,
+    /// The adapters whose agents may exchange messages.
+    messaging_on: Vec<AdapterId>,
+    wakes: Wakes,
 }
 
 /// Puts `terminal` at the back of `waiting` if a drive left it work; a terminal already there
@@ -374,6 +438,8 @@ fn wait_behind(waiting: &mut VecDeque<TerminalId>, terminal: TerminalId, driven:
 /// What woke the host loop.
 enum Wake {
     Msg(Result<HostMsg, crossbeam_channel::RecvError>),
+    /// A command that wakes an agent ended.
+    Woken(Done),
     Poll,
     Tick,
     /// Nothing: a terminal has inputs waiting.
@@ -387,6 +453,7 @@ impl HostThread {
         sink: Arc<dyn AgentSink>,
         processes: Box<dyn ProcessLookup>,
         cfg: AgentHostConfig,
+        messaging: HostMessaging,
     ) -> Self {
         let open_file_dirs = adapters
             .iter()
@@ -406,6 +473,8 @@ impl HostThread {
                 slow_step: SLOW_STEP,
             },
             clock: Box::new(Instant::now),
+            messaging_on: allowed(&*messaging.consent),
+            wakes: Wakes::new(messaging.runner, messaging.env, cfg.wake_limit),
         }
     }
 
@@ -431,6 +500,8 @@ impl HostThread {
             tick(self.cfg.tick_interval.max(MIN_INTERVAL)),
             never(),
         );
+        let woken = self.wakes.done();
+        self.announce_messaging();
         loop {
             // Polls run for monitors and for programs in their recheck window; ticks for monitors,
             // for unrecognised programs (looking for an `exec`), for shells in front (looking
@@ -452,12 +523,14 @@ impl HostThread {
             let event = if self.deferred.is_empty() {
                 select! {
                     recv(rx) -> msg => Wake::Msg(msg),
+                    recv(woken) -> done => done.map_or(Wake::Deferred, Wake::Woken),
                     recv(poll) -> _ => Wake::Poll,
                     recv(wake) -> _ => Wake::Tick,
                 }
             } else {
                 select! {
                     recv(rx) -> msg => Wake::Msg(msg),
+                    recv(woken) -> done => done.map_or(Wake::Deferred, Wake::Woken),
                     recv(poll) -> _ => Wake::Poll,
                     recv(wake) -> _ => Wake::Tick,
                     default => Wake::Deferred,
@@ -466,6 +539,10 @@ impl HostThread {
             let go_on = match event {
                 Wake::Msg(Ok(msg)) => self.on_msg(msg),
                 Wake::Msg(Err(_)) => false,
+                Wake::Woken(done) => {
+                    self.on_woken(done);
+                    true
+                }
                 Wake::Poll => {
                     self.recheck_foregrounds();
                     self.poll_watches();
@@ -574,12 +651,7 @@ impl HostThread {
             }
             AgentCmd::Consent { adapter, choice } => self.on_consent(&adapter, choice),
             AgentCmd::ConsentDropped { adapter } => self.consent.dropped(&adapter),
-            // No adapter has a way to be woken, so none is announced as having one.
-            AgentCmd::Wake { terminal, session } => self.sink.event(AgentEvent::WakeFailed {
-                terminal,
-                session,
-                why: "this agent cannot be woken".to_owned(),
-            }),
+            AgentCmd::Wake { terminal, session } => self.wake(terminal, session),
         }
     }
 

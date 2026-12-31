@@ -1,0 +1,582 @@
+//! Telling an agent that messages wait for it, by running its own command.
+
+use std::fs;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
+use witty_agents::{
+    AgentCmd, AgentHost, AgentHostConfig, ClaudeCodeAdapter, ClaudeConfig, CodexAdapter,
+    CommandRunner, GenericAdapter, HostMessaging, SystemRunner,
+};
+use witty_core::{
+    AdapterId, AgentAdapter, AgentEvent, AgentSessionId, CallerId, ConsentState, ConsentStore,
+    ForegroundProcess, MESSAGE_NOTICE, StoreError,
+};
+
+use crate::support::*;
+
+/// One command the host runs; the test answers it.
+struct Run {
+    argv: Vec<String>,
+    env: Vec<(String, String)>,
+    limit: Duration,
+    answer: Sender<Result<String, String>>,
+}
+
+impl Run {
+    fn succeeds(self) {
+        self.answer.send(Ok(String::new())).unwrap();
+    }
+
+    fn fails(self, why: &str) {
+        self.answer.send(Err(why.into())).unwrap();
+    }
+
+    fn env(&self, name: &str) -> Option<&str> {
+        let mut found = self.env.iter().filter(|(k, _)| k == name);
+        let value = found.next().map(|(_, v)| v.as_str());
+        assert!(found.next().is_none(), "{name} is given twice");
+        value
+    }
+
+    /// The thread it tells.
+    fn thread(&self) -> &str {
+        &self.argv[3]
+    }
+}
+
+/// Hands each command to the test and waits for its answer.
+struct Asks(Sender<Run>);
+
+impl CommandRunner for Asks {
+    fn run(
+        &self,
+        argv: &[String],
+        env: &[(String, String)],
+        limit: Duration,
+    ) -> Result<String, String> {
+        let (answer, answered) = bounded(1);
+        let run = Run {
+            argv: argv.to_vec(),
+            env: env.to_vec(),
+            limit,
+            answer,
+        };
+        self.0.send(run).unwrap();
+        // A test that ended answers no more.
+        answered.recv().unwrap_or_else(|_| Err("gone".into()))
+    }
+}
+
+const FIRST: &str = "bbbb0002-bbbb-4bbb-8bbb-0000000000a1";
+const SECOND: &str = "bbbb0002-bbbb-4bbb-8bbb-0000000000a2";
+
+/// The Codex sessions the tests' terminals show by name: `one` and `two`.
+fn codex_home(dir: &Path) {
+    let row = |id: &str, name: &str| format!("{{\"id\":\"{id}\",\"thread_name\":\"{name}\"}}\n");
+    let rows = row(FIRST, "one") + &row(SECOND, "two");
+    fs::write(dir.join("session_index.jsonl"), rows).unwrap();
+}
+
+struct Rig {
+    host: Host,
+    procs: FakeProcs,
+    runs: Receiver<Run>,
+    dir: tempfile::TempDir,
+}
+
+/// A host that knows Codex, whose server has the environment `env`.
+fn rig_with(env: &[(&str, &str)]) -> Rig {
+    let dir = tempfile::tempdir().unwrap();
+    codex_home(dir.path());
+    let procs = procs("bash");
+    let (tx, runs) = unbounded();
+    let codex = CodexAdapter::new(Some(dir.path().into()));
+    let messaging = HostMessaging {
+        runner: Arc::new(Asks(tx)),
+        env: env
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect(),
+        ..HostMessaging::off()
+    };
+    let host = start_messaging(vec![Arc::new(codex)], messaging, procs.clone(), SHORT);
+    Rig {
+        host,
+        procs,
+        runs,
+        dir,
+    }
+}
+
+fn rig() -> Rig {
+    rig_with(&[])
+}
+
+fn start_messaging(
+    mut adapters: Vec<Arc<dyn AgentAdapter>>,
+    messaging: HostMessaging,
+    procs: FakeProcs,
+    cfg: AgentHostConfig,
+) -> Host {
+    adapters.push(Arc::new(GenericAdapter::new()));
+    let (tx, rx) = unbounded();
+    let service = AgentHost::start(
+        adapters,
+        Box::new(MemStore::default()),
+        None,
+        Arc::new(ChanSink(tx)),
+        Box::new(procs),
+        cfg,
+        messaging,
+    )
+    .unwrap();
+    Host {
+        service,
+        rx,
+        next_barrier: 1000,
+    }
+}
+
+/// The Codex process of terminal `n`.
+fn codex(n: u64) -> ForegroundProcess {
+    process(9000 + u32::try_from(n).unwrap(), "codex")
+}
+
+impl Rig {
+    /// Codex process `p` runs in front of terminal `n`, which shows session `name`.
+    fn codex_in(&self, n: u64, p: ForegroundProcess, name: &str, id: &str) {
+        let pid = p.pid;
+        self.procs.put(p);
+        self.host.send(AgentCmd::TerminalStarted {
+            terminal: t(n),
+            cwd: None,
+            profile_adapter: None,
+        });
+        self.front(n, pid, false);
+        self.shows(n, name, id);
+    }
+
+    fn front(&self, n: u64, pid: u32, shell: bool) {
+        self.host.send(AgentCmd::Foreground {
+            terminal: t(n),
+            pid: Some(pid),
+            shell,
+        });
+    }
+
+    fn shows(&self, n: u64, name: &str, id: &str) {
+        self.host.send(AgentCmd::TerminalTitle {
+            terminal: t(n),
+            title: format!("{name} | project"),
+        });
+        self.host.expect("the session", |e| session(e, id));
+    }
+
+    fn wake(&self, n: u64, id: &str) {
+        self.host.send(AgentCmd::Wake {
+            terminal: t(n),
+            session: AgentSessionId::new(id).unwrap(),
+        });
+    }
+
+    fn run(&self) -> Run {
+        self.runs.recv_timeout(WAIT).unwrap()
+    }
+
+    /// The next failure told: its terminal, session and reason.
+    fn failure(&self) -> (u64, String, String) {
+        let ev = self.host.expect("a failure", is_failure);
+        let AgentEvent::WakeFailed {
+            terminal,
+            session,
+            why,
+        } = ev
+        else {
+            unreachable!()
+        };
+        (terminal.get(), session.to_string(), why)
+    }
+
+    /// Neither a command nor a failure came of what was sent so far.
+    fn nothing_more(&mut self) {
+        let seen = self.host.barrier();
+        assert!(!seen.iter().any(is_failure), "{seen:?}");
+        // A command starts on a thread of its own, which could still be on its way.
+        let run = self.runs.recv_timeout(Duration::from_millis(100));
+        assert!(run.is_err(), "an unexpected command");
+    }
+}
+
+fn is_failure(ev: &AgentEvent) -> bool {
+    matches!(ev, AgentEvent::WakeFailed { .. })
+}
+
+#[test]
+fn codex_is_woken_with_its_uuid() {
+    let mut r = rig_with(&[
+        ("LANG", "C.UTF-8"),
+        ("PATH", "/usr/bin"),
+        ("HOME", "/home/server"),
+        ("CODEX_HOME", "/home/server/.codex"),
+        ("WITTY_TERMINAL_ID", "7"),
+        ("WITTY_HOOK_SOCKET", "/run/hooks.sock"),
+    ]);
+    let program = r.dir.path().join("codex");
+    fs::write(&program, "").unwrap();
+    let program = program.to_str().unwrap().to_owned();
+    let home = r.dir.path().to_str().unwrap().to_owned();
+    let env = [
+        ("CODEX_HOME", home.as_str()),
+        ("PATH", "/opt/node/bin:/usr/bin"),
+        ("HOME", "/home/agent"),
+        ("SECRET", "x"),
+    ];
+    let p = ForegroundProcess {
+        exe: Some(program.clone()),
+        env: env.map(|(k, v)| (k.into(), v.into())).to_vec(),
+        ..codex(1)
+    };
+    r.codex_in(1, p, "one", FIRST);
+    r.wake(1, FIRST);
+    let run = r.run();
+    assert_eq!(
+        run.argv,
+        [
+            &program,
+            "queue",
+            "--thread",
+            FIRST,
+            "--message",
+            MESSAGE_NOTICE
+        ]
+    );
+    let mut given = run.env.clone();
+    given.sort();
+    let expected = [
+        ("CODEX_HOME", home.as_str()),
+        ("HOME", "/home/agent"),
+        ("LANG", "C.UTF-8"),
+        ("PATH", "/opt/node/bin:/usr/bin"),
+    ];
+    assert_eq!(
+        given,
+        expected.map(|(k, v)| (k.to_owned(), v.to_owned())),
+        "the server's, but for what the agent's process has and what is Witty's own"
+    );
+    assert_eq!(run.limit, Duration::from_secs(10));
+    run.succeeds();
+    r.nothing_more();
+}
+
+/// The agent's process has no `CODEX_HOME`: the server's own says nothing about that agent.
+#[test]
+fn a_variable_the_agent_does_not_have_is_not_the_servers() {
+    let r = rig_with(&[("CODEX_HOME", "/home/server/.codex"), ("PATH", "/usr/bin")]);
+    r.codex_in(1, codex(1), "one", FIRST);
+    r.wake(1, FIRST);
+    let run = r.run();
+    assert_eq!(run.env("CODEX_HOME"), None);
+    assert_eq!(run.env("PATH"), Some("/usr/bin"));
+}
+
+/// An update can move or remove the file that the running agent was started from.
+#[test]
+fn a_program_that_is_gone_is_looked_up_by_its_name() {
+    let r = rig();
+    let p = ForegroundProcess {
+        exe: Some("/no/such/folder/codex".into()),
+        ..codex(1)
+    };
+    r.codex_in(1, p, "one", FIRST);
+    r.wake(1, FIRST);
+    assert_eq!(r.run().argv[0], "codex");
+}
+
+#[test]
+fn a_failed_command_is_tried_once_more_then_reported() {
+    let mut r = rig();
+    r.codex_in(1, codex(1), "one", FIRST);
+    r.wake(1, FIRST);
+    r.run().fails("busy");
+    let again = r.run();
+    assert_eq!(again.thread(), FIRST);
+    again.fails("still busy");
+    let told = (1, FIRST.to_owned(), "still busy".to_owned());
+    assert_eq!(r.failure(), told);
+    r.nothing_more();
+
+    r.wake(1, FIRST);
+    r.run().fails("busy");
+    r.run().succeeds();
+    r.nothing_more();
+}
+
+#[test]
+fn a_slow_command_does_not_hold_up_another_terminal() {
+    let r = rig();
+    r.codex_in(1, codex(1), "one", FIRST);
+    r.codex_in(2, codex(2), "two", SECOND);
+    r.wake(1, FIRST);
+    let slow = r.run();
+    r.wake(2, SECOND);
+    let other = r.run();
+    assert_eq!((slow.thread(), other.thread()), (FIRST, SECOND));
+    other.succeeds();
+    slow.succeeds();
+}
+
+#[test]
+fn at_most_four_commands_run_at_once_and_the_rest_wait_their_turn() {
+    let mut r = rig();
+    for n in 1..=6 {
+        r.codex_in(n, codex(n), "one", FIRST);
+    }
+    for n in 1..=6 {
+        r.wake(n, FIRST);
+    }
+    // A second notice for one that still waits is the same notice.
+    r.wake(6, FIRST);
+    let mut running: Vec<Run> = (0..4).map(|_| r.run()).collect();
+    r.nothing_more();
+    running.pop().unwrap().succeeds();
+    running.push(r.run());
+    r.nothing_more();
+    running.pop().unwrap().succeeds();
+    running.push(r.run());
+    for run in running {
+        run.succeeds();
+    }
+    r.nothing_more();
+}
+
+/// `/new` in Codex: the process runs another session. The sender hears of it, and nothing runs for the old one.
+#[test]
+fn a_session_the_agent_left_is_not_woken() {
+    let mut r = rig();
+    r.codex_in(1, codex(1), "one", FIRST);
+    r.shows(1, "two", SECOND);
+    r.wake(1, FIRST);
+    let (terminal, session, why) = r.failure();
+    assert_eq!((terminal, session.as_str()), (1, FIRST));
+    assert!(why.contains("session"), "{why}");
+    r.nothing_more();
+}
+
+#[test]
+fn a_wake_for_an_agent_that_was_replaced_is_dropped() {
+    let mut r = rig();
+    r.codex_in(1, codex(1), "one", FIRST);
+    // While its command runs, and before one starts.
+    r.wake(1, FIRST);
+    let run = r.run();
+    r.procs.put(codex(2));
+    r.front(1, codex(2).pid, false);
+    r.host.barrier();
+    run.fails("no such thread");
+    r.wake(1, FIRST);
+    r.nothing_more();
+
+    r.host.send(AgentCmd::TerminalEnded { terminal: t(1) });
+    r.wake(1, FIRST);
+    r.nothing_more();
+}
+
+/// Its process ended and the server has not said so yet.
+#[test]
+fn an_agent_that_is_gone_is_not_woken() {
+    let mut r = rig();
+    r.codex_in(1, codex(1), "one", FIRST);
+    r.procs.put(ForegroundProcess {
+        start_ticks: 99,
+        ..codex(1)
+    });
+    r.wake(1, FIRST);
+    r.nothing_more();
+}
+
+#[test]
+fn an_agent_stopped_behind_the_shell_is_still_woken() {
+    let r = rig();
+    r.codex_in(1, codex(1), "one", FIRST);
+    r.front(1, std::process::id(), true);
+    r.wake(1, FIRST);
+    assert_eq!(r.run().thread(), FIRST);
+}
+
+/// How the host says at start which agents exchange messages.
+fn announced(consent: Box<dyn ConsentStore>) -> Vec<(String, bool, CallerId, bool)> {
+    let messaging = HostMessaging {
+        consent,
+        ..HostMessaging::off()
+    };
+    let claude = ClaudeCodeAdapter::new(ClaudeConfig {
+        config_dir: "/no/such/.claude".into(),
+        hook_command: Vec::new(),
+    });
+    let adapters: Vec<Arc<dyn AgentAdapter>> =
+        vec![Arc::new(claude), Arc::new(CodexAdapter::new(None))];
+    let mut h = start_messaging(adapters, messaging, procs("bash"), SHORT);
+    let told = h.barrier().into_iter().map(|e| match e {
+        AgentEvent::Messaging {
+            adapter,
+            on,
+            caller,
+            waits,
+        } => (adapter.to_string(), on, caller, waits),
+        other => panic!("{other:?}"),
+    });
+    told.collect()
+}
+
+/// Its file was damaged.
+struct Broken;
+
+impl ConsentStore for Broken {
+    fn load(&self) -> Result<Vec<(AdapterId, ConsentState)>, StoreError> {
+        Err(StoreError::Corrupt("moved aside".into()))
+    }
+    fn save(&self, _: &[(AdapterId, ConsentState)]) -> Result<(), StoreError> {
+        panic!("the host writes no answer about messages")
+    }
+}
+
+#[test]
+fn messages_are_on_only_with_a_stored_yes() {
+    let said = |claude, codex| {
+        vec![
+            ("claude-code".to_owned(), claude, CallerId::Terminal, true),
+            ("codex".to_owned(), codex, CallerId::Session, false),
+        ]
+    };
+    let id = |id| AdapterId::new(id).unwrap();
+    let store = |items| Box::new(MemStore(Arc::new(Mutex::new(items))));
+    assert_eq!(announced(store(vec![])), said(false, false));
+    let answers = vec![
+        (id("codex"), ConsentState::Added),
+        (id("claude-code"), ConsentState::Never),
+    ];
+    assert_eq!(announced(store(answers)), said(false, true));
+
+    assert_eq!(announced(Box::new(Broken)), said(false, false));
+}
+
+/// Runs `script` in a shell, with `env`.
+fn sh(script: &str, env: &[(&str, &str)], limit: Duration) -> Result<String, String> {
+    let argv = ["/bin/sh", "-c", script].map(str::to_owned);
+    let env: Vec<_> = env
+        .iter()
+        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+        .collect();
+    SystemRunner.run(&argv, &env, limit)
+}
+
+/// Whether process `pid` still runs: not gone, and no zombie.
+fn runs(pid: u32) -> bool {
+    fs::read_to_string(format!("/proc/{pid}/stat"))
+        .is_ok_and(|s| !s.rsplit(") ").next().unwrap_or_default().starts_with('Z'))
+}
+
+/// The default limit is ten seconds (`codex_is_woken_with_its_uuid`); here it is short.
+#[test]
+fn a_command_that_hangs_is_killed_after_ten_seconds() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("pids");
+    let script = format!(
+        "/bin/sleep 1000 & echo $$ $! > '{}'; echo half; wait",
+        file.display()
+    );
+    let mut limit = Duration::from_millis(200);
+    // On a loaded machine the shell may not get that far in time.
+    let pids: Vec<u32> = loop {
+        let why = sh(&script, &[], limit).unwrap_err();
+        assert!(why.contains("did not finish"), "{why}");
+        let written = fs::read_to_string(&file).unwrap_or_default();
+        if written.ends_with('\n') {
+            break written
+                .split_whitespace()
+                .map(|p| p.parse().unwrap())
+                .collect();
+        }
+        limit *= 2;
+        assert!(limit < WAIT, "the shell wrote no pids");
+    };
+    assert_eq!(pids.len(), 2);
+    assert!(
+        !Path::new(&format!("/proc/{}", pids[0])).exists(),
+        "the command itself is reaped"
+    );
+    let deadline = Instant::now() + WAIT;
+    while runs(pids[1]) {
+        assert!(Instant::now() < deadline, "what it started still runs");
+        std::thread::yield_now();
+    }
+}
+
+/// A command can leave a daemon behind that keeps its output open. That is not waited for, and it lives on.
+#[test]
+fn what_a_finished_command_leaves_running_is_left_alone() {
+    let out = sh("/bin/sleep 1000 & echo $!", &[], WAIT).unwrap();
+    let pid: u32 = out.trim().parse().unwrap();
+    assert!(runs(pid));
+    let kill = std::process::Command::new("kill").arg(out.trim()).status();
+    assert!(kill.unwrap().success());
+}
+
+#[test]
+fn a_command_gets_the_given_environment_alone_and_no_input() {
+    assert!(std::env::var_os("CARGO_MANIFEST_DIR").is_some());
+    let script = r#"read -r line; printf '%s' "$CARGO_MANIFEST_DIR$GIVEN$line""#;
+    assert_eq!(sh(script, &[("GIVEN", "yes")], WAIT).unwrap(), "yes");
+}
+
+#[test]
+fn a_program_named_without_a_folder_is_found_on_the_given_path() {
+    let dir = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink("/bin/sh", dir.path().join("wakes")).unwrap();
+    let argv = ["wakes", "-c", "echo found"].map(str::to_owned);
+    let path = dir.path().to_str().unwrap().to_owned();
+    let out = SystemRunner.run(&argv, &[("PATH".into(), path)], WAIT);
+    assert_eq!(out.unwrap(), "found\n");
+}
+
+#[test]
+fn a_flood_of_output_is_read_and_cut() {
+    let flood = "/usr/bin/head -c 3000000 /dev/zero";
+    let out = sh(flood, &[], WAIT).unwrap();
+    assert!(!out.is_empty() && out.len() <= 64 * 1024, "{}", out.len());
+    let why = sh(&format!("{flood} | /usr/bin/tr '\\0' x; exit 1"), &[], WAIT).unwrap_err();
+    assert!(why.len() < 512, "{}", why.len());
+}
+
+#[test]
+fn a_failure_says_in_one_short_line_why() {
+    let error = "Error: failed to queue: no rollout found for thread id x (code -32603)";
+    let script = format!("echo warning >&2; echo '{error}' >&2; echo '  at more' >&2; exit 1");
+    assert_eq!(
+        sh(&script, &[], WAIT).unwrap_err(),
+        "sh: failed to queue: no rollout found for thread id x (code -32603)"
+    );
+    assert_eq!(
+        sh("echo; echo first; echo second; exit 1", &[], WAIT).unwrap_err(),
+        "sh: first"
+    );
+    assert_eq!(sh("exit 7", &[], WAIT).unwrap_err(), "sh failed (exit 7)");
+    let killed = sh("kill -9 $$", &[], WAIT).unwrap_err();
+    assert!(killed.starts_with("sh failed ("), "{killed}");
+
+    // A program from before it had the command answers with its usage.
+    let old = sh(
+        "echo \"error: unexpected argument '--thread' found\" >&2; exit 2",
+        &[],
+        WAIT,
+    );
+    let old = old.unwrap_err();
+    assert!(old.contains("'sh -c'") && old.contains("Updating"), "{old}");
+
+    let argv = ["/no/such/codex", "queue"].map(str::to_owned);
+    let missing = SystemRunner.run(&argv, &[], WAIT).unwrap_err();
+    assert_eq!(missing, "codex was not found");
+}

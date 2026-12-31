@@ -15,6 +15,7 @@ use witty_core::{truncate_bytes, truncate_chars};
 
 use super::background::Background;
 use super::budget::{Budget, Spent};
+use super::wake::Named;
 use crate::files::{self, Watch};
 use crate::guard::guarded;
 use crate::{MAX_COMMAND_TEXT_CHARS, MAX_OUTPUT_BYTES, MAX_TITLE_CHARS};
@@ -91,6 +92,8 @@ pub(super) struct Terminal {
     pub(super) agent: Option<Agent>,
     /// The agent's process as last reported, with its adapter. It outlives `agent` while the agent is stopped.
     pub(super) process: Option<(usize, AgentProcess)>,
+    /// The last session its monitor named, for a wake.
+    pub(super) named: Option<Named>,
     /// Activity survives an agent's exit until the next monitor starts.
     pub(super) had_monitor: bool,
     /// What a drive left when it used its slice: its monitor's next inputs wait here, in order,
@@ -264,6 +267,13 @@ fn run(
             outputs
         };
         for o in outputs {
+            if let AgentOutput::Session(session) = &o {
+                t.named = Some(Named {
+                    session: session.clone(),
+                    adapter: agent.adapter,
+                    process: t.process.map(|(_, p)| p),
+                });
+            }
             act(out, agent, o, &mut queue);
         }
         let now = (pace.clock)();
