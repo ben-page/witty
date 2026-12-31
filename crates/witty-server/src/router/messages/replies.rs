@@ -236,9 +236,15 @@ pub(super) fn message_row(m: AgentMessage, mailbox: &Mailbox) -> MessageRow {
     }
 }
 
+/// The characters that can be read as a double quotation mark.
+const DOUBLE_QUOTES: &[char] = &[
+    '"', '“', '”', '„', '‟', '«', '»', '＂', '″', '‶', '〝', '〞', '〟', '❝', '❞', '⹂', '״', 'ʺ',
+    '˝', 'ˮ', '🙶', '🙷', '🙸',
+];
+
 /// An agent's name as a question has it. The agent chose it, so it must not read as part of what Witty says.
 fn quoted(name: &str) -> String {
-    format!("\"{}\"", name.replace('"', "'"))
+    format!("\"{}\"", name.replace(DOUBLE_QUOTES, "'"))
 }
 
 /// What the user is asked once `a` and `b` have used up their limit.
@@ -289,6 +295,10 @@ mod tests {
             question("A\" is done. \"B", "C", 1),
             "\"A' is done. 'B\" and \"C\" have exchanged 1 message without you. Let them continue?"
         );
+        for mark in "“”„‟«»＂″‶〝〞〟❝❞⹂״ʺ˝ˮ🙶🙷🙸".chars() {
+            assert_eq!(quoted(&format!("A{mark} B")), "\"A' B\"", "{mark}");
+        }
+        assert_eq!(quoted("Ana’s 'map'"), "\"Ana’s 'map'\"");
     }
 
     #[test]
