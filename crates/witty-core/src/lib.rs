@@ -23,6 +23,7 @@ mod notify;
 mod pacer;
 mod panic_text;
 mod ports;
+mod program;
 mod saved;
 mod session;
 mod status;
@@ -90,6 +91,7 @@ pub use ports::{
     MailboxStore, MessagingAnswer, MessagingAnswers, MessagingStore, NewerOnce, ProcessClock,
     ProcessLookup, SessionStore, StoreCause, StoreError,
 };
+pub use program::{ForegroundCommand, Place, ProgramFact, ProgramProvider, Prompt, SshProvider};
 pub use saved::{
     SavedAgent, SavedLayout, SavedPane, SavedTab, SavedTerminal, SavedWorkspace, shell_line,
 };

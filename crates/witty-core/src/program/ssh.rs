@@ -1,0 +1,363 @@
+//! ssh and mosh: the host a command line names, and whether it leaves an interactive prompt.
+
+use super::{ForegroundCommand, Place, ProgramFact, ProgramProvider, Prompt};
+
+/// The program names answered for.
+const NAMES: [&str; 2] = [SSH, MOSH_CLIENT];
+const SSH: &str = "ssh";
+const MOSH_CLIENT: &str = "mosh-client";
+
+/// ssh's exit code for its own errors, such as a lost connection; any other is the remote command's.
+const SSH_ERROR: i32 = 255;
+
+/// ssh's options without a value, but for those that change what [`ssh`] answers.
+const SSH_FLAGS: &str = "246ACKMXYZagkqsvxy";
+/// ssh's options with a value, attached or in the next argument.
+const SSH_VALUES: &str = "BbcDEeFIiJLlmOoPpQRSWw";
+/// The wrapper's long options whose value can't hold a space.
+const MOSH_VALUES: [&str; 5] = [
+    "--port",
+    "--predict",
+    "--family",
+    "--bind-server",
+    "--experimental-remote-ip",
+];
+
+/// Recognises ssh, and the `mosh-client` that the `mosh` wrapper becomes.
+pub struct SshProvider;
+
+impl ProgramProvider for SshProvider {
+    fn id(&self) -> &'static str {
+        "ssh"
+    }
+
+    fn recognise(&self, command: &ForegroundCommand) -> Option<ProgramFact> {
+        let name = NAMES.into_iter().find(|name| *name == command.name)?;
+        let args = command.args_of(name);
+        let mut fact = if name == SSH {
+            ssh(args)?
+        } else {
+            mosh_client(args)
+        };
+        if !command.stdin_is_terminal {
+            fact.prompt = None;
+        }
+        Some(fact)
+    }
+}
+
+/// What an ssh command line says, or `None` when it connects nowhere or can't be read.
+fn ssh(args: &[String]) -> Option<ProgramFact> {
+    let mut args = args.iter();
+    let mut destination = None;
+    let mut command = false;
+    // `-t` or `-T`, the last one given.
+    let mut tty = None;
+    // Set by an option after which nobody types at a remote prompt.
+    let mut no_prompt = false;
+    let mut options = true;
+    while let Some(arg) = args.next() {
+        if options && arg == "--" {
+            options = false;
+        } else if let Some(letters) = arg
+            .strip_prefix('-')
+            .filter(|letters| options && !letters.is_empty())
+        {
+            for (at, letter) in letters.char_indices() {
+                match letter {
+                    't' => tty = Some(true),
+                    'T' => tty = Some(false),
+                    'N' | 'f' | 'n' => no_prompt = true,
+                    // Prints something, or talks to a connection that is already open.
+                    'V' | 'G' | 'Q' | 'O' => return None,
+                    _ if SSH_VALUES.contains(letter) => {
+                        // The value is the rest of this argument, or else the next one.
+                        if at + letter.len_utf8() == letters.len() {
+                            args.next()?;
+                        }
+                        no_prompt |= letter == 'W';
+                        break;
+                    }
+                    _ if SSH_FLAGS.contains(letter) => {}
+                    _ => return None,
+                }
+            }
+        } else if destination.is_none() {
+            // ssh reads options after the host too, unless `--` has ended them.
+            destination = Some(arg);
+        } else {
+            command = true;
+            break;
+        }
+    }
+    let host = host_of(destination?);
+    let interactive = !no_prompt && tty.unwrap_or(!command);
+    Some(ProgramFact {
+        place: host.map(|host| Place::Ssh { host }),
+        prompt: interactive.then_some(Prompt {
+            failure_exit: Some(SSH_ERROR),
+        }),
+    })
+}
+
+/// The host in `[user@]host` or `ssh://[user@]host[:port]`, if it is one that can be shown.
+fn host_of(destination: &str) -> Option<String> {
+    let after_user = |text: &'_ str| {
+        text.rsplit_once('@')
+            .map_or(text, |(_, host)| host)
+            .to_owned()
+    };
+    let host = match destination.strip_prefix("ssh://") {
+        Some(rest) => {
+            let address = after_user(rest.strip_suffix('/').unwrap_or(rest));
+            let (host, port) = match address.strip_prefix('[') {
+                Some(bracketed) => {
+                    let (host, after) = bracketed.split_once(']')?;
+                    let port = if after.is_empty() {
+                        None
+                    } else {
+                        Some(after.strip_prefix(':')?)
+                    };
+                    (host, port)
+                }
+                None => address
+                    .split_once(':')
+                    .map_or((address.as_str(), None), |(host, port)| (host, Some(port))),
+            };
+            if port.is_some_and(|port| port.parse::<u16>().is_err()) || host.contains('/') {
+                return None;
+            }
+            host.to_owned()
+        }
+        None => after_user(destination),
+    };
+    (!host.is_empty() && !host.contains(char::is_control)).then_some(host)
+}
+
+/// What `mosh-client` says. It is at a prompt whatever it runs, and its exit code means nothing.
+fn mosh_client(args: &[String]) -> ProgramFact {
+    ProgramFact {
+        place: mosh_host(args).map(|host| Place::Ssh { host }),
+        prompt: Some(Prompt::default()),
+    }
+}
+
+/// The host typed to the `mosh` wrapper, which starts the client as `mosh-client "-# ARGS |" IP PORT`,
+/// with `ARGS` its own arguments joined by spaces (`scripts/mosh.pl`, mosh 1.3.2 to 1.4.0).
+///
+/// The quoting is lost, so an option whose value may hold spaces (`--ssh`, `--server`, `--client`)
+/// gives no host, and so does an option not listed here: it may be followed by its value.
+fn mosh_host(args: &[String]) -> Option<String> {
+    let original = args.first()?.strip_prefix("-# ")?.strip_suffix(" |")?;
+    let mut words = original.split(' ');
+    while let Some(word) = words.next() {
+        match word {
+            "--" => return host_of(words.next()?),
+            "-a"
+            | "-n"
+            | "-4"
+            | "-6"
+            | "-o"
+            | "--predict-overwrite"
+            | "--ssh-pty"
+            | "--no-ssh-pty"
+            | "--init"
+            | "--no-init" => {}
+            _ if word == "-p" || MOSH_VALUES.contains(&word) => {
+                words.next()?;
+            }
+            // A value attached with `=`.
+            _ if word.starts_with('-') => {
+                let (option, _) = word.split_once('=')?;
+                if !MOSH_VALUES.contains(&option) {
+                    return None;
+                }
+            }
+            _ => return host_of(word),
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Place, Prompt, runs_elsewhere};
+
+    const SSH: Option<Prompt> = Some(Prompt {
+        failure_exit: Some(255),
+    });
+
+    fn command(name: &str, argv: &[&str]) -> ForegroundCommand {
+        ForegroundCommand {
+            name: name.into(),
+            argv: argv.iter().map(|a| (*a).to_owned()).collect(),
+            stdin_is_terminal: true,
+        }
+    }
+
+    fn fact(host: Option<&str>, prompt: Option<Prompt>) -> ProgramFact {
+        ProgramFact {
+            place: host.map(|host| Place::Ssh { host: host.into() }),
+            prompt,
+        }
+    }
+
+    /// An ssh command line split at its spaces.
+    fn ssh(line: &str) -> Option<ProgramFact> {
+        let argv: Vec<&str> = line.split(' ').collect();
+        SshProvider.recognise(&command("ssh", &argv))
+    }
+
+    #[test]
+    fn the_host_and_prompt_of_an_ssh_command_line() {
+        for (line, host, prompt) in [
+            ("ssh build-box", "build-box", SSH),
+            ("ssh -p 22 deploy@build-box", "build-box", SSH),
+            ("ssh -p22 build-box", "build-box", SSH),
+            ("ssh -Ap 22 build-box", "build-box", SSH),
+            ("ssh build-box -p 22", "build-box", SSH),
+            ("ssh -l me -i key -J jump build-box", "build-box", SSH),
+            ("ssh -o Port=22 -- build-box", "build-box", SSH),
+            ("ssh ssh://me@build-box:2222", "build-box", SSH),
+            ("ssh ssh://[::1]:22", "::1", SSH),
+            ("ssh ssh://build-box/", "build-box", SSH),
+            ("ssh a@b@build-box", "build-box", SSH),
+            ("ssh build-box make -j8", "build-box", None),
+            ("ssh -T build-box", "build-box", None),
+            ("ssh -N -L 1:h:2 build-box", "build-box", None),
+            ("ssh -f build-box", "build-box", None),
+            ("ssh -n build-box", "build-box", None),
+            ("ssh -W h:1 build-box", "build-box", None),
+            ("ssh -t build-box tmux attach", "build-box", SSH),
+            ("ssh build-box -tt htop", "build-box", SSH),
+            ("ssh -T -t build-box", "build-box", SSH),
+            ("ssh -t -T build-box", "build-box", None),
+            ("ssh -tN build-box", "build-box", None),
+            // After `--` or the command's first word, the rest is the command's.
+            ("ssh build-box -- -t", "build-box", None),
+            ("ssh -- build-box -t", "build-box", None),
+            ("ssh build-box ls -t", "build-box", None),
+            ("/bin/sh /tmp/bin/ssh build-box", "build-box", SSH),
+        ] {
+            assert_eq!(ssh(line), Some(fact(Some(host), prompt)), "{line}");
+        }
+    }
+
+    #[test]
+    fn an_ssh_that_connects_nowhere_says_nothing() {
+        for line in [
+            "ssh",
+            "ssh -V",
+            "ssh -Q cipher",
+            "ssh -G build-box",
+            "ssh -O exit build-box",
+            "ssh -p 22",
+            // An option ssh doesn't have: what follows it can't be told apart.
+            "ssh -j x build-box",
+            "ssh --verbose build-box",
+            "ssh-wrapper build-box",
+        ] {
+            assert_eq!(ssh(line), None, "{line}");
+        }
+    }
+
+    #[test]
+    fn input_that_is_not_the_terminal_leaves_no_prompt() {
+        for argv in [&["ssh", "build-box"][..], &["ssh", "-tt", "build-box"]] {
+            let mut piped = command("ssh", argv);
+            piped.stdin_is_terminal = false;
+            assert_eq!(
+                SshProvider.recognise(&piped),
+                Some(fact(Some("build-box"), None))
+            );
+        }
+    }
+
+    #[test]
+    fn a_host_that_cannot_be_shown_is_no_place() {
+        for host in [
+            "build\u{1b}box",
+            "me@",
+            "ssh://build-box:secret",
+            "ssh://[::1",
+            "ssh://me:a/b@build-box:x",
+        ] {
+            assert_eq!(
+                SshProvider.recognise(&command("ssh", &["ssh", host])),
+                Some(fact(None, SSH)),
+                "{host:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn other_programs_are_not_ssh() {
+        for name in ["ssh-keygen", "scp", "mosh", "sshd"] {
+            assert_eq!(
+                SshProvider.recognise(&command(name, &[name, "build-box"])),
+                None,
+                "{name}"
+            );
+        }
+        assert_eq!(SshProvider.id(), "ssh");
+    }
+
+    #[test]
+    fn every_name_answered_for_runs_elsewhere() {
+        for name in NAMES {
+            assert!(runs_elsewhere(name, [name]), "{name}");
+            let argv = [name, "build-box"];
+            assert!(
+                SshProvider.recognise(&command(name, &argv)).is_some(),
+                "{name}"
+            );
+        }
+    }
+
+    /// `mosh-client` as the wrapper starts it, for the wrapper's arguments `line`.
+    fn mosh(line: &str) -> Option<ProgramFact> {
+        let original = format!("-# {line} |");
+        let argv = ["mosh-client", &original, "192.0.2.1", "60001"];
+        SshProvider.recognise(&command("mosh-client", &argv))
+    }
+
+    #[test]
+    fn mosh_client_names_the_host_typed_to_the_wrapper() {
+        const MOSH: Option<Prompt> = Some(Prompt { failure_exit: None });
+        for line in [
+            "build-box",
+            "me@build-box",
+            "-a -4 --no-init build-box",
+            "-p 60001 --predict never --family=inet build-box",
+            "--port=60001:60010 build-box -- tmux attach",
+            "build-box htop",
+            "-- build-box",
+        ] {
+            assert_eq!(mosh(line), Some(fact(Some("build-box"), MOSH)), "{line}");
+        }
+        // The arguments are joined with spaces, so a value may hold several words; an option not
+        // known here may take one.
+        for line in [
+            "--ssh=ssh -p 2222 build-box",
+            "--ssh ssh build-box",
+            "--server=LANG=C mosh-server build-box",
+            "--client=/opt/my tools/mosh-client build-box",
+            "--pred never build-box",
+            "--local build-box",
+            "-p",
+            "",
+        ] {
+            assert_eq!(mosh(line), Some(fact(None, MOSH)), "{line}");
+        }
+    }
+
+    #[test]
+    fn mosh_client_run_by_hand_is_a_prompt_with_no_place() {
+        let by_hand = command("mosh-client", &["mosh-client", "192.0.2.1", "60001"]);
+        assert_eq!(
+            SshProvider.recognise(&by_hand),
+            Some(fact(None, Some(Prompt::default())))
+        );
+    }
+}
