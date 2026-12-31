@@ -594,17 +594,17 @@ mod tests {
         };
         let m = AgentMessageView {
             id: 1,
-            from: party(1, "Encounters", "Claude Code"),
-            to: party(2, "Level map", "Codex"),
+            from: party(1, "Dashboards", "Claude Code"),
+            to: party(2, "Price API", "Codex"),
             text: WireText::cut("Hello"),
             at_unix_ms: 0,
             state: DeliveryView::Read,
         };
         let seen = |v: Viewpoint| (v.who(&m), v.program(&m));
         let from = |id| Viewpoint::Terminal(TerminalId::from(id));
-        assert_eq!(seen(from(1_u64)), (("To ", "Level map"), ""));
-        assert_eq!(seen(from(2)), (("From ", "Encounters"), ""));
-        assert_eq!(seen(Viewpoint::Pair), (("", "Encounters"), "Claude Code"));
+        assert_eq!(seen(from(1_u64)), (("To ", "Price API"), ""));
+        assert_eq!(seen(from(2)), (("From ", "Dashboards"), ""));
+        assert_eq!(seen(Viewpoint::Pair), (("", "Dashboards"), "Claude Code"));
     }
 
     #[test]

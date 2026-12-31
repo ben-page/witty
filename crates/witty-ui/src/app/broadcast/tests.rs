@@ -95,7 +95,7 @@ fn review_excludes_an_agent_that_asks() {
     let asking = |app: &ClientApp| {
         let mut ws = app.mirror.workspace().unwrap().clone();
         let mut agent = witty_protocol::AgentView::default();
-        agent.messages.asking = Some(witty_protocol::WireName::cut("Level map"));
+        agent.messages.asking = Some(witty_protocol::WireName::cut("Price API"));
         ws.terminals[1].agent = Some(agent);
         ws
     };

@@ -52,7 +52,7 @@ fn mail_that_could_not_be_announced_is_announced_once_after_a_restart() {
     assert_eq!(m.due_notices(NOW, |_| false), []);
     let mut m = Mailbox::restore(m.saved(), 6);
     m.keep_terminals(|_| true);
-    m.agent_seen(seen(2, "Level map", 102, "s-b"), NOW);
+    m.agent_seen(seen(2, "Price API", 102, "s-b"), NOW);
     assert_eq!(state(&m, id), Delivery::Waiting);
     assert_eq!(m.due_notices(NOW, |_| false), []);
     assert_eq!(m.due_notices(NOW, |_| true), [b]);
@@ -128,7 +128,7 @@ fn a_lost_notice_is_given_once_after_a_restart() {
     let mut m = Mailbox::restore(saved.clone(), 6);
     assert_eq!(m.saved(), saved);
     m.keep_terminals(|_| true);
-    m.agent_seen(seen(2, "Level map", 102, "s-b"), NOW);
+    m.agent_seen(seen(2, "Price API", 102, "s-b"), NOW);
     assert_eq!(m.due_notices(NOW, |_| true), [b]);
     assert_eq!(m.due_notices(NOW, |_| true), []);
 }
@@ -142,7 +142,7 @@ fn an_agent_that_left_gets_no_notice() {
         (m.next_due(|_| true), m.due_notices(NOW, |_| true)),
         (None, vec![])
     );
-    m.agent_seen(seen(2, "Level map", 102, "s-b"), NOW);
+    m.agent_seen(seen(2, "Price API", 102, "s-b"), NOW);
     assert_eq!(m.due_notices(NOW, |_| true), [b]);
 }
 

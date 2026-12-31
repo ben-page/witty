@@ -127,7 +127,7 @@ impl Control {
     fn send(&self, from: Who, text: &str) -> ControlReply {
         let request = ControlRequest::Send {
             caller: from.caller(),
-            to: "Level map".to_owned(),
+            to: "Price API".to_owned(),
             text: text.to_owned(),
         };
         self.ask(from, &request)
@@ -266,7 +266,7 @@ impl TerminalKeeper for Hands {
     }
 }
 
-/// An older server with two agents, "Encounters" and "Level map".
+/// An older server with two agents, "Dashboards" and "Price API".
 struct Pair {
     older: Older,
     control: Control,
@@ -294,8 +294,8 @@ fn pair() -> Pair {
     let mut second = new_workspace(&older.server);
     let (terminal, _) = first_terminal(&mut second);
     let b = Who { terminal, pid: 102 };
-    detect(&events, a, "Encounters");
-    detect(&events, b, "Level map");
+    detect(&events, a, "Dashboards");
+    detect(&events, b, "Price API");
     Pair {
         older,
         control,
@@ -380,8 +380,8 @@ impl Pair {
     }
 
     fn find_again(&self, newer: &Newer) {
-        detect(&newer.events, self.a, "Encounters");
-        detect(&newer.events, self.b, "Level map");
+        detect(&newer.events, self.a, "Dashboards");
+        detect(&newer.events, self.b, "Price API");
     }
 }
 
@@ -407,7 +407,7 @@ fn a_waiter_gets_a_message_sent_before_the_upgrade_once() {
     let got = pair.control.read(b);
     assert_eq!(got.len(), 1, "{got:?}");
     assert_eq!(got[0].text, "the north gate is open");
-    assert_eq!(got[0].from, "Encounters");
+    assert_eq!(got[0].from, "Dashboards");
     assert_eq!(pair.control.read(b), []);
 }
 
@@ -421,7 +421,7 @@ fn a_message_and_a_no_after_the_new_server_started_are_kept() {
     for n in 0..6 {
         pair.control.sent(a, &format!("message {n}"));
     }
-    let to = "Level map".to_owned();
+    let to = "Price API".to_owned();
     let caller = a.caller();
     let text = "one more".to_owned();
     let request = ControlRequest::Send { caller, to, text };

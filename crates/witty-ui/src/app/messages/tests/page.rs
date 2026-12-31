@@ -28,37 +28,37 @@ const WIDE: (f32, f32) = (1200.0, 800.0);
 /// One that has room for one column.
 const NARROW: (f32, f32) = (380.0, 700.0);
 
-fn storyteller() -> PartyView {
-    party(3, "Storyteller", Some(13))
+fn translation() -> PartyView {
+    party(3, "Translation", Some(13))
 }
 
-/// Three conversations, the newest between `Encounters` and `Level map`.
+/// Three conversations, the newest between `Dashboards` and `Price API`.
 fn talks() -> Vec<AgentMessageView> {
     let mut messages = vec![
-        message(1, storyteller(), encounters(), "Two waves, then the boss."),
+        message(1, translation(), dashboards(), "Two lines, then the logo."),
         message(
             2,
-            level_map(),
-            storyteller(),
-            "The vault needs a second way out.",
+            price_api(),
+            translation(),
+            "The popup needs a shorter title.",
         ),
         message(
             3,
-            encounters(),
-            level_map(),
-            "How much floor does the ambush need?",
+            dashboards(),
+            price_api(),
+            "How much space does the banner need?",
         ),
         message(
             4,
-            level_map(),
-            encounters(),
-            "40 tiles, and no pillar near a door.",
+            price_api(),
+            dashboards(),
+            "40 units, and no button near a link.",
         ),
         message(
             5,
-            encounters(),
-            level_map(),
-            "Which doors close when the fight starts?",
+            dashboards(),
+            price_api(),
+            "Which links close when the offer starts?",
         ),
     ];
     messages[1].state = DeliveryView::Waiting;
@@ -106,7 +106,7 @@ fn workspace(
     let mut ws = OverviewWorkspace::default();
     ws.name = WireName::cut(name);
     match app.mirror.workspace() {
-        Some(own) if name == "game" => {
+        Some(own) if name == "shop" => {
             ws.id = own.id;
             ws.window = Some(WindowId::from(1));
         }
@@ -133,12 +133,12 @@ fn workspace(
 fn all_on(app: &ClientApp) -> OverviewView {
     let on = MessagesStateView::On;
     let agents = [
-        (1, "Encounters", on.clone()),
-        (12, "Level map", on.clone()),
-        (13, "Storyteller", on),
+        (1, "Dashboards", on.clone()),
+        (12, "Price API", on.clone()),
+        (13, "Translation", on),
     ];
     let mut view = OverviewView::default();
-    view.workspaces = [workspace(app, "game", &agents)].into();
+    view.workspaces = [workspace(app, "shop", &agents)].into();
     view
 }
 
@@ -277,9 +277,9 @@ fn is_open(app: &ClientApp) -> bool {
     matches!(app.dialog.as_ref(), Some(Dialog::Messages(_)))
 }
 
-const FIRST: &str = "Encounters ↔ Level map";
-const SECOND: &str = "Level map ↔ Storyteller";
-const THIRD: &str = "Encounters ↔ Storyteller";
+const FIRST: &str = "Dashboards ↔ Price API";
+const SECOND: &str = "Price API ↔ Translation";
+const THIRD: &str = "Dashboards ↔ Translation";
 
 #[test]
 fn messages_opens_and_the_other_tabs_leave_it() {
@@ -339,12 +339,12 @@ fn leaving_the_page_keeps_the_feed_that_a_panel_shows() {
 #[test]
 fn up_and_down_choose_a_conversation_and_enter_goes_to_the_asking_terminal() {
     let mut app = open(talks(), vec![asking(2, 3, 13)]);
-    assert!(has(&mut app, WIDE, "How much floor does the ambush need?"));
+    assert!(has(&mut app, WIDE, "How much space does the banner need?"));
     for (key, shows) in [
-        (Key::ArrowDown, "The vault needs a second way out."),
-        (Key::ArrowDown, "Two waves, then the boss."),
-        (Key::ArrowDown, "Two waves, then the boss."),
-        (Key::ArrowUp, "The vault needs a second way out."),
+        (Key::ArrowDown, "The popup needs a shorter title."),
+        (Key::ArrowDown, "Two lines, then the logo."),
+        (Key::ArrowDown, "Two lines, then the logo."),
+        (Key::ArrowUp, "The popup needs a shorter title."),
     ] {
         events(&mut app, WIDE, vec![press(key)]);
         let shown = texts(&mut app, WIDE);
@@ -369,10 +369,10 @@ fn search_matches_names_and_text() {
     let mut app = open(talks(), Vec::new());
     assert_eq!(listed(&mut app, WIDE), [FIRST, SECOND, THIRD]);
     for (query, found) in [
-        ("STORY", &[SECOND, THIRD][..]),
+        ("TRANS", &[SECOND, THIRD][..]),
         // In an older message than the newest.
-        ("pillar", &[FIRST]),
-        ("second WAY", &[SECOND]),
+        ("button", &[FIRST]),
+        ("shorter TITLE", &[SECOND]),
         ("claude", &[]),
     ] {
         events(&mut app, WIDE, vec![typed(query)]);
@@ -397,12 +397,12 @@ fn the_newest_conversation_is_first_and_the_choice_stays_put() {
     let mut app = open(talks(), Vec::new());
     events(&mut app, WIDE, vec![press(Key::ArrowDown)]);
     assert!(has(&mut app, WIDE, SECOND));
-    let new = message(6, encounters(), storyteller(), "Three waves.");
+    let new = message(6, dashboards(), translation(), "Three lines.");
     app.deliver(told(false, vec![new], Vec::new(), &kinds()));
     assert_eq!(listed(&mut app, WIDE), [THIRD, FIRST, SECOND]);
     let shown = texts(&mut app, WIDE);
-    let vault = "The vault needs a second way out.";
-    assert_eq!(in_both(&shown, vault), 2, "still the chosen one");
+    let popup = "The popup needs a shorter title.";
+    assert_eq!(in_both(&shown, popup), 2, "still the chosen one");
 
     // It goes: the newest takes its place.
     app.deliver(ServerMsg::AgentMessages {
@@ -415,19 +415,19 @@ fn the_newest_conversation_is_first_and_the_choice_stays_put() {
     assert_eq!(listed(&mut app, WIDE), [THIRD, FIRST]);
     let shown = texts(&mut app, WIDE);
     assert_eq!(
-        shown.iter().filter(|t| *t == "Three waves.").count(),
+        shown.iter().filter(|t| *t == "Three lines.").count(),
         2,
         "{shown:?}"
     );
 }
 
-/// `n` conversations of `Encounters`, the newest with `Agent 1`.
+/// `n` conversations of `Dashboards`, the newest with `Agent 1`.
 fn many(n: u64) -> Vec<AgentMessageView> {
     (1..=n)
         .map(|i| {
             message(
                 n + 1 - i,
-                encounters(),
+                dashboards(),
                 party(100 + i, &format!("Agent {i}"), None),
                 "Hello",
             )
@@ -439,11 +439,11 @@ fn many(n: u64) -> Vec<AgentMessageView> {
 /// newest, and what the user chose there stays chosen.
 #[test]
 fn a_frame_between_two_parts_chooses_the_newest_conversation() {
-    for (downs, chosen) in [(0, "Encounters ↔ Agent 1"), (2, "Encounters ↔ Agent 3")] {
+    for (downs, chosen) in [(0, "Dashboards ↔ Agent 1"), (2, "Dashboards ↔ Agent 3")] {
         let mut all = many(40);
         let older = all.split_off(32);
         let mut app = open(all, Vec::new());
-        assert_eq!(heading(&mut app), "Encounters ↔ Agent 1");
+        assert_eq!(heading(&mut app), "Dashboards ↔ Agent 1");
         for _ in 0..downs {
             events(&mut app, WIDE, vec![press(Key::ArrowDown)]);
         }
@@ -451,7 +451,7 @@ fn a_frame_between_two_parts_chooses_the_newest_conversation() {
         app.deliver(told(false, older, Vec::new(), &kinds()));
         assert_eq!(heading(&mut app), chosen, "after the second part");
         let first = listed(&mut app, WIDE).swap_remove(0);
-        assert_eq!(first, "Encounters ↔ Agent 1");
+        assert_eq!(first, "Dashboards ↔ Agent 1");
     }
 }
 
@@ -474,7 +474,7 @@ fn the_chosen_row_stays_in_view_when_the_order_changes() {
     for _ in 0..3 {
         events(&mut app, WIDE, vec![press(Key::ArrowDown)]);
     }
-    let row = "Encounters ↔ Agent 4";
+    let row = "Dashboards ↔ Agent 4";
     assert!(listed(&mut app, WIDE).iter().any(|r| r == row));
     // Every other one gets a newer message, so the chosen one is last.
     let newer = (1..=30_u64)
@@ -482,7 +482,7 @@ fn the_chosen_row_stays_in_view_when_the_order_changes() {
         .map(|i| {
             message(
                 100 + i,
-                encounters(),
+                dashboards(),
                 party(100 + i, &format!("Agent {i}"), None),
                 "Hi",
             )
@@ -578,7 +578,7 @@ fn it_works_in_a_window_with_no_workspace() {
             .contains(&ViewportCommand::Close)
     };
     // The window that shows the terminal comes to the front, and this one has nothing more to show.
-    let mut out = click_on(&mut app, WIDE, "Go to Encounters");
+    let mut out = click_on(&mut app, WIDE, "Go to Dashboards");
     let reveals = |m: &ClientMsg| matches!(m, ClientMsg::Reveal { term: t, .. } if *t == term(1));
     // It waits a moment for the token that lets it raise the other window.
     let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
@@ -603,7 +603,7 @@ fn it_works_in_a_window_with_no_workspace() {
 #[test]
 fn a_row_shows_its_newest_message_and_its_state() {
     let mut messages = talks();
-    messages[4].text = WireText::cut("Which doors\nclose when the fight starts?");
+    messages[4].text = WireText::cut("Which links\nclose when the offer starts?");
     messages[4].state = DeliveryView::NotSent;
     let mut app = open(messages, vec![asking(1, 2, 1), stopped(1, 3)]);
     let rows = sheet(&app, WIDE)
@@ -614,12 +614,12 @@ fn a_row_shows_its_newest_message_and_its_state() {
         "Asking you",
         "Waiting",
         "Stopped",
-        "Two waves, then the boss.",
+        "Two lines, then the logo.",
     ] {
         assert!(shown.iter().any(|t| t == part), "{part}: {shown:?}");
     }
     assert!(
-        shown.iter().any(|t| t.starts_with("Which doors close")),
+        shown.iter().any(|t| t.starts_with("Which links close")),
         "on one line: {shown:?}"
     );
 }
@@ -630,7 +630,7 @@ fn an_open_question_says_how_many_messages_and_leads_to_its_terminal() {
     assert!(has(
         &mut app,
         WIDE,
-        "6 messages without you. Encounters is asking whether to continue."
+        "6 messages without you. Dashboards is asking whether to continue."
     ));
     let with = |count| PairView {
         without_user: count,
@@ -639,17 +639,17 @@ fn an_open_question_says_how_many_messages_and_leads_to_its_terminal() {
     for (count, says) in [
         (
             Some(1),
-            "1 message without you. Level map is asking whether to continue.",
+            "1 message without you. Price API is asking whether to continue.",
         ),
         (
             None,
-            "Witty may have lost your last answer. Level map is asking whether to continue.",
+            "Witty may have lost your last answer. Price API is asking whether to continue.",
         ),
     ] {
         app.deliver(told(false, Vec::new(), vec![with(count)], &kinds()));
         assert!(has(&mut app, WIDE, says), "{says}");
     }
-    click_on(&mut app, WIDE, "Go to Level map");
+    click_on(&mut app, WIDE, "Go to Price API");
     let reveals = |m: &ClientMsg| matches!(m, ClientMsg::Reveal { term: t, .. } if *t == term(12));
     assert!(changes(&app).iter().any(reveals));
     assert!(!app.dialog.is_open() && app.overview.is_none());
@@ -678,11 +678,11 @@ fn an_agent_that_wrote_to_itself_has_no_stop_and_witty_is_left_out() {
         ..PartyView::default()
     };
     let messages = vec![
-        message(1, encounters(), encounters(), "A note to myself"),
-        message(2, witty, encounters(), "Your message was not delivered"),
+        message(1, dashboards(), dashboards(), "A note to myself"),
+        message(2, witty, dashboards(), "Your message was not delivered"),
     ];
     let mut app = open(messages, Vec::new());
-    assert_eq!(listed(&mut app, WIDE), ["Encounters ↔ Encounters"]);
+    assert_eq!(listed(&mut app, WIDE), ["Dashboards ↔ Dashboards"]);
     let shown = texts(&mut app, WIDE);
     assert!(shown.iter().any(|t| t == "A note to myself"));
     assert!(!shown.iter().any(|t| t.starts_with("Stop")), "{shown:?}");
@@ -695,11 +695,11 @@ fn conversations_that_read_the_same_are_told_apart() {
         agent: WireName::cut(agent),
         ..party(id, name, Some(t))
     };
-    let map = |id, agent, t| named(id, "Level map", agent, t);
+    let map = |id, agent, t| named(id, "Price API", agent, t);
     let mut app = open(
         vec![
-            message(1, encounters(), map(5, "Codex", 21), "one"),
-            message(2, encounters(), map(6, "Claude Code", 22), "two"),
+            message(1, dashboards(), map(5, "Codex", 21), "one"),
+            message(2, dashboards(), map(6, "Claude Code", 22), "two"),
         ],
         Vec::new(),
     );
@@ -713,22 +713,22 @@ fn conversations_that_read_the_same_are_told_apart() {
     // The same program too: their tabs.
     let mut app = open(
         vec![
-            message(1, encounters(), map(5, "Claude Code", 12), "one"),
-            message(2, encounters(), map(6, "Claude Code", 13), "two"),
+            message(1, dashboards(), map(5, "Claude Code", 12), "one"),
+            message(2, dashboards(), map(6, "Claude Code", 13), "two"),
         ],
         Vec::new(),
     );
     let shown = texts(&mut app, WIDE);
-    let tabs = |t: &String| t.starts_with("game, tab 1 ↔ game, tab ");
+    let tabs = |t: &String| t.starts_with("shop, tab 1 ↔ shop, tab ");
     let rows: Vec<&String> = shown.iter().filter(|t| tabs(t)).collect();
     assert!(
         rows.iter()
-            .any(|t| t.starts_with("game, tab 1 ↔ game, tab 2")),
+            .any(|t| t.starts_with("shop, tab 1 ↔ shop, tab 2")),
         "{shown:?}"
     );
     assert!(
         rows.iter()
-            .any(|t| t.starts_with("game, tab 1 ↔ game, tab 3")),
+            .any(|t| t.starts_with("shop, tab 1 ↔ shop, tab 3")),
         "{shown:?}"
     );
 }
@@ -750,7 +750,7 @@ fn conversations_named_the_other_way_round_are_told_apart() {
         Vec::new(),
     );
     let shown = texts(&mut app, WIDE);
-    for part in ["game, tab 1 ↔ game, tab 2", "game, tab 2 ↔ game, tab 3"] {
+    for part in ["shop, tab 1 ↔ shop, tab 2", "shop, tab 2 ↔ shop, tab 3"] {
         assert!(
             shown.iter().any(|t| t.starts_with(part)),
             "{part}: {shown:?}"
@@ -758,13 +758,13 @@ fn conversations_named_the_other_way_round_are_told_apart() {
     }
 }
 
-/// The view `all_on` gives, with the terminal of `Level map` as the scratch terminal, whose agent takes part as `state`.
+/// The view `all_on` gives, with the terminal of `Price API` as the scratch terminal, whose agent takes part as `state`.
 fn with_scratch(app: &ClientApp, state: MessagesStateView) -> OverviewView {
     let agents = [
-        (1, "Encounters", MessagesStateView::On),
-        (12, "Level map", state),
+        (1, "Dashboards", MessagesStateView::On),
+        (12, "Price API", state),
     ];
-    let mut ws = workspace(app, "game", &agents);
+    let mut ws = workspace(app, "shop", &agents);
     let mut tabs = std::mem::take(&mut ws.tabs).into_vec();
     let mut scratch = tabs.pop().expect("its tab");
     ws.scratch_terminal = std::mem::take(&mut scratch.terminals).into_vec().pop();
@@ -783,41 +783,41 @@ fn an_agent_in_the_scratch_terminal_is_listed_when_it_cannot_take_part() {
     };
     let view = with_scratch(&app, restart);
     app.overview_view(view);
-    assert!(has(&mut app, WIDE, "Level map"));
+    assert!(has(&mut app, WIDE, "Price API"));
     click_on(&mut app, WIDE, "Show how");
     assert!(has(&mut app, WIDE, "claude --resume abc"));
 }
 
 #[test]
 fn a_conversation_with_the_scratch_terminal_says_so() {
-    let map = |id, t| party(id, "Level map", Some(t));
+    let map = |id, t| party(id, "Price API", Some(t));
     let messages = vec![
-        message(1, encounters(), map(5, 12), "one"),
-        message(2, encounters(), map(6, 1), "two"),
+        message(1, dashboards(), map(5, 12), "one"),
+        message(2, dashboards(), map(6, 1), "two"),
     ];
     let mut app = open(messages, Vec::new());
     let view = with_scratch(&app, MessagesStateView::On);
     app.overview_view(view);
     let shown = texts(&mut app, WIDE);
-    let part = "game, tab 1 ↔ game, scratch";
+    let part = "shop, tab 1 ↔ shop, scratch";
     assert!(shown.iter().any(|t| t.starts_with(part)), "{shown:?}");
 }
 
 #[test]
 fn one_column_shows_the_list_or_the_conversation() {
     let mut app = open(talks(), vec![asking(1, 2, 1)]);
-    let pillar = "40 tiles, and no pillar near a door.";
+    let button = "40 units, and no button near a link.";
     assert!(!sheet(&app, NARROW).shows_preview());
     assert_eq!(listed(&mut app, NARROW).len(), 3);
-    assert!(!has(&mut app, NARROW, pillar));
+    assert!(!has(&mut app, NARROW, button));
     click_on(&mut app, NARROW, FIRST);
-    assert!(has(&mut app, NARROW, pillar));
+    assert!(has(&mut app, NARROW, button));
     assert!(!has(&mut app, NARROW, THIRD));
     click_on(&mut app, NARROW, "All conversations");
     assert_eq!(listed(&mut app, NARROW).len(), 3);
     // With the keys: Enter opens it, and then goes to who asks.
     events(&mut app, NARROW, vec![press(Key::Enter)]);
-    assert!(has(&mut app, NARROW, pillar));
+    assert!(has(&mut app, NARROW, button));
     assert_eq!(changes(&app), []);
     events(&mut app, NARROW, vec![press(Key::Enter)]);
     assert_eq!(changes(&app).len(), 1);
@@ -829,11 +829,11 @@ fn one_column_shows_the_list_or_the_conversation() {
 fn the_window_can_change_between_one_column_and_two() {
     let mut app = open(talks(), Vec::new());
     click_on(&mut app, NARROW, SECOND);
-    let vault = "The vault needs a second way out.";
-    assert!(has(&mut app, NARROW, vault));
+    let popup = "The popup needs a shorter title.";
+    assert!(has(&mut app, NARROW, popup));
     assert_eq!(listed(&mut app, WIDE), [FIRST, SECOND, THIRD]);
-    assert!(has(&mut app, WIDE, vault));
-    assert!(has(&mut app, NARROW, vault));
+    assert!(has(&mut app, WIDE, popup));
+    assert!(has(&mut app, NARROW, popup));
 }
 
 /// Nothing leaves the sheet or covers the toolbar, however small the window.
@@ -881,10 +881,10 @@ fn restarts(app: &ClientApp, other_tab: bool) -> OverviewView {
         why: WireText::cut(NO_SESSION),
     };
     let agents = [
-        (1, "Encounters", MessagesStateView::On),
-        (14, "✳ Characters", restart),
-        (15, "Loot", not_yet),
-        (16, "Music", MessagesStateView::TurnedOff),
+        (1, "Dashboards", MessagesStateView::On),
+        (14, "✳ Appearance", restart),
+        (15, "Tags", not_yet),
+        (16, "Theme", MessagesStateView::TurnedOff),
     ];
     let mut view = OverviewView::default();
     // In a workspace of another window: every agent counts.
@@ -903,15 +903,15 @@ fn an_agent_that_cannot_take_part_is_listed_with_what_to_do() {
         app.overview_view(view);
         let shown = texts(&mut app, WIDE);
         for part in [
-            "Characters",
+            "Appearance",
             "Can't receive messages until it restarts.",
-            "Loot",
+            "Tags",
         ] {
             assert!(shown.iter().any(|t| t == part), "{part}: {shown:?}");
         }
         assert!(shown.iter().any(|t| t == NO_SESSION), "{shown:?}");
         assert!(
-            !shown.iter().any(|t| t == "Music" || t == says),
+            !shown.iter().any(|t| t == "Theme" || t == says),
             "{shown:?}"
         );
         click_on(&mut app, WIDE, "Show how");
@@ -964,7 +964,7 @@ fn the_reason_an_agent_cannot_take_part_is_never_cut() {
                 clip.expand(0.5).contains_rect(reason),
                 "{size:?}: {reason:?} in {clip:?}"
             );
-            let (name, ..) = drawn("Loot");
+            let (name, ..) = drawn("Tags");
             assert!(
                 name.bottom() <= reason.top() + 1.0,
                 "{size:?}: {name:?} {reason:?}"
@@ -1048,7 +1048,7 @@ fn a_messages_text_can_be_selected_and_copied() {
     ];
     for copy in copies {
         let mut app = open(talks(), Vec::new());
-        select_word(&mut app, "How much floor does the ambush need?");
+        select_word(&mut app, "How much space does the banner need?");
         let out = events(&mut app, WIDE, vec![copy.clone()]);
         let mut got = copied(&out);
         got.extend(copied(&events(&mut app, WIDE, Vec::new())));
@@ -1060,7 +1060,7 @@ fn a_messages_text_can_be_selected_and_copied() {
 #[test]
 fn escape_drops_a_selection_first_and_then_closes_the_sheet() {
     let mut app = open(talks(), Vec::new());
-    select_word(&mut app, "How much floor does the ambush need?");
+    select_word(&mut app, "How much space does the banner need?");
     events(&mut app, WIDE, vec![press(Key::Escape)]);
     assert!(is_open(&app), "only the selection goes");
     let out = events(&mut app, WIDE, vec![Event::Copy]);
@@ -1074,7 +1074,7 @@ fn escape_drops_a_selection_first_and_then_closes_the_sheet() {
 #[test]
 fn a_press_elsewhere_drops_the_selection() {
     let mut app = open(talks(), Vec::new());
-    select_word(&mut app, "How much floor does the ambush need?");
+    select_word(&mut app, "How much space does the banner need?");
     click_on(&mut app, WIDE, "Search messages");
     let out = events(&mut app, WIDE, vec![Event::Copy]);
     assert_eq!(copied(&out), [""; 0]);
@@ -1322,7 +1322,7 @@ fn a_long_list_lays_out_only_the_rows_in_view() {
     assert!((5..30).contains(&rows.len()), "{} rows", rows.len());
     assert_eq!(
         rows.first().map(String::as_str),
-        Some("Encounters ↔ Agent 1")
+        Some("Dashboards ↔ Agent 1")
     );
 }
 
@@ -1366,7 +1366,7 @@ fn names_are_whole_where_the_conversation_is_narrow() {
         })
         .collect();
     assert!(whole.contains(&FIRST), "the heading: {whole:?}");
-    assert!(whole.contains(&"Encounters"), "a sender: {whole:?}");
+    assert!(whole.contains(&"Dashboards"), "a sender: {whole:?}");
 }
 
 /// The scroll bar under the switches leaves them their whole height.
@@ -1394,8 +1394,8 @@ fn a_switch_is_not_cut_by_the_scroll_bar_under_it() {
 /// Messages scrolled out of the conversation fade into its card, not into the sheet around it.
 #[test]
 fn messages_fade_into_the_card() {
-    let text = "Forty tiles of clear floor.";
-    let long = (1..=60).map(|i| message(i, encounters(), level_map(), text));
+    let text = "Forty units of clear space.";
+    let long = (1..=60).map(|i| message(i, dashboards(), price_api(), text));
     let mut app = open(long.collect(), Vec::new());
     let out = look(&mut app, WIDE);
     let card = app.chrome.card;

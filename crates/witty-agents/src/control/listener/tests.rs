@@ -214,7 +214,7 @@ fn a_call_reaches_the_sink_and_its_reply_the_peer() {
     let sent = ControlReply::Messages {
         messages: vec![MessageRow {
             id: "m1".to_owned(),
-            from: "Encounters".to_owned(),
+            from: "Dashboards".to_owned(),
             agent: "Codex".to_owned(),
             from_user: false,
             sent_at: "now".to_owned(),

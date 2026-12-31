@@ -49,12 +49,12 @@ fn ids<'a>(messages: impl Iterator<Item = &'a AgentMessageView>) -> Vec<u64> {
     messages.map(|m| m.id).collect()
 }
 
-/// Encounters (1), Level map (2) and Storyteller (3): 1 and 2 wrote to each other twice, 2 wrote to 3 between.
+/// Dashboards (1), Price API (2) and Translation (3): 1 and 2 wrote to each other twice, 2 wrote to 3 between.
 fn three() -> MessageFeed {
     let (a, b, c) = (
-        party(1, "Encounters"),
-        party(2, "Level map"),
-        party(3, "Storyteller"),
+        party(1, "Dashboards"),
+        party(2, "Price API"),
+        party(3, "Translation"),
     );
     let mut feed = MessageFeed::default();
     feed.apply(&part(
@@ -129,7 +129,7 @@ fn a_terminal_has_what_its_agent_wrote_and_received() {
 fn a_reset_replaces_the_feed() {
     let mut feed = three();
     let first = feed.generation();
-    let (a, c) = (party(1, "Encounters"), party(3, "Storyteller"));
+    let (a, c) = (party(1, "Dashboards"), party(3, "Translation"));
     feed.apply(&part(
         true,
         vec![message(7, a.clone(), c.clone())],
@@ -150,7 +150,7 @@ fn a_reset_replaces_the_feed() {
 #[test]
 fn parts_change_drop_and_replace() {
     let mut feed = three();
-    let (a, b) = (party(1, "Encounters"), party(2, "Level map"));
+    let (a, b) = (party(1, "Dashboards"), party(2, "Price API"));
     let mut read = message(3, b, a);
     read.state = DeliveryView::Notified;
     let stopped = PairView {
@@ -187,11 +187,11 @@ fn parts_change_drop_and_replace() {
 #[test]
 fn a_party_has_one_name_everywhere() {
     let mut feed = three();
-    let mut renamed = party(2, "Dungeon map");
+    let mut renamed = party(2, "Regions map");
     renamed.term = None;
     feed.apply(&part(
         false,
-        vec![message(1, party(1, "Encounters"), renamed.clone())],
+        vec![message(1, party(1, "Dashboards"), renamed.clone())],
         Vec::new(),
     ));
     let names: Vec<&str> = feed
@@ -201,7 +201,7 @@ fn a_party_has_one_name_everywhere() {
         .filter(|p| p.id == 2)
         .map(|p| p.name.as_str())
         .collect();
-    assert_eq!(names, ["Dungeon map"; 3]);
+    assert_eq!(names, ["Regions map"; 3]);
     assert_eq!(feed.party(2), Some(&renamed));
     assert!(
         feed.conversations()
@@ -219,7 +219,7 @@ fn a_party_has_one_name_everywhere() {
 #[test]
 fn agents_are_told_apart_by_id() {
     let mut feed = MessageFeed::default();
-    let (a, b, c) = (party(1, "Map"), party(2, "Map"), party(3, "Loot"));
+    let (a, b, c) = (party(1, "Map"), party(2, "Map"), party(3, "Tags"));
     feed.apply(&part(
         true,
         vec![message(1, a, c.clone()), message(2, b, c)],
@@ -236,7 +236,7 @@ fn only_a_reset_starts_a_feed() {
     assert!(feed.is_loaded());
     feed.clear();
     assert!(!feed.is_loaded());
-    let (a, b) = (party(1, "Encounters"), party(2, "Level map"));
+    let (a, b) = (party(1, "Dashboards"), party(2, "Price API"));
     feed.apply(&part(false, vec![message(4, a, b)], Vec::new()));
     assert!(!feed.is_loaded());
     assert_eq!(ids(feed.conversation(1, 2)), [0; 0]);

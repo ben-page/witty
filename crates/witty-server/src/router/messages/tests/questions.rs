@@ -17,21 +17,21 @@ use witty_protocol::{
 /// Six messages between the two at `at(0)`.
 fn six(rig: &mut Rig, a: Who, b: Who) {
     for _ in 0..3 {
-        rig.sent(a, "Level map", at(0));
-        rig.sent(b, "Encounters", at(0));
+        rig.sent(a, "Price API", at(0));
+        rig.sent(b, "Dashboards", at(0));
     }
 }
 
 /// The seventh message, sent at `at(1000)`: its connection, with the question open.
 fn seventh(rig: &mut Rig, a: Who, b: Who) -> ControlClient {
     six(rig, a, b);
-    let mut c = rig.message(a, "Level map", at(1000));
+    let mut c = rig.message(a, "Price API", at(1000));
     let ControlReply::Ask { question } = recv(&mut c) else {
         panic!("no question")
     };
     assert_eq!(
         question,
-        "\"Encounters\" and \"Level map\" have exchanged 6 messages without you. Let them continue?"
+        "\"Dashboards\" and \"Price API\" have exchanged 6 messages without you. Let them continue?"
     );
     c
 }
@@ -98,7 +98,7 @@ fn enter_then_decline_leaves_the_pair_stopped() {
         rig.enter(a, at(3000));
         assert_eq!(code(answer(&mut rig, &mut c, action, 2001)), "declined");
         assert_eq!(newest(&rig), STOPPED, "nothing was sent");
-        for (from, to) in [(a, "Level map"), (b, "Encounters")] {
+        for (from, to) in [(a, "Price API"), (b, "Dashboards")] {
             let refused = recv(&mut rig.message(from, to, at(4000)));
             assert_eq!(code(refused), "stopped", "later sends do not ask");
         }
@@ -121,14 +121,14 @@ fn an_answer_faster_than_a_person_is_none() {
         assert!(text.contains("Enter"), "{text}");
         assert_eq!(newest(&rig), STOPPED);
         // The pair is not stopped: it asks again, until the user's Enter.
-        let mut again = rig.message(a, "Level map", at(1000));
+        let mut again = rig.message(a, "Price API", at(1000));
         assert!(matches!(recv(&mut again), ControlReply::Ask { .. }));
         assert_eq!(
             error(answer(&mut rig, &mut again, action, 0)).0,
             "not_shown"
         );
         rig.enter(a, at(2000));
-        rig.sent(a, "Level map", at(2000));
+        rig.sent(a, "Price API", at(2000));
         rig.enter(a, at(2000));
         rig.read(a);
         rig.read(b);
@@ -156,7 +156,7 @@ fn a_held_enter_does_not_lift_the_stop() {
     assert_eq!(code(answer(&mut rig, &mut c, "decline", 2001)), "declined");
     let enter = KeyCode::Named(KeyName::Enter);
     rig.key_of(KeyKind::Repeat, a, enter, 0, at(3100));
-    let refused = recv(&mut rig.message(a, "Level map", at(4000)));
+    let refused = recv(&mut rig.message(a, "Price API", at(4000)));
     assert_eq!(code(refused), "stopped");
 }
 
@@ -179,7 +179,7 @@ fn a_dropped_connection_withdraws_the_question() {
     wait_for_the_end(&mut rig);
     rig.h.tick(at(2000));
     assert_eq!((newest(&rig), open_questions(&rig)), (STOPPED, 0));
-    let mut again = rig.message(a, "Level map", at(2000));
+    let mut again = rig.message(a, "Price API", at(2000));
     assert!(matches!(recv(&mut again), ControlReply::Ask { .. }));
 
     // A message while the question is open, and a timer.
@@ -193,8 +193,8 @@ fn a_dropped_connection_withdraws_the_question() {
 fn an_agent_that_exits_ends_its_question() {
     for closes in [false, true] {
         let mut rig = Rig::new();
-        let a = rig.agent(CODEX, 1, "Encounters");
-        let b = rig.agent(CODEX, 2, "Level map");
+        let a = rig.agent(CODEX, 1, "Dashboards");
+        let b = rig.agent(CODEX, 2, "Price API");
         let mut c = seventh(&mut rig, a, b);
         // The user's answer crosses the exit.
         let action = "accept".to_owned();
@@ -221,8 +221,8 @@ fn an_agent_that_exits_ends_its_question() {
 fn an_agent_without_a_known_process_ends_its_question_too() {
     let mut rig = Rig::new();
     let a = rig.open(CODEX, 1);
-    rig.detect_by_hook(a, "Encounters");
-    let b = rig.agent(CODEX, 2, "Level map");
+    rig.detect_by_hook(a, "Dashboards");
+    let b = rig.agent(CODEX, 2, "Price API");
     let mut c = seventh(&mut rig, a, b);
     let terminal = a.terminal;
     rig.event(AgentEvent::Ended { terminal });
@@ -230,8 +230,8 @@ fn an_agent_without_a_known_process_ends_its_question_too() {
     assert_eq!(code(recv(&mut c)), "exited");
     // The next one there is not held up by it: the user's Enter restarts its count.
     let next = Who { pid: 555, ..a };
-    rig.detect_by_hook(next, "Encounters");
-    rig.sent(next, "Level map", at(2000));
+    rig.detect_by_hook(next, "Dashboards");
+    rig.sent(next, "Price API", at(2000));
     assert!(rig.count().contains(&1), "{:?}", rig.count());
     rig.enter(next, at(2000));
     assert!(!rig.count().contains(&1), "{:?}", rig.count());
@@ -242,15 +242,15 @@ fn an_agent_without_a_known_process_ends_its_question_too() {
 fn an_agent_of_another_kind_ends_the_question_of_one_without_a_known_process() {
     let mut rig = Rig::new();
     let a = rig.open(CODEX, 1);
-    rig.detect_by_hook(a, "Encounters");
-    let b = rig.agent(CODEX, 2, "Level map");
+    rig.detect_by_hook(a, "Dashboards");
+    let b = rig.agent(CODEX, 2, "Price API");
     let mut c = seventh(&mut rig, a, b);
     let next = Who {
         adapter: CLAUDE,
         pid: 555,
         ..a
     };
-    rig.detect_by_hook(next, "Encounters");
+    rig.detect_by_hook(next, "Dashboards");
     assert_eq!(open_questions(&rig), 0);
     assert_eq!(code(recv(&mut c)), "exited");
 }
@@ -297,8 +297,8 @@ enum Goes {
 fn the_end_of_the_agent_that_a_question_is_about_ends_it() {
     for how in [Goes::TerminalCloses, Goes::Exits, Goes::IsReplaced] {
         let mut rig = Rig::new();
-        let a = rig.agent(CLAUDE, 1, "Encounters");
-        let b = rig.agent(CODEX, 2, "Level map");
+        let a = rig.agent(CLAUDE, 1, "Dashboards");
+        let b = rig.agent(CODEX, 2, "Price API");
         let mut c = seventh(&mut rig, a, b);
         assert_eq!(rig.h.r.needs_you_count(), 1);
         match how {
@@ -323,8 +323,8 @@ fn the_end_of_the_agent_that_a_question_is_about_ends_it() {
         assert!(!rig.h.r.messages.mailbox.pairs().any(stopped), "{how:?}");
         // The same session again: the two are still at the limit.
         if how != Goes::TerminalCloses {
-            rig.detect(Who { pid: b.pid, ..b }, "Level map");
-            let mut again = rig.message(a, "Level map", at(3000));
+            rig.detect(Who { pid: b.pid, ..b }, "Price API");
+            let mut again = rig.message(a, "Price API", at(3000));
             assert!(matches!(recv(&mut again), ControlReply::Ask { .. }));
         }
     }
@@ -347,9 +347,9 @@ fn before_a_restart_a_question_about_a_closed_terminal_stays() {
 #[test]
 fn a_question_about_an_agent_without_a_known_process_ends_with_it() {
     let mut rig = Rig::new();
-    let a = rig.agent(CLAUDE, 1, "Encounters");
+    let a = rig.agent(CLAUDE, 1, "Dashboards");
     let b = rig.open(CODEX, 2);
-    rig.detect_by_hook(b, "Level map");
+    rig.detect_by_hook(b, "Price API");
     let mut c = seventh(&mut rig, a, b);
     let terminal = b.terminal;
     rig.event(AgentEvent::Ended { terminal });
@@ -387,8 +387,8 @@ fn turning_messages_off_in_the_receivers_terminal_ends_the_question() {
 #[test]
 fn turning_the_receivers_kind_off_ends_the_question() {
     let mut rig = Rig::new();
-    let a = rig.agent(CODEX, 1, "Encounters");
-    let b = rig.agent(CLAUDE, 2, "Level map");
+    let a = rig.agent(CODEX, 1, "Dashboards");
+    let b = rig.agent(CLAUDE, 2, "Price API");
     let mut c = seventh(&mut rig, a, b);
     rig.event(messaging(CLAUDE, false));
     assert_eq!(open_questions(&rig), 0);
@@ -412,7 +412,7 @@ fn an_agent_cannot_reset_the_count() {
     let script = rig.h.terminal(a.terminal);
     // A title, a notification, a clipboard write, an echoed Enter and a bracketed paste, as a program prints them.
     for bytes in [
-        &b"\x1b]0;Encounters\x07"[..],
+        &b"\x1b]0;Dashboards\x07"[..],
         b"\x1b]9;done\x07",
         b"\x1b]52;c;aGk=\x07",
         b"\r\n",
@@ -450,7 +450,7 @@ fn enter_while_the_agent_is_suspended_is_the_shells() {
     // `fg`.
     let running = false;
     rig.event(AgentEvent::Background { terminal, running });
-    rig.detect(a, "Encounters");
+    rig.detect(a, "Dashboards");
     rig.enter(a, at(0));
     assert_eq!(rig.count(), Vec::<u32>::new());
 }
@@ -512,9 +512,9 @@ fn a_broadcast_enter_restarts_the_counts_of_every_pane() {
         pid: 301,
         ..a
     };
-    rig.detect(c, "Loot");
-    rig.sent(a, "Level map", at(0));
-    rig.sent(c, "Level map", at(0));
+    rig.detect(c, "Tags");
+    rig.sent(a, "Price API", at(0));
+    rig.sent(c, "Price API", at(0));
     assert_eq!(rig.count(), [1, 1]);
     rig.h.from(1, enter, at(1000));
     assert_eq!(rig.count(), Vec::<u32>::new());
@@ -525,16 +525,16 @@ fn a_broadcast_enter_restarts_the_counts_of_every_pane() {
 fn a_changed_limit_applies_at_once() {
     let mut rig = Rig::with(Kept::default(), |cfg| cfg.settings.pause_after = 2);
     let (a, _b) = rig.pair();
-    rig.sent(a, "Level map", at(0));
-    rig.sent(a, "Level map", at(0));
-    let mut c = rig.message(a, "Level map", at(0));
+    rig.sent(a, "Price API", at(0));
+    rig.sent(a, "Price API", at(0));
+    let mut c = rig.message(a, "Price API", at(0));
     assert!(matches!(recv(&mut c), ControlReply::Ask { .. }));
     drop(c);
     wait_for_the_end(&mut rig);
     let mut settings = crate::router::test_support::config().settings;
     settings.pause_after = 3;
     rig.h.reload(settings, at(0));
-    rig.sent(a, "Level map", at(0));
+    rig.sent(a, "Price API", at(0));
 }
 
 /// After an upgrade that lost the last save the question says why it is asked, and no number of messages.
@@ -546,13 +546,13 @@ fn a_question_after_a_lost_answer_says_so() {
     let mut settings = crate::router::test_support::config().settings;
     settings.pause_after = 50;
     rig.h.reload(settings, at(0));
-    let mut c = rig.message(a, "Level map", at(1000));
+    let mut c = rig.message(a, "Price API", at(1000));
     let ControlReply::Ask { question } = recv(&mut c) else {
         panic!("no question")
     };
     assert_eq!(
         question,
-        "Witty may have lost your last answer about messages between \"Encounters\" and \"Level map\". Let them continue?"
+        "Witty may have lost your last answer about messages between \"Dashboards\" and \"Price API\". Let them continue?"
     );
     let pairs = rig.h.r.messages.pair_views();
     let told: Vec<_> = pairs.iter().map(|p| (p.asking, p.without_user)).collect();
@@ -563,6 +563,6 @@ fn a_question_after_a_lost_answer_says_so() {
     );
     let reply = answer(&mut rig, &mut c, "accept", 5000);
     assert!(matches!(reply, ControlReply::Sent { .. }), "{reply:?}");
-    rig.sent(b, "Encounters", at(7000));
+    rig.sent(b, "Dashboards", at(7000));
     assert_eq!(rig.count(), [2], "the count is one of messages again");
 }

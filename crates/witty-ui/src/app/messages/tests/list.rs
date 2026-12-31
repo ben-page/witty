@@ -23,7 +23,7 @@ fn numbered(id: u64) -> AgentMessageView {
     for _ in 0..id % 6 {
         words.push_str("\nand one more line that is long enough to need a second row in the panel");
     }
-    message(id, encounters(), level_map(), &words)
+    message(id, dashboards(), price_api(), &words)
 }
 
 /// The messages drawn, by the number their first line names, with their tops.
@@ -146,7 +146,7 @@ fn an_unchanged_frame_allocates_nothing_for_a_message() {
     isolated(|| {
         let cost = |n: u64| {
             let mut messages: Vec<AgentMessageView> = (1..=n)
-                .map(|id| message(id, encounters(), level_map(), "Hello"))
+                .map(|id| message(id, dashboards(), price_api(), "Hello"))
                 .collect();
             messages[0].state = DeliveryView::Waiting;
             for m in messages.iter_mut().skip(1).step_by(2) {
@@ -179,7 +179,7 @@ fn an_unchanged_frame_allocates_nothing_for_a_partner() {
             let messages = (1..=n)
                 .map(|i| {
                     let to = party(100 + i, &format!("Agent {i}"), None);
-                    message(i, encounters(), to, "Hello")
+                    message(i, dashboards(), to, "Hello")
                 })
                 .collect();
             let mut app = holding(messages, Vec::new());
@@ -233,7 +233,7 @@ fn talk_of(n: u64, width: f32) -> ClientApp {
     let messages = (1..=n)
         .map(|i| {
             let words = format!("message {i}\nand\nthree\nmore");
-            message(i, encounters(), level_map(), &words)
+            message(i, dashboards(), price_api(), &words)
         })
         .collect();
     app.deliver(feed(true, messages, Vec::new()));

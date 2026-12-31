@@ -54,10 +54,10 @@ fn subscribe(rig: &mut Rig, w: u64, on: bool) {
     rig.h.from(w, ClientMsg::SubscribeMessages { on }, at(0));
 }
 
-/// `n` messages from Encounters to Level map, which reads them as they come.
+/// `n` messages from Dashboards to Price API, which reads them as they come.
 fn exchange(rig: &mut Rig, a: Who, b: Who, n: usize) {
     for _ in 0..n {
-        rig.sent(a, "Level map", at(0));
+        rig.sent(a, "Price API", at(0));
         rig.read(b);
     }
 }
@@ -82,11 +82,11 @@ fn messages_of(v: &TerminalView) -> &MessagesView {
     &v.agent.as_ref().expect("an agent").messages
 }
 
-/// Encounters asks the user whether it may go on with Level map.
+/// Dashboards asks the user whether it may go on with Price API.
 fn asking(rig: &mut Rig) -> (Who, Who, ControlClient) {
     let (a, b) = rig.pair();
     exchange(rig, a, b, 6);
-    let mut c = rig.message(a, "Level map", at(1000));
+    let mut c = rig.message(a, "Price API", at(1000));
     assert!(matches!(recv(&mut c), ControlReply::Ask { .. }));
     (a, b, c)
 }
@@ -115,10 +115,10 @@ fn a_subscriber_gets_every_message_then_changes() {
         ]
     );
     let first = &parts[0].messages[0];
-    assert_eq!(first.from.name, "Encounters");
+    assert_eq!(first.from.name, "Dashboards");
     assert_eq!(first.from.agent, "Claude Code");
     assert_eq!(first.from.term, Some(a.terminal.into()));
-    assert_eq!(first.to.name, "Level map");
+    assert_eq!(first.to.name, "Price API");
     assert_eq!(
         (first.text.as_str(), &first.state),
         ("hello", &DeliveryView::Read)
@@ -133,7 +133,7 @@ fn a_subscriber_gets_every_message_then_changes() {
     assert!(parts.iter().all(|p| p.kinds == kinds && p.pairs.is_empty()));
 
     // From now on only what changes: the new message, then its new state.
-    rig.sent(a, "Level map", at(0));
+    rig.sent(a, "Price API", at(0));
     let [part] = &feed(&mut rig, 1)[..] else {
         panic!("one change is one part")
     };
@@ -185,12 +185,12 @@ fn an_unsubscribed_window_gets_none() {
 
     // The other window's subscription is its own, and ends.
     subscribe(&mut rig, 2, true);
-    rig.sent(a, "Level map", at(0));
+    rig.sent(a, "Price API", at(0));
     assert_eq!(feed(&mut rig, 1), []);
     assert_eq!(feed(&mut rig, 2).len(), 2);
     subscribe(&mut rig, 2, false);
     let built = rig.h.r.messages.feeds_built();
-    rig.sent(a, "Level map", at(0));
+    rig.sent(a, "Price API", at(0));
     assert_eq!(feed(&mut rig, 2), []);
     assert_eq!(rig.h.r.messages.feeds_built(), built);
 }
@@ -358,7 +358,7 @@ fn asking_counts_as_needs_you_until_answered() {
         unreachable!()
     };
     let view = &view.terminals[0];
-    assert_eq!(messages_of(view).asking.as_deref(), Some("Level map"));
+    assert_eq!(messages_of(view).asking.as_deref(), Some("Price API"));
     assert_eq!(view.status, status.into(), "the status is what it was");
     assert_ne!(view.status, StatusView::NeedsYou);
     assert!(view.needs_user());
@@ -486,7 +486,7 @@ fn a_question_behind_the_shell_does_not_count() {
         terminal,
         running: false,
     });
-    rig.detect(a, "Encounters");
+    rig.detect(a, "Dashboards");
     assert_eq!(rig.h.r.needs_you_count(), 1, "back in front");
 }
 
@@ -500,7 +500,7 @@ fn a_terminals_view_says_what_its_agent_has_to_do_with_messages() {
         (m.count, m.state.clone())
     };
     assert_eq!(of(&mut rig, a), (0, MessagesStateView::On));
-    rig.sent(a, "Level map", at(0));
+    rig.sent(a, "Price API", at(0));
     assert_eq!(of(&mut rig, a), (1, MessagesStateView::On));
     let term = a.terminal.into();
     rig.h
@@ -513,7 +513,7 @@ fn a_terminals_view_says_what_its_agent_has_to_do_with_messages() {
     assert_eq!(of(&mut rig, a), (1, MessagesStateView::Off));
 
     // Codex is told by its session.
-    let c = rig.agent(CODEX, 3, "Loot");
+    let c = rig.agent(CODEX, 3, "Tags");
     assert_eq!(of(&mut rig, c), (0, MessagesStateView::On));
     let terminal = c.terminal;
     rig.event(AgentEvent::SessionCleared { terminal });
@@ -549,7 +549,7 @@ fn started_as_a_program(rig: &mut Rig, window: u64, title: &str) -> Who {
 #[test]
 fn an_agent_that_started_too_early_needs_a_restart() {
     let mut rig = Rig::new();
-    let a = rig.agent(CLAUDE, 1, "Encounters");
+    let a = rig.agent(CLAUDE, 1, "Dashboards");
     let state = |rig: &mut Rig, w: Who| {
         shown(rig, w.window, w.terminal).map(|v| messages_of(&v).state.clone())
     };
@@ -584,7 +584,7 @@ fn an_agent_that_started_too_early_needs_a_restart() {
     assert_eq!(state(&mut rig, a), Some(MessagesStateView::On));
 
     // A terminal that was started for the agent ends with it.
-    let b = started_as_a_program(&mut rig, 2, "Level map");
+    let b = started_as_a_program(&mut rig, 2, "Price API");
     rig.event(needs(b, true));
     assert_eq!(state(&mut rig, b), restart("again s-102", true));
 }
@@ -607,14 +607,14 @@ fn the_list_says_how_an_agent_that_started_too_early_starts_again() {
              exit it, then run this in the same tab: again s-102"
         )
     );
-    assert_eq!(rig.sent(a, "Level map", at(0)), "waiting");
+    assert_eq!(rig.sent(a, "Price API", at(0)), "waiting");
     rig.event(AgentEvent::NeedsRestart {
         terminal: b.terminal,
         needed: false,
     });
     assert_eq!(rig.list(a)[0].reason, None);
 
-    let c = started_as_a_program(&mut rig, 3, "Loot");
+    let c = started_as_a_program(&mut rig, 3, "Tags");
     rig.event(AgentEvent::NeedsRestart {
         terminal: c.terminal,
         needed: true,
@@ -642,7 +642,7 @@ fn with_messages_off_no_window_is_told_anything() {
     }
     rig.h.tick(at(10));
     assert_eq!(rig.h.sent(1), []);
-    let c = rig.agent(CLAUDE, 3, "Loot");
+    let c = rig.agent(CLAUDE, 3, "Tags");
     let v = shown(&mut rig, 3, c.terminal).expect("a view");
     assert_eq!(messages_of(&v), &MessagesView::default());
     assert_eq!(rig.h.r.needs_you_count(), 0);
@@ -678,13 +678,13 @@ fn a_window_stops_a_pair_and_lets_it_go_on() {
     let kept = rig.h.r.messages.mailbox.pairs().next().copied();
     assert_eq!(kept.and_then(|p| p.stopped), Some(PairStop::View));
     assert_eq!(
-        code(recv(&mut rig.message(a, "Level map", at(0)))),
+        code(recv(&mut rig.message(a, "Price API", at(0)))),
         "stopped"
     );
     rig.h.from(1, stop(false), at(0));
     assert_eq!(feed(&mut rig, 1).pop().expect("a part").pairs, []);
     // The count starts again too.
-    rig.sent(a, "Level map", at(0));
+    rig.sent(a, "Price API", at(0));
     assert_eq!(rig.count(), [1]);
     // Agents that do not exist.
     rig.h.from(
@@ -704,7 +704,7 @@ fn a_window_discards_an_unread_message_only() {
     let mut rig = Rig::new();
     let (a, b) = rig.pair();
     exchange(&mut rig, a, b, 1);
-    rig.sent(a, "Level map", at(0));
+    rig.sent(a, "Price API", at(0));
     subscribe(&mut rig, 1, true);
     feed(&mut rig, 1);
     rig.h.from(1, ClientMsg::DiscardMessage { id: 1 }, at(0));
@@ -779,13 +779,13 @@ fn turning_a_terminal_off_stops_its_messages() {
     rig.h.from(1, set(b.terminal, false), at(0));
     rig.h.from(1, set(CoreId::from(999), false), at(0));
     assert_eq!(
-        code(recv(&mut rig.message(a, "Level map", at(0)))),
+        code(recv(&mut rig.message(a, "Price API", at(0)))),
         "turned_off"
     );
     let mailbox = &rig.h.r.messages.mailbox;
     assert!(mailbox.party(party(1)).is_some_and(|p| p.enabled));
     rig.h.from(1, set(b.terminal, true), at(0));
-    rig.sent(a, "Level map", at(0));
+    rig.sent(a, "Price API", at(0));
 }
 
 /// A session that is seen again makes two agents one, under the older id. A question that is open then is about that one:
@@ -794,7 +794,7 @@ fn turning_a_terminal_off_stops_its_messages() {
 fn a_question_follows_an_agent_that_becomes_another() {
     for joined in ["receiver", "sender"] {
         let mut rig = Rig::new();
-        let old = rig.agent(CLAUDE, 3, "Old map");
+        let old = rig.agent(CLAUDE, 3, "Old API");
         rig.process(old, None);
         let (a, b, mut c) = asking(&mut rig);
         subscribe(&mut rig, 2, true);
@@ -804,8 +804,8 @@ fn a_question_follows_an_agent_that_becomes_another() {
         );
         rig.h.sent(1);
         let (resumes, title) = match joined {
-            "receiver" => (b, "Level map"),
-            _ => (a, "Encounters"),
+            "receiver" => (b, "Price API"),
+            _ => (a, "Dashboards"),
         };
         rig.event(AgentEvent::Session {
             terminal: resumes.terminal,
@@ -820,7 +820,7 @@ fn a_question_follows_an_agent_that_becomes_another() {
         );
         assert_eq!(rig.h.r.needs_you_count(), 1, "{joined}");
         let view = rig.h.r.messages.views.of(a.terminal);
-        assert_eq!(view.asking.as_deref(), Some("Level map"), "{joined}");
+        assert_eq!(view.asking.as_deref(), Some("Price API"), "{joined}");
         let last = feed(&mut rig, 2).pop().expect("a part");
         let other = if joined == "receiver" { 2 } else { 3 };
         let asked = PairView {
@@ -864,7 +864,7 @@ fn a_question_follows_an_agent_that_becomes_another() {
 fn a_view_says_which_question_is_open() {
     let mut rig = Rig::new();
     let (a, _b, mut first) = asking(&mut rig);
-    let c = rig.agent(CLAUDE, 3, "Level map");
+    let c = rig.agent(CLAUDE, 3, "Price API");
     let to = rig
         .h
         .r

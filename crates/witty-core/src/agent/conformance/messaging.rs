@@ -8,7 +8,7 @@ use crate::agent::{
 /// Session ids that a program would take for an option.
 const OPTION_IDS: [&str; 3] = ["-", "-h", "--last"];
 /// Stands for every text of the agent's own that must not get into a wake.
-const AGENTS_TEXT: &str = "Level-map";
+const AGENTS_TEXT: &str = "Price-API";
 
 /// An agent that has a text of its own in every place.
 fn agent() -> ForegroundProcess {

@@ -468,11 +468,11 @@ fn a_link_target_over_the_wire_cap_is_dropped() {
     assert_eq!(link_target_view(file(crate::MAX_LINK_BYTES + 1)), None);
 }
 
-/// `Encounters` in terminal 1 wrote to `Level map` in terminal 2; the text and both names hold what a row must not.
+/// `Dashboards` in terminal 1 wrote to `Price API` in terminal 2; the text and both names hold what a row must not.
 fn mailbox() -> witty_core::messaging::Mailbox {
     use witty_core::messaging::{Mailbox, SeenAgent};
     let mut m = Mailbox::new(6);
-    let [a, b] = [(1, "Enc\u{202e}ounters"), (2, "Level\nmap")].map(|(t, name)| {
+    let [a, b] = [(1, "Dash\u{202e}boards"), (2, "Price\nAPI")].map(|(t, name)| {
         let seen = SeenAgent {
             adapter: AdapterId::new("codex").expect("adapter id"),
             agent_name: "Codex".into(),
@@ -508,8 +508,8 @@ fn a_message_between_agents_reaches_the_wire_clean() {
         view,
         crate::AgentMessageView {
             id: 1,
-            from: party(1, "Encounters", 1),
-            to: party(2, "Level map", 2),
+            from: party(1, "Dashboards", 1),
+            to: party(2, "Price API", 2),
             text: WireText::cut("rows\nfirst?"),
             at_unix_ms: 5,
             state: crate::DeliveryView::Waiting,
@@ -528,7 +528,7 @@ fn a_message_from_witty_has_party_zero() {
     assert_eq!(view.to.id, 1);
     // The closed one is still named, without a terminal.
     let first = message_view(&m, &m.messages()[0]);
-    assert_eq!((first.to.name.as_str(), first.to.term), ("Level map", None));
+    assert_eq!((first.to.name.as_str(), first.to.term), ("Price API", None));
     assert_eq!(
         first.state,
         crate::DeliveryView::Failed(crate::UndeliveredView::Closed)
@@ -575,15 +575,15 @@ fn a_terminal_that_asks_needs_the_user_whatever_its_status() {
     view.agent = Some(AgentView::default());
     assert!(!view.needs_user());
     if let Some(a) = &mut view.agent {
-        a.messages.asking = Some(WireName::cut("Level map"));
+        a.messages.asking = Some(WireName::cut("Price API"));
     }
     assert!(view.needs_user());
-    assert_eq!(view.asking().map(WireName::as_str), Some("Level map"));
+    assert_eq!(view.asking().map(WireName::as_str), Some("Price API"));
     view.agent = None;
     view.status = StatusView::NeedsYou;
     assert!(view.needs_user());
     assert_eq!(
-        crate::asks_line("Level map"),
-        "Asks: keep messaging Level map?"
+        crate::asks_line("Price API"),
+        "Asks: keep messaging Price API?"
     );
 }

@@ -177,7 +177,7 @@ fn two_agents_exchange_messages() {
         Some(row["id"].clone())
     });
 
-    let question = "How much floor does the ambush need clear?";
+    let question = "How much space does the banner need clear?";
     let message = serde_json::json!({"to": id, "text": question});
     let (text, is_error) = a.call("send_message", &message);
     assert!(!is_error, "{text}");
@@ -194,13 +194,13 @@ fn two_agents_exchange_messages() {
         "A was woken by its own message"
     );
 
-    let reply = serde_json::json!({"message_id": got[0]["id"], "text": "40 tiles."});
+    let reply = serde_json::json!({"message_id": got[0]["id"], "text": "40 units."});
     let (text, is_error) = b.call("reply_to_message", &reply);
     assert!(!is_error, "{text}");
     assert_eq!(a.woken(), woken);
     let got = a.rows("read_messages");
     assert_eq!(got.len(), 1);
-    assert_eq!(got[0]["text"], "40 tiles.");
+    assert_eq!(got[0]["text"], "40 units.");
     assert_eq!(a.rows("read_messages"), Vec::<serde_json::Value>::new());
 
     for mut agent in [a, b] {

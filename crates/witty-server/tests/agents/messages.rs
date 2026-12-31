@@ -226,14 +226,14 @@ fn code(reply: ControlReply) -> String {
 #[test]
 fn an_agent_lists_sends_and_reads() {
     let rig = Rig::start();
-    let (_a, a) = rig.agent(CLAUDE, 101, "Encounters");
-    let (_b, b) = rig.agent(CODEX, 102, "Level map");
+    let (_a, a) = rig.agent(CLAUDE, 101, "Dashboards");
+    let (_b, b) = rig.agent(CODEX, 102, "Price API");
     let rows = rig.list(a.caller(), a);
     assert_eq!(rows.len(), 1, "the caller is left out: {rows:?}");
     let row = &rows[0];
     assert_eq!(
         (row.name.as_str(), row.agent.as_str()),
-        ("Level map", CODEX)
+        ("Price API", CODEX)
     );
     assert!(row.can_receive && row.reason.is_none(), "{row:?}");
     assert!(!row.workspace.is_empty() && !row.status.is_empty());
@@ -243,7 +243,7 @@ fn an_agent_lists_sends_and_reads() {
     assert_eq!(got[0].text, "the north gate is open");
     assert_eq!(
         (got[0].from.as_str(), got[0].agent.as_str()),
-        ("Encounters", CLAUDE)
+        ("Dashboards", CLAUDE)
     );
     assert!(!got[0].from_user);
     assert!(got[0].sent_at.ends_with('Z'), "{}", got[0].sent_at);
@@ -261,8 +261,8 @@ fn an_agent_lists_sends_and_reads() {
 #[test]
 fn a_codex_caller_is_found_by_its_thread_and_never_by_the_environment() {
     let rig = Rig::start();
-    let (_a, a) = rig.agent(CODEX, 101, "Encounters");
-    let (_b, b) = rig.agent(CODEX, 102, "Level map");
+    let (_a, a) = rig.agent(CODEX, 101, "Dashboards");
+    let (_b, b) = rig.agent(CODEX, 102, "Price API");
     // The process that calls can have the environment of another tab.
     let caller = Caller {
         terminal: Some(b.terminal),
@@ -270,7 +270,7 @@ fn a_codex_caller_is_found_by_its_thread_and_never_by_the_environment() {
     };
     let rows = rig.list(caller, b);
     assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].name, "Level map", "it is the agent of its thread");
+    assert_eq!(rows[0].name, "Price API", "it is the agent of its thread");
     for thread in [Some("s-999".to_owned()), None] {
         let caller = Caller {
             thread,
@@ -285,9 +285,9 @@ fn a_codex_caller_is_found_by_its_thread_and_never_by_the_environment() {
 #[test]
 fn a_claude_caller_must_be_the_terminals_agent() {
     let rig = Rig::start();
-    let (_a, a) = rig.agent(CLAUDE, 101, "Encounters");
-    let (_b, b) = rig.agent(CLAUDE, 102, "Level map");
-    rig.send(a, "Level map", "hello");
+    let (_a, a) = rig.agent(CLAUDE, 101, "Dashboards");
+    let (_b, b) = rig.agent(CLAUDE, 102, "Price API");
+    rig.send(a, "Price API", "hello");
     // An agent that the terminal's agent started: the environment names the same terminal.
     let nested = Who { pid: 999, ..b };
     let caller = b.caller();
@@ -299,9 +299,9 @@ fn a_claude_caller_must_be_the_terminals_agent() {
 #[test]
 fn a_message_reaches_the_agent_host_as_a_wake() {
     let rig = Rig::start();
-    let (_a, a) = rig.agent(CLAUDE, 101, "Encounters");
-    let (_b, b) = rig.agent(CODEX, 102, "Level map");
-    rig.send(a, "Level map", "hello");
+    let (_a, a) = rig.agent(CLAUDE, 101, "Dashboards");
+    let (_b, b) = rig.agent(CODEX, 102, "Price API");
+    rig.send(a, "Price API", "hello");
     let wake = AgentCmd::Wake {
         terminal: id(b.terminal),
         session: AgentSessionId::new("s-102").expect("session id"),
@@ -319,8 +319,8 @@ fn a_message_reaches_the_agent_host_as_a_wake() {
 #[test]
 fn a_kind_that_is_off_is_not_listed_and_cannot_call() {
     let rig = Rig::start();
-    let (_a, a) = rig.agent(CLAUDE, 101, "Encounters");
-    let (_b, b) = rig.agent(CODEX, 102, "Level map");
+    let (_a, a) = rig.agent(CLAUDE, 101, "Dashboards");
+    let (_b, b) = rig.agent(CODEX, 102, "Price API");
     rig.inject(event_of(CODEX, false));
     assert_eq!(rig.list(a.caller(), a), []);
     let caller = b.caller();
@@ -331,8 +331,8 @@ fn a_kind_that_is_off_is_not_listed_and_cannot_call() {
 #[test]
 fn an_agent_without_messages_is_listed_with_its_reason() {
     let rig = Rig::start();
-    let (_a, a) = rig.agent(CLAUDE, 101, "Encounters");
-    let (_b, _) = rig.agent("generic", 102, "Level map");
+    let (_a, a) = rig.agent(CLAUDE, 101, "Dashboards");
+    let (_b, _) = rig.agent("generic", 102, "Price API");
     let rows = rig.list(a.caller(), a);
     assert_eq!(rows.len(), 1);
     assert!(!rows[0].can_receive);
@@ -350,9 +350,9 @@ fn an_agent_without_messages_is_listed_with_its_reason() {
 fn messages_survive_a_restart_of_the_server() {
     let state = tempfile::tempdir().expect("state");
     let mut rig = Rig::on(state.path());
-    let (_a, a) = rig.agent(CLAUDE, 101, "Encounters");
-    let (_b, b) = rig.agent(CLAUDE, 102, "Level map");
-    rig.send(a, "Level map", "the north gate is open");
+    let (_a, a) = rig.agent(CLAUDE, 101, "Dashboards");
+    let (_b, b) = rig.agent(CLAUDE, 102, "Price API");
+    rig.send(a, "Price API", "the north gate is open");
     rig.server.stop();
     rig.server.wait_exit();
     drop(rig);
@@ -390,7 +390,7 @@ fn messages_survive_a_restart_of_the_server() {
     };
     assert_eq!(messages.len(), 1);
     assert_eq!(messages[0].text, "the north gate is open");
-    assert_eq!(messages[0].from, "Encounters");
+    assert_eq!(messages[0].from, "Dashboards");
 }
 
 /// A new server gives out the ids of terminals again. Another agent in one of them is not a new session of the agent
@@ -399,9 +399,9 @@ fn messages_survive_a_restart_of_the_server() {
 fn a_reused_terminal_id_does_not_fail_saved_mail() {
     let state = tempfile::tempdir().expect("state");
     let mut rig = Rig::on(state.path());
-    let (_a, a) = rig.agent(CODEX, 101, "Encounters");
-    let (_b, b) = rig.agent(CODEX, 102, "Level map");
-    rig.send(a, "Level map", "the north gate is open");
+    let (_a, a) = rig.agent(CODEX, 101, "Dashboards");
+    let (_b, b) = rig.agent(CODEX, 102, "Price API");
+    rig.send(a, "Price API", "the north gate is open");
     rig.server.stop();
     rig.server.wait_exit();
     drop(rig);
@@ -418,12 +418,12 @@ fn a_reused_terminal_id_does_not_fail_saved_mail() {
         pid: 901,
         ..b
     };
-    rig.detect(stranger, "Loot");
+    rig.detect(stranger, "Tags");
     let back = Who {
         terminal: other,
         ..b
     };
-    rig.detect(back, "Level map");
+    rig.detect(back, "Price API");
     let got = rig.read(back);
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].text, "the north gate is open");
@@ -433,14 +433,14 @@ fn a_reused_terminal_id_does_not_fail_saved_mail() {
 #[test]
 fn a_dropped_connection_withdraws_the_question() {
     let rig = Rig::start();
-    let (_a, a) = rig.agent(CLAUDE, 101, "Encounters");
-    let (_b, _) = rig.agent(CLAUDE, 102, "Level map");
+    let (_a, a) = rig.agent(CLAUDE, 101, "Dashboards");
+    let (_b, _) = rig.agent(CLAUDE, 102, "Price API");
     for _ in 0..6 {
-        rig.send(a, "Level map", "hello");
+        rig.send(a, "Price API", "hello");
     }
     let request = ControlRequest::Send {
         caller: a.caller(),
-        to: "Level map".to_owned(),
+        to: "Price API".to_owned(),
         text: "hello".to_owned(),
     };
     // `ask` drops its connection with the question open.
@@ -459,17 +459,17 @@ fn a_dropped_connection_withdraws_the_question() {
 #[test]
 fn an_agent_cannot_reset_the_count() {
     let rig = Rig::start();
-    let (mut c, a) = rig.agent(CLAUDE, 101, "Encounters");
-    let (_b, _) = rig.agent(CLAUDE, 102, "Level map");
+    let (mut c, a) = rig.agent(CLAUDE, 101, "Dashboards");
+    let (_b, _) = rig.agent(CLAUDE, 102, "Price API");
     for _ in 0..6 {
-        rig.send(a, "Level map", "hello");
+        rig.send(a, "Price API", "hello");
     }
     let program = script(&rig.spawner, a.terminal);
-    program.output(b"\x1b]0;Encounters\x07\x1b]9;done\x07\x1b[200~yes\r\x1b[201~\r\n");
+    program.output(b"\x1b]0;Dashboards\x07\x1b]9;done\x07\x1b[200~yes\r\x1b[201~\r\n");
     c.sync();
     let request = ControlRequest::Send {
         caller: a.caller(),
-        to: "Level map".to_owned(),
+        to: "Price API".to_owned(),
         text: "hello".to_owned(),
     };
     assert!(matches!(rig.ask(a, &request), ControlReply::Ask { .. }));

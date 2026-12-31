@@ -50,7 +50,7 @@ text typed at the agent's prompt and not sent.
 Other findings the design rests on:
 
 - **Codex terminals share one server process, and its environment is that of the terminal that started it.** On the
-  owner's machine it carries one terminal's `WITTY_TERMINAL_ID` while four Codex terminals are open. An MCP server
+  owner's machine it carries one terminal's `WITTY_TERMINAL_ID` while several Codex terminals are open. An MCP server
   started there inherits that environment, so an environment variable names the wrong terminal. Each tool call does
   carry the caller's `threadId` in `_meta`.
 - **`codex -c mcp_servers…` takes the session off the shared server.** Codex says so at start-up: "a command-line
@@ -67,8 +67,8 @@ Other findings the design rests on:
 - **An MCP server can ask the user a question in the session** (`elicitation/create`, during a tool call). Both agents
   showed a dialog that only the user answers. Claude opens it on Decline and keeps a draft. Codex opens it on Allow,
   showed it to the user even with automatic review on, and kept it open for 75 seconds unanswered, then sent on Allow.
-- **Witty already knows each agent's session.** All 15 agent terminals open on the owner's machine (11 Claude Code,
-  4 Codex) have a session id in Witty's saved layout. It is not guaranteed: a Codex id can come from matching the title,
+- **Witty already knows each agent's session.** On the machine checked, every open Claude Code and
+  Codex terminal had a session id in Witty's saved layout. It is not guaranteed: a Codex id can come from matching the title,
   and is missing while two threads share a name or one is being renamed.
 - **Witty's status cannot say whether an agent is idle.** An agent typed at a shell prompt is a running command, so its
   terminal counts as Working until it exits (`StatusEngine::status`).
@@ -190,10 +190,10 @@ The result itself starts with this line, because Codex's reviewer sees tool resu
 - Witty counts messages between each pair of agents, in both directions. After **6** the pair pauses (owner's decision,
   2026-12-30).
 - **The session asks the user.** The next send opens a dialog in the sender's terminal (`elicitation/create`):
-  `"Encounters" and "Level map" have exchanged 6 messages without you. Let them continue?` Agents choose these names, so
+  `"Dashboards" and "Price API" have exchanged 6 messages without you. Let them continue?` Agents choose these names, so
   each is in quotation marks. The answer comes from the user, never from the model.
   - **After an upgrade or a fault that may have lost a No,** every pair asks before its next message, whatever the limit
-    is changed to: `Witty may have lost your last answer about messages between "Encounters" and "Level map". Let
+    is changed to: `Witty may have lost your last answer about messages between "Dashboards" and "Price API". Let
     them continue?`
   - **The form has one field,** `continue`, with No and Yes, and opens on No. Codex accepts a form without fields by itself when its
     approvals are bypassed. Only `accept` with Yes continues.
@@ -228,13 +228,13 @@ reason. Actions:
 
 ```
 [Commands] [Messages]                      x
-To Level map  10:41                     Read
-How much floor does the ambush need clear?
-From Level map  10:42                   Read
-40 tiles, no pillar within 3 of a door.
-To Level map  10:44             Not sent yet
-Can your map say which doors close?
-[Stop messages with Level map]
+To Price API  10:41                     Read
+How much space does the banner need clear?
+From Price API  10:42                   Read
+40 units, no button within 3 of a link.
+To Price API  10:44             Not sent yet
+Can your side say which links close?
+[Stop messages with Price API]
 ```
 
 Messages are saved in Witty's state folder, readable only by the user. An upgrade loses none. A crash can lose what the

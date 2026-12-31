@@ -232,10 +232,10 @@ impl Rig {
         who
     }
 
-    /// Two Claude Code agents, "Encounters" and "Level map".
+    /// Two Claude Code agents, "Dashboards" and "Price API".
     pub(super) fn pair(&mut self) -> (Who, Who) {
-        let a = self.agent(CLAUDE, 1, "Encounters");
-        (a, self.agent(CLAUDE, 2, "Level map"))
+        let a = self.agent(CLAUDE, 1, "Dashboards");
+        (a, self.agent(CLAUDE, 2, "Price API"))
     }
 
     /// Sends `request` from a process of the agent process `peer`; the router handles it at `now`.

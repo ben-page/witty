@@ -116,7 +116,7 @@ impl Client {
         self.call(
             id,
             "send_message",
-            &json!({"to": "Level map", "text": "hello"}),
+            &json!({"to": "Price API", "text": "hello"}),
         );
     }
 

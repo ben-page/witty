@@ -258,7 +258,7 @@ fn an_agent_that_asks_needs_attention() {
     asking.status_msg = None;
     asking.held_command = None;
     if let Some(a) = &mut asking.agent {
-        a.messages.asking = Some(WireName::cut("Level map"));
+        a.messages.asking = Some(WireName::cut("Price API"));
     }
     let mut app = open_git_with_terminals(
         &[(3, 1), (4, 2)],

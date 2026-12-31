@@ -18,7 +18,7 @@ fn waiting(kept: &Kept) -> usize {
 fn a_message_is_saved_with_the_call() {
     let mut rig = Rig::new();
     let (a, b) = rig.pair();
-    rig.sent(a, "Level map", at(0));
+    rig.sent(a, "Price API", at(0));
     rig.saved();
     assert_eq!(waiting(&rig.kept), 1);
     rig.read(b);
@@ -37,9 +37,9 @@ fn a_changed_activity_mark_saves_nothing() {
     for mark in ["✳", "✶", "⠋"] {
         rig.event(AgentEvent::Title {
             terminal: a.terminal,
-            title: format!("{mark} Encounters"),
+            title: format!("{mark} Dashboards"),
         });
-        assert_eq!(rig.list(b)[0].name, "Encounters");
+        assert_eq!(rig.list(b)[0].name, "Dashboards");
     }
     rig.saved();
     assert_eq!(rig.kept.0.lock().len(), before);
@@ -63,7 +63,7 @@ fn nothing_is_saved_while_messages_are_off() {
 fn a_session_that_turns_out_to_be_another_terminals_is_that_ones() {
     for taken_first in [true, false] {
         let mut rig = Rig::new();
-        let a = rig.agent(CODEX, 1, "Encounters");
+        let a = rig.agent(CODEX, 1, "Dashboards");
         let b = rig.open(CODEX, 2);
         let thread = Who { pid: a.pid, ..b };
         let cleared = AgentEvent::SessionCleared {
@@ -72,7 +72,7 @@ fn a_session_that_turns_out_to_be_another_terminals_is_that_ones() {
         if taken_first {
             rig.event(cleared.clone());
         }
-        rig.detect(b, "Level map");
+        rig.detect(b, "Price API");
         rig.event(AgentEvent::Session {
             terminal: b.terminal,
             session: thread.session(),
@@ -85,7 +85,7 @@ fn a_session_that_turns_out_to_be_another_terminals_is_that_ones() {
             b.process(),
             &ControlRequest::Send {
                 caller: caller.clone(),
-                to: "Encounters".to_owned(),
+                to: "Dashboards".to_owned(),
                 text: "hello".to_owned(),
             },
             at(0),
@@ -121,7 +121,7 @@ fn a_session_that_turns_out_to_be_another_terminals_is_that_ones() {
 fn a_restart_keeps_what_waits() {
     let mut rig = Rig::new();
     let (a, b) = rig.pair();
-    rig.sent(a, "Level map", at(0));
+    rig.sent(a, "Price API", at(0));
     rig.h.r.end_for_restart();
     for who in [a, b] {
         rig.h.r.agent_terminal_gone(who.terminal);
@@ -135,10 +135,10 @@ fn a_restart_keeps_what_waits() {
 #[test]
 fn an_upgrade_refuses_calls_until_it_ends() {
     let mut rig = Rig::new();
-    let a = rig.agent(CLAUDE, 1, "Encounters");
-    let b = rig.agent(CODEX, 2, "Level map");
+    let a = rig.agent(CLAUDE, 1, "Dashboards");
+    let b = rig.agent(CODEX, 2, "Price API");
     rig.key(b, witty_protocol::KeyCode::Char('x'), 0, at(0));
-    rig.sent(a, "Level map", at(0));
+    rig.sent(a, "Price API", at(0));
     rig.saved();
     let before = rig.kept.0.lock().len();
     let peer = rig.h.handoff();
@@ -162,7 +162,7 @@ fn an_upgrade_refuses_calls_until_it_ends() {
 fn a_closed_terminal_fails_what_waits() {
     let mut rig = Rig::new();
     let (a, b) = rig.pair();
-    rig.sent(a, "Level map", at(0));
+    rig.sent(a, "Price API", at(0));
     let term = b.terminal.into();
     rig.h.from(2, ClientMsg::CloseTerminal { term }, at(0));
     let saved = rig.saved().expect("a save");
@@ -179,7 +179,7 @@ fn a_frozen_router_saves_nothing() {
     rig.saved();
     let before = rig.kept.0.lock().len();
     rig.h.r.messages.freeze();
-    rig.sent(a, "Level map", at(0));
+    rig.sent(a, "Price API", at(0));
     rig.saved();
     assert_eq!(rig.kept.0.lock().len(), before);
 }

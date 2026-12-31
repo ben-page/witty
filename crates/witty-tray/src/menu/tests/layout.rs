@@ -18,7 +18,7 @@ fn an_asking_terminal_needs_you() {
     let asking = |status| {
         with(term(1, status), |t| {
             let mut agent = witty_protocol::AgentView::default();
-            agent.messages.asking = Some(witty_protocol::WireName::cut("Level map"));
+            agent.messages.asking = Some(witty_protocol::WireName::cut("Price API"));
             t.view.agent = Some(agent);
         })
     };

@@ -15,7 +15,7 @@ fn a_reply_goes_to_the_messages_sender_and_counts() {
         Err(SendError::UnknownMessage)
     );
     m.read(b);
-    let Ok(SendOutcome::Sent(answer)) = m.reply(b, id, "40 tiles".into(), NOW) else {
+    let Ok(SendOutcome::Sent(answer)) = m.reply(b, id, "40 units".into(), NOW) else {
         panic!("not sent");
     };
     let got = m.read(a);
@@ -39,7 +39,7 @@ fn a_reply_to_a_closed_sender_fails_and_its_message_stays_readable() {
     assert_eq!(ids(&m.read(b)), [id]);
     assert_eq!(m.reply(b, id, "x".into(), NOW), Err(SendError::SenderGone));
     // The session is opened again: the same agent.
-    assert_eq!(m.agent_seen(seen(7, "Encounters", 301, "s-a"), NOW), a);
+    assert_eq!(m.agent_seen(seen(7, "Dashboards", 301, "s-a"), NOW), a);
     assert!(m.reply(b, id, "x".into(), NOW).is_ok());
 }
 
@@ -178,7 +178,7 @@ fn a_lost_reading_waits_for_a_reader_that_exited_and_outlives_its_sender() {
     m.read_lost(&[id], NOW);
     assert_eq!(state(&m, id), Delivery::Waiting);
     assert_eq!(m.due_notices(NOW, |_| true), [], "nobody is there");
-    assert_eq!(m.agent_seen(seen(2, "Level map", 202, "s-b"), NOW), b);
+    assert_eq!(m.agent_seen(seen(2, "Price API", 202, "s-b"), NOW), b);
     assert_eq!(ids(&m.read(b)), [id]);
 }
 

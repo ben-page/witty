@@ -147,7 +147,7 @@ fn terminal_view() -> TerminalView {
     agent.messages = MessagesView {
         count: 3,
         state: MessagesStateView::On,
-        asking: Some(witty_protocol::WireName::cut("Level map")),
+        asking: Some(witty_protocol::WireName::cut("Price API")),
         question: 4,
     };
     let mut view = TerminalView::default();
@@ -1127,8 +1127,8 @@ fn agent_messages() -> ServerMsg {
         reset: true,
         messages: [AgentMessageView {
             id: 7,
-            from: party(1, "Encounters", Some(term(1))),
-            to: party(2, "Level map", None),
+            from: party(1, "Dashboards", Some(term(1))),
+            to: party(2, "Price API", None),
             text: WireText::cut("rows first?"),
             at_unix_ms: 1_700_000_000_000,
             state: DeliveryView::Failed(UndeliveredView::Closed),

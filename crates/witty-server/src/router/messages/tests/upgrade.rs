@@ -28,11 +28,11 @@ fn states(kept: &Kept) -> Vec<Delivery> {
     last.messages.iter().map(|m| m.state.clone()).collect()
 }
 
-/// `from`'s message to "Level map" arrives, and the turn that takes it does not get to its end.
+/// `from`'s message to "Price API" arrives, and the turn that takes it does not get to its end.
 fn sent_without_a_save(rig: &mut Rig, from: Who) {
     let request = ControlRequest::Send {
         caller: from.caller(),
-        to: "Level map".to_owned(),
+        to: "Price API".to_owned(),
         text: "hello".to_owned(),
     };
     rig.saved();
@@ -47,7 +47,7 @@ fn sent_without_a_save(rig: &mut Rig, from: Who) {
 fn a_reply_lost_during_an_upgrade_is_saved_for_the_new_server() {
     let mut rig = Rig::new();
     let (a, b) = rig.pair();
-    rig.sent(a, "Level map", at(0));
+    rig.sent(a, "Price API", at(0));
     let caller = b.caller();
     let _c = rig.request(b.process(), &ControlRequest::Read { caller });
     let call = rig.next_call();
@@ -65,9 +65,9 @@ fn a_reply_lost_during_an_upgrade_is_saved_for_the_new_server() {
 fn asking(rig: &mut Rig) -> (Who, ControlClient) {
     let (a, _b) = rig.pair();
     for _ in 0..6 {
-        rig.sent(a, "Level map", at(0));
+        rig.sent(a, "Price API", at(0));
     }
-    let mut asks = rig.message(a, "Level map", at(0));
+    let mut asks = rig.message(a, "Price API", at(0));
     assert!(matches!(recv(&mut asks), ControlReply::Ask { .. }));
     (a, asks)
 }
@@ -105,7 +105,7 @@ fn a_no_during_an_upgrade_that_fails_is_kept() {
     let _peer = rig.h.handoff();
     rig.answer(&mut asks, "decline", A_PERSON, at(500));
     rig.h.fail_handoff();
-    let refused = recv(&mut rig.message(a, "Level map", at(500)));
+    let refused = recv(&mut rig.message(a, "Price API", at(500)));
     assert_eq!(code(refused), "stopped");
     rig.saved();
     assert!(matches!(stop(&rig.kept), Some(PairStop::Asked(_))));
@@ -131,7 +131,7 @@ fn a_yes_during_an_upgrade_is_refused_and_can_be_asked_for_again() {
 fn a_stop_or_an_off_clicked_during_an_upgrade_reaches_the_new_server() {
     let mut rig = Rig::new();
     let (a, b) = rig.pair();
-    rig.sent(a, "Level map", at(0));
+    rig.sent(a, "Price API", at(0));
     rig.saved();
     let party = |rig: &Rig, who: Who| {
         let p = rig.h.r.messages.mailbox.party_at(who.terminal);
@@ -206,9 +206,9 @@ fn a_no_that_no_person_gave_stops_nothing_during_an_upgrade() {
 /// before the older one let go.
 fn woken_at_the_handoff(ev: impl FnOnce(Who) -> Option<AgentEvent>) -> Delivery {
     let mut rig = Rig::new();
-    let a = rig.agent(CLAUDE, 1, "Encounters");
-    let b = rig.agent(CODEX, 2, "Level map");
-    assert_eq!(rig.sent(a, "Level map", at(0)), "notified");
+    let a = rig.agent(CLAUDE, 1, "Dashboards");
+    let b = rig.agent(CODEX, 2, "Price API");
+    assert_eq!(rig.sent(a, "Price API", at(0)), "notified");
     let _peer = rig.h.handoff();
     if let Some(ev) = ev(b) {
         rig.event(ev);
@@ -269,7 +269,7 @@ fn unsaved(store: &Failing) -> Rig {
     let (a, _b) = rig.pair();
     rig.saved();
     *store.fails.lock() = u32::MAX;
-    rig.sent(a, "Level map", at(0));
+    rig.sent(a, "Price API", at(0));
     rig.saved();
     assert_eq!(states(&store.kept), []);
     rig
@@ -332,7 +332,7 @@ fn this_server() -> AgentProcess {
 fn only_the_save_for_the_new_server_says_who_made_it() {
     let mut rig = Rig::new();
     let (a, _b) = rig.pair();
-    rig.sent(a, "Level map", at(0));
+    rig.sent(a, "Price API", at(0));
     rig.saved();
     assert_eq!(handed_over_by(&rig.kept), None);
     let _peer = rig.h.handoff();
@@ -345,7 +345,7 @@ fn only_the_save_for_the_new_server_says_who_made_it() {
     let (a, _b) = next.pair();
     next.saved();
     assert_eq!(handed_over_by(&next.kept), None);
-    next.sent(a, "Level map", at(0));
+    next.sent(a, "Price API", at(0));
     assert!(next.h.r.finish_exit());
     assert_eq!(handed_over_by(&next.kept), None);
 }
@@ -435,7 +435,7 @@ fn released_waits_for_the_save() {
         cfg.mailbox = Box::new(store.clone());
     });
     let (a, _b) = rig.pair();
-    rig.sent(a, "Level map", at(0));
+    rig.sent(a, "Price API", at(0));
     rig.saved();
     let (_peer, told) = rig.h.handoff_asking();
     *store.told.lock() = Some(told.clone());
@@ -551,7 +551,7 @@ fn a_start_without_the_saved_messages_has_every_pair_ask() {
     let lost = "Witty could not read its saved messages between agents. It may have forgotten which agents you \
                 stopped or turned off, so it asks you before any two agents go on.";
     assert_eq!(told, [vec![lost.to_owned()], vec![]]);
-    let reply = recv(&mut rig.message(a, "Level map", at(0)));
+    let reply = recv(&mut rig.message(a, "Price API", at(0)));
     let ControlReply::Ask { question } = reply else {
         panic!("no question: {reply:?}")
     };
@@ -565,7 +565,7 @@ fn a_start_without_the_saved_messages_has_every_pair_ask() {
 fn a_start_with_no_saved_messages_asks_nothing() {
     let (mut rig, a, told) = started(Kept::default());
     assert_eq!(told, [Vec::<String>::new(), vec![]]);
-    assert_eq!(rig.sent(a, "Level map", at(0)), "waiting");
+    assert_eq!(rig.sent(a, "Price API", at(0)), "waiting");
 }
 
 /// An upgrade's new server reads the file first while the older one still writes it. Only the older one's last save

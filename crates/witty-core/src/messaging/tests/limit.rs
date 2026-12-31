@@ -91,7 +91,7 @@ fn enter_in_a_shell_the_agent_left_changes_nothing() {
     m.answer(q.id, Answer::Stop, NOW).unwrap();
     m.agent_left(term(1));
     m.user_typed(term(1), true, NOW);
-    m.agent_seen(seen(1, "Encounters", 101, "s-a"), NOW);
+    m.agent_seen(seen(1, "Dashboards", 101, "s-a"), NOW);
     assert_eq!(send(&mut m, a, b), Err(SendError::PairStopped));
 }
 
@@ -214,10 +214,10 @@ fn a_question_ends_when_its_sender_exits_or_is_replaced() {
     let exits: [(&str, Step); 4] = [
         ("exits", |m| m.agent_left(term(1))),
         ("a new process of the same session", |m| {
-            m.agent_seen(seen(1, "Encounters", 301, "s-a"), NOW);
+            m.agent_seen(seen(1, "Dashboards", 301, "s-a"), NOW);
         }),
         ("a new process, session unknown", |m| {
-            m.agent_seen(seen(1, "Encounters", 301, ""), NOW);
+            m.agent_seen(seen(1, "Dashboards", 301, ""), NOW);
         }),
         ("the server's terminals are checked", |m| {
             m.keep_terminals(|_| false);
@@ -241,8 +241,8 @@ fn a_question_ends_when_its_sender_exits_or_is_replaced() {
         let want = [SendError::UnknownMessage, SendError::TooLate][usize::from(left)].clone();
         assert_eq!(late, Err(want), "{label}");
         // Back again: Enter counts, and nobody is told that the user is being asked.
-        assert_eq!(m.agent_seen(seen(1, "Encounters", 301, "s-a"), NOW), a);
-        assert_eq!(m.agent_seen(seen(2, "Level map", 102, "s-b"), NOW), b);
+        assert_eq!(m.agent_seen(seen(1, "Dashboards", 301, "s-a"), NOW), a);
+        assert_eq!(m.agent_seen(seen(2, "Price API", 102, "s-b"), NOW), b);
         m.user_typed(term(1), true, NOW);
         assert_eq!(m.pairs().count(), 0, "{label}");
         sent(&mut m, b, a);
@@ -264,12 +264,12 @@ fn a_process_learned_while_asking_keeps_the_question() {
     sent(&mut m, a, b);
     let mut m = Mailbox::restore(m.saved(), 6);
     m.keep_terminals(|_| true);
-    m.agent_seen(seen(1, "Encounters", 101, "s-a"), NOW);
-    let new = m.agent_seen(seen(2, "Level map", 0, "s-new"), NOW);
+    m.agent_seen(seen(1, "Dashboards", 101, "s-a"), NOW);
+    let new = m.agent_seen(seen(2, "Price API", 0, "s-new"), NOW);
     m.read(a);
     six(&mut m, new, a);
     let q = asked(&mut m, new, a);
-    assert_eq!(m.agent_seen(seen(2, "Level map", 102, "s-new"), NOW), b);
+    assert_eq!(m.agent_seen(seen(2, "Price API", 102, "s-new"), NOW), b);
     assert!(m.answer(q.id, Answer::Continue, NOW).unwrap().is_some());
 }
 
@@ -283,7 +283,7 @@ fn a_join_leaves_one_question_for_a_pair() {
     six(&mut m, a, new);
     let second = asked(&mut m, a, new);
     let held = newest(&m).id;
-    assert_eq!(m.agent_seen(seen(2, "Level map", 202, "s-b"), NOW), b);
+    assert_eq!(m.agent_seen(seen(2, "Price API", 202, "s-b"), NOW), b);
     let open: Vec<_> = m.questions().map(|q| (q.id, q.from, q.to)).collect();
     assert_eq!(open, [(first.id, a, b)]);
     assert_ne!(first.id, second.id);
@@ -305,7 +305,7 @@ fn continue_does_not_lift_a_stop_from_the_view() {
     assert_eq!(send(&mut m, a, b), Err(SendError::PairStopped));
 }
 
-/// `Encounters`, already stopped with `Loot`, has a dialog about `Level map` on screen. Its terminal
+/// `Dashboards`, already stopped with `Tags`, has a dialog about `Price API` on screen. Its terminal
 /// stops being seen for a moment, so the held message fails.
 fn dialog_without_its_message() -> (Mailbox, [PartyId; 3], QuestionId) {
     let (mut m, a, b, c) = three();
@@ -317,7 +317,7 @@ fn dialog_without_its_message() -> (Mailbox, [PartyId; 3], QuestionId) {
     let held = newest(&m).id;
     m.agent_left(term(1));
     assert_eq!(state(&m, held), Delivery::Failed(Undelivered::UserStopped));
-    assert_eq!(m.agent_seen(seen(1, "Encounters", 101, "s-a"), NOW), a);
+    assert_eq!(m.agent_seen(seen(1, "Dashboards", 101, "s-a"), NOW), a);
     assert_eq!(m.questions().count(), 0);
     (m, [a, b, c], q.id)
 }
@@ -343,7 +343,7 @@ fn no_given_while_the_agent_is_not_seen_stops_the_pair() {
     let q = asked(&mut m, a, b);
     m.agent_left(term(1));
     assert_eq!(m.answer(q.id, Answer::Stop, NOW), Ok(None));
-    m.agent_seen(seen(1, "Encounters", 101, "s-a"), NOW);
+    m.agent_seen(seen(1, "Dashboards", 101, "s-a"), NOW);
     assert_eq!(send(&mut m, a, b), Err(SendError::PairStopped));
 }
 
@@ -359,7 +359,7 @@ fn no_in_a_dialog_that_a_join_made_redundant_stops_the_joined_pair() {
     m.answer(q.id, Answer::Stop, NOW).unwrap();
     six(&mut m, new, a);
     let second = asked(&mut m, new, a);
-    assert_eq!(m.agent_seen(seen(2, "Level map", 202, "s-b"), NOW), b);
+    assert_eq!(m.agent_seen(seen(2, "Price API", 202, "s-b"), NOW), b);
     assert_eq!(m.questions().map(|q| q.id).collect::<Vec<_>>(), [first.id]);
 
     m.user_typed(term(2), true, NOW);
@@ -415,19 +415,19 @@ fn a_dialog_goes_with_its_process() {
     type Step = fn(&mut Mailbox);
     let ends: [(&str, Step); 4] = [
         ("another process of the session", |m| {
-            m.agent_seen(seen(1, "Encounters", 301, "s-a"), NOW);
+            m.agent_seen(seen(1, "Dashboards", 301, "s-a"), NOW);
         }),
         ("another process, then its session", |m| {
-            m.agent_seen(seen(1, "Encounters", 301, ""), NOW);
-            m.agent_seen(seen(1, "Encounters", 301, "s-a"), NOW);
+            m.agent_seen(seen(1, "Dashboards", 301, ""), NOW);
+            m.agent_seen(seen(1, "Dashboards", 301, "s-a"), NOW);
         }),
         ("the session in another terminal", |m| {
             m.agent_left(term(1));
-            m.agent_seen(seen(7, "Encounters", 0, "s-a"), NOW);
+            m.agent_seen(seen(7, "Dashboards", 0, "s-a"), NOW);
         }),
         ("the terminal closes", |m| {
             m.terminal_closed(term(1), NOW);
-            m.agent_seen(seen(1, "Encounters", 301, "s-a"), NOW);
+            m.agent_seen(seen(1, "Dashboards", 301, "s-a"), NOW);
         }),
     ];
     for (label, end) in ends {
@@ -457,7 +457,7 @@ fn a_dialog_stays_while_its_process_may_still_run() {
         let (mut m, [a, b, c], q) = dialog_without_its_message();
         m.agent_left(term(1));
         for &(pid, session) in order {
-            m.agent_seen(seen(1, "Encounters", pid, session), NOW);
+            m.agent_seen(seen(1, "Dashboards", pid, session), NOW);
             m.user_typed(term(1), true, NOW);
         }
         assert_eq!(m.answer(q, Answer::Stop, NOW), Ok(None), "{order:?}");
@@ -470,11 +470,11 @@ fn a_dialog_stays_while_its_process_may_still_run() {
 fn a_dialog_follows_its_process_when_its_session_also_runs_elsewhere() {
     let (mut m, a, b, _) = three();
     six(&mut m, a, b);
-    m.agent_seen(seen(9, "Encounters", 109, "s-a"), NOW);
+    m.agent_seen(seen(9, "Dashboards", 109, "s-a"), NOW);
     let q = asked(&mut m, a, b);
     m.agent_left(term(1));
     assert_eq!(m.party_at(term(9)).unwrap().id, a, "joined to its twin");
-    let back = m.agent_seen(seen(1, "Encounters", 101, "s-a"), NOW);
+    let back = m.agent_seen(seen(1, "Dashboards", 101, "s-a"), NOW);
     assert_ne!(back, a);
     m.answer(q.id, Answer::Stop, NOW).unwrap();
     assert_eq!(send(&mut m, back, b), Err(SendError::PairStopped));
@@ -484,12 +484,12 @@ fn a_dialog_follows_its_process_when_its_session_also_runs_elsewhere() {
 fn a_dialog_stays_when_the_twin_of_its_agent_exits_and_returns() {
     let (mut m, a, b, _) = three();
     six(&mut m, a, b);
-    m.agent_seen(seen(9, "Encounters", 109, "s-a"), NOW);
+    m.agent_seen(seen(9, "Dashboards", 109, "s-a"), NOW);
     let q = asked(&mut m, a, b);
     m.agent_left(term(1));
     m.agent_left(term(9));
-    m.agent_seen(seen(9, "Encounters", 209, "s-a"), NOW);
-    let back = m.agent_seen(seen(1, "Encounters", 101, "s-a"), NOW);
+    m.agent_seen(seen(9, "Dashboards", 209, "s-a"), NOW);
+    let back = m.agent_seen(seen(1, "Dashboards", 101, "s-a"), NOW);
     m.answer(q.id, Answer::Stop, NOW).unwrap();
     assert_eq!(send(&mut m, back, b), Err(SendError::PairStopped));
 }
@@ -506,7 +506,7 @@ fn a_stop_after_the_held_message_and_its_receiver_went_outlives_both() {
     }
     assert!(m.messages().iter().all(|m| m.to == d));
     m.answer(q, Answer::Stop, NOW).unwrap();
-    assert_eq!(m.agent_seen(seen(5, "Level map", 502, "s-b"), NOW), b);
+    assert_eq!(m.agent_seen(seen(5, "Price API", 502, "s-b"), NOW), b);
     assert_eq!(send(&mut m, a, b), Err(SendError::PairStopped));
 }
 
@@ -518,7 +518,7 @@ fn late_dialogs_do_not_pile_up() {
     for _ in 0..30 {
         asked_ids.push(asked(&mut m, a, b).id);
         m.agent_left(term(1));
-        m.agent_seen(seen(1, "Encounters", 101, "s-a"), NOW);
+        m.agent_seen(seen(1, "Dashboards", 101, "s-a"), NOW);
     }
     let held = asked(&mut m, a, b);
     assert_eq!(m.dialogs.len(), 21, "20 late ones and the open one");
@@ -541,8 +541,8 @@ fn no_dialog_is_remembered_after_a_restore() {
     let q = asked(&mut m, a, b);
     let mut m = Mailbox::restore(m.saved(), 6);
     m.keep_terminals(|_| true);
-    m.agent_seen(seen(1, "Encounters", 101, "s-a"), NOW);
-    m.agent_seen(seen(2, "Level map", 102, "s-b"), NOW);
+    m.agent_seen(seen(1, "Dashboards", 101, "s-a"), NOW);
+    m.agent_seen(seen(2, "Price API", 102, "s-b"), NOW);
     assert_eq!(
         m.answer(q.id, Answer::Stop, NOW),
         Err(SendError::UnknownMessage)

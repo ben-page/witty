@@ -491,9 +491,9 @@ mod tests {
     fn replies_have_their_agreed_form() {
         let agent = AgentRow {
             id: "a2".to_owned(),
-            name: "Level map".to_owned(),
+            name: "Price API".to_owned(),
             agent: "Codex".to_owned(),
-            workspace: "game".to_owned(),
+            workspace: "shop".to_owned(),
             status: "idle".to_owned(),
             can_receive: false,
             reason: Some("off".to_owned()),
@@ -504,7 +504,7 @@ mod tests {
                 ControlReply::Agents {
                     agents: vec![agent],
                 },
-                r#"{"op":"agents","agents":[{"id":"a2","name":"Level map","agent":"Codex","workspace":"game","status":"idle","can_receive":false,"reason":"off"}]}"#,
+                r#"{"op":"agents","agents":[{"id":"a2","name":"Price API","agent":"Codex","workspace":"shop","status":"idle","can_receive":false,"reason":"off"}]}"#,
             ),
             (
                 ControlReply::Sent {
@@ -517,7 +517,7 @@ mod tests {
                 ControlReply::Messages {
                     messages: vec![message(text("hi"))],
                 },
-                r#"{"op":"messages","messages":[{"id":"m3","from":"Encounters","agent":"Claude Code","from_user":false,"sent_at":"2026-12-30T10:00:00Z","text":"hi"}]}"#,
+                r#"{"op":"messages","messages":[{"id":"m3","from":"Dashboards","agent":"Claude Code","from_user":false,"sent_at":"2026-12-30T10:00:00Z","text":"hi"}]}"#,
             ),
             (
                 ControlReply::Ask {
@@ -546,7 +546,7 @@ mod tests {
     fn message(text: String) -> MessageRow {
         MessageRow {
             id: "m3".to_owned(),
-            from: "Encounters".to_owned(),
+            from: "Dashboards".to_owned(),
             agent: "Claude Code".to_owned(),
             from_user: false,
             sent_at: "2026-12-30T10:00:00Z".to_owned(),

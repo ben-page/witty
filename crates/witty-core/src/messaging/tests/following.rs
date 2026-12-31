@@ -32,7 +32,7 @@ fn the_same_process_keeps_its_mail_through_a_new_session_id() {
 fn an_agent_seen_again_without_its_session_keeps_it() {
     let (mut m, _, b, _) = three();
     m.agent_left(term(2));
-    assert_eq!(m.agent_seen(seen(2, "Level map", 102, ""), NOW), b);
+    assert_eq!(m.agent_seen(seen(2, "Price API", 102, ""), NOW), b);
     assert_eq!(m.party(b).unwrap().session, Some(sid("s-b")));
 }
 
@@ -42,7 +42,7 @@ fn the_same_session_in_another_terminal_gets_its_mail() {
     let id = sent(&mut m, a, b);
     assert_eq!(m.due_notices(NOW, |_| true), [b]);
     m.agent_left(term(2));
-    assert_eq!(m.agent_seen(seen(9, "Level map", 209, "s-b"), NOW), b);
+    assert_eq!(m.agent_seen(seen(9, "Price API", 209, "s-b"), NOW), b);
     assert_eq!(m.party_at(term(9)).unwrap().id, b);
     // The notice went to a process that has ended.
     assert_eq!(m.due_notices(NOW, |_| true), [b]);
@@ -92,7 +92,7 @@ fn an_unknown_process_does_not_read_the_earlier_mail_until_its_id_matches() {
     assert_eq!(state(&m, old), Delivery::Waiting, "kept for now");
     let early = sent(&mut m, a, new);
     // The session is the earlier one: the two are one agent, under the older id.
-    assert_eq!(m.agent_seen(seen(2, "Level map", 202, "s-b"), NOW), b);
+    assert_eq!(m.agent_seen(seen(2, "Price API", 202, "s-b"), NOW), b);
     assert!(m.party(new).is_none());
     assert_eq!(ids(&m.read(b)), [old, early]);
 }
@@ -173,15 +173,15 @@ fn an_agent_seen_before_its_process_and_session_is_the_same_agent() {
         let old = sent(&mut m, a, b);
         let mut m = Mailbox::restore(m.saved(), 6);
         m.keep_terminals(|_| true);
-        m.agent_seen(seen(1, "Encounters", 101, "s-a"), NOW);
-        let new = m.agent_seen(seen(2, "Level map", 0, ""), NOW);
+        m.agent_seen(seen(1, "Dashboards", 101, "s-a"), NOW);
+        let new = m.agent_seen(seen(2, "Price API", 0, ""), NOW);
         assert_ne!(new, b);
         let mut mail = vec![old];
         mail.extend((0..5).map(|_| sent(&mut m, a, new)));
         m.set_pair_stopped(a, new, true);
         for &(pid, session) in order {
             assert_eq!(
-                m.agent_seen(seen(2, "Level map", pid, session), NOW),
+                m.agent_seen(seen(2, "Price API", pid, session), NOW),
                 b,
                 "{order:?}"
             );
@@ -204,7 +204,7 @@ fn an_agent_of_another_session_is_not_joined_by_a_process() {
     let other = m.agent_seen(seen(2, "Other", 0, "s-other"), NOW);
     let id = sent(&mut m, a, other);
     for session in ["", "s-b"] {
-        assert_eq!(m.agent_seen(seen(2, "Level map", 102, session), NOW), b);
+        assert_eq!(m.agent_seen(seen(2, "Price API", 102, session), NOW), b);
     }
     assert_eq!(state(&m, id), Delivery::Failed(Undelivered::SessionChanged));
     assert_eq!(m.read(b), []);
@@ -224,11 +224,11 @@ fn a_session_back_in_a_new_process_is_announced_again_in_every_order() {
         m.due_notices(NOW, |_| true);
         m.agent_left(term(2));
         for &(pid, session) in order {
-            m.agent_seen(seen(2, "Level map", pid, session), NOW);
+            m.agent_seen(seen(2, "Price API", pid, session), NOW);
         }
         assert_eq!(state(&m, id), Delivery::Waiting, "{order:?}");
         assert_eq!(m.due_notices(NOW, |_| true), [b], "{order:?}");
-        m.agent_seen(seen(2, "Level map", 202, "s-b"), NOW);
+        m.agent_seen(seen(2, "Price API", 202, "s-b"), NOW);
         assert_eq!(m.due_notices(NOW, |_| true), [], "{order:?}");
     }
 }
@@ -255,7 +255,7 @@ fn resuming_a_session_in_a_running_process_joins_its_closed_party() {
     let to_b = sent(&mut m, a, b);
     m.agent_left(term(2));
     // The process in terminal 3 resumes the session that ran in terminal 2.
-    assert_eq!(m.agent_seen(seen(3, "Level map", 103, "s-b"), NOW), b);
+    assert_eq!(m.agent_seen(seen(3, "Price API", 103, "s-b"), NOW), b);
     assert!(m.party(c).is_none());
     assert_eq!(ids(&m.read(b)), [to_c, to_b]);
     let joined = m.party(b).unwrap();
@@ -272,7 +272,7 @@ fn agents_that_wrote_to_each_other_can_be_joined() {
     }
     asked(&mut m, b, c);
     m.agent_left(term(2));
-    assert_eq!(m.agent_seen(seen(3, "Level map", 103, "s-b"), NOW), b);
+    assert_eq!(m.agent_seen(seen(3, "Price API", 103, "s-b"), NOW), b);
     assert_eq!(m.questions().count(), 0, "no one is left to ask about");
     assert_eq!(m.pairs().count(), 0);
     assert_eq!(m.reply(b, id, "x".into(), NOW), Err(SendError::ToSelf));
@@ -283,7 +283,7 @@ fn one_session_open_twice_is_never_guessed() {
     let (mut m, a, b, _) = three();
     let id = sent(&mut m, a, b);
     assert_eq!(m.party_of_session(&claude(), &sid("s-b")).unwrap().id, b);
-    let twin = m.agent_seen(seen(9, "Level map", 209, "s-b"), NOW);
+    let twin = m.agent_seen(seen(9, "Price API", 209, "s-b"), NOW);
     assert_ne!(twin, b);
     assert_eq!(
         m.party_of_session(&claude(), &sid("s-b")),
@@ -317,14 +317,14 @@ fn when_one_of_two_with_a_session_goes_the_other_takes_its_mail_and_stop() {
     for (label, go) in ways {
         for goes_first in [false, true] {
             let mut m = Mailbox::new(6);
-            let a = m.agent_seen(seen(1, "Encounters", 101, "s-a"), NOW);
+            let a = m.agent_seen(seen(1, "Dashboards", 101, "s-a"), NOW);
             // The one that goes is the older of the two, or the newer.
             let (goes, stays) = if goes_first {
-                let goes = m.agent_seen(seen(2, "Level map", 102, "s-b"), NOW);
-                (goes, m.agent_seen(seen(9, "Level map", 109, "s-b"), NOW))
+                let goes = m.agent_seen(seen(2, "Price API", 102, "s-b"), NOW);
+                (goes, m.agent_seen(seen(9, "Price API", 109, "s-b"), NOW))
             } else {
-                let stays = m.agent_seen(seen(9, "Level map", 109, "s-b"), NOW);
-                (m.agent_seen(seen(2, "Level map", 102, "s-b"), NOW), stays)
+                let stays = m.agent_seen(seen(9, "Price API", 109, "s-b"), NOW);
+                (m.agent_seen(seen(2, "Price API", 102, "s-b"), NOW), stays)
             };
             let (one, two) = (sent(&mut m, a, goes), sent(&mut m, a, stays));
             assert_eq!(m.due_notices(NOW, |_| true).len(), 2);
@@ -351,14 +351,14 @@ fn with_three_of_one_session_its_mail_waits_until_one_is_left() {
     let id = sent(&mut m, a, b);
     for t in [8, 9] {
         m.agent_seen(
-            seen(t, "Level map", 100 + u32::try_from(t).unwrap(), "s-b"),
+            seen(t, "Price API", 100 + u32::try_from(t).unwrap(), "s-b"),
             NOW,
         );
     }
     m.agent_left(term(2));
     assert!(!m.is_open(b), "either of two could be meant");
     // The one in terminal 8 goes on with another session.
-    m.agent_seen(seen(8, "Level map", 108, "s-8"), NOW);
+    m.agent_seen(seen(8, "Price API", 108, "s-8"), NOW);
     assert_eq!(m.party_at(term(9)).unwrap().id, b);
     assert_eq!(ids(&m.read(b)), [id]);
 }
@@ -366,7 +366,7 @@ fn with_three_of_one_session_its_mail_waits_until_one_is_left() {
 #[test]
 fn a_twin_keeps_its_own_terminals_choice() {
     let (mut m, _, b, _) = three();
-    m.agent_seen(seen(9, "Level map", 109, "s-b"), NOW);
+    m.agent_seen(seen(9, "Price API", 109, "s-b"), NOW);
     m.set_enabled(b, false);
     m.agent_left(term(2));
     assert!(m.party_at(term(9)).unwrap().enabled);
@@ -458,7 +458,7 @@ fn a_stop_outlives_the_messages() {
             assert_eq!(m.saved(), saved);
             m.keep_terminals(|_| true);
             m.agent_seen(seen(1, "Back", 401, "s-a"), NOW);
-            assert_eq!(m.agent_seen(seen(5, "Level map", 501, "s-b"), NOW), b);
+            assert_eq!(m.agent_seen(seen(5, "Price API", 501, "s-b"), NOW), b);
             assert_eq!(send(&mut m, a, b), Err(SendError::PairStopped));
             assert_eq!(send(&mut m, b, a), Err(SendError::PairStopped));
             m.user_typed(term(5), true, NOW);
@@ -504,7 +504,7 @@ fn an_off_outlives_the_messages() {
     m.terminal_closed(term(2), NOW);
     push_out(&mut m, a, c);
     assert!(m.messages().iter().all(|m| m.to == c));
-    assert_eq!(m.agent_seen(seen(12, "Level map", 302, "s-b"), NOW), b);
+    assert_eq!(m.agent_seen(seen(12, "Price API", 302, "s-b"), NOW), b);
     assert_eq!(send(&mut m, a, b), Err(SendError::TurnedOff));
 }
 

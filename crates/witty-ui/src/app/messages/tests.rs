@@ -26,8 +26,8 @@ mod page;
 const HEADER: &str = "Agent activity";
 
 /// The agent in terminal 1.
-fn encounters() -> PartyView {
-    party(1, "Encounters", Some(1))
+fn dashboards() -> PartyView {
+    party(1, "Dashboards", Some(1))
 }
 
 fn party(id: u64, name: &str, terminal: Option<u64>) -> PartyView {
@@ -40,8 +40,8 @@ fn party(id: u64, name: &str, terminal: Option<u64>) -> PartyView {
 }
 
 /// An agent with a terminal of another tab.
-fn level_map() -> PartyView {
-    party(2, "Level map", Some(12))
+fn price_api() -> PartyView {
+    party(2, "Price API", Some(12))
 }
 
 fn message(id: u64, from: PartyView, to: PartyView, words: &str) -> AgentMessageView {
@@ -212,7 +212,7 @@ fn the_header_switches_pages() {
     click_in_panel(&mut app, "Messages");
     app.deliver(feed(
         true,
-        vec![message(1, encounters(), level_map(), "How big?")],
+        vec![message(1, dashboards(), price_api(), "How big?")],
         Vec::new(),
     ));
     assert!(shows(&mut app, "How big?"));
@@ -290,7 +290,7 @@ fn the_window_subscribes_only_while_a_messages_page_shows() {
     idle(&mut app);
     assert_eq!(subscriptions(&app), [true], "once");
 
-    let hello = || vec![message(1, encounters(), level_map(), "Hello")];
+    let hello = || vec![message(1, dashboards(), price_api(), "Hello")];
     app.deliver(feed(true, hello(), Vec::new()));
     assert!(shows(&mut app, "Hello"));
     click_in_panel(&mut app, "Commands");
@@ -311,7 +311,7 @@ fn the_window_subscribes_only_while_a_messages_page_shows() {
 #[test]
 fn a_new_connection_is_subscribed_again() {
     let mut app = holding(
-        vec![message(1, encounters(), level_map(), "Hello")],
+        vec![message(1, dashboards(), price_api(), "Hello")],
         Vec::new(),
     );
     let peer = app.reconnect();
@@ -329,12 +329,12 @@ fn a_new_connection_is_subscribed_again() {
 
 #[test]
 fn a_message_shows_its_whole_text_wrapped_and_selectable() {
-    let words = "How much floor does the ambush need clear? I have it at 36 tiles.\n\n\
-                 The west hall gives you 44, with cover on two sides and no pillar near a door.";
+    let words = "How much space does the banner need clear? I have it at 36 units.\n\n\
+                 The wide page gives you 44, with edges on two sides and no button near a link.";
     let mut app = holding(
         vec![
-            message(1, encounters(), level_map(), words),
-            message(2, level_map(), encounters(), "40 tiles"),
+            message(1, dashboards(), price_api(), words),
+            message(2, price_api(), dashboards(), "40 units"),
         ],
         Vec::new(),
     );
@@ -342,7 +342,7 @@ fn a_message_shows_its_whole_text_wrapped_and_selectable() {
     let (galley, rect) = text(&out, words);
     assert!(galley.rows.len() > 4, "{} rows", galley.rows.len());
     assert!(app.panel_rect(term(1)).contains_rect(rect), "{rect:?}");
-    for part in ["To Level map", "From Level map", "Read"] {
+    for part in ["To Price API", "From Price API", "Read"] {
         text(&out, part);
     }
 
@@ -378,13 +378,13 @@ fn copied(out: &FullOutput) -> Vec<String> {
 #[test]
 fn stop_and_allow_send_the_pair() {
     // Another agent of the same name, which wrote to this one, and Witty.
-    let twin = party(5, "Level map", None);
+    let twin = party(5, "Price API", None);
     let witty = party(0, "Witty", None);
     let messages = || {
         vec![
-            message(1, encounters(), level_map(), "one"),
-            message(2, twin.clone(), encounters(), "two"),
-            message(3, witty.clone(), encounters(), "three"),
+            message(1, dashboards(), price_api(), "one"),
+            message(2, twin.clone(), dashboards(), "two"),
+            message(3, witty.clone(), dashboards(), "three"),
         ]
     };
     let mut app = holding(messages(), Vec::new());
@@ -392,15 +392,15 @@ fn stop_and_allow_send_the_pair() {
     let buttons = drawn_in(&out, app.panel_rect(term(1)));
     let stops = |t: &&String| t.starts_with("Stop messages");
     assert_eq!(buttons.iter().filter(stops).count(), 2, "{buttons:?}");
-    click_in_panel(&mut app, "Stop messages with Level map");
+    click_in_panel(&mut app, "Stop messages with Price API");
     let set = |b, stopped| ClientMsg::SetPairStopped { a: 1, b, stopped };
     assert_eq!(asked(&app), [set(2, true)]);
 
     app.deliver(feed(true, messages(), vec![stopped(1, 2)]));
-    click_in_panel(&mut app, "Allow messages with Level map");
+    click_in_panel(&mut app, "Allow messages with Price API");
     assert_eq!(asked(&app), [set(2, false)]);
     // The other of that name still can be stopped.
-    click_in_panel(&mut app, "Stop messages with Level map");
+    click_in_panel(&mut app, "Stop messages with Price API");
     assert_eq!(asked(&app), [set(5, true)]);
 }
 
@@ -414,7 +414,7 @@ fn discard_shows_only_on_an_unread_message() {
         (DeliveryView::Read, false),
         (failed, false),
     ] {
-        let mut m = message(7, encounters(), level_map(), "Hello");
+        let mut m = message(7, dashboards(), price_api(), "Hello");
         m.state = state.clone();
         let mut app = holding(vec![m], Vec::new());
         assert_eq!(shows(&mut app, "Discard"), unread, "{state:?}");
@@ -435,7 +435,7 @@ fn discard_shows_only_on_an_unread_message() {
 
 #[test]
 fn a_question_shows_no_answer_button() {
-    let mut held = message(1, encounters(), level_map(), "Which doors close?");
+    let mut held = message(1, dashboards(), price_api(), "Which links close?");
     held.state = DeliveryView::NotSent;
     // Asked in this terminal: the words say where, and nothing here answers or stops.
     let mut app = holding(vec![held.clone()], vec![asking(1, 2, 1)]);
@@ -452,10 +452,10 @@ fn a_question_shows_no_answer_button() {
 
     // Asked in the other's terminal: one action goes there.
     let mut app = holding(vec![held], vec![asking(1, 2, 12)]);
-    assert!(!shows(&mut app, "Stop messages with Level map"));
-    click_in_panel(&mut app, "Go to Level map");
+    assert!(!shows(&mut app, "Stop messages with Price API"));
+    click_in_panel(&mut app, "Go to Price API");
     // It waits for the desktop's leave to raise the other window. A second click sends the first at once.
-    click_in_panel(&mut app, "Go to Level map");
+    click_in_panel(&mut app, "Go to Price API");
     let reveal = ClientMsg::Reveal {
         term: term(12),
         activation_token: None,
@@ -533,7 +533,7 @@ fn an_agent_that_cannot_take_part_yet_says_why() {
 #[test]
 fn messages_are_turned_off_and_on_here() {
     let set = |on| ClientMsg::SetTerminalMessages { term: term(1), on };
-    let hello = vec![message(1, encounters(), level_map(), "Hello")];
+    let hello = vec![message(1, dashboards(), price_api(), "Hello")];
     let mut app = holding(hello, Vec::new());
     click_in_panel(&mut app, "Turn off messages here");
     assert_eq!(asked(&app), [set(false)]);
@@ -548,7 +548,7 @@ fn messages_are_turned_off_and_on_here() {
 /// Every control has a name and can be given the focus through accessibility.
 #[test]
 fn every_control_is_named_and_can_take_the_focus() {
-    let mut m = message(7, encounters(), level_map(), "Hello");
+    let mut m = message(7, dashboards(), price_api(), "Hello");
     m.state = DeliveryView::Waiting;
     let mut app = holding(vec![m], Vec::new());
     app.ctx.enable_accesskit();
@@ -558,8 +558,8 @@ fn every_control_is_named_and_can_take_the_focus() {
     for label in [
         "Commands",
         "Messages",
-        "Discard the message to Level map",
-        "Stop messages with Level map",
+        "Discard the message to Price API",
+        "Stop messages with Price API",
         "Turn off messages here",
     ] {
         let node = nodes.iter().find(|(_, n)| n.label() == Some(label));
@@ -569,7 +569,7 @@ fn every_control_is_named_and_can_take_the_focus() {
             "{label:?} takes the focus"
         );
     }
-    let read = "To Level map";
+    let read = "To Price API";
     assert!(
         nodes.iter().any(|(_, n)| n
             .value()
@@ -585,15 +585,15 @@ fn the_narrowest_panel_holds_its_texts() {
         command: WireText::cut("claude --resume 7f3a41c2-90de-4b52-a1c7-0d7b5e2f6a11"),
         other_tab: true,
     };
-    let long = party(3, "Balance the loot tables for the third act", Some(13));
+    let long = party(3, "Convert the blog posts to the new layout", Some(13));
     let mut waiting = message(
         1,
-        encounters(),
+        dashboards(),
         long,
-        "A key in the vault, and one more row.",
+        "A key in the popup, and one more row.",
     );
     waiting.state = DeliveryView::Waiting;
-    let mut failed = message(2, encounters(), level_map(), "Which hall is widest?");
+    let mut failed = message(2, dashboards(), price_api(), "Which page is widest?");
     failed.state = DeliveryView::Failed(UndeliveredView::NotAllowed);
     for state in [MessagesStateView::On, MessagesStateView::TurnedOff, restart] {
         let mut app = window(0, 2, state);
@@ -696,8 +696,8 @@ fn page_of_width(width: f32, state: MessagesStateView) -> ClientApp {
 /// "Stop <name>" would read as stopping the agent. Where the whole does not fit, the name has a line of its own.
 #[test]
 fn a_button_that_stops_messages_says_messages() {
-    let name = "Balance the loot tables for the third act of the game";
-    let hello = || message(1, encounters(), party(3, name, Some(13)), "Hello");
+    let name = "Convert the blog posts to the new layout of the site";
+    let hello = || message(1, dashboards(), party(3, name, Some(13)), "Hello");
     for width in [160.0, 360.0] {
         for stop in [true, false] {
             let mut app = page_of_width(width, MessagesStateView::On);
@@ -715,7 +715,7 @@ fn a_button_that_stops_messages_says_messages() {
             let above = shapes(&out).into_iter().any(|s| match s {
                 Shape::Text(t) => {
                     let at = t.visual_bounding_rect();
-                    t.galley.text().starts_with("Balance") && at.bottom() <= button.top()
+                    t.galley.text().starts_with("Convert") && at.bottom() <= button.top()
                 }
                 _ => false,
             });
@@ -747,7 +747,7 @@ fn a_button_that_stops_messages_says_messages() {
 #[test]
 fn an_agent_is_no_partner_of_itself() {
     let mut app = holding(
-        vec![message(1, encounters(), encounters(), "Hello")],
+        vec![message(1, dashboards(), dashboards(), "Hello")],
         Vec::new(),
     );
     let out = idle(&mut app);
@@ -784,7 +784,7 @@ fn four_lines_to(n: u64) -> Vec<AgentMessageView> {
             let to = party(10 + i, &format!("Agent {i}"), None);
             message(
                 i,
-                encounters(),
+                dashboards(),
                 to,
                 &format!("message {i}\nand\nthree\nmore"),
             )
@@ -918,7 +918,7 @@ fn partners_lines_take_the_height_of_a_new_font() {
         app.system_fonts = fonts;
         let name = FOREIGN.repeat(30);
         let to = |id| party(id, &name, None);
-        let messages = (2..=3).map(|id| message(id, encounters(), to(id), "Hello"));
+        let messages = (2..=3).map(|id| message(id, dashboards(), to(id), "Hello"));
         let pairs = vec![asking(1, 2, 1)];
         app.deliver(feed(true, messages.collect(), pairs));
         idle(&mut app);

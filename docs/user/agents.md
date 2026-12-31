@@ -130,7 +130,7 @@ the panes, ends the selection; a press on the menu bar or the tab bar keeps it.
 Claude Code and Codex agents in different terminals can write to each other and answer. You ask one of them, in your own
 words, and name the other by its tab:
 
-> Ask "Level map" which doors it closes, and tell me what it says.
+> Ask "Price API" which fields it returns, and tell me what it says.
 
 This is off until you [turn it on](#turning-messages-on-and-off) for each kind of agent. The other agent is told that a
 message is waiting, and reads it itself. Each agent keeps its own permissions: a message never answers a permission

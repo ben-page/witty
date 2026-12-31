@@ -3,11 +3,11 @@
 use super::*;
 use witty_protocol::{AgentView, OverviewView, WireName};
 
-/// Terminal 1 with `status`, whose agent asks question `asks` about Level map.
+/// Terminal 1 with `status`, whose agent asks question `asks` about Price API.
 fn asker(status: StatusView, asks: Option<u64>) -> OverviewTerminal {
     let mut t = term(1, status);
     let mut agent = AgentView::default();
-    agent.messages.asking = asks.map(|_| WireName::cut("Level map"));
+    agent.messages.asking = asks.map(|_| WireName::cut("Price API"));
     agent.messages.question = asks.unwrap_or_default();
     t.view.agent = Some(agent);
     t
@@ -49,7 +49,7 @@ fn a_question_notifies_once_and_opens_its_terminal() {
     };
     assert_eq!((*id, summary.as_str()), (tid(1), "t1"));
     assert!(body.starts_with("Needs you"), "{body}");
-    assert!(body.contains("Asks: keep messaging Level map?"), "{body}");
+    assert!(body.contains("Asks: keep messaging Price API?"), "{body}");
     assert_eq!((*urgency, *expiry), (1, Expiry::Never));
     p.shown(tid(1), 7);
     assert_eq!(p.term_of(7), Some(tid(1)), "a click opens the terminal");

@@ -9,7 +9,7 @@ use witty_core::AgentEvent;
 fn a_claude_process_that_is_not_the_agent_is_refused() {
     let mut rig = Rig::new();
     let (a, b) = rig.pair();
-    rig.sent(a, "Level map", at(0));
+    rig.sent(a, "Price API", at(0));
     // An agent started by the agent in the terminal: its nearest agent process is itself.
     let nested = Who { pid: 999, ..b };
     let caller = nested.caller();
@@ -27,10 +27,10 @@ fn a_claude_process_that_is_not_the_agent_is_refused() {
 fn a_new_agent_in_the_terminal_gets_none_of_the_old_ones_messages() {
     let mut rig = Rig::new();
     let (a, b) = rig.pair();
-    rig.sent(a, "Level map", at(0));
+    rig.sent(a, "Price API", at(0));
     rig.process(b, None);
     let next = Who { pid: 555, ..b };
-    rig.detect(next, "Level map");
+    rig.detect(next, "Price API");
     assert_eq!(rig.read(next), []);
 }
 
@@ -39,7 +39,7 @@ fn a_new_agent_in_the_terminal_gets_none_of_the_old_ones_messages() {
 fn a_reader_that_has_left_marks_nothing_read() {
     let mut rig = Rig::new();
     let (a, b) = rig.pair();
-    rig.sent(a, "Level map", at(0));
+    rig.sent(a, "Price API", at(0));
     let caller = b.caller();
     let c = rig.request(b.process(), &ControlRequest::Read { caller });
     let call = rig.next_call();
@@ -52,10 +52,10 @@ fn a_reader_that_has_left_marks_nothing_read() {
 #[test]
 fn messages_whose_reply_was_lost_are_unread_again() {
     let mut rig = Rig::new();
-    let a = rig.agent(CLAUDE, 1, "Encounters");
-    let b = rig.agent(CODEX, 2, "Level map");
-    rig.sent(a, "Level map", at(0));
-    rig.sent(a, "Level map", at(0));
+    let a = rig.agent(CLAUDE, 1, "Dashboards");
+    let b = rig.agent(CODEX, 2, "Price API");
+    rig.sent(a, "Price API", at(0));
+    rig.sent(a, "Price API", at(0));
     let caller = b.caller();
     let mut c = rig.request(b.process(), &ControlRequest::Read { caller });
     let call = rig.next_call();
@@ -63,7 +63,7 @@ fn messages_whose_reply_was_lost_are_unread_again() {
     rig.h.msg(RouterMsg::Control(call), at(0));
     recv(&mut c);
     // A later one, read by another reader meanwhile, stays read.
-    rig.sent(a, "Level map", at(0));
+    rig.sent(a, "Price API", at(0));
     assert_eq!(rig.read(b).len(), 1);
     rig.wakes();
     rig.sink.undelivered(connection);
@@ -80,9 +80,9 @@ fn messages_whose_reply_was_lost_are_unread_again() {
 #[test]
 fn replies_that_are_always_lost_wake_the_reader_once_more() {
     let mut rig = Rig::new();
-    let a = rig.agent(CLAUDE, 1, "Encounters");
-    let b = rig.agent(CODEX, 2, "Level map");
-    rig.sent(a, "Level map", at(0));
+    let a = rig.agent(CLAUDE, 1, "Dashboards");
+    let b = rig.agent(CODEX, 2, "Price API");
+    rig.sent(a, "Price API", at(0));
     let mut wakes = rig.wakes().len();
     for _ in 0..50 {
         let caller = b.caller();
@@ -97,7 +97,7 @@ fn replies_that_are_always_lost_wake_the_reader_once_more() {
     }
     assert_eq!(wakes, 2);
     assert_eq!(rig.read(b).len(), 1, "it can still be read");
-    rig.sent(a, "Level map", at(0));
+    rig.sent(a, "Price API", at(0));
     assert_eq!(rig.wakes(), [b.terminal], "a new message wakes it");
 }
 
@@ -128,8 +128,8 @@ fn a_caller_whose_agent_was_not_seen_yet_may_try_again() {
     let refused = rig.ask(a, &ControlRequest::List { caller: elsewhere }, at(0));
     assert_eq!(code(refused), "not_the_agent", "there is no such terminal");
 
-    rig.detect(a, "Encounters");
-    rig.detect(b, "Level map");
+    rig.detect(a, "Dashboards");
+    rig.detect(b, "Price API");
     assert_eq!(rig.list(a).len(), 1);
     let other = Who { pid: 999, ..a };
     let caller = a.caller();
@@ -149,7 +149,7 @@ fn a_caller_whose_agent_was_not_seen_yet_may_try_again() {
 fn a_caller_whose_agent_has_no_known_process_yet_may_try_again() {
     let mut rig = Rig::new();
     let a = rig.open(CLAUDE, 1);
-    rig.detect_by_hook(a, "Encounters");
+    rig.detect_by_hook(a, "Dashboards");
     let list = ControlRequest::List { caller: a.caller() };
     assert_eq!(code(rig.ask(a, &list, at(0))), "not_seen");
     rig.process(a, Some(a.process()));
@@ -166,7 +166,7 @@ fn a_caller_whose_agent_has_no_known_process_yet_may_try_again() {
 #[test]
 fn a_new_process_does_not_keep_the_old_session() {
     let mut rig = Rig::new();
-    let a = rig.agent(CODEX, 1, "Encounters");
+    let a = rig.agent(CODEX, 1, "Dashboards");
     let next = Who { pid: 555, ..a };
     rig.process(a, Some(next.process()));
     let caller = a.caller();
@@ -178,15 +178,15 @@ fn a_new_process_does_not_keep_the_old_session() {
 #[test]
 fn an_agent_replaced_by_one_that_is_off_is_not_listed() {
     let mut rig = Rig::new();
-    let a = rig.agent(CODEX, 1, "Encounters");
-    let b = rig.agent(CODEX, 2, "Level map");
+    let a = rig.agent(CODEX, 1, "Dashboards");
+    let b = rig.agent(CODEX, 2, "Price API");
     rig.event(messaging(CLAUDE, false));
     let next = Who {
         adapter: CLAUDE,
         pid: 555,
         ..a
     };
-    rig.detect(next, "Encounters");
+    rig.detect(next, "Dashboards");
     assert_eq!(rig.list(b), []);
 }
 
@@ -194,8 +194,8 @@ fn an_agent_replaced_by_one_that_is_off_is_not_listed() {
 #[test]
 fn a_session_in_two_terminals_is_refused() {
     let mut rig = Rig::new();
-    let a = rig.agent(CODEX, 1, "Encounters");
-    let twin = rig.agent(CODEX, 2, "Encounters again");
+    let a = rig.agent(CODEX, 1, "Dashboards");
+    let twin = rig.agent(CODEX, 2, "Dashboards again");
     rig.event(AgentEvent::Session {
         terminal: twin.terminal,
         session: a.session(),
@@ -220,7 +220,7 @@ fn a_renamed_tab_has_two_names() {
     };
     rig.h.from(2, rename, at(0));
     rig.sent(a, "Maps", at(0));
-    rig.sent(a, "Level map", at(0));
+    rig.sent(a, "Price API", at(0));
     assert_eq!(rig.read(b).len(), 2);
 }
 
@@ -242,8 +242,8 @@ fn a_refused_message_says_why() {
     };
     for (request, expected) in [
         (send("Nobody", secret), "unknown_agent"),
-        (send("Encounters", secret), "to_self"),
-        (send("Level map", " "), "empty"),
+        (send("Dashboards", secret), "to_self"),
+        (send("Price API", " "), "empty"),
         (reply("nonsense"), "unknown_message"),
         (reply("m99"), "unknown_message"),
     ] {
@@ -258,10 +258,10 @@ fn a_refused_message_says_why() {
 #[test]
 fn turning_messages_off_and_on_keeps_what_waits() {
     let mut rig = Rig::new();
-    let a = rig.agent(CLAUDE, 1, "Encounters");
-    let b = rig.agent(CODEX, 2, "Level map");
+    let a = rig.agent(CLAUDE, 1, "Dashboards");
+    let b = rig.agent(CODEX, 2, "Price API");
     let mut waiter = rig.wait(a, false, at(0));
-    rig.sent(b, "Encounters", at(0));
+    rig.sent(b, "Dashboards", at(0));
     recv(&mut waiter);
     let mut waiter = rig.wait(a, false, at(0));
     rig.event(messaging(CLAUDE, false));
@@ -285,8 +285,8 @@ fn a_suspended_agent_keeps_its_messages() {
     let running = true;
     rig.event(AgentEvent::Background { terminal, running });
     assert_eq!(rig.list(a).len(), 1, "it still runs");
-    rig.sent(a, "Level map", at(0));
-    rig.detect(b, "Level map");
+    rig.sent(a, "Price API", at(0));
+    rig.detect(b, "Price API");
     assert_eq!(rig.read(b).len(), 1);
     // Killed while stopped, it has left.
     rig.event(AgentEvent::Ended { terminal });

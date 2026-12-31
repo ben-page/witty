@@ -48,12 +48,12 @@ fn seen(t: u64, name: &str, pid: u32, session: &str) -> SeenAgent {
     }
 }
 
-/// `Encounters` in terminal 1, `Level map` in 2 and `Loot` in 3.
+/// `Dashboards` in terminal 1, `Price API` in 2 and `Tags` in 3.
 fn three() -> (Mailbox, PartyId, PartyId, PartyId) {
     let mut m = Mailbox::new(6);
-    let a = m.agent_seen(seen(1, "Encounters", 101, "s-a"), NOW);
-    let b = m.agent_seen(seen(2, "Level map", 102, "s-b"), NOW);
-    let c = m.agent_seen(seen(3, "Loot", 103, "s-c"), NOW);
+    let a = m.agent_seen(seen(1, "Dashboards", 101, "s-a"), NOW);
+    let b = m.agent_seen(seen(2, "Price API", 102, "s-b"), NOW);
+    let c = m.agent_seen(seen(3, "Tags", 103, "s-c"), NOW);
     (m, a, b, c)
 }
 

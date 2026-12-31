@@ -13,11 +13,11 @@ fn is_notice(reply: &ControlReply) -> bool {
 #[test]
 fn no_wake_within_five_seconds_of_a_key() {
     let mut rig = Rig::new();
-    let a = rig.agent(CLAUDE, 1, "Encounters");
-    let b = rig.agent(CODEX, 2, "Level map");
+    let a = rig.agent(CLAUDE, 1, "Dashboards");
+    let b = rig.agent(CODEX, 2, "Price API");
     assert_eq!(rig.h.r.messages_deadline(), None, "nothing is due");
     rig.key(b, KeyCode::Char('x'), 0, at(1000));
-    assert_eq!(rig.sent(a, "Level map", at(2000)), "waiting");
+    assert_eq!(rig.sent(a, "Price API", at(2000)), "waiting");
     assert_eq!(rig.wakes(), []);
     // The loop wakes for it by itself.
     let due = rig.h.r.messages_deadline().expect("a deadline");
@@ -36,8 +36,8 @@ fn no_wake_within_five_seconds_of_a_key() {
 #[test]
 fn text_and_pastes_hold_a_notice() {
     let mut rig = Rig::new();
-    let a = rig.agent(CLAUDE, 1, "Encounters");
-    let b = rig.agent(CODEX, 2, "Level map");
+    let a = rig.agent(CLAUDE, 1, "Dashboards");
+    let b = rig.agent(CODEX, 2, "Price API");
     let term = b.terminal.into();
     for msg in [
         ClientMsg::Text {
@@ -50,7 +50,7 @@ fn text_and_pastes_hold_a_notice() {
         },
     ] {
         rig.h.from(2, msg, at(0));
-        assert_eq!(rig.sent(a, "Level map", at(1000)), "waiting");
+        assert_eq!(rig.sent(a, "Price API", at(1000)), "waiting");
         rig.read(b);
         rig.h.tick(at(10_000));
         rig.wakes();
@@ -61,11 +61,11 @@ fn text_and_pastes_hold_a_notice() {
 #[test]
 fn a_held_key_holds_a_notice() {
     let mut rig = Rig::new();
-    let a = rig.agent(CLAUDE, 1, "Encounters");
-    let b = rig.agent(CODEX, 2, "Level map");
+    let a = rig.agent(CLAUDE, 1, "Dashboards");
+    let b = rig.agent(CODEX, 2, "Price API");
     let enter = KeyCode::Named(KeyName::Enter);
     rig.key_of(KeyKind::Repeat, b, enter, 0, at(1000));
-    assert_eq!(rig.sent(a, "Level map", at(2000)), "waiting");
+    assert_eq!(rig.sent(a, "Price API", at(2000)), "waiting");
     assert_eq!(rig.wakes(), []);
 }
 
@@ -73,7 +73,7 @@ fn a_held_key_holds_a_notice() {
 #[test]
 fn a_key_saves_nothing() {
     let mut rig = Rig::new();
-    let b = rig.agent(CODEX, 2, "Level map");
+    let b = rig.agent(CODEX, 2, "Price API");
     let shell = rig.open(CLAUDE, 1);
     rig.saved();
     let before = rig.kept.0.lock().len();
@@ -108,12 +108,12 @@ fn notice_taken(who: Who, n: u64) -> AgentEvent {
 #[test]
 fn a_failed_wake_of_an_old_session_changes_nothing() {
     let mut rig = Rig::new();
-    let a = rig.agent(CLAUDE, 1, "Encounters");
-    let b = rig.agent(CODEX, 2, "Level map");
+    let a = rig.agent(CLAUDE, 1, "Dashboards");
+    let b = rig.agent(CODEX, 2, "Price API");
     let next = Who { pid: 555, ..b };
     rig.process(b, None);
-    rig.detect(next, "Level map");
-    rig.sent(a, "Level map", at(0));
+    rig.detect(next, "Price API");
+    rig.sent(a, "Price API", at(0));
     rig.event(wake_failed(b, 1));
     assert_eq!(rig.read(next).len(), 1);
     assert_eq!(rig.read(a), []);
@@ -123,9 +123,9 @@ fn a_failed_wake_of_an_old_session_changes_nothing() {
 #[test]
 fn a_failed_wake_is_reported_to_the_sender() {
     let mut rig = Rig::new();
-    let a = rig.agent(CLAUDE, 1, "Encounters");
-    let b = rig.agent(CODEX, 2, "Level map");
-    rig.sent(a, "Level map", at(0));
+    let a = rig.agent(CLAUDE, 1, "Dashboards");
+    let b = rig.agent(CODEX, 2, "Price API");
+    rig.sent(a, "Price API", at(0));
     assert_eq!(rig.wakes(), [b.terminal]);
     rig.event(wake_failed(b, 1));
     assert_eq!(rig.read(b), []);
@@ -138,10 +138,10 @@ fn a_failed_wake_is_reported_to_the_sender() {
 #[test]
 fn a_failed_wake_leaves_the_messages_of_another_wake_alone() {
     let mut rig = Rig::new();
-    let a = rig.agent(CLAUDE, 1, "Encounters");
-    let b = rig.agent(CODEX, 2, "Level map");
-    rig.sent(a, "Level map", at(0));
-    rig.sent(a, "Level map", at(0));
+    let a = rig.agent(CLAUDE, 1, "Dashboards");
+    let b = rig.agent(CODEX, 2, "Price API");
+    rig.sent(a, "Price API", at(0));
+    rig.sent(a, "Price API", at(0));
     rig.event(wake_failed(b, 1));
     let ids: Vec<String> = rig.read(b).into_iter().map(|m| m.id).collect();
     assert_eq!(ids, ["m2"], "the second wake is on its way");
@@ -152,10 +152,10 @@ fn a_failed_wake_leaves_the_messages_of_another_wake_alone() {
 #[test]
 fn a_failed_wake_is_that_of_the_earlier_ones_nothing_was_said_of() {
     let mut rig = Rig::new();
-    let a = rig.agent(CLAUDE, 1, "Encounters");
-    let b = rig.agent(CODEX, 2, "Level map");
+    let a = rig.agent(CLAUDE, 1, "Dashboards");
+    let b = rig.agent(CODEX, 2, "Price API");
     for _ in 0..4 {
-        rig.sent(a, "Level map", at(0));
+        rig.sent(a, "Price API", at(0));
     }
     rig.event(notice_taken(b, 1));
     rig.event(wake_failed(b, 3));
@@ -170,9 +170,9 @@ fn a_failed_wake_is_that_of_the_earlier_ones_nothing_was_said_of() {
 #[test]
 fn a_message_announced_again_does_not_fail_with_its_first_wake() {
     let mut rig = Rig::new();
-    let a = rig.agent(CLAUDE, 1, "Encounters");
-    let b = rig.agent(CODEX, 2, "Level map");
-    rig.sent(a, "Level map", at(0));
+    let a = rig.agent(CLAUDE, 1, "Dashboards");
+    let b = rig.agent(CODEX, 2, "Price API");
+    rig.sent(a, "Price API", at(0));
     let caller = b.caller();
     let _c = rig.request(b.process(), &ControlRequest::Read { caller });
     let call = rig.next_call();
@@ -191,9 +191,9 @@ fn a_message_announced_again_does_not_fail_with_its_first_wake() {
 #[test]
 fn a_kind_turned_off_and_on_again_is_told_what_waits() {
     let mut rig = Rig::new();
-    let a = rig.agent(CLAUDE, 1, "Encounters");
-    let b = rig.agent(CODEX, 2, "Level map");
-    rig.sent(a, "Level map", at(0));
+    let a = rig.agent(CLAUDE, 1, "Dashboards");
+    let b = rig.agent(CODEX, 2, "Price API");
+    rig.sent(a, "Price API", at(0));
     assert_eq!(rig.wakes(), [b.terminal]);
     rig.event(messaging(CODEX, false));
     assert_eq!(rig.h.r.messages.unsettled(b.terminal), 0, "none is awaited");
@@ -237,9 +237,9 @@ fn read_as(rig: &mut Rig, b: Who, session: &AgentSessionId) -> ControlReply {
 fn a_message_announced_to_the_old_session_is_announced_to_the_new_one() {
     for typing in [false, true] {
         let mut rig = Rig::new();
-        let a = rig.agent(CLAUDE, 1, "Encounters");
-        let b = rig.agent(CODEX, 2, "Level map");
-        rig.sent(a, "Level map", at(0));
+        let a = rig.agent(CLAUDE, 1, "Dashboards");
+        let b = rig.agent(CODEX, 2, "Price API");
+        rig.sent(a, "Price API", at(0));
         assert_eq!(woken(&rig), [b.session().to_string()]);
         let new = AgentSessionId::new("s-new").expect("session id");
         rig.event(AgentEvent::SessionCleared {
@@ -268,9 +268,9 @@ fn a_message_announced_to_the_old_session_is_announced_to_the_new_one() {
 #[test]
 fn a_message_that_the_old_session_read_is_not_announced_again() {
     let mut rig = Rig::new();
-    let a = rig.agent(CLAUDE, 1, "Encounters");
-    let b = rig.agent(CODEX, 2, "Level map");
-    rig.sent(a, "Level map", at(0));
+    let a = rig.agent(CLAUDE, 1, "Dashboards");
+    let b = rig.agent(CODEX, 2, "Price API");
+    rig.sent(a, "Price API", at(0));
     rig.event(AgentEvent::SessionCleared {
         terminal: b.terminal,
     });
@@ -285,9 +285,9 @@ fn a_message_that_the_old_session_read_is_not_announced_again() {
 #[test]
 fn a_session_that_shows_again_is_not_told_twice() {
     let mut rig = Rig::new();
-    let a = rig.agent(CLAUDE, 1, "Encounters");
-    let b = rig.agent(CODEX, 2, "Level map");
-    rig.sent(a, "Level map", at(0));
+    let a = rig.agent(CLAUDE, 1, "Dashboards");
+    let b = rig.agent(CODEX, 2, "Price API");
+    rig.sent(a, "Price API", at(0));
     assert_eq!(rig.wakes(), [b.terminal]);
     rig.event(AgentEvent::SessionCleared {
         terminal: b.terminal,
@@ -300,10 +300,10 @@ fn a_session_that_shows_again_is_not_told_twice() {
 #[test]
 fn a_message_announced_to_another_terminals_session_is_announced_again() {
     let mut rig = Rig::new();
-    let a = rig.agent(CLAUDE, 1, "Encounters");
-    let b = rig.agent(CODEX, 2, "Level map");
-    let other = rig.agent(CODEX, 3, "Old map");
-    rig.sent(a, "Level map", at(0));
+    let a = rig.agent(CLAUDE, 1, "Dashboards");
+    let b = rig.agent(CODEX, 2, "Price API");
+    let other = rig.agent(CODEX, 3, "Old API");
+    rig.sent(a, "Price API", at(0));
     rig.wakes();
     rig.event(AgentEvent::SessionCleared {
         terminal: b.terminal,
@@ -319,14 +319,14 @@ fn a_message_announced_to_another_terminals_session_is_announced_again() {
 #[test]
 fn a_message_to_an_agent_that_shows_no_session_waits_for_its_next() {
     let mut rig = Rig::new();
-    let a = rig.agent(CLAUDE, 1, "Encounters");
-    let b = rig.agent(CODEX, 2, "Level map");
+    let a = rig.agent(CLAUDE, 1, "Dashboards");
+    let b = rig.agent(CODEX, 2, "Price API");
     rig.event(AgentEvent::SessionCleared {
         terminal: b.terminal,
     });
     let why = rig.list(a).remove(0).reason.expect("a reason");
     assert!(why.contains("Messages wait until"), "{why}");
-    assert_eq!(rig.sent(a, "Level map", at(0)), "waiting");
+    assert_eq!(rig.sent(a, "Price API", at(0)), "waiting");
     rig.h.tick(at(60_000));
     assert_eq!(woken(&rig), [] as [String; 0]);
     assert_eq!(rig.h.r.messages_deadline(), None, "nothing is due");
@@ -339,8 +339,8 @@ fn a_message_to_an_agent_that_shows_no_session_waits_for_its_next() {
 #[test]
 fn an_agent_found_again_is_woken_once_its_session_shows() {
     let mut rig = Rig::new();
-    let a = rig.agent(CLAUDE, 1, "Encounters");
-    let b = rig.agent(CODEX, 2, "Level map");
+    let a = rig.agent(CLAUDE, 1, "Dashboards");
+    let b = rig.agent(CODEX, 2, "Price API");
     rig.event(AgentEvent::Detected {
         terminal: b.terminal,
         adapter: AdapterId::new(CODEX).expect("adapter id"),
@@ -350,9 +350,9 @@ fn an_agent_found_again_is_woken_once_its_session_shows() {
     rig.process(b, Some(b.process()));
     rig.event(AgentEvent::Title {
         terminal: b.terminal,
-        title: "Level map".to_owned(),
+        title: "Price API".to_owned(),
     });
-    assert_eq!(rig.sent(a, "Level map", at(0)), "waiting");
+    assert_eq!(rig.sent(a, "Price API", at(0)), "waiting");
     rig.h.tick(at(60_000));
     assert_eq!(rig.wakes(), []);
     rig.event(goes_on(b, &b.session()));
@@ -363,11 +363,11 @@ fn an_agent_found_again_is_woken_once_its_session_shows() {
 #[test]
 fn an_agent_that_went_back_to_a_known_session_is_told_there() {
     let mut rig = Rig::new();
-    let a = rig.agent(CLAUDE, 1, "Encounters");
-    let before = rig.agent(CODEX, 2, "Old map");
+    let a = rig.agent(CLAUDE, 1, "Dashboards");
+    let before = rig.agent(CODEX, 2, "Old API");
     rig.process(before, None);
-    let b = rig.agent(CODEX, 3, "Level map");
-    rig.sent(a, "Level map", at(0));
+    let b = rig.agent(CODEX, 3, "Price API");
+    rig.sent(a, "Price API", at(0));
     rig.wakes();
     rig.event(goes_on(b, &before.session()));
     assert_eq!(woken(&rig), [before.session().to_string()]);
@@ -385,14 +385,14 @@ fn an_agent_that_went_back_to_a_known_session_is_told_there() {
 #[test]
 fn a_failed_wake_of_a_replaced_agent_changes_nothing() {
     let mut rig = Rig::new();
-    let a = rig.agent(CLAUDE, 1, "Encounters");
-    let b = rig.agent(CODEX, 2, "Level map");
-    rig.sent(a, "Level map", at(0));
+    let a = rig.agent(CLAUDE, 1, "Dashboards");
+    let b = rig.agent(CODEX, 2, "Price API");
+    rig.sent(a, "Price API", at(0));
     rig.process(b, None);
     let next = Who { pid: 555, ..b };
-    rig.detect(next, "Level map");
+    rig.detect(next, "Price API");
     assert_eq!(rig.read(a).len(), 1, "another session started there");
-    rig.sent(a, "Level map", at(0));
+    rig.sent(a, "Price API", at(0));
     assert_eq!(rig.h.r.messages.unsettled(b.terminal), 1, "the new one's");
     let before = rig.saved().expect("a save").messages;
     rig.event(wake_failed(b, 1));
@@ -404,18 +404,18 @@ fn a_failed_wake_of_a_replaced_agent_changes_nothing() {
 #[test]
 fn a_failed_wake_leaves_the_next_agents_notice_alone() {
     let mut rig = Rig::new();
-    let a = rig.agent(CLAUDE, 1, "Encounters");
-    let b = rig.agent(CODEX, 2, "Level map");
-    rig.sent(a, "Level map", at(0));
+    let a = rig.agent(CLAUDE, 1, "Dashboards");
+    let b = rig.agent(CODEX, 2, "Price API");
+    rig.sent(a, "Price API", at(0));
     rig.process(b, None);
     let next = Who {
         adapter: CLAUDE,
         pid: 555,
         ..b
     };
-    rig.detect(next, "Level map");
+    rig.detect(next, "Price API");
     let _waiter = rig.wait(next, false, at(0));
-    assert_eq!(rig.sent(a, "Level map", at(0)), "notified");
+    assert_eq!(rig.sent(a, "Price API", at(0)), "notified");
     rig.event(wake_failed(b, 1));
     assert_eq!(rig.read(next).len(), 1);
 }
@@ -424,9 +424,9 @@ fn a_failed_wake_leaves_the_next_agents_notice_alone() {
 #[test]
 fn a_failed_wake_of_the_same_session_in_an_old_process_changes_nothing() {
     let mut rig = Rig::new();
-    let a = rig.agent(CLAUDE, 1, "Encounters");
-    let b = rig.agent(CODEX, 2, "Level map");
-    rig.sent(a, "Level map", at(0));
+    let a = rig.agent(CLAUDE, 1, "Dashboards");
+    let b = rig.agent(CODEX, 2, "Price API");
+    rig.sent(a, "Price API", at(0));
     rig.wakes();
     rig.process(b, Some(Who { pid: 777, ..b }.process()));
     rig.event(wake_failed(b, 1));
@@ -465,7 +465,7 @@ fn an_idle_agent_without_a_waiter_says_why_after_ten_seconds() {
     rig.event(idle(b, true));
     rig.h.tick(at(60_000));
     assert_eq!(waits_for(&rig, b), None, "it waits");
-    assert_eq!(rig.sent(a, "Level map", at(60_000)), "notified");
+    assert_eq!(rig.sent(a, "Price API", at(60_000)), "notified");
     assert!(is_notice(&recv(&mut waiter)));
     // The loop wakes for it by itself.
     assert_eq!(rig.h.r.messages_deadline(), Some(at(70_000).at));
@@ -478,7 +478,7 @@ fn an_idle_agent_without_a_waiter_says_why_after_ten_seconds() {
     let row = &rig.list(a)[0];
     assert!(row.can_receive);
     assert_eq!(row.reason.as_deref(), Some(NO_WAITER));
-    assert_eq!(rig.sent(a, "Level map", at(70_000)), "waiting");
+    assert_eq!(rig.sent(a, "Price API", at(70_000)), "waiting");
 
     // A needed restart is the stronger reason.
     let restart = |needed| AgentEvent::NeedsRestart {
@@ -529,8 +529,8 @@ fn an_agent_at_work_and_one_between_two_waiters_are_not_said_to_miss_one() {
 #[test]
 fn only_an_agent_that_has_to_wait_can_miss_a_waiter() {
     let mut rig = Rig::new();
-    let a = rig.agent(CLAUDE, 1, "Encounters");
-    let b = rig.agent(CODEX, 2, "Level map");
+    let a = rig.agent(CLAUDE, 1, "Dashboards");
+    let b = rig.agent(CODEX, 2, "Price API");
     rig.event(idle(b, true));
     rig.h.tick(at(0));
     rig.h.tick(at(60_000));
@@ -547,7 +547,7 @@ fn only_an_agent_that_has_to_wait_can_miss_a_waiter() {
 #[test]
 fn an_agent_without_its_session_id_is_not_woken_and_the_list_says_why() {
     let mut rig = Rig::new();
-    let a = rig.agent(CLAUDE, 1, "Encounters");
+    let a = rig.agent(CLAUDE, 1, "Dashboards");
     let b = rig.open(CODEX, 2);
     rig.event(AgentEvent::Detected {
         terminal: b.terminal,
@@ -556,14 +556,14 @@ fn an_agent_without_its_session_id_is_not_woken_and_the_list_says_why() {
         icon: None,
     });
     rig.process(b, Some(b.process()));
-    let title = "Level map".to_owned();
+    let title = "Price API".to_owned();
     rig.event(AgentEvent::Title {
         terminal: b.terminal,
         title,
     });
     let why = rig.list(a).remove(0).reason.expect("a reason");
     assert!(why.contains("session"), "{why}");
-    assert_eq!(rig.sent(a, "Level map", at(0)), "waiting");
+    assert_eq!(rig.sent(a, "Price API", at(0)), "waiting");
     rig.h.tick(at(60_000));
     assert_eq!(rig.wakes(), []);
     rig.event(AgentEvent::Session {
@@ -577,17 +577,17 @@ fn an_agent_without_its_session_id_is_not_woken_and_the_list_says_why() {
 #[test]
 fn a_message_wakes_the_receiver_once() {
     let mut rig = Rig::new();
-    let a = rig.agent(CLAUDE, 1, "Encounters");
-    let b = rig.agent(CODEX, 2, "Level map");
+    let a = rig.agent(CLAUDE, 1, "Dashboards");
+    let b = rig.agent(CODEX, 2, "Price API");
     rig.key(b, KeyCode::Char('x'), 0, at(0));
-    rig.sent(a, "Level map", at(1000));
-    rig.sent(a, "Level map", at(2000));
+    rig.sent(a, "Price API", at(1000));
+    rig.sent(a, "Price API", at(2000));
     rig.h.tick(at(5000));
     assert_eq!(rig.wakes(), [b.terminal]);
     rig.h.tick(at(60_000));
     assert_eq!(rig.wakes(), [], "not again while it leaves them unread");
     assert_eq!(rig.read(b).len(), 2);
-    assert_eq!(rig.sent(a, "Level map", at(61_000)), "notified");
+    assert_eq!(rig.sent(a, "Price API", at(61_000)), "notified");
     assert_eq!(rig.wakes(), [b.terminal]);
 }
 
@@ -596,13 +596,13 @@ fn a_waiter_gets_one_notice_and_no_more() {
     let mut rig = Rig::new();
     let (a, b) = rig.pair();
     let mut waiter = rig.wait(b, false, at(0));
-    assert_eq!(rig.sent(a, "Level map", at(0)), "notified");
+    assert_eq!(rig.sent(a, "Price API", at(0)), "notified");
     assert!(is_notice(&recv(&mut waiter)));
     // A new waiter, after the agent's turn, is not told again of what it was told of.
     let mut next = rig.wait(b, false, at(0));
     rig.h.tick(at(60_000));
     assert!(rig.h.r.messages.has_waiter(b.terminal), "it still waits");
-    assert_eq!(rig.sent(a, "Level map", at(60_000)), "notified");
+    assert_eq!(rig.sent(a, "Price API", at(60_000)), "notified");
     assert!(is_notice(&recv(&mut next)));
     assert_eq!(rig.read(b).len(), 2);
 }
@@ -612,7 +612,7 @@ fn a_waiter_gets_one_notice_and_no_more() {
 fn a_waiter_that_connects_later_gets_the_notice_at_once() {
     let mut rig = Rig::new();
     let (a, b) = rig.pair();
-    assert_eq!(rig.sent(a, "Level map", at(0)), "waiting");
+    assert_eq!(rig.sent(a, "Price API", at(0)), "waiting");
     assert_eq!(rig.h.r.messages_deadline(), None, "no timer for it");
     let mut waiter = rig.wait(b, false, at(0));
     assert!(is_notice(&recv(&mut waiter)));
@@ -625,7 +625,7 @@ fn the_newest_waiter_replaces_the_older() {
     let mut old = rig.wait(b, false, at(0));
     let mut new = rig.wait(b, false, at(0));
     assert!(matches!(recv(&mut old), ControlReply::Replaced));
-    rig.sent(a, "Level map", at(0));
+    rig.sent(a, "Price API", at(0));
     assert!(is_notice(&recv(&mut new)));
 }
 
@@ -635,7 +635,7 @@ fn a_reconnecting_waiter_is_told_again() {
     let mut rig = Rig::new();
     let (a, b) = rig.pair();
     let mut waiter = rig.wait(b, false, at(0));
-    rig.sent(a, "Level map", at(0));
+    rig.sent(a, "Price API", at(0));
     recv(&mut waiter);
     let mut again = rig.wait(b, true, at(0));
     assert!(is_notice(&recv(&mut again)));
@@ -647,7 +647,7 @@ fn an_undelivered_notice_is_given_again() {
     let mut rig = Rig::new();
     let (a, b) = rig.pair();
     let mut waiter = rig.wait(b, false, at(0));
-    rig.sent(a, "Level map", at(0));
+    rig.sent(a, "Price API", at(0));
     recv(&mut waiter);
     let connection = rig.h.r.messages.last_noticed(b.terminal).expect("a notice");
     rig.sink.undelivered(connection);
@@ -672,7 +672,7 @@ fn a_notice_for_a_waiter_that_has_left_is_given_again() {
     let (reply, gone) = (call.reply.clone(), call.gone.clone());
     rig.h.msg(RouterMsg::Control(call), at(0));
     rig.hang_up(c, &reply, &gone);
-    assert_eq!(rig.sent(a, "Level map", at(0)), "waiting");
+    assert_eq!(rig.sent(a, "Price API", at(0)), "waiting");
     let mut next = rig.wait(b, false, at(0));
     assert!(is_notice(&recv(&mut next)));
 }
@@ -686,7 +686,7 @@ fn a_waiter_that_is_back_before_its_agent_is_told_again() {
         let mut rig = Rig::with(kept.clone(), |_| {});
         let (a, b) = rig.pair();
         let mut waiter = rig.wait(b, false, at(0));
-        rig.sent(a, "Level map", at(0));
+        rig.sent(a, "Price API", at(0));
         recv(&mut waiter);
         rig.saved().expect("a save")
     };
@@ -697,7 +697,7 @@ fn a_waiter_that_is_back_before_its_agent_is_told_again() {
     // The same session as before, in a new process.
     let b = rig.open(CLAUDE, 2);
     let mut waiter = rig.wait(b, true, at(0));
-    rig.detect(b, "Level map");
+    rig.detect(b, "Price API");
     assert!(is_notice(&recv(&mut waiter)));
     assert_eq!(rig.read(b).len(), 1);
 }
@@ -707,16 +707,16 @@ fn a_waiter_that_is_back_before_its_agent_is_told_again() {
 fn a_waiter_that_is_there_before_its_agent_replaces_another_is_kept() {
     let mut rig = Rig::new();
     let old = rig.open(CODEX, 1);
-    rig.detect_by_hook(old, "Encounters");
-    let b = rig.agent(CODEX, 2, "Level map");
+    rig.detect_by_hook(old, "Dashboards");
+    let b = rig.agent(CODEX, 2, "Price API");
     let new = Who {
         adapter: CLAUDE,
         pid: 555,
         ..old
     };
     let mut waiter = rig.wait(new, false, at(0));
-    rig.detect(new, "Encounters");
-    rig.sent(b, "Encounters", at(0));
+    rig.detect(new, "Dashboards");
+    rig.sent(b, "Dashboards", at(0));
     assert!(is_notice(&recv(&mut waiter)));
 }
 
@@ -727,7 +727,7 @@ fn a_waiter_of_another_process_is_refused() {
     let b = rig.open(CLAUDE, 2);
     let nested = Who { pid: 999, ..b };
     let mut early = rig.wait(nested, false, at(0));
-    rig.detect(b, "Level map");
+    rig.detect(b, "Price API");
     assert_eq!(code(recv(&mut early)), "not_the_agent");
     let mut late = rig.wait(nested, false, at(0));
     assert_eq!(code(recv(&mut late)), "not_the_agent");

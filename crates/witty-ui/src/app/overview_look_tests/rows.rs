@@ -114,7 +114,7 @@ fn an_asking_terminals_question_is_drawn() {
         let mut app = styled(with_overview());
         let mut view = witty_view(&app);
         let mut agent = witty_protocol::AgentView::default();
-        agent.messages.asking = Some(witty_protocol::WireName::cut("Level map"));
+        agent.messages.asking = Some(witty_protocol::WireName::cut("Price API"));
         view.workspaces[0].tabs[0].terminals[0].view.agent = Some(agent);
         app.overview_view(view);
         app.overview.as_mut().expect("open").set_group(group);
@@ -125,7 +125,7 @@ fn an_asking_terminals_question_is_drawn() {
             Shape::Text(t)
                 if t.galley
                     .text()
-                    .starts_with("Asks: keep messaging Level map?") =>
+                    .starts_with("Asks: keep messaging Price API?") =>
             {
                 Some(t.pos)
             }
