@@ -68,6 +68,14 @@ impl OverlayRects {
     pub(crate) fn shows_preview(&self) -> bool {
         self.preview.width() >= PREVIEW_MIN.x && self.preview.height() >= PREVIEW_MIN.y
     }
+
+    /// The same parts for a page without a Show: where Show would have a row of its own under the search box, the
+    /// content starts there. The toolbar's own parts stay where the other tabs have them.
+    pub(crate) fn without_show(mut self) -> Self {
+        let under_search = toolbar_layout::parts(self.toolbar).search.bottom() + GAP;
+        self.list.min.y = self.list.min.y.min(under_search);
+        self
+    }
 }
 
 /// The margin around the sheet along an axis `size` points long: a tenth

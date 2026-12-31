@@ -98,7 +98,8 @@ impl ClientApp {
             self.ctx.content_rect(),
             self.mirror.area(),
             self.has_workspace(),
-        );
+        )
+        .without_show();
         let pressed = |action| shortcut_pressed(&self.ctx, &self.bindings, action);
         if pressed(Action::OpenOverview) {
             self.close_sheet();

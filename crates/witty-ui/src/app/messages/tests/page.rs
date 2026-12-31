@@ -950,6 +950,48 @@ fn the_reason_an_agent_cannot_take_part_is_never_cut() {
     }
 }
 
+/// Where the other tabs have their Show under the search, this page has none, and starts there.
+#[test]
+fn the_page_starts_right_under_its_toolbar() {
+    for (width, two_rows) in [
+        (240.0, false),
+        (380.0, false),
+        (600.0, true),
+        (1200.0, true),
+    ] {
+        let size = (width, 700.0);
+        let mut app = open(talks(), Vec::new());
+        look(&mut app, size);
+        let toolbar = sheet(&app, size).toolbar;
+        let parts = crate::overview::toolbar_layout::parts(toolbar);
+        let out = look(&mut app, size);
+        let row = shapes(&out).into_iter().find_map(|s| match s {
+            Shape::Rect(r) if r.fill == app.chrome.selection && r.rect.height() > 40.0 => {
+                Some(r.rect)
+            }
+            _ => None,
+        });
+        let row = row.expect("the chosen row");
+        let gap = row.top() - parts.search.bottom();
+        assert!((gap - 12.0).abs() < 0.6, "{width}: {gap} under the search");
+        assert_eq!(toolbar.bottom() - parts.search.bottom() < 1.0, two_rows);
+    }
+}
+
+/// Only the page's own content moves for it: the tabs, the search box and Close are where the other pages have them.
+#[test]
+fn a_narrow_toolbar_does_not_move_with_the_tab() {
+    let mut app = open(talks(), Vec::new());
+    let places = |app: &mut ClientApp| {
+        ["Activity", "Workspaces", "Messages", "Manage", "Close"].map(|t| place(app, NARROW, t))
+    };
+    let here = places(&mut app);
+    for tab in ["Manage", "Messages", "Workspaces", "Activity"] {
+        click_on(&mut app, NARROW, tab);
+        assert_eq!(places(&mut app), here, "{tab}");
+    }
+}
+
 /// Selects the first word of `label` with a double click.
 fn select_word(app: &mut ClientApp, label: &str) {
     let out = look(app, WIDE);
