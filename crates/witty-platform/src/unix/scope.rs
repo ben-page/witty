@@ -65,6 +65,10 @@ pub trait ProcessScopes: Send + Sync {
     /// Moves process `pid` into a new group for `label`. `Ok` once it has moved. Blocks the calling thread, and must
     /// return by `deadline`. Several threads may call it at once.
     ///
+    /// An accepted race: a start cancelled while this runs ends the child and frees its pid. A request made between
+    /// then and `deadline` can still go out for that pid, and would move another process of this user that the kernel
+    /// has given it to since.
+    ///
     /// # Errors
     /// Why the process was not placed.
     fn place(&self, pid: u32, label: ScopeLabel, deadline: Instant) -> Result<(), ScopeError>;

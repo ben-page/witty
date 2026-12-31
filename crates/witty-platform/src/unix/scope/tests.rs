@@ -266,7 +266,9 @@ fn nothing_is_left_open() {
         return;
     }
     let mut cmd = Command::new("/bin/sh");
-    cmd.args(["-c", "! ls -l /proc/self/fd | grep eventfd"]);
+    // The standard input has to be listed too, or a listing that failed would look like one without eventfds.
+    let listing = "fds=$(ls -l /proc/self/fd); echo \"$fds\" | grep ' 0 -> ' && ! echo \"$fds\" | grep eventfd";
+    cmd.args(["-c", listing]);
     let scopes = Fake::new(|_| Ok(()));
     let mut child = spawn_placed(&mut cmd, &scopes, LABEL, None).unwrap();
     assert_eq!(open_events(), 0, "in this process");
