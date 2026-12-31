@@ -91,12 +91,7 @@ impl Router {
                 session,
                 why,
             } => {
-                let party = self.messages.mailbox.party_at(terminal);
-                if let Some(p) = party.filter(|p| p.session.as_ref() == Some(&session)) {
-                    let p = p.id;
-                    self.messages.mailbox.wake_failed(p, why, now);
-                    self.messages.touch();
-                }
+                self.messages.wake_failed(terminal, &session, why, now);
                 return;
             }
             // A title is looked at when an agent's name is needed. An agent behind the shell keeps its process.

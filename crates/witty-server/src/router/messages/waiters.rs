@@ -1,6 +1,7 @@
 //! The connections that wait for an agent's next notice, and how the notices are given.
 
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::time::Instant;
 
 use crossbeam_channel::Receiver;
@@ -20,6 +21,24 @@ pub(super) struct Waiter {
     gone: Receiver<()>,
 }
 
+/// Whom the agent host was asked to wake.
+struct Woken {
+    session: AgentSessionId,
+    party: PartyId,
+    process: Option<AgentProcess>,
+}
+
+impl Woken {
+    /// Whether `p` is still that agent. It can have another session by now, and joining two parties changes an id, so
+    /// the process says it where it is known.
+    fn is(&self, p: &Party) -> bool {
+        match (self.process, p.process) {
+            (Some(then), Some(now)) => then == now,
+            _ => self.party == p.id,
+        }
+    }
+}
+
 /// The waiters, and the notices that did not arrive.
 #[derive(Default)]
 pub(super) struct Waiters {
@@ -29,6 +48,8 @@ pub(super) struct Waiters {
     noticed: HashMap<TerminalId, (ConnectionId, AgentProcess)>,
     /// The processes whose last notice was lost while the agent was not seen: the mailbox is told once it is.
     lost: HashMap<TerminalId, AgentProcess>,
+    /// Whom the last wake in each terminal was for, in case it fails.
+    woken: HashMap<TerminalId, Woken>,
 }
 
 impl Waiters {
@@ -48,6 +69,7 @@ impl Waiters {
     pub(super) fn forget(&mut self, t: TerminalId) {
         self.noticed.remove(&t);
         self.lost.remove(&t);
+        self.woken.remove(&t);
     }
 }
 
@@ -158,6 +180,12 @@ impl Messages {
         };
         if !kind.waits {
             if let Some(session) = party.session.clone() {
+                let woken = Woken {
+                    session: session.clone(),
+                    party: p,
+                    process: party.process,
+                };
+                self.waiters.woken.insert(t, woken);
                 wake(t, session);
             }
             return;
@@ -174,6 +202,29 @@ impl Messages {
             self.waiters.noticed.insert(t, (w.connection, w.process));
         } else {
             self.mailbox.notice_lost(p);
+        }
+    }
+
+    /// The agent host could not wake `session` in terminal `t`: its messages fail, unless another agent runs there now or
+    /// a later wake is on its way.
+    pub(super) fn wake_failed(
+        &mut self,
+        t: TerminalId,
+        session: &AgentSessionId,
+        why: String,
+        now: UnixMillis,
+    ) {
+        let Entry::Occupied(last) = self.waiters.woken.entry(t) else {
+            return;
+        };
+        if last.get().session != *session {
+            return;
+        }
+        let woken = last.remove();
+        let party = self.mailbox.party_at(t).filter(|p| woken.is(p));
+        if let Some(p) = party.map(|p| p.id) {
+            self.mailbox.wake_failed(p, why, now);
+            self.touch();
         }
     }
 

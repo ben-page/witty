@@ -3,7 +3,7 @@
 use super::rig::*;
 use crate::router::RouterMsg;
 use witty_agents::{ControlReply, ControlRequest, ControlSink as _};
-use witty_core::{AgentEvent, AgentSessionId, MESSAGE_NOTICE, TerminalId};
+use witty_core::{AdapterId, AgentEvent, AgentSessionId, MESSAGE_NOTICE, TerminalId};
 use witty_protocol::{ClientMsg, KeyCode, KeyKind, KeyName, WireText};
 
 fn is_notice(reply: &ControlReply) -> bool {
@@ -123,6 +123,128 @@ fn a_failed_wake_is_reported_to_the_sender() {
     assert!(!told[0].from_user);
 }
 
+/// The agent goes on to another session (`/new` in Codex) while the wake for the old one runs. It is still the agent
+/// that the message is for, so its sender is told.
+#[test]
+fn a_failed_wake_reaches_an_agent_that_changed_its_session() {
+    let mut rig = Rig::new();
+    let a = rig.agent(CLAUDE, 1, "Encounters");
+    let b = rig.agent(CODEX, 2, "Level map");
+    rig.sent(a, "Level map", at(0));
+    rig.event(AgentEvent::Session {
+        terminal: b.terminal,
+        session: AgentSessionId::new("s-new").expect("session id"),
+    });
+    rig.event(wake_failed(b.terminal, b.session()));
+    assert_eq!(rig.read(a).len(), 1, "the sender is told");
+    // The failure is reported once.
+    rig.event(wake_failed(b.terminal, b.session()));
+    assert_eq!(rig.read(a), []);
+}
+
+/// That other session can be one that Witty knew before, from another terminal.
+#[test]
+fn a_failed_wake_reaches_an_agent_that_went_back_to_a_known_session() {
+    let mut rig = Rig::new();
+    let a = rig.agent(CLAUDE, 1, "Encounters");
+    let before = rig.agent(CODEX, 2, "Old map");
+    rig.process(before, None);
+    let b = rig.agent(CODEX, 3, "Level map");
+    rig.sent(a, "Level map", at(0));
+    rig.event(AgentEvent::Session {
+        terminal: b.terminal,
+        session: before.session(),
+    });
+    rig.event(wake_failed(b.terminal, b.session()));
+    assert_eq!(rig.read(a).len(), 1, "the sender is told");
+}
+
+/// Another agent runs in the terminal by the time the wake fails. The sender heard of that already.
+#[test]
+fn a_failed_wake_of_a_replaced_agent_changes_nothing() {
+    let mut rig = Rig::new();
+    let a = rig.agent(CLAUDE, 1, "Encounters");
+    let b = rig.agent(CODEX, 2, "Level map");
+    rig.sent(a, "Level map", at(0));
+    rig.process(b, None);
+    let next = Who { pid: 555, ..b };
+    rig.detect(next, "Level map");
+    assert_eq!(rig.read(a).len(), 1, "another session started there");
+    rig.sent(a, "Level map", at(0));
+    let before = rig.saved().expect("a save").messages;
+    rig.event(wake_failed(b.terminal, b.session()));
+    assert_eq!(rig.saved().expect("a save").messages, before);
+    assert_eq!(rig.read(a), []);
+}
+
+/// As above, and the next agent has a waiter, so no wake was ever for it.
+#[test]
+fn a_failed_wake_leaves_the_next_agents_notice_alone() {
+    let mut rig = Rig::new();
+    let a = rig.agent(CLAUDE, 1, "Encounters");
+    let b = rig.agent(CODEX, 2, "Level map");
+    rig.sent(a, "Level map", at(0));
+    rig.process(b, None);
+    let next = Who {
+        adapter: CLAUDE,
+        pid: 555,
+        ..b
+    };
+    rig.detect(next, "Level map");
+    let _waiter = rig.wait(next, false, at(0));
+    assert_eq!(rig.sent(a, "Level map", at(0)), "notified");
+    rig.event(wake_failed(b.terminal, b.session()));
+    assert_eq!(rig.read(next).len(), 1);
+}
+
+/// The session goes on in another process, which is woken by itself: the old one's failure says nothing of that.
+#[test]
+fn a_failed_wake_of_the_same_session_in_an_old_process_changes_nothing() {
+    let mut rig = Rig::new();
+    let a = rig.agent(CLAUDE, 1, "Encounters");
+    let b = rig.agent(CODEX, 2, "Level map");
+    rig.sent(a, "Level map", at(0));
+    rig.wakes();
+    rig.process(b, Some(Who { pid: 777, ..b }.process()));
+    rig.event(wake_failed(b.terminal, b.session()));
+    rig.event(AgentEvent::Session {
+        terminal: b.terminal,
+        session: b.session(),
+    });
+    assert_eq!(rig.wakes(), [b.terminal]);
+    assert_eq!(rig.read(a), []);
+}
+
+/// Without its session's id there is no way to reach the agent: the list says so, and the notice waits for the id.
+#[test]
+fn an_agent_without_its_session_id_is_not_woken_and_the_list_says_why() {
+    let mut rig = Rig::new();
+    let a = rig.agent(CLAUDE, 1, "Encounters");
+    let b = rig.open(CODEX, 2);
+    rig.event(AgentEvent::Detected {
+        terminal: b.terminal,
+        adapter: AdapterId::new(CODEX).expect("adapter id"),
+        name: "Codex".to_owned(),
+        icon: None,
+    });
+    rig.process(b, Some(b.process()));
+    let title = "Level map".to_owned();
+    rig.event(AgentEvent::Title {
+        terminal: b.terminal,
+        title,
+    });
+    let why = rig.list(a).remove(0).reason.expect("a reason");
+    assert!(why.contains("session"), "{why}");
+    assert_eq!(rig.sent(a, "Level map", at(0)), "waiting");
+    rig.h.tick(at(60_000));
+    assert_eq!(rig.wakes(), []);
+    rig.event(AgentEvent::Session {
+        terminal: b.terminal,
+        session: b.session(),
+    });
+    assert_eq!(rig.wakes(), [b.terminal]);
+}
+
 /// However many messages wait, the receiver is woken once for them.
 #[test]
 fn a_message_wakes_the_receiver_once() {
@@ -159,7 +281,7 @@ fn a_waiter_gets_one_notice_and_no_more() {
 
 /// Without a waiter there is no way to tell it, so the notice waits for the next one.
 #[test]
-fn a_notice_waits_for_a_waiter() {
+fn a_waiter_that_connects_later_gets_the_notice_at_once() {
     let mut rig = Rig::new();
     let (a, b) = rig.pair();
     assert_eq!(rig.sent(a, "Level map", at(0)), "waiting");
@@ -169,7 +291,7 @@ fn a_notice_waits_for_a_waiter() {
 }
 
 #[test]
-fn a_second_waiter_replaces_the_first() {
+fn the_newest_waiter_replaces_the_older() {
     let mut rig = Rig::new();
     let (a, b) = rig.pair();
     let mut old = rig.wait(b, false, at(0));
