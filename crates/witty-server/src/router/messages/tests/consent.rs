@@ -162,7 +162,12 @@ fn a_question_that_no_window_can_show_is_dropped() {
     };
     rig.event(long);
     assert_eq!(told(&mut rig, 1), (vec![], vec![]));
-    assert_eq!(rig.cmds.take(), [dropped(1), dropped(2), dropped(3)]);
+    let dropped_ = rig.cmds.take().into_iter();
+    let dropped_ = dropped_.filter(|c| !matches!(c, AgentCmd::OfferMessages { .. }));
+    assert_eq!(
+        dropped_.collect::<Vec<_>>(),
+        [dropped(1), dropped(2), dropped(3)]
+    );
 }
 
 fn offers(rig: &Rig) -> Vec<Vec<TerminalId>> {
@@ -199,6 +204,32 @@ fn what_no_window_could_show_is_asked_once_one_has_the_terminal() {
 
     // It was asked: a further window changes nothing.
     rig.open(CODEX, 4);
+    assert_eq!(offers(&rig), Vec::<Vec<TerminalId>>::new());
+}
+
+/// The host asks in its newest agent, and other windows are open: it hears which agents they show.
+#[test]
+fn a_question_that_no_window_could_show_can_be_asked_in_the_open_ones() {
+    let (mut rig, a, b) = two_windows();
+    let hidden = rig.open(CLAUDE, 3);
+    rig.h.msg(RouterMsg::ClientGone(WindowId::from(3)), at(0));
+    rig.cmds.take();
+    rig.event(asks(AskedIn::Terminal(hidden.terminal), CLAUDE, 1));
+    let shown = vec![a.terminal, b.terminal];
+    assert_eq!(
+        rig.cmds.take(),
+        [dropped(1), AgentCmd::OfferMessages { shown }]
+    );
+}
+
+/// The user wanted to see it, and then closed the window: Witty does not ask by itself for that.
+#[test]
+fn a_question_the_user_asked_for_is_not_offered_to_the_next_window() {
+    let (mut rig, ..) = two_windows();
+    rig.event(asks(in_window(1), CLAUDE, 1));
+    rig.h.msg(RouterMsg::ClientGone(WindowId::from(1)), at(0));
+    assert!(rig.cmds.take().contains(&dropped(1)));
+    rig.open(CLAUDE, 3);
     assert_eq!(offers(&rig), Vec::<Vec<TerminalId>>::new());
 }
 

@@ -20,13 +20,15 @@ struct Asked {
     window: WindowId,
     adapter: AdapterId,
     question: u64,
+    /// The user did not ask for it.
+    by_itself: bool,
 }
 
 /// The questions that windows show, at most one for a kind.
 #[derive(Default)]
 pub(in crate::router) struct AskedKinds {
     shown: Vec<Asked>,
-    /// The last one found no window with its terminal, or went with its window.
+    /// The last one that Witty asked by itself found no window with its terminal, or went with its window.
     missed: bool,
 }
 
@@ -125,10 +127,13 @@ impl Router {
         });
         let fits = view.is_some();
         let (Some(window), Some(view)) = (window, view) else {
-            // One that is too long stays so.
-            self.messages.asked.missed |= fits && by_itself;
             self.agents
                 .send(AgentCmd::MessagesConsentDropped { adapter, question });
+            // One that is too long stays so.
+            if fits && by_itself {
+                self.messages.asked.missed = true;
+                self.offer_missed_messages(&self.shown_terminals());
+            }
             return;
         };
         self.messages.asked.missed = false;
@@ -136,6 +141,7 @@ impl Router {
             window,
             adapter,
             question,
+            by_itself,
         });
         self.connections
             .send(window, ServerMsg::ConsentRequest(view));
@@ -164,7 +170,15 @@ impl Router {
             .send(w, ServerMsg::ConsentWithdrawn { adapter, about });
     }
 
-    /// A window shows the terminals `ts` now: the host can ask in it what no window showed.
+    /// The terminals in which a question would find a window.
+    fn shown_terminals(&self) -> Vec<TerminalId> {
+        let all = self.connections.windows().flat_map(|(_, s)| &s.terms);
+        all.copied()
+            .filter(|t| self.terminals.contains(*t))
+            .collect()
+    }
+
+    /// Windows show the terminals `ts` now: the host can ask in one of them what no window showed.
     pub(in crate::router) fn offer_missed_messages(&self, ts: &[TerminalId]) {
         if self.messages.asked.missed && !ts.is_empty() {
             let shown = ts.to_vec();
@@ -176,7 +190,7 @@ impl Router {
     pub(in crate::router) fn messages_question_unanswered(&mut self, w: WindowId) {
         let asked = &mut self.messages.asked;
         for a in asked.shown.extract_if(.., |a| a.window == w) {
-            asked.missed = true;
+            asked.missed |= a.by_itself;
             self.agents.send(AgentCmd::MessagesConsentDropped {
                 adapter: a.adapter,
                 question: a.question,
