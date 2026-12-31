@@ -18,6 +18,8 @@ pub(super) struct Kind {
     pub(super) job: Option<Job>,
     /// What Witty added is to go, once nothing runs: the user turned messages off, or a change was not finished.
     pub(super) undo: Option<Removal>,
+    /// What the job before that removal was started with, if there was one: the agent that it ran for may have closed.
+    pub(super) used: Option<Setup>,
     /// What the user wants after that.
     pub(super) then: Option<Then>,
 }

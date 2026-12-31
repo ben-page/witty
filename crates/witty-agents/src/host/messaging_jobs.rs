@@ -105,13 +105,13 @@ impl HostThread {
             return false;
         };
         let kind = self.messages.kind(id);
-        let undo = kind.undo.take();
+        let (undo, used) = (kind.undo.take(), kind.used.take());
         match kind.then.take_if(|t| matches!(t, Then::On(_))) {
             // It looks for itself what is there.
             Some(Then::On(question)) => self.start_turning_on(*question, undo, pass),
             _ => {
                 if let Some(removal) = undo {
-                    self.start_removal(id, removal, pass);
+                    self.start_removal(id, removal, used, pass);
                 }
             }
         }
@@ -164,13 +164,14 @@ impl HostThread {
         }
     }
 
-    /// Takes away what turning messages on added for `id`, which the store says is not done yet.
-    fn start_removal(&mut self, id: &AdapterId, removal: Removal, pass: Pass) {
+    /// Takes away what turning messages on added for `id`, which the store says is not done yet, with what the job before
+    /// `used`, or else with what there is now.
+    fn start_removal(&mut self, id: &AdapterId, removal: Removal, used: Option<Setup>, pass: Pass) {
         let Some(a) = self.adapters.iter().find(|a| a.id == *id).cloned() else {
             return;
         };
-        let process = self.newest_process(id);
-        let Some(setup) = self.setup_of(&a, process.as_ref()) else {
+        let now = || self.setup_of(&a, self.newest_process(id).as_ref());
+        let Some(setup) = used.or_else(now) else {
             tracing::warn!(adapter = %id, "nothing to undo the setup for messages with");
             let left = format!(
                 "Witty cannot work out how to remove what it added to its configuration: its MCP server named \
@@ -270,6 +271,8 @@ impl HostThread {
                 self.finish_turning_on(&setup.agent);
             }
         }
+        let kind = self.messages.kind(&id);
+        kind.used = kind.undo.is_some().then_some(setup);
         self.go_on(&id);
         // Only now, so that no upgrade comes between the two.
         drop(pass);

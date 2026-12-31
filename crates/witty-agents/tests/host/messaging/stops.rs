@@ -5,7 +5,8 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::sync::atomic::Ordering;
 
 use crossbeam_channel::{Receiver, Sender};
-use witty_core::{ConsentChoiceCore, ConsentState};
+use witty_agents::AgentCmd;
+use witty_core::{ConsentChoiceCore, ConsentState, ForegroundProcess};
 
 use super::rig::*;
 use super::vendors::*;
@@ -207,7 +208,6 @@ fn what_a_start_cannot_remove_is_said_and_goes_with_the_next_agent() {
     }
 }
 
-/// What failed and is all undone leaves the store as it was, and what may have left something does not.
 #[test]
 fn a_start_that_cannot_finish_a_change_says_so_once() {
     for (kind, _, [_, check, remove]) in KINDS {
@@ -262,6 +262,7 @@ fn a_settings_write_that_may_have_left_something_is_unfinished() {
     assert_eq!(r.settings().unwrap(), USERS_RULE);
 }
 
+/// What failed and is all undone leaves the store as it was, and what may have left something does not.
 #[test]
 fn a_failure_is_unfinished_only_if_something_may_be_left() {
     for (kind, _, [add, check, _]) in KINDS {
@@ -279,5 +280,37 @@ fn a_failure_is_unfinished_only_if_something_may_be_left() {
             (stored.state, stored.changing),
             (Some(ConsentState::Never), true)
         );
+    }
+}
+
+fn with_path(program: &str) -> ForegroundProcess {
+    let mut p = process(9001, program);
+    p.env = vec![("PATH".into(), "/agent/bin".into())];
+    p
+}
+
+/// Only the agent's own `PATH` may have its program, and the agent is closed while it is set up.
+#[test]
+fn off_while_turning_on_uses_the_path_of_the_agent_that_closed() {
+    for (kind, program, _) in KINDS {
+        let mut r = rig();
+        r.agent_is(1, with_path(program));
+        let q = r.ask(kind);
+        let held = r.hold();
+        r.answer(&q, ConsentChoiceCore::Add);
+        held.0.recv_timeout(WAIT).unwrap();
+        held.1.send(()).unwrap();
+        held.0.recv_timeout(WAIT).unwrap();
+        r.host.send(AgentCmd::TerminalEnded { terminal: t(1) });
+        r.turn_off(kind);
+        r.host.barrier();
+        *r.fakes.gate.lock().unwrap() = None;
+        drop(held);
+        r.rest();
+        assert_eq!(r.entry(program), None);
+        // The removal's, which looks once more after the setup undid what it had done.
+        let env = r.vendors().env.clone();
+        let path = env.iter().find(|(k, _)| k == "PATH").unwrap();
+        assert_eq!(path.1, "/agent/bin", "{kind}");
     }
 }
