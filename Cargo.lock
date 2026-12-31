@@ -5194,6 +5194,7 @@ version = "0.1.0"
 dependencies = [
  "crossbeam-channel",
  "rand",
+ "rustix 1.1.7",
  "thiserror 2.0.27",
  "tracing",
  "witty-core",

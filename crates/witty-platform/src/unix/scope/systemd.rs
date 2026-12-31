@@ -1,6 +1,6 @@
 //! [`ProcessScopes`] through systemd's user manager: each process gets a transient scope.
 //!
-//! One thread, `witty-scopes`, owns the bus connection, because connecting can block far past a placement's deadline.
+//! One thread, `witty-scopes`, owns the bus connection, because connecting can take far longer than a placement may.
 //! A caller waits for its answer only until its own deadline. The thread ends when the [`SystemdScopes`] is dropped,
 //! once the call it is in has returned.
 

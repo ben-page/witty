@@ -2,6 +2,10 @@
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
+use std::thread;
+use std::time::Duration;
+
+use crossbeam_channel::{RecvTimeoutError, bounded};
 
 use super::threads::{Frame, read_frame};
 use super::{bus_method, reply_result};
@@ -11,7 +15,33 @@ use crate::{BusAddress, DbusError, Message, SaslClient, SaslStep, Value};
 /// How many unrelated frames may precede the `Hello` reply.
 const MAX_FRAMES_BEFORE_HELLO: usize = 64;
 
-pub(super) fn connect(address: &BusAddress) -> io::Result<UnixStream> {
+/// Connects to `address`, waiting at most `limit`: a bus that no longer accepts and whose listen queue is full makes a
+/// connect wait until it does.
+///
+/// std has no Unix connect with a time limit, so a thread of its own makes it. A late one is left to finish: it ends,
+/// its socket closed, when the bus accepts it or goes away.
+///
+/// # Errors
+/// [`DbusError::Timeout`] past `limit`; [`DbusError::Io`] when the connect fails or its thread cannot be started.
+pub(super) fn connect(address: &BusAddress, limit: Duration) -> Result<UnixStream, DbusError> {
+    let (done, connected) = bounded(1);
+    let address = address.clone();
+    thread::Builder::new()
+        .name("dbus-connect".into())
+        .spawn(move || {
+            // Nobody waits for it any more once `limit` has passed.
+            let _ = done.send(connect_blocking(&address));
+        })?;
+    match connected.recv_timeout(limit) {
+        Ok(stream) => Ok(stream?),
+        Err(RecvTimeoutError::Timeout) => Err(DbusError::Timeout("connecting to the bus".into())),
+        Err(RecvTimeoutError::Disconnected) => {
+            Err(io::Error::other("the connecting thread stopped").into())
+        }
+    }
+}
+
+fn connect_blocking(address: &BusAddress) -> io::Result<UnixStream> {
     match address {
         BusAddress::UnixPath(path) => UnixStream::connect(path),
         BusAddress::UnixAbstract(name) => connect_abstract(name),

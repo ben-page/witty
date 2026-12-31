@@ -61,6 +61,8 @@ use crate::{
 pub const SIGNAL_QUEUE: usize = 256;
 /// How many method calls may wait for the dispatch thread before further ones are refused.
 const DISPATCH_QUEUE: usize = 256;
+/// The longest one address may take to accept the connection.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// The longest the bus may take to answer each step of the handshake (SASL lines, the `Hello` reply).
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 /// The longest one write may block. A bus that stops reading for this long is treated as gone.
@@ -128,12 +130,12 @@ impl Connection {
     /// `Hello` ([`Connection::over`]).
     ///
     /// # Errors
-    /// [`DbusError::Io`] when no address accepts a connection (the last error); [`DbusError::NoUsableAddress`] for
-    /// an empty list; what [`Connection::over`] returns.
+    /// The last address's error when none accepts a connection: [`DbusError::Io`], or [`DbusError::Timeout`] when it
+    /// did not within 10 s; [`DbusError::NoUsableAddress`] for an empty list; what [`Connection::over`] returns.
     pub fn open(addresses: &[BusAddress], uid: u32) -> Result<Self, DbusError> {
         let mut last = None;
         for address in addresses {
-            match connect(address) {
+            match connect(address, CONNECT_TIMEOUT) {
                 Ok(stream) => return Self::over(stream, uid),
                 Err(e) => {
                     tracing::debug!(?address, error = %e, "cannot connect to a bus address");
@@ -141,7 +143,7 @@ impl Connection {
                 }
             }
         }
-        Err(last.map_or_else(|| DbusError::NoUsableAddress(String::new()), DbusError::Io))
+        Err(last.unwrap_or_else(|| DbusError::NoUsableAddress(String::new())))
     }
 
     /// Authenticates as `uid` (SASL EXTERNAL) over a connected `stream`, says `Hello`, and starts the reader and

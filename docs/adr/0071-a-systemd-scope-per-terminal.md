@@ -1,6 +1,6 @@
 # 0071. A systemd scope per terminal, and one for the server and its keeper
 
-- Status: Accepted
+- Status: Accepted; revised 2026-12-31 (#803)
 - Date: 2026-12-31
 - Deciders: owner, Claude session
 - Related: ADR-0021 (who links D-Bus), ADR-0037 (the keeper), ADR-0060 (the server's threads)
@@ -79,8 +79,9 @@ opening, or a program that lives longer or shorter than before.
   - Starts that overlap can delay each other by up to 1 s: a held child has a copy of the pipe on which another start
     waits for its `exec`.
   - The worker of a cancelled start can take up to 500 ms to return.
-  - Connecting to a bus that no longer accepts has no time limit. The scopes thread then stays blocked, and terminals
-    get no scopes until the bus accepts or the server restarts. Until then one start in every 30 s waits its 500 ms.
+  - While a bus accepts no connection, terminals get no scopes and one start in every 30 s waits its 500 ms. A connect
+    is given up after 10 s, so scopes are back with the first start after a pause once the bus accepts. Each connect
+    given up leaves a thread that waits until the bus accepts it or goes away.
   - A start cancelled during its placement frees the pid. A request can still go out for it until the deadline, and
     would move another of the user's processes that the kernel has given it to.
   - A held child that something else kills is not noticed: its placement runs out of time and starts the 30 s pause.
@@ -103,3 +104,11 @@ opening, or a program that lives longer or shorter than before.
 - NOT MEASURED: systemd before 259, and so the second request without `OOMPolicy` on a real systemd; `systemd-oomd`; an
   actual logout (a test stops the unit that the one Witty started in is bound to, and the scopes end); desktops other
   than the one it was built on, and so a compositor that runs as a user service.
+
+## Revisions
+
+- 2026-12-31 (#803): a connect to the bus has a time limit. Replaced, in Consequences, in "Accepted limits", the item:
+
+  > - Connecting to a bus that no longer accepts has no time limit. The scopes thread then stays blocked, and terminals get no scopes until the bus accepts or the server restarts. Until then one start in every 30 s waits its 500 ms.
+
+  Why: one bus that stopped accepting for a while took the scopes away until it accepted again or the server restarted.

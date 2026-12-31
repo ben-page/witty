@@ -24,5 +24,9 @@ crossbeam-channel.workspace = true
 witty-dbus = { path = ".", features = ["testing"] }
 rand.workspace = true
 
+# A test's bus with a listen queue short enough to fill.
+[target.'cfg(unix)'.dev-dependencies]
+rustix.workspace = true
+
 [lints]
 workspace = true
