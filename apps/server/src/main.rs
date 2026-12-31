@@ -499,7 +499,8 @@ fn terminal_spawner() -> Arc<dyn TerminalSpawner> {
         return Arc::new(witty_pty::ScopedPtySpawner::new(Arc::new(scopes)));
     }
     tracing::info!(
-        "terminals get no systemd scopes: this server is not below a systemd user manager"
+        "terminals get no systemd scopes: this server is not below a systemd user manager, or has no absolute \
+         XDG_RUNTIME_DIR"
     );
     Arc::new(PtySpawner)
 }

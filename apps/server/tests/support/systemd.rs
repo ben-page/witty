@@ -43,7 +43,8 @@ fn output_of(program: &str, args: &[&str]) -> Result<String, String> {
     }
 }
 
-/// The property `name` of `unit`. A unit systemd no longer has is `inactive`, its other properties empty.
+/// The property `name` of `unit`. For a unit it does not have, systemd gives each property its default: `ActiveState`
+/// is `inactive`, a list is empty, a count that needs a cgroup is `u64::MAX`.
 fn property(unit: &str, name: &str) -> String {
     let name = format!("--property={name}");
     output_of("systemctl", &["--user", "show", "--value", &name, unit]).expect("ask systemd")
