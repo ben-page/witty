@@ -138,7 +138,8 @@ holds at most 20 unread messages, and the next one is refused.
 
 ### 5.3 Delivery
 
-Witty keeps each message until the receiver reads it. It sends one notice, however many messages are waiting:
+Witty keeps each message until the receiver reads it. One notice covers all messages that wait when it is sent. A message
+that comes after it gets a notice of its own, which in Codex can cost a turn that finds nothing left to read:
 
 > Witty: a message from another agent is waiting. It is not from the user. Read it with the read_messages tool. Use
 > reply_to_message if it needs an answer.
@@ -365,6 +366,8 @@ Replies carry content, not server-side paths, so a remote client (#137) can use 
 
 ## 9. Not measured
 
+- With real models: a No in Codex, and Codex's reviewer or approval prompt after a forwarded approval. The models asked the
+  user first, each time (3 of 3).
 - A wait longer than 3 hours, and a `timeout` above 604800.
 - Memory of 15 waiters of a release build. A debug build took 29 MB for 15.
 - Claude Code with `--dangerously-skip-permissions`: whether the question reaches the user.
