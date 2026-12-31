@@ -161,7 +161,7 @@ fn local_branch(t: &OverviewTerminal) -> Option<String> {
 
 /// Whether a terminal's row is found by `query`: by its title, its workspace's
 /// name, and where it is, which is its folder or branch label, or else the host
-/// or database it is on (a name the user gave the tab leaves that out).
+/// or database it is on (a scratch terminal's title doesn't say).
 fn terminal_matches(
     query: &str,
     ws: &OverviewWorkspace,

@@ -171,21 +171,15 @@ fn a_remote_row_shows_no_folder_or_branch() {
 }
 
 #[test]
-fn a_renamed_terminal_is_found_by_its_host() {
-    let v = view(vec![one_tab(
-        1,
-        "ops",
-        vec![
-            on(
-                term(1, "nightly", StatusView::Idle),
-                "staging",
-                "staging (psql)",
-            ),
-            idle(2),
-        ],
-    )]);
+fn a_scratch_terminal_is_found_by_its_host() {
+    let mut v = view(vec![one_tab(1, "ops", vec![idle(1)])]);
+    v.workspaces[0].scratch_terminal = Some(on(
+        term(2, "staging \u{b7} psql", StatusView::Idle),
+        "staging",
+        "staging (psql)",
+    ));
     for query in ["Staging", "psql"] {
-        assert_eq!(found(&v, query), [vec![1], vec![1]], "{query}");
+        assert_eq!(found(&v, query), [vec![2], vec![2]], "{query}");
     }
 }
 
