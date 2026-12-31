@@ -28,6 +28,8 @@ impl Router {
         let Some(commands) = self.end_handoff(Ending::Abort, why) else {
             return;
         };
+        // First, so that a yes among what was held is carried out.
+        self.agents.go_on_with_setups();
         // A window neither served nor waiting has left: what it sent goes with it.
         let waiting = |w| self.takeover.waiting.iter().any(|l| l.window == w);
         let (mut served, mut late) = (Vec::new(), Vec::new());

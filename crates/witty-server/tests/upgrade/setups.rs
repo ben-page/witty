@@ -41,6 +41,9 @@ pub(super) struct Noted {
 
 impl AgentService for Noted {
     fn send(&self, cmd: AgentCmd) {
+        if matches!(cmd, AgentCmd::AskMessages { .. }) {
+            self.steps.note(format!("{} asks", self.who));
+        }
         self.host.send(cmd);
     }
 
@@ -180,4 +183,26 @@ fn setups_go_on_after_an_upgrade_that_did_not_happen() {
     aborted(&mut pair.windows[0]);
     let said = steps.said();
     assert_eq!(said[1..3], ["old holds: true", "old goes on"], "{said:?}");
+}
+
+/// What the windows sent meanwhile finds that changes may begin again.
+#[test]
+fn setups_go_on_before_what_was_held_is_done() {
+    let mut pair = pair();
+    let steps = pair.control.steps.clone();
+    let mut peer = pair.older.request();
+    let window = &mut pair.windows[0];
+    upgrading(window);
+    window.send(&ClientMsg::SetAgentMessages {
+        adapter: WireText::cut("claude-code"),
+        on: true,
+    });
+    window.send(&ClientMsg::Sync { id: 3 });
+    let _state = peer.take_state();
+    unanswered(window, "Synced", |m| matches!(m, ServerMsg::Synced { .. }));
+    abort(&peer);
+    aborted(window);
+    let said = steps.said();
+    let expected = ["old holds: true", "old goes on", "old asks", "old goes on"];
+    assert_eq!(said[1..], expected);
 }
