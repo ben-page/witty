@@ -194,6 +194,7 @@ impl Router {
         self.save_layouts_if_due();
         self.run_notices();
         self.save_messages_if_changed();
+        self.publish_messages();
         // After the message and the timers above, any of which can move a
         // terminal out of a window's reach (an expired tab drop, for one).
         // Not while an upgrade runs: written after the old server waited for

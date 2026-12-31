@@ -315,10 +315,18 @@ impl Router {
         self.overview.mark_stale();
     }
 
+    /// What views read besides the model.
+    pub(super) fn view_inputs(&self) -> ViewInputs<'_> {
+        ViewInputs {
+            status: self.status.board(),
+            messages: &self.messages.views,
+        }
+    }
+
     /// The Overview as it stands.
     fn overview_now(&self) -> OverviewView {
         let board = self.status.board();
-        let inputs = ViewInputs { status: board };
+        let inputs = self.view_inputs();
         // Not busy before the first poll, which makes the Overview stale once it has looked.
         let busy = |t| board.sampled_shell_foreground(t).is_some() && self.running(t);
         overview_view(

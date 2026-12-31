@@ -160,7 +160,14 @@ impl Router {
             // Its title goes with this event, and one that is only stopped is still known by it.
             self.follow_agent(*terminal);
         }
+        let renamed = match &ev {
+            AgentEvent::Title { terminal, .. } if self.messages.shows_names() => Some(*terminal),
+            _ => None,
+        };
         self.agent_changed(ev);
+        if let Some(t) = renamed {
+            self.follow_agent(t);
+        }
         if let Some(ev) = identity {
             self.message_event(ev);
         }

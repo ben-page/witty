@@ -7,6 +7,10 @@ use witty_core::{Status, UnixMillis};
 
 use super::state::Kind;
 
+/// Why an agent that is told by its session is not told yet.
+pub(super) const NO_SESSION_YET: &str =
+    "Witty does not know its session yet. A message waits until it does.";
+
 /// A refused request: why, for programs and for the agent.
 pub(super) struct Refusal {
     code: &'static str,
@@ -148,9 +152,7 @@ pub(super) fn agent_row(
 ) -> AgentRow {
     let reason = match kind {
         None => Some(no_messages(p)),
-        Some(k) if !k.waits && p.session.is_none() => {
-            Some("Witty does not know its session yet. A message waits until it does.".to_owned())
-        }
+        Some(k) if !k.waits && p.session.is_none() => Some(NO_SESSION_YET.to_owned()),
         Some(_) => None,
     };
     AgentRow {

@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 use witty_core::{Attention, StatusInput, TerminalId, TerminalNotification, WindowId, WorkspaceId};
-use witty_protocol::ServerMsg;
+use witty_protocol::{ServerMsg, needs_user};
 
 use super::Router;
 use super::view_pace::ViewCause;
@@ -48,8 +48,8 @@ impl Router {
         self.status.forget(t);
     }
 
-    /// How many live terminals need the user: Needs you and not muted (the
-    /// rule `witty-tray` applies to the Overview). Counts across every
+    /// How many live terminals need the user (`witty_protocol::needs_user`) and are not muted (as
+    /// `witty-tray` counts the Overview's). Counts across every
     /// workspace, so moving a terminal between workspaces does not change it.
     pub(super) fn needs_you_count(&self) -> u32 {
         u32::try_from(self.needing_you().count()).unwrap_or(u32::MAX)
@@ -57,11 +57,16 @@ impl Router {
 
     /// The live terminals that need the user and are not muted.
     fn needing_you(&self) -> impl Iterator<Item = TerminalId> + '_ {
-        self.status.board().needs_you().filter(|t| {
-            self.model
-                .terminal(*t)
-                .is_some_and(|i| i.attention != Attention::Muted)
-        })
+        self.status
+            .board()
+            .statuses()
+            .filter(|(t, status)| needs_user((*status).into(), self.asks_user(*t)))
+            .map(|(t, _)| t)
+            .filter(|t| {
+                self.model
+                    .terminal(*t)
+                    .is_some_and(|i| i.attention != Attention::Muted)
+            })
     }
 
     /// [`needs_you_count`](Self::needs_you_count) by workspace, a scratch terminal under its own;
@@ -235,15 +240,17 @@ impl Router {
         // The Overview shows every terminal, so it is stale even when no
         // window holds one of `ts`.
         self.overview.mark_stale_by(cause);
+        let inputs = self.view_inputs();
         let stale: Vec<WorkspaceId> = self
             .connections
             .windows()
             .filter(|(_, c)| ts.iter().any(|t| c.terms.contains(t)))
             .filter(|(w, _)| cause == ViewCause::Immediate || !self.view_pace.is_pending(*w))
             .filter(|(w, c)| {
-                self.model.workspace(c.workspace).is_some_and(|wk| {
-                    status_parts(wk, &self.model, self.status.board()) != c.sent_status
-                }) || self.titles_changed(*w)
+                self.model
+                    .workspace(c.workspace)
+                    .is_some_and(|wk| status_parts(wk, &self.model, &inputs) != c.sent_status)
+                    || self.titles_changed(*w)
             })
             .map(|(_, c)| c.workspace)
             .collect();

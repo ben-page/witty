@@ -1,0 +1,661 @@
+//! What windows are told of the messages: each terminal's own part and what needs the user, and the feed for a window
+//! that subscribed.
+
+use std::time::Duration;
+
+use super::rig::*;
+use witty_agents::{AgentCmd, ControlClient, ControlReply};
+use witty_core::messaging::{Delivery, MAX_KEPT_MESSAGES, PairStop, PartyId};
+use witty_core::{AgentEvent, TerminalId as CoreId, WorkspaceId};
+use witty_protocol::{
+    AgentMessageView, AttachTo, AttentionView, ClientMsg, DeliveryView, KindView,
+    MAX_MESSAGES_PART, MessagesStateView, MessagesView, PairView, ServerMsg, StatusView,
+    TerminalView, UndeliveredView, WireName, WireText,
+};
+
+/// One [`ServerMsg::AgentMessages`].
+#[derive(Debug, PartialEq)]
+struct Part {
+    reset: bool,
+    messages: Vec<AgentMessageView>,
+    dropped: Vec<u64>,
+    pairs: Vec<PairView>,
+    kinds: Vec<KindView>,
+}
+
+impl Part {
+    fn ids(&self) -> Vec<u64> {
+        self.messages.iter().map(|m| m.id).collect()
+    }
+}
+
+/// The parts of the feed window `w` was sent since its last messages were taken.
+fn feed(rig: &mut Rig, w: u64) -> Vec<Part> {
+    let sent = rig.h.sent(w).into_iter().filter_map(|m| match m {
+        ServerMsg::AgentMessages {
+            reset,
+            messages,
+            dropped,
+            pairs,
+            kinds,
+        } => Some(Part {
+            reset,
+            messages: messages.into_vec(),
+            dropped: dropped.into_vec(),
+            pairs: pairs.into_vec(),
+            kinds: kinds.into_vec(),
+        }),
+        _ => None,
+    });
+    sent.collect()
+}
+
+fn subscribe(rig: &mut Rig, w: u64, on: bool) {
+    rig.h.from(w, ClientMsg::SubscribeMessages { on }, at(0));
+}
+
+/// `n` messages from Encounters to Level map, which reads them as they come.
+fn exchange(rig: &mut Rig, a: Who, b: Who, n: usize) {
+    for _ in 0..n {
+        rig.sent(a, "Level map", at(0));
+        rig.read(b);
+    }
+}
+
+/// A router whose pairs are not asked about for a long time.
+fn talkative() -> Rig {
+    Rig::with(Kept::default(), |cfg| cfg.settings.pause_after = 200)
+}
+
+/// Terminal `t` in the last view window `w` was sent since its messages were taken, if it was sent one.
+fn shown(rig: &mut Rig, w: u64, t: CoreId) -> Option<TerminalView> {
+    let sent = rig.h.sent(w).into_iter().rev();
+    let mut views = sent.filter_map(|m| match m {
+        ServerMsg::Workspace(v) => Some(v),
+        _ => None,
+    });
+    let view = views.next()?;
+    view.terminals.iter().find(|v| v.id == t.into()).cloned()
+}
+
+fn messages_of(v: &TerminalView) -> &MessagesView {
+    &v.agent.as_ref().expect("an agent").messages
+}
+
+/// Encounters asks the user whether it may go on with Level map.
+fn asking(rig: &mut Rig) -> (Who, Who, ControlClient) {
+    let (a, b) = rig.pair();
+    exchange(rig, a, b, 6);
+    let mut c = rig.message(a, "Level map", at(1000));
+    assert!(matches!(recv(&mut c), ControlReply::Ask { .. }));
+    (a, b, c)
+}
+
+fn party(p: u64) -> PartyId {
+    PartyId::from(p)
+}
+
+#[test]
+fn a_subscriber_gets_every_message_then_changes() {
+    let mut rig = talkative();
+    let (a, b) = rig.pair();
+    exchange(&mut rig, a, b, 40);
+    subscribe(&mut rig, 1, true);
+    let parts = feed(&mut rig, 1);
+    let resets: Vec<bool> = parts.iter().map(|p| p.reset).collect();
+    assert_eq!(resets, [true, false]);
+    let ids: Vec<Vec<u64>> = parts.iter().map(Part::ids).collect();
+    let cap = u64::try_from(MAX_MESSAGES_PART).expect("small");
+    assert_eq!(
+        ids,
+        [
+            (1..=cap).collect::<Vec<_>>(),
+            (cap + 1..=40).collect::<Vec<_>>()
+        ]
+    );
+    let first = &parts[0].messages[0];
+    assert_eq!(first.from.name, "Encounters");
+    assert_eq!(first.from.agent, "Claude Code");
+    assert_eq!(first.from.term, Some(a.terminal.into()));
+    assert_eq!(first.to.name, "Level map");
+    assert_eq!(
+        (first.text.as_str(), &first.state),
+        ("hello", &DeliveryView::Read)
+    );
+    let kind = |adapter, name| KindView {
+        adapter: WireText::cut(adapter),
+        name: WireName::cut(name),
+        on: true,
+    };
+    let kinds = [kind(CLAUDE, "Claude Code"), kind(CODEX, "Codex")];
+    assert!(parts.iter().all(|p| p.kinds == kinds && p.pairs.is_empty()));
+
+    // From now on only what changes: the new message, then its new state.
+    rig.sent(a, "Level map", at(0));
+    let [part] = &feed(&mut rig, 1)[..] else {
+        panic!("one change is one part")
+    };
+    assert_eq!((part.reset, part.ids()), (false, vec![41]));
+    assert_eq!(part.messages[0].state, DeliveryView::Waiting);
+    rig.read(b);
+    let [part] = &feed(&mut rig, 1)[..] else {
+        panic!("one change is one part")
+    };
+    assert_eq!((part.reset, part.ids()), (false, vec![41]));
+    assert_eq!(part.messages[0].state, DeliveryView::Read);
+    // A turn that changes nothing sends nothing.
+    rig.h.tick(at(10));
+    assert_eq!(feed(&mut rig, 1), []);
+}
+
+#[test]
+fn an_unsubscribed_window_gets_none() {
+    let mut rig = Rig::new();
+    let (a, b) = rig.pair();
+    exchange(&mut rig, a, b, 2);
+    assert_eq!(feed(&mut rig, 1), []);
+    assert_eq!(rig.h.r.messages.feeds_built(), 0, "nobody asked for it");
+
+    // The other window's subscription is its own, and ends.
+    subscribe(&mut rig, 2, true);
+    rig.sent(a, "Level map", at(0));
+    assert_eq!(feed(&mut rig, 1), []);
+    assert_eq!(feed(&mut rig, 2).len(), 2);
+    subscribe(&mut rig, 2, false);
+    let built = rig.h.r.messages.feeds_built();
+    rig.sent(a, "Level map", at(0));
+    assert_eq!(feed(&mut rig, 2), []);
+    assert_eq!(rig.h.r.messages.feeds_built(), built);
+}
+
+/// A subscriber gets everything again each time it asks, one that did not ask again does not.
+#[test]
+fn each_subscription_starts_over() {
+    let mut rig = Rig::new();
+    let (a, b) = rig.pair();
+    // Nothing yet is said too.
+    subscribe(&mut rig, 1, true);
+    let [part] = &feed(&mut rig, 1)[..] else {
+        panic!("an empty feed is one part")
+    };
+    assert_eq!(
+        (part.reset, part.ids(), part.kinds.len()),
+        (true, vec![], 2)
+    );
+    exchange(&mut rig, a, b, 2);
+    feed(&mut rig, 1);
+    subscribe(&mut rig, 1, true);
+    subscribe(&mut rig, 2, true);
+    for w in [1, 2] {
+        let [part] = &feed(&mut rig, w)[..] else {
+            panic!("one part")
+        };
+        assert_eq!((part.reset, part.ids()), (true, vec![1, 2]), "window {w}");
+        rig.h.sent(w);
+    }
+    subscribe(&mut rig, 2, true);
+    assert_eq!(feed(&mut rig, 1), []);
+    assert_eq!(feed(&mut rig, 2).len(), 1);
+}
+
+#[test]
+fn an_empty_window_subscribes_and_the_tray_does_not() {
+    let mut rig = Rig::new();
+    let (a, b) = rig.pair();
+    exchange(&mut rig, a, b, 1);
+    rig.h.attach(7, AttachTo::Overview);
+    rig.h.attach(8, AttachTo::Tray { launch_token: None });
+    for (w, parts) in [(7, 1), (8, 0)] {
+        subscribe(&mut rig, w, true);
+        assert_eq!(feed(&mut rig, w).len(), parts, "connection {w}");
+    }
+    rig.h.from(
+        8,
+        ClientMsg::SetPairStopped {
+            a: 1,
+            b: 2,
+            stopped: true,
+        },
+        at(0),
+    );
+    assert_eq!(feed(&mut rig, 7), []);
+    rig.h.from(
+        7,
+        ClientMsg::SetPairStopped {
+            a: 1,
+            b: 2,
+            stopped: true,
+        },
+        at(0),
+    );
+    assert_eq!(feed(&mut rig, 7).len(), 1);
+}
+
+/// Who wrote a message is known by the last view of that agent, so a new name needs one of its messages only.
+#[test]
+fn a_renamed_agent_sends_one_of_its_messages_again() {
+    let mut rig = Rig::new();
+    let (a, b) = rig.pair();
+    exchange(&mut rig, a, b, 3);
+    subscribe(&mut rig, 1, true);
+    feed(&mut rig, 1);
+    let title = |title: &str| AgentEvent::Title {
+        terminal: b.terminal,
+        title: title.to_owned(),
+    };
+    rig.event(title("Treasure"));
+    let [part] = &feed(&mut rig, 1)[..] else {
+        panic!("one part")
+    };
+    assert_eq!((part.reset, part.ids()), (false, vec![3]));
+    assert_eq!(part.messages[0].to.name, "Treasure");
+    // The mark that turns while it works is no new name.
+    rig.event(title("✳ Treasure"));
+    assert_eq!(feed(&mut rig, 1), []);
+    // Its terminal closes: the view says so.
+    rig.h.from(
+        2,
+        ClientMsg::CloseTerminal {
+            term: b.terminal.into(),
+        },
+        at(0),
+    );
+    let last = feed(&mut rig, 1).pop().expect("a part");
+    assert_eq!(last.messages[0].to.term, None);
+}
+
+#[test]
+fn a_message_no_longer_kept_leaves_the_feed() {
+    let mut rig = talkative();
+    let (a, b) = rig.pair();
+    let now = rig.h.r.now.unix_ms;
+    let send = |rig: &mut Rig| {
+        let m = &mut rig.h.r.messages;
+        let [from, to] = [a, b].map(|w| m.mailbox.party_at(w.terminal).expect("open").id);
+        m.mailbox.set_pair_stopped(from, to, true);
+        m.mailbox.set_pair_stopped(from, to, false);
+        m.mailbox.send(from, to, "x".into(), now).expect("sent");
+        m.mailbox.read(to);
+    };
+    for _ in 0..MAX_KEPT_MESSAGES {
+        send(&mut rig);
+    }
+    subscribe(&mut rig, 1, true);
+    let parts = feed(&mut rig, 1);
+    assert_eq!(parts.len(), MAX_KEPT_MESSAGES.div_ceil(MAX_MESSAGES_PART));
+    send(&mut rig);
+    rig.h.tick(at(0));
+    let [part] = &feed(&mut rig, 1)[..] else {
+        panic!("one part")
+    };
+    let newest = u64::try_from(MAX_KEPT_MESSAGES).expect("small") + 1;
+    assert_eq!((part.ids(), &part.dropped[..]), (vec![newest], &[1][..]));
+}
+
+/// The receiver gets what was written; the user's view of it cannot turn or hide any of its row.
+#[test]
+fn a_text_is_shown_clean_and_kept_as_it_was() {
+    let mut rig = Rig::new();
+    let (a, b) = rig.pair();
+    let text = "pay\u{202e}lla\u{1b}[2J\nnow";
+    let now = rig.h.r.now.unix_ms;
+    let m = &mut rig.h.r.messages;
+    let [from, to] = [a, b].map(|w| m.mailbox.party_at(w.terminal).expect("open").id);
+    m.mailbox.send(from, to, text.into(), now).expect("sent");
+    subscribe(&mut rig, 1, true);
+    let parts = feed(&mut rig, 1);
+    assert_eq!(parts[0].messages[0].text, "paylla[2J\nnow");
+    assert_eq!(rig.read(b)[0].text, text);
+}
+
+#[test]
+fn asking_counts_as_needs_you_until_answered() {
+    let mut rig = Rig::new();
+    let (a, b, mut c) = asking(&mut rig);
+    let r = &rig.h.r;
+    let status = r.status.board().status(a.terminal);
+    let of_a: WorkspaceId = r.model.workspace_of(a.terminal).expect("workspace");
+    assert_eq!(r.needs_you_count(), 1);
+    assert_eq!(
+        r.needs_you_by_workspace().into_iter().collect::<Vec<_>>(),
+        [(of_a, 1)]
+    );
+
+    let sent = rig.h.sent(1);
+    assert!(sent.contains(&ServerMsg::NeedsYou { count: 1 }), "{sent:?}");
+    let ServerMsg::Workspace(view) = sent
+        .iter()
+        .rfind(|m| matches!(m, ServerMsg::Workspace(_)))
+        .expect("a view")
+    else {
+        unreachable!()
+    };
+    let view = &view.terminals[0];
+    assert_eq!(messages_of(view).asking.as_deref(), Some("Level map"));
+    assert_eq!(view.status, status.into(), "the status is what it was");
+    assert_ne!(view.status, StatusView::NeedsYou);
+    assert!(view.needs_user());
+    // The receiver is not asked anything.
+    let other = shown(&mut rig, 2, b.terminal).expect("its count changed");
+    assert_eq!(messages_of(&other).asking, None);
+
+    // Muted terminals are left out, and only of the count.
+    let attention = |attention| ClientMsg::SetAttention {
+        term: a.terminal.into(),
+        attention,
+    };
+    rig.h.from(1, attention(AttentionView::Muted), at(1000));
+    assert_eq!(rig.h.r.needs_you_count(), 0);
+    assert!(rig.h.sent(1).contains(&ServerMsg::NeedsYou { count: 0 }));
+    rig.h.from(1, attention(AttentionView::Normal), at(1000));
+    assert_eq!(rig.h.r.needs_you_count(), 1);
+    assert_eq!(rig.h.r.status.board().status(a.terminal), status);
+    rig.h.sent(1);
+
+    rig.answer(&mut c, "accept", Duration::from_secs(4), at(5000));
+    assert_eq!(rig.h.r.needs_you_count(), 0);
+    let view = shown(&mut rig, 1, a.terminal).expect("a view");
+    assert_eq!(messages_of(&view).asking, None);
+    assert!(!view.needs_user());
+}
+
+/// However a question ends, nothing says that it is open.
+#[test]
+fn a_question_that_ends_in_any_way_asks_no_more() {
+    type End = fn(&mut Rig, Who, &mut Option<ControlClient>);
+    let ends: [(&str, End); 7] = [
+        ("the user says no", |rig, _, c| {
+            let c = c.as_mut().expect("open");
+            rig.answer(c, "decline", Duration::from_secs(4), at(5000));
+        }),
+        ("its connection ends", |rig, _, c| {
+            drop(c.take());
+            let ends = rig
+                .h
+                .r
+                .messages
+                .question_ends()
+                .next()
+                .expect("open")
+                .clone();
+            ends.recv_timeout(crate::router::test_support::LIVENESS)
+                .expect_err("it ends");
+            rig.h.tick(at(5000));
+        }),
+        ("the terminal closes", |rig, a, _| {
+            let term = a.terminal.into();
+            rig.h.from(1, ClientMsg::CloseTerminal { term }, at(5000));
+        }),
+        ("the agent exits", |rig, a, _| {
+            rig.process(a, None);
+        }),
+        ("messages are turned off for its kind", |rig, _, _| {
+            rig.event(messaging(CLAUDE, false));
+        }),
+        ("messages are turned off in its terminal", |rig, a, _| {
+            let term = a.terminal.into();
+            rig.h.from(
+                1,
+                ClientMsg::SetTerminalMessages { term, on: false },
+                at(5000),
+            );
+        }),
+        ("an upgrade takes over", |rig, _, _| {
+            let _saved = rig.h.r.leave_messages();
+            rig.h.tick(at(5000));
+        }),
+    ];
+    for (how, end) in ends {
+        let mut rig = Rig::new();
+        let (a, _b, c) = asking(&mut rig);
+        rig.h.attach(7, AttachTo::Overview);
+        subscribe(&mut rig, 7, true);
+        let asked = PairView {
+            a: 1,
+            b: 2,
+            stopped: false,
+            asking: Some(a.terminal.into()),
+        };
+        assert_eq!(feed(&mut rig, 7)[0].pairs, [asked]);
+        assert_eq!(rig.h.r.needs_you_count(), 1);
+        end(&mut rig, a, &mut Some(c));
+        assert_eq!(rig.h.r.needs_you_count(), 0, "{how}");
+        let sent = rig.h.sent(7);
+        let last = sent.iter().rev().find_map(|m| match m {
+            ServerMsg::AgentMessages { pairs, .. } => Some(pairs),
+            _ => None,
+        });
+        assert!(
+            last.expect("a part").iter().all(|p| p.asking.is_none()),
+            "{how}"
+        );
+        let overview = sent.iter().rev().find_map(|m| match m {
+            ServerMsg::Overview(o) => Some(o),
+            _ => None,
+        });
+        let mut terminals = overview
+            .expect("an Overview")
+            .workspaces
+            .iter()
+            .flat_map(|w| w.tabs.iter().flat_map(|t| &t.terminals));
+        assert!(terminals.all(|t| !t.view.needs_user()), "{how}");
+    }
+}
+
+/// Behind the shell nobody can see or answer the question, and no view has the agent.
+#[test]
+fn a_question_behind_the_shell_does_not_count() {
+    let mut rig = Rig::new();
+    let (a, _b, _c) = asking(&mut rig);
+    let terminal = a.terminal;
+    rig.event(AgentEvent::Background {
+        terminal,
+        running: true,
+    });
+    rig.event(AgentEvent::Ended { terminal });
+    assert_eq!(rig.h.r.needs_you_count(), 0);
+    rig.event(AgentEvent::Background {
+        terminal,
+        running: false,
+    });
+    rig.detect(a, "Encounters");
+    assert_eq!(rig.h.r.needs_you_count(), 1, "back in front");
+}
+
+#[test]
+fn a_terminals_view_says_what_its_agent_has_to_do_with_messages() {
+    let mut rig = Rig::new();
+    let (a, _b) = rig.pair();
+    let of = |rig: &mut Rig, w: Who| {
+        let v = shown(rig, w.window, w.terminal).expect("a view");
+        let m = messages_of(&v);
+        (m.count, m.state.clone())
+    };
+    assert_eq!(of(&mut rig, a), (0, MessagesStateView::On));
+    rig.sent(a, "Level map", at(0));
+    assert_eq!(of(&mut rig, a), (1, MessagesStateView::On));
+    let term = a.terminal.into();
+    rig.h
+        .from(2, ClientMsg::SetTerminalMessages { term, on: false }, at(0));
+    assert_eq!(of(&mut rig, a), (1, MessagesStateView::TurnedOff));
+    rig.h
+        .from(1, ClientMsg::SetTerminalMessages { term, on: true }, at(0));
+    assert_eq!(of(&mut rig, a), (1, MessagesStateView::On));
+    rig.event(messaging(CLAUDE, false));
+    assert_eq!(of(&mut rig, a), (1, MessagesStateView::Off));
+
+    // Codex is told by its session.
+    let c = rig.agent(CODEX, 3, "Loot");
+    assert_eq!(of(&mut rig, c), (0, MessagesStateView::On));
+    let terminal = c.terminal;
+    rig.event(AgentEvent::SessionCleared { terminal });
+    let (_, state) = of(&mut rig, c);
+    let MessagesStateView::NotYet { why } = state else {
+        panic!("{state:?}")
+    };
+    assert_eq!(
+        why,
+        "Witty does not know its session yet. A message waits until it does."
+    );
+}
+
+/// Nothing turns messages on for a user yet: then no window hears of any of this.
+#[test]
+fn with_messages_off_no_window_is_told_anything() {
+    let mut rig = Rig::new();
+    let (a, b) = rig.pair();
+    exchange(&mut rig, a, b, 1);
+    for kind in [CLAUDE, CODEX] {
+        rig.event(messaging(kind, false));
+    }
+    rig.h.sent(1);
+    for kind in [CLAUDE, CODEX] {
+        rig.event(messaging(kind, false));
+    }
+    rig.h.tick(at(10));
+    assert_eq!(rig.h.sent(1), []);
+    let c = rig.agent(CLAUDE, 3, "Loot");
+    let v = shown(&mut rig, 3, c.terminal).expect("a view");
+    assert_eq!(messages_of(&v), &MessagesView::default());
+    assert_eq!(rig.h.r.needs_you_count(), 0);
+}
+
+#[test]
+fn a_window_stops_a_pair_and_lets_it_go_on() {
+    let mut rig = Rig::new();
+    let (a, b) = rig.pair();
+    exchange(&mut rig, a, b, 6);
+    subscribe(&mut rig, 1, true);
+    feed(&mut rig, 1);
+    let stop = |stopped| ClientMsg::SetPairStopped {
+        a: 2,
+        b: 1,
+        stopped,
+    };
+    rig.h.from(1, stop(true), at(0));
+    let stopped = PairView {
+        a: 1,
+        b: 2,
+        stopped: true,
+        asking: None,
+    };
+    let [part] = &feed(&mut rig, 1)[..] else {
+        panic!("one part")
+    };
+    assert_eq!((part.ids(), &part.pairs[..]), (vec![], &[stopped][..]));
+    // Only here is it lifted: not by the user's Enter in either terminal.
+    rig.enter(a, at(0));
+    rig.enter(b, at(0));
+    let kept = rig.h.r.messages.mailbox.pairs().next().copied();
+    assert_eq!(kept.and_then(|p| p.stopped), Some(PairStop::View));
+    assert_eq!(
+        code(recv(&mut rig.message(a, "Level map", at(0)))),
+        "stopped"
+    );
+    rig.h.from(1, stop(false), at(0));
+    assert_eq!(feed(&mut rig, 1).pop().expect("a part").pairs, []);
+    // The count starts again too.
+    rig.sent(a, "Level map", at(0));
+    assert_eq!(rig.count(), [1]);
+    // Agents that do not exist.
+    rig.h.from(
+        1,
+        ClientMsg::SetPairStopped {
+            a: 0,
+            b: 99,
+            stopped: true,
+        },
+        at(0),
+    );
+    assert_eq!(rig.count(), [1]);
+}
+
+#[test]
+fn a_window_discards_an_unread_message_only() {
+    let mut rig = Rig::new();
+    let (a, b) = rig.pair();
+    exchange(&mut rig, a, b, 1);
+    rig.sent(a, "Level map", at(0));
+    subscribe(&mut rig, 1, true);
+    feed(&mut rig, 1);
+    rig.h.from(1, ClientMsg::DiscardMessage { id: 1 }, at(0));
+    assert_eq!(feed(&mut rig, 1), [], "it was read");
+    rig.h.from(1, ClientMsg::DiscardMessage { id: 2 }, at(0));
+    let [part] = &feed(&mut rig, 1)[..] else {
+        panic!("one part")
+    };
+    assert_eq!(part.ids(), [2]);
+    let state = DeliveryView::Failed(UndeliveredView::Discarded);
+    assert_eq!(part.messages[0].state, state);
+    assert_eq!(rig.read(b).len(), 0);
+    assert_eq!(rig.read(a).len(), 0, "its sender is not told");
+}
+
+/// No view says that the user stopped a message whose sender left while they were asked.
+#[test]
+fn a_message_that_was_held_is_not_blamed_on_the_user() {
+    let mut rig = Rig::new();
+    let (a, _b, _c) = asking(&mut rig);
+    subscribe(&mut rig, 2, true);
+    rig.process(a, None);
+    let last = feed(&mut rig, 2).pop().expect("a part");
+    let state = DeliveryView::Failed(UndeliveredView::NotAllowed);
+    assert_eq!(last.messages[0].state, state);
+    let kept = rig
+        .h
+        .r
+        .messages
+        .mailbox
+        .messages()
+        .last()
+        .map(|m| m.state.clone());
+    assert!(matches!(kept, Some(Delivery::Failed(_))));
+}
+
+/// The agent host answers for a kind: the router does not change it on a window's word.
+#[test]
+fn a_wish_for_a_kind_goes_to_the_agent_host() {
+    let mut rig = Rig::new();
+    let wish = |adapter: &str, on| ClientMsg::SetAgentMessages {
+        adapter: WireText::cut(adapter.to_owned()),
+        on,
+    };
+    rig.open(CLAUDE, 1);
+    rig.cmds.take();
+    for (adapter, on) in [(CLAUDE, false), (CODEX, true), ("nobody", true), ("", true)] {
+        rig.h.from(1, wish(adapter, on), at(0));
+    }
+    let wishes: Vec<(String, bool)> = rig
+        .cmds
+        .take()
+        .into_iter()
+        .filter_map(|c| match c {
+            AgentCmd::SetMessaging { adapter, on } => Some((adapter.to_string(), on)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        wishes,
+        [(CLAUDE.to_owned(), false), (CODEX.to_owned(), true)]
+    );
+    let claude = witty_core::AdapterId::new(CLAUDE).expect("adapter id");
+    assert!(rig.h.r.messages.kinds.get(&claude).is_some_and(|k| k.on));
+}
+
+/// The setting is the terminal's, and an agent that was seen in no terminal of that id changes nothing.
+#[test]
+fn turning_a_terminal_off_stops_its_messages() {
+    let mut rig = Rig::new();
+    let (a, b) = rig.pair();
+    let set = |t: CoreId, on| ClientMsg::SetTerminalMessages { term: t.into(), on };
+    rig.h.from(1, set(b.terminal, false), at(0));
+    rig.h.from(1, set(CoreId::from(999), false), at(0));
+    assert_eq!(
+        code(recv(&mut rig.message(a, "Level map", at(0)))),
+        "turned_off"
+    );
+    let mailbox = &rig.h.r.messages.mailbox;
+    assert!(mailbox.party(party(1)).is_some_and(|p| p.enabled));
+    rig.h.from(1, set(b.terminal, true), at(0));
+    rig.sent(a, "Level map", at(0));
+}

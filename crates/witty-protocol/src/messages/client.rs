@@ -638,8 +638,9 @@ pub enum ClientMsg {
         /// Whether it takes part.
         on: bool,
     },
-    /// Turn messages on or off for one kind of agent. The answer is what the next
-    /// [`KindView`](crate::KindView) says.
+    /// Turn messages on or off for one kind of agent. It is a wish: turning them on takes the user's yes to the
+    /// agent's settings, and without that they stay off. A kind that did change comes with the next
+    /// [`KindView`](crate::KindView)s; one that did not is not answered.
     SetAgentMessages {
         /// Adapter id (at most 64 bytes).
         adapter: WireText<MAX_AGENT_ID>,

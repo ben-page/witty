@@ -29,9 +29,20 @@ pub(in crate::router) struct Connection {
     /// What [`Visibility::of`] last gave for its inputs: written only by
     /// [`Connections::sync_visibility`](super::Connections::sync_visibility).
     derived: Visibility,
+    /// Whether it receives the messages between agents.
+    pub(super) messages: Subscription,
     /// Its queue refused a message: every lookup skips it until the router
     /// lets it go (see `Connections`).
     pub(super) overflowed: bool,
+}
+
+/// Whether a window receives the messages between agents (`ClientMsg::SubscribeMessages`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Subscription {
+    Off,
+    /// It does, and was sent nothing since it asked.
+    Fresh,
+    On,
 }
 
 /// What a connection is.
@@ -120,6 +131,7 @@ impl Connection {
             role,
             upgrade_aborted: false,
             derived: Visibility::default(),
+            messages: Subscription::Off,
             overflowed: false,
         }
     }

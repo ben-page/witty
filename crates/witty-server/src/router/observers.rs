@@ -209,6 +209,7 @@ impl Router {
     }
 
     /// What only an empty window may do.
+    #[allow(clippy::too_many_lines)] // one arm per message: the match names every variant
     fn empty_window_command(&mut self, w: WindowId, msg: ClientMsg) {
         match msg {
             ClientMsg::CreateWorkspaceIn {
@@ -232,7 +233,7 @@ impl Router {
                 }
             }
             ClientMsg::QuitAll => self.quit_from_empty_window(w),
-            // Limited to its preview there, except Clear all.
+            // Limited to its preview there, except Clear all and what is about messages between agents.
             msg @ (ClientMsg::Paste { .. }
             | ClientMsg::PasteRaw { .. }
             | ClientMsg::DropPaths { .. }
@@ -241,6 +242,11 @@ impl Router {
             | ClientMsg::FocusReport { .. }
             | ClientMsg::MarkSeen { .. }
             | ClientMsg::MarkAllSeen
+            | ClientMsg::SubscribeMessages { .. }
+            | ClientMsg::SetPairStopped { .. }
+            | ClientMsg::DiscardMessage { .. }
+            | ClientMsg::SetTerminalMessages { .. }
+            | ClientMsg::SetAgentMessages { .. }
             | ClientMsg::Resize { .. }) => {
                 self.terminal_command(w, msg);
             }
@@ -307,11 +313,6 @@ impl Router {
             | ClientMsg::AnswerHeld { .. }
             | ClientMsg::MoveTerminalToNewWindow { .. }
             | ClientMsg::QuickSelect { .. }
-            | ClientMsg::SubscribeMessages { .. }
-            | ClientMsg::SetPairStopped { .. }
-            | ClientMsg::DiscardMessage { .. }
-            | ClientMsg::SetTerminalMessages { .. }
-            | ClientMsg::SetAgentMessages { .. }
             | ClientMsg::LinkAt { .. }
             | ClientMsg::Sync { .. }) => {
                 if is_row_action(&msg) {

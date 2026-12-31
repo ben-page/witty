@@ -6,13 +6,27 @@ use witty_protocol::{
     TerminalView, WireName, WirePath, WireText, WireVec, WorkspaceView, convert,
 };
 
-use crate::router::StatusBoard;
+use crate::router::{MessageViews, StatusBoard};
 
 /// What a workspace view reads besides the model. Later fields go here, not
 /// into new parameters.
 pub(crate) struct ViewInputs<'a> {
     /// Terminal statuses (and their status records' titles).
     pub(crate) status: &'a StatusBoard,
+    /// What each terminal's agent has to do with messages.
+    pub(crate) messages: &'a MessageViews,
+}
+
+#[cfg(test)]
+impl<'a> ViewInputs<'a> {
+    /// Statuses alone: messages are off for every agent.
+    pub(crate) fn of_status(status: &'a StatusBoard) -> Self {
+        static OFF: std::sync::LazyLock<MessageViews> = std::sync::LazyLock::new(Default::default);
+        Self {
+            status,
+            messages: &OFF,
+        }
+    }
 }
 
 /// The full view of a workspace, as sent on attach and on every change. A workspace holds at most
@@ -38,7 +52,7 @@ pub(crate) fn workspace_view(
             term: s.terminal.into(),
             shown: s.shown,
         }),
-        terminals: terminal_views(wk, model, inputs.status),
+        terminals: terminal_views(wk, model, inputs),
         resize_after_return: WireVec::default(),
         repo: wk.repo.as_ref().and_then(|r| WirePath::new(r.as_str())),
     }
@@ -72,20 +86,20 @@ fn tab_view(tab: &Tab, wk: &Workspace, model: &Model, inputs: &ViewInputs<'_>) -
 fn terminal_views(
     wk: &Workspace,
     model: &Model,
-    status: &StatusBoard,
+    inputs: &ViewInputs<'_>,
 ) -> WireVec<TerminalView, MAX_WORKSPACE_TERMINALS> {
     WireVec::cut(
         wk.terminals()
             .into_iter()
             .take(MAX_WORKSPACE_TERMINALS)
-            .map(|t| terminal_view(t, model, status))
+            .map(|t| terminal_view(t, model, inputs))
             .collect(),
     )
 }
 
 /// One terminal's view: its status, detected agent, context (if one is
 /// known) and profile. The workspace view and the Overview both send it.
-pub(crate) fn terminal_view(t: TerminalId, model: &Model, status: &StatusBoard) -> TerminalView {
+pub(crate) fn terminal_view(t: TerminalId, model: &Model, inputs: &ViewInputs<'_>) -> TerminalView {
     let info = model.terminal(t);
     TerminalView {
         context: info
@@ -96,13 +110,14 @@ pub(crate) fn terminal_view(t: TerminalId, model: &Model, status: &StatusBoard) 
         profile: info
             .and_then(|i| i.profile.as_deref())
             .and_then(convert::profile_name),
-        ..status_terminal_view(t, model, status)
+        ..status_terminal_view(t, model, inputs)
     }
 }
 
 /// One terminal's status part of its view (its status and detected agent):
 /// no context.
-fn status_terminal_view(t: TerminalId, model: &Model, status: &StatusBoard) -> TerminalView {
+fn status_terminal_view(t: TerminalId, model: &Model, inputs: &ViewInputs<'_>) -> TerminalView {
+    let status = inputs.status;
     TerminalView {
         id: t.into(),
         context: None,
@@ -120,7 +135,10 @@ fn status_terminal_view(t: TerminalId, model: &Model, status: &StatusBoard) -> T
         agent: model
             .terminal(t)
             .and_then(|i| i.detected.as_ref())
-            .map(AgentView::from),
+            .map(|a| AgentView {
+                messages: inputs.messages.of(t),
+                ..AgentView::from(a)
+            }),
         profile: None,
         // Core holds only commands within the wire's cap; a command is never cut (Run would type another).
         cwd: terminal_cwd(t, model).and_then(WirePath::new),
@@ -182,17 +200,17 @@ impl StatusParts {
 }
 
 /// The statuses [`workspace_view`] would show for `wk` now.
-pub(crate) fn status_parts(wk: &Workspace, model: &Model, status: &StatusBoard) -> StatusParts {
+pub(crate) fn status_parts(wk: &Workspace, model: &Model, inputs: &ViewInputs<'_>) -> StatusParts {
     StatusParts {
         tabs: wk
             .tabs
             .iter()
-            .map(|tab| status.tab_status(tab).into())
+            .map(|tab| inputs.status.tab_status(tab).into())
             .collect(),
         terminals: wk
             .terminals()
             .into_iter()
-            .map(|t| status_terminal_view(t, model, status))
+            .map(|t| status_terminal_view(t, model, inputs))
             .collect(),
     }
 }
@@ -541,7 +559,7 @@ mod tests {
         want.session_id = Some(witty_protocol::WireText::cut("s-1"));
         assert_eq!(v.terminals[0].agent, Some(want));
         let wk = m.workspace(ws).expect("workspace");
-        assert_eq!(status_parts(wk, &m, &board), StatusParts::of(&v));
+        assert_eq!(status_parts(wk, &m, &inputs(&board)), StatusParts::of(&v));
         // A custom title beats everything.
         let tab = wk.tabs[0].id;
         m.rename_tab(ws, tab, Some("build".into()));
@@ -581,7 +599,7 @@ mod tests {
         board.apply(a, report(ReportState::Blocked, Some(long)), Duration::ZERO);
         let scratch = terms[2];
         board.apply(scratch, report(ReportState::Error, None), Duration::ZERO);
-        let inputs = ViewInputs { status: &board };
+        let inputs = ViewInputs::of_status(&board);
         let v = workspace_view(wk, &m, &inputs);
         assert_eq!(v.tabs[0].status, StatusView::NeedsYou);
         let ids: Vec<u64> = v.terminals.iter().map(|t| t.id.0).collect();
@@ -593,11 +611,11 @@ mod tests {
         assert!(msg.chars().all(|c| c == 'é'));
         assert_eq!(v.terminals[1].status, StatusView::Idle);
         assert_eq!(v.terminals[2].status, StatusView::Failed);
-        assert_eq!(status_parts(wk, &m, &board), StatusParts::of(&v));
+        assert_eq!(status_parts(wk, &m, &inputs), StatusParts::of(&v));
     }
 
     fn inputs(status: &StatusBoard) -> ViewInputs<'_> {
-        ViewInputs { status }
+        ViewInputs::of_status(status)
     }
 
     fn board() -> StatusBoard {

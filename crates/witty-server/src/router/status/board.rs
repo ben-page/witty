@@ -202,12 +202,9 @@ impl StatusBoard {
             .map_or(Status::Idle, |s| s.engine.status())
     }
 
-    /// The terminals on the board whose status is Needs you.
-    pub(crate) fn needs_you(&self) -> impl Iterator<Item = TerminalId> + '_ {
-        self.slots
-            .iter()
-            .filter(|(_, s)| s.engine.status() == Status::NeedsYou)
-            .map(|(t, _)| *t)
+    /// Every terminal on the board, with its status.
+    pub(crate) fn statuses(&self) -> impl Iterator<Item = (TerminalId, Status)> + '_ {
+        self.slots.iter().map(|(t, s)| (*t, s.engine.status()))
     }
 
     /// The message shown with `t`'s status, if any.

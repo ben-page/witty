@@ -359,7 +359,8 @@ impl Router {
     }
 
     /// Commands aimed at one terminal's PTY, emulator state or activity log,
-    /// the answer to a consent request, and Clear all. Typing, pasting,
+    /// the answer to a consent request, what windows ask about messages
+    /// between agents, and Clear all. Typing, pasting,
     /// marking seen and resizing reach the terminals connection `w` shows
     /// (its workspace's and its preview); Clear all reaches every terminal;
     /// everything else only its workspace's, so a preview never scrolls or
@@ -471,17 +472,19 @@ impl Router {
             ClientMsg::ScrollToOffset { term, offset } => {
                 self.term_op(w, term.into(), TermAct::ScrollToOffset(offset));
             }
+            ClientMsg::SubscribeMessages { on } => self.subscribe_messages(w, on),
+            ClientMsg::SetPairStopped { a, b, stopped } => self.set_pair_stopped(a, b, stopped),
+            ClientMsg::DiscardMessage { id } => self.discard_message(id),
+            ClientMsg::SetTerminalMessages { term, on } => {
+                self.set_terminal_messages(term.into(), on);
+            }
+            ClientMsg::SetAgentMessages { adapter, on } => self.wish_messages(&adapter, on),
             // Hello, Pace and FrameDone are handled by the client's threads,
             // Attach by the listener, and DesktopServices only from the tray
             // (`observer_command`); `command` handles the rest (`Sync`
             // included) before it gets here. The row actions (`Close*`, `RenameTab`, `MoveTab*`, `MoveTerminal*`) are
             // diverted to `row_action` by `is_row_action` before reaching this arm.
             ClientMsg::Sync { .. }
-            | ClientMsg::SubscribeMessages { .. }
-            | ClientMsg::SetPairStopped { .. }
-            | ClientMsg::DiscardMessage { .. }
-            | ClientMsg::SetTerminalMessages { .. }
-            | ClientMsg::SetAgentMessages { .. }
             | ClientMsg::Hello { .. }
             | ClientMsg::Pace { .. }
             | ClientMsg::FrameDone { .. }

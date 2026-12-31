@@ -136,7 +136,7 @@ fn model_of(case: &Case) -> (Model, StatusBoard, TerminalId) {
 
 fn check_workspace(case: &Case) {
     let (m, board, t) = model_of(case);
-    let inputs = ViewInputs { status: &board };
+    let inputs = ViewInputs::of_status(&board);
     let ws = m.workspaces().next().expect("workspace");
     let msg = read_back(&ServerMsg::Workspace(workspace_view(ws, &m, &inputs)));
     let ServerMsg::Workspace(v) = msg else {
@@ -178,7 +178,7 @@ fn check_workspace(case: &Case) {
 
 fn check_overview(case: &Case) {
     let (m, board, t) = model_of(case);
-    let inputs = ViewInputs { status: &board };
+    let inputs = ViewInputs::of_status(&board);
     let view = overview_view(
         &m,
         &inputs,
@@ -263,7 +263,7 @@ fn a_full_workspace_view_decodes_whole() {
     let wk = m.workspaces().next().expect("workspace");
     assert_eq!(wk.terminals().len(), MAX_WORKSPACE_TERMINALS);
     assert_eq!(wk.tabs[0].terminals().len(), 3);
-    let inputs = ViewInputs { status: &board };
+    let inputs = ViewInputs::of_status(&board);
     let msg = read_back(&ServerMsg::Workspace(workspace_view(wk, &m, &inputs)));
     let ServerMsg::Workspace(v) = msg else {
         unreachable!("read back as sent")

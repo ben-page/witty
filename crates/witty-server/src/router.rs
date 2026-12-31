@@ -95,6 +95,7 @@ use messages::{ControlSocket, Messages};
 pub(crate) use moment::Moment;
 pub(crate) use panics::panic_text;
 // The tests drive the loop a turn at a time.
+pub(crate) use messages::MessageViews;
 #[cfg(test)]
 use serve::{Turn, Wake};
 pub(crate) use status::StatusBoard;

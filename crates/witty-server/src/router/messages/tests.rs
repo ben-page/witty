@@ -2,6 +2,7 @@
 #![allow(clippy::expect_used)]
 
 mod calls;
+mod feed;
 mod following;
 mod notices;
 mod questions;

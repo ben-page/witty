@@ -8,6 +8,7 @@
 //!
 //! Only a window's keys count as the user. What a program prints, and what is asked on the control socket, never do.
 
+mod feed;
 mod replies;
 mod socket;
 mod state;
@@ -25,7 +26,9 @@ use witty_core::messaging::{
     AgentProcess, Answer, MessageId, PartyId, Question, SavedMailbox, SendError, SendOutcome,
 };
 use witty_core::{AdapterId, AgentEvent, AgentSessionId, CallerId, TerminalId};
+use witty_protocol::WireName;
 
+pub(crate) use feed::MessageViews;
 pub(super) use socket::ControlSocket;
 pub use state::ControlEvents;
 pub(super) use state::Messages;
@@ -99,12 +102,14 @@ impl Router {
             }
             AgentEvent::Messaging {
                 adapter,
-                name: _,
+                name,
                 on,
                 caller,
                 waits,
             } => {
                 let kind = Kind { on, caller, waits };
+                let names = &mut self.messages.kind_names;
+                names.insert(adapter.clone(), WireName::cut(name));
                 self.messages.set_kind(adapter, kind, now);
                 self.follow_agents();
                 return;
@@ -143,8 +148,11 @@ impl Router {
         if !self.messages.follows(t) {
             return;
         }
-        let status = self.status.board();
-        let name = terminal_title(t, &self.model, &ViewInputs { status });
+        let inputs = ViewInputs {
+            status: self.status.board(),
+            messages: &self.messages.views,
+        };
+        let name = terminal_title(t, &self.model, &inputs);
         let tab_name = self
             .model
             .workspace_of(t)
@@ -406,7 +414,7 @@ impl Router {
                     return Err(Refusal::exited());
                 };
                 let taken = reply.send(ask).is_ok();
-                let open = OpenQuestion::new(q.id, (t, process), reply, gone);
+                let open = OpenQuestion::new(&q, (t, process), reply, gone);
                 self.messages.open_question(connection, open);
                 if !taken {
                     self.withdraw_question(connection);

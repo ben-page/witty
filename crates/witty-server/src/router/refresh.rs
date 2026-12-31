@@ -84,6 +84,7 @@ impl Router {
         let terminals = &self.terminals;
         let inputs = ViewInputs {
             status: self.status.board(),
+            messages: &self.messages.views,
         };
         let view = workspace_view(wk, &self.model, &inputs);
         s.titles = view
@@ -241,6 +242,7 @@ impl Router {
         };
         let inputs = ViewInputs {
             status: self.status.board(),
+            messages: &self.messages.views,
         };
         // As the view sends them: at most `MAX_WORKSPACE_TABS` tabs, each title cut.
         wk.tabs.len().min(MAX_WORKSPACE_TABS) != c.titles.len()

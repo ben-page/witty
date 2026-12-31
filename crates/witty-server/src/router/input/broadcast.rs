@@ -78,10 +78,7 @@ impl Router {
                 };
                 let blocked = tab.hidden_member(*id)
                     || info.held.is_some()
-                    || needs_user(
-                        self.status.board().status(*id).into(),
-                        self.messages.asks_in(*id),
-                    );
+                    || needs_user(self.status.board().status(*id).into(), self.asks_user(*id));
                 term == TerminalId::from(*id)
                     && !self.terminals.is_stopped(*id)
                     && blocked == (choice == BroadcastChoice::Excluded)

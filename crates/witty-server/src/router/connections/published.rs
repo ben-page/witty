@@ -12,6 +12,7 @@ use witty_protocol::{
     DesktopServicesView, MAX_WORKSPACES, OverviewView, ServerMsg, WireVec, WorkspaceSummary,
 };
 
+use super::connection::Subscription;
 use super::{Connection, Connections, Shows};
 use crate::client::ClientLink;
 
@@ -147,6 +148,34 @@ impl Connections {
             self.published.needs_you = Some(count);
             self.broadcast(&ServerMsg::NeedsYou { count });
         }
+    }
+
+    /// Window `w` receives the messages between agents from now on, or no more.
+    pub(in crate::router) fn subscribe_messages(&mut self, w: WindowId, on: bool) {
+        if let Some(c) = self.get_mut(w) {
+            c.messages = if on {
+                Subscription::Fresh
+            } else {
+                Subscription::Off
+            };
+        }
+    }
+
+    /// The windows that receive the messages between agents: those to be sent everything now, which count as sent it,
+    /// and those to be sent only what changed.
+    pub(in crate::router) fn message_subscribers(&mut self) -> (Vec<WindowId>, Vec<WindowId>) {
+        let (mut fresh, mut told) = (Vec::new(), Vec::new());
+        for (w, c) in self.all.iter_mut().filter(|(_, c)| !c.overflowed) {
+            match c.messages {
+                Subscription::Off => {}
+                Subscription::Fresh => {
+                    c.messages = Subscription::On;
+                    fresh.push(*w);
+                }
+                Subscription::On => told.push(*w),
+            }
+        }
+        (fresh, told)
     }
 
     /// Subscriber `w` gets the Overview at the next publish, even if it did

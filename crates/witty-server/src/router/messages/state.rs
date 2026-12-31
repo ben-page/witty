@@ -7,11 +7,13 @@ use std::time::Instant;
 use crossbeam_channel::{Receiver, Sender, TryRecvError};
 use witty_agents::{ConnectionId, ControlCall, ControlSink, ReplySender};
 use witty_core::messaging::{
-    AgentProcess, Answer, Mailbox, MessageId, Party, QuestionId, SavedMailbox, SeenAgent,
-    clean_name,
+    AgentProcess, Answer, Mailbox, MessageId, Party, PartyId, Question, QuestionId, SavedMailbox,
+    SeenAgent, clean_name,
 };
 use witty_core::{AdapterId, AgentSessionId, CallerId, TerminalId, UnixMillis};
+use witty_protocol::WireName;
 
+use super::feed::{Feed, MessageViews};
 use super::replies::Refusal;
 use super::waiters::Waiters;
 use crate::router::RouterMsg;
@@ -66,6 +68,8 @@ pub(super) struct Agent {
 /// A question on the screen of the agent that sent the held message.
 pub(super) struct OpenQuestion {
     pub(super) id: QuestionId,
+    pub(super) from: PartyId,
+    pub(super) to: PartyId,
     pub(super) terminal: TerminalId,
     process: Option<AgentProcess>,
     reply: ReplySender,
@@ -75,14 +79,16 @@ pub(super) struct OpenQuestion {
 
 impl OpenQuestion {
     pub(super) fn new(
-        id: QuestionId,
+        question: &Question,
         asker: (TerminalId, Option<AgentProcess>),
         reply: ReplySender,
         gone: Receiver<()>,
     ) -> Self {
         let (terminal, process) = asker;
         Self {
-            id,
+            id: question.id,
+            from: question.from,
+            to: question.to,
             terminal,
             process,
             reply,
@@ -111,8 +117,10 @@ pub(super) fn is_gone(gone: &Receiver<()>) -> bool {
 pub(in crate::router) struct Messages {
     pub(super) mailbox: Mailbox,
     pub(super) kinds: HashMap<AdapterId, Kind>,
-    agents: HashMap<TerminalId, Agent>,
-    questions: HashMap<ConnectionId, OpenQuestion>,
+    /// What the user calls each kind.
+    pub(super) kind_names: HashMap<AdapterId, WireName>,
+    pub(super) agents: HashMap<TerminalId, Agent>,
+    pub(super) questions: HashMap<ConnectionId, OpenQuestion>,
     pub(super) waiters: Waiters,
     /// The replies that carried messages, oldest first, in case one never reaches its peer.
     readings: Vec<Reading>,
@@ -129,6 +137,9 @@ pub(in crate::router) struct Messages {
     phase: Phase,
     /// The limit of every pair, for a mailbox that is loaded later.
     pause_after: u8,
+    /// What each terminal's view says of messages.
+    pub(in crate::router) views: MessageViews,
+    pub(super) feed: Feed,
 }
 
 /// What of its work the mailbox does now.
@@ -147,6 +158,7 @@ impl Messages {
             stored: saved != SavedMailbox::default(),
             mailbox: Mailbox::restore(saved, pause_after),
             kinds: HashMap::new(),
+            kind_names: HashMap::new(),
             agents: HashMap::new(),
             questions: HashMap::new(),
             waiters: Waiters::default(),
@@ -157,6 +169,8 @@ impl Messages {
             for_restart: None,
             phase: Phase::Serving,
             pause_after,
+            views: MessageViews::default(),
+            feed: Feed::default(),
         }
     }
 
@@ -178,16 +192,25 @@ impl Messages {
         self.mailbox.set_pause_after(n);
     }
 
-    /// Notes a change that has to be saved and that a notice may be due for.
+    /// Notes a change that has to be saved, that windows may show and that a notice may be due for.
     pub(super) fn touch(&mut self) {
         self.stale = true;
         self.unsaved = true;
+        self.feed.stale = true;
+    }
+
+    /// Hands the messages that changed to the next save and to the feed.
+    pub(super) fn collect_changes(&mut self) {
+        let changed = self.mailbox.take_changes();
+        if !changed.is_empty() {
+            self.unsaved = true;
+            self.feed.note(changed);
+        }
     }
 
     /// What to save, if something changed since the last time and messages were ever used here.
     pub(in crate::router) fn take_unsaved(&mut self) -> Option<SavedMailbox> {
-        let changed = !self.mailbox.take_changes().is_empty();
-        self.unsaved |= changed;
+        self.collect_changes();
         if self.phase == Phase::Frozen || !std::mem::take(&mut self.unsaved) {
             return None;
         }
@@ -234,6 +257,11 @@ impl Messages {
         self.questions.values().map(|q| &q.gone)
     }
 
+    /// Whether a window shows what agents are called, and not only an agent that asks.
+    pub(in crate::router) fn shows_names(&self) -> bool {
+        self.feed.is_watched() || !self.questions.is_empty()
+    }
+
     pub(super) fn agent(&self, t: TerminalId) -> Option<&Agent> {
         self.agents.get(&t)
     }
@@ -258,6 +286,7 @@ impl Messages {
         name: String,
         now: UnixMillis,
     ) {
+        self.feed.stale = true;
         let same = self.agents.get(&t).filter(|a| a.adapter == adapter);
         let process = same.and_then(|a| a.process);
         if same.is_none() && self.agents.contains_key(&t) {
@@ -345,6 +374,7 @@ impl Messages {
         if let Some(a) = self.agents.get_mut(&t) {
             a.exited &= session.is_none();
             a.session = session;
+            self.feed.stale = true;
         }
     }
 

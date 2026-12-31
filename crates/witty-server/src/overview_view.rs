@@ -140,7 +140,7 @@ fn tab_of(
 fn terminal(t: TerminalId, model: &Model, facts: &Facts<'_>) -> OverviewTerminal {
     let inputs = facts.inputs;
     OverviewTerminal {
-        view: terminal_view(t, model, inputs.status),
+        view: terminal_view(t, model, inputs),
         title: WireName::cut(terminal_title(t, model, inputs)),
         attention: model
             .terminal(t)
@@ -174,7 +174,7 @@ mod tests {
     }
 
     fn view(m: &Model, board: &StatusBoard, looking: &dyn Fn(TerminalId) -> bool) -> OverviewView {
-        let inputs = ViewInputs { status: board };
+        let inputs = ViewInputs::of_status(board);
         let v = overview_view(
             m,
             &inputs,
@@ -267,7 +267,7 @@ mod tests {
     /// The Overview of `m`, and whether it was cut.
     fn build(m: &Model) -> OverviewView {
         let board = board_for(m);
-        let inputs = ViewInputs { status: &board };
+        let inputs = ViewInputs::of_status(&board);
         overview_view(
             m,
             &inputs,
@@ -404,7 +404,7 @@ mod tests {
             msg: Some("approve?".into()),
         });
         board.apply(a, blocked, Duration::ZERO);
-        let inputs = ViewInputs { status: &board };
+        let inputs = ViewInputs::of_status(&board);
         let mut desktop = DesktopServicesView::default();
         desktop.checked = true;
         desktop.tray_host = true;
