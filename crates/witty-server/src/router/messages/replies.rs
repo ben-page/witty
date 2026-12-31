@@ -104,6 +104,14 @@ impl Refusal {
         Self::new("exited", "The agent in that terminal has exited.")
     }
 
+    /// As [`exited`](Self::exited), for the agent that asked about a message to that one.
+    pub(super) fn receiver_exited() -> Self {
+        Self::new(
+            "receiver_exited",
+            "That agent has exited. The message was not sent.",
+        )
+    }
+
     pub(super) fn not_shown() -> Self {
         Self::new("not_shown", NOT_SHOWN)
     }

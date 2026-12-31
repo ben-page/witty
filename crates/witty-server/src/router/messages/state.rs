@@ -420,6 +420,7 @@ impl Messages {
     /// The agent in terminal `t` has gone, with its process if that was known.
     fn agent_left(&mut self, t: TerminalId, now: UnixMillis) {
         self.withdraw(now, Some(&Refusal::exited()), |q| q.terminal == t);
+        self.withdraw_about(&[t], &Refusal::receiver_exited(), now);
         // Only its own waiter: one of another process can be the next agent's, which is not seen yet.
         if let Some(old) = self.agents.remove(&t).and_then(|a| a.process) {
             self.end_process(t, old, now);
@@ -433,6 +434,7 @@ impl Messages {
         self.withdraw(now, Some(&Refusal::exited()), |q| {
             q.terminal == t && q.process.is_none_or(|p| p == old)
         });
+        self.withdraw_about(&[t], &Refusal::receiver_exited(), now);
         self.waiters
             .dismiss(&Refusal::exited(), |w| w.terminal == t && w.process == old);
     }
@@ -521,6 +523,7 @@ impl Messages {
         self.restarts.remove(&t);
         self.waiters.forget(t);
         self.withdraw(now, Some(&Refusal::exited()), |q| q.terminal == t);
+        self.withdraw_about(&[t], &Refusal::receiver_exited(), now);
         self.waiters
             .dismiss(&Refusal::exited(), |w| w.terminal == t);
         // Before a restart nothing is told: the same sessions come back after it.
@@ -543,18 +546,7 @@ impl Messages {
                 .collect();
             let off = Refusal::kind_off();
             self.withdraw(now, Some(&off), |q| terminals.contains(&q.terminal));
-            let about_them: Vec<QuestionId> = self
-                .questions
-                .values()
-                .filter_map(|q| {
-                    let (_, to) = self.mailbox.asked_about(q.id)?;
-                    let t = self.mailbox.party(to)?.terminal?;
-                    terminals.contains(&t).then_some(q.id)
-                })
-                .collect();
-            self.withdraw(now, Some(&Refusal::receiver_off()), |q| {
-                about_them.contains(&q.id)
-            });
+            self.withdraw_about(&terminals, &Refusal::receiver_off(), now);
             self.waiters
                 .dismiss(&off, |w| terminals.contains(&w.terminal));
             self.wakes_lost(|t| terminals.contains(&t));
@@ -596,6 +588,24 @@ impl Messages {
             }
             self.touch();
         }
+    }
+
+    /// [`withdraw`](Self::withdraw)s the questions about the agents in `terminals`, for those that ask. Call it while the
+    /// mailbox still has the agents there. Before a restart they stay: the same agents come back after it.
+    fn withdraw_about(&mut self, terminals: &[TerminalId], why: &Refusal, now: UnixMillis) {
+        if self.phase == Phase::Frozen {
+            return;
+        }
+        let about_them: Vec<QuestionId> = self
+            .questions
+            .values()
+            .filter_map(|q| {
+                let (_, to) = self.mailbox.asked_about(q.id)?;
+                let t = self.mailbox.party(to)?.terminal?;
+                terminals.contains(&t).then_some(q.id)
+            })
+            .collect();
+        self.withdraw(now, Some(why), |q| about_them.contains(&q.id));
     }
 
     /// Ends the questions whose connection has ended.

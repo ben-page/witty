@@ -7,7 +7,7 @@ use super::rig::*;
 use crate::router::Wake;
 use crate::router::test_support::LIVENESS;
 use witty_agents::{ControlClient, ControlReply, ControlRequest};
-use witty_core::messaging::{Delivery, Sender, Undelivered};
+use witty_core::messaging::{Delivery, Pair, Sender, Undelivered};
 use witty_core::{AgentEvent, TerminalId as CoreId};
 use witty_protocol::{
     BroadcastChoice, BroadcastInput, ClientMsg, KeyCode, KeyEvent, KeyKind, KeyName, SplitDir,
@@ -282,6 +282,79 @@ fn turning_a_kind_off_ends_its_questions() {
     assert_eq!(open_questions(&rig), 0);
     assert_eq!(code(recv(&mut c)), "kind_off");
     assert_eq!(newest(&rig), STOPPED);
+}
+
+/// How the agent that a question is about can go.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Goes {
+    TerminalCloses,
+    Exits,
+    IsReplaced,
+}
+
+/// The user can no longer let the two go on, and is not asked to. That is no answer of theirs.
+#[test]
+fn the_end_of_the_agent_that_a_question_is_about_ends_it() {
+    for how in [Goes::TerminalCloses, Goes::Exits, Goes::IsReplaced] {
+        let mut rig = Rig::new();
+        let a = rig.agent(CLAUDE, 1, "Encounters");
+        let b = rig.agent(CODEX, 2, "Level map");
+        let mut c = seventh(&mut rig, a, b);
+        assert_eq!(rig.h.r.needs_you_count(), 1);
+        match how {
+            Goes::TerminalCloses => {
+                let term = b.terminal.into();
+                rig.h.from(2, ClientMsg::CloseTerminal { term }, at(2000));
+            }
+            Goes::Exits => rig.process(b, None),
+            Goes::IsReplaced => {
+                let next = Who { pid: 555, ..b };
+                rig.process(b, Some(next.process()));
+            }
+        }
+        assert_eq!(open_questions(&rig), 0, "{how:?}");
+        assert_eq!(rig.h.r.needs_you_count(), 0, "{how:?}");
+        let ControlReply::Error { code, text } = recv(&mut c) else {
+            panic!("no refusal")
+        };
+        assert_eq!(code, "receiver_exited", "{how:?}");
+        assert_eq!(text, "That agent has exited. The message was not sent.");
+        let stopped = |p: &Pair| p.stopped.is_some();
+        assert!(!rig.h.r.messages.mailbox.pairs().any(stopped), "{how:?}");
+        // The same session again: the two are still at the limit.
+        if how != Goes::TerminalCloses {
+            rig.detect(Who { pid: b.pid, ..b }, "Level map");
+            let mut again = rig.message(a, "Level map", at(3000));
+            assert!(matches!(recv(&mut again), ControlReply::Ask { .. }));
+        }
+    }
+}
+
+/// The terminals close with this server only, and what is saved for the next one no longer changes.
+#[test]
+fn before_a_restart_a_question_about_a_closed_terminal_stays() {
+    let mut rig = Rig::new();
+    let (a, b) = rig.pair();
+    let _c = seventh(&mut rig, a, b);
+    rig.h.r.messages.freeze();
+    let term = b.terminal.into();
+    rig.h.from(2, ClientMsg::CloseTerminal { term }, at(2000));
+    assert_eq!(open_questions(&rig), 1);
+    assert_eq!(newest(&rig), Delivery::NotSent);
+}
+
+/// One that the host knows by its hook alone.
+#[test]
+fn a_question_about_an_agent_without_a_known_process_ends_with_it() {
+    let mut rig = Rig::new();
+    let a = rig.agent(CLAUDE, 1, "Encounters");
+    let b = rig.open(CODEX, 2);
+    rig.detect_by_hook(b, "Level map");
+    let mut c = seventh(&mut rig, a, b);
+    let terminal = b.terminal;
+    rig.event(AgentEvent::Ended { terminal });
+    assert_eq!(open_questions(&rig), 0);
+    assert_eq!(code(recv(&mut c)), "receiver_exited");
 }
 
 /// The agent that asks hears what ended its question, and not that the user said no.
