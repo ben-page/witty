@@ -1734,7 +1734,8 @@ fn raw_attach(server: &TestServer, to: AttachTo) -> witty_platform::Stream {
 enum TrayWait<'a> {
     Attach,
     Tabs(usize),
-    FinalTitles(&'a str),
+    /// The last title of the tab at this index.
+    Renamed(usize, &'a str),
 }
 
 impl TrayWait<'_> {
@@ -1747,7 +1748,7 @@ impl TrayWait<'_> {
             client.wait_workspace(|w| match self {
                 Self::Attach => !w.tabs.is_empty(),
                 Self::Tabs(n) => w.tabs.len() == n,
-                Self::FinalTitles(last) => w.tabs.iter().all(|t| t.title == last),
+                Self::Renamed(index, last) => w.tabs[index].title == last,
             })
         }));
         result.unwrap_or_else(|panic| {
@@ -1762,7 +1763,7 @@ impl TrayWait<'_> {
         match self {
             Self::Attach => eprintln!("tray overflow attachment, observed {seen} tabs"),
             Self::Tabs(n) => eprintln!("tray overflow expected {n} tabs, observed {seen}"),
-            Self::FinalTitles(last) => {
+            Self::Renamed(index, last) => {
                 let stale: Vec<_> = tabs
                     .iter()
                     .enumerate()
@@ -1771,7 +1772,7 @@ impl TrayWait<'_> {
                     .map(|(index, t)| (index, t.id.0))
                     .collect();
                 eprintln!(
-                    "tray overflow final renames, observed {seen} tabs, stale (index, id) {stale:?}"
+                    "tray overflow renames of tab {index}, observed {seen} tabs, stale (index, id) {stale:?}"
                 );
             }
         }
@@ -1822,7 +1823,10 @@ fn an_overflowing_tray_reaches_the_helper() {
         }
     }
     let last = big_title(RENAMES - 1);
-    TrayWait::FinalTitles(&last).wait(&mut a);
+    // Tab by tab: the burst is seconds of work, which a loaded machine stretches past one wait's limit (#729).
+    for index in 0..TABS {
+        TrayWait::Renamed(index, &last).wait(&mut a);
+    }
 
     // The terminal notifies once its window has gone, with no window to take
     // them: only the tray's queue fills.
@@ -1880,12 +1884,15 @@ fn an_overflowing_window_starts_no_helper() {
     // so the router has dropped the window by then.
     let last = big_title(RENAMES - 1);
     let mut e = attach_with(&server, AttachTo::Overview);
-    e.wait_overview(|v| {
-        v.workspaces
-            .iter()
-            .flat_map(|w| w.tabs.iter())
-            .all(|t| t.title == last)
-    });
+    // Tab by tab, as in `an_overflowing_tray_reaches_the_helper`.
+    for tab in &ws.tabs {
+        e.wait_overview(|v| {
+            v.workspaces
+                .iter()
+                .flat_map(|w| w.tabs.iter())
+                .any(|t| t.id == tab.id && t.title == last)
+        });
+    }
     script(&spawner, ta).output(&notify_then_title());
     e.wait_overview(|v| terminal(v, ta).is_some_and(|t| t.view.title == "after-notify"));
 
