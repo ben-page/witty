@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Owner-run tests the gate skips. No arguments runs gpu, dbus, x11, wayland and fonts.
-# Usage: scripts/check-ignored.sh [gpu] [dbus] [x11] [wayland] [fonts] [pty] [latency]
+# Usage: scripts/check-ignored.sh [gpu] [dbus] [x11] [wayland] [fonts] [pty] [latency] [systemd]
 #   gpu   witty-render's tests/gpu_smoke.rs (renders offscreen and sends a real validation error through the window's
 #         uncaptured-error handler) and witty-ui's app/gpu_tests.rs (the window's frames on a headless render state:
 #         what the end of a frame gives back, and where it paints the panes); both need a GPU adapter
@@ -17,10 +17,14 @@
 #   pty   20 s paste progress trace under output flood on a Linux PTY
 #   latency interactive Wayland desktop only. Needs PipeWire screen sharing, /dev/uinput and Alacritty.
 #         Builds the spike. Follow the capture prompt, then leave the keyboard and mouse alone.
+#   systemd witty-server-app's tests/memory_kill.rs (a memory kill in one terminal, on the real systemd user manager;
+#         needs cgroup v2 with the memory controller, and fails naming what is missing; one test thread); builds
+#         witty-keeper first, which it needs beside witty-server
 # Prints `<set>: Passed: N, Failed: M` per set, summed over its commands. Exit 0 when every command of every requested
 # set ran tests and none failed; 1 when a set failed, one of its commands ran zero tests (a filter that matches
 # nothing exits 0 in cargo; named), a build failed (named) or cargo failed; 2 on a bad argument or a missing
-# dbus-daemon (named, before any cargo run). Runs from the repo root, with `--locked` like scripts/check.sh.
+# dbus-daemon or systemd-run (named, before any cargo run). Runs from the repo root, with `--locked` like
+# scripts/check.sh.
 set -uo pipefail
 shopt -s lastpipe  # Keep run_command's counters in this shell while streaming prompts.
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -29,13 +33,17 @@ sets=("$@")
 [ ${#sets[@]} -gt 0 ] || sets=(gpu dbus x11 wayland fonts)
 for set in "${sets[@]}"; do
   case "$set" in
-    gpu|dbus|x11|wayland|fonts|pty|latency) ;;
-    *) echo "usage: scripts/check-ignored.sh [gpu] [dbus] [x11] [wayland] [fonts] [pty] [latency]" >&2; exit 2 ;;
+    gpu|dbus|x11|wayland|fonts|pty|latency|systemd) ;;
+    *) echo "usage: scripts/check-ignored.sh [gpu] [dbus] [x11] [wayland] [fonts] [pty] [latency] [systemd]" >&2; exit 2 ;;
   esac
 done
 for set in "${sets[@]}"; do
   if [ "$set" = dbus ] && ! command -v dbus-daemon >/dev/null 2>&1; then
     echo "check-ignored: dbus-daemon not found; the dbus set needs it" >&2
+    exit 2
+  fi
+  if [ "$set" = systemd ] && ! command -v systemd-run >/dev/null 2>&1; then
+    echo "check-ignored: systemd-run not found; the systemd set needs it" >&2
     exit 2
   fi
 done
@@ -109,6 +117,10 @@ for set in "${sets[@]}"; do
     fonts) run_command cargo test --locked -p witty-render --lib -- --ignored atlas::fonts::tests:: flag::tests:: ;;
     pty) run_command cargo test --locked -p witty-pty --test pty -- --ignored --exact --nocapture large_paste_flood_progress_trace ;;
     latency) run_latency ;;
+    systemd)
+      run_build cargo build --locked -p witty-keeper-app
+      run_command cargo test --locked -p witty-server-app --test memory_kill -- --ignored --test-threads=1
+      ;;
   esac
   echo "$set: Passed: $passed, Failed: $failed"
   [ $failed -eq 0 ] || status=1

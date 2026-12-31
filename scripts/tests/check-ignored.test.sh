@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests for scripts/check-ignored.sh, with a stand-in `cargo` that prints canned `test result:` lines. No real cargo,
-# no dbus-daemon, no GPU and no X server is needed.
+# no dbus-daemon, no systemd, no GPU and no X server is needed.
 # Run: bash scripts/tests/check-ignored.test.sh   (prints PASS/FAIL per test and `Passed: N, Failed: M`; exits non-zero on any failure)
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -14,9 +14,9 @@ bad() { FAIL=$((FAIL+1)); FAILED+=("$1"); echo "FAIL $1: $2"; }
 # prints $D/render.out for a call naming witty-render, $D/ui.out for one naming witty-ui (5 passed unless a test
 # writes it), $D/dbus.out for one naming witty-dbus, $D/platform.out for one naming witty-platform (3 passed unless a
 # test writes it), $D/keys.out for one naming x11_keys (1 passed unless a test writes it) and $D/x11.out for any other
-# naming witty-client-app (the x11 and wayland sets; 2 passed unless a test writes it), then exits with $CARGO_RC
-# (default 0), or with $BUILD_RC (default 0) for a `cargo build`.
-# $D/bin/dbus-daemon is a stand-in too; $D/nodbus is a PATH with every tool but dbus-daemon.
+# naming witty-client-app (the x11 and wayland sets; 2 passed unless a test writes it), $D/single.out for one naming
+# memory_kill, then exits with $CARGO_RC (default 0), or with $BUILD_RC (default 0) for a `cargo build`.
+# $D/bin/dbus-daemon and $D/bin/systemd-run are stand-ins too; $D/nodbus is a PATH with every tool but those two.
 sandbox() {
   D="$TMP/$1"; mkdir -p "$D/bin" "$D/nodbus"
   cat >"$D/bin/cargo" <<STUB
@@ -36,12 +36,14 @@ case "\$*" in
   *witty-latency-probe*) echo "timing"; cat "$D/single.out" ;;
   *x11_keys*) cat "$D/keys.out" ;;
   *witty-client-app*) cat "$D/x11.out" ;;
+  *memory_kill*) cat "$D/single.out" ;;
   build\ *) exit \${BUILD_RC:-0} ;;
 esac
 exit \${CARGO_RC:-0}
 STUB
   printf '#!/bin/sh\nexit 0\n' >"$D/bin/dbus-daemon"
-  chmod +x "$D/bin/cargo" "$D/bin/dbus-daemon"
+  cp "$D/bin/dbus-daemon" "$D/bin/systemd-run"
+  chmod +x "$D/bin/cargo" "$D/bin/dbus-daemon" "$D/bin/systemd-run"
   for tool in bash dirname grep awk sed cat; do ln -s "$(PATH="$SYS_PATH" command -v "$tool")" "$D/nodbus/$tool"; done
   ln -s "$D/bin/cargo" "$D/nodbus/cargo"
   result() { printf 'test result: %s. %s passed; %s failed; %s ignored; 0 measured; 0 filtered out; finished in 0.01s\n' "$@"; }
@@ -163,6 +165,20 @@ t_a_failed_build_fails_the_wayland_set() {
   out="$(BUILD_RC=101 run wayland)"; rc=$?
   [ $rc -eq 1 ] && grep -q 'wayland: `cargo build .*` failed' <<<"$out" \
     && grep -q '^wayland: Passed: 2, Failed: 0' <<<"$out" && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
+}
+t_systemd_alone_builds_the_keeper_then_runs_its_test() {
+  sandbox q
+  out="$(run systemd)"; rc=$?
+  want="build --locked -p witty-keeper-app
+test --locked -p witty-server-app --test memory_kill -- --ignored --test-threads=1"
+  [ $rc -eq 0 ] && grep -q '^systemd: Passed: 1, Failed: 0' <<<"$out" && ! grep -q '^gpu:\|^dbus:' <<<"$out" \
+    && [ "$(cat "$D/cargo.log")" = "$want" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
+}
+t_missing_systemd_run_is_refused() {
+  sandbox r
+  out="$(PATH="$D/nodbus" bash "$HERE/scripts/check-ignored.sh" systemd 2>&1)"; rc=$?
+  [ $rc -eq 2 ] && grep -q 'systemd-run' <<<"$out" && [ ! -e "$D/cargo.log" ] \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
 }
 t_unknown_set_is_refused() {
   sandbox i; out="$(run gpu bogus)"; rc=$?
