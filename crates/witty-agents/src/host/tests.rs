@@ -806,6 +806,7 @@ fn the_host_meets_the_agent_service_contract() {
     let expected = ExpectedService {
         plan: Some(plan),
         resume: Some(vec!["claude".into(), "--resume=s-42".into()]),
+        restart: Some(vec!["claude".into(), "--resume=s-42".into()]),
         hooks: true,
         control: true,
         ..ExpectedService::default()
@@ -846,6 +847,8 @@ fn service_conformance_runs_for_codex() {
     let expected = ExpectedService {
         adapter: AdapterId::new("codex").unwrap(),
         argv: vec!["codex".into()],
+        // Its sessions have another form.
+        restart: Some(vec!["codex".into()]),
         hooks: true,
         control: true,
         ..ExpectedService::default()

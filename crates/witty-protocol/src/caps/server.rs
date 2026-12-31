@@ -165,6 +165,7 @@ pub fn validate_server_msg(msg: &ServerMsg) -> Result<(), CapError> {
         | ServerMsg::Activity { .. }
         | ServerMsg::ActivityOutput { .. }
         | ServerMsg::ConsentRequest(_)
+        | ServerMsg::ConsentWithdrawn { .. }
         | ServerMsg::TerminalNotification(_)
         | ServerMsg::OpenOverview { .. }
         | ServerMsg::OverviewRequest(_)

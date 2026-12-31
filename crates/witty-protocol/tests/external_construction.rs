@@ -232,6 +232,10 @@ fn server_builds_activity_consent_notifications_and_sessions() {
             path: witty_protocol::WireText::cut("/home/u/.claude/settings.json"),
             addition: witty_protocol::WireText::cut("{}"),
             summary: witty_protocol::WireText::cut("Witty can add hooks."),
+            kind: witty_protocol::ConsentKindView::Messages {
+                question: 1,
+                command: witty_protocol::WireText::cut("claude mcp add witty"),
+            },
         }),
         ServerMsg::TerminalNotification(NotificationView {
             term: TerminalId(1),

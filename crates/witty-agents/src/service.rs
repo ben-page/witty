@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use witty_core::{AdapterId, AgentSessionId, ConsentChoiceCore, LaunchPlan, LaunchRequest};
-use witty_core::{TerminalId, WakeId};
+use witty_core::{TerminalId, WakeId, WindowId};
 use witty_platform::Listener;
 
 use crate::control::ControlSink;
@@ -66,14 +66,36 @@ pub enum AgentCmd {
         /// The adapter asked about.
         adapter: AdapterId,
     },
-    /// The user turned messages between agents on or off for one kind. The host says what they are after it
-    /// ([`AgentEvent::Messaging`](witty_core::AgentEvent::Messaging)). Off is remembered. On alone changes nothing: it
-    /// takes the user's yes to the agent's settings, which this command does not carry.
-    SetMessaging {
+    /// The user wants messages between agents for one kind. That changes the agent's configuration, so the host asks
+    /// first ([`AgentEvent::MessagesConsentNeeded`](witty_core::AgentEvent::MessagesConsentNeeded)).
+    AskMessages {
         /// The kind's adapter.
         adapter: AdapterId,
-        /// Whether its agents may exchange messages.
-        on: bool,
+        /// Where they want to be asked.
+        window: WindowId,
+    },
+    /// The user answered a question about messages.
+    MessagesConsent {
+        /// The adapter asked about.
+        adapter: AdapterId,
+        /// Which question. Add allows only what that one showed, and nothing if another took its place.
+        question: u64,
+        /// The answer.
+        choice: ConsentChoiceCore,
+    },
+    /// No window could show a question about messages, or the one that did is gone: it counts as not asked.
+    MessagesConsentDropped {
+        /// The adapter asked about.
+        adapter: AdapterId,
+        /// Which question.
+        question: u64,
+    },
+    /// The user turned messages between agents off for one kind. They are off at once and stay so, and what turning them
+    /// on added to the agent's configuration is removed. The host says what they are after it
+    /// ([`AgentEvent::Messaging`](witty_core::AgentEvent::Messaging)).
+    TurnMessagesOff {
+        /// The kind's adapter.
+        adapter: AdapterId,
     },
     /// Messages wait for the terminal's agent: tell it. Sent once however many wait, and only for an agent that has no
     /// waiter of its own ([`AgentEvent::Messaging`](witty_core::AgentEvent::Messaging)).
@@ -101,6 +123,17 @@ pub trait AgentService: Send + Sync {
     /// The named adapter's command that resumes `session`, if it has one. Pure and fast: callable on the router
     /// thread. The default knows none.
     fn resume_command(&self, adapter: &AdapterId, session: &AgentSessionId) -> Option<Vec<String>> {
+        let _ = (adapter, session);
+        None
+    }
+    /// What the user types to start an agent of the named adapter again, with `session` if that is known. `None` for an
+    /// adapter whose agents exchange no messages: nothing else needs it. Pure and fast: callable on the router thread.
+    /// The default knows none.
+    fn restart_command(
+        &self,
+        adapter: &AdapterId,
+        session: Option<&AgentSessionId>,
+    ) -> Option<Vec<String>> {
         let _ = (adapter, session);
         None
     }

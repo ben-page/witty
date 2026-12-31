@@ -44,12 +44,12 @@ pub use framing::{FrameReader, cap_refusal, encoded_len, write_client_msg, write
 pub use keys::{KeyCode, KeyEvent, KeyKind, KeyName};
 pub use messages::{
     ActivityEntryView, AgentView, AttachTo, AttentionView, BranchView, BroadcastChoice,
-    BroadcastInput, ClientEnv, ClientMsg, ClientPrefs, CloseTarget, ConsentChoice, ConsentView,
-    ContextView, CrashProtectionOffView, CursorShape, CursorView, DesktopServicesView,
-    EntryStateView, GitAnswer, GitCommit, GitFile, GitOpen, GitOperationView, GitPageView,
-    GitQuery, GitRefKind, GitReference, GitSnapshot, GitWorktree, HandoffRequest, InstalledAgent,
-    InstalledShell, LAUNCH_TOKEN_VAR, LaunchCwd, LaunchPlace, LaunchSpec, LayoutError,
-    LayoutLaunch, LayoutNode, LayoutView, LinkTargetView, LinkView, MAX_INSTALLED,
+    BroadcastInput, ClientEnv, ClientMsg, ClientPrefs, CloseTarget, ConsentAbout, ConsentChoice,
+    ConsentKindView, ConsentView, ContextView, CrashProtectionOffView, CursorShape, CursorView,
+    DesktopServicesView, EntryStateView, GitAnswer, GitCommit, GitFile, GitOpen, GitOperationView,
+    GitPageView, GitQuery, GitRefKind, GitReference, GitSnapshot, GitWorktree, HandoffRequest,
+    InstalledAgent, InstalledShell, LAUNCH_TOKEN_VAR, LaunchCwd, LaunchPlace, LaunchSpec,
+    LayoutError, LayoutLaunch, LayoutNode, LayoutView, LinkTargetView, LinkView, MAX_INSTALLED,
     MAX_LAYOUT_DEPTH, Modes, MouseEvent, MouseKind, MouseMode, NotificationView, NotifySourceView,
     OccasionView, OverviewRequest, OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace,
     PaneAction, PaneLayer, PlacedView, ProgressView, ScratchView, ScreenColors, ServerMsg,
@@ -173,5 +173,6 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 /// - 64: workspace summaries count the terminals that need the user.
 /// - 65: `TermUpdate::failed_rows` and `SpanKind::PreviousFailed` (#115).
 /// - 66: messages between agents: `SubscribeMessages` with `ServerMsg::AgentMessages`, `SetPairStopped`,
-///   `DiscardMessage`, `SetTerminalMessages`, `SetAgentMessages`, and `AgentView::messages`.
+///   `DiscardMessage`, `SetTerminalMessages`, `SetAgentMessages`, and `AgentView::messages`. Consent for them:
+///   `ConsentView::kind`, `Consent::about` and `ServerMsg::ConsentWithdrawn`.
 pub const PROTO_VERSION: u32 = 66;

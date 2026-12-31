@@ -8,6 +8,7 @@
 //!
 //! Only a window's keys count as the user. What a program prints, and what is asked on the control socket, never do.
 
+mod consent;
 mod feed;
 mod replies;
 mod socket;
@@ -92,6 +93,10 @@ impl Router {
                 self.messages.process(terminal, process, now);
                 terminal
             }
+            AgentEvent::NeedsRestart { terminal, needed } => {
+                self.messages.needs_restart(terminal, needed);
+                return;
+            }
             AgentEvent::Session { terminal, session } => {
                 self.messages.session(terminal, Some(session));
                 terminal
@@ -138,6 +143,7 @@ impl Router {
             | AgentEvent::Activity { .. }
             | AgentEvent::ActivityReset { .. }
             | AgentEvent::ConsentNeeded { .. }
+            | AgentEvent::MessagesConsentNeeded { .. }
             | AgentEvent::Notice(_) => return,
         };
         self.follow_agent(t);

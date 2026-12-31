@@ -4,10 +4,11 @@
 //! paste, a command, a pattern, a token), and a cut one would run or find something the user did not ask for.
 
 use crate::{
-    AttachTo, AttentionView, ClientEnv, ClientPrefs, CloseTarget, ConsentChoice, KeyEvent,
-    LaunchPlace, LaunchSpec, MAX_AGENT_ID, MAX_DESKTOP_HINT, MAX_INPUT, MAX_PASTE, MAX_WORD_CHARS,
-    MouseEvent, OverviewRequest, Pos, PosRange, SearchQuery, SessionId, SpanKind, SplitDir, TabId,
-    TerminalId, WireName, WireText, WireToken, WireVersion, WorkspaceId, WorkspaceTarget,
+    AttachTo, AttentionView, ClientEnv, ClientPrefs, CloseTarget, ConsentAbout, ConsentChoice,
+    KeyEvent, LaunchPlace, LaunchSpec, MAX_AGENT_ID, MAX_DESKTOP_HINT, MAX_INPUT, MAX_PASTE,
+    MAX_WORD_CHARS, MouseEvent, OverviewRequest, Pos, PosRange, SearchQuery, SessionId, SpanKind,
+    SplitDir, TabId, TerminalId, WireName, WireText, WireToken, WireVersion, WorkspaceId,
+    WorkspaceTarget,
 };
 use serde::{Deserialize, Serialize};
 
@@ -240,6 +241,8 @@ pub enum ClientMsg {
     Consent {
         /// Adapter id the request named.
         adapter: WireText<MAX_AGENT_ID>,
+        /// Which request it was.
+        about: ConsentAbout,
         /// The answer.
         choice: ConsentChoice,
     },
@@ -638,9 +641,9 @@ pub enum ClientMsg {
         /// Whether it takes part.
         on: bool,
     },
-    /// Turn messages on or off for one kind of agent. It is a wish: turning them on takes the user's yes to the
-    /// agent's settings, and without that they stay off. A kind that did change comes with the next
-    /// [`KindView`](crate::KindView)s; one that did not is not answered.
+    /// Turn messages on or off for one kind of agent. Off holds at once. On is a wish: it changes the agent's
+    /// configuration, so this window is asked first, with `ServerMsg::ConsentRequest`. A kind that did change comes with
+    /// the next [`KindView`](crate::KindView)s.
     SetAgentMessages {
         /// Adapter id (at most 64 bytes).
         adapter: WireText<MAX_AGENT_ID>,

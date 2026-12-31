@@ -182,6 +182,8 @@ const MAX_OPEN_FILES: usize = 16;
 
 /// Most bytes of `/proc/<pid>/environ` read.
 const ENVIRON_MAX_BYTES: u64 = 256 * 1024;
+/// Ticks of a process's start time in a second (`USER_HZ`): Linux shows programs this on every machine Witty runs on.
+const TICKS_PER_SEC: u64 = 100;
 /// Most bytes of `/proc/<pid>/cgroup` read: a line for each hierarchy, each at most a path long.
 const CGROUP_MAX_BYTES: u64 = 64 * 1024;
 /// Most members of a process group, and most children of a process, returned; a pipeline, a launcher chain or a shell's
@@ -277,6 +279,31 @@ impl ProcFs {
             // Far fewer than one read of a file holds, so a pid cut short at its end is not taken.
             .take(MAX_GROUP_MEMBERS)
             .collect()
+    }
+
+    /// The machine's start (`sys/kernel/random/boot_id`), and the time since then in the ticks of
+    /// [`ProcIdentity::start_ticks`] (`uptime`). `None` if either is unreadable or malformed.
+    #[must_use]
+    pub fn moment(&self) -> Option<(String, u64)> {
+        let read = |name: &str| {
+            let file = File::open(self.root.join(name)).ok()?;
+            let mut text = String::new();
+            file.take(PROC_LINE_MAX_BYTES)
+                .read_to_string(&mut text)
+                .ok()?;
+            Some(text)
+        };
+        let boot = read("sys/kernel/random/boot_id")?.trim().to_owned();
+        let uptime = read("uptime")?;
+        let (secs, hundredths) = uptime.split_whitespace().next()?.split_once('.')?;
+        // Two digits, so hundredths, and there are as many ticks in a second.
+        let part: u64 = hundredths.parse().ok().filter(|p| *p < TICKS_PER_SEC)?;
+        let ticks = secs
+            .parse::<u64>()
+            .ok()?
+            .checked_mul(TICKS_PER_SEC)?
+            .checked_add(part)?;
+        (!boot.is_empty()).then_some((boot, ticks))
     }
 
     fn pgrp(&self, pid: u32) -> Option<u32> {
@@ -511,6 +538,39 @@ mod tests {
         assert_eq!(
             ProcFs::system().parent(std::process::id()),
             Some(std::os::unix::process::parent_id())
+        );
+    }
+
+    #[test]
+    fn a_moment_is_on_the_clock_of_the_start_times() {
+        let (dir, fs) = tree();
+        assert_eq!(fs.moment(), None);
+        let random = dir.path().join("sys/kernel/random");
+        std::fs::create_dir_all(&random).unwrap();
+        std::fs::write(random.join("boot_id"), "0b-1c\n").unwrap();
+        let uptime = dir.path().join("uptime");
+        std::fs::write(&uptime, "350735.47 234388.90\n").unwrap();
+        assert_eq!(fs.moment(), Some(("0b-1c".to_owned(), 35_073_547)));
+        for bad in ["", "350735", "350735.470 1.00", "x.47", "-1.00"] {
+            std::fs::write(&uptime, bad).unwrap();
+            assert_eq!(fs.moment(), None, "{bad:?}");
+        }
+
+        // A process that starts between two moments has its start between them.
+        let system = ProcFs::system();
+        let (boot, before) = system.moment().unwrap();
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let started = system.identity(child.id()).unwrap().start_ticks;
+        let (same, after) = system.moment().unwrap();
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!(boot, same);
+        assert!(
+            (before..=after).contains(&started),
+            "{before} {started} {after}"
         );
     }
 

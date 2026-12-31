@@ -12,6 +12,7 @@ mod consent;
 mod cuts;
 mod detection;
 mod hooks;
+mod messaging;
 mod panics;
 mod process;
 mod roots;

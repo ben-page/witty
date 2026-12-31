@@ -210,6 +210,9 @@ impl ClientApp {
             }
             msg @ ServerMsg::AgentMessages { .. } => self.messages.apply(&msg),
             ServerMsg::ConsentRequest(v) => self.consent_request(v),
+            ServerMsg::ConsentWithdrawn { adapter, about } => {
+                self.consent_withdrawn(&adapter, about);
+            }
             ServerMsg::Overview(view) => self.overview_view(view),
             ServerMsg::NeedsYou { count } => self.needs_you(count),
             ServerMsg::WittyMode { on } => self.server_witty_mode(on),
@@ -378,18 +381,36 @@ impl ClientApp {
         }
     }
 
-    /// Shows a consent request now, or queues it behind the open dialog (a
-    /// request for the adapter already being asked about is dropped).
+    /// Shows a consent request now, or queues it behind the open dialog (the
+    /// one already being asked is dropped). One that the user called up on the
+    /// Messages page takes the page's place.
     fn consent_request(&mut self, v: witty_protocol::ConsentView) {
+        let Some(v) = self.ask_over_messages(v) else {
+            return;
+        };
         let open = match self.dialog.as_ref() {
             None => OpenDialog::None,
-            Some(super::Dialog::Consent(c)) => OpenDialog::Consent(&c.view.adapter),
+            Some(super::Dialog::Consent(c)) => OpenDialog::Consent(&c.view),
             Some(_) => OpenDialog::Other,
         };
         if let Some(v) = self.consent_queue.arrive(open, v) {
             self.open_dialog(super::Dialog::Consent(super::consent::ConsentDialog::new(
                 v,
             )));
+        }
+    }
+
+    /// The server took a consent request back, open or waiting.
+    fn consent_withdrawn(
+        &mut self,
+        adapter: &witty_protocol::WireText<{ witty_protocol::MAX_AGENT_ID }>,
+        about: witty_protocol::ConsentAbout,
+    ) {
+        self.consent_queue.withdraw(adapter, about);
+        if let Some(super::Dialog::Consent(c)) = self.dialog.as_ref()
+            && crate::consent::is_for(&c.view, adapter, about)
+        {
+            self.close_withdrawn_dialog();
         }
     }
 

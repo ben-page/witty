@@ -127,8 +127,7 @@ pub enum ServerMsg {
         /// Whether the output was cut short.
         truncated: bool,
     },
-    /// Ask the user before adding a Witty hook to an agent's settings;
-    /// answered with `ClientMsg::Consent`.
+    /// Ask the user before changing an agent's configuration; answered with `ClientMsg::Consent`.
     ConsentRequest(ConsentView),
     /// A terminal asked for a desktop notification. One message per event,
     /// never merged.
@@ -380,6 +379,14 @@ pub enum ServerMsg {
         pairs: WireVec<crate::PairView, { crate::MAX_AGENT_PAIRS }>,
         /// Every kind of agent that can exchange messages; replaces the list before.
         kinds: WireVec<crate::KindView, { crate::MAX_AGENT_KINDS }>,
+    },
+    /// A [`ConsentRequest`](Self::ConsentRequest) this window has not answered is void: another question took its place,
+    /// or there is nothing to ask any more.
+    ConsentWithdrawn {
+        /// Adapter id the request named.
+        adapter: WireText<{ crate::MAX_AGENT_ID }>,
+        /// Which request it was.
+        about: crate::ConsentAbout,
     },
 }
 

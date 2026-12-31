@@ -153,6 +153,7 @@ fn read_loop(
             | ServerMsg::Activity { .. }
             | ServerMsg::ActivityOutput { .. }
             | ServerMsg::ConsentRequest(_)
+            | ServerMsg::ConsentWithdrawn { .. }
             | ServerMsg::TerminalNotification(_)
             | ServerMsg::Overview(_)
             | ServerMsg::Raise { .. }

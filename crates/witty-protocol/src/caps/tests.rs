@@ -325,6 +325,7 @@ fn a_consent_adapter_with_a_nul_is_refused() {
     let consent = |adapter: &str| {
         validate_client_msg(&ClientMsg::Consent {
             adapter: crate::WireText::try_new(adapter).expect("within the cap"),
+            about: crate::ConsentAbout::Activity,
             choice: crate::ConsentChoice::Add,
         })
     };

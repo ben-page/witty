@@ -23,7 +23,7 @@ pub mod store_conformance;
 pub type StoreCause = Box<dyn std::error::Error + Send + Sync>;
 
 /// Errors from the store ports ([`SessionStore`], [`ClientStateStore`], [`ConsentStore`], [`LayoutStore`],
-/// [`MailboxStore`]).
+/// [`MessagingStore`], [`MailboxStore`]).
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
     /// The underlying storage failed. The one-line message is `<action> <path>: <cause>`.
@@ -314,11 +314,25 @@ pub trait ProcessLookup: Send {
         let _ = (pid, dirs);
         Vec::new()
     }
+    /// The moment that it is now, on the clock of [`ForegroundProcess::start_ticks`]. Default: not known.
+    fn now(&self) -> Option<ProcessClock> {
+        None
+    }
     /// Environment variable `name` of process `pid`, if set. Default: none.
     fn env_var(&self, pid: u32, name: &str) -> Option<String> {
         let _ = (pid, name);
         None
     }
+}
+
+/// A moment on the clock that processes' start times are told by. The clock begins with each start of the machine, so
+/// only moments of one start compare.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProcessClock {
+    /// Names the start of the machine.
+    pub boot: String,
+    /// Ticks since then, as [`ForegroundProcess::start_ticks`] counts them.
+    pub ticks: u64,
 }
 
 /// The user's stored answer about adding an agent's global integration.
@@ -353,6 +367,38 @@ pub trait ConsentStore: Send {
     /// # Errors
     /// Returns [`StoreError`] if the store cannot be written, or only over a newer file.
     fn save(&self, items: &[(AdapterId, ConsentState)]) -> Result<(), StoreError>;
+}
+
+/// The user's stored answer about messages between agents, for one kind of agent (ADR-0022).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MessagingAnswer {
+    /// The kind's adapter.
+    pub adapter: AdapterId,
+    /// Messages are on for the kind with [`ConsentState::Added`] alone.
+    pub state: ConsentState,
+    /// When they were turned on, if that is known: a session that started earlier does not have them.
+    pub since: Option<ProcessClock>,
+    /// Whether the agent's shared server was told of them, which reaches the sessions that it runs.
+    pub reloaded: bool,
+    /// The permission rules that the user had before Witty would have added them. They stay when messages are turned
+    /// off.
+    pub users_rules: Vec<String>,
+}
+
+/// Persistence of the answers about messages between agents. A missing store loads empty. The contract is
+/// [`ConsentStore`]'s.
+pub trait MessagingStore: Send {
+    /// Loads the stored answers.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] if the store cannot be read, is corrupt, or cannot be kept apart from a newer file.
+    fn load(&self) -> Result<Vec<MessagingAnswer>, StoreError>;
+
+    /// Replaces the stored answers with `answers`.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] if the store cannot be written, or only over a newer file.
+    fn save(&self, answers: &[MessagingAnswer]) -> Result<(), StoreError>;
 }
 
 /// Persistence of the messages between agents (ADR-0022). A missing store loads empty.

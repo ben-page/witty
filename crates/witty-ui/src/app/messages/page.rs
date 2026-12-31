@@ -13,7 +13,10 @@ use egui::{Align, Button, Context, Event, Key, Layout, Modifiers, Rect, ScrollAr
 use egui::{TextStyle, UiBuilder};
 use witty_config::Action;
 use witty_platform::{LocalTime, local_time};
-use witty_protocol::{ClientMsg, KindView, OverviewRequest, OverviewView};
+use witty_protocol::{
+    ClientMsg, ConsentKindView, ConsentView, KindView, MAX_AGENT_ID, OverviewRequest, OverviewView,
+    WireText,
+};
 
 use self::list::Conversations;
 use self::talk::{Talk, TalkFrame, card_stack, talk_ui};
@@ -51,6 +54,8 @@ pub(in crate::app) struct MessagesPage {
     /// In one column, the chosen conversation is shown and not the list.
     reading: bool,
     outputs: OutputCache,
+    /// The kind of agent that the user turned messages on for here: the question about it takes the page's place.
+    turning_on: Option<WireText<MAX_AGENT_ID>>,
     /// The tabs take the keyboard in the first frame: the user came here with the arrows.
     on_tabs: bool,
 }
@@ -128,6 +133,9 @@ impl ClientApp {
             today: local_time(UNIX_EPOCH + now),
         };
         let asked = page.show(&self.ctx, &sources, &rects, has_selection);
+        if let Some(Ask::Send(ClientMsg::SetAgentMessages { adapter, on })) = &asked.ask {
+            page.turning_on = on.then(|| adapter.clone());
+        }
         if let Some(text) = copied {
             self.set_clipboard(CopyTarget::Clipboard, text);
         }
@@ -162,6 +170,17 @@ fn take_copy(ctx: &Context) -> bool {
 }
 
 impl MessagesPage {
+    /// Whether the user called up `v` here.
+    pub(in crate::app) fn waits_for(&self, v: &ConsentView) -> bool {
+        matches!(v.kind, ConsentKindView::Messages { .. })
+            && self.turning_on.as_ref() == Some(&v.adapter)
+    }
+
+    /// The user answered what they called up here.
+    pub(in crate::app) fn stop_waiting(&mut self) {
+        self.turning_on = None;
+    }
+
     /// Draws the page. `has_selection`: a message's text is selected as the frame starts.
     fn show(
         &mut self,

@@ -161,28 +161,3 @@ fn downgrade_keeps_each_adapters_latest_answer() {
         ]
     );
 }
-
-/// The answers about messages between agents are kept apart from those about the global integrations. No answer is read
-/// out of a file that is missing, damaged or newer.
-#[test]
-fn the_answers_about_messages_have_a_file_of_their_own() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = JsonConsentStore::messaging(dir.path());
-    assert_eq!(store.load().unwrap(), Vec::new(), "missing");
-    let id = |id| AdapterId::new(id).unwrap();
-    let answers = vec![
-        (id("claude-code"), ConsentState::Added),
-        (id("codex"), ConsentState::Never),
-    ];
-    store.save(&answers).unwrap();
-    assert_eq!(store.load().unwrap(), answers);
-    let hooks = JsonConsentStore::new(dir.path());
-    assert_eq!(hooks.load().unwrap(), Vec::new(), "the other answers");
-
-    let file = dir.path().join("agent-messaging-consent.json");
-    fs::write(&file, "{ not json").unwrap();
-    assert!(matches!(store.load(), Err(StoreError::Corrupt(_))));
-    let newer = r#"{"version": 2, "items": [{"adapter": "codex", "state": "added"}]}"#;
-    fs::write(&file, newer).unwrap();
-    assert_eq!(store.load().unwrap(), Vec::new(), "newer");
-}

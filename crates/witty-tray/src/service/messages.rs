@@ -52,6 +52,7 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
             | ServerMsg::Activity { .. }
             | ServerMsg::ActivityOutput { .. }
             | ServerMsg::ConsentRequest(_)
+            | ServerMsg::ConsentWithdrawn { .. }
             | ServerMsg::Raise { .. }
             | ServerMsg::OverviewRequest(_)
             | ServerMsg::Span { .. }

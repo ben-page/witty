@@ -164,6 +164,15 @@ impl Agents {
         self.service.resume_command(adapter, session)
     }
 
+    /// What the user types to start an agent of `adapter` again, if its agents exchange messages.
+    pub(crate) fn restart_command(
+        &self,
+        adapter: &AdapterId,
+        session: Option<&AgentSessionId>,
+    ) -> Option<Vec<String>> {
+        self.service.restart_command(adapter, session)
+    }
+
     /// Terminal `t` started: the host is told.
     pub(crate) fn started(
         &mut self,
@@ -365,6 +374,15 @@ impl Agents {
     /// `adapter`'s request was answered: no copy of it is kept.
     pub(crate) fn answered(&mut self, adapter: &AdapterId) {
         self.drop_adapter(adapter);
+    }
+
+    /// Another question about `adapter` takes the place of its request: no copy of that is kept.
+    /// Gives the window that shows it, if one does.
+    pub(crate) fn replaced(&mut self, adapter: &AdapterId) -> Option<WindowId> {
+        let asked = self.asked.iter().find(|a| a.adapter == *adapter);
+        let window = asked.map(|a| a.window);
+        self.drop_adapter(adapter);
+        window
     }
 
     /// Window `w` went: the requests asked of it and not answered are held

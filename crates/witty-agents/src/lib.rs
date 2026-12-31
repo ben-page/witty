@@ -70,6 +70,7 @@ mod hook_listener;
 mod hook_settings;
 mod host;
 mod jsonl;
+mod mcp_entry;
 mod paths;
 mod processes;
 mod service;
@@ -87,7 +88,8 @@ pub use control::{
 pub use generic::GenericAdapter;
 pub use hook_listener::{HOOK_LINE_MAX, hook_line};
 pub use host::{
-    AgentHost, AgentHostConfig, AgentHostError, CommandRunner, HostMessaging, SystemRunner,
+    AgentHost, AgentHostConfig, AgentHostError, CommandRunner, Heard, HostMessaging, SystemRunner,
+    Talk,
 };
 pub use processes::{SystemProcesses, system_ancestors};
 pub use service::{AgentCmd, AgentService};

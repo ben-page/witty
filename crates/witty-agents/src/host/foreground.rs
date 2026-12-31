@@ -120,6 +120,7 @@ impl HostThread {
             terminal,
             process: process.map(|(_, p)| p),
         });
+        self.report_restart(terminal);
     }
 
     /// Every tick: looks whether the agents that are not in front still run.

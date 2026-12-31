@@ -1,0 +1,131 @@
+//! The open agents and messages between them: when to ask about messages by itself, and which agents have to start again
+//! before they can use them.
+
+use witty_core::{AdapterId, AgentEvent, AskedIn, ConsentState, ForegroundProcess, TerminalId};
+
+use super::terminal::Terminal;
+use super::{HostThread, Registered};
+use crate::guard::guarded;
+
+impl HostThread {
+    /// The process of the agent of `id` that was opened last.
+    pub(super) fn newest_process(&self, id: &AdapterId) -> Option<ForegroundProcess> {
+        let of_kind = self.terminals.iter().filter_map(|(terminal, t)| {
+            let (adapter, p) = t.process?;
+            (self.adapters[adapter].id == *id).then_some((terminal, p))
+        });
+        let (_, p) = of_kind.max_by_key(|(terminal, _)| **terminal)?;
+        self.sample(p.pid)
+            .filter(|now| now.start_ticks == p.start_ticks)
+    }
+
+    /// Messages are on for `a`: tells the user what is left for them to do, and asks about the next kind.
+    pub(super) fn finish_turning_on(&mut self, a: &Registered) {
+        self.report_restarts(&a.id);
+        let left = self.terminals.values().filter(|t| t.needs_restart);
+        let left = left
+            .filter(|t| t.process.is_some_and(|(i, _)| self.adapters[i].id == a.id))
+            .count();
+        let sessions = match left {
+            0 => None,
+            1 => Some("1 open session needs".to_owned()),
+            n => Some(format!("{n} open sessions need")),
+        };
+        if let Some(sessions) = sessions {
+            self.notice(format!(
+                "Messages are on for {}. {sessions} a restart first: see the Messages page of the Overview.",
+                a.name
+            ));
+        }
+        self.offer_messages(None);
+    }
+
+    /// Asks about messages by itself, once there are two agents that could exchange them: about the kind of the agent
+    /// in `newest` first, if that is given. Each kind is asked about once in a run, and never after a "Never".
+    pub(super) fn offer_messages(&mut self, newest: Option<TerminalId>) {
+        let messages = &self.messages;
+        if messages.is_busy() || self.consent.is_asking(None) {
+            return;
+        }
+        // One of a kind that the user refused has no part in it.
+        let mut open: Vec<(TerminalId, usize)> = self
+            .terminals
+            .iter()
+            .filter_map(|(id, t)| Some((*id, t.local_agent()?)))
+            .filter(|(_, adapter)| {
+                let a = &self.adapters[*adapter];
+                a.messaging.is_some() && messages.state(&a.id) != Some(ConsentState::Never)
+            })
+            .collect();
+        if open.len() < 2 {
+            return;
+        }
+        open.sort_unstable_by_key(|(id, _)| (Some(*id) != newest, std::cmp::Reverse(*id)));
+        for (terminal, adapter) in open {
+            let a = self.adapters[adapter].clone();
+            if self.messages.on(&a.id) || self.messages.was_offered(&a.id) {
+                continue;
+            }
+            if self.put_question(&a, AskedIn::Terminal(terminal)).is_ok() {
+                self.messages.note_offer(a.id);
+                return;
+            }
+        }
+    }
+
+    /// Tells the server which agents of `id` have to start again.
+    pub(super) fn report_restarts(&mut self, id: &AdapterId) {
+        let of_kind = |t: &Terminal| t.process.is_some_and(|(i, _)| self.adapters[i].id == *id);
+        let terminals: Vec<TerminalId> = self
+            .terminals
+            .iter()
+            .filter(|(_, t)| of_kind(t))
+            .map(|(id, _)| *id)
+            .collect();
+        for terminal in terminals {
+            self.report_restart(terminal);
+        }
+    }
+
+    /// Tells the server whether `terminal`'s agent has to start again to use messages, if that changed.
+    pub(super) fn report_restart(&mut self, terminal: TerminalId) {
+        let Some(t) = self.terminals.get(&terminal) else {
+            return;
+        };
+        let needed = t.process.is_some_and(|(adapter, p)| {
+            self.is_too_old(&self.adapters[adapter], p.pid, p.start_ticks)
+        });
+        if let Some(t) = self.terminals.get_mut(&terminal)
+            && t.needs_restart != needed
+        {
+            t.needs_restart = needed;
+            self.sink
+                .event(AgentEvent::NeedsRestart { terminal, needed });
+        }
+    }
+
+    /// Whether the process of `a` that started at `start_ticks` began before messages were turned on, and nothing gave
+    /// it what it needs since.
+    fn is_too_old(&self, a: &Registered, pid: u32, start_ticks: u64) -> bool {
+        let answer = self.messages.answer(&a.id);
+        let Some(answer) = answer.filter(|a| a.state == ConsentState::Added) else {
+            return false;
+        };
+        let (Some(since), Some(now)) = (&answer.since, self.processes.now()) else {
+            return false;
+        };
+        if since.boot != now.boot || start_ticks >= since.ticks {
+            return false;
+        }
+        let reloading = self.messages.is_reloading(&a.id);
+        let reached = (answer.reloaded || reloading)
+            && self.sample(pid).is_some_and(|p| {
+                guarded("takes reload", || {
+                    Some(a.adapter.messaging()?.takes_reload(&p))
+                })
+                .flatten()
+                    == Some(true)
+            });
+        !reached
+    }
+}

@@ -371,7 +371,11 @@ impl Router {
             ClientMsg::ActivityOutput { term, entry } => {
                 self.activity_output(w, term.into(), entry);
             }
-            ClientMsg::Consent { adapter, choice } => self.consent(w, &adapter, choice),
+            ClientMsg::Consent {
+                adapter,
+                about,
+                choice,
+            } => self.consent(w, &adapter, about, choice),
             ClientMsg::Paste { term, text } => self.paste(w, term, &text),
             ClientMsg::PasteRaw { term, text } => self.paste_raw(w, term, &text),
             ClientMsg::DropPaths { term, text } => self.drop_paths(w, term, &text),
@@ -478,7 +482,7 @@ impl Router {
             ClientMsg::SetTerminalMessages { term, on } => {
                 self.set_terminal_messages(term.into(), on);
             }
-            ClientMsg::SetAgentMessages { adapter, on } => self.wish_messages(&adapter, on),
+            ClientMsg::SetAgentMessages { adapter, on } => self.wish_messages(w, &adapter, on),
             // Hello, Pace and FrameDone are handled by the client's threads,
             // Attach by the listener, and DesktopServices only from the tray
             // (`observer_command`); `command` handles the rest (`Sync`

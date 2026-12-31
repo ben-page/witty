@@ -16,6 +16,11 @@
 //! also lets presses through the closed dialog's layer, which egui still
 //! finds for one pass ([`let_presses_through`]).
 //!
+//! One dialog does take another's place: the question whether to turn on
+//! messages, called up on the Overview's Messages page, which is a dialog
+//! itself ([`ClientApp::ask_over_messages`]). The page comes back however the
+//! question closes, except on a reconnect.
+//!
 //! A dialog the user did not open (an agent or clipboard consent request
 //! or a restored terminal's held-command dialog)
 //! comes up while the user is typing for a terminal,
@@ -41,9 +46,11 @@ use std::time::Duration;
 
 use egui::{AreaState, Event, InputState, Key, LayerId, NUM_POINTER_BUTTONS, Order, PointerButton};
 
+use super::consent::ConsentDialog;
 use super::dialog_frame::modal_id;
 use super::{ClientApp, Dialog};
 use crate::ConnState;
+use witty_protocol::ConsentView;
 
 /// How long a dialog the user did not open takes no answer after it is
 /// first drawn, in seconds of egui's clock.
@@ -263,11 +270,54 @@ impl ClientApp {
             return false;
         }
         self.annotate_git_warning(&mut d);
+        self.put_dialog(d);
+        true
+    }
+
+    fn put_dialog(&mut self, d: Dialog) {
         self.dialog.arming = Arming::for_dialog(&d);
         self.dialog.dialog = Some(d);
         self.ctx
             .data_mut(|data| *data.get_temp_mut_or_default::<u64>(opening_id()) += 1);
-        true
+    }
+
+    /// Shows `v` in the place of the open Messages page if the user called it up there; gives it back otherwise.
+    pub(super) fn ask_over_messages(&mut self, v: ConsentView) -> Option<ConsentView> {
+        match self.dialog.dialog.take() {
+            Some(Dialog::Messages(page)) if page.waits_for(&v) && !self.upgrade.holds_input() => {
+                let mut c = ConsentDialog::new(v);
+                c.back = Some(page);
+                self.put_dialog(Dialog::Consent(c));
+                None
+            }
+            other => {
+                self.dialog.dialog = other;
+                Some(v)
+            }
+        }
+    }
+
+    /// Closes the open consent dialog, whose request its server took back: nothing is answered.
+    pub(super) fn close_withdrawn_dialog(&mut self) {
+        self.empty_slot(false);
+        self.repaint_for_waiting_consent();
+    }
+
+    /// Empties the slot, or shows the page again whose place its dialog took. `answered`: the user answered that, so the
+    /// page waits for no other question.
+    fn empty_slot(&mut self, answered: bool) {
+        let back = match self.dialog.as_mut() {
+            Some(Dialog::Consent(c)) => c.back.take(),
+            _ => None,
+        };
+        self.dialog.clear(&self.ctx);
+        if let Some(mut page) = back {
+            if answered {
+                page.stop_waiting();
+            }
+            self.put_dialog(Dialog::Messages(page));
+            self.ctx.request_repaint();
+        }
     }
 
     /// Whether the open dialog takes answers this frame; called once a
@@ -330,11 +380,11 @@ impl ClientApp {
                 self.send(q.answer(false));
             }
             Some(Dialog::Consent(c)) if self.conn_state() == Some(ConnState::Ready) => {
-                self.send(crate::consent::close_reply(&c.view.adapter));
+                self.send(crate::consent::close_reply(&c.view));
             }
             _ => {}
         }
-        self.dialog.clear(&self.ctx);
+        self.empty_slot(true);
         self.repaint_for_waiting_consent();
     }
 
@@ -345,7 +395,7 @@ impl ClientApp {
         if matches!(self.dialog.as_ref(), Some(Dialog::Settings(_))) {
             self.settings.keep_preview();
         }
-        self.dialog.clear(&self.ctx);
+        self.empty_slot(true);
         self.repaint_for_waiting_consent();
     }
 

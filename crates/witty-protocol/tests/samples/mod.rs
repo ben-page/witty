@@ -11,13 +11,13 @@
 
 use witty_protocol::{
     ActivityEntryView, AttachTo, AttentionView, BranchView, CaseMode, ClientEnv, ClientMsg,
-    ClientPrefs, CloseTarget, Color, ConsentChoice, ConsentView, ContextView,
-    CrashProtectionOffView, CursorShape, Direction, EncodedRow, EntryStateView, GitAnswer, GitOpen,
-    GitPageView, GitQuery, GitRefKind, HandoffRequest, KeyCode, KeyEvent, KeyKind, KeyName,
-    LaunchCwd, LaunchPlace, LaunchSpec, LayoutNode, LayoutView, LinkTargetView, LinkView, Modes,
-    MouseEvent, MouseKind, MouseMode, NotificationView, NotifySourceView, OccasionView,
-    OverviewRequest, OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace, PatternKind,
-    PlacedView, Pos, PosRange, ProgressView, Run, ScratchView, ScreenView, SearchFrom,
+    ClientPrefs, CloseTarget, Color, ConsentAbout, ConsentChoice, ConsentKindView, ConsentView,
+    ContextView, CrashProtectionOffView, CursorShape, Direction, EncodedRow, EntryStateView,
+    GitAnswer, GitOpen, GitPageView, GitQuery, GitRefKind, HandoffRequest, KeyCode, KeyEvent,
+    KeyKind, KeyName, LaunchCwd, LaunchPlace, LaunchSpec, LayoutNode, LayoutView, LinkTargetView,
+    LinkView, Modes, MouseEvent, MouseKind, MouseMode, NotificationView, NotifySourceView,
+    OccasionView, OverviewRequest, OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace,
+    PatternKind, PlacedView, Pos, PosRange, ProgressView, Run, ScratchView, ScreenView, SearchFrom,
     SearchOutcome, SearchQuery, ServerMsg, SessionId, SessionView, SpanKind, SplitDir, StatusView,
     Style, TabContentView, TabId, TabView, TermUpdate, TerminalId, TerminalView, UrgencyView,
     WindowId, WindowModeView, WireText, WorkspaceId, WorkspaceSummary, WorkspaceTarget,
@@ -580,6 +580,7 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
             "Consent",
             ClientMsg::Consent {
                 adapter: witty_protocol::WireText::cut("claude-code"),
+                about: ConsentAbout::Messages { question: 7 },
                 choice: ConsentChoice::NotNow,
             },
         ),
@@ -1240,6 +1241,10 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
     consent.path = witty_protocol::WireText::cut("/home/u/.claude/settings.json");
     consent.addition = witty_protocol::WireText::cut("{}");
     consent.summary = witty_protocol::WireText::cut("Witty can add hooks.");
+    consent.kind = ConsentKindView::Messages {
+        question: 7,
+        command: witty_protocol::WireText::cut("claude mcp add witty"),
+    };
     let mut unset = term_update();
     unset.cursor.shape = CursorShape::Unset;
     // Row starts unchanged since the session's last update of the terminal.
@@ -1554,6 +1559,13 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
             },
         ),
         ("AgentMessages", agent_messages()),
+        (
+            "ConsentWithdrawn",
+            ServerMsg::ConsentWithdrawn {
+                adapter: witty_protocol::WireText::cut("claude-code"),
+                about: ConsentAbout::Activity,
+            },
+        ),
     ];
     WireEnum {
         name: "ServerMsg",
@@ -1604,6 +1616,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
             ("ClipboardWrite", 43),
             ("QuickMatches", 44),
             ("AgentMessages", 45),
+            ("ConsentWithdrawn", 46),
         ],
         samples,
         labels: labels!(
@@ -1655,6 +1668,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
                 ServerMsg::ClipboardWrite { .. } => "ClipboardWrite",
                 ServerMsg::QuickMatches { .. } => "QuickMatches",
                 ServerMsg::AgentMessages { .. } => "AgentMessages",
+                ServerMsg::ConsentWithdrawn { .. } => "ConsentWithdrawn",
             ]
         ),
     }
@@ -1895,6 +1909,27 @@ wire_enum!(
         ("Add", 0, ConsentChoice::Add => ConsentChoice::Add),
         ("NotNow", 1, ConsentChoice::NotNow => ConsentChoice::NotNow),
         ("Never", 2, ConsentChoice::Never => ConsentChoice::Never),
+    ]
+);
+
+wire_enum!(
+    consent_kind_view,
+    ConsentKindView,
+    [
+        ("Activity", 0, ConsentKindView::Activity => ConsentKindView::Activity),
+        ("Messages", 1, ConsentKindView::Messages { .. } => ConsentKindView::Messages {
+            question: 7,
+            command: witty_protocol::WireText::cut("claude mcp add witty"),
+        }),
+    ]
+);
+
+wire_enum!(
+    consent_about,
+    ConsentAbout,
+    [
+        ("Activity", 0, ConsentAbout::Activity => ConsentAbout::Activity),
+        ("Messages", 1, ConsentAbout::Messages { .. } => ConsentAbout::Messages { question: 7 }),
     ]
 );
 

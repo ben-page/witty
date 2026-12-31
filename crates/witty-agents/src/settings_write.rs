@@ -1,6 +1,6 @@
-//! The consented write of an adapter's global integration into its settings file.
+//! The consented write into an agent's settings file: its global integration, and what messages between agents need.
 //!
-//! Runs only after the user chose Add in the consent dialog. The file is never left half
+//! Runs only after the user chose Add in the consent dialog, or turned messages off. The file is never left half
 //! written: the new contents go to a temp file beside it, synced, then renamed over it.
 
 use std::fs;
@@ -120,34 +120,83 @@ enum Undo {
     Leave,
 }
 
-/// Adds `integration` to the settings file at `path`.
+/// A change of a settings file, whose contents are `None` where it is absent.
+pub(crate) trait Change {
+    /// The new contents; `None` to leave the file as it is.
+    fn make(&self, current: Option<&[u8]>) -> Result<Option<Vec<u8>>, IntegrationError>;
+    /// Whether `current` has the change.
+    fn is_made(&self, current: Option<&[u8]>) -> bool;
+}
+
+/// Adding an adapter's global integration.
+struct Integrate<'a>(&'a dyn AgentIntegration);
+
+impl Change for Integrate<'_> {
+    fn make(&self, current: Option<&[u8]>) -> Result<Option<Vec<u8>>, IntegrationError> {
+        self.0.apply_integration(current).map(Some)
+    }
+
+    fn is_made(&self, current: Option<&[u8]>) -> bool {
+        self.0.integration_present(current)
+    }
+}
+
+/// Adds `integration` to the settings file at `path`, if that is still what the user was shown: see [`change`].
+///
+/// # Errors
+/// [`WriteError`].
+pub(crate) fn apply(
+    path: &Path,
+    integration: &dyn AgentIntegration,
+    offered: FileStamp,
+) -> Result<(), WriteError> {
+    change(path, &Integrate(integration), Some(offered))
+}
+
+/// Fails if [`change`] would refuse the settings file at `path` as it is now, whatever the change.
+///
+/// # Errors
+/// [`WriteError`].
+pub(crate) fn check(path: &Path, offered: FileStamp) -> Result<(), WriteError> {
+    let target = resolve(path)?;
+    let original = read_original(&target)?;
+    if original.map_or(FileStamp::absent(), |o| o.stamp) == offered {
+        Ok(())
+    } else {
+        Err(WriteError::ChangedSinceRead(target))
+    }
+}
+
+/// Makes `change` in the settings file at `path`. With `offered` the file has to be the one of that stamp.
 ///
 /// A symlinked file is followed and its target written (the symlink stays). The original bytes
 /// go to `<target>.witty-backup-<unix seconds>` first. The new contents keep the original's mode
 /// (a new file gets 0600), and are read back and checked with
-/// [`integration_present`](AgentIntegration::integration_present). A file that already has the
-/// integration is left as it is. The file is checked again just before the rename, and after a
+/// [`Change::is_made`]. A file that already has the change is left as it is. The file is checked again just before the rename, and after a
 /// good write only the newest three backups stay.
 ///
 /// # Errors
 /// [`WriteError`]. The original file is unchanged, except after a failed read-back: a file still
 /// holding what Witty wrote gets its original back (or, created by Witty, is removed), and one
 /// another writer changed meanwhile is left alone ([`AfterFailedVerify`]).
-pub(crate) fn apply(
+pub(crate) fn change(
     path: &Path,
-    integration: &dyn AgentIntegration,
-    offered: FileStamp,
+    change: &dyn Change,
+    offered: Option<FileStamp>,
 ) -> Result<(), WriteError> {
     let target = resolve(path)?;
     let original = read_original(&target)?;
     let read = original.as_ref().map_or(FileStamp::absent(), |o| o.stamp);
-    if read != offered {
+    if offered.is_some_and(|offered| read != offered) {
         return Err(WriteError::ChangedSinceRead(target));
     }
-    let new = guarded("apply integration", || {
-        integration.apply_integration(original.as_ref().map(|o| o.bytes.as_slice()))
+    let new = guarded("settings change", || {
+        change.make(original.as_ref().map(|o| o.bytes.as_slice()))
     })
     .ok_or(WriteError::AdapterPanicked)??;
+    let Some(new) = new else {
+        return Ok(());
+    };
     if original.as_ref().is_some_and(|o| o.bytes == new) {
         return Ok(());
     }
@@ -183,10 +232,7 @@ pub(crate) fn apply(
     })?;
     let reread = read_regular(&target, Symlink::Follow).ok();
     // A panic reads as "not there", so the file is put back like any failed read-back.
-    if guarded("integration present", || {
-        integration.integration_present(reread.as_deref())
-    }) == Some(true)
-    {
+    if guarded("settings change", || change.is_made(reread.as_deref())) == Some(true) {
         prune_backups(&target, backup.as_deref());
         return Ok(());
     }

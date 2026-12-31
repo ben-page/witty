@@ -62,10 +62,13 @@ impl MessagesUi {
 }
 
 impl ClientApp {
-    /// Whether something on screen shows messages: the Overview's page, or a panel.
+    /// Whether something on screen shows messages: the Overview's page, or a panel. The page keeps them while a question
+    /// has its place.
     fn needs_message_feed(&self) -> bool {
-        if matches!(self.dialog.as_ref(), Some(Dialog::Messages(_))) {
-            return true;
+        match self.dialog.as_ref() {
+            Some(Dialog::Messages(_)) => return true,
+            Some(Dialog::Consent(c)) if c.back.is_some() => return true,
+            _ => {}
         }
         let shows =
             |&(term, _): &(TerminalId, _)| self.mirror.panel_page(term) == PanelPage::Messages;

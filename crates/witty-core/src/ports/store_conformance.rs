@@ -1,5 +1,5 @@
 //! The contract every store port implementation must meet: [`SessionStore`], [`ConsentStore`],
-//! [`ClientStateStore`], [`LayoutStore`] and [`MailboxStore`].
+//! [`MessagingStore`], [`ClientStateStore`], [`LayoutStore`] and [`MailboxStore`].
 //!
 //! These are test helpers: they panic (assert) on a violation, which is their purpose. They exist under
 //! `cfg(test)` and the `conformance` feature, for adapter crates' own tests. The contract is the rustdoc on
@@ -24,8 +24,8 @@ use crate::time::{UnixMillis, UnixSeconds};
 use std::fmt::Debug;
 
 use super::{
-    ClientStateStore, ConsentState, ConsentStore, LayoutStore, MailboxStore, SessionStore,
-    StoreError,
+    ClientStateStore, ConsentState, ConsentStore, LayoutStore, MailboxStore, MessagingAnswer,
+    MessagingStore, ProcessClock, SessionStore, StoreError,
 };
 use crate::agent::{AdapterId, AgentSessionId};
 use crate::client_state::{
@@ -199,6 +199,47 @@ pub fn consent_store_conformance<S: ConsentStore>(
         ],
         vec![(id("codex"), ConsentState::Added)],
         vec![(id("codex"), ConsentState::Never)],
+    ];
+    check(
+        &|| store.load(),
+        &|v| store.save(v),
+        &Vec::new(),
+        &samples,
+        retention,
+    );
+}
+
+/// Asserts that the stores `new` makes meet the [`MessagingStore`] contract. See [`session_store_conformance`].
+///
+/// # Panics
+/// On any contract violation.
+pub fn messaging_store_conformance<S: MessagingStore>(
+    mut new: impl FnMut() -> S,
+    retention: Retention,
+) {
+    let store = new();
+    let answer = |id: &str, state| MessagingAnswer {
+        adapter: AdapterId::new(id).expect("valid adapter id"),
+        state,
+        since: None,
+        reloaded: false,
+        users_rules: Vec::new(),
+    };
+    let samples = vec![
+        vec![
+            answer("zeta", ConsentState::Never),
+            MessagingAnswer {
+                since: Some(ProcessClock {
+                    boot: "a \"boot\"".to_owned(),
+                    ticks: u64::MAX,
+                }),
+                reloaded: true,
+                users_rules: vec!["mcp__witty__list_agents".to_owned(), "\u{e9}\\".to_owned()],
+                ..answer("codex", ConsentState::Added)
+            },
+        ],
+        vec![answer("codex", ConsentState::Added)],
+        vec![answer("codex", ConsentState::Never)],
     ];
     check(
         &|| store.load(),
@@ -621,6 +662,32 @@ mod tests {
     #[should_panic(expected = "must load exactly what was saved, in order")]
     fn a_consent_store_that_reorders_is_caught() {
         consent_store_conformance(|| SortingConsent(Mutex::new(Vec::new())), Retention::Keeps);
+    }
+
+    /// A store of the answers about messages that keeps the answer alone.
+    struct ForgetfulMessaging(Mutex<Vec<MessagingAnswer>>);
+
+    impl MessagingStore for ForgetfulMessaging {
+        fn load(&self) -> Result<Vec<MessagingAnswer>, StoreError> {
+            Ok(self.0.lock().unwrap().clone())
+        }
+        fn save(&self, answers: &[MessagingAnswer]) -> Result<(), StoreError> {
+            let mut kept = answers.to_vec();
+            for a in &mut kept {
+                a.since = None;
+            }
+            *self.0.lock().unwrap() = kept;
+            Ok(())
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "must load exactly what was saved, in order")]
+    fn a_messaging_store_that_forgets_a_time_is_caught() {
+        messaging_store_conformance(
+            || ForgetfulMessaging(Mutex::new(Vec::new())),
+            Retention::Keeps,
+        );
     }
 
     /// A client state store that cannot load when new.

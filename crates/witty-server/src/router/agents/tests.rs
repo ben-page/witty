@@ -4,7 +4,8 @@
 
 use witty_core::{AdapterId, AgentEvent, GlobalIntegration, TerminalId, WindowId, WorkspaceId};
 use witty_protocol::{
-    AttachTo, ClientMsg, ConsentChoice, ConsentView, ServerMsg, WireText, WorkspaceTarget,
+    AttachTo, ClientMsg, ConsentAbout, ConsentChoice, ConsentView, ServerMsg, WireText,
+    WorkspaceTarget,
 };
 
 use std::path::Path;
@@ -62,6 +63,7 @@ fn answer(h: &mut RouterHarness, n: u64, adapter: &str, choice: ConsentChoice) {
         n,
         ClientMsg::Consent {
             adapter: WireText::cut(adapter),
+            about: ConsentAbout::Activity,
             choice,
         },
         at(0),
@@ -377,6 +379,15 @@ impl AgentService for Recorder {
         Some(vec!["claude".into(), format!("--resume={session}")])
     }
 
+    fn restart_command(
+        &self,
+        _: &AdapterId,
+        session: Option<&AgentSessionId>,
+    ) -> Option<Vec<String>> {
+        let session = session.map_or("none", AgentSessionId::as_str);
+        Some(vec!["again".into(), session.to_owned()])
+    }
+
     fn listen_control(&self, _: &Path, _: Arc<dyn ControlSink>) -> bool {
         self.1.store(true, Ordering::SeqCst);
         false
@@ -606,6 +617,7 @@ fn the_command_recorder_meets_the_agent_service_contract() {
         dir.path(),
         &ExpectedService {
             resume: Some(vec!["claude".into(), "--resume=s-42".into()]),
+            restart: Some(vec!["again".into(), "s-42".into()]),
             ..ExpectedService::default()
         },
     );

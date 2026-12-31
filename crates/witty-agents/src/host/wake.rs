@@ -16,8 +16,8 @@ use std::time::Duration;
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use witty_core::messaging::AgentProcess;
 use witty_core::{
-    AdapterId, AgentEvent, AgentSessionId, ConsentState, ConsentStore, MESSAGE_NOTICE, StoreError,
-    TerminalId, WakeId,
+    AdapterId, AgentEvent, AgentSessionId, MESSAGE_NOTICE, MessagingAnswer, MessagingStore,
+    StoreError, TerminalId, WakeId,
 };
 
 use super::command::{CommandRunner, SystemRunner};
@@ -29,8 +29,8 @@ use crate::guard::guarded;
 pub(super) const WAKE_LIMIT: Duration = Duration::from_secs(10);
 /// Most commands that run at once, each for another terminal.
 const MAX_RUNNING: usize = 4;
-/// The name of a thread that runs a command.
-const THREAD_NAME: &str = "witty-agents-wake";
+/// The name of a thread that runs an agent's commands.
+pub(super) const THREAD_NAME: &str = "witty-agents-wake";
 /// What a command has from the agent's own process beside the variables its adapter names: they tell where the agent's
 /// programs and files are.
 const FROM_THE_AGENT: [&str; 2] = ["PATH", "HOME"];
@@ -39,10 +39,10 @@ const OWN_PREFIX: &str = "WITTY_";
 
 /// What the host needs for messages between agents.
 pub struct HostMessaging {
-    /// The user's answers: messages are on for an adapter with a stored [`ConsentState::Added`] and off for every other
-    /// one. The host only loads them.
-    pub consent: Box<dyn ConsentStore>,
-    /// Runs the commands that wake agents.
+    /// The user's answers: messages are on for an adapter with a stored [`Added`](witty_core::ConsentState::Added) and off for every other
+    /// one.
+    pub consent: Box<dyn MessagingStore>,
+    /// Runs the commands that wake agents and that change their configuration.
     pub runner: Arc<dyn CommandRunner>,
     /// The server's environment. A command gets it without Witty's own variables, and with the agent process's values
     /// where that has its own.
@@ -67,12 +67,12 @@ impl HostMessaging {
 /// The user was never asked.
 struct NoAnswers;
 
-impl ConsentStore for NoAnswers {
-    fn load(&self) -> Result<Vec<(AdapterId, ConsentState)>, StoreError> {
+impl MessagingStore for NoAnswers {
+    fn load(&self) -> Result<Vec<MessagingAnswer>, StoreError> {
         Ok(Vec::new())
     }
 
-    fn save(&self, _: &[(AdapterId, ConsentState)]) -> Result<(), StoreError> {
+    fn save(&self, _: &[MessagingAnswer]) -> Result<(), StoreError> {
         Ok(())
     }
 }
@@ -128,6 +128,17 @@ impl Wakes {
         }
     }
 
+    /// The server's environment without what is Witty's own.
+    pub(super) fn own_env(&self) -> Vec<(String, String)> {
+        let mut env = self.env.clone();
+        env.retain(|(k, _)| !k.starts_with(OWN_PREFIX));
+        env
+    }
+
+    pub(super) fn runner(&self) -> Arc<dyn CommandRunner> {
+        Arc::clone(&self.runner)
+    }
+
     /// Where the commands that ended arrive, for [`HostThread::on_woken`].
     pub(super) fn done(&self) -> Receiver<Done> {
         self.done.1.clone()
@@ -160,7 +171,7 @@ impl Wakes {
 }
 
 /// An update can remove the file that the agent was started from: then the program's name alone, to look it up.
-fn use_what_is_there(argv: &mut [String]) {
+pub(super) fn use_what_is_there(argv: &mut [String]) {
     let Some(program) = argv.first_mut() else {
         return;
     };
@@ -186,30 +197,6 @@ enum Aim {
     Gone,
 }
 
-/// The adapters for which the user let agents exchange messages.
-pub(super) fn allowed(store: &dyn ConsentStore) -> Vec<AdapterId> {
-    let answers = store.load().unwrap_or_else(|e| {
-        tracing::warn!(error = %e, "the answers about agent messages are not loaded; they stay off");
-        Vec::new()
-    });
-    answers
-        .into_iter()
-        .filter(|(_, state)| *state == ConsentState::Added)
-        .map(|(id, _)| id)
-        .collect()
-}
-
-/// Keeps in `store` that the user turned messages off for `id`, unless they are off there.
-fn remember_off(store: &dyn ConsentStore, id: &AdapterId) -> Result<(), StoreError> {
-    let mut answers = store.load()?;
-    let on = |(a, state): &&mut (AdapterId, ConsentState)| a == id && *state == ConsentState::Added;
-    let Some((_, state)) = answers.iter_mut().find(on) else {
-        return Ok(());
-    };
-    *state = ConsentState::Never;
-    store.save(&answers)
-}
-
 impl HostThread {
     /// Tells the server which agents can exchange messages, and which may.
     pub(super) fn announce_messaging(&self) {
@@ -218,45 +205,25 @@ impl HostThread {
         }
     }
 
-    fn announce_messaging_of(&self, a: &Registered) {
+    pub(super) fn announce_messaging_of(&self, a: &Registered) {
         if let Some((caller, waits)) = a.messaging {
             self.sink.event(AgentEvent::Messaging {
                 adapter: a.id.clone(),
                 name: a.name.clone(),
-                on: self.messaging_on.contains(&a.id),
+                on: self.messages.on(&a.id),
                 caller,
                 waits,
             });
         }
     }
 
-    /// The user turned messages on or off for the agents of `id`. Nothing here can turn them on: that changes the
-    /// agent's settings, which the user has to see and allow first.
-    ///
-    /// Off is saved whenever the store says otherwise, also if they were off here: the last save may have failed. The
-    /// wakes that wait are dropped without a word, as the server forgets them when it hears that messages are off.
-    pub(super) fn set_messaging(&mut self, id: &AdapterId, on: bool) {
-        let Some(index) = self.adapters.iter().position(|a| a.id == *id) else {
-            tracing::warn!(adapter = %id, "messages for an unknown adapter ignored");
-            return;
-        };
-        let a = &self.adapters[index];
-        if !on {
-            self.messaging_on.retain(|other| other != id);
-            let terminals = &self.terminals;
-            self.wakes.waiting.retain(|j| {
-                let named = terminals.get(&j.terminal).and_then(|t| t.named.as_ref());
-                named.is_none_or(|n| n.adapter != index)
-            });
-            if let Err(e) = remember_off(&*self.messaging_consent, id) {
-                tracing::warn!(adapter = %id, error = %e, "messages turned off, but not saved");
-                self.sink.event(AgentEvent::Notice(format!(
-                    "Could not save that messages are off for {}; they may be on again after the server restarts: {e}",
-                    a.name
-                )));
-            }
-        }
-        self.announce_messaging_of(a);
+    /// Drops the wakes that wait for agents of `id`.
+    pub(super) fn drop_wakes(&mut self, id: &AdapterId) {
+        let (terminals, adapters) = (&self.terminals, &self.adapters);
+        self.wakes.waiting.retain(|j| {
+            let named = terminals.get(&j.terminal).and_then(|t| t.named.as_ref());
+            named.is_none_or(|n| adapters[n.adapter].id != *id)
+        });
     }
 
     /// Messages wait for `session` in `terminal`, says `wake`.
@@ -326,7 +293,7 @@ impl HostThread {
             Aim::There { adapter, process } => {
                 let a = &self.adapters[adapter];
                 // Turned off since it was asked for: the server forgets it too.
-                if a.messaging.is_none() || self.messaging_on.contains(&a.id) {
+                if a.messaging.is_none() || self.messages.on(&a.id) {
                     self.start_wake(job, adapter, process);
                 }
             }
@@ -367,8 +334,7 @@ impl HostThread {
         a: &Registered,
         process: Option<&witty_core::ForegroundProcess>,
     ) -> Vec<(String, String)> {
-        let mut env = self.wakes.env.clone();
-        env.retain(|(k, _)| !k.starts_with(OWN_PREFIX));
+        let mut env = self.wakes.own_env();
         let Some(p) = process else {
             return env;
         };

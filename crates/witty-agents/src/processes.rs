@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use witty_core::messaging::AgentProcess;
-use witty_core::{ForegroundProcess, ProcessLookup};
+use witty_core::{ForegroundProcess, ProcessClock, ProcessLookup};
 
 use crate::control::{Ancestor, Ancestors};
 
@@ -51,6 +51,12 @@ impl ProcessLookup for SystemProcesses {
     fn open_files(&self, pid: u32, dirs: &[String]) -> Vec<String> {
         let dirs: Vec<_> = dirs.iter().map(PathBuf::from).collect();
         self.proc.open_files(pid, &dirs)
+    }
+
+    fn now(&self) -> Option<ProcessClock> {
+        self.proc
+            .moment()
+            .map(|(boot, ticks)| ProcessClock { boot, ticks })
     }
 
     fn env_var(&self, pid: u32, name: &str) -> Option<String> {

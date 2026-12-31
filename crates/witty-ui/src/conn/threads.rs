@@ -228,6 +228,7 @@ pub(super) fn handle(msg: ServerMsg, shared: &Shared, incoming: &Sender<Incoming
         | ServerMsg::Activity { .. }
         | ServerMsg::ActivityOutput { .. }
         | ServerMsg::ConsentRequest(_)
+        | ServerMsg::ConsentWithdrawn { .. }
         | ServerMsg::TerminalNotification(_)
         | ServerMsg::Overview(_)
         | ServerMsg::Raise { .. }

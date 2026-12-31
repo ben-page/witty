@@ -156,6 +156,8 @@ macro_rules! every_enum {
         $check(&samples::progress_view());
         $check(&samples::entry_state_view());
         $check(&samples::consent_choice());
+        $check(&samples::consent_kind_view());
+        $check(&samples::consent_about());
         $check(&samples::notify_source_view());
         $check(&samples::urgency_view());
         $check(&samples::occasion_view());

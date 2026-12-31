@@ -2,7 +2,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::*;
-use crate::agent::{AdapterId, GlobalIntegration, IntegrationError};
+use crate::agent::{
+    AdapterId, AfterSetup, AgentMessaging, AgentSessionId, CallerId, ForegroundProcess,
+    GlobalIntegration, IntegrationError, MessagingSettings, MessagingSetup, SetupCommands,
+    SetupEntry,
+};
 
 struct Quiet;
 struct QuietMonitor;
@@ -83,6 +87,14 @@ enum Flaw {
     WakeTakesAnyId,
     /// It says that it waits, and has a command all the same.
     WakesAWaiter,
+    /// `setup` puts the agent's name into a command.
+    SetupNamesTheAgent,
+    /// `setup_entry` takes every entry for Witty's.
+    TakesEveryEntry,
+    /// `restart` puts any session id on the command line.
+    RestartTakesAnyId,
+    /// What `settings` removes leaves a part behind.
+    RemovesHalf,
 }
 
 struct Flawed {
@@ -206,6 +218,94 @@ impl AgentMessaging for Flawed {
             argv.push(p.name.clone());
         }
         Some(argv)
+    }
+    fn setup(&self, process: Option<&ForegroundProcess>) -> Option<MessagingSetup> {
+        let command = |word: &str| {
+            let mut argv = vec!["agent".to_owned(), word.to_owned(), "witty".to_owned()];
+            if let Some(p) = process
+                && self.flaw == Flaw::SetupNamesTheAgent
+            {
+                argv.push(p.name.clone());
+            }
+            argv
+        };
+        Some(MessagingSetup {
+            commands: SetupCommands {
+                add: command("add"),
+                check: command("get"),
+                remove: command("remove"),
+            },
+            settings: Some(GlobalIntegration {
+                path: "/no/such/settings".into(),
+                addition: "wait\nrule".into(),
+                summary: "Witty adds two words.".into(),
+            }),
+            after: AfterSetup::Nothing,
+        })
+    }
+    fn setup_entry(&self, _: &str) -> SetupEntry {
+        if self.flaw == Flaw::TakesEveryEntry {
+            SetupEntry::Stale
+        } else {
+            SetupEntry::Other
+        }
+    }
+    fn settings(&self) -> Option<&dyn MessagingSettings> {
+        Some(self)
+    }
+    fn restart(&self, session: Option<&AgentSessionId>) -> Vec<String> {
+        let safe = |s: &&AgentSessionId| {
+            self.flaw == Flaw::RestartTakesAnyId || !s.as_str().starts_with('-')
+        };
+        let id = session.filter(safe).map(ToString::to_string);
+        ["agent".to_owned()].into_iter().chain(id).collect()
+    }
+}
+
+/// The lines messages need, in a file of one word per line.
+const NEEDED: [&str; 2] = ["wait", "rule"];
+
+fn words(current: &[u8]) -> Result<Vec<String>, IntegrationError> {
+    if current.contains(&b' ') || current.contains(&b'[') {
+        return Err(IntegrationError::Unparsable("not one word per line".into()));
+    }
+    let text = String::from_utf8_lossy(current);
+    Ok(text.lines().map(str::to_owned).collect())
+}
+
+fn file(words: &[String]) -> Vec<u8> {
+    words.iter().fold(Vec::new(), |mut out, w| {
+        out.extend_from_slice(w.as_bytes());
+        out.push(b'\n');
+        out
+    })
+}
+
+impl MessagingSettings for Flawed {
+    fn add(&self, current: Option<&[u8]>) -> Result<Vec<u8>, IntegrationError> {
+        let mut words = words(current.unwrap_or_default())?;
+        for needed in NEEDED {
+            if !words.iter().any(|w| w == needed) {
+                words.push(needed.to_owned());
+            }
+        }
+        Ok(file(&words))
+    }
+    fn is_added(&self, current: Option<&[u8]>) -> bool {
+        current.is_some_and(|c| self.add(Some(c)).is_ok_and(|new| new == c))
+    }
+    fn users_rules(&self, _: Option<&[u8]>, _: &[String]) -> Vec<String> {
+        Vec::new()
+    }
+    fn remove(&self, current: &[u8], keep: &[String]) -> Result<Vec<u8>, IntegrationError> {
+        let mut words = words(current)?;
+        if self.flaw == Flaw::RemovesHalf {
+            // One line each time.
+            words.pop();
+            return Ok(file(&words));
+        }
+        words.retain(|w| !NEEDED.contains(&w.as_str()) || keep.contains(w));
+        Ok(file(&words))
     }
 }
 
@@ -376,6 +476,30 @@ fn a_wake_with_any_id_fails_conformance() {
 #[should_panic(expected = "waits has no command")]
 fn a_wake_of_an_agent_that_waits_fails_conformance() {
     adapter_conformance(&flawed(Flaw::WakesAWaiter), &[]);
+}
+
+#[test]
+#[should_panic(expected = "nothing of an agent's")]
+fn a_setup_with_a_name_fails_conformance() {
+    adapter_conformance(&flawed(Flaw::SetupNamesTheAgent), &[]);
+}
+
+#[test]
+#[should_panic(expected = "must be left alone")]
+fn a_setup_that_takes_every_entry_fails_conformance() {
+    adapter_conformance(&flawed(Flaw::TakesEveryEntry), &[]);
+}
+
+#[test]
+#[should_panic(expected = "must not be on it")]
+fn a_restart_with_any_id_fails_conformance() {
+    adapter_conformance(&flawed(Flaw::RestartTakesAnyId), &[]);
+}
+
+#[test]
+#[should_panic(expected = "removing twice must change nothing")]
+fn a_removal_that_leaves_a_part_fails_conformance() {
+    adapter_conformance(&flawed(Flaw::RemovesHalf), &[]);
 }
 
 /// Asks to read [`AskAgain::PATH`] as it starts and again on every answer to that read,

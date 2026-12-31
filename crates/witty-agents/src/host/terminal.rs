@@ -66,6 +66,10 @@ pub(super) enum HookSource {
 
 /// What the host knows about one terminal.
 #[derive(Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is a fact by itself, not one state"
+)]
 pub(super) struct Terminal {
     pub(super) cwd: Option<String>,
     pub(super) profile_adapter: Option<AdapterId>,
@@ -92,6 +96,8 @@ pub(super) struct Terminal {
     pub(super) agent: Option<Agent>,
     /// The agent's process as last reported, with its adapter. It outlives `agent` while the agent is stopped.
     pub(super) process: Option<(usize, AgentProcess)>,
+    /// Whether the sink was told that the agent has to start again before it can use messages.
+    pub(super) needs_restart: bool,
     /// The last session its monitor named, for a wake.
     pub(super) named: Option<Named>,
     /// Activity survives an agent's exit until the next monitor starts.
@@ -102,6 +108,12 @@ pub(super) struct Terminal {
 }
 
 impl Terminal {
+    /// The adapter of the agent that runs here, on this machine.
+    pub(super) fn local_agent(&self) -> Option<usize> {
+        let agent = self.agent.as_ref()?;
+        agent.latest.is_local().then_some(agent.adapter)
+    }
+
     /// Ends the terminal's monitor and drops the inputs it had waiting.
     pub(super) fn end_monitor(&mut self) {
         self.agent = None;

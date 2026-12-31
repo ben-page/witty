@@ -6,6 +6,14 @@ use witty_core::IntegrationError;
 /// Every Witty hook command contains this text; it marks Witty's entries in a settings file.
 pub(crate) const HOOK_MARKER: &str = "witty-server hook";
 
+/// How a guarded hook command ends, after the hook client's arguments.
+const GUARD_END: &str = "; exit 0' 'witty-server hook'";
+
+/// The hook client's option that makes it wait for a message.
+pub(crate) const WAIT_ARG: &str = "--wait";
+/// How long the waiting hook may run, in seconds: a week, the longest that Claude Code is known to take.
+const WAIT_TIMEOUT_SECS: u32 = 604_800;
+
 /// An adapter's hook events and optional matchers in registration order.
 pub(crate) type HookEvents = &'static [(&'static str, Option<&'static str>)];
 
@@ -62,9 +70,25 @@ pub(crate) fn guarded_hook_command(hook_command: &[String]) -> Option<String> {
 
 /// Run `command` for each of `events`, or register no events when there is no command.
 pub(crate) fn hooks_block(events: HookEvents, command: Option<&str>) -> Value {
+    let entry =
+        command.map(|command| json!({"type": "command", "command": command, "async": true}));
+    block(events, entry)
+}
+
+/// Run the waiting hook `command` for each of `events`: it may run for a week, and its exit code 2 wakes the agent.
+pub(crate) fn waiting_hooks_block(events: HookEvents, command: &str) -> Value {
+    let entry = json!({
+        "type": "command",
+        "command": command,
+        "asyncRewake": true,
+        "timeout": WAIT_TIMEOUT_SECS,
+    });
+    block(events, Some(entry))
+}
+
+fn block(events: HookEvents, entry: Option<Value>) -> Value {
     let mut hooks = Map::new();
-    if let Some(command) = command {
-        let entry = json!({"type": "command", "command": command, "async": true});
+    if let Some(entry) = entry {
         for &(event, matcher) in events {
             let group = match matcher {
                 Some(m) => json!({"matcher": m, "hooks": [entry.clone()]}),
@@ -77,7 +101,7 @@ pub(crate) fn hooks_block(events: HookEvents, command: Option<&str>) -> Value {
 }
 
 /// Parses a settings file; absent or blank is an empty object.
-fn parse_settings(current: Option<&[u8]>) -> Result<Value, IntegrationError> {
+pub(crate) fn parse_settings(current: Option<&[u8]>) -> Result<Value, IntegrationError> {
     let root = match current {
         None => Value::Object(Map::new()),
         Some(b) if b.iter().all(u8::is_ascii_whitespace) => Value::Object(Map::new()),
@@ -92,6 +116,31 @@ fn parse_settings(current: Option<&[u8]>) -> Result<Value, IntegrationError> {
     }
 }
 
+/// What one of Witty's hook entries is for. The user is asked about each by itself, so each is changed by itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HookKind {
+    /// It reports what the agent does.
+    Activity,
+    /// It waits for a message.
+    Waiting,
+}
+
+/// What `h` is for, if it is Witty's: the arguments of the hook client in its command tell.
+fn kind_of(h: &Value) -> Option<HookKind> {
+    if !is_witty_entry(h) {
+        return None;
+    }
+    let script = command_of(h)?.strip_suffix(GUARD_END);
+    let waits = script
+        .and_then(|s| s.strip_suffix(WAIT_ARG))
+        .is_some_and(|s| s.ends_with(' '));
+    Some(if waits {
+        HookKind::Waiting
+    } else {
+        HookKind::Activity
+    })
+}
+
 /// A guarded handler carries the marker as the script's final argument.
 /// Also recognise the older direct invocation. A user command that merely
 /// quotes the marker (for example, a logger) must survive the merge.
@@ -100,13 +149,20 @@ fn is_witty_entry(h: &Value) -> bool {
         return false;
     };
     if command.starts_with(r#"sh -c '[ -n "$WITTY_HOOK_SOCKET" ] && [ -x ""#)
-        && command.ends_with("; exit 0' 'witty-server hook'")
+        && command.ends_with(GUARD_END)
     {
         return true;
     }
     command.strip_suffix(HOOK_MARKER).is_some_and(|dir| {
         dir.is_empty() || (dir.starts_with('/') && dir.ends_with('/') && shell_word(dir) == dir)
     })
+}
+
+/// What of an entry says what runs and how. Anything else in it is the user's.
+const ENTRY_FIELDS: [&str; 4] = ["command", "timeout", "asyncRewake", "async"];
+
+fn same_entry(a: &Value, b: &Value) -> bool {
+    ENTRY_FIELDS.iter().all(|f| a.get(f) == b.get(f))
 }
 
 fn command_of(h: &Value) -> Option<&str> {
@@ -116,11 +172,12 @@ fn command_of(h: &Value) -> Option<&str> {
 /// Brings one event's matcher groups up to date with Witty's `entry`; returns whether anything
 /// changed.
 ///
-/// The first Witty entry is kept if its command is exactly `entry`'s, else replaced by `entry` in
-/// place; later Witty entries are dropped, and a group they leave empty goes too. With no Witty
-/// entry, `add_groups` are appended. User entries and their order are never touched.
+/// The first Witty entry of `entry`'s kind is kept if it is the same ([`same_entry`]), else replaced by
+/// `entry` in place; later ones of its kind are dropped, and a group they leave empty goes too. With
+/// none, `add_groups` are appended. User entries, Witty's of the other kind and the order of all are
+/// never touched.
 fn merge_event(existing: &mut Vec<Value>, entry: &Value, add_groups: &[Value]) -> bool {
-    let command = command_of(entry);
+    let kind = kind_of(entry);
     let mut seen = false;
     let mut changed = false;
     existing.retain_mut(|group| {
@@ -129,7 +186,7 @@ fn merge_event(existing: &mut Vec<Value>, entry: &Value, add_groups: &[Value]) -
         };
         let before = hooks.len();
         hooks.retain_mut(|h| {
-            if !is_witty_entry(h) {
+            if kind_of(h) != kind {
                 return true;
             }
             if seen {
@@ -137,7 +194,7 @@ fn merge_event(existing: &mut Vec<Value>, entry: &Value, add_groups: &[Value]) -
                 return false;
             }
             seen = true;
-            if command_of(h) != command {
+            if !same_entry(h, entry) {
                 *h = entry.clone();
                 changed = true;
             }
@@ -152,8 +209,56 @@ fn merge_event(existing: &mut Vec<Value>, entry: &Value, add_groups: &[Value]) -
     changed
 }
 
+/// Whether `root` has a waiting hook of Witty's.
+pub(crate) fn has_waiting_hook(root: &Value) -> bool {
+    let events = root.get("hooks").and_then(Value::as_object);
+    let groups = events
+        .into_iter()
+        .flat_map(Map::values)
+        .filter_map(Value::as_array)
+        .flatten();
+    groups
+        .filter_map(|g| g.get("hooks").and_then(Value::as_array))
+        .flatten()
+        .any(|h| kind_of(h) == Some(HookKind::Waiting))
+}
+
+/// Removes Witty's waiting hooks from every event of `root`, and what they leave empty.
+pub(crate) fn remove_waiting_hooks(root: &mut Value) {
+    let Some(root) = root.as_object_mut() else {
+        return;
+    };
+    let Some(events) = root.get_mut("hooks").and_then(Value::as_object_mut) else {
+        return;
+    };
+    let mut emptied = Vec::new();
+    for (event, groups) in events.iter_mut() {
+        let Some(groups) = groups.as_array_mut() else {
+            continue;
+        };
+        let before = groups.len();
+        groups.retain_mut(|group| {
+            let Some(hooks) = group.get_mut("hooks").and_then(Value::as_array_mut) else {
+                return true;
+            };
+            let before = hooks.len();
+            hooks.retain(|h| kind_of(h) != Some(HookKind::Waiting));
+            hooks.len() == before || !hooks.is_empty()
+        });
+        if groups.is_empty() && before > 0 {
+            emptied.push(event.clone());
+        }
+    }
+    for event in &emptied {
+        events.shift_remove(event);
+    }
+    if events.is_empty() && !emptied.is_empty() {
+        root.shift_remove("hooks");
+    }
+}
+
 /// Merges the settings block `addition` into `root`; returns whether anything changed.
-fn merge_value(root: &mut Value, addition: &str) -> Result<bool, IntegrationError> {
+pub(crate) fn merge_value(root: &mut Value, addition: &str) -> Result<bool, IntegrationError> {
     let add: Value = serde_json::from_str(addition)
         .map_err(|e| IntegrationError::Unsupported(format!("addition: {e}")))?;
     let Some(add_hooks) = add.get("hooks").and_then(Value::as_object) else {
@@ -204,9 +309,9 @@ fn merge_value(root: &mut Value, addition: &str) -> Result<bool, IntegrationErro
 
 /// Merges the settings block `addition` into the settings file `current` (`None`: absent).
 ///
-/// For each event, Witty's entry (recognised by [`HOOK_MARKER`]) is kept when its command is
-/// exactly the current one and replaced in place when it differs (a stale path); duplicates are
-/// dropped; with none, Witty's matcher groups are appended after the user's. User entries and
+/// For each event, Witty's entry of the same kind (recognised by [`HOOK_MARKER`] and its arguments) is
+/// kept when it is exactly the current one and replaced in place when it differs (a stale path);
+/// duplicates are dropped; with none, Witty's matcher groups are appended after the user's. User entries and
 /// their order are kept, so merging twice changes nothing. Key order is kept and the result is
 /// pretty-printed with a 2-space indent and a trailing newline. Numbers are re-serialised: their
 /// value is kept, not their text (`1.0e3` becomes `1000.0`).
@@ -221,7 +326,12 @@ pub(crate) fn merge_hooks_json(
 ) -> Result<Vec<u8>, IntegrationError> {
     let mut root = parse_settings(current)?;
     merge_value(&mut root, addition)?;
-    let mut out = serde_json::to_vec_pretty(&root)
+    settings_text(&root)
+}
+
+/// The settings file that holds `root`.
+pub(crate) fn settings_text(root: &Value) -> Result<Vec<u8>, IntegrationError> {
+    let mut out = serde_json::to_vec_pretty(root)
         .map_err(|e| IntegrationError::Unsupported(e.to_string()))?;
     out.push(b'\n');
     Ok(out)

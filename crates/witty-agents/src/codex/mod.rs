@@ -14,6 +14,7 @@ mod index;
 mod interrupt;
 mod messaging;
 mod process;
+pub(crate) mod reload;
 mod rollout;
 
 #[cfg(test)]
@@ -35,6 +36,8 @@ const SESSIONS: &str = "sessions";
 pub struct CodexAdapter {
     hook_argv: Vec<String>,
     home: Option<PathBuf>,
+    /// The folder that has Witty's runtime folder, if that is not where a program without variables looks.
+    runtime_dir: Option<String>,
 }
 
 impl CodexAdapter {
@@ -44,7 +47,16 @@ impl CodexAdapter {
         Self {
             hook_argv: Vec::new(),
             home: home.and_then(|p| crate::paths::lexical(p.to_str()?)),
+            runtime_dir: None,
         }
+    }
+
+    /// The folder that has Witty's runtime folder, `XDG_RUNTIME_DIR`, for a server whose folder is not the usual one.
+    /// The entry for its MCP server names it then: Codex gives an MCP server none of its environment.
+    #[must_use]
+    pub fn with_runtime_dir(mut self, dir: Option<String>) -> Self {
+        self.runtime_dir = dir;
+        self
     }
 
     /// Enable global hook setup with the server's hook client argv before the

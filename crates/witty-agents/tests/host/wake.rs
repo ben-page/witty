@@ -3,17 +3,17 @@
 use std::cell::Cell;
 use std::fs;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
 use witty_agents::{
     AgentCmd, AgentHost, AgentHostConfig, ClaudeCodeAdapter, ClaudeConfig, CodexAdapter,
-    CommandRunner, GenericAdapter, HostMessaging, SystemRunner,
+    CommandRunner, GenericAdapter, Heard, HostMessaging, SystemRunner, Talk,
 };
 use witty_core::{
-    AdapterId, AgentAdapter, AgentEvent, AgentSessionId, CallerId, ConsentState, ConsentStore,
-    ForegroundProcess, MESSAGE_NOTICE, StoreError, WakeId,
+    AdapterId, AgentAdapter, AgentEvent, AgentSessionId, CallerId, ConsentState, ForegroundProcess,
+    MESSAGE_NOTICE, MessagingAnswer, MessagingStore, StoreError, WakeId,
 };
 
 use crate::support::*;
@@ -69,6 +69,25 @@ impl CommandRunner for Asks {
         // A test that ended answers no more.
         answered.recv().unwrap_or_else(|_| Err("gone".into()))
     }
+
+    fn ask(
+        &self,
+        argv: &[String],
+        _: &[(String, String)],
+        _: Duration,
+    ) -> Result<Option<String>, String> {
+        Err(format!("a wake asks nothing: {argv:?}"))
+    }
+
+    fn talk(
+        &self,
+        argv: &[String],
+        _: &[(String, String)],
+        _: Duration,
+        _: &mut dyn Talk,
+    ) -> Result<(), String> {
+        Err(format!("a wake does not talk: {argv:?}"))
+    }
 }
 
 const FIRST: &str = "bbbb0002-bbbb-4bbb-8bbb-0000000000a1";
@@ -96,9 +115,8 @@ fn rig_with(env: &[(&str, &str)]) -> Rig {
     let procs = procs("bash");
     let (tx, runs) = unbounded();
     let codex = CodexAdapter::new(Some(dir.path().into()));
-    let on = (AdapterId::new("codex").unwrap(), ConsentState::Added);
     let messaging = HostMessaging {
-        consent: Box::new(MemStore(Arc::new(Mutex::new(vec![on])))),
+        consent: Box::new(MemAnswers::with(&[("codex", ConsentState::Added)])),
         runner: Arc::new(Asks(tx)),
         env: env
             .iter()
@@ -106,7 +124,13 @@ fn rig_with(env: &[(&str, &str)]) -> Rig {
             .collect(),
         ..HostMessaging::off()
     };
-    let host = start_messaging(vec![Arc::new(codex)], messaging, procs.clone(), SHORT);
+    let host = start_messaging(
+        vec![Arc::new(codex)],
+        messaging,
+        procs.clone(),
+        SHORT,
+        &MemStore::default(),
+    );
     Rig {
         host,
         procs,
@@ -120,17 +144,18 @@ fn rig() -> Rig {
     rig_with(&[])
 }
 
-fn start_messaging(
+pub(crate) fn start_messaging(
     mut adapters: Vec<Arc<dyn AgentAdapter>>,
     messaging: HostMessaging,
     procs: FakeProcs,
     cfg: AgentHostConfig,
+    hooks: &MemStore,
 ) -> Host {
     adapters.push(Arc::new(GenericAdapter::new()));
     let (tx, rx) = unbounded();
     let service = AgentHost::start(
         adapters,
-        Box::new(MemStore::default()),
+        Box::new(hooks.clone()),
         None,
         Arc::new(ChanSink(tx)),
         Box::new(procs),
@@ -479,7 +504,7 @@ fn an_agent_stopped_behind_the_shell_is_still_woken() {
 }
 
 /// How the host says at start which agents exchange messages.
-fn announced(consent: Box<dyn ConsentStore>) -> Vec<(String, bool, CallerId, bool)> {
+fn announced(consent: Box<dyn MessagingStore>) -> Vec<(String, bool, CallerId, bool)> {
     let messaging = HostMessaging {
         consent,
         ..HostMessaging::off()
@@ -490,7 +515,13 @@ fn announced(consent: Box<dyn ConsentStore>) -> Vec<(String, bool, CallerId, boo
     });
     let adapters: Vec<Arc<dyn AgentAdapter>> =
         vec![Arc::new(claude), Arc::new(CodexAdapter::new(None))];
-    let mut h = start_messaging(adapters, messaging, procs("bash"), SHORT);
+    let mut h = start_messaging(
+        adapters,
+        messaging,
+        procs("bash"),
+        SHORT,
+        &MemStore::default(),
+    );
     let told = h.barrier().into_iter().map(|e| match e {
         AgentEvent::Messaging {
             adapter,
@@ -514,12 +545,12 @@ fn announced(consent: Box<dyn ConsentStore>) -> Vec<(String, bool, CallerId, boo
 /// Its file was damaged.
 struct Broken;
 
-impl ConsentStore for Broken {
-    fn load(&self) -> Result<Vec<(AdapterId, ConsentState)>, StoreError> {
+impl MessagingStore for Broken {
+    fn load(&self) -> Result<Vec<MessagingAnswer>, StoreError> {
         Err(StoreError::Corrupt("moved aside".into()))
     }
-    fn save(&self, _: &[(AdapterId, ConsentState)]) -> Result<(), StoreError> {
-        panic!("the host writes no answer about messages")
+    fn save(&self, _: &[MessagingAnswer]) -> Result<(), StoreError> {
+        panic!("no answer was given")
     }
 }
 
@@ -531,84 +562,21 @@ fn messages_are_on_only_with_a_stored_yes() {
             ("codex".to_owned(), codex, CallerId::Session, false),
         ]
     };
-    let id = |id| AdapterId::new(id).unwrap();
-    let store = |items| Box::new(MemStore(Arc::new(Mutex::new(items))));
-    assert_eq!(announced(store(vec![])), said(false, false));
-    let answers = vec![
-        (id("codex"), ConsentState::Added),
-        (id("claude-code"), ConsentState::Never),
+    let store = |items: &[_]| Box::new(MemAnswers::with(items));
+    assert_eq!(announced(store(&[])), said(false, false));
+    let answers = [
+        ("codex", ConsentState::Added),
+        ("claude-code", ConsentState::Never),
     ];
-    assert_eq!(announced(store(answers)), said(false, true));
+    assert_eq!(announced(store(&answers)), said(false, true));
 
     assert_eq!(announced(Box::new(Broken)), said(false, false));
 }
 
-/// What the host says of messages after `cmd`: each kind it names, and whether they are on for it.
-fn says(h: &mut Host, cmd: AgentCmd) -> Vec<(String, bool)> {
-    h.send(cmd);
-    let told = h.barrier().into_iter().filter_map(|e| match e {
-        AgentEvent::Messaging { adapter, on, .. } => Some((adapter.to_string(), on)),
-        _ => None,
-    });
-    told.collect()
-}
-
-fn wish(id: &str, on: bool) -> AgentCmd {
-    AgentCmd::SetMessaging {
+fn off(id: &str) -> AgentCmd {
+    AgentCmd::TurnMessagesOff {
         adapter: AdapterId::new(id).unwrap(),
-        on,
     }
-}
-
-/// What a store of the tests holds.
-type Answers = Arc<Mutex<Vec<(AdapterId, ConsentState)>>>;
-
-/// A host for both kinds with the answers `items`, which it can change.
-fn wished(items: Vec<(AdapterId, ConsentState)>) -> (Host, Answers) {
-    let answers = Arc::new(Mutex::new(items));
-    (wished_with(Box::new(MemStore(answers.clone()))), answers)
-}
-
-/// A host for both kinds with the answers in `consent`.
-fn wished_with(consent: Box<dyn ConsentStore>) -> Host {
-    let messaging = HostMessaging {
-        consent,
-        ..HostMessaging::off()
-    };
-    let claude = ClaudeCodeAdapter::new(ClaudeConfig {
-        config_dir: "/no/such/.claude".into(),
-        hook_command: Vec::new(),
-    });
-    let adapters: Vec<Arc<dyn AgentAdapter>> =
-        vec![Arc::new(claude), Arc::new(CodexAdapter::new(None))];
-    let mut h = start_messaging(adapters, messaging, procs("bash"), SHORT);
-    h.barrier();
-    h
-}
-
-#[test]
-fn messages_turned_off_stay_off() {
-    let id = |id| AdapterId::new(id).unwrap();
-    let (codex, claude) = (id("codex"), id("claude-code"));
-    let (mut h, answers) = wished(vec![
-        (codex.clone(), ConsentState::Added),
-        (claude.clone(), ConsentState::Added),
-    ]);
-    assert_eq!(
-        says(&mut h, wish("codex", false)),
-        [("codex".into(), false)]
-    );
-    assert_eq!(
-        *answers.lock().unwrap(),
-        [(codex, ConsentState::Never), (claude, ConsentState::Added)]
-    );
-    // Off already: nothing is asked of the store, and it says so again.
-    answers.lock().unwrap().clear();
-    assert_eq!(
-        says(&mut h, wish("codex", false)),
-        [("codex".into(), false)]
-    );
-    assert!(answers.lock().unwrap().is_empty());
 }
 
 /// The wakes that wait for their turn go with the kind's messages, and what a running command is for is not tried again.
@@ -619,7 +587,7 @@ fn messages_turned_off_end_the_wakes_of_that_kind() {
     r.wake(1, FIRST);
     let first = r.run();
     r.wake(1, FIRST);
-    r.host.send(wish("codex", false));
+    r.host.send(off("codex"));
     r.host.barrier();
     first.succeeds();
     assert_eq!(r.taken().2, 1);
@@ -632,7 +600,7 @@ fn a_failed_wake_is_not_tried_again_once_messages_are_off() {
     r.codex_in(1, codex(1), "one", FIRST);
     r.wake(1, FIRST);
     let first = r.run();
-    r.host.send(wish("codex", false));
+    r.host.send(off("codex"));
     r.host.barrier();
     first.fails("busy");
     r.nothing_more();
@@ -641,67 +609,6 @@ fn a_failed_wake_is_not_tried_again_once_messages_are_off() {
     r.nothing_more();
 }
 
-/// A store whose first `fails` saves fail.
-struct Failing {
-    answers: Answers,
-    fails: Mutex<u32>,
-}
-
-impl ConsentStore for Failing {
-    fn load(&self) -> Result<Vec<(AdapterId, ConsentState)>, StoreError> {
-        Ok(self.answers.lock().unwrap().clone())
-    }
-    fn save(&self, items: &[(AdapterId, ConsentState)]) -> Result<(), StoreError> {
-        let mut fails = self.fails.lock().unwrap();
-        if *fails > 0 {
-            *fails -= 1;
-            return Err(StoreError::Corrupt("the disk is full".into()));
-        }
-        *self.answers.lock().unwrap() = items.to_vec();
-        Ok(())
-    }
-}
-
-/// "Off" is the user's No. When it could not be saved they are told, and saying it again saves it.
-#[test]
-fn off_is_saved_by_a_later_wish_when_the_first_save_failed() {
-    let codex = AdapterId::new("codex").unwrap();
-    let answers = Arc::new(Mutex::new(vec![(codex.clone(), ConsentState::Added)]));
-    let store = Failing {
-        answers: answers.clone(),
-        fails: Mutex::new(2),
-    };
-    let mut h = wished_with(Box::new(store));
-    let mut off = || {
-        h.send(wish("codex", false));
-        let told = h.barrier();
-        let notices = told.iter().filter(|e| matches!(e, AgentEvent::Notice(_)));
-        let on = told
-            .iter()
-            .any(|e| matches!(e, AgentEvent::Messaging { on: true, .. }));
-        (on, notices.count())
-    };
-    assert_eq!(off(), (false, 1));
-    assert_eq!(off(), (false, 1), "it still says yes there");
-    assert_eq!(
-        *answers.lock().unwrap(),
-        [(codex.clone(), ConsentState::Added)]
-    );
-    assert_eq!(off(), (false, 0));
-    assert_eq!(*answers.lock().unwrap(), [(codex, ConsentState::Never)]);
-}
-
-/// Turning them on takes the user's yes to a change of the agent's settings, which a wish is not.
-#[test]
-fn a_wish_does_not_turn_messages_on() {
-    let (mut h, answers) = wished(Vec::new());
-    assert_eq!(says(&mut h, wish("codex", true)), [("codex".into(), false)]);
-    assert!(answers.lock().unwrap().is_empty());
-    // An agent of a kind that cannot exchange messages, or of none.
-    assert_eq!(says(&mut h, wish("no-such-agent", true)), []);
-}
-
-/// Runs `script` in a shell, with `env`.
 fn sh(script: &str, env: &[(&str, &str)], limit: Duration) -> Result<String, String> {
     let argv = ["/bin/sh", "-c", script].map(str::to_owned);
     let env: Vec<_> = env
@@ -837,4 +744,65 @@ fn a_failure_says_in_one_short_line_why() {
     let argv = ["/no/such/codex", "queue"].map(str::to_owned);
     let missing = SystemRunner.run(&argv, &[], WAIT).unwrap_err();
     assert_eq!(missing, "codex was not found");
+}
+
+/// No answer is not a "no": who asks whether something is there must not take a command that hung for one.
+#[test]
+fn a_question_tells_a_no_from_no_answer() {
+    let ask = |script: &str| {
+        let argv = ["/bin/sh", "-c", script].map(str::to_owned);
+        SystemRunner.ask(&argv, &[], Duration::from_millis(500))
+    };
+    assert_eq!(ask("echo here"), Ok(Some("here\n".to_owned())));
+    assert_eq!(ask("echo not here; exit 1"), Ok(None));
+    assert!(ask("kill -9 $$").is_err());
+    assert!(
+        ask("while :; do :; done")
+            .unwrap_err()
+            .contains("did not finish")
+    );
+    let missing = ["/no/such/program".to_owned()];
+    let gone = SystemRunner.ask(&missing, &[], Duration::from_secs(1));
+    assert_eq!(gone, Err("program was not found".to_owned()));
+}
+
+/// Says "one", and "two" once it hears "a"; it is over with "b".
+#[derive(Default)]
+struct Chat(String);
+
+impl Talk for Chat {
+    fn start(&mut self) -> Vec<u8> {
+        b"one\n".to_vec()
+    }
+
+    fn hear(&mut self, said: &[u8]) -> Heard {
+        self.0 += std::str::from_utf8(said).unwrap();
+        match self.0.as_str() {
+            "a\n" => Heard::Say(b"two\n".to_vec()),
+            "a\nb\n" => Heard::Over(Ok(())),
+            other => Heard::Over(Err(format!("heard {other:?}"))),
+        }
+    }
+}
+
+#[test]
+fn a_talk_goes_on_until_one_side_ends_it() {
+    let talk = |script: &str| {
+        let argv = ["/bin/sh", "-c", script].map(str::to_owned);
+        let started = Instant::now();
+        let result =
+            SystemRunner.talk(&argv, &[], Duration::from_millis(700), &mut Chat::default());
+        assert!(started.elapsed() < Duration::from_secs(10));
+        result
+    };
+    // It stays, as a server does: the end of the talk ends it.
+    let server = r#"read x; [ "$x" = one ] && echo a; read x; [ "$x" = two ] && echo b; read x"#;
+    assert_eq!(talk(server), Ok(()));
+    assert_eq!(talk("echo z; read x"), Err("heard \"z\\n\"".to_owned()));
+    assert_eq!(talk("exit 0"), Err("sh ended without an answer".to_owned()));
+    assert!(
+        talk("while :; do read x; done")
+            .unwrap_err()
+            .contains("did not finish")
+    );
 }

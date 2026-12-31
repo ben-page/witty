@@ -6,9 +6,8 @@
 use std::fmt;
 
 use super::{
-    AgentAdapter, AgentInput, AgentIntegration, AgentMessaging, AgentMonitor, AgentOutput,
-    AgentSessionId, CallerId, DetectContext, Detection, ForegroundProcess, MAX_FIND_DEPTH,
-    MAX_HOOK_PAYLOAD, MESSAGE_NOTICE, MonitorContext,
+    AgentAdapter, AgentInput, AgentIntegration, AgentMonitor, AgentOutput, DetectContext,
+    Detection, ForegroundProcess, MAX_FIND_DEPTH, MAX_HOOK_PAYLOAD, MonitorContext,
 };
 use crate::ids::TerminalId;
 
@@ -344,89 +343,6 @@ pub fn adapter_conformance(a: &dyn AgentAdapter, samples: &[DetectContext]) {
     }
 }
 
-/// Session ids that a program would take for an option.
-const OPTION_IDS: [&str; 3] = ["-", "-h", "--last"];
-/// Stands for every text of the agent's own that must not get into a wake.
-const AGENTS_TEXT: &str = "Level-map";
-
-/// Asserts that an adapter's messaging meets its contract: its answers are steady; an adapter that waits has no command;
-/// any other has one for a session with a UUID, none for an id that reads as an option, and the command has the notice as
-/// one whole argument, the same words around it for every agent, and no text of the agent's own.
-fn messaging_conformance(m: &dyn AgentMessaging) {
-    let caller = |c: CallerId| matches!(c, CallerId::Session);
-    let first = (caller(m.caller()), m.waits());
-    assert_eq!(
-        (caller(m.caller()), m.waits()),
-        first,
-        "messaging must answer the same on every call"
-    );
-    let session = |id: &str| AgentSessionId::new(id).unwrap_or_else(|e| panic!("{id}: {e}"));
-    let (one, other) = (
-        session("01234567-89ab-7def-8012-3456789abcde"),
-        session("01234567-89ab-7def-8012-3456789abcdf"),
-    );
-    let named = ForegroundProcess {
-        pid: 7,
-        name: AGENTS_TEXT.into(),
-        argv: vec!["agent".into(), AGENTS_TEXT.into()],
-        env: vec![("AGENT_HOME".into(), AGENTS_TEXT.into())],
-        open_files: vec![format!("/state/{AGENTS_TEXT}")],
-        ..ForegroundProcess::default()
-    };
-    if m.waits() {
-        for process in [None, Some(&named)] {
-            assert_eq!(
-                m.wake(&one, process, MESSAGE_NOTICE),
-                None,
-                "an adapter that waits has no command to wake its agent"
-            );
-        }
-        return;
-    }
-    for id in OPTION_IDS {
-        assert_eq!(
-            m.wake(&session(id), None, MESSAGE_NOTICE),
-            None,
-            "a session id that is not safe on a command line must have no command: {id:?}"
-        );
-    }
-    // The words around the program, the session and the notice.
-    let words = |id: &AgentSessionId, process, notice: &str| -> Vec<String> {
-        let argv = m
-            .wake(id, process, notice)
-            .unwrap_or_else(|| panic!("no command to wake {id}"));
-        assert!(
-            argv.first()
-                .is_some_and(|p| !p.is_empty() && !p.starts_with('-')),
-            "a wake must start with a program: {argv:?}"
-        );
-        let whole = argv[1..].iter().filter(|a| *a == notice).count();
-        assert_eq!(
-            whole, 1,
-            "the notice must be one whole argument, once: {argv:?}"
-        );
-        argv[1..]
-            .iter()
-            .map(|a| match a {
-                a if a == notice => "<notice>".to_owned(),
-                a => a.replace(id.as_str(), "<session>"),
-            })
-            .collect()
-    };
-    let expected = words(&one, None, MESSAGE_NOTICE);
-    for (id, process, notice) in [
-        (&other, None, MESSAGE_NOTICE),
-        (&one, Some(&named), MESSAGE_NOTICE),
-        (&one, Some(&named), "another notice"),
-    ] {
-        assert_eq!(
-            words(id, process, notice),
-            expected,
-            "a wake must hold nothing of the agent's but its program and its session"
-        );
-    }
-}
-
 /// Drives a fresh monitor with sample inputs, then answers up to 64 requests in
 /// order as in [`adapter_conformance`]. Returns every output for the adapter's
 /// tests to check. The samples and simulated files must describe no activity.
@@ -540,7 +456,9 @@ fn integration_conformance(i: &dyn AgentIntegration) {
 }
 
 mod json;
+mod messaging;
 use json::is_one_json_object;
+use messaging::messaging_conformance;
 
 #[cfg(test)]
 mod tests;

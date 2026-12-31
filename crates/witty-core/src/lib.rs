@@ -35,11 +35,12 @@ pub use activity::{
     MAX_ENTRIES,
 };
 pub use agent::{
-    ActivityEvent, ActivityKey, AdapterId, AgentAdapter, AgentError, AgentEvent, AgentIcon,
-    AgentInput, AgentIntegration, AgentMessaging, AgentMonitor, AgentOutput, AgentSessionId,
-    CallerId, CommandOutcome, ConsentChoiceCore, DetectContext, Detection, ForegroundProcess,
-    GlobalIntegration, IntegrationError, LaunchPlan, LaunchRequest, MAX_ADAPTER_ID, MAX_FIND_DEPTH,
-    MAX_HOOK_PAYLOAD, MAX_KEY_LEN, MESSAGE_NOTICE, MonitorContext,
+    ActivityEvent, ActivityKey, AdapterId, AfterSetup, AgentAdapter, AgentError, AgentEvent,
+    AgentIcon, AgentInput, AgentIntegration, AgentMessaging, AgentMonitor, AgentOutput,
+    AgentSessionId, AskedIn, CallerId, CommandOutcome, ConsentChoiceCore, DetectContext, Detection,
+    ForegroundProcess, GlobalIntegration, IntegrationError, LaunchPlan, LaunchRequest,
+    MAX_ADAPTER_ID, MAX_FIND_DEPTH, MAX_HOOK_PAYLOAD, MAX_KEY_LEN, MCP_SERVER_NAME, MESSAGE_NOTICE,
+    MessagingSettings, MessagingSetup, MonitorContext, SetupCommands, SetupEntry,
 };
 pub use catalog::{
     CatalogPort, CatalogRequest, TemplateNode, WorkspaceCatalog, valid_template_shape,
@@ -85,7 +86,8 @@ pub use panic_text::{panic_message, panic_text};
 pub use ports::{
     AgentSink, ClientStateStore, ConsentState, ConsentStore, ContextProvider, ContextRetry,
     ContextService, ContextSink, ContextSpawner, LayoutCodec, LayoutDecodeError, LayoutStore,
-    MailboxStore, NewerOnce, ProcessLookup, SessionStore, StoreCause, StoreError,
+    MailboxStore, MessagingAnswer, MessagingStore, NewerOnce, ProcessClock, ProcessLookup,
+    SessionStore, StoreCause, StoreError,
 };
 pub use saved::{
     SavedAgent, SavedLayout, SavedPane, SavedTab, SavedTerminal, SavedWorkspace, shell_line,
@@ -107,6 +109,7 @@ pub mod conformance {
     };
     pub use crate::ports::store_conformance::{
         Retention, client_state_store_conformance, consent_store_conformance,
-        layout_store_conformance, mailbox_store_conformance, session_store_conformance,
+        layout_store_conformance, mailbox_store_conformance, messaging_store_conformance,
+        session_store_conformance,
     };
 }

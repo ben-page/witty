@@ -11,9 +11,14 @@ use crate::ids::TerminalId;
 pub mod conformance;
 mod event;
 mod messages;
+mod setup;
 
-pub use event::{AgentEvent, CallerId};
+pub use event::{AgentEvent, AskedIn, CallerId};
 pub use messages::{ActivityEvent, AgentInput, AgentOutput, CommandOutcome};
+pub use setup::{
+    AfterSetup, AgentMessaging, MCP_SERVER_NAME, MessagingSettings, MessagingSetup, SetupCommands,
+    SetupEntry,
+};
 
 /// What an agent is told when messages wait for it, whatever they are: no name and nothing an agent wrote is ever part
 /// of it, since it can appear where the user's own prompts do.
@@ -336,29 +341,6 @@ pub trait AgentAdapter: Send + Sync {
     fn file_roots(&self) -> Vec<String> {
         Vec::new()
     }
-}
-
-/// How agents of one kind are told that a message waits (ADR-0022). Called on the agent host thread; implementations
-/// must not block, do I/O, or panic on any input. The answers of [`caller`](Self::caller) and [`waits`](Self::waits)
-/// never change.
-pub trait AgentMessaging {
-    /// How one that calls is told apart from the others.
-    fn caller(&self) -> CallerId;
-    /// Whether an agent keeps a waiter of its own, which takes the notice. Otherwise the host wakes it, with
-    /// [`wake`](Self::wake).
-    fn waits(&self) -> bool;
-    /// The command that gives `session` the text `notice`, program first: a path, or a name to look up on `PATH`.
-    /// `process` is the agent's process, if it is known. `None` for a session id that is not safe on a command line, and
-    /// for an adapter that waits.
-    ///
-    /// `notice` is one whole argument, and nothing else in the command comes from the agent but its program and its
-    /// session: the text can appear where the user's own prompts do.
-    fn wake(
-        &self,
-        session: &AgentSessionId,
-        process: Option<&ForegroundProcess>,
-        notice: &str,
-    ) -> Option<Vec<String>>;
 }
 
 /// An adapter's global integration: a change to the agent's own settings file, made only with

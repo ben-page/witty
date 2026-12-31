@@ -283,19 +283,60 @@ pub struct ActivityEntryView {
     pub output_truncated: bool,
 }
 
-/// A request to add a Witty hook to an agent's global settings.
+/// A request to change an agent's own configuration: to add a Witty hook, or to turn on messages between agents.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
 pub struct ConsentView {
     /// Adapter id (at most 64 bytes).
     pub adapter: WireText<MAX_AGENT_ID>,
     /// Display name of the agent (at most 256 chars).
     pub agent_name: WireName,
-    /// The exact settings file the addition goes to (at most 16 KiB).
+    /// The exact settings file the addition goes to (at most 16 KiB). Empty, as the addition, when no file changes.
     pub path: WireText<MAX_CONSENT_TEXT>,
     /// The exact text that would be added (at most 16 KiB).
     pub addition: WireText<MAX_CONSENT_TEXT>,
     /// The adapter's sentence saying what is added and why (at most 1 KiB, cut by the server).
     pub summary: WireText<MAX_CONSENT_SUMMARY>,
+    /// What it is about.
+    pub kind: ConsentKindView,
+}
+
+impl ConsentView {
+    /// Which question it is, as the answer names it.
+    #[must_use]
+    pub fn about(&self) -> ConsentAbout {
+        match self.kind {
+            ConsentKindView::Activity => ConsentAbout::Activity,
+            ConsentKindView::Messages { question, .. } => ConsentAbout::Messages { question },
+        }
+    }
+}
+
+/// What a [`ConsentView`] asks for.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
+pub enum ConsentKindView {
+    /// The hook that reports what the agent does.
+    #[default]
+    Activity,
+    /// Messages between agents.
+    Messages {
+        /// Which question it is. The answer names it, so that it allows nothing but what was shown.
+        question: u64,
+        /// The exact command that would run (at most 16 KiB).
+        command: WireText<MAX_COMMAND>,
+    },
+}
+
+/// Which question about an agent is answered or withdrawn. There is at most one for an adapter at a time.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum ConsentAbout {
+    /// The one about its activity hook.
+    #[default]
+    Activity,
+    /// The one about messages of this number.
+    Messages {
+        /// [`ConsentKindView::Messages`]'s `question`.
+        question: u64,
+    },
 }
 
 /// The user's answer to a [`ConsentView`].

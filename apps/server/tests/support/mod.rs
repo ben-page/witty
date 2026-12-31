@@ -60,6 +60,9 @@ pub fn server_command_at(exe: &Path, tmp: &Path, runtime: &Path) -> Command {
         .env("SHELL", "/bin/sh")
         .env("WITTY_TRAY", "0")
         .env_remove("WITTY_LOG")
+        // Agents' own folders are under `HOME` then.
+        .env_remove("CLAUDE_CONFIG_DIR")
+        .env_remove("CODEX_HOME")
         .stdin(Stdio::null())
         .stdout(Stdio::null());
     cmd

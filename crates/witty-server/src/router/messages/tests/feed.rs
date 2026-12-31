@@ -6,11 +6,11 @@ use std::time::Duration;
 use super::rig::*;
 use witty_agents::{AgentCmd, ControlClient, ControlReply};
 use witty_core::messaging::{Delivery, MAX_KEPT_MESSAGES, PairStop, PartyId};
-use witty_core::{AgentEvent, TerminalId as CoreId, WorkspaceId};
+use witty_core::{AgentEvent, TerminalId as CoreId, WindowId, WorkspaceId};
 use witty_protocol::{
-    AgentMessageView, AttachTo, AttentionView, ClientMsg, DeliveryView, KindView,
+    AgentMessageView, AttachTo, AttentionView, ClientMsg, DeliveryView, KindView, LaunchSpec,
     MAX_MESSAGES_PART, MessagesStateView, MessagesView, PairView, ServerMsg, StatusView,
-    TerminalView, UndeliveredView, WireName, WireText,
+    TerminalView, UndeliveredView, WireName, WireText, WireVec,
 };
 
 /// One [`ServerMsg::AgentMessages`].
@@ -501,6 +501,52 @@ fn a_terminals_view_says_what_its_agent_has_to_do_with_messages() {
     );
 }
 
+/// The command goes on with the session, and the user learns where they can type it.
+#[test]
+fn an_agent_that_started_too_early_needs_a_restart() {
+    let mut rig = Rig::new();
+    let a = rig.agent(CLAUDE, 1, "Encounters");
+    let state = |rig: &mut Rig, w: Who| {
+        shown(rig, w.window, w.terminal).map(|v| messages_of(&v).state.clone())
+    };
+    let restart = |command: &str, other_tab| {
+        Some(MessagesStateView::NeedsRestart {
+            command: WireText::cut(command.to_owned()),
+            other_tab,
+        })
+    };
+    let needs = |w: Who, needed| AgentEvent::NeedsRestart {
+        terminal: w.terminal,
+        needed,
+    };
+    rig.h.sent(1);
+    rig.event(needs(a, true));
+    assert_eq!(state(&mut rig, a), restart("again s-101", false));
+    // Another process of the kind can need it as well: the host tells only what changes.
+    rig.process(a, None);
+    rig.process(a, Some(a.process()));
+    assert_eq!(state(&mut rig, a), restart("again none", false));
+    rig.event(needs(a, false));
+    assert_eq!(state(&mut rig, a), Some(MessagesStateView::On));
+
+    // A terminal that was started for the agent ends with it.
+    let program = LaunchSpec {
+        command: WireVec::cut(vec![WireText::cut("claude")]),
+        ..LaunchSpec::default()
+    };
+    rig.h.attach_launching(2, AttachTo::Default, program);
+    let terminals = rig.h.r.connections.terms_of(WindowId::from(2));
+    let b = Who {
+        adapter: CLAUDE,
+        window: 2,
+        terminal: *terminals.last().expect("a terminal"),
+        pid: 102,
+    };
+    rig.detect(b, "Level map");
+    rig.event(needs(b, true));
+    assert_eq!(state(&mut rig, b), restart("again s-102", true));
+}
+
 /// Nothing turns messages on for a user yet: then no window hears of any of this.
 #[test]
 fn with_messages_off_no_window_is_told_anything() {
@@ -615,7 +661,8 @@ fn a_message_that_was_held_is_not_blamed_on_the_user() {
     assert!(matches!(kept, Some(Delivery::Failed(_))));
 }
 
-/// The agent host answers for a kind: the router does not change it on a window's word.
+/// The agent host answers for a kind: the router does not change it on a window's word. A wish for messages names the
+/// window, for that is asked.
 #[test]
 fn a_wish_for_a_kind_goes_to_the_agent_host() {
     let mut rig = Rig::new();
@@ -628,20 +675,18 @@ fn a_wish_for_a_kind_goes_to_the_agent_host() {
     for (adapter, on) in [(CLAUDE, false), (CODEX, true), ("nobody", true), ("", true)] {
         rig.h.from(1, wish(adapter, on), at(0));
     }
-    let wishes: Vec<(String, bool)> = rig
-        .cmds
-        .take()
-        .into_iter()
-        .filter_map(|c| match c {
-            AgentCmd::SetMessaging { adapter, on } => Some((adapter.to_string(), on)),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(
-        wishes,
-        [(CLAUDE.to_owned(), false), (CODEX.to_owned(), true)]
-    );
-    let claude = witty_core::AdapterId::new(CLAUDE).expect("adapter id");
+    let id = |id| witty_core::AdapterId::new(id).expect("adapter id");
+    let claude = id(CLAUDE);
+    let wishes = [
+        AgentCmd::TurnMessagesOff {
+            adapter: claude.clone(),
+        },
+        AgentCmd::AskMessages {
+            adapter: id(CODEX),
+            window: WindowId::from(1),
+        },
+    ];
+    assert_eq!(rig.cmds.take(), wishes);
     assert!(rig.h.r.messages.kinds.get(&claude).is_some_and(|k| k.on));
 }
 

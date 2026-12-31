@@ -12,15 +12,15 @@
 
 use witty_protocol::{
     ActivityEntryView, AttachTo, AttentionView, BranchView, ClientEnv, ClientMsg, ClientPrefs,
-    CloseTarget, Color, ConsentChoice, ConsentView, ContextView, CrashProtectionOffView,
-    CursorShape, EncodedRow, EntryStateView, HandoffRequest, KeyCode, KeyEvent, KeyKind, KeyName,
-    LaunchCwd, LaunchPlace, LaunchSpec, LinkTargetView, LinkView, NotificationView,
-    NotifySourceView, OccasionView, OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace,
-    PROTO_VERSION, PlacedView, Pos, PosRange, Run, ScratchView, ScreenView, SearchFrom,
-    SearchOutcome, SearchQuery, ServerMsg, SpanKind, StatusView, Style, TabId, TabView, TermUpdate,
-    TerminalId, TerminalView, UrgencyView, WindowModeView, WireChars, WireName, WirePath, WireText,
-    WireToken, WireVec, WorkspaceId, WorkspaceSummary, WorkspaceTarget, WorkspaceView, flags,
-    write_msg,
+    CloseTarget, Color, ConsentAbout, ConsentChoice, ConsentKindView, ConsentView, ContextView,
+    CrashProtectionOffView, CursorShape, EncodedRow, EntryStateView, HandoffRequest, KeyCode,
+    KeyEvent, KeyKind, KeyName, LaunchCwd, LaunchPlace, LaunchSpec, LinkTargetView, LinkView,
+    NotificationView, NotifySourceView, OccasionView, OverviewTab, OverviewTerminal, OverviewView,
+    OverviewWorkspace, PROTO_VERSION, PlacedView, Pos, PosRange, Run, ScratchView, ScreenView,
+    SearchFrom, SearchOutcome, SearchQuery, ServerMsg, SpanKind, StatusView, Style, TabId, TabView,
+    TermUpdate, TerminalId, TerminalView, UrgencyView, WindowModeView, WireChars, WireName,
+    WirePath, WireText, WireToken, WireVec, WorkspaceId, WorkspaceSummary, WorkspaceTarget,
+    WorkspaceView, flags, write_msg,
 };
 
 fn framed<T: serde::Serialize>(msg: &T) -> Vec<u8> {
@@ -376,9 +376,10 @@ fn agent_client_messages_are_pinned() {
     assert_bytes(
         &ClientMsg::Consent {
             adapter: WireText::cut("a"),
+            about: ConsentAbout::Messages { question: 300 },
             choice: ConsentChoice::Never,
         },
-        "04 00 00 00 22 01 61 02",
+        "07 00 00 00 22 01 61 01 ac 02 02",
     );
 }
 
@@ -651,16 +652,29 @@ fn activity_output_and_consent_request_are_pinned() {
         "07 00 00 00 0e 07 03 02 6f 6b 01",
     );
     // ConsentRequest is ServerMsg variant 15 (0x0f): five strings, each its
-    // length then its bytes ("a", "A", "/p", "{}", "s").
+    // length then its bytes ("a", "A", "/p", "{}", "s"), then its kind: Messages
+    // is 1, with question 3 and the command "c".
     let mut consent = ConsentView::default();
     consent.adapter = WireText::cut("a");
     consent.agent_name = WireName::cut("A");
     consent.path = WireText::cut("/p");
     consent.addition = WireText::cut("{}");
     consent.summary = WireText::cut("s");
+    consent.kind = ConsentKindView::Messages {
+        question: 3,
+        command: WireText::cut("c"),
+    };
     assert_bytes(
         &ServerMsg::ConsentRequest(consent),
-        "0d 00 00 00 0f 01 61 01 41 02 2f 70 02 7b 7d 01 73",
+        "11 00 00 00 0f 01 61 01 41 02 2f 70 02 7b 7d 01 73 01 03 01 63",
+    );
+    // ConsentWithdrawn is variant 46 (0x2e); Activity is 0.
+    assert_bytes(
+        &ServerMsg::ConsentWithdrawn {
+            adapter: WireText::cut("a"),
+            about: ConsentAbout::Activity,
+        },
+        "04 00 00 00 2e 01 61 00",
     );
 }
 

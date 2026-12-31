@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 use witty_core::truncate_chars;
 use witty_platform::{ProcessHandle, Signal, set_nonblocking, signal_group, wait_readable_or_exit};
 
+use super::talk::{Talk, Unheard, converse};
+
 /// Most output kept; the rest is read and dropped.
 const MAX_OUTPUT: usize = 16 * 1024;
 /// Longest line of a program's own words in a reason, in characters.
@@ -18,7 +20,7 @@ const MAX_REASON_LINE: usize = 200;
 /// The exit code of a command line that the program does not understand.
 const USAGE_ERROR: i32 = 2;
 
-/// Runs the commands that wake agents (ADR-0022). The composition root passes [`SystemRunner`]; a test fakes it.
+/// Runs the commands that wake agents and that change their configuration (ADR-0022). The composition root passes [`SystemRunner`]; a test fakes it.
 pub trait CommandRunner: Send + Sync {
     /// Runs `argv`, program first (a path, or a name to look up on the `PATH` of `env`), with no input and with `env`
     /// as its whole environment, for `limit` at most. Returns what it printed, cut short, if it succeeded.
@@ -33,6 +35,30 @@ pub trait CommandRunner: Send + Sync {
         env: &[(String, String)],
         limit: Duration,
     ) -> Result<String, String>;
+
+    /// [`run`](Self::run), for a command that fails to say no: `None` if it ran to its end and failed.
+    ///
+    /// # Errors
+    /// Why it did not come to an end: it was not found or took too long, say.
+    fn ask(
+        &self,
+        argv: &[String],
+        env: &[(String, String)],
+        limit: Duration,
+    ) -> Result<Option<String>, String>;
+
+    /// Runs `argv` as [`run`](Self::run) does, but with `talk` at its input and output, and ends it when the talk is
+    /// over.
+    ///
+    /// # Errors
+    /// What the talk ended with, or why there was none, for the user to read: one short line.
+    fn talk(
+        &self,
+        argv: &[String],
+        env: &[(String, String)],
+        limit: Duration,
+        talk: &mut dyn Talk,
+    ) -> Result<(), String>;
 }
 
 /// [`CommandRunner`] with real processes. A command that is not done in time is killed together with what it started,
@@ -47,29 +73,82 @@ impl CommandRunner for SystemRunner {
         env: &[(String, String)],
         limit: Duration,
     ) -> Result<String, String> {
-        let (program, rest) = argv.split_first().ok_or("there is no command to run")?;
-        let name = Path::new(program)
-            .file_name()
-            .map_or_else(|| program.clone(), |n| n.to_string_lossy().into_owned());
-        let (status, output) = supervise(program, rest, env, limit).map_err(|e| match e {
-            Failed::Start(e) if e.kind() == ErrorKind::NotFound => format!("{name} was not found"),
-            Failed::Start(e) => format!("{name} could not be started: {}", e.kind()),
-            Failed::Wait(e) => format!("{name} could not be waited for: {}", e.kind()),
-            Failed::Late => format!("{name} did not finish within {} s", limit.as_secs_f32()),
-        })?;
-        let output = String::from_utf8_lossy(&output).into_owned();
+        let (name, rest) = named(argv)?;
+        let (status, output) = ended(argv, env, limit)?;
         if status.success() {
             return Ok(output);
         }
         Err(reason(&name, rest.first(), status, &output))
     }
+
+    fn ask(
+        &self,
+        argv: &[String],
+        env: &[(String, String)],
+        limit: Duration,
+    ) -> Result<Option<String>, String> {
+        let (status, output) = ended(argv, env, limit)?;
+        // Killed by another, it said nothing.
+        if status.code().is_none() {
+            let (name, rest) = named(argv)?;
+            return Err(reason(&name, rest.first(), status, &output));
+        }
+        Ok(status.success().then_some(output))
+    }
+
+    fn talk(
+        &self,
+        argv: &[String],
+        env: &[(String, String)],
+        limit: Duration,
+        talk: &mut dyn Talk,
+    ) -> Result<(), String> {
+        let (name, rest) = named(argv)?;
+        converse(&argv[0], rest, env, limit, talk).map_err(|e| match e {
+            Unheard::Failed(e) => e.words(&name, limit),
+            Unheard::Silent => format!("{name} ended without an answer"),
+        })?
+    }
+}
+
+/// The name of the program of `argv` for the user, and its arguments.
+fn named(argv: &[String]) -> Result<(String, &[String]), String> {
+    let (program, rest) = argv.split_first().ok_or("there is no command to run")?;
+    let name = Path::new(program)
+        .file_name()
+        .map_or_else(|| program.clone(), |n| n.to_string_lossy().into_owned());
+    Ok((name, rest))
+}
+
+/// Runs `argv` to its end: how it ended, and what it printed.
+fn ended(
+    argv: &[String],
+    env: &[(String, String)],
+    limit: Duration,
+) -> Result<(ExitStatus, String), String> {
+    let (name, rest) = named(argv)?;
+    let (status, output) =
+        supervise(&argv[0], rest, env, limit).map_err(|e| e.words(&name, limit))?;
+    Ok((status, String::from_utf8_lossy(&output).into_owned()))
 }
 
 /// Why a command came to no end of its own.
-enum Failed {
+pub(super) enum Failed {
     Start(io::Error),
     Wait(io::Error),
     Late,
+}
+
+impl Failed {
+    /// Why, about the program `name`.
+    fn words(&self, name: &str, limit: Duration) -> String {
+        match self {
+            Self::Start(e) if e.kind() == ErrorKind::NotFound => format!("{name} was not found"),
+            Self::Start(e) => format!("{name} could not be started: {}", e.kind()),
+            Self::Wait(e) => format!("{name} could not be waited for: {}", e.kind()),
+            Self::Late => format!("{name} did not finish within {} s", limit.as_secs_f32()),
+        }
+    }
 }
 
 /// Runs the command to its end or its limit, and reaps it.
@@ -188,7 +267,7 @@ fn reason(name: &str, first: Option<&String>, status: ExitStatus, output: &str) 
 
 /// `line` without escape sequences and control characters: a program can colour its words even where no terminal shows
 /// them.
-fn plain(line: &str) -> String {
+pub(super) fn plain(line: &str) -> String {
     let mut out = String::with_capacity(line.len());
     let mut chars = line.chars();
     while let Some(c) = chars.next() {

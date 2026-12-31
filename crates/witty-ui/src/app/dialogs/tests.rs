@@ -517,6 +517,7 @@ fn focus(app: &ClientApp) -> Option<egui::Id> {
 fn add() -> ClientMsg {
     ClientMsg::Consent {
         adapter: witty_protocol::WireText::cut("claude-code"),
+        about: witty_protocol::ConsentAbout::Activity,
         choice: witty_protocol::ConsentChoice::Add,
     }
 }
@@ -1231,6 +1232,7 @@ fn consent_request(adapter: &str) -> witty_protocol::ServerMsg {
 fn not_now(adapter: &str) -> ClientMsg {
     ClientMsg::Consent {
         adapter: witty_protocol::WireText::try_new(adapter).expect("within the cap"),
+        about: witty_protocol::ConsentAbout::Activity,
         choice: witty_protocol::ConsentChoice::NotNow,
     }
 }

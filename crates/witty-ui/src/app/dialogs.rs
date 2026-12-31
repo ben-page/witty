@@ -267,7 +267,7 @@ impl ClientApp {
             Dialog::About => close = help::show_about(&ctx, &mut self.about_icon),
             Dialog::Consent(c) => {
                 let p = show_consent(&ctx, c, armed, focus_safe);
-                send.extend(consent::reply(&c.view.adapter, p));
+                send.extend(consent::reply(&c.view, p));
                 answered = p != ConsentPick::Open;
             }
             Dialog::Reopen {

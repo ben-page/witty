@@ -12,9 +12,12 @@ use witty_agents::{
 };
 use witty_core::TerminalId;
 use witty_core::{
-    ActivityEvent, AdapterId, AgentAdapter, ConsentChoiceCore, ForegroundProcess, ProcessLookup,
+    ActivityEvent, AdapterId, AgentAdapter, ConsentChoiceCore, ForegroundProcess, ProcessClock,
+    ProcessLookup,
 };
-use witty_core::{AgentEvent, AgentSink, ConsentState, ConsentStore, StoreError};
+use witty_core::{
+    AgentEvent, AgentSink, ConsentState, ConsentStore, MessagingAnswer, MessagingStore, StoreError,
+};
 
 /// Generous: the machine running the suite is often heavily loaded.
 pub(crate) const WAIT: Duration = Duration::from_secs(15);
@@ -39,6 +42,61 @@ pub(crate) struct MemStore(pub(crate) Arc<Mutex<Vec<(AdapterId, ConsentState)>>>
 impl MemStore {
     pub(crate) fn items(&self) -> Vec<(AdapterId, ConsentState)> {
         self.0.lock().unwrap().clone()
+    }
+}
+
+/// The answers about messages in memory. The first `fails` saves fail.
+#[derive(Clone, Default)]
+pub(crate) struct MemAnswers {
+    items: Arc<Mutex<Vec<MessagingAnswer>>>,
+    fails: Arc<Mutex<u32>>,
+}
+
+/// An answer about messages for `adapter`, with nothing else known.
+pub(crate) fn answer(adapter: &str, state: ConsentState) -> MessagingAnswer {
+    MessagingAnswer {
+        adapter: AdapterId::new(adapter).unwrap(),
+        state,
+        since: None,
+        reloaded: false,
+        users_rules: Vec::new(),
+    }
+}
+
+impl MemAnswers {
+    pub(crate) fn with(items: &[(&str, ConsentState)]) -> Self {
+        let new = Self::default();
+        *new.items.lock().unwrap() = items.iter().map(|(id, s)| answer(id, *s)).collect();
+        new
+    }
+
+    pub(crate) fn fail(&self, saves: u32) {
+        *self.fails.lock().unwrap() = saves;
+    }
+
+    pub(crate) fn items(&self) -> Vec<MessagingAnswer> {
+        self.items.lock().unwrap().clone()
+    }
+
+    pub(crate) fn state(&self, adapter: &str) -> Option<ConsentState> {
+        let items = self.items();
+        let found = items.iter().find(|a| a.adapter.as_str() == adapter);
+        found.map(|a| a.state)
+    }
+}
+
+impl MessagingStore for MemAnswers {
+    fn load(&self) -> Result<Vec<MessagingAnswer>, StoreError> {
+        Ok(self.items())
+    }
+    fn save(&self, answers: &[MessagingAnswer]) -> Result<(), StoreError> {
+        let mut fails = self.fails.lock().unwrap();
+        if *fails > 0 {
+            *fails -= 1;
+            return Err(StoreError::Corrupt("the disk is full".into()));
+        }
+        *self.items.lock().unwrap() = answers.to_vec();
+        Ok(())
     }
 }
 
@@ -71,6 +129,8 @@ pub(crate) struct FakeProcs {
     children: Arc<Mutex<HashMap<u32, Vec<u32>>>>,
     /// The name a process gets at its given lookup, counted from 1.
     renames: Arc<Mutex<HashMap<u32, (usize, String)>>>,
+    /// The time on the processes' clock.
+    clock: Arc<Mutex<Option<ProcessClock>>>,
     lookups: Arc<Mutex<Vec<Lookup>>>,
     looked: (Sender<Lookup>, Receiver<Lookup>),
 }
@@ -105,6 +165,10 @@ impl ProcessLookup for FakeProcs {
         children.get(&pid).cloned().unwrap_or_default()
     }
 
+    fn now(&self) -> Option<ProcessClock> {
+        self.clock.lock().unwrap().clone()
+    }
+
     fn env_var(&self, pid: u32, name: &str) -> Option<String> {
         self.processes
             .lock()
@@ -135,6 +199,12 @@ impl FakeProcs {
         let mut members = self.members.lock().unwrap();
         members.entry(leader).or_default().push(p.pid);
         self.put(p);
+    }
+
+    /// It is `ticks` after the machine's start `boot`.
+    pub(crate) fn set_clock(&self, boot: &str, ticks: u64) {
+        let boot = boot.to_owned();
+        *self.clock.lock().unwrap() = Some(ProcessClock { boot, ticks });
     }
 
     /// Process `p` runs, no process's child; it replaces one with its pid.
@@ -199,6 +269,7 @@ pub(crate) fn procs(name: &str) -> FakeProcs {
         members: Arc::default(),
         children: Arc::default(),
         renames: Arc::default(),
+        clock: Arc::default(),
         lookups: Arc::default(),
         looked: unbounded(),
     }
@@ -303,7 +374,8 @@ pub(crate) fn start_adapters(
     start_boxed(adapters, Box::new(store.clone()), hook_socket, procs, cfg)
 }
 
-/// A host over `adapters` whose consent answers go to `store`, started with `cfg`.
+/// A host over `adapters` whose consent answers go to `store`, started with `cfg`. The user refused messages between
+/// agents, so that no question about them comes.
 pub(crate) fn start_boxed(
     adapters: Vec<Arc<dyn AgentAdapter>>,
     store: Box<dyn ConsentStore>,
@@ -317,7 +389,13 @@ pub(crate) fn start_boxed(
         hook_socket,
         procs,
         cfg,
-        HostMessaging::off(),
+        HostMessaging {
+            consent: Box::new(MemAnswers::with(&[
+                ("claude-code", ConsentState::Never),
+                ("codex", ConsentState::Never),
+            ])),
+            ..HostMessaging::off()
+        },
     )
 }
 

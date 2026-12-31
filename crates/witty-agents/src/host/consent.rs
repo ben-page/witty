@@ -90,6 +90,11 @@ impl Consent {
         self.asked.remove(id);
     }
 
+    /// Whether a question about `id`'s integration waits for its answer; with `None`, about any.
+    pub(super) fn is_asking(&self, id: Option<&AdapterId>) -> bool {
+        id.map_or(!self.pending.is_empty(), |id| self.pending.contains_key(id))
+    }
+
     /// The server dropped the question about `id` unanswered (its terminal exited before a
     /// window answered it): a question still pending counts as not asked, so the next detection
     /// by process asks again. One already answered or never asked is untouched, so a drop never
@@ -146,7 +151,7 @@ impl Consent {
 
 /// A settings file's bytes (following a symlink, never waiting on a FIFO), `None` if it does
 /// not exist; anything but a regular file is an error.
-fn read_settings(path: &Path) -> io::Result<(Option<Vec<u8>>, FileStamp)> {
+pub(super) fn read_settings(path: &Path) -> io::Result<(Option<Vec<u8>>, FileStamp)> {
     match open_regular(path, Symlink::Follow) {
         Ok((file, meta)) => Ok((Some(read_capped(file)?), FileStamp::of(&meta))),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok((None, FileStamp::absent())),

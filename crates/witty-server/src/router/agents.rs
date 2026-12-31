@@ -9,7 +9,8 @@
 //! overflow) answered nothing, so the request is held again and asked of the
 //! terminal's holder at once, if it has one. The host is not told: it still
 //! counts the question asked. At most one request per adapter is kept, the
-//! latest, and any answer for the adapter drops it.
+//! latest, and any answer for the adapter drops it. The question about messages between agents
+//! is another one, which takes its place (`messages::consent`).
 //!
 //! A terminal that ends drops a request held for it, or one that arrives
 //! after it ended, and the host is told (`AgentCmd::ConsentDropped`): it
@@ -28,8 +29,8 @@ use witty_agents::AgentCmd;
 use witty_core::{AdapterId, AgentEvent, ConsentChoiceCore, GlobalIntegration, LaunchRequest};
 use witty_core::{AgentInfo, TerminalId, WindowId};
 use witty_protocol::{
-    ActivityEntryView, ConsentChoice, ConsentView, MAX_ACTIVITY_ENTRIES, ServerMsg, WireName,
-    WireText, WireVec, convert,
+    ActivityEntryView, ConsentAbout, ConsentChoice, ConsentKindView, ConsentView,
+    MAX_ACTIVITY_ENTRIES, ServerMsg, WireName, WireText, WireVec, convert,
 };
 
 pub(super) use state::Agents;
@@ -50,6 +51,7 @@ fn names_an_agent(ev: &AgentEvent) -> bool {
         AgentEvent::Detected { .. }
         | AgentEvent::Ended { .. }
         | AgentEvent::Process { .. }
+        | AgentEvent::NeedsRestart { .. }
         | AgentEvent::Session { .. }
         | AgentEvent::SessionCleared { .. }
         | AgentEvent::Messaging { .. }
@@ -60,6 +62,7 @@ fn names_an_agent(ev: &AgentEvent) -> bool {
         | AgentEvent::Activity { .. }
         | AgentEvent::ActivityReset { .. }
         | AgentEvent::ConsentNeeded { .. }
+        | AgentEvent::MessagesConsentNeeded { .. }
         | AgentEvent::Notice(_) => false,
     }
 }
@@ -85,6 +88,7 @@ fn consent_view(
         path,
         addition,
         summary: WireText::cut(integration.summary),
+        kind: ConsentKindView::Activity,
     })
 }
 
@@ -267,9 +271,11 @@ impl Router {
                 agent_name,
                 integration,
             } => self.consent_needed(terminal, adapter, agent_name, integration),
+            ev @ AgentEvent::MessagesConsentNeeded { .. } => self.ask_about_messages(ev),
             AgentEvent::Notice(text) => self.connections.broadcast(&ServerMsg::notice(text)),
             // Only about messages (see `messages`).
             AgentEvent::Process { .. }
+            | AgentEvent::NeedsRestart { .. }
             | AgentEvent::Messaging { .. }
             | AgentEvent::NoticeTaken { .. }
             | AgentEvent::WakeFailed { .. } => {}
@@ -329,6 +335,7 @@ impl Router {
     /// at once (a tab that moved to another window while the request was
     /// open).
     pub(super) fn consent_window_gone(&mut self, w: WindowId) {
+        self.messages_question_unanswered(w);
         for t in self.agents.window_gone(w) {
             let Some(holder) = self.connections.holder_of(t) else {
                 continue;
@@ -398,7 +405,13 @@ impl Router {
     /// `ClientMsg::Consent` from window `w`: the answer goes to the host, and
     /// the router keeps no copy of the request for that adapter. An invalid
     /// adapter id is ignored.
-    pub(super) fn consent(&mut self, w: WindowId, adapter: &str, choice: ConsentChoice) {
+    pub(super) fn consent(
+        &mut self,
+        w: WindowId,
+        adapter: &str,
+        about: ConsentAbout,
+        choice: ConsentChoice,
+    ) {
         let Some(adapter) = convert::adapter_id(adapter) else {
             tracing::debug!(
                 window = w.get(),
@@ -406,8 +419,20 @@ impl Router {
             );
             return;
         };
-        self.agents.answered(&adapter);
         let choice = ConsentChoiceCore::from(choice);
-        self.agents.send(AgentCmd::Consent { adapter, choice });
+        match about {
+            ConsentAbout::Activity => {
+                self.agents.answered(&adapter);
+                self.agents.send(AgentCmd::Consent { adapter, choice });
+            }
+            ConsentAbout::Messages { question } => {
+                self.messages.asked.answered(&adapter, question);
+                self.agents.send(AgentCmd::MessagesConsent {
+                    adapter,
+                    question,
+                    choice,
+                });
+            }
+        }
     }
 }

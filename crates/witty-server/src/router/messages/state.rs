@@ -1,7 +1,7 @@
 //! What the router keeps for messages between agents: the mailbox, the agents that run now, the open questions and the
 //! waiters (in [`waiters`](super::waiters)). No router access here; the glue is in the parent.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 use crossbeam_channel::{Receiver, Sender, TryRecvError};
@@ -13,6 +13,7 @@ use witty_core::messaging::{
 use witty_core::{AdapterId, AgentSessionId, CallerId, TerminalId, UnixMillis};
 use witty_protocol::WireName;
 
+use super::consent::AskedKinds;
 use super::feed::{Feed, MessageViews};
 use super::replies::Refusal;
 use super::waiters::Waiters;
@@ -117,6 +118,11 @@ pub(in crate::router) struct Messages {
     /// What the user calls each kind.
     pub(super) kind_names: HashMap<AdapterId, WireName>,
     pub(super) agents: HashMap<TerminalId, Agent>,
+    /// The terminals whose agent has to start again before it can use messages. The agent host tells each change, so
+    /// this outlives what is known of the agent.
+    pub(super) restarts: HashSet<TerminalId>,
+    /// The questions whether to turn them on that windows show.
+    pub(in crate::router) asked: AskedKinds,
     pub(super) questions: HashMap<ConnectionId, OpenQuestion>,
     pub(super) waiters: Waiters,
     /// The replies that carried messages, oldest first, in case one never reaches its peer.
@@ -133,7 +139,7 @@ pub(in crate::router) struct Messages {
     pub(in crate::router) for_restart: Option<Receiver<bool>>,
     phase: Phase,
     /// The limit of every pair, for a mailbox that is loaded later.
-    pause_after: u8,
+    pub(super) pause_after: u8,
     /// What each terminal's view says of messages.
     pub(in crate::router) views: MessageViews,
     pub(super) feed: Feed,
@@ -157,6 +163,8 @@ impl Messages {
             kinds: HashMap::new(),
             kind_names: HashMap::new(),
             agents: HashMap::new(),
+            restarts: HashSet::new(),
+            asked: AskedKinds::default(),
             questions: HashMap::new(),
             waiters: Waiters::default(),
             readings: Vec::new(),
@@ -367,6 +375,16 @@ impl Messages {
             .dismiss(&Refusal::exited(), |w| w.terminal == t && w.process == old);
     }
 
+    /// Whether the agent in terminal `t` has to start again before it can use messages.
+    pub(super) fn needs_restart(&mut self, t: TerminalId, needed: bool) {
+        let changed = if needed {
+            self.restarts.insert(t)
+        } else {
+            self.restarts.remove(&t)
+        };
+        self.feed.stale |= changed;
+    }
+
     pub(super) fn session(&mut self, t: TerminalId, session: Option<AgentSessionId>) {
         if let Some(a) = self.agents.get_mut(&t) {
             a.exited &= session.is_none();
@@ -427,6 +445,7 @@ impl Messages {
     /// Terminal `t` closed.
     pub(in crate::router) fn terminal_closed(&mut self, t: TerminalId, now: UnixMillis) {
         self.agents.remove(&t);
+        self.restarts.remove(&t);
         self.waiters.forget(t);
         self.withdraw(now, Some(&Refusal::exited()), |q| q.terminal == t);
         self.waiters

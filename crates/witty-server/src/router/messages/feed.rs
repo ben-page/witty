@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use witty_agents::AgentCmd;
 use witty_core::messaging::{MessageId, PartyId, QuestionId, SendError, Sender};
-use witty_core::{TerminalId, WindowId};
+use witty_core::{TerminalId, WindowId, shell_line};
 use witty_protocol::convert::{adapter_id, message_view, party_view};
 use witty_protocol::{
     AgentMessageView, KindView, MAX_AGENT_MESSAGES, MAX_MESSAGES_PART, MessagesStateView,
@@ -109,8 +109,12 @@ impl Messages {
         self.feed.built
     }
 
-    /// Makes every agent's part anew. Gives the terminals where it is another now.
-    fn update_views(&mut self) -> Vec<TerminalId> {
+    /// Makes every agent's part anew. Gives the terminals where it is another now. `restart` says how the agent in a
+    /// terminal is started again.
+    fn update_views(
+        &mut self,
+        restart: impl Fn(TerminalId, &Agent) -> MessagesStateView,
+    ) -> Vec<TerminalId> {
         let mut counts: HashMap<TerminalId, u32> = HashMap::new();
         if !self.agents.is_empty() {
             let terminal = |p| self.mailbox.party(p)?.terminal;
@@ -132,7 +136,7 @@ impl Messages {
                 let asks = self.asks_about(t);
                 let view = MessagesView {
                     count: counts.get(&t).copied().unwrap_or_default(),
-                    state: self.state_view(t, a),
+                    state: self.state_view(t, a, &restart),
                     question: asks.as_ref().map_or(0, |(q, _)| q.get()),
                     asking: asks.map(|(_, name)| WireName::cut(name)),
                 };
@@ -150,12 +154,20 @@ impl Messages {
             .collect()
     }
 
-    fn state_view(&self, t: TerminalId, a: &Agent) -> MessagesStateView {
+    fn state_view(
+        &self,
+        t: TerminalId,
+        a: &Agent,
+        restart: impl Fn(TerminalId, &Agent) -> MessagesStateView,
+    ) -> MessagesStateView {
         let Some(kind) = self.kinds.get(&a.adapter).filter(|k| k.on) else {
             return MessagesStateView::Off;
         };
         if self.mailbox.party_at(t).is_some_and(|p| !p.enabled) {
             return MessagesStateView::TurnedOff;
+        }
+        if self.restarts.contains(&t) {
+            return restart(t, a);
         }
         if !kind.waits && a.session.is_none() {
             return MessagesStateView::NotYet {
@@ -311,7 +323,15 @@ impl Router {
         self.messages.collect_changes();
         let changed = std::mem::take(&mut self.messages.feed.stale);
         if changed {
-            let terminals = self.messages.update_views();
+            let (agents, model) = (&self.agents, &self.model);
+            let terminals = self.messages.update_views(|t, a| {
+                let argv = agents.restart_command(&a.adapter, a.session.as_ref());
+                MessagesStateView::NeedsRestart {
+                    command: WireText::cut(argv.map_or_else(String::new, |argv| shell_line(&argv))),
+                    // The terminal ends with the program that it was started for.
+                    other_tab: model.terminal(t).is_some_and(|i| !i.launched.is_empty()),
+                }
+            });
             if !terminals.is_empty() {
                 self.status_changed(&terminals, ViewCause::Immediate);
             }
@@ -387,11 +407,19 @@ impl Router {
         self.messages.touch();
     }
 
-    /// The user turns messages on or off for a kind of agent: the agent host does it, or not, and says what they are
-    /// then.
-    pub(in crate::router) fn wish_messages(&self, adapter: &str, on: bool) {
-        if let Some(adapter) = adapter_id(adapter).filter(|a| self.messages.kinds.contains_key(a)) {
-            self.agents.send(AgentCmd::SetMessaging { adapter, on });
+    /// The user turns messages on or off for a kind of agent in window `w`. The agent host does it, and says what they
+    /// are then. Before it turns them on, it asks the user there.
+    pub(in crate::router) fn wish_messages(&mut self, w: WindowId, adapter: &str, on: bool) {
+        let known = adapter_id(adapter).filter(|a| self.messages.kinds.contains_key(a));
+        let Some(adapter) = known else {
+            return;
+        };
+        if on {
+            self.agents
+                .send(AgentCmd::AskMessages { adapter, window: w });
+        } else {
+            self.withdraw_messages_question(&adapter);
+            self.agents.send(AgentCmd::TurnMessagesOff { adapter });
         }
     }
 }

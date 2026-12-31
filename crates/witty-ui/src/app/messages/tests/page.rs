@@ -1,5 +1,8 @@
 //! The Overview's Messages page through whole frames: its tab, the list of conversations and its search, the chosen
-//! conversation with what the user can do about it, the switches in the footer, and the keys.
+//! conversation with what the user can do about it, the switches in the footer, and the keys. `turning_on` tests the
+//! question that a switch calls up.
+
+mod turning_on;
 
 use egui::{Key, Modifiers, ViewportCommand, ViewportId};
 use witty_platform::conformance::allocations;

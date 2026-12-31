@@ -4,7 +4,7 @@ use super::common::{ClientOptions, attach};
 use super::support::{Harness, consent_needed, detach, id};
 use witty_agents::AgentCmd;
 use witty_core::{AdapterId, AgentEvent, ConsentChoiceCore};
-use witty_protocol::{AttachTo, ClientMsg, ConsentChoice};
+use witty_protocol::{AttachTo, ClientMsg, ConsentAbout, ConsentChoice};
 
 #[test]
 fn consent_request_held_until_terminal_shown() {
@@ -32,10 +32,12 @@ fn consent_request_held_until_terminal_shown() {
     // The answer reaches the host; an invalid adapter id is ignored.
     shown.send(&ClientMsg::Consent {
         adapter: witty_protocol::WireText::cut("Not Valid"),
+        about: ConsentAbout::Activity,
         choice: ConsentChoice::Add,
     });
     shown.send(&ClientMsg::Consent {
         adapter: witty_protocol::WireText::cut("claude-code"),
+        about: ConsentAbout::Activity,
         choice: ConsentChoice::NotNow,
     });
     let cmd = h.wait_cmd("a consent", |c| matches!(c, AgentCmd::Consent { .. }));
@@ -125,6 +127,7 @@ fn a_question_a_lost_window_left_open_is_asked_again() {
     assert_eq!(again.consents[0].path, "/home/me/.claude/settings.json");
     again.send(&ClientMsg::Consent {
         adapter: witty_protocol::WireText::cut("claude-code"),
+        about: ConsentAbout::Activity,
         choice: ConsentChoice::Add,
     });
     let cmd = h.wait_cmd("a consent", |c| matches!(c, AgentCmd::Consent { .. }));

@@ -31,7 +31,7 @@ use witty_agents::{
 };
 use witty_context::{GitProvider, HostConfig, HostSpawner};
 use witty_core::{AgentAdapter, ContextSpawner};
-use witty_persist::JsonConsentStore;
+use witty_persist::{JsonConsentStore, JsonMessagingStore};
 use witty_pty::{IntegrationDir, install_shell_integration};
 use witty_server::{AgentEvents, Discovery, NoAgents, RouterInbox};
 
@@ -161,7 +161,9 @@ pub fn compose(c: &Composition) -> anyhow::Result<Services> {
         ShellIntegration::Now => install_integration(&c.runtime),
     };
     let inbox = RouterInbox::new();
-    let adapters = registered_adapters(c.claude.clone(), c.codex.clone());
+    let runtime_dir = runtime_dir_to_name(&c.runtime);
+    let codex = c.codex.clone().with_runtime_dir(runtime_dir);
+    let adapters = registered_adapters(c.claude.clone(), codex);
     let programs = witty_platform::UnixPrograms::system();
     let programs = if cfg!(target_os = "macos") {
         programs.with_extra_dirs(vec!["/opt/homebrew/bin".into(), "/usr/local/bin".into()])
@@ -261,12 +263,27 @@ fn start_agents(
     })
 }
 
+/// The folder that has a user's runtime folders, for a program that was started without `XDG_RUNTIME_DIR`.
+#[must_use]
+pub fn usual_runtime_base() -> PathBuf {
+    PathBuf::from(format!("/run/user/{}", witty_platform::own_euid()))
+}
+
+/// The `XDG_RUNTIME_DIR` that an MCP server needs to find the Witty with runtime folder `runtime`, when Codex starts it
+/// without one; `None` when it finds that Witty anyway.
+fn runtime_dir_to_name(runtime: &Path) -> Option<String> {
+    let base = runtime
+        .parent()
+        .filter(|_| runtime.ends_with(witty_platform::APP_ID))?;
+    (base != usual_runtime_base()).then(|| base.to_str().map(str::to_owned))?
+}
+
 /// What the agent host needs for messages between agents: the user's answers in `state`, and this server's environment
 /// for the commands that wake agents. A variable that is not UTF-8 is left out.
 fn messaging(state: &Path) -> HostMessaging {
     let utf8 = |(k, v): (OsString, OsString)| Some((k.into_string().ok()?, v.into_string().ok()?));
     HostMessaging {
-        consent: Box::new(JsonConsentStore::messaging(state)),
+        consent: Box::new(JsonMessagingStore::new(state)),
         runner: Arc::new(SystemRunner),
         env: std::env::vars_os().filter_map(utf8).collect(),
         ancestors: system_ancestors(),
@@ -346,6 +363,17 @@ mod tests {
         fs::create_dir_all(&runtime).unwrap();
         fs::create_dir_all(&state).unwrap();
         (runtime, state)
+    }
+
+    /// The entry in Codex's configuration has to name the folder of a second Witty, or its agents call the first one.
+    #[test]
+    fn only_an_unusual_runtime_folder_is_named() {
+        let named = |p: &str| runtime_dir_to_name(Path::new(p));
+        let own = format!("/run/user/{}/witty", witty_platform::own_euid());
+        assert_eq!(named(&own), None);
+        assert_eq!(named("/tmp/second/witty").as_deref(), Some("/tmp/second"));
+        // Not one that an MCP server could find by its parent.
+        assert_eq!(named("/tmp/bench"), None);
     }
 
     #[test]

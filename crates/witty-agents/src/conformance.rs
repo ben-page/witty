@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use witty_core::{
     AdapterId, AgentSessionId, ConsentChoiceCore, LaunchPlan, LaunchRequest, TerminalId, WakeId,
+    WindowId,
 };
 use witty_platform::listen_at;
 
@@ -26,6 +27,8 @@ pub struct ExpectedService {
     pub plan: Option<LaunchPlan>,
     /// The command to resume `s-42`.
     pub resume: Option<Vec<String>>,
+    /// The command to start an agent with session `s-42` again.
+    pub restart: Option<Vec<String>>,
     /// Whether this service can take over a hook socket.
     pub hooks: bool,
     /// Whether this service serves the agents' calls.
@@ -39,6 +42,7 @@ impl Default for ExpectedService {
             argv: vec!["claude".into(), "--verbose".into()],
             plan: None,
             resume: None,
+            restart: None,
             hooks: false,
             control: false,
         }
@@ -96,9 +100,21 @@ pub fn agent_service_conformance(
         AgentCmd::ConsentDropped {
             adapter: adapter.clone(),
         },
-        AgentCmd::SetMessaging {
+        AgentCmd::AskMessages {
             adapter: adapter.clone(),
-            on: false,
+            window: WindowId::from(1),
+        },
+        AgentCmd::MessagesConsent {
+            adapter: adapter.clone(),
+            question: 1,
+            choice: ConsentChoiceCore::Never,
+        },
+        AgentCmd::MessagesConsentDropped {
+            adapter: adapter.clone(),
+            question: 1,
+        },
+        AgentCmd::TurnMessagesOff {
+            adapter: adapter.clone(),
         },
         AgentCmd::Wake {
             terminal,
@@ -137,6 +153,10 @@ pub fn agent_service_conformance(
 
     let session = AgentSessionId::new("s-42").expect("session id");
     assert_eq!(service.resume_command(adapter, &session), expected.resume);
+    assert_eq!(
+        service.restart_command(adapter, Some(&session)),
+        expected.restart
+    );
     commands
 }
 

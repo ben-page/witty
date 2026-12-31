@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 use witty_agents::{CONTROL_SOCKET, Caller, control_socket_beside};
 use witty_core::CallerId;
-use witty_platform::{APP_ID, own_euid};
+use witty_platform::APP_ID;
 
 /// The agent that this server is for, as its environment describes it.
 pub(super) struct Agent {
@@ -38,7 +38,7 @@ impl Agent {
                 let base = set("XDG_RUNTIME_DIR")
                     .map(PathBuf::from)
                     .filter(|base| base.is_absolute())
-                    .unwrap_or_else(|| PathBuf::from(format!("/run/user/{}", own_euid())));
+                    .unwrap_or_else(witty_server_app::usual_runtime_base);
                 let usual = base.join(APP_ID).join(CONTROL_SOCKET);
                 (None, Some(beside_hooks.unwrap_or(usual)))
             }

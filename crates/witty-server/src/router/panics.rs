@@ -12,7 +12,7 @@
 use std::any::Any;
 use std::panic::{self, AssertUnwindSafe};
 
-use witty_core::{AgentEvent, ContextAnswer, ContextKey, TerminalId, WindowId};
+use witty_core::{AgentEvent, AskedIn, ContextAnswer, ContextKey, TerminalId, WindowId};
 use witty_protocol::{ClientMsg, CloseTarget, ServerMsg};
 
 use super::{Router, RouterMsg};
@@ -99,8 +99,13 @@ fn agent_terminal(ev: &AgentEvent) -> Option<TerminalId> {
         | AgentEvent::Activity { terminal, .. }
         | AgentEvent::ActivityReset { terminal }
         | AgentEvent::ConsentNeeded { terminal, .. }
+        | AgentEvent::NeedsRestart { terminal, .. }
         | AgentEvent::NoticeTaken { terminal, .. }
         | AgentEvent::WakeFailed { terminal, .. } => Some(*terminal),
+        AgentEvent::MessagesConsentNeeded { ask, .. } => match ask {
+            AskedIn::Terminal(t) => Some(*t),
+            AskedIn::Window(_) => None,
+        },
         AgentEvent::Messaging { .. } | AgentEvent::Notice(_) => None,
     }
 }

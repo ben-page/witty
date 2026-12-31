@@ -18,8 +18,8 @@ use support::upgrade::{
 };
 use support::{Stray, keeper_log, require_client, require_keeper, runtime_dir};
 use witty_agents::{Caller, ControlClient, ControlReply, ControlRequest};
-use witty_core::{AdapterId, ConsentState, ConsentStore};
-use witty_persist::JsonConsentStore;
+use witty_core::{AdapterId, ConsentState, MessagingAnswer, MessagingStore};
+use witty_persist::JsonMessagingStore;
 use witty_protocol::ServerMsg;
 
 /// A `--take-over` server with nothing to take over from (no server runs, as when the keeper restarts a crashed
@@ -139,8 +139,14 @@ fn the_control_socket_is_served_before_and_after_an_upgrade() {
     let state = tmp.path().join("state").join("witty");
     std::fs::create_dir_all(&state).expect("the state folder");
     let claude = AdapterId::new("claude-code").expect("adapter id");
-    JsonConsentStore::messaging(&state)
-        .save(&[(claude, ConsentState::Added)])
+    JsonMessagingStore::new(&state)
+        .save(&[MessagingAnswer {
+            adapter: claude,
+            state: ConsentState::Added,
+            since: None,
+            reloaded: false,
+            users_rules: Vec::new(),
+        }])
         .expect("the user's answer");
     let (mut sandbox, old_pid, _old, window) = old_server(tmp.path(), &runtime);
     let keeper = sandbox.keeper();

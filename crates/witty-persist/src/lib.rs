@@ -12,6 +12,7 @@ mod git_trust;
 mod hosting_prefs;
 mod layouts;
 mod messages;
+mod messaging_answers;
 mod store;
 #[cfg(test)]
 mod test_logs;
@@ -25,4 +26,5 @@ pub use git_trust::JsonGitTrust;
 pub use hosting_prefs::JsonHostingPrefs;
 pub use layouts::{JsonLayoutCodec, JsonLayoutStore, decode_layout, encode_layout};
 pub use messages::JsonMailboxStore;
+pub use messaging_answers::JsonMessagingStore;
 pub use store::{JsonSessionStore, MAX_PROFILE_NAME};

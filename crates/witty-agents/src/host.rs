@@ -10,6 +10,11 @@ mod budget;
 mod command;
 mod consent;
 mod foreground;
+mod messaging_answers;
+mod messaging_consent;
+mod messaging_sessions;
+mod messaging_setup;
+mod talk;
 mod terminal;
 #[cfg(test)]
 mod tests;
@@ -24,7 +29,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crossbeam_channel::{Receiver, Sender, never, select, tick, unbounded};
+use crossbeam_channel::{Receiver, Sender, bounded, never, select, tick, unbounded};
 use witty_core::TerminalId;
 use witty_core::{
     AdapterId, AgentAdapter, AgentInput, AgentSessionId, CallerId, ConsentChoiceCore,
@@ -37,9 +42,12 @@ use self::budget::Budget;
 pub use self::command::{CommandRunner, SystemRunner};
 use self::consent::Consent;
 use self::foreground::Groups;
+use self::messaging_answers::SAVE_RETRY;
+use self::messaging_consent::{Messages, SetupDone};
+pub use self::talk::{Heard, Talk};
 use self::terminal::{Agent, Driven, HookSource, Pace, Terminal, drive, resume, start};
 pub use self::wake::HostMessaging;
-use self::wake::{Done, WAKE_LIMIT, Wakes, allowed};
+use self::wake::{Done, WAKE_LIMIT, Wakes};
 use crate::control::{Ancestors, ControlListener, ControlSink};
 use crate::files::{Watch, confine};
 use crate::guard::guarded;
@@ -60,6 +68,8 @@ pub(crate) const POLL_INTERVAL: Duration = Duration::from_millis(250);
 const SLOW_STEP: Duration = Duration::from_millis(981);
 /// The shortest interval the host runs at: a zero one would make its timers fire without pause.
 const MIN_INTERVAL: Duration = Duration::from_millis(1);
+/// How long dropping the host waits for its thread.
+const STOP_WAIT: Duration = Duration::from_secs(1);
 /// The host thread's name.
 const THREAD_NAME: &str = "witty-agents";
 
@@ -76,11 +86,14 @@ pub struct AgentHostConfig {
     pub hook_line_timeout: Duration,
     /// How long a command that wakes an agent may take, before it is killed.
     pub wake_limit: Duration,
+    /// How long after a failed save of the answers about messages they are saved again. Each further pause is longer.
+    pub save_retry: Duration,
 }
 
 impl AgentHostConfig {
     /// A configuration polling every `poll_interval`, ticking every `tick_interval`, and giving a
-    /// hook peer `hook_line_timeout` for its line. A command that wakes an agent has 10 s.
+    /// hook peer `hook_line_timeout` for its line. A command that wakes an agent has 10 s, and
+    /// answers that could not be saved are saved again after 5 s.
     #[must_use]
     pub const fn new(
         poll_interval: Duration,
@@ -92,6 +105,7 @@ impl AgentHostConfig {
             tick_interval,
             hook_line_timeout,
             wake_limit: WAKE_LIMIT,
+            save_retry: SAVE_RETRY,
         }
     }
 }
@@ -237,6 +251,8 @@ pub struct AgentHost {
     ancestors: Ancestors,
     /// `None` until `listen_control`, and again once an upgrade released it.
     control: Mutex<Option<ControlListener>>,
+    /// Closed once the host thread has ended.
+    ended: Receiver<()>,
 }
 
 impl AgentHost {
@@ -272,9 +288,13 @@ impl AgentHost {
             cfg,
             messaging,
         );
+        let (alive, ended) = bounded(0);
         thread::Builder::new()
             .name(THREAD_NAME.to_owned())
-            .spawn(move || run_guarded(host, &rx, &*sink))
+            .spawn(move || {
+                run_guarded(host, &rx, &*sink);
+                drop::<Sender<()>>(alive);
+            })
             .map_err(|source| AgentHostError::Thread {
                 name: THREAD_NAME.to_owned(),
                 source,
@@ -286,6 +306,7 @@ impl AgentHost {
             hooks: Mutex::new(hooks),
             ancestors,
             control: Mutex::new(None),
+            ended,
         }))
     }
 }
@@ -308,6 +329,8 @@ fn run_guarded(host: HostThread, rx: &Receiver<HostMsg>, sink: &dyn AgentSink) {
 impl Drop for AgentHost {
     fn drop(&mut self) {
         let _ = self.tx.send(HostMsg::Stop);
+        // The process may end after this, and an answer of the user's may not be saved yet.
+        let _ = self.ended.recv_timeout(STOP_WAIT);
     }
 }
 
@@ -332,6 +355,18 @@ impl AgentService for AgentHost {
     fn resume_command(&self, adapter: &AdapterId, session: &AgentSessionId) -> Option<Vec<String>> {
         let a = self.adapters.iter().find(|a| a.id == *adapter)?;
         guarded("resume command", || a.adapter.resume_command(session)).flatten()
+    }
+
+    fn restart_command(
+        &self,
+        adapter: &AdapterId,
+        session: Option<&AgentSessionId>,
+    ) -> Option<Vec<String>> {
+        let a = self.adapters.iter().find(|a| a.id == *adapter)?;
+        guarded("restart command", || {
+            Some(a.adapter.messaging()?.restart(session))
+        })
+        .flatten()
     }
 
     fn copy_hook_listener(&self) -> Option<OwnedFd> {
@@ -422,10 +457,8 @@ struct HostThread {
     cfg: AgentHostConfig,
     budget: Budget,
     clock: Clock,
-    /// The adapters whose agents may exchange messages.
-    messaging_on: Vec<AdapterId>,
-    /// Where the user's answers about messages are kept.
-    messaging_consent: Box<dyn ConsentStore>,
+    /// The user's answers about messages, and what follows from them.
+    messages: Messages,
     wakes: Wakes,
 }
 
@@ -442,6 +475,10 @@ enum Wake {
     Msg(Result<HostMsg, crossbeam_channel::RecvError>),
     /// A command that wakes an agent ended.
     Woken(Done),
+    /// An agent's configuration was changed for messages, or was not.
+    SetUp(SetupDone),
+    /// Answers about messages are to be saved again.
+    Save,
     Poll,
     Tick,
     /// Nothing: a terminal has inputs waiting.
@@ -475,8 +512,7 @@ impl HostThread {
                 slow_step: SLOW_STEP,
             },
             clock: Box::new(Instant::now),
-            messaging_on: allowed(&*messaging.consent),
-            messaging_consent: messaging.consent,
+            messages: Messages::new(messaging.consent, cfg.save_retry.max(MIN_INTERVAL)),
             wakes: Wakes::new(messaging.runner, messaging.env, cfg.wake_limit),
         }
     }
@@ -503,7 +539,7 @@ impl HostThread {
             tick(self.cfg.tick_interval.max(MIN_INTERVAL)),
             never(),
         );
-        let woken = self.wakes.done();
+        let (woken, set_up) = (self.wakes.done(), self.messages.done());
         self.announce_messaging();
         loop {
             // Polls run for monitors and for programs in their recheck window; ticks for monitors,
@@ -520,6 +556,7 @@ impl HostThread {
             });
             let poll = if monitors || rechecking { &poll } else { &idle };
             let wake = if monitors || watching { &wake } else { &idle };
+            let save = self.messages.save_due();
             // With inputs waiting the loop does not sleep: it takes one event if any is ready,
             // then every message already there (`take_arrived`), then runs one waiting
             // terminal's next slice.
@@ -527,6 +564,8 @@ impl HostThread {
                 select! {
                     recv(rx) -> msg => Wake::Msg(msg),
                     recv(woken) -> done => done.map_or(Wake::Deferred, Wake::Woken),
+                    recv(set_up) -> done => done.map_or(Wake::Deferred, Wake::SetUp),
+                    recv(save) -> _ => Wake::Save,
                     recv(poll) -> _ => Wake::Poll,
                     recv(wake) -> _ => Wake::Tick,
                 }
@@ -534,6 +573,8 @@ impl HostThread {
                 select! {
                     recv(rx) -> msg => Wake::Msg(msg),
                     recv(woken) -> done => done.map_or(Wake::Deferred, Wake::Woken),
+                    recv(set_up) -> done => done.map_or(Wake::Deferred, Wake::SetUp),
+                    recv(save) -> _ => Wake::Save,
                     recv(poll) -> _ => Wake::Poll,
                     recv(wake) -> _ => Wake::Tick,
                     default => Wake::Deferred,
@@ -544,6 +585,14 @@ impl HostThread {
                 Wake::Msg(Err(_)) => false,
                 Wake::Woken(done) => {
                     self.on_woken(done);
+                    true
+                }
+                Wake::SetUp(done) => {
+                    self.on_setup_done(done);
+                    true
+                }
+                Wake::Save => {
+                    self.messages.save_again();
                     true
                 }
                 Wake::Poll => {
@@ -562,6 +611,7 @@ impl HostThread {
             }
             self.resume_next();
         }
+        self.messages.stop();
     }
 
     /// Handles a command or a hook line; false for `Stop`.
@@ -652,9 +702,21 @@ impl HostThread {
             AgentCmd::TerminalEnded { terminal } => {
                 self.terminals.remove(&terminal);
             }
-            AgentCmd::Consent { adapter, choice } => self.on_consent(&adapter, choice),
+            AgentCmd::Consent { adapter, choice } => {
+                self.on_consent(&adapter, choice);
+                self.offer_messages(None);
+            }
             AgentCmd::ConsentDropped { adapter } => self.consent.dropped(&adapter),
-            AgentCmd::SetMessaging { adapter, on } => self.set_messaging(&adapter, on),
+            AgentCmd::AskMessages { adapter, window } => self.ask_messages(&adapter, window),
+            AgentCmd::MessagesConsent {
+                adapter,
+                question,
+                choice,
+            } => self.on_messages_consent(&adapter, question, choice),
+            AgentCmd::MessagesConsentDropped { adapter, question } => {
+                self.messages_consent_dropped(&adapter, question);
+            }
+            AgentCmd::TurnMessagesOff { adapter } => self.turn_messages_off(&adapter),
             AgentCmd::Wake {
                 terminal,
                 session,
@@ -801,11 +863,16 @@ impl HostThread {
         if detection == Detection::ByProcess {
             self.offer_consent(terminal, adapter);
         }
+        self.offer_messages(Some(terminal));
     }
 
     /// Asks the consent question about `adapter`'s global integration for its agent found by
     /// process in `terminal`, if [`Consent::offer`] says to.
     fn offer_consent(&mut self, terminal: TerminalId, adapter: usize) {
+        // One question for a kind at a time.
+        if self.messages.is_asking(&self.adapters[adapter].id) {
+            return;
+        }
         if let Some(ask) = self.consent.offer(terminal, &self.adapters[adapter]) {
             self.sink.event(ask);
         }

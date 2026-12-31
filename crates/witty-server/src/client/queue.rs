@@ -327,6 +327,7 @@ impl Outbox {
             | ServerMsg::Activity { .. }
             | ServerMsg::ActivityOutput { .. }
             | ServerMsg::ConsentRequest(_)
+            | ServerMsg::ConsentWithdrawn { .. }
             | ServerMsg::Raise { .. }
             | ServerMsg::OpenOverview { .. }
             | ServerMsg::OverviewRequest(_)

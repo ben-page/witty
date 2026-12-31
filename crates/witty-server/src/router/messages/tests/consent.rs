@@ -1,0 +1,201 @@
+//! Where the question about messages is asked, what it says, and what becomes of it.
+
+use super::rig::*;
+use witty_agents::AgentCmd;
+use witty_core::{
+    AdapterId, AgentEvent, AskedIn, ConsentChoiceCore, GlobalIntegration, TerminalId, WindowId,
+};
+use witty_protocol::{
+    ClientMsg, ConsentAbout, ConsentChoice, ConsentKindView, ConsentView, MAX_COMMAND, ServerMsg,
+    WireText,
+};
+
+use crate::router::RouterMsg;
+
+const COMMAND: &str = "claude mcp add --scope user witty";
+
+fn id(adapter: &str) -> AdapterId {
+    AdapterId::new(adapter).expect("adapter id")
+}
+
+fn settings(summary: &str) -> GlobalIntegration {
+    GlobalIntegration {
+        path: "/home/me/.claude/settings.json".into(),
+        addition: "{\"hooks\":{}}".into(),
+        summary: summary.into(),
+    }
+}
+
+/// The host asks question `question` about `adapter`.
+fn asks(ask: AskedIn, adapter: &str, question: u64) -> AgentEvent {
+    AgentEvent::MessagesConsentNeeded {
+        ask,
+        adapter: id(adapter),
+        agent_name: "Claude Code".into(),
+        question,
+        command: COMMAND.into(),
+        settings: Some(settings("A hook and four rules.")),
+    }
+}
+
+fn in_window(w: u64) -> AskedIn {
+    AskedIn::Window(WindowId::from(w))
+}
+
+/// The host asks about the activity hook for terminal `t`.
+fn asks_about_hooks(t: TerminalId) -> AgentEvent {
+    AgentEvent::ConsentNeeded {
+        terminal: t,
+        adapter: id(CLAUDE),
+        agent_name: "Claude Code".into(),
+        integration: settings("Hooks."),
+    }
+}
+
+/// What window `w` was sent about consent since its messages were taken: each request, and each one withdrawn.
+fn told(rig: &mut Rig, w: u64) -> (Vec<ConsentView>, Vec<ConsentAbout>) {
+    let (mut asked, mut withdrawn) = (Vec::new(), Vec::new());
+    for m in rig.h.sent(w) {
+        match m {
+            ServerMsg::ConsentRequest(v) => asked.push(v),
+            ServerMsg::ConsentWithdrawn { adapter, about } => {
+                assert_eq!(adapter.as_str(), CLAUDE);
+                withdrawn.push(about);
+            }
+            _ => {}
+        }
+    }
+    (asked, withdrawn)
+}
+
+fn messages(question: u64) -> ConsentAbout {
+    ConsentAbout::Messages { question }
+}
+
+fn dropped(question: u64) -> AgentCmd {
+    AgentCmd::MessagesConsentDropped {
+        adapter: id(CLAUDE),
+        question,
+    }
+}
+
+/// Two windows with an agent each; what was sent so far is taken.
+fn two_windows() -> (Rig, Who, Who) {
+    let mut rig = Rig::with(Kept::default(), |cfg| cfg.settings.pause_after = 9);
+    let (a, b) = rig.pair();
+    rig.h.sent(1);
+    rig.h.sent(2);
+    rig.cmds.take();
+    (rig, a, b)
+}
+
+#[test]
+fn the_window_that_wants_messages_is_asked_and_shown_everything() {
+    let (mut rig, ..) = two_windows();
+    rig.event(asks(in_window(2), CLAUDE, 4));
+    assert_eq!(told(&mut rig, 1), (vec![], vec![]));
+    let (asked, _) = told(&mut rig, 2);
+    let [view] = &asked[..] else {
+        panic!("one question: {asked:?}")
+    };
+    assert_eq!(view.about(), messages(4));
+    let command = WireText::cut(COMMAND);
+    let question = 4;
+    assert_eq!(view.kind, ConsentKindView::Messages { question, command });
+    assert_eq!(view.path.as_str(), "/home/me/.claude/settings.json");
+    assert_eq!(view.addition.as_str(), "{\"hooks\":{}}");
+    let says = view.summary.as_str();
+    for part in [
+        "write to your other agents and answer them, without asking you each time",
+        "After 9 messages between two agents",
+        "marked as not coming from you",
+        "Messages page of the Overview",
+        "A hook and four rules.",
+    ] {
+        assert!(says.contains(part), "{part:?} in {says:?}");
+    }
+
+    rig.h.from(
+        2,
+        ClientMsg::Consent {
+            adapter: WireText::cut(CLAUDE),
+            about: messages(4),
+            choice: ConsentChoice::Add,
+        },
+        at(0),
+    );
+    let answer = AgentCmd::MessagesConsent {
+        adapter: id(CLAUDE),
+        question: 4,
+        choice: ConsentChoiceCore::Add,
+    };
+    assert_eq!(rig.cmds.take(), [answer]);
+    // Answered, so it does not end with its window.
+    rig.h.msg(RouterMsg::ClientGone(WindowId::from(2)), at(0));
+    assert!(!rig.cmds.take().contains(&dropped(4)));
+}
+
+#[test]
+fn an_offer_goes_to_the_window_with_the_terminal() {
+    let (mut rig, _, b) = two_windows();
+    rig.event(asks(AskedIn::Terminal(b.terminal), CLAUDE, 1));
+    assert_eq!(told(&mut rig, 1).0.len(), 0);
+    assert_eq!(told(&mut rig, 2).0.len(), 1);
+    // The window goes without an answer: it is not kept for another one.
+    rig.h.msg(RouterMsg::ClientGone(WindowId::from(2)), at(0));
+    assert!(rig.cmds.take().contains(&dropped(1)));
+}
+
+#[test]
+fn a_question_that_no_window_can_show_is_dropped() {
+    let (mut rig, ..) = two_windows();
+    rig.event(asks(in_window(7), CLAUDE, 1));
+    rig.event(asks(AskedIn::Terminal(TerminalId::from(999)), CLAUDE, 2));
+    // Nor is one cut to what fits: the user sees all of it.
+    let long = AgentEvent::MessagesConsentNeeded {
+        ask: in_window(1),
+        adapter: id(CLAUDE),
+        agent_name: "Claude Code".into(),
+        question: 3,
+        command: "x".repeat(MAX_COMMAND + 1),
+        settings: None,
+    };
+    rig.event(long);
+    assert_eq!(told(&mut rig, 1), (vec![], vec![]));
+    assert_eq!(rig.cmds.take(), [dropped(1), dropped(2), dropped(3)]);
+}
+
+/// Two questions about one kind never stand on screen at once.
+#[test]
+fn a_new_question_takes_the_place_of_the_one_before() {
+    let (mut rig, a, _) = two_windows();
+    rig.event(asks_about_hooks(a.terminal));
+    assert_eq!(told(&mut rig, 1).0.len(), 1);
+    rig.event(asks(in_window(2), CLAUDE, 1));
+    assert_eq!(told(&mut rig, 1), (vec![], vec![ConsentAbout::Activity]));
+    rig.event(asks(in_window(1), CLAUDE, 2));
+    let (asked, withdrawn) = told(&mut rig, 2);
+    assert_eq!((asked.len(), withdrawn), (1, vec![messages(1)]));
+    let (asked, withdrawn) = told(&mut rig, 1);
+    assert_eq!((asked.len(), withdrawn), (1, vec![]));
+    // The one about the hooks is not kept for later either.
+    rig.h.msg(RouterMsg::ClientGone(WindowId::from(1)), at(0));
+    assert_eq!(told(&mut rig, 2), (vec![], vec![]));
+}
+
+/// Another window says no while the question is open.
+#[test]
+fn turning_messages_off_withdraws_the_question() {
+    let (mut rig, ..) = two_windows();
+    rig.event(asks(in_window(1), CLAUDE, 1));
+    let off = ClientMsg::SetAgentMessages {
+        adapter: WireText::cut(CLAUDE),
+        on: false,
+    };
+    rig.h.from(2, off, at(0));
+    assert_eq!(told(&mut rig, 1).1, [messages(1)]);
+    let off = AgentCmd::TurnMessagesOff {
+        adapter: id(CLAUDE),
+    };
+    assert_eq!(rig.cmds.take(), [off]);
+}

@@ -1,6 +1,6 @@
 //! Which process a terminal's agent is, as the server is told: it checks callers against it and follows an agent by it.
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use witty_agents::{AgentCmd, CLAUDE_CODE_ID, GenericAdapter, HostMessaging};
 use witty_core::messaging::AgentProcess;
@@ -163,9 +163,8 @@ fn a_status_app_names_no_process() {
 #[test]
 fn an_agent_with_no_way_to_be_woken_fails_a_wake() {
     let fx = fixture();
-    let on = (AdapterId::new(CLAUDE_CODE_ID).unwrap(), ConsentState::Added);
     let messaging = HostMessaging {
-        consent: Box::new(MemStore(Arc::new(Mutex::new(vec![on])))),
+        consent: Box::new(MemAnswers::with(&[(CLAUDE_CODE_ID, ConsentState::Added)])),
         ..HostMessaging::off()
     };
     let (_p, h) = running_with(&fx, messaging);

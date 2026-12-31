@@ -1,7 +1,7 @@
 //! What the agent host tells the server: the events an [`AgentSink`](crate::AgentSink) takes.
 
 use super::{ActivityEvent, AdapterId, AgentSessionId, GlobalIntegration};
-use crate::ids::{TerminalId, WakeId};
+use crate::ids::{TerminalId, WakeId, WindowId};
 use crate::messaging::AgentProcess;
 
 /// How an agent that sends or reads messages is told apart from the others.
@@ -11,6 +11,15 @@ pub enum CallerId {
     Terminal,
     /// By the agent session its call names. Its environment is never used: one process can serve many terminals.
     Session,
+}
+
+/// Where a question about messages is asked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AskedIn {
+    /// In the window where the user asked for messages.
+    Window(WindowId),
+    /// In the window that shows this terminal: nobody asked for it.
+    Terminal(TerminalId),
 }
 
 /// What the agent host tells the server, through an [`AgentSink`](crate::AgentSink).
@@ -48,6 +57,14 @@ pub enum AgentEvent {
         terminal: TerminalId,
         /// The process; `None` once it is gone, or another program's agent is in its place.
         process: Option<AgentProcess>,
+    },
+    /// Whether the terminal's agent has to start again before it can use messages: it started before they were turned
+    /// on. Sent after [`Process`](Self::Process), when it is so and when it changes.
+    NeedsRestart {
+        /// The terminal.
+        terminal: TerminalId,
+        /// Whether it has to.
+        needed: bool,
     },
     /// The agent's name for the terminal.
     Title {
@@ -91,6 +108,22 @@ pub enum AgentEvent {
         agent_name: String,
         /// The exact file and text the dialog shows.
         integration: GlobalIntegration,
+    },
+    /// Ask the user whether to turn on messages for one kind of agent. It takes the place of an earlier question about
+    /// the same kind, also of one about its global integration.
+    MessagesConsentNeeded {
+        /// Where.
+        ask: AskedIn,
+        /// The kind's adapter.
+        adapter: AdapterId,
+        /// The agent's name for the user.
+        agent_name: String,
+        /// Which question this is. The answer names it, so that it allows nothing but what was shown.
+        question: u64,
+        /// The exact command that would run.
+        command: String,
+        /// The exact file and text, if a settings file changes too.
+        settings: Option<GlobalIntegration>,
     },
     /// Whether agents of one kind exchange messages, and how. Sent at start for each kind that can, and on each change;
     /// a kind it was never sent for cannot.
