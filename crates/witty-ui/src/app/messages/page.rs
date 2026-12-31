@@ -126,13 +126,17 @@ impl ClientApp {
         let copied = copied.map(str::to_owned);
         let has_selection = selected.is_some();
         let now = Duration::from_millis(unix_ms_now());
+        let sheet = frame::Sheet {
+            rects: &rects,
+            ime: self.settings.get().keyboard.ime,
+        };
         let sources = Sources {
             colors: &self.chrome,
             feed,
             view: self.overview.as_ref().and_then(|o| o.view()),
             today: local_time(UNIX_EPOCH + now),
         };
-        let asked = page.show(&self.ctx, &sources, &rects, has_selection);
+        let asked = page.show(&self.ctx, &sources, sheet, has_selection);
         if let Some(Ask::Send(ClientMsg::SetAgentMessages { adapter, on })) = &asked.ask {
             page.turning_on = on.then(|| adapter.clone());
         }
@@ -186,7 +190,7 @@ impl MessagesPage {
         &mut self,
         ctx: &Context,
         s: &Sources<'_>,
-        rects: &frame::OverlayRects,
+        sheet: frame::Sheet<'_>,
         has_selection: bool,
     ) -> Asked {
         let escape = dialog_frame::escape_pressed(ctx) && !egui::Popup::is_any_open(ctx);
@@ -200,14 +204,14 @@ impl MessagesPage {
 
         let mut asked = Asked::default();
         let on_tabs = std::mem::take(&mut self.on_tabs);
-        let talk_w = rects.toolbar.width() - LIST_W - SPLIT;
-        let two_columns = rects.shows_preview() && talk_w >= TALK_LEAST;
+        let talk_w = sheet.rects.toolbar.width() - LIST_W - SPLIT;
+        let two_columns = sheet.rects.shows_preview() && talk_w >= TALK_LEAST;
         let mut ask = None;
         let (tab, close, turned) = frame::sheet_page(
             ctx,
             dialog_frame::modal_id(),
             (Tab::Messages, on_tabs),
-            rects,
+            sheet,
             s.colors,
             |typed, search, _, content| {
                 if typed {

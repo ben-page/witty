@@ -111,7 +111,7 @@ impl Manager {
         files: &Arc<dyn FileReader>,
         home: Option<&str>,
         current: Option<WorkspaceId>,
-        rects: &frame::OverlayRects,
+        sheet: frame::Sheet<'_>,
     ) -> Pick {
         let escape = dialog_frame::escape_pressed(ctx) && !egui::Popup::is_any_open(ctx);
         let mut pick = match self.picker.poll() {
@@ -167,7 +167,7 @@ impl Manager {
             ctx,
             dialog_frame::modal_id(),
             (Tab::Manage, on_tabs),
-            rects,
+            sheet,
             chrome,
             body,
             |ui| {
@@ -350,7 +350,11 @@ impl ClientApp {
         let home = self.profiles.home.as_deref();
         manager.poll(&self.workspaces.list, home);
         let current = self.mirror.workspace().map(|w| w.id);
-        match manager.show(&self.ctx, &self.chrome, &self.files, home, current, &rects) {
+        let sheet = frame::Sheet {
+            rects: &rects,
+            ime: self.settings.get().keyboard.ime,
+        };
+        match manager.show(&self.ctx, &self.chrome, &self.files, home, current, sheet) {
             Pick::Stay => {}
             Pick::Close => self.close_sheet(),
             Pick::List(group) => self.sheet_to_list(group),

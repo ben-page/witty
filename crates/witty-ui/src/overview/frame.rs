@@ -140,6 +140,14 @@ pub(crate) fn layout(window: Rect, pane_area: Rect, has_workspace: bool) -> Over
     }
 }
 
+/// Where a page that takes the whole sheet is, and what holds for its keyboard.
+#[derive(Clone, Copy)]
+pub(crate) struct Sheet<'a> {
+    pub(crate) rects: &'a OverlayRects,
+    /// `[keyboard] ime`: whether input methods work on its tabs.
+    pub(crate) ime: bool,
+}
+
 /// A page that takes the whole sheet, `tab`'s: Manage or Messages. It uses egui's modal
 /// input for its editable fields, with the same sheet, toolbar and footer as the terminal
 /// views, across both columns. `on_tabs` gives the tabs the keyboard. `body` draws the search, what
@@ -149,7 +157,7 @@ pub(crate) fn sheet_page<R>(
     ctx: &egui::Context,
     id: Id,
     (tab, on_tabs): (toolbar::Tab, bool),
-    r: &OverlayRects,
+    Sheet { rects: r, ime }: Sheet<'_>,
     c: &ChromeColors,
     body: impl FnOnce(bool, &mut egui::Ui, &mut egui::Ui, &mut egui::Ui),
     footer: impl FnOnce(&mut egui::Ui) -> R,
@@ -173,7 +181,7 @@ pub(crate) fn sheet_page<R>(
         .show(ctx, |ui| {
             ui.set_max_size(r.sheet.size());
             ui.set_min_size(r.sheet.size());
-            let keys = toolbar::TabKeys::Focus { take: on_tabs };
+            let keys = toolbar::TabKeys::Focus { take: on_tabs, ime };
             let used = toolbar::tabs(ui, r.toolbar, tab, keys, c);
             let parts = toolbar_layout::parts(r.toolbar);
             let mut control = |rect| {

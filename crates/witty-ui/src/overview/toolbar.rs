@@ -59,8 +59,9 @@ pub(crate) enum TabKeys {
     /// when they are there.
     Outlined(bool),
     /// egui's focus is on them, as on a page that takes the whole sheet: Left
-    /// and Right go to the tab beside the focused one. `take` puts it there.
-    Focus { take: bool },
+    /// and Right go to the tab beside the focused one. `take` puts it there, and
+    /// `ime` lets an input method work there.
+    Focus { take: bool, ime: bool },
 }
 
 /// The tabs' four labels in the button font, in points, rounded up.
@@ -194,15 +195,15 @@ pub(crate) fn tabs(
                     }
                     (None, false)
                 }
-                TabKeys::Focus { take } => {
+                TabKeys::Focus { take, ime } => {
                     if let Some(id) = drawn.current_id.filter(|_| take) {
                         ui.memory_mut(|m| m.request_focus(id));
                     }
                     let beside = drawn.focused.and_then(|i| beside(ui, i));
-                    if drawn.focused.is_some() {
+                    if ime && drawn.focused.is_some() {
                         take_input_method(ui, parts.search);
                     }
-                    (beside, drawn.focused.is_some() && types(ui))
+                    (beside, drawn.focused.is_some() && types(ui, ime))
                 }
             };
             let clicked = drawn.picked.map(|i| (i, false));
@@ -231,13 +232,14 @@ pub(crate) fn tabs(
     }
 }
 
-/// Whether this frame types text other than a space, which presses the tab.
-fn types(ui: &Ui) -> bool {
+/// Whether this frame types text other than a space, which presses the tab. `ime`: what an input method commits counts.
+fn types(ui: &Ui, ime: bool) -> bool {
     let is_text = |t: &str| t.chars().any(|c| !c.is_whitespace() && !c.is_control());
     ui.input(|i| {
         let mut events = i.events.iter();
         events.any(|e| match e {
-            egui::Event::Text(t) | egui::Event::Ime(egui::ImeEvent::Commit(t)) => is_text(t),
+            egui::Event::Text(t) => is_text(t),
+            egui::Event::Ime(egui::ImeEvent::Commit(t)) => ime && is_text(t),
             _ => false,
         })
     })

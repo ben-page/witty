@@ -396,7 +396,7 @@ Witty works with input methods such as fcitx5 and IBus, for Chinese, Japanese, K
   Text fields in dialogs and the palette take input methods as usual.
 
 Set `ime = false` in the `[keyboard]` table of `config.toml` to turn input methods off in terminals, the search bar
-and the Overview's search box and preview (see [settings](settings.md)). The setting applies at once.
+and the Overview's search box, preview and tabs (see [settings](settings.md)). The setting applies at once.
 
 ## Programs that read keys precisely
 

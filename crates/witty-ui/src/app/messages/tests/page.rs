@@ -1241,6 +1241,38 @@ fn an_input_method_on_the_tabs_starts_a_search() {
     }
 }
 
+/// The user turned input methods off, which holds here as in the search box.
+#[test]
+fn no_input_method_works_on_the_tabs_once_it_is_turned_off() {
+    for steps in [1, 2] {
+        let mut app = window(0, 1, MessagesStateView::On);
+        crate::chrome::apply_style(&app.ctx, &app.chrome);
+        app.settings.get_mut().keyboard.ime = false;
+        app.run(Command::OpenOverview);
+        look(&mut app, WIDE);
+        click_on(&mut app, WIDE, "Workspaces");
+        for _ in 0..steps {
+            events(&mut app, WIDE, vec![press(Key::ArrowRight)]);
+            look(&mut app, WIDE);
+        }
+        assert!(
+            look(&mut app, WIDE).platform_output.ime.is_none(),
+            "{steps}"
+        );
+        events(&mut app, WIDE, vec![preedit(""), commit("竜")]);
+        let draws = |app: &mut ClientApp, text: &str| {
+            let is = |s: &Shape| matches!(s, Shape::Text(t) if t.galley.text() == text);
+            shapes(&look(app, WIDE)).into_iter().any(is)
+        };
+        assert!(!draws(&mut app, "竜"), "{steps}");
+        events(&mut app, WIDE, vec![typed("dragon")]);
+        assert!(
+            draws(&mut app, "dragon"),
+            "{steps}: the keyboard still searches"
+        );
+    }
+}
+
 /// Gives the open page's tab `label` egui's focus, as Tab does.
 fn focus_tab(app: &mut ClientApp, label: &str) {
     let at = place(app, WIDE, label).center();
