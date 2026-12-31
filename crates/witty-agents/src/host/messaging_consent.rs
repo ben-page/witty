@@ -205,13 +205,16 @@ impl HostThread {
                 Some(added.map(|_| settings.users_rules(current.as_deref(), &known)))
             });
             match fits.flatten() {
-                Some(Ok(rules)) => Ok((stamp, rules)),
+                Some(Ok(rules)) => Ok((stamp, rules, current.is_some())),
                 Some(Err(e)) => Err(format!("{}: {e}", s.path)),
                 None => Err("the adapter failed".to_owned()),
             }
         });
         let shown = shown.transpose().map_err(NoQuestion::Settings)?;
-        let (shown, users_rules) = shown.map_or((None, known), |(s, rules)| (Some(s), rules));
+        let (shown, users_rules, file_exists) = shown
+            .map_or((None, known, false), |(s, rules, exists)| {
+                (Some(s), rules, exists)
+            });
         let command = setup.shown(&setup.plan.commands.add);
         self.messages.last_number += 1;
         let number = self.messages.last_number;
@@ -235,6 +238,7 @@ impl HostThread {
             question: number,
             command,
             settings,
+            file_exists,
         });
         Ok(())
     }

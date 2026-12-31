@@ -39,7 +39,7 @@ pub fn body(v: &ConsentView) -> Vec<Part> {
         ConsentKindView::Activity => vec![
             Part::Text(intro(v)),
             Part::Exact(v.addition.to_string()),
-            text(outro()),
+            Part::Text(outro(v)),
         ],
         ConsentKindView::Messages { command, .. } => {
             let mut parts: Vec<Part> = v.summary.lines().map(text).collect();
@@ -49,9 +49,7 @@ pub fn body(v: &ConsentView) -> Vec<Part> {
             if !v.addition.is_empty() {
                 parts.push(Part::Text(format!("Then Witty adds this to {}:", v.path)));
                 parts.push(Part::Exact(v.addition.to_string()));
-                parts.push(text(
-                    "A backup of the current file is saved next to it. Witty never changes this file without asking.",
-                ));
+                parts.push(Part::Text(outro(v)));
             }
             parts
         }
@@ -71,11 +69,18 @@ fn intro(v: &ConsentView) -> String {
     }
 }
 
-/// The activity dialog's body below the addition.
+/// The text below the addition: what becomes of the file, and that the activity panel does without its hooks.
 #[must_use]
-fn outro() -> &'static str {
-    "A backup of the current file is saved next to it. Witty never changes this file without \
-     asking. The activity panel keeps working without these hooks."
+fn outro(v: &ConsentView) -> String {
+    let mut text = String::new();
+    if v.file_exists {
+        text.push_str("A backup of the current file is saved next to it. ");
+    }
+    text.push_str("Witty never changes this file without asking.");
+    if v.kind == ConsentKindView::Activity {
+        text.push_str(" The activity panel keeps working without these hooks.");
+    }
+    text
 }
 
 /// Where the user stands with an open consent dialog this frame.
@@ -232,6 +237,7 @@ mod tests {
         v.agent_name = witty_protocol::WireName::cut("Claude Code");
         v.path = witty_protocol::WireText::cut("/home/u/.claude/settings.json");
         v.addition = witty_protocol::WireText::cut(addition);
+        v.file_exists = true;
         v.summary = witty_protocol::WireText::cut(
             "Witty can add hooks to your Claude Code settings so the activity panel updates as \
              soon as a command starts or ends.",
@@ -286,6 +292,20 @@ mod tests {
                  panel keeps working without these hooks."
             )
         );
+    }
+
+    /// There is nothing to keep a copy of.
+    #[test]
+    fn without_a_file_no_backup_is_promised() {
+        for mut v in [view("claude-code", "{}"), messages("claude-code", 1)] {
+            v.file_exists = false;
+            let (_, b) = dialog_text(&v);
+            assert!(!b.contains("backup"), "{b}");
+            assert!(
+                b.contains("Witty never changes this file without asking."),
+                "{b}"
+            );
+        }
     }
 
     #[test]

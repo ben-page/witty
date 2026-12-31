@@ -652,13 +652,14 @@ fn activity_output_and_consent_request_are_pinned() {
         "07 00 00 00 0e 07 03 02 6f 6b 01",
     );
     // ConsentRequest is ServerMsg variant 15 (0x0f): five strings, each its
-    // length then its bytes ("a", "A", "/p", "{}", "s"), then its kind: Messages
+    // length then its bytes ("a", "A", "/p", "{}", "s"), the fourth followed by whether the file exists, then its kind: Messages
     // is 1, with question 3 and the command "c".
     let mut consent = ConsentView::default();
     consent.adapter = WireText::cut("a");
     consent.agent_name = WireName::cut("A");
     consent.path = WireText::cut("/p");
     consent.addition = WireText::cut("{}");
+    consent.file_exists = true;
     consent.summary = WireText::cut("s");
     consent.kind = ConsentKindView::Messages {
         question: 3,
@@ -666,7 +667,7 @@ fn activity_output_and_consent_request_are_pinned() {
     };
     assert_bytes(
         &ServerMsg::ConsentRequest(consent),
-        "11 00 00 00 0f 01 61 01 41 02 2f 70 02 7b 7d 01 73 01 03 01 63",
+        "12 00 00 00 0f 01 61 01 41 02 2f 70 02 7b 7d 01 01 73 01 03 01 63",
     );
     // ConsentWithdrawn is variant 46 (0x2e); Activity is 0.
     assert_bytes(

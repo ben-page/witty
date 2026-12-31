@@ -174,5 +174,5 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 /// - 65: `TermUpdate::failed_rows` and `SpanKind::PreviousFailed` (#115).
 /// - 66: messages between agents: `SubscribeMessages` with `ServerMsg::AgentMessages`, `SetPairStopped`,
 ///   `DiscardMessage`, `SetTerminalMessages`, `SetAgentMessages` with `KindView::change`, and `AgentView::messages`.
-///   Consent for them: `ConsentView::kind`, `Consent::about` and `ServerMsg::ConsentWithdrawn`.
+///   Consent for them: `ConsentView::kind`, `ConsentView::file_exists`, `Consent::about` and `ServerMsg::ConsentWithdrawn`.
 pub const PROTO_VERSION: u32 = 66;

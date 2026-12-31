@@ -76,6 +76,7 @@ fn consent_view(
     adapter: &AdapterId,
     agent_name: String,
     integration: GlobalIntegration,
+    file_exists: bool,
 ) -> Option<ConsentView> {
     let (Ok(path), Ok(addition)) = (
         WireText::try_new(integration.path),
@@ -89,6 +90,7 @@ fn consent_view(
         agent_name: WireName::cut(agent_name),
         path,
         addition,
+        file_exists,
         summary: WireText::cut(integration.summary),
         kind: ConsentKindView::Activity,
     })
@@ -266,7 +268,11 @@ impl Router {
                 adapter,
                 agent_name,
                 integration,
-            } => self.consent_needed(terminal, adapter, agent_name, integration),
+                file_exists,
+            } => {
+                let view = consent_view(&adapter, agent_name, integration, file_exists);
+                self.consent_needed(terminal, adapter, view);
+            }
             ev @ AgentEvent::MessagesConsentNeeded { .. } => self.ask_about_messages(ev),
             AgentEvent::Notice(text) => self.connections.tell_of_agents(text),
             // Only about messages (see `messages`).
@@ -315,18 +321,12 @@ impl Router {
     /// one. Either way it replaces any earlier one for the same adapter. A
     /// request for a terminal that has ended (the host asked as it ended) is
     /// dropped, and the host told.
-    fn consent_needed(
-        &mut self,
-        t: TerminalId,
-        adapter: AdapterId,
-        agent_name: String,
-        integration: GlobalIntegration,
-    ) {
+    fn consent_needed(&mut self, t: TerminalId, adapter: AdapterId, view: Option<ConsentView>) {
         if !self.terminals.contains(t) {
             self.agents.dropped(adapter);
             return;
         }
-        let Some(view) = consent_view(&adapter, agent_name, integration) else {
+        let Some(view) = view else {
             return;
         };
         if let Some(w) = self.connections.holder_of(t) {

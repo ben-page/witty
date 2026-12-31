@@ -290,11 +290,16 @@ fn native_groups_keep_user_handlers() {
     let id = AdapterId::new("antigravity").unwrap();
     let mut h = antigravity_host(fx.dir.path());
     h.claude_in(1);
-    let AgentEvent::ConsentNeeded { integration, .. } = h.expect("consent", is_consent_needed)
+    let AgentEvent::ConsentNeeded {
+        integration,
+        file_exists,
+        ..
+    } = h.expect("consent", is_consent_needed)
     else {
         unreachable!()
     };
     assert_eq!(Path::new(&integration.path), path);
+    assert!(file_exists);
     let addition: Value = serde_json::from_str(&integration.addition).unwrap();
     let group = &addition["witty"];
     for command in [

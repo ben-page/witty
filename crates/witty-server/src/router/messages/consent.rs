@@ -116,6 +116,7 @@ impl Router {
             question,
             command,
             settings,
+            file_exists,
         } = ev
         else {
             return;
@@ -143,6 +144,7 @@ impl Router {
             },
             path: v.path,
             addition: v.addition,
+            file_exists,
         });
         let fits = view.is_some();
         let (Some(window), Some(view)) = (window, view) else {

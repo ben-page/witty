@@ -37,6 +37,7 @@ fn add_runs_the_command_checks_it_then_writes_the_settings() {
     );
     let settings = q.settings.as_ref().unwrap();
     assert_eq!(settings.path, format!("{folder}/settings.json"));
+    assert!(!q.file_exists);
     assert_eq!(r.ran(), Vec::<String>::new(), "a question changes nothing");
     assert_eq!(r.settings(), None);
 
@@ -50,6 +51,9 @@ fn add_runs_the_command_checks_it_then_writes_the_settings() {
     let shown: serde_json::Value = serde_json::from_str(&settings.addition).unwrap();
     assert_eq!(written, shown);
     assert_eq!(r.answers.state("claude-code"), Some(ConsentState::Added));
+    r.turn_off("claude-code");
+    r.rest();
+    assert!(r.ask("claude-code").file_exists);
 }
 
 /// The commands change the configuration that the shown file belongs to: the server's.

@@ -37,6 +37,7 @@ fn asks(ask: AskedIn, adapter: &str, question: u64) -> AgentEvent {
         question,
         command: COMMAND.into(),
         settings: Some(settings("A hook and four rules.")),
+        file_exists: true,
     }
 }
 
@@ -51,6 +52,7 @@ fn asks_about_hooks(t: TerminalId) -> AgentEvent {
         adapter: id(CLAUDE),
         agent_name: "Claude Code".into(),
         integration: settings("Hooks."),
+        file_exists: true,
     }
 }
 
@@ -106,6 +108,7 @@ fn the_window_that_wants_messages_is_asked_and_shown_everything() {
     assert_eq!(view.kind, ConsentKindView::Messages { question, command });
     assert_eq!(view.path.as_str(), "/home/me/.claude/settings.json");
     assert_eq!(view.addition.as_str(), "{\"hooks\":{}}");
+    assert!(view.file_exists);
     let says = view.summary.as_str();
     for part in [
         "write to your other agents and answer them, without asking you each time",
@@ -191,6 +194,7 @@ fn a_question_that_no_window_can_show_is_dropped() {
         question: 3,
         command: "x".repeat(MAX_COMMAND + 1),
         settings: None,
+        file_exists: false,
     };
     rig.event(long);
     assert_eq!(told(&mut rig, 1), (vec![], vec![]));

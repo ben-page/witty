@@ -1250,6 +1250,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
     consent.agent_name = witty_protocol::WireName::cut("Claude Code");
     consent.path = witty_protocol::WireText::cut("/home/u/.claude/settings.json");
     consent.addition = witty_protocol::WireText::cut("{}");
+    consent.file_exists = true;
     consent.summary = witty_protocol::WireText::cut("Witty can add hooks.");
     consent.kind = ConsentKindView::Messages {
         question: 7,

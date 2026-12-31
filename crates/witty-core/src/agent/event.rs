@@ -145,6 +145,8 @@ pub enum AgentEvent {
         agent_name: String,
         /// The exact file and text the dialog shows.
         integration: GlobalIntegration,
+        /// Whether its file is there already.
+        file_exists: bool,
     },
     /// Ask the user whether to turn on messages for one kind of agent. It takes the place of an earlier question about
     /// the same kind, also of one about its global integration.
@@ -163,6 +165,8 @@ pub enum AgentEvent {
         command: String,
         /// The exact file and text, if a settings file changes too.
         settings: Option<GlobalIntegration>,
+        /// Whether that file is there already.
+        file_exists: bool,
     },
     /// Whether agents of one kind exchange messages, and how. Sent at start for each kind that can, and on each change;
     /// a kind it was never sent for cannot.

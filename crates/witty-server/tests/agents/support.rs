@@ -134,6 +134,7 @@ pub(super) fn consent_needed(t: u64, path: &str) -> AgentEvent {
             addition: "{\"hooks\":{}}".into(),
             summary: "summary".into(),
         },
+        file_exists: true,
     }
 }
 

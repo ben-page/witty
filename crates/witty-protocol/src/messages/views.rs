@@ -294,6 +294,8 @@ pub struct ConsentView {
     pub path: WireText<MAX_CONSENT_TEXT>,
     /// The exact text that would be added (at most 16 KiB).
     pub addition: WireText<MAX_CONSENT_TEXT>,
+    /// Whether that file is there already, so that a backup of it is kept.
+    pub file_exists: bool,
     /// The adapter's sentence saying what is added and why (at most 1 KiB, cut by the server).
     pub summary: WireText<MAX_CONSENT_SUMMARY>,
     /// What it is about.

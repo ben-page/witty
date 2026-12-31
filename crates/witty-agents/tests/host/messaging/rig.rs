@@ -124,6 +124,7 @@ pub(super) struct Asked {
     pub(super) number: u64,
     pub(super) command: String,
     pub(super) settings: Option<GlobalIntegration>,
+    pub(super) file_exists: bool,
 }
 
 pub(super) fn is_asked(ev: &AgentEvent) -> bool {
@@ -138,6 +139,7 @@ pub(super) fn asked(ev: AgentEvent) -> Asked {
         question,
         command,
         settings,
+        file_exists,
         ..
     } = ev
     else {
@@ -150,6 +152,7 @@ pub(super) fn asked(ev: AgentEvent) -> Asked {
         number: question,
         command,
         settings,
+        file_exists,
     }
 }
 

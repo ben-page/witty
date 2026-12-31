@@ -44,6 +44,7 @@ fn needed(t: TerminalId, path: &str) -> RouterMsg {
             addition: "{\"hooks\":{}}".into(),
             summary: "summary".into(),
         },
+        file_exists: true,
     })
 }
 
@@ -224,7 +225,7 @@ fn a_panic_asks_no_window_on_the_way_out() {
         addition: "{}".into(),
         summary: "summary".into(),
     };
-    let view = consent_view(&claude, "Claude Code".into(), integration).expect("in the caps");
+    let view = consent_view(&claude, "Claude Code".into(), integration, true).expect("in the caps");
     r.agents.ask(w(1), t, claude, view);
     spawner.cwd.store(true, Ordering::SeqCst);
 

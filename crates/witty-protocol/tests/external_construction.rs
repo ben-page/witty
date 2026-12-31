@@ -231,6 +231,7 @@ fn server_builds_activity_consent_notifications_and_sessions() {
             agent_name: witty_protocol::WireName::cut("Claude Code"),
             path: witty_protocol::WireText::cut("/home/u/.claude/settings.json"),
             addition: witty_protocol::WireText::cut("{}"),
+            file_exists: true,
             summary: witty_protocol::WireText::cut("Witty can add hooks."),
             kind: witty_protocol::ConsentKindView::Messages {
                 question: 1,

@@ -28,6 +28,7 @@ fn consent_request_held_until_terminal_shown() {
     assert_eq!(req.agent_name, "Claude Code");
     assert_eq!(req.path, "/home/me/.claude/settings.json");
     assert_eq!(req.addition, "{\"hooks\":{}}");
+    assert!(req.file_exists);
 
     // The answer reaches the host; an invalid adapter id is ignored.
     shown.send(&ClientMsg::Consent {
@@ -83,6 +84,7 @@ fn an_over_long_consent_summary_is_cut_not_dropped() {
         adapter,
         agent_name,
         mut integration,
+        file_exists,
     } = consent_needed(t, "/home/me/.claude/settings.json")
     else {
         unreachable!()
@@ -93,6 +95,7 @@ fn an_over_long_consent_summary_is_cut_not_dropped() {
         adapter,
         agent_name,
         integration,
+        file_exists,
     });
     c.wait_until("a request", |c| !c.consents.is_empty());
     let got = c.consents[0].summary.as_str();

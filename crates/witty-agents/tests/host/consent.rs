@@ -25,6 +25,7 @@ fn consent_needed_once_and_never_persists() {
             adapter: AdapterId::new(CLAUDE_CODE_ID).unwrap(),
             agent_name: "Claude Code".into(),
             integration,
+            file_exists: false,
         }
     );
     // A second claude in the same server run is not asked about again.
@@ -434,6 +435,7 @@ fn codex_profile_needs_a_local_process_to_offer_hooks_and_consent_to_edit() {
             adapter: a.id(),
             agent_name: a.display_name(),
             integration: a.global_integration().unwrap(),
+            file_exists: false,
         }),
         "{seen:?}"
     );

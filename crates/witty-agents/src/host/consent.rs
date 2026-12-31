@@ -145,6 +145,7 @@ impl Consent {
             adapter: id,
             agent_name: adapter.name.clone(),
             integration: global,
+            file_exists: current.is_some(),
         })
     }
 }
