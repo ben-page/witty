@@ -1,5 +1,5 @@
-//! An answer and a removal at the same time: a server before this one left something, and the first agent of the kind is
-//! another chance to remove it, just as the user is asked. All the orders are in the crate's own tests.
+//! An answer and a removal at the same time: a server before this one left something, and the first agent of the kind
+//! is another chance to remove it, just as the user is asked. All the orders are in the crate's own tests.
 
 use crossbeam_channel::{Receiver, Sender};
 use witty_core::{ConsentChoiceCore, ConsentState};

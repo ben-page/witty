@@ -2,9 +2,9 @@
 //! change and keeps what an answer allows; here a window is found for the question.
 //!
 //! The question goes to the window where the user asked for messages, or to the one that shows the terminal. With none it
-//! is not kept: the host is told that it was not asked, and later which terminals a window shows, so that it can ask again
-//! (an upgrade's new server has its agents before its windows). It takes the place of the question about the activity hook
-//! of the same kind, so that a window never shows two about one kind.
+//! is not kept: the host is told that it was not asked, and later which terminals a window shows, so that it can ask
+//! again (an upgrade's new server has its agents before its windows). It takes the place of the question about the
+//! activity hook of the same kind, so that a window never shows two about one kind.
 
 use witty_agents::AgentCmd;
 use witty_core::{AdapterId, AgentEvent, AskedIn, GlobalIntegration, TerminalId, WindowId};

@@ -162,11 +162,11 @@ settings file. Nothing changes until you choose **Add**.
 - If a step fails, Witty undoes the ones before it and says what failed. An older entry of Witty's own is replaced; your
   own MCP server named `witty` never is: rename it first. Witty also stops, and changes nothing, if the agent's command
   gives an answer it doesn't know, if the entry is in another scope than *user*, or if it is switched off in Codex.
-- If Witty stops in the middle, the next start removes what was added, keeps messages off and tells you. An upgrade
-  of Witty can't begin while an agent is being set up; try it again in a moment.
+- If Witty stops in the middle, the next start keeps messages off, removes what was added as far as it can, and tells
+  you once. An upgrade of Witty can't begin while an agent is being set up; try it again in a moment.
 - Witty asks again if what it set up no longer matches: after it was moved to another folder, for example, or if you
   removed its hook or permissions from `~/.claude/settings.json`. Messages are off until you answer. After **Never** it
-  doesn't ask.
+  doesn't ask. After **Not now**, messages stay off but Witty's entry stays in the agent's configuration.
 - A session that was open before needs to start again to get the tools; the Messages page shows the command. Codex
   sessions get them at once if Codex's shared server is running.
 - **Turning them off** stops all messages of that kind of agent at once. Then Witty removes what it added. A permission

@@ -267,8 +267,8 @@ impl HostThread {
     }
 
     /// The user's answer to question `number` about messages for `id`. `Add` is honoured only for the question that
-    /// waits, and does what that one showed. "Not now" and "Never" only ever do less, so they count either way: a "Never"
-    /// that comes once messages are on, or are being turned on, turns them off.
+    /// waits, and does what that one showed. "Not now" and "Never" only ever do less, so they count either way: a
+    /// "Never" that comes once messages are on, or are being turned on, turns them off.
     pub(super) fn on_messages_consent(
         &mut self,
         id: &AdapterId,
@@ -358,8 +358,8 @@ impl HostThread {
         self.go_on(id);
     }
 
-    /// The user wants no messages for `a`: they are off at once, and what turning them on added goes afterwards. The wakes
-    /// that wait are dropped without a word, as the server forgets them when it hears of it.
+    /// The user wants no messages for `a`: they are off at once, and what turning them on added goes afterwards. The
+    /// wakes that wait are dropped without a word, as the server forgets them when it hears of it.
     fn refuse(&mut self, a: &Registered) {
         let left = self.messages.answers.may_have_left(&a.id);
         self.drop_wakes(&a.id);

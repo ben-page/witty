@@ -36,6 +36,9 @@ agent status and knows each agent's session (ADR-0019), so it is the natural own
   and the next server takes back what it finds unfinished. A stored yes counts at a start only while the entry, and for
   Claude Code the settings, are what would be set up now. In an upgrade (ADR-0037) the older server's last save names
   its process, and without that save no yes counts. A yes that did not count once stays so until the user gives it again.
+- **One change of an agent's configuration at a time, and the user's latest answer wins.** For each kind of agent at most
+  one thread runs. An answer that comes meanwhile is kept, a "no" is stored at once, and what is left to do follows. No
+  removal begins while the user is asked about that kind: it would change what the question shows.
 - **The tools are added globally through that dialog,** never per process: a profile finds them in the user's settings,
   and for Codex a `-c` override takes the session off its shared server. The permission rule names each tool, never
   a wildcard.

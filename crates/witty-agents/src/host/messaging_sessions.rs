@@ -48,8 +48,8 @@ impl HostThread {
         self.offer_among(newest, |_| true);
     }
 
-    /// The same, but the question goes to one of the terminals `shown`: a window has them now, and there was none for an
-    /// earlier question.
+    /// The same, but the question goes to one of the terminals `shown`: a window has them now, and there was none for
+    /// an earlier question.
     pub(super) fn offer_messages_in(&mut self, shown: &[TerminalId]) {
         self.offer_among(None, |t| shown.contains(&t));
     }
