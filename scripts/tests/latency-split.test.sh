@@ -45,6 +45,22 @@ t_three_keys_give_the_expected_medians() {
     && grep -q '^latency-split: 3 of 3 keys joined (1 log)$' <<<"$OUT" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$OUT err=$ERR"
 }
+# Two keys: the median is the mean of the two, and the p95 the larger. The first key waited 4.123456789 s in the server,
+# above 2^31 ns, where some awks print a number as `4.12346e+09` or clamp `%d` (mawk 1.3.4-20200120 does both).
+t_an_even_count_and_a_long_stage_keep_every_digit() {
+  cat > "$TMP/even.log" <<'LOG'
+2026-12-08T18:20:05.000000Z  INFO witty-session-1 client{window=1}: witty_latency: key answered t=2 seq=3 key=1000000000 queued=1000400000 pushed=5123456789
+2026-12-08T18:20:12.000000Z  INFO witty-session-1 client{window=1}: witty_latency: key answered t=2 seq=4 key=12000000000 queued=12001000000 pushed=12002000000
+2026-12-08T18:20:05.010000Z  INFO main witty_latency: update drawn seq=3 received=5123956789 drawn=5127956789
+2026-12-08T18:20:12.010000Z  INFO main witty_latency: update drawn seq=4 received=12002200000 drawn=12010200000
+LOG
+  run "$TMP/even.log"
+  [ $rc -eq 0 ] \
+    && line server | grep -q 'n=2 p50=2062.728 ms p95=4123.457 ms' \
+    && line wire | grep -q 'n=2 p50=0.350 ms p95=0.500 ms' \
+    && line client | grep -q 'n=2 p50=6.000 ms p95=8.000 ms' \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$OUT err=$ERR"
+}
 # `seq` restarts in every launch: a key in one log never joins a client line of another.
 t_lines_join_only_within_one_log() {
   cat > "$TMP/launch-2.log" <<'LOG'

@@ -196,9 +196,10 @@ samples() {
         c = kfile[i] SUBSEP kseq[i]
         if (!(c in crecv)) continue
         joined++
-        print 1, kpushed[i] - kkey[i]
-        print 2, crecv[c] - kpushed[i]
-        print 3, cdrawn[c] - crecv[c]
+        # Not `print` or `%d`: above 2^31 some awks print 4.12346e+09 or clamp.
+        printf "1 %.0f\n", kpushed[i] - kkey[i]
+        printf "2 %.0f\n", crecv[c] - kpushed[i]
+        printf "3 %.0f\n", cdrawn[c] - crecv[c]
       }
       print 0, keys + 0, joined, logs + 0
     }
