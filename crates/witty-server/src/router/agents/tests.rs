@@ -490,6 +490,36 @@ fn a_detected_agent_gets_the_program_title_once_per_change_and_again_on_replacem
     assert!(h.r.detected(terminal).unwrap().session.is_none());
 }
 
+/// What is saved of a terminal has no session to resume while nothing was said in it: the agent would find none.
+#[test]
+fn a_session_without_a_conversation_is_not_saved() {
+    let (mut h, _host) = recorded();
+    let (terminal, _) = detached_pair(&mut h);
+    h.r.agent_event(AgentEvent::Detected {
+        icon: None,
+        terminal,
+        adapter: AdapterId::generic(),
+        name: "Agent".into(),
+    });
+    let id = |s| witty_core::AgentSessionId::new(s).unwrap();
+    let conversation = |s, exists| AgentEvent::Conversation {
+        terminal,
+        session: id(s),
+        exists,
+    };
+    let session = |h: &RouterHarness| h.r.detected(terminal).unwrap().session.clone();
+    h.r.agent_event(AgentEvent::Session {
+        terminal,
+        session: id("s1"),
+    });
+    h.r.agent_event(conversation("another", false));
+    assert_eq!(session(&h), Some(id("s1")));
+    h.r.agent_event(conversation("s1", false));
+    assert_eq!(session(&h), None);
+    h.r.agent_event(conversation("s1", true));
+    assert_eq!(session(&h), Some(id("s1")));
+}
+
 fn claude_dropped() -> AgentCmd {
     AgentCmd::ConsentDropped {
         adapter: AdapterId::new("claude-code").expect("adapter id"),

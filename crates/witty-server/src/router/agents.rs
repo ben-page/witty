@@ -27,7 +27,7 @@ pub(super) mod tests;
 
 use witty_agents::AgentCmd;
 use witty_core::{AdapterId, AgentEvent, ConsentChoiceCore, GlobalIntegration, LaunchRequest};
-use witty_core::{AgentInfo, TerminalId, WindowId};
+use witty_core::{AgentInfo, AgentSessionId, TerminalId, WindowId};
 use witty_protocol::{
     ActivityEntryView, ConsentAbout, ConsentChoice, ConsentKindView, ConsentView,
     MAX_ACTIVITY_ENTRIES, ServerMsg, WireName, WireText, WireVec, convert,
@@ -228,20 +228,14 @@ impl Router {
                 }
             }
             AgentEvent::Session { terminal, session } => {
-                if self
-                    .detected(terminal)
-                    .is_some_and(|a| a.session.as_ref() != Some(&session))
-                {
-                    self.model.set_agent_session(terminal, session);
-                    self.status_changed(&[terminal], ViewCause::Immediate);
-                }
+                self.session_changed(terminal, Some(session));
             }
-            AgentEvent::SessionCleared { terminal } => {
-                if self.detected(terminal).is_some_and(|a| a.session.is_some()) {
-                    self.model.clear_agent_session(terminal);
-                    self.status_changed(&[terminal], ViewCause::Immediate);
-                }
-            }
+            AgentEvent::SessionCleared { terminal } => self.session_changed(terminal, None),
+            AgentEvent::Conversation {
+                terminal,
+                session,
+                exists,
+            } => self.conversation_changed(terminal, session, exists),
             AgentEvent::Activity { terminal, events } => {
                 if !self.terminals.contains(terminal) {
                     return;
@@ -276,11 +270,33 @@ impl Router {
             AgentEvent::Notice(text) => self.connections.tell_of_agents(text),
             // Only about messages (see `messages`).
             AgentEvent::Process { .. }
-            | AgentEvent::Conversation { .. }
             | AgentEvent::NeedsRestart { .. }
             | AgentEvent::Messaging { .. }
             | AgentEvent::NoticeTaken { .. }
             | AgentEvent::WakeFailed { .. } => {}
+        }
+    }
+
+    /// The agent in terminal `t` has session `session` now, for the model.
+    fn session_changed(&mut self, t: TerminalId, session: Option<AgentSessionId>) {
+        if self.detected(t).is_none_or(|a| a.session == session) {
+            return;
+        }
+        match session {
+            Some(session) => self.model.set_agent_session(t, session),
+            None => self.model.clear_agent_session(t),
+        }
+        self.status_changed(&[t], ViewCause::Immediate);
+    }
+
+    /// Whether agent session `session` in terminal `t` has a conversation. Without one the model has no session: it is
+    /// the one that a closed or restored terminal resumes.
+    fn conversation_changed(&mut self, t: TerminalId, session: AgentSessionId, exists: bool) {
+        let now = self.detected(t).and_then(|a| a.session.as_ref());
+        if exists && now.is_none() {
+            self.session_changed(t, Some(session));
+        } else if !exists && now == Some(&session) {
+            self.session_changed(t, None);
         }
     }
 
