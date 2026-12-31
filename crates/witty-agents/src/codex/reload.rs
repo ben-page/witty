@@ -22,6 +22,10 @@ const TEXT: u8 = 1;
 const CLOSE: u8 = 8;
 const PING: u8 = 9;
 const PONG: u8 = 10;
+/// What the kinds of control frames have in common.
+const CONTROL: u8 = 8;
+/// The longest body that a control frame may have.
+const MAX_CONTROL: usize = 125;
 
 /// The talk: the handshake, `initialize`, and `config/mcpServer/reload`.
 #[derive(Default)]
@@ -95,14 +99,19 @@ fn take_frame(from: &mut Vec<u8>) -> Result<Option<Frame>, String> {
         return Ok(None);
     };
     let length = usize::try_from(length).ok().filter(|n| *n <= MAX_WAITING);
+    let length = length.ok_or_else(unreadable)?;
+    let (last, kind) = (head & 0x80 != 0, head & 0x0f);
+    if kind & CONTROL != 0 && (length > MAX_CONTROL || !last) {
+        return Err(unreadable());
+    }
     let start = 2 + extra;
-    let end = start + length.ok_or_else(unreadable)?;
+    let end = start + length;
     let Some(body) = from.get(start..end) else {
         return Ok(None);
     };
     let frame = Frame {
-        last: head & 0x80 != 0,
-        kind: head & 0x0f,
+        last,
+        kind,
         body: body.to_vec(),
     };
     from.drain(..end);
@@ -309,6 +318,27 @@ mod tests {
             pong,
             Heard::Say([&[0x8a, 0x82, 0, 0, 0, 0][..], b"hi"].concat())
         );
+    }
+
+    /// A ping is echoed, so a long one would have Witty write as much.
+    #[test]
+    fn a_control_frame_is_short_and_whole() {
+        let hears = |head: u8, body: &[u8]| {
+            let mut r = Reload::default();
+            r.hear(ACCEPTED);
+            r.hear(&from_server(head, body))
+        };
+        for head in [0x89, 0x8a] {
+            assert!(matches!(hears(head, &[b'x'; 125]), Heard::Say(_)));
+            assert!(matches!(hears(head, &[b'x'; 126]), Heard::Over(Err(_))));
+            let part = head & 0x0f;
+            assert!(matches!(hears(part, b"x"), Heard::Over(Err(_))), "a part");
+        }
+        // What comes of one is refused before all of it is there.
+        let mut r = Reload::default();
+        r.hear(ACCEPTED);
+        let long = r.hear(&[0x89, 127, 0, 0, 0, 0, 0, 0x0f, 0, 0]);
+        assert!(matches!(long, Heard::Over(Err(_))));
     }
 
     #[test]

@@ -831,3 +831,35 @@ fn a_talk_goes_on_until_one_side_ends_it() {
             .contains("did not finish")
     );
 }
+
+/// A talk that says `.0` and takes any answer for the end.
+struct Says(Vec<u8>);
+
+impl Talk for Says {
+    fn start(&mut self) -> Vec<u8> {
+        self.0.clone()
+    }
+
+    fn hear(&mut self, said: &[u8]) -> Heard {
+        Heard::Over(Err(String::from_utf8_lossy(said).into_owned()))
+    }
+}
+
+/// What does not fit into the pipe waits for a command that never reads it, but no longer than the talk may take.
+#[test]
+fn a_talk_with_one_that_does_not_read_ends_in_time() {
+    let argv = ["/bin/sh", "-c", "exec /bin/sleep 5"].map(str::to_owned);
+    let start = Instant::now();
+    let limit = Duration::from_millis(300);
+    let ended = SystemRunner.talk(&argv, &[], limit, &mut Says(vec![b'x'; 1 << 20]));
+    let took = start.elapsed();
+    assert!(took < Duration::from_secs(3), "{took:?}");
+    assert!(ended.unwrap_err().contains("did not finish"));
+}
+
+#[test]
+fn a_talk_is_held_in_the_root_folder() {
+    let argv = ["/bin/sh", "-c", "pwd -P"].map(str::to_owned);
+    let ended = SystemRunner.talk(&argv, &[], WAIT, &mut Says(Vec::new()));
+    assert_eq!(ended, Err("/\n".to_owned()));
+}

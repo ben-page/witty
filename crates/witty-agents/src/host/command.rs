@@ -20,7 +20,7 @@ const MAX_OUTPUT: usize = 16 * 1024;
 /// Longest line of a program's own words in a reason, in characters.
 const MAX_REASON_LINE: usize = 200;
 /// Where the commands run. An agent's own command can answer for the folder it runs in, and the server's is any.
-const FOLDER: &str = "/";
+pub(super) const FOLDER: &str = "/";
 /// The exit code of a command line that the program does not understand.
 const USAGE_ERROR: i32 = 2;
 

@@ -4,11 +4,15 @@ use std::io::{self, ErrorKind, PipeReader, Read, Write};
 #[cfg(unix)]
 use std::os::unix::process::CommandExt as _;
 use std::process::{ChildStdin, Command, Stdio};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use witty_platform::{ProcessHandle, set_nonblocking, wait_readable_or_exit};
 
-use super::command::Failed;
+use super::command::{FOLDER, Failed};
+
+/// How often a command that does not read is looked at again.
+const WRITE_POLL: Duration = Duration::from_millis(5);
 
 /// The client's side of a talk with a command, over its standard input and output.
 pub trait Talk {
@@ -40,8 +44,7 @@ impl From<Failed> for Unheard {
     }
 }
 
-/// Runs the command until `talk` is over, then kills and reaps it. What the talk says must fit
-/// into a pipe: the command may not read it.
+/// Runs the command until `talk` is over, then kills and reaps it.
 pub(super) fn converse(
     program: &str,
     args: &[String],
@@ -55,6 +58,7 @@ pub(super) fn converse(
     let mut command = Command::new(program);
     command
         .args(args)
+        .current_dir(FOLDER)
         .env_clear()
         .envs(env.iter().map(|(k, v)| (k, v)))
         .stdin(Stdio::piped())
@@ -87,8 +91,8 @@ fn listen(
     talk: &mut dyn Talk,
 ) -> Result<Result<(), String>, Unheard> {
     let mut input = input.ok_or(Unheard::Silent)?;
-    // One that has left does not read; its silence tells.
-    let _ = input.write_all(&talk.start());
+    set_nonblocking(&input).map_err(Failed::Start)?;
+    say(&mut input, &talk.start(), deadline)?;
     let mut chunk = [0; 8 * 1024];
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
@@ -100,9 +104,7 @@ fn listen(
         match reader.read(&mut chunk) {
             Ok(0) => return Err(Unheard::Silent),
             Ok(n) => match talk.hear(&chunk[..n]) {
-                Heard::Say(words) => {
-                    let _ = input.write_all(&words);
-                }
+                Heard::Say(words) => say(&mut input, &words, deadline)?,
                 Heard::Over(result) => return Ok(result),
             },
             Err(e) if e.kind() == ErrorKind::WouldBlock => {
@@ -114,4 +116,22 @@ fn listen(
             Err(e) => return Err(Failed::Wait(e).into()),
         }
     }
+}
+
+/// Says `words`, as fast as the command reads them. One that has left reads nothing, and its silence tells.
+fn say(input: &mut ChildStdin, mut words: &[u8], deadline: Instant) -> Result<(), Failed> {
+    while !words.is_empty() {
+        match input.write(words) {
+            Ok(n) => words = &words[n..],
+            Err(e) if e.kind() == ErrorKind::Interrupted => {}
+            Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                if Instant::now() >= deadline {
+                    return Err(Failed::Late);
+                }
+                thread::sleep(WRITE_POLL);
+            }
+            Err(_) => return Ok(()),
+        }
+    }
+    Ok(())
 }
