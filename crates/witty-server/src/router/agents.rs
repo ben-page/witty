@@ -368,7 +368,8 @@ impl Router {
     /// Terminals `ts` just entered window `w`'s workspace (attach, a new
     /// terminal, a tab moved in): `w` gets each one's whole activity log
     /// (`reset: true`, in as many messages as the wire's cap needs) and the
-    /// consent requests held for it.
+    /// consent requests held for it, and the host hears of them if a question
+    /// about messages found no window.
     pub(super) fn terminals_entered(&mut self, w: WindowId, ts: &[TerminalId]) {
         for &t in ts {
             let entries = self.agents.snapshot(t);
@@ -382,6 +383,7 @@ impl Router {
                 self.ask_consent(w, t, adapter, view);
             }
         }
+        self.offer_missed_messages(ts);
     }
 
     /// `ClientMsg::ActivityOutput`: the kept output of `entry`, answered only

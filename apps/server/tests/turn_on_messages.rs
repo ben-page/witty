@@ -460,7 +460,7 @@ fn a_change_that_a_kill_cut_short_is_undone_at_the_next_start() {
         rig.notices.iter().find(of).cloned()
     });
     assert!(told.contains("did not finish"), "{told}");
-    assert!(told.contains("is removed now"), "{told}");
+    assert!(told.contains("Witty removed what it found of it"), "{told}");
     let ran = [
         "claude mcp get witty",
         "claude mcp remove --scope user witty",

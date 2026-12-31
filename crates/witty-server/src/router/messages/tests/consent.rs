@@ -6,8 +6,8 @@ use witty_core::{
     AdapterId, AgentEvent, AskedIn, ConsentChoiceCore, GlobalIntegration, TerminalId, WindowId,
 };
 use witty_protocol::{
-    ClientMsg, ConsentAbout, ConsentChoice, ConsentKindView, ConsentView, MAX_COMMAND, ServerMsg,
-    WireText,
+    AttachTo, ClientMsg, ConsentAbout, ConsentChoice, ConsentKindView, ConsentView, MAX_COMMAND,
+    ServerMsg, WireText,
 };
 
 use crate::router::RouterMsg;
@@ -163,6 +163,54 @@ fn a_question_that_no_window_can_show_is_dropped() {
     rig.event(long);
     assert_eq!(told(&mut rig, 1), (vec![], vec![]));
     assert_eq!(rig.cmds.take(), [dropped(1), dropped(2), dropped(3)]);
+}
+
+fn offers(rig: &Rig) -> Vec<Vec<TerminalId>> {
+    let offers = rig.cmds.take().into_iter().filter_map(|c| match c {
+        AgentCmd::OfferMessages { shown } => Some(shown),
+        _ => None,
+    });
+    offers.collect()
+}
+
+/// After an upgrade the host asks before the windows are back.
+#[test]
+fn what_no_window_could_show_is_asked_once_one_has_the_terminal() {
+    let mut rig = Rig::new();
+    let who = rig.open(CLAUDE, 1);
+    rig.h.msg(RouterMsg::ClientGone(WindowId::from(1)), at(0));
+    rig.cmds.take();
+    rig.event(asks(AskedIn::Terminal(who.terminal), CLAUDE, 1));
+    assert_eq!(rig.cmds.take(), [dropped(1)]);
+
+    // The host knows which agents are in a window's terminals.
+    let other = rig.open(CODEX, 2);
+    assert_eq!(offers(&rig), [vec![other.terminal]]);
+    let workspace = rig
+        .h
+        .r
+        .model
+        .workspace_of(who.terminal)
+        .expect("its workspace");
+    rig.h.attach(3, AttachTo::Workspace(workspace.into()));
+    assert_eq!(offers(&rig), [vec![who.terminal]]);
+    rig.event(asks(AskedIn::Terminal(who.terminal), CLAUDE, 2));
+    assert_eq!(told(&mut rig, 3).0.len(), 1);
+
+    // It was asked: a further window changes nothing.
+    rig.open(CODEX, 4);
+    assert_eq!(offers(&rig), Vec::<Vec<TerminalId>>::new());
+}
+
+/// The user closes the window with the question in it.
+#[test]
+fn a_question_that_went_with_its_window_is_offered_to_the_next() {
+    let (mut rig, a, _) = two_windows();
+    rig.event(asks(AskedIn::Terminal(a.terminal), CLAUDE, 1));
+    rig.h.msg(RouterMsg::ClientGone(WindowId::from(1)), at(0));
+    assert_eq!(offers(&rig), Vec::<Vec<TerminalId>>::new());
+    let next = rig.open(CLAUDE, 3);
+    assert_eq!(offers(&rig), [vec![next.terminal]]);
 }
 
 /// Two questions about one kind never stand on screen at once.

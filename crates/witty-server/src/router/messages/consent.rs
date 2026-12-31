@@ -2,11 +2,12 @@
 //! change and keeps what an answer allows; here a window is found for the question.
 //!
 //! The question goes to the window where the user asked for messages, or to the one that shows the terminal. With none it
-//! is not kept: the host is told that it was not asked. It takes the place of the question about the activity hook of the
-//! same kind, so that a window never shows two about one kind.
+//! is not kept: the host is told that it was not asked, and later which terminals a window shows, so that it can ask again
+//! (an upgrade's new server has its agents before its windows). It takes the place of the question about the activity hook
+//! of the same kind, so that a window never shows two about one kind.
 
 use witty_agents::AgentCmd;
-use witty_core::{AdapterId, AgentEvent, AskedIn, GlobalIntegration, WindowId};
+use witty_core::{AdapterId, AgentEvent, AskedIn, GlobalIntegration, TerminalId, WindowId};
 use witty_protocol::{
     ConsentAbout, ConsentKindView, ConsentView, MAX_COMMAND, MAX_CONSENT_TEXT, ServerMsg, WireName,
     WireText,
@@ -23,18 +24,22 @@ struct Asked {
 
 /// The questions that windows show, at most one for a kind.
 #[derive(Default)]
-pub(in crate::router) struct AskedKinds(Vec<Asked>);
+pub(in crate::router) struct AskedKinds {
+    shown: Vec<Asked>,
+    /// The last one found no window with its terminal, or went with its window.
+    missed: bool,
+}
 
 impl AskedKinds {
     /// The user answered question `question` about `adapter`.
     pub(in crate::router) fn answered(&mut self, adapter: &AdapterId, question: u64) {
-        self.0
+        self.shown
             .retain(|a| a.adapter != *adapter || a.question != question);
     }
 
     fn take(&mut self, adapter: &AdapterId) -> Option<Asked> {
-        let i = self.0.iter().position(|a| a.adapter == *adapter)?;
-        Some(self.0.swap_remove(i))
+        let i = self.shown.iter().position(|a| a.adapter == *adapter)?;
+        Some(self.shown.swap_remove(i))
     }
 }
 
@@ -98,6 +103,7 @@ impl Router {
         };
         self.withdraw_activity_question(&adapter);
         self.withdraw_messages_question(&adapter);
+        let by_itself = matches!(ask, AskedIn::Terminal(_));
         let window = match ask {
             AskedIn::Window(w) => self.connections.any(w).map(|_| w),
             AskedIn::Terminal(t) => self
@@ -117,12 +123,16 @@ impl Router {
             path: v.path,
             addition: v.addition,
         });
+        let fits = view.is_some();
         let (Some(window), Some(view)) = (window, view) else {
+            // One that is too long stays so.
+            self.messages.asked.missed |= fits && by_itself;
             self.agents
                 .send(AgentCmd::MessagesConsentDropped { adapter, question });
             return;
         };
-        self.messages.asked.0.push(Asked {
+        self.messages.asked.missed = false;
+        self.messages.asked.shown.push(Asked {
             window,
             adapter,
             question,
@@ -154,9 +164,19 @@ impl Router {
             .send(w, ServerMsg::ConsentWithdrawn { adapter, about });
     }
 
+    /// A window shows the terminals `ts` now: the host can ask in it what no window showed.
+    pub(in crate::router) fn offer_missed_messages(&self, ts: &[TerminalId]) {
+        if self.messages.asked.missed && !ts.is_empty() {
+            let shown = ts.to_vec();
+            self.agents.send(AgentCmd::OfferMessages { shown });
+        }
+    }
+
     /// Window `w` is gone without an answer to what it was asked.
     pub(in crate::router) fn messages_question_unanswered(&mut self, w: WindowId) {
-        for a in self.messages.asked.0.extract_if(.., |a| a.window == w) {
+        let asked = &mut self.messages.asked;
+        for a in asked.shown.extract_if(.., |a| a.window == w) {
+            asked.missed = true;
             self.agents.send(AgentCmd::MessagesConsentDropped {
                 adapter: a.adapter,
                 question: a.question,
