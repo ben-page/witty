@@ -302,7 +302,9 @@ servers neither that variable nor `XDG_RUNTIME_DIR`** (source of 0.180.0), so fo
   answered, the call is cancelled or the connection ends. Witty then withdraws it (`notifications/cancelled`), and the
   next send asks again. Both clients then close their dialog.
 - **The receiver closes** with unread messages: they become "not delivered", and the sender is told through its own
-  messages.
+  messages. A question about it that is still open is withdrawn, with the reason for the agent that asked. That is no
+  answer of the user's, so it neither stops the pair nor lets it go on. The same when the receiver exits in an open
+  terminal.
 - **The sender closes:** its message stays readable. A reply fails with that reason.
 - **`codex queue` fails or times out:** one retry, then "not delivered" with Codex's error.
 - **No waiter for a Claude session:** the message waits, and the next hook to connect gets it at once. This is so after a
@@ -353,7 +355,8 @@ Any process of the user can already start agents and write to their files. Messa
   those can already allow itself more. The 100 ms rule catches a hook that answers at once, not one that waits.
 - **Loops and cost.** The limit (§5.5) and the caps on size and unread messages.
 - **Forged senders.** Another process of the same user can claim any terminal, as with hooks today. The peer check keeps
-  other users out.
+  other users out. A hook also names the process that ran it, which keeps a Codex thread from being taken for another
+  terminal's. That is a guard against mistakes only: a process can claim that too.
 - **Spawning** adds permissions laundered through a profile (control: opt-in and the shown permission mode), fan-out
   (caps), and children that outlive a parent (visible tabs in the tree).
 

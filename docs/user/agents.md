@@ -149,6 +149,8 @@ you.
 - **No** and **Esc** stop the messages between the two. They go on when you next press Enter in that agent's terminal,
   or choose **Allow messages** on the Messages page.
 
+If the other agent exits or its terminal closes meanwhile, the question goes away and the message isn't sent.
+
 Pressing Enter in either agent's terminal also starts the count again. Change the number with
 [`pause_after`](settings.md#agent_messages).
 
@@ -275,15 +277,16 @@ Codex activity starts closed even if you enabled the shared default. Opening it 
 After a restart, Witty can offer `/usr/bin/env TERM_PROGRAM=witty+kitty codex resume <id>` for the conversation in each terminal. Review the command
 and choose **Run** to continue. Several tabs can use the same project.
 
-Witty recognizes a profile with `agent = "codex"`, a local interactive Codex process, a Codex hook or a
-Codex status report. The official Node launcher works too. For an alias or wrapper, Witty needs to
+Witty recognizes a profile with `agent = "codex"`, a local interactive Codex process, a hook that the
+terminal's own Codex ran or a Codex status report. The official Node launcher works too. For an alias or wrapper, Witty needs to
 identify Codex by its executable or a foreground child. To read session files, Witty needs a local CLI
 using the server's `$CODEX_HOME` (normally `~/.codex`). Remote sessions, `codex exec` and
 `codex app-server` don't qualify.
 
 Witty looks for the full conversation name and project in the terminal title. When the name matches one
 thread in `$CODEX_HOME/session_index.jsonl`, Witty uses it for the tab title. A custom Witty tab name
-doesn't affect the match. A session start hook can also identify the thread. If Witty can't identify it,
+doesn't affect the match. With `codex --no-daemon`, a session start hook can also identify the thread.
+Codex's shared server runs the hooks of all terminals, so there the title decides. If Witty can't identify it,
 for example because the name is shortened or shared, Witty falls back to the original command. If it
 offers plain `codex`, choose **Don't Run** and type `codex resume` to pick a conversation in that folder.
 
