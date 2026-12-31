@@ -285,9 +285,10 @@ using the server's `$CODEX_HOME` (normally `~/.codex`). Remote sessions, `codex 
 
 Witty looks for the full conversation name and project in the terminal title. When the name matches one
 thread in `$CODEX_HOME/session_index.jsonl`, Witty uses it for the tab title. A custom Witty tab name
-doesn't affect the match. With `codex --no-daemon`, a session start hook can also identify the thread.
-Codex's shared server runs the hooks of all terminals, so there the title decides. If Witty can't identify it,
-for example because the name is shortened or shared, Witty falls back to the original command. If it
+doesn't affect the match. With `codex --no-daemon`, a session start hook can also identify the thread,
+if you run the native `codex` directly in the terminal. Started through the npm launcher or inside tmux, the title
+decides. Codex's shared server runs the hooks of all terminals, so there the title decides too. If Witty can't
+identify it, for example because the name is shortened or shared, Witty falls back to the original command. If it
 offers plain `codex`, choose **Don't Run** and type `codex resume` to pick a conversation in that folder.
 
 The [activity panel](#the-activity-panel) follows that thread's history under `$CODEX_HOME/sessions`.
