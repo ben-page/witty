@@ -33,7 +33,8 @@ server side                          client side                           tray 
 shared
   config, persist ─► platform, core    (persist: the server's stores, and the client's state)
   protocol        ─► core
-  platform        ─► core, and dbus with its feature desktop-settings (only ui enables it)
+  platform        ─► core, and dbus with its features desktop-settings (only ui enables it) and systemd-scopes
+                     (only apps/server enables it)
 
 no workspace dependency
   core   domain model + ports (traits). Pure Rust: no I/O, threads, OS, GUI or serde.
@@ -67,14 +68,14 @@ crates/
   context/     # ContextProvider impls (git) and the context host thread
   git/         # approved Git operations, CLI supervision, worktree checks and change notifications
   hosting/     # CLI-backed Git hosting adapters (gh, glab) implementing witty-core::hosting::HostingProvider
-  dbus/        # our own D-Bus client (SASL, wire format, connection) with Notifications, StatusNotifierItem, dbusmenu and the settings portal; its connection layer is unix-only (`#[cfg(unix)]`); no unsafe
+  dbus/        # our own D-Bus client (SASL, wire format, connection) with Notifications, StatusNotifierItem, dbusmenu, the settings portal and systemd's scopes; its connection layer is unix-only (`#[cfg(unix)]`); no unsafe
   persist/     # the store port impls, as versioned JSON files: recently closed, saved workspace layouts, agent consent, repository approvals, client state
   server/      # server orchestration (lib): event loop, client registry, flow control
   render/      # wgpu terminal grid renderer, glyph atlas, shaping and inline image geometry
   tray/        # the tray helper's decisions and service loop (notification policy, tray menu, badge); depends on dbus; the server never links it
   preview/     # link file checks, bounded media metadata and thumbnails behind FileReader
   ui/          # the client window (egui): tabs, panes, menus, palette, Overview, activity panel; its connection to the server
-  platform/    # OS integration by capability: src/unix/ (IPC, files, processes, paths, time; PTY plumbing, feature pty), Wayland session (feature wayland), desktop settings (feature desktop-settings); checked for Windows and macOS
+  platform/    # OS integration by capability: src/unix/ (IPC, files, processes, paths, time; PTY plumbing, feature pty), Wayland session (feature wayland), desktop settings (feature desktop-settings), a systemd scope per program (feature systemd-scopes); checked for Windows and macOS
 apps/
   server/      # witty-server: args, the background start (through the keeper on Linux), the upgrade's take-over start and starter (`upgrade.rs`, `daemon::take_over`), log, signals, locks, the keeper link, the agent hook client and the tray helper's launcher; lib.rs composes the services
   client/      # witty: args, the server start, single window mode's handoff, the settings port, the upgrade port and the relaunch, GPU choice and logging; opens the window
@@ -87,7 +88,7 @@ tests/e2e/     # witty-e2e: end-to-end tests, the real server and witty-ui's con
 
 `witty-term`'s API is written in wire types (`Pos`, `PosRange`, rows) on purpose: `witty-server`, its main consumer, forwards to the wire; `witty-pty` uses only its wire-free parts (ADR-0020).
 
-`witty-server` never depends on `witty-dbus` or `witty-tray` (check: `cargo tree -p witty-server -e all | grep -c witty-dbus` prints 0). `apps/tray` depends on both; the windows read the desktop's settings through `witty-dbus` only via `witty-platform`'s feature `desktop-settings`, which only `witty-ui` enables (ADR-0047).
+`witty-server` never depends on `witty-dbus` or `witty-tray`, nor does `witty-keeper-app` (check: `cargo tree -p <crate> -e all | grep -c witty-dbus` prints 0 for each). `apps/tray` depends on both. Two others reach `witty-dbus`, each only via a feature of `witty-platform`: the windows read the desktop's settings with `desktop-settings`, which only `witty-ui` enables (ADR-0047), and the server program asks systemd for scopes with `systemd-scopes`, which only `apps/server` enables (ADR-0071).
 
 **Tools** (`tools/*`) sit outside the layering in §1.1: no product crate depends on a tool, and a tool may use any crate. A tool's `src/main.rs` is a composition root with the `apps/*` allowances: `anyhow`, `println!`/`eprintln!` for output, and construction of the concrete adapters. A tool with a library (`src/lib.rs`, e.g. `witty-latency-probe`) keeps its logic and tests there, and that library follows §2 in full (typed errors with `thiserror`, no `println!`, rustdoc, lints). An app's library target may hold composition that a tool also runs, so the tool times what ships: `apps/server/src/lib.rs` composes the server's services for both `witty-server` and `witty-drainbench --services`. A tool whose dependencies the gate must not carry (another project's engine, a git source) sits under `tools/` but in the root `exclude` list, with its own lockfile and a check script run by hand: `tools/vt-reference` and `scripts/check-vt-reference.sh` (ADR-0059).
 
