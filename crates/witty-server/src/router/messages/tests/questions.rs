@@ -284,6 +284,26 @@ fn turning_a_kind_off_ends_its_questions() {
     assert_eq!(newest(&rig), STOPPED);
 }
 
+/// The agent that asks hears what ended its question, and not that the user said no.
+#[test]
+fn turning_the_receivers_kind_off_ends_the_question() {
+    let mut rig = Rig::new();
+    let a = rig.agent(CODEX, 1, "Encounters");
+    let b = rig.agent(CLAUDE, 2, "Level map");
+    let mut c = seventh(&mut rig, a, b);
+    rig.event(messaging(CLAUDE, false));
+    assert_eq!(open_questions(&rig), 0);
+    let ControlReply::Error { code, text } = recv(&mut c) else {
+        panic!("no refusal")
+    };
+    assert_eq!(code, "receiver_off");
+    assert_eq!(
+        text,
+        "Messages between agents are turned off for that agent's kind. The user can turn them on in Witty."
+    );
+    assert_eq!(newest(&rig), STOPPED);
+}
+
 /// Only a key of a window is the user.
 #[test]
 fn an_agent_cannot_reset_the_count() {

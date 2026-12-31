@@ -58,6 +58,14 @@ impl Refusal {
         )
     }
 
+    /// As [`kind_off`](Self::kind_off), for the agent that asked about a message to one of that kind.
+    pub(super) fn receiver_off() -> Self {
+        Self::new(
+            "receiver_off",
+            "Messages between agents are turned off for that agent's kind. The user can turn them on in Witty.",
+        )
+    }
+
     /// The agent host knows no live agent in the caller's terminal, as for a moment after a start, an upgrade or the end
     /// of the agent before it.
     pub(super) fn not_seen() -> Self {

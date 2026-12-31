@@ -543,6 +543,18 @@ impl Messages {
                 .collect();
             let off = Refusal::kind_off();
             self.withdraw(now, Some(&off), |q| terminals.contains(&q.terminal));
+            let about_them: Vec<QuestionId> = self
+                .questions
+                .values()
+                .filter_map(|q| {
+                    let (_, to) = self.mailbox.asked_about(q.id)?;
+                    let t = self.mailbox.party(to)?.terminal?;
+                    terminals.contains(&t).then_some(q.id)
+                })
+                .collect();
+            self.withdraw(now, Some(&Refusal::receiver_off()), |q| {
+                about_them.contains(&q.id)
+            });
             self.waiters
                 .dismiss(&off, |w| terminals.contains(&w.terminal));
             self.wakes_lost(|t| terminals.contains(&t));
