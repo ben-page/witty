@@ -179,7 +179,8 @@ impl NotifyPolicy {
             self.status.insert(id, status);
             let changed = !first && was.get(&id).copied().unwrap_or_default() != status;
             let asks = t.view.asking();
-            let show = if self.questions.see(id, asks.is_some(), first, now) {
+            let answered_here = t.looking && s.when != NotifyWhen::Always;
+            let show = if self.questions.see(t, first, answered_here, now) {
                 let line = asks.map(|other| asks_line(other));
                 self.event_show(t, ws, (StatusView::NeedsYou, line.as_deref()), s, now)
             } else if changed && !self.questions.covers_status(id, status, now) {
@@ -281,7 +282,7 @@ impl NotifyPolicy {
         self.last_program.retain(|t, at| {
             present.contains_key(t) && now.saturating_duration_since(*at) < PROGRAM_WINDOW
         });
-        self.questions.retain(|t| present.contains_key(t), now);
+        self.questions.retain(|t| present.contains_key(t));
     }
 
     /// Takes a notification a program raised (OSC 9, 99 or 777). It needs `program` and `enabled`, an unmuted terminal

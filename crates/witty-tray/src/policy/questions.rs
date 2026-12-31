@@ -6,42 +6,68 @@
 use std::collections::HashMap;
 use std::time::Instant;
 
-use witty_protocol::{StatusView, TerminalId};
+use witty_protocol::{OverviewTerminal, StatusView, TerminalId};
 
 use super::PROGRAM_WINDOW;
 
-#[derive(Debug)]
-struct Question {
-    /// The user was notified of it, or by the program itself.
-    noticed: bool,
-    /// When a view first came without it.
-    ended: Option<Instant>,
+#[derive(Clone, Copy, Debug)]
+enum State {
+    Open,
+    /// A view came without it then. What the program says about it can still follow, for [`PROGRAM_WINDOW`].
+    Ended(Instant),
+    /// It ended where the user was looking, so they know: what the program says from now on is something else.
+    Over,
 }
 
-/// Each terminal's question: the open one, or the last for [`PROGRAM_WINDOW`] after its end.
+#[derive(Debug)]
+struct Question {
+    /// The server's number for it. The numbers start again with the server, and so does the tray's policy: it ends with
+    /// its connection.
+    id: u64,
+    /// The user was notified of it, or by the program itself.
+    noticed: bool,
+    state: State,
+}
+
+/// The last question of each terminal. It is kept after its end: an agent that is stopped and continued comes back with
+/// the same one.
 #[derive(Debug, Default)]
 pub(super) struct Questions(HashMap<TerminalId, Question>);
 
 impl Questions {
-    /// Takes whether `term` asks in a view; whether that is a new question. One that is open in the `first` view is
-    /// none, and counts as notified: the tray that was there before did it.
-    pub(super) fn see(&mut self, term: TerminalId, asks: bool, first: bool, now: Instant) -> bool {
-        let open = self.0.get_mut(&term).filter(|q| q.ended.is_none());
-        match (open, asks) {
-            (None, true) => {
-                let question = Question {
-                    noticed: first,
-                    ended: None,
+    /// Takes the question that `t` has in a view; whether that is a new one. One that is open in the `first` view is
+    /// none, and counts as notified: the tray that was there before did it. With `answered_here`, a question that is gone
+    /// from this view ended before the user's eyes.
+    pub(super) fn see(
+        &mut self,
+        t: &OverviewTerminal,
+        first: bool,
+        answered_here: bool,
+        now: Instant,
+    ) -> bool {
+        let term = t.view.id;
+        let last = self.0.get_mut(&term);
+        let Some(id) = t.view.question() else {
+            if let Some(q) = last.filter(|q| matches!(q.state, State::Open)) {
+                q.state = if answered_here {
+                    State::Over
+                } else {
+                    State::Ended(now)
                 };
-                self.0.insert(term, question);
-                !first
             }
-            (Some(q), false) => {
-                q.ended = Some(now);
-                false
-            }
-            (Some(_), true) | (None, false) => false,
+            return false;
+        };
+        if let Some(q) = last.filter(|q| q.id == id) {
+            q.state = State::Open;
+            return false;
         }
+        let question = Question {
+            id,
+            noticed: first,
+            state: State::Open,
+        };
+        self.0.insert(term, question);
+        !first
     }
 
     /// The user was notified of something in `term`: if it asks, that was it.
@@ -55,25 +81,24 @@ impl Questions {
     pub(super) fn covers_program(&self, term: TerminalId, now: Instant) -> bool {
         self.0.get(&term).is_some_and(|q| {
             q.noticed
-                && q.ended
-                    .is_none_or(|at| now.saturating_duration_since(at) < PROGRAM_WINDOW)
+                && match q.state {
+                    State::Open => true,
+                    State::Ended(at) => now.saturating_duration_since(at) < PROGRAM_WINDOW,
+                    State::Over => false,
+                }
         })
     }
 
     /// Whether the change of `term` to `status` is about such a question: any while it is open (the agent does nothing
     /// but wait), and only a wait for the user just after.
     pub(super) fn covers_status(&self, term: TerminalId, status: StatusView, now: Instant) -> bool {
+        let open = |q: &Question| matches!(q.state, State::Open);
         self.covers_program(term, now)
-            && (status == StatusView::NeedsYou
-                || self.0.get(&term).is_some_and(|q| q.ended.is_none()))
+            && (status == StatusView::NeedsYou || self.0.get(&term).is_some_and(open))
     }
 
-    /// Forgets what is over, and every terminal that is not `present`.
-    pub(super) fn retain(&mut self, present: impl Fn(&TerminalId) -> bool, now: Instant) {
-        self.0.retain(|t, q| {
-            present(t)
-                && q.ended
-                    .is_none_or(|at| now.saturating_duration_since(at) < PROGRAM_WINDOW)
-        });
+    /// Forgets every terminal that is not `present`.
+    pub(super) fn retain(&mut self, present: impl Fn(&TerminalId) -> bool) {
+        self.0.retain(|t, _| present(t));
     }
 }

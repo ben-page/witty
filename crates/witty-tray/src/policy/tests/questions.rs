@@ -3,16 +3,17 @@
 use super::*;
 use witty_protocol::{AgentView, OverviewView, WireName};
 
-/// Terminal 1 with `status`, whose agent asks about Level map if `asks`.
-fn asker(status: StatusView, asks: bool) -> OverviewTerminal {
+/// Terminal 1 with `status`, whose agent asks question `asks` about Level map.
+fn asker(status: StatusView, asks: Option<u64>) -> OverviewTerminal {
     let mut t = term(1, status);
     let mut agent = AgentView::default();
-    agent.messages.asking = asks.then(|| WireName::cut("Level map"));
+    agent.messages.asking = asks.map(|_| WireName::cut("Level map"));
+    agent.messages.question = asks.unwrap_or_default();
     t.view.agent = Some(agent);
     t
 }
 
-fn view(status: StatusView, asks: bool) -> OverviewView {
+fn view(status: StatusView, asks: Option<u64>) -> OverviewView {
     one(vec![asker(status, asks)])
 }
 
@@ -21,7 +22,7 @@ fn counts(
     p: &mut NotifyPolicy,
     s: &NotificationSettings,
     t0: Instant,
-    views: &[(u64, StatusView, bool)],
+    views: &[(u64, StatusView, Option<u64>)],
 ) -> Vec<usize> {
     let shown = views
         .iter()
@@ -32,7 +33,7 @@ fn counts(
 #[test]
 fn a_question_notifies_once_and_opens_its_terminal() {
     let (mut p, t0) = primed(StatusView::Working);
-    let a = p.on_view(&view(StatusView::Working, true), &settings(), at(t0, 10));
+    let a = p.on_view(&view(StatusView::Working, Some(1)), &settings(), at(t0, 10));
     let [
         NotifyAction::Show {
             term: id,
@@ -54,12 +55,12 @@ fn a_question_notifies_once_and_opens_its_terminal() {
     assert_eq!(p.term_of(7), Some(tid(1)), "a click opens the terminal");
 
     let views = [
-        (20, StatusView::Working, true),
-        (30, StatusView::Working, false),
+        (20, StatusView::Working, Some(1)),
+        (30, StatusView::Working, None),
     ];
     assert_eq!(counts(&mut p, &settings(), t0, &views), [0, 0]);
     // The next question is another one.
-    let next = [(9000, StatusView::Working, true)];
+    let next = [(9000, StatusView::Working, Some(2))];
     assert_eq!(counts(&mut p, &settings(), t0, &next), [1]);
 }
 
@@ -67,7 +68,7 @@ fn a_question_notifies_once_and_opens_its_terminal() {
 fn a_question_follows_the_needs_you_setting() {
     let mut off = settings();
     off.needs_you = false;
-    let ask = [(10, StatusView::Working, true)];
+    let ask = [(10, StatusView::Working, Some(1))];
     let (mut p, t0) = primed(StatusView::Working);
     assert_eq!(counts(&mut p, &off, t0, &ask), [0]);
 
@@ -78,7 +79,7 @@ fn a_question_follows_the_needs_you_setting() {
 
     let of = |change: fn(&mut OverviewTerminal), s: &NotificationSettings| {
         let (mut p, t0) = primed(StatusView::Working);
-        let mut t = asker(StatusView::Working, true);
+        let mut t = asker(StatusView::Working, Some(1));
         change(&mut t);
         shows(&p.on_view(&one(vec![t]), s, at(t0, 10))).len()
     };
@@ -95,15 +96,15 @@ fn a_question_follows_the_needs_you_setting() {
 fn what_the_agent_says_of_its_question_is_no_second_notification() {
     let (mut p, t0) = primed(StatusView::Working);
     let views = [
-        (0, StatusView::Working, true),
-        (6000, StatusView::NeedsYou, true),
-        (6100, StatusView::Working, true),
-        (7000, StatusView::NeedsYou, true),
-        (9000, StatusView::Working, false),
-        (9500, StatusView::NeedsYou, false),
-        (9600, StatusView::Working, false),
+        (0, StatusView::Working, Some(1)),
+        (6000, StatusView::NeedsYou, Some(1)),
+        (6100, StatusView::Working, Some(1)),
+        (7000, StatusView::NeedsYou, Some(1)),
+        (9000, StatusView::Working, None),
+        (9500, StatusView::NeedsYou, None),
+        (9600, StatusView::Working, None),
         // Later it needs the user for something else.
-        (15000, StatusView::NeedsYou, false),
+        (15000, StatusView::NeedsYou, None),
     ];
     assert_eq!(
         counts(&mut p, &settings(), t0, &views),
@@ -116,10 +117,10 @@ fn a_programs_own_notification_of_its_question_is_the_same_event() {
     let says = program(1, Some("Claude Code"), "Claude Code needs your input");
     // After the question's, however late, and just after its end.
     let (mut p, t0) = primed(StatusView::Working);
-    let open = view(StatusView::Working, true);
+    let open = view(StatusView::Working, Some(1));
     assert_eq!(shows(&p.on_view(&open, &settings(), at(t0, 0))).len(), 1);
     assert_eq!(p.on_program(&says, &open, &settings(), at(t0, 6000)), []);
-    let ended = view(StatusView::Working, false);
+    let ended = view(StatusView::Working, None);
     assert_eq!(p.on_view(&ended, &settings(), at(t0, 8000)), []);
     assert_eq!(p.on_program(&says, &ended, &settings(), at(t0, 9000)), []);
     let later = p.on_program(&says, &ended, &settings(), at(t0, 10_100));
@@ -130,7 +131,7 @@ fn a_programs_own_notification_of_its_question_is_the_same_event() {
     let first = p.on_program(&says, &ended, &settings(), at(t0, 0));
     assert_eq!(shows(&first).len(), 1);
     assert_eq!(p.on_view(&open, &settings(), at(t0, 500)), []);
-    let views = [(6000, StatusView::NeedsYou, true)];
+    let views = [(6000, StatusView::NeedsYou, Some(1))];
     assert_eq!(counts(&mut p, &settings(), t0, &views), [0]);
 }
 
@@ -138,7 +139,7 @@ fn a_programs_own_notification_of_its_question_is_the_same_event() {
 #[test]
 fn a_question_of_a_terminal_that_needs_you_notifies() {
     let (mut p, t0) = primed(StatusView::NeedsYou);
-    let views = [(10, StatusView::NeedsYou, true)];
+    let views = [(10, StatusView::NeedsYou, Some(1))];
     assert_eq!(counts(&mut p, &settings(), t0, &views), [1]);
 }
 
@@ -146,14 +147,14 @@ fn a_question_of_a_terminal_that_needs_you_notifies() {
 #[test]
 fn a_question_not_notified_yet_is_with_the_agents_word() {
     let (mut p, t0) = primed(StatusView::Working);
-    let mut looked_at = asker(StatusView::Working, true);
+    let mut looked_at = asker(StatusView::Working, Some(1));
     looked_at.looking = true;
     assert_eq!(p.on_view(&one(vec![looked_at]), &settings(), at(t0, 0)), []);
     let views = [
-        (3000, StatusView::Working, true),
-        (6000, StatusView::NeedsYou, true),
-        (6100, StatusView::Working, true),
-        (7000, StatusView::NeedsYou, true),
+        (3000, StatusView::Working, Some(1)),
+        (6000, StatusView::NeedsYou, Some(1)),
+        (6100, StatusView::Working, Some(1)),
+        (7000, StatusView::NeedsYou, Some(1)),
     ];
     assert_eq!(counts(&mut p, &settings(), t0, &views), [0, 1, 0, 0]);
 }
@@ -163,8 +164,63 @@ fn a_question_already_open_in_the_first_view_does_not_notify() {
     let mut p = NotifyPolicy::new();
     let t0 = Instant::now();
     let views = [
-        (0, StatusView::Working, true),
-        (6000, StatusView::NeedsYou, true),
+        (0, StatusView::Working, Some(1)),
+        (6000, StatusView::NeedsYou, Some(1)),
     ];
     assert_eq!(counts(&mut p, &settings(), t0, &views), [0, 0]);
+}
+
+/// An agent asks about two others at once, and the view has the older question; or the next one starts between two views.
+#[test]
+fn a_question_that_takes_the_place_of_another_notifies() {
+    let (mut p, t0) = primed(StatusView::Working);
+    let views = [
+        (0, StatusView::Working, Some(1)),
+        (500, StatusView::Working, Some(2)),
+        (600, StatusView::Working, Some(2)),
+        (6500, StatusView::NeedsYou, Some(2)),
+    ];
+    assert_eq!(counts(&mut p, &settings(), t0, &views), [1, 1, 0, 0]);
+}
+
+/// Behind the shell the agent is in no view, so its question is not either; it is the same one when the agent is back.
+#[test]
+fn a_question_that_comes_back_with_its_agent_is_no_new_one() {
+    let (mut p, t0) = primed(StatusView::Working);
+    let views = [
+        (0, StatusView::Working, Some(1)),
+        (5000, StatusView::Idle, None),
+        (60_000, StatusView::Working, Some(1)),
+        (66_000, StatusView::NeedsYou, Some(1)),
+        (70_000, StatusView::Working, None),
+        (80_000, StatusView::Working, Some(2)),
+    ];
+    assert_eq!(counts(&mut p, &settings(), t0, &views), [1, 0, 0, 0, 0, 1]);
+}
+
+/// The user answers and turns to something else, and at once the agent needs them for another reason.
+#[test]
+fn what_an_agent_needs_after_an_answer_the_user_gave_notifies() {
+    let ends = |looking: bool, when: NotifyWhen| {
+        let mut s = settings();
+        s.when = when;
+        let (mut p, t0) = primed(StatusView::Working);
+        p.on_view(&view(StatusView::Working, Some(1)), &s, at(t0, 0));
+        let mut t = asker(StatusView::Working, None);
+        t.looking = looking;
+        p.on_view(&one(vec![t]), &s, at(t0, 5000));
+        let needs = p.on_view(&view(StatusView::NeedsYou, None), &s, at(t0, 6000));
+        shows(&needs).len()
+    };
+    assert_eq!(ends(true, NotifyWhen::Unfocused), 1);
+    assert_eq!(
+        ends(false, NotifyWhen::Unfocused),
+        0,
+        "nobody answered it there"
+    );
+    assert_eq!(
+        ends(true, NotifyWhen::Always),
+        0,
+        "looking says nothing then"
+    );
 }
