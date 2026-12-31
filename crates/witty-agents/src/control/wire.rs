@@ -251,6 +251,12 @@ impl ControlRequest {
     }
 }
 
+/// The error of a request that the server let go of without a reply.
+pub(super) const UNANSWERED: &str = "unanswered";
+
+/// What the agent is told when the user has to be asked and was not, by the server and by an agent's MCP server alike.
+pub const NOT_SHOWN: &str = "The user has to allow more messages between you and that agent, and could not be asked here. The message was not sent. Tell the user: pressing Enter in this terminal allows it. Then send it again.";
+
 /// The errors of requests that were not taken.
 const NOT_TAKEN: [&str; 4] = ["restarting", "busy", "not_seen", "unknown_session"];
 
@@ -260,6 +266,12 @@ impl ControlReply {
     #[must_use]
     pub fn is_not_taken(&self) -> bool {
         matches!(self, Self::Error { code, .. } if NOT_TAKEN.contains(&code.as_str()))
+    }
+
+    /// Whether the server let go of the request without a reply: it may have been carried out.
+    #[must_use]
+    pub fn is_unanswered(&self) -> bool {
+        matches!(self, Self::Error { code, .. } if code == UNANSWERED)
     }
 
     pub(super) fn error(code: &str, text: &str) -> Self {
@@ -412,8 +424,10 @@ mod tests {
         ] {
             let reply = ControlReply::error(code, "restarting");
             assert_eq!(reply.is_not_taken(), not_taken, "{code}");
+            assert_eq!(reply.is_unanswered(), code == "unanswered", "{code}");
         }
         assert!(!ControlReply::Replaced.is_not_taken());
+        assert!(!ControlReply::Replaced.is_unanswered());
     }
 
     fn requests() -> Vec<(ControlRequest, &'static str)> {

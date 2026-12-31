@@ -1,7 +1,7 @@
 //! What the control socket's peers are told: refusals, agents and messages as rows, and the question. No text here
 //! holds a message's, but the rows of a read.
 
-use witty_agents::{AgentRow, ControlReply, MessageRow};
+use witty_agents::{AgentRow, ControlReply, MessageRow, NOT_SHOWN};
 use witty_core::messaging::{AgentMessage, Delivery, Mailbox, Party, SendError, Sender};
 use witty_core::{Status, UnixMillis};
 
@@ -89,10 +89,7 @@ impl Refusal {
     }
 
     pub(super) fn not_shown() -> Self {
-        Self::new(
-            "not_shown",
-            "The user has to allow more messages between you and that agent, and could not be asked here. The message was not sent. Tell the user: pressing Enter in this terminal allows it. Then send it again.",
-        )
+        Self::new("not_shown", NOT_SHOWN)
     }
 
     pub(super) fn declined() -> Self {

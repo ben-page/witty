@@ -81,7 +81,8 @@ pub use codex::CodexAdapter;
 pub use control::{
     AgentRow, Ancestor, Ancestors, CONTROL_SOCKET, Caller, ConnectionClosed, ConnectionId,
     ControlCall, ControlClient, ControlCloser, ControlListenError, ControlListener, ControlReply,
-    ControlRequest, ControlSink, MessageRow, ReplySender, agent_among, control_socket_beside,
+    ControlRequest, ControlSink, MessageRow, NOT_SHOWN, ReplySender, agent_among,
+    control_socket_beside,
 };
 pub use generic::GenericAdapter;
 pub use hook_listener::{HOOK_LINE_MAX, hook_line};

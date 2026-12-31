@@ -145,7 +145,8 @@ impl Waiter {
 
     /// Waits for a notice, for as long as it takes. `None` when there is nothing to wait for any more.
     fn wait(&self, limits: Limits) -> Option<String> {
-        // Whether a wait that a server had taken was cut off: that one's notice may have been lost.
+        // Whether a wait was cut off that a server may have taken: that one's notice may have been lost. Without a refusal
+        // nothing tells whether it was taken, and to say no wrongly would lose a notice. To say yes wrongly repeats one.
         let mut reconnecting = false;
         let mut alone_since = Instant::now();
         loop {
@@ -161,7 +162,7 @@ impl Waiter {
                 match client.recv() {
                     Ok(ControlReply::Notice { text }) => return Some(text),
                     Ok(reply) if reply.is_not_taken() => {}
-                    Ok(ControlReply::Error { code, .. }) if code == "unanswered" => {
+                    Ok(reply) if reply.is_unanswered() => {
                         reconnecting = true;
                     }
                     // Replaced, or refused for good.

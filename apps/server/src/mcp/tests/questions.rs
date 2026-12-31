@@ -78,6 +78,29 @@ fn decline_returns_not_sent() {
     }
 }
 
+/// The refusal's own words say to try again, which would ask the user again.
+#[test]
+fn after_a_no_a_restart_does_not_tell_the_agent_to_try_again() {
+    let witty = Witty::start();
+    let mut client = Client::new(witty.claude());
+    for (id, code) in [(1, "restarting"), (2, "busy")] {
+        client.send_message(id);
+        let call = witty.next();
+        ask(&call);
+        let dialog = client.dialog();
+        client.answer(&dialog, &json!({"action": "decline"}));
+        let (answer, _) = answered(&witty);
+        refuse(&answer, code, "Try again in a few seconds.");
+        let text = client.failed(id);
+        assert!(
+            text.contains("was not sent") && text.contains("Ask the user before"),
+            "{text}"
+        );
+        assert!(!text.contains("Try again"), "{text}");
+        witty.not_called();
+    }
+}
+
 /// Witty says that no person answered: the user is not said to have chosen anything.
 #[test]
 fn an_answer_no_person_gave_blames_no_one() {

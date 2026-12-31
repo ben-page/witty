@@ -20,7 +20,8 @@ use witty_core::messaging::AgentProcess;
 use witty_platform::{Stream, peer_pid, shutdown_stream_read};
 
 use super::wire::{
-    ControlReply, ControlRequest, LineReader, REPLY_LINE_MAX, REQUEST_LINE_MAX, to_line, write_line,
+    ControlReply, ControlRequest, LineReader, REPLY_LINE_MAX, REQUEST_LINE_MAX, UNANSWERED,
+    to_line, write_line,
 };
 
 /// Connections served at once for calls, an open question included.
@@ -458,7 +459,7 @@ fn write_replies(
                 Err(_) if connection.gone.try_recv() == Err(TryRecvError::Disconnected) => break true,
                 Err(_) => {
                     let unanswered = ControlReply::error(
-                        "unanswered",
+                        UNANSWERED,
                         "Witty gave no answer. It may have carried the request out all the same.",
                     );
                     write_reply(stream, &unanswered, shared.limits.write);

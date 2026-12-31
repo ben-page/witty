@@ -39,8 +39,18 @@ struct Client {
 impl Client {
     /// Not initialized yet.
     fn raw(agent: Agent, retry_for: Duration) -> Self {
+        Self::through(|stdout| stdout, agent, retry_for)
+    }
+
+    /// [`raw`](Self::raw), whose server writes to what `wrap` makes of its stdout.
+    fn through<W: Write + Send + 'static>(
+        wrap: impl FnOnce(PipeWriter) -> W,
+        agent: Agent,
+        retry_for: Duration,
+    ) -> Self {
         let (stdin, input) = pipe().unwrap();
         let (output, stdout) = pipe().unwrap();
+        let stdout = wrap(stdout);
         let server = thread::spawn(move || serve(BufReader::new(stdin), stdout, agent, retry_for));
         let (tx, lines) = unbounded();
         thread::spawn(move || {
@@ -308,6 +318,15 @@ fn a_line_that_is_no_request_is_refused_and_the_next_one_works() {
         assert_eq!(got["error"]["code"], code, "{got}");
         assert_eq!(got["id"], Value::Null);
     }
+    // An answer that names no request of ours: an error to it could start an exchange of errors.
+    for answer in [
+        r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"?"}}"#,
+        r#"{"id":null,"result":{}}"#,
+        r#"{"error":{}}"#,
+    ] {
+        client.write(format!("{answer}\n").as_bytes());
+        client.sync();
+    }
     client.write(b"\xff\xfe\n\n  \r\n");
     assert_eq!(client.next()["error"]["code"], -32700);
     client.sync();
@@ -424,6 +443,48 @@ fn the_socket_is_found_without_wittys_variables() {
             "{vars:?}"
         );
     }
+}
+
+/// Panics instead of writing a dialog, which a call's thread writes.
+struct PanicsOnDialog(PipeWriter);
+
+impl Write for PanicsOnDialog {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let line = String::from_utf8_lossy(bytes);
+        assert!(!line.contains("elicitation/create"), "a call panics");
+        self.0.write(bytes)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.0.flush()
+    }
+}
+
+/// The client's reader takes nothing but protocol lines.
+#[test]
+fn a_call_that_panics_still_has_a_result_and_the_server_goes_on() {
+    let witty = Witty::start();
+    let mut client = Client::through(PanicsOnDialog, witty.claude(), LONG);
+    client.request(
+        0,
+        "initialize",
+        &json!({"capabilities": {"elicitation": {}}}),
+    );
+    assert_eq!(client.next()["id"], 0);
+    client.send_message(1);
+    let call = witty.next();
+    ask(&call);
+    // The dialog that may be on screen goes first.
+    let line = client.next();
+    assert_eq!(line["method"], "notifications/cancelled", "{line}");
+    let text = client.failed(1);
+    assert!(text.contains("not known whether"), "{text}");
+    assert!(ends(&call), "the panicked call left its connection open");
+    client.sync();
+    client.send_message(2);
+    sent(&witty.next());
+    assert!(!client.result(2).1);
+    client.close();
 }
 
 // The end, and the limits.

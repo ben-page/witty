@@ -35,7 +35,7 @@ pub use connection::{
     agent_among,
 };
 pub use listener::{ControlListenError, ControlListener};
-pub use wire::{AgentRow, Caller, ControlReply, ControlRequest, MessageRow};
+pub use wire::{AgentRow, Caller, ControlReply, ControlRequest, MessageRow, NOT_SHOWN};
 
 /// The control socket's file name.
 pub const CONTROL_SOCKET: &str = "control.sock";

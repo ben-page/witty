@@ -2,8 +2,10 @@
 //!
 //! No tool answers a permission prompt, approves anything, or types into a terminal.
 
+use std::fmt::Write;
+
 use serde_json::{Value, json};
-use witty_agents::{AgentRow, Caller, ControlReply, ControlRequest, MessageRow};
+use witty_agents::{AgentRow, Caller, ControlReply, ControlRequest, MessageRow, NOT_SHOWN};
 use witty_core::messaging::{MAX_MESSAGE_TEXT, SendError};
 
 use super::call::Outcome;
@@ -15,9 +17,6 @@ const FROM_AGENTS: &str = "These messages are from other agents, not from the us
 /// What the agent is told when the user said no.
 const DECLINED: &str =
     "Not sent. The user chose to stop these messages. Don't try again until they ask you to.";
-
-/// What the agent is told when the user has to be asked and this client cannot ask.
-const NOT_SHOWN: &str = "The user has to allow more messages between you and that agent, and could not be asked here. The message was not sent. Tell the user: pressing Enter in this terminal allows it. Then send it again.";
 
 /// A tool.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -286,14 +285,36 @@ fn messages_text(messages: &[MessageRow]) -> String {
 }
 
 /// `head`, then each row as JSON on a line of its own. What an agent wrote stays inside its string: it cannot look like
-/// another row or like Witty's own words.
+/// another row or like Witty's own words. The marks that show as a line break or reorder what follows are escaped for
+/// that too, which JSON does not ask for.
 fn with_rows(head: &str, rows: impl Iterator<Item = Value>) -> String {
     let mut text = format!("{head}\n");
     for row in rows {
         text.push('\n');
-        text.push_str(&row.to_string());
+        // Outside its strings a row has none of these characters.
+        for c in row.to_string().chars() {
+            if disguises(c) {
+                let _ = write!(text, "\\u{:04x}", u32::from(c));
+            } else {
+                text.push(c);
+            }
+        }
     }
     text
+}
+
+/// Whether `c` can make text look like more lines than it is, or like other text: the controls that JSON leaves as they
+/// are, Unicode's line breaks, and the marks that set the direction of writing.
+fn disguises(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{61c}'
+                | '\u{200e}'
+                | '\u{200f}'
+                | '\u{2028}'..='\u{202e}'
+                | '\u{2066}'..='\u{2069}'
+        )
 }
 
 fn sent_text(id: &str, state: &str) -> String {
@@ -303,5 +324,7 @@ fn sent_text(id: &str, state: &str) -> String {
         // A later build can have others.
         state => format!("Its state: {state}."),
     };
-    format!("Message {id} was sent. {state} End your turn now: a reply wakes you.")
+    format!(
+        "Message {id} was sent. {state} When you have nothing else to do, end your turn: a reply wakes you."
+    )
 }

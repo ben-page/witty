@@ -161,7 +161,9 @@ key in that terminal, so that a turn doesn't start under their fingers. A draft 
 
 An agent that ends its turn without reading is not woken again for the same message. It shows as unread. The one
 exception is a waiter that reconnects after a server restart: unread mail is then announced once more, because the
-server cannot tell a notice that was ignored from one that was lost with the connection.
+server cannot tell a notice that was ignored from one that was lost with the connection. A waiter whose connection ends
+without a refusal always counts as reconnecting, even if no server had accepted its wait: the cost is one repeated notice
+for mail that was already announced.
 
 ### 5.4 What the receiver sees
 

@@ -45,6 +45,9 @@ const MAX_CALLS: usize = 16;
 /// How long a request that Witty did not take is sent again.
 const RETRY_FOR: Duration = Duration::from_secs(5);
 /// How long the calls may take to end once stdin has closed.
+///
+/// A client that closes stdin but keeps stdout open, full and unread is not covered: a write then holds the output, and
+/// this process stays until the client reads, closes stdout or dies, or a SIGTERM comes.
 const END_WAIT: Duration = Duration::from_secs(1);
 
 /// The protocol versions served. One that a client asks for is used, and for any other the last.
@@ -184,6 +187,8 @@ impl Session {
             }
             (Some(Some(method)), None, None) => self.take_notification(method, &message["params"]),
             (None, _, Some(id)) => self.take_answer(id, &message),
+            // An answer to none of our requests, such as an error about a line that the client could not read.
+            (None, _, None) if message.get("result").or(message.get("error")).is_some() => {}
             _ => self.send_error(&Value::Null, INVALID_REQUEST, "Not a valid request"),
         }
     }

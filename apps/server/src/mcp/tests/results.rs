@@ -84,6 +84,56 @@ fn read_messages_starts_with_who_they_are_from() {
     );
 }
 
+/// What a message could use to show words of its own on a line of their own, or in another order than they are in.
+const TRICKS: &str = "a\u{2028}b\u{2029}c\u{85}d\u{80}e\u{9f}f\u{7f}g\u{202a}h\u{202e}i\u{2066}j\u{2069}k\u{200e}l\u{200f}m\u{61c}n\n\\u2028 é 日本 \u{200d}";
+
+/// `text` holds none of [`TRICKS`]' marks as they are, and its rows still hold them.
+fn rows_of(text: &str) -> Vec<Value> {
+    let raw = |c: char| {
+        (c.is_control() && c != '\n')
+            || matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    };
+    assert!(!text.contains(raw), "{text:?}");
+    assert!(text.contains("é 日本 \u{200d}"), "{text:?}");
+    let rows = text.lines().filter(|line| line.starts_with('{'));
+    rows.map(|row| serde_json::from_str(row).unwrap()).collect()
+}
+
+#[test]
+fn line_breaks_and_direction_marks_are_escaped_in_every_field() {
+    let witty = Witty::start();
+    let mut client = Client::new(witty.claude());
+    let tricks = || TRICKS.to_owned();
+    client.call(1, "read_messages", &json!({}));
+    let messages = vec![MessageRow {
+        id: tricks(),
+        from: tricks(),
+        agent: tricks(),
+        from_user: false,
+        sent_at: tricks(),
+        text: tricks(),
+    }];
+    let reply = ControlReply::Messages { messages };
+    witty.next().reply.send(reply).unwrap();
+    let row = json!({"id": TRICKS, "from": TRICKS, "agent": TRICKS, "from_user": false, "sent_at": TRICKS, "text": TRICKS});
+    assert_eq!(rows_of(&client.result(1).0), [row]);
+
+    client.call(2, "list_agents", &json!({}));
+    let agents = vec![AgentRow {
+        id: tricks(),
+        name: tricks(),
+        agent: tricks(),
+        workspace: tricks(),
+        status: tricks(),
+        can_receive: false,
+        reason: Some(tricks()),
+    }];
+    let reply = ControlReply::Agents { agents };
+    witty.next().reply.send(reply).unwrap();
+    let row = json!({"id": TRICKS, "name": TRICKS, "agent": TRICKS, "workspace": TRICKS, "status": TRICKS, "can_receive": false, "reason": TRICKS});
+    assert_eq!(rows_of(&client.result(2).0), [row]);
+}
+
 #[test]
 fn a_sent_message_says_how_far_it_came() {
     let witty = Witty::start();
@@ -95,9 +145,9 @@ fn a_sent_message_says_how_far_it_came() {
     sent(&call);
     let (text, is_error) = client.result(1);
     assert!(!is_error);
-    assert!(
-        text.contains("m9") && text.contains("has been told"),
-        "{text}"
+    assert_eq!(
+        text,
+        "Message m9 was sent. The other agent has been told that it is waiting. When you have nothing else to do, end your turn: a reply wakes you."
     );
     client.call(
         2,

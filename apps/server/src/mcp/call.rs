@@ -18,9 +18,6 @@ const PAUSE_FIRST: Duration = Duration::from_millis(20);
 /// The longest pause.
 const PAUSE_LONGEST: Duration = Duration::from_millis(500);
 
-/// The error of a request that was let go of, carried out or not.
-const UNANSWERED: &str = "unanswered";
-
 /// What became of a request.
 #[derive(Debug)]
 pub(super) enum Outcome {
@@ -30,7 +27,7 @@ pub(super) enum Outcome {
     NotShown,
     /// The connection ended while the user was being asked, so nothing was sent.
     QuestionLost,
-    /// The connection ended after an answer that was no Yes, so nothing was sent.
+    /// The connection ended after an answer that was no Yes, or Witty did not take that answer, so nothing was sent.
     AnswerLost,
     /// The connection ended without a reply: it may have been carried out.
     Lost,
@@ -137,15 +134,14 @@ fn connect(session: &Session) -> Result<ControlClient, Sent> {
 /// What the last `reply` to `request` means, after a question that came as far as `asked`.
 fn what_came(reply: io::Result<ControlReply>, asked: Asked, request: &ControlRequest) -> Sent {
     let lost = match reply {
-        Ok(ControlReply::Error { code, .. }) if code == UNANSWERED => Outcome::Lost,
+        Ok(reply) if reply.is_unanswered() => Outcome::Lost,
         Ok(reply) => {
-            let not_taken = reply.is_not_taken();
-            let outcome = Outcome::Reply(reply);
-            // The user is not asked again after another answer than Yes.
-            return if not_taken && asked != Asked::NotYes {
-                Sent::Again(outcome)
-            } else {
-                Sent::Done(outcome)
+            return match (reply.is_not_taken(), asked) {
+                // The user is not asked again after another answer than Yes. The reply's own words would have the agent
+                // do that.
+                (true, Asked::NotYes) => Sent::Done(Outcome::AnswerLost),
+                (true, _) => Sent::Again(Outcome::Reply(reply)),
+                (false, _) => Sent::Done(Outcome::Reply(reply)),
             };
         }
         Err(e) if e.kind() == io::ErrorKind::InvalidData => Outcome::Unreadable,
