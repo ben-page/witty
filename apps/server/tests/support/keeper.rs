@@ -1,11 +1,11 @@
 //! What the keeper tests (`keeper`, `crash`, `orphans`, `memory_kill`) share: a server started through the keeper, by
-//! hand or in a systemd unit of its own, the protocol by hand as a window, and the `/proc`, systemd and polling helpers
-//! they check with.
+//! hand or in a systemd unit of its own ([`systemd`](super::systemd)), the protocol by hand as a window, and the
+//! `/proc` and polling helpers they check with.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::thread;
@@ -19,6 +19,7 @@ use witty_protocol::{
     WireText, WorkspaceView, write_client_msg,
 };
 
+use super::systemd::{TestUnit, require_journal, require_user_manager, unit_log};
 use super::{Stray, keeper_log, keeper_pid, server_command};
 
 pub const LIVENESS: Duration = Duration::from_secs(12);
@@ -74,13 +75,20 @@ pub fn poll<T>(what: &str, find: impl FnMut() -> Option<T>) -> T {
 }
 
 /// Polls `find` until it gives a value, failing with `what` after `within`.
-pub fn poll_within<T>(what: &str, within: Duration, mut find: impl FnMut() -> Option<T>) -> T {
+pub fn poll_within<T>(what: &str, within: Duration, find: impl FnMut() -> Option<T>) -> T {
+    try_poll(within, find).unwrap_or_else(|| panic!("{what}: not within {within:?}"))
+}
+
+/// Polls `find` until it gives a value, `None` after `within`.
+fn try_poll<T>(within: Duration, mut find: impl FnMut() -> Option<T>) -> Option<T> {
     let deadline = Instant::now() + within;
     loop {
         if let Some(v) = find() {
-            return v;
+            return Some(v);
         }
-        assert!(Instant::now() < deadline, "{what}: not within {within:?}");
+        if Instant::now() >= deadline {
+            return None;
+        }
         thread::sleep(Duration::from_millis(20));
     }
 }
@@ -172,14 +180,20 @@ pub fn start_with(
         String::from_utf8_lossy(&out.stderr),
         keeper_log(tmp)
     );
-    connect(runtime, keeper.expect("the keeper runs"))
+    let keeper = keeper.expect("the keeper runs");
+    connect(runtime, keeper, || keeper_log(tmp))
 }
 
 /// Connects to the server that `keeper` (its pid and handle) runs, once it answers: a starter also succeeds with the
-/// server still starting.
-fn connect(runtime: &Path, (keeper_pid, keeper): (u32, Stray)) -> (Started, Stream) {
+/// server still starting. A failure shows what `log` gives.
+fn connect(
+    runtime: &Path,
+    (keeper_pid, keeper): (u32, Stray),
+    log: impl Fn() -> String,
+) -> (Started, Stream) {
     let sock = runtime.join("witty").join("server.sock");
-    let stream = poll("the server answers", || connect_at(&sock).ok());
+    let stream = try_poll(LIVENESS, || connect_at(&sock).ok())
+        .unwrap_or_else(|| panic!("the server does not answer; {}", log()));
     let server_pid = peer_pid(&stream).expect("the server's pid");
     let server = Stray::open(server_pid, "witty-server").expect("the server runs");
     let started = Started {
@@ -191,177 +205,6 @@ fn connect(runtime: &Path, (keeper_pid, keeper): (u32, Stray)) -> (Started, Stre
     (started, stream)
 }
 
-/// Process `pid`'s cgroup, the path on the `0::` line of `/proc/<pid>/cgroup`; `None` once it has gone.
-fn cgroup_of(pid: u32) -> Option<String> {
-    let text = std::fs::read_to_string(format!("/proc/{pid}/cgroup")).ok()?;
-    let path = text.lines().find_map(|l| l.strip_prefix("0::"))?;
-    Some(path.to_owned())
-}
-
-/// The systemd unit process `pid` runs in: the last component of its cgroup.
-pub fn unit_of(pid: u32) -> String {
-    let cgroup = cgroup_of(pid).expect("the process's cgroup");
-    cgroup.rsplit('/').next().unwrap_or_default().to_owned()
-}
-
-/// What `program` prints, or why it failed.
-fn output_of(program: &str, args: &[&str]) -> Result<String, String> {
-    let out = Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("run {program}: {e}"))?;
-    if out.status.success() {
-        Ok(String::from_utf8_lossy(&out.stdout).trim_end().to_owned())
-    } else {
-        Err(format!(
-            "{program} {}: {}: {}",
-            args.join(" "),
-            out.status,
-            String::from_utf8_lossy(&out.stderr).trim_end()
-        ))
-    }
-}
-
-/// The property `name` of `unit`. A unit systemd no longer has is `inactive`, its other properties empty.
-fn property(unit: &str, name: &str) -> String {
-    let name = format!("--property={name}");
-    output_of("systemctl", &["--user", "show", "--value", &name, unit]).expect("ask systemd")
-}
-
-/// The folder of `cgroup` in the cgroup file system.
-fn cgroup_dir(cgroup: &str) -> PathBuf {
-    Path::new("/sys/fs/cgroup").join(cgroup.trim_start_matches('/'))
-}
-
-/// Fails, naming what is missing, unless `systemd-run --user` can start a unit whose memory can be limited. Returns the
-/// socket of the user's bus.
-fn require_user_manager() -> PathBuf {
-    let runtime =
-        std::env::var_os("XDG_RUNTIME_DIR").expect("no XDG_RUNTIME_DIR in the environment");
-    let bus = Path::new(&runtime).join("bus");
-    assert!(bus.exists(), "no user bus at {}", bus.display());
-    output_of("systemd-run", &["--version"]).unwrap_or_else(|e| panic!("no systemd-run: {e}"));
-    let show = ["--user", "show", "--value", "--property=ControlGroup"];
-    let cgroup =
-        output_of("systemctl", &show).unwrap_or_else(|e| panic!("no systemd user manager: {e}"));
-    let controllers = cgroup_dir(&cgroup).join("cgroup.controllers");
-    let controllers = std::fs::read_to_string(&controllers)
-        .unwrap_or_else(|e| panic!("no cgroup v2: read {}: {e}", controllers.display()));
-    assert!(
-        controllers.split_whitespace().any(|c| c == "memory"),
-        "the systemd user manager has no memory controller, only: {controllers}"
-    );
-    bus
-}
-
-/// The user service a test's starter runs in, and with it every process that is placed nowhere else. Dropped, it stops
-/// the service and each scope that holds a process of the same sandbox.
-pub struct TestUnit {
-    name: String,
-    /// The sandbox's runtime directory: the processes with it in their environment are the test's.
-    runtime: PathBuf,
-}
-
-impl TestUnit {
-    /// Runs `systemctl --user <verb> <unit> <args>`, only on a unit [`TestUnit::check_ours`] allows. Every change a
-    /// test makes to a unit goes through here: the test itself may run in a terminal of the user's own Witty.
-    fn change(&self, verb: &str, unit: &str, args: &[&str]) -> Result<(), String> {
-        self.check_ours(unit)?;
-        output_of("systemctl", &[&["--user", verb, unit], args].concat()).map(drop)
-    }
-
-    /// Refuses every unit but this one and the scopes of this sandbox, and any unit this test process is in.
-    fn check_ours(&self, unit: &str) -> Result<(), String> {
-        let own = cgroup_of(std::process::id()).ok_or("the test's own unit is unknown")?;
-        if own.split('/').any(|part| part == unit) {
-            return Err(format!("{unit} holds the test itself"));
-        }
-        if unit == self.name || self.scopes().contains(unit) {
-            return Ok(());
-        }
-        Err(format!("{unit} is not a unit of this test"))
-    }
-
-    /// The scopes Witty made that hold a process of this sandbox.
-    fn scopes(&self) -> BTreeSet<String> {
-        let ours = [
-            b"XDG_RUNTIME_DIR=",
-            self.runtime.as_os_str().as_encoded_bytes(),
-        ]
-        .concat();
-        let Ok(dir) = std::fs::read_dir("/proc") else {
-            return BTreeSet::new();
-        };
-        dir.flatten()
-            .filter_map(|e| {
-                let pid: u32 = e.file_name().to_str()?.parse().ok()?;
-                let cgroup = cgroup_of(pid)?;
-                let unit = cgroup.rsplit('/').next()?;
-                let name = unit.strip_suffix(".scope")?;
-                if !name.starts_with("witty-terminal-") && !name.starts_with("witty-server-") {
-                    return None;
-                }
-                let env = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
-                env.split(|&b| b == 0)
-                    .any(|var| var == ours)
-                    .then(|| unit.to_owned())
-            })
-            .collect()
-    }
-
-    /// Limits `unit` to 256 MiB of memory and no swap, and returns once the kernel has both limits.
-    pub fn limit_memory(&self, unit: &str) {
-        let limits = ["--runtime", "MemoryMax=256M", "MemorySwapMax=0"];
-        self.change("set-property", unit, &limits)
-            .unwrap_or_else(|e| panic!("limit the memory of {unit}: {e}"));
-        let dir = cgroup_dir(&property(unit, "ControlGroup"));
-        poll(&format!("the memory limits in {}", dir.display()), || {
-            let limit = |file| std::fs::read_to_string(dir.join(file)).ok();
-            let set = limit("memory.max")?.trim_end() == "268435456"
-                && limit("memory.swap.max")?.trim_end() == "0";
-            set.then_some(())
-        });
-    }
-}
-
-impl Drop for TestUnit {
-    fn drop(&mut self) {
-        // The server's scope sorts before the terminals': the shells ignore `SIGTERM`, and end with their terminals.
-        for unit in self.scopes().iter().chain([&self.name]) {
-            // Refused or already gone: nothing of this test's is left to stop.
-            let _ = self.change("stop", unit, &[]);
-        }
-    }
-}
-
-/// Waits until systemd has dealt with a memory kill in `unit`: the unit runs on, or has stopped whole.
-pub fn wait_for_memory_kill(unit: &str) {
-    // The message systemd logs for a unit that lost a process to the kernel's memory killer.
-    let of_unit = format!("USER_UNIT={unit}");
-    let kill = "MESSAGE_ID=fe6faa94e7774663a0da52717891d8ef";
-    poll(&format!("systemd handles a memory kill in {unit}"), || {
-        // The log first: once it has the message, systemd has also decided whether the unit stops.
-        let logged = !journal(&[&of_unit, kill]).is_empty();
-        match property(unit, "ActiveState").as_str() {
-            "active" => logged,
-            state => state == "inactive" || state == "failed",
-        }
-        .then_some(())
-    });
-}
-
-/// The journal's lines that match `matches`, empty if there are none.
-fn journal(matches: &[&str]) -> String {
-    let args = [&["--quiet", "--no-pager", "--output=short-iso"], matches].concat();
-    output_of("journalctl", &args).unwrap_or_default()
-}
-
-/// What systemd logged about `unit`, for failure messages.
-pub fn unit_log(unit: &str) -> String {
-    format!("{unit}:\n{}", journal(&[&format!("USER_UNIT={unit}")]))
-}
-
 /// [`start`], the starter run as a user service of its own that a memory kill stops whole, as a desktop runs the apps
 /// it launches; each of `props` is one more property of the service. The sandbox gets a link to the user's bus. A
 /// `config.toml` the test wrote is kept.
@@ -371,15 +214,12 @@ pub fn start_in_unit(tmp: &Path, runtime: &Path, props: &[&str]) -> (Started, St
     if !tmp.join("config/witty/config.toml").exists() {
         use_sh(tmp);
     }
-    let nonce = std::fs::read_to_string("/proc/sys/kernel/random/uuid").expect("a random name");
-    let unit = TestUnit {
-        name: format!("witty-test-{}.service", nonce.trim_end()),
-        runtime: runtime.to_owned(),
-    };
+    let unit = TestUnit::new(runtime);
+    let log = || format!("{}{}", unit_log(unit.name()), keeper_log(tmp));
     let command = server_command(tmp, runtime);
     let mut cmd = Command::new("systemd-run");
     cmd.args(["--user", "--collect", "--quiet"])
-        .arg(format!("--unit={}", unit.name))
+        .arg(format!("--unit={}", unit.name()))
         .arg(format!("--working-directory={}", tmp.display()))
         .args(["-p", "OOMPolicy=stop", "-p", "ExitType=cgroup"]);
     for prop in props {
@@ -399,15 +239,19 @@ pub fn start_in_unit(tmp: &Path, runtime: &Path, props: &[&str]) -> (Started, St
         .expect("run systemd-run");
     assert!(
         out.status.success(),
-        "systemd-run exited with {}; stderr:\n{}",
+        "systemd-run exited with {}; stderr:\n{}{}",
         out.status,
-        String::from_utf8_lossy(&out.stderr)
+        String::from_utf8_lossy(&out.stderr),
+        log()
     );
-    let keeper = poll(&format!("the keeper starts in {}", unit.name), || {
+    let keeper = try_poll(LIVENESS, || {
         let pid = keeper_pid(tmp)?;
         Some((pid, Stray::open(pid, "witty-keeper")?))
     });
-    let (started, stream) = connect(runtime, keeper);
+    let keeper = keeper.unwrap_or_else(|| panic!("the keeper does not run; {}", log()));
+    let (started, stream) = connect(runtime, keeper, log);
+    // Once all that runs is held, so a failure here ends it.
+    require_journal(&unit);
     (started, stream, unit)
 }
 
@@ -689,41 +533,4 @@ pub fn same_shell(window: &mut Window, term: TerminalId, pid: u32) {
         &format!("{expected}, the shell from before the crash"),
         |rows| rows.iter().any(|r| r.trim_end() == expected),
     );
-}
-
-#[cfg(test)]
-mod tests {
-    use std::mem::ManuallyDrop;
-
-    use super::*;
-
-    /// A unit that is never stopped, so a check that is wrong cannot reach a real one.
-    fn unit(name: &str) -> ManuallyDrop<TestUnit> {
-        ManuallyDrop::new(TestUnit {
-            name: name.to_owned(),
-            runtime: "/nonexistent/sandbox".into(),
-        })
-    }
-
-    #[test]
-    fn a_test_may_change_its_own_unit_only() {
-        let ours = unit("witty-test-ours.service");
-
-        assert_eq!(ours.check_ours("witty-test-ours.service"), Ok(()));
-        for other in [
-            "witty-test-other.service",
-            "witty-terminal-1-other.scope",
-            "witty-server-other.scope",
-        ] {
-            assert!(ours.check_ours(other).is_err(), "{other} was allowed");
-        }
-    }
-
-    #[test]
-    fn a_unit_the_test_itself_runs_in_is_refused_under_any_name() {
-        let own = cgroup_of(std::process::id()).expect("the test's cgroup");
-        for part in own.split('/').filter(|part| !part.is_empty()) {
-            assert!(unit(part).check_ours(part).is_err(), "{part} was allowed");
-        }
-    }
 }

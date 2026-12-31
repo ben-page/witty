@@ -1,6 +1,6 @@
 //! What the tests that start `witty-server` share: the sandboxed command, and, for a start that goes through the
 //! keeper (no `--foreground`), the keeper binary it finds, the keeper's pid and the processes it starts; the upgrade
-//! tests' harness is [`upgrade`].
+//! tests' harness is [`upgrade`], and the systemd units a test may start and change are in [`systemd`].
 //!
 //! Every server and keeper runs with each XDG directory and `HOME` in temp dirs, so it can never reach the user's
 //! own; a test signals only processes it caused, opened by pid and checked by name.
@@ -16,6 +16,12 @@ pub mod upgrade;
     reason = "only the keeper tests use it, and each uses a part of it"
 )]
 pub mod keeper;
+
+#[allow(
+    dead_code,
+    reason = "only the tests that start in a systemd unit use it, and each uses a part of it"
+)]
+pub mod systemd;
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
