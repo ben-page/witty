@@ -373,6 +373,8 @@ fn a_tool_that_does_not_exist_is_a_protocol_error() {
 fn codex_calls_carry_the_thread_from_meta() {
     let witty = Witty::start();
     let mut client = Client::new(witty.codex());
+    // One that is dropped without a reply is sent again, and could be taken for the next.
+    let mut open = Vec::new();
     for (id, meta, thread) in [
         (1, json!({"threadId": "t-1", "callId": "c"}), Some("t-1")),
         (2, json!({"threadId": 7}), None),
@@ -390,6 +392,7 @@ fn codex_calls_carry_the_thread_from_meta() {
             thread: thread.map(str::to_owned),
         };
         assert_eq!(call.request, ControlRequest::List { caller });
+        open.push(call);
     }
 }
 
