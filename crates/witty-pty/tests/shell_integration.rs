@@ -132,7 +132,8 @@ fn fish_reports_commands_and_restores_xdg_data_dirs() {
     // Without other configuration this is `1` (unset stays unset). A system
     // `vendor_conf.d` (such as flatpak's) may set XDG_DATA_DIRS in every
     // fish, so compare with a fish that never had the integration dir.
-    let show = "set -q XDG_DATA_DIRS; echo $status; string join : -- $XDG_DATA_DIRS";
+    // `string join` fails when it is unset; the script does not.
+    let show = "set -q XDG_DATA_DIRS; echo $status; string join : -- $XDG_DATA_DIRS; or true";
     let want = sh.baseline(show);
     assert!(!want.contains("si/fish"), "{want}");
     let want = want.replace('\n', " ");
