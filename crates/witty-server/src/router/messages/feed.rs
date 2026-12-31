@@ -53,7 +53,7 @@ pub(super) struct Restart {
 
 /// How the agent `a` in terminal `t` is started again.
 pub(super) fn restart(agents: &Agents, model: &Model, t: TerminalId, a: &Agent) -> Restart {
-    let argv = agents.restart_command(&a.adapter, a.session.as_ref());
+    let argv = agents.restart_command(&a.adapter, a.resumable());
     Restart {
         command: argv.map_or_else(String::new, |argv| shell_line(&argv)),
         other_tab: model.terminal(t).is_some_and(|i| !i.launched.is_empty()),

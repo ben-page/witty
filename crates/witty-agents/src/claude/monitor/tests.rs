@@ -101,6 +101,14 @@ fn hook(json: &str) -> AgentInput {
     }
 }
 
+/// What a monitor says of session `id`'s conversation.
+fn conversation(id: &str, exists: bool) -> AgentOutput {
+    AgentOutput::Conversation {
+        session: AgentSessionId::new(id).unwrap(),
+        exists,
+    }
+}
+
 fn is_io(o: &AgentOutput) -> bool {
     matches!(
         o,

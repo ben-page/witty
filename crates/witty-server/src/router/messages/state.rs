@@ -60,10 +60,19 @@ pub(super) struct Agent {
     pub(super) process: Option<AgentProcess>,
     /// Its session; never one heard of before its process was.
     pub(super) session: Option<AgentSessionId>,
+    /// Nothing was said in its session yet, so that it cannot be resumed.
+    unsaid: bool,
     /// Its process ended, though the terminal's launch still names the agent. True until another starts.
     pub(super) exited: bool,
     /// What the mailbox was last told of it.
     seen: Option<SeenAgent>,
+}
+
+impl Agent {
+    /// The session that a new start of it can resume.
+    pub(super) fn resumable(&self) -> Option<&AgentSessionId> {
+        self.session.as_ref().filter(|_| !self.unsaid)
+    }
 }
 
 /// A question on the screen of the agent that sent the held message.
@@ -353,6 +362,7 @@ impl Messages {
                 detected: true,
                 process,
                 session: None,
+                unsaid: false,
                 exited: false,
                 seen: None,
             },
@@ -435,7 +445,18 @@ impl Messages {
     pub(super) fn session(&mut self, t: TerminalId, session: Option<AgentSessionId>) {
         if let Some(a) = self.agents.get_mut(&t) {
             a.exited &= session.is_none();
+            a.unsaid &= a.session == session;
             a.session = session;
+            self.feed.stale = true;
+        }
+    }
+
+    /// Whether the session `session` of the agent in terminal `t` has a conversation.
+    pub(super) fn conversation(&mut self, t: TerminalId, session: &AgentSessionId, exists: bool) {
+        if let Some(a) = self.agents.get_mut(&t)
+            && a.session.as_ref() == Some(session)
+        {
+            a.unsaid = !exists;
             self.feed.stale = true;
         }
     }

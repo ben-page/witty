@@ -540,6 +540,16 @@ fn an_agent_that_started_too_early_needs_a_restart() {
     rig.h.sent(1);
     rig.event(needs(a, true));
     assert_eq!(state(&mut rig, a), restart("again s-101", false));
+    // A session in which nothing was said yet cannot be resumed.
+    let conversation = |exists| AgentEvent::Conversation {
+        terminal: a.terminal,
+        session: a.session(),
+        exists,
+    };
+    rig.event(conversation(false));
+    assert_eq!(state(&mut rig, a), restart("again none", false));
+    rig.event(conversation(true));
+    assert_eq!(state(&mut rig, a), restart("again s-101", false));
     // Another process of the kind can need it as well: the host tells only what changes.
     rig.process(a, None);
     rig.process(a, Some(a.process()));

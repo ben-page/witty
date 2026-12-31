@@ -54,6 +54,7 @@ fn names_an_agent(ev: &AgentEvent) -> bool {
         | AgentEvent::NeedsRestart { .. }
         | AgentEvent::Session { .. }
         | AgentEvent::SessionCleared { .. }
+        | AgentEvent::Conversation { .. }
         | AgentEvent::Messaging { .. }
         | AgentEvent::NoticeTaken { .. }
         | AgentEvent::WakeFailed { .. } => true,
@@ -275,6 +276,7 @@ impl Router {
             AgentEvent::Notice(text) => self.connections.tell_of_agents(text),
             // Only about messages (see `messages`).
             AgentEvent::Process { .. }
+            | AgentEvent::Conversation { .. }
             | AgentEvent::NeedsRestart { .. }
             | AgentEvent::Messaging { .. }
             | AgentEvent::NoticeTaken { .. }

@@ -73,6 +73,14 @@ pub enum AgentOutput {
     Session(AgentSessionId),
     /// The previous session can no longer be identified.
     SessionCleared,
+    /// Whether the session `session` has a conversation, which the agent can resume. One that nothing was said in has
+    /// none. Until a monitor says so, a session counts as having one.
+    Conversation {
+        /// The session.
+        session: AgentSessionId,
+        /// Whether it has one.
+        exists: bool,
+    },
     /// An activity event.
     Activity(ActivityEvent),
     /// Clear the activity log (the transcript restarted).

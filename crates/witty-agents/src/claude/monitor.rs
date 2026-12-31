@@ -52,6 +52,9 @@ pub(crate) struct ClaudeMonitor {
     /// Unchanged pidfile reads left before an unfound transcript is looked for again.
     retry_in: u32,
     watched: Option<String>,
+    /// Whether the session has a transcript, once that is known: a session has none until something is said in it, and
+    /// cannot be resumed before.
+    has_transcript: Option<bool>,
     parser: TranscriptParser,
     pid_name: Option<String>,
     transcript_name: Option<String>,
@@ -81,6 +84,7 @@ impl ClaudeMonitor {
             finding: None,
             retry_in: 0,
             watched: None,
+            has_transcript: None,
             parser: TranscriptParser::new(),
             pid_name: None,
             transcript_name: None,
@@ -111,6 +115,7 @@ impl ClaudeMonitor {
         self.transcript_name = None;
         self.finding = None;
         self.retry_in = 0;
+        self.has_transcript = None;
         out.push(AgentOutput::Session(id.clone()));
         self.session = Some(id);
     }
@@ -140,7 +145,18 @@ impl ClaudeMonitor {
         self.watched = Some(path);
     }
 
+    /// The session has a transcript, or has none yet; told when it is another answer than before. Untold, it has one.
+    fn set_transcript(&mut self, exists: bool, out: &mut Vec<AgentOutput>) {
+        let before = self.has_transcript.replace(exists).unwrap_or(true);
+        if before != exists
+            && let Some(session) = self.session.clone()
+        {
+            out.push(AgentOutput::Conversation { session, exists });
+        }
+    }
+
     fn on_appended(&mut self, bytes: &[u8], out: &mut Vec<AgentOutput>) {
+        self.set_transcript(true, out);
         out.extend(
             self.parser
                 .feed(bytes)
@@ -172,7 +188,13 @@ impl AgentMonitor for ClaudeMonitor {
             AgentInput::TerminalTitle(_) | AgentInput::FoundNested { .. } => {}
             AgentInput::Foreground(Some(p)) => self.follow(&p, &mut out),
             AgentInput::Foreground(None) => self.unfollow(),
-            AgentInput::Tick => self.request_pidfile(&mut out),
+            AgentInput::Tick => {
+                self.request_pidfile(&mut out);
+                // One that a hook named, which was not there to read.
+                if self.watched.is_some() && self.has_transcript.is_none() {
+                    self.set_transcript(false, &mut out);
+                }
+            }
             // The pidfile is the only file read: any other answer is not this monitor's.
             AgentInput::FileRead { path, bytes } => {
                 if self.is_pending_pidfile(&path) {

@@ -112,6 +112,14 @@ impl Router {
                 self.messages.session(terminal, None);
                 terminal
             }
+            AgentEvent::Conversation {
+                terminal,
+                session,
+                exists,
+            } => {
+                self.messages.conversation(terminal, &session, exists);
+                return;
+            }
             AgentEvent::Messaging {
                 adapter,
                 name,

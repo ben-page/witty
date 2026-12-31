@@ -94,7 +94,31 @@ fn the_encoded_folder_wins_when_two_hold_the_session() {
 #[test]
 fn found_nowhere_watches_the_encoded_target() {
     let mut m = finding_s1();
-    assert_eq!(m.handle(found(&[])), vec![watch(T1)]);
+    assert_eq!(
+        m.handle(found(&[])),
+        vec![conversation("s-1", false), watch(T1)]
+    );
+}
+
+/// Claude Code writes the transcript with the first thing said, and cannot resume a session before that.
+#[test]
+fn a_session_has_a_conversation_from_the_first_line_of_its_transcript() {
+    let line = |path: &str| AgentInput::FileAppended {
+        path: path.into(),
+        bytes: b"{\"type\":\"user\"}\n".to_vec(),
+    };
+    let mut m = finding_s1();
+    m.handle(found(&[]));
+    assert_eq!(m.handle(line(T1)), vec![conversation("s-1", true)]);
+    assert_eq!(m.handle(line(T1)), Vec::new(), "once");
+
+    // `/clear`: the hook names the transcript of the next session before there is one.
+    let start = r#"{"hook_event_name":"SessionStart","session_id":"s-2","transcript_path":"T"}"#;
+    m.handle(hook(&start.replace('T', T2)));
+    m.handle(file(PIDFILE, &pidfile("s-2", "")));
+    let told = m.handle(AgentInput::Tick);
+    assert!(told.contains(&conversation("s-2", false)), "{told:?}");
+    assert_eq!(m.handle(line(T2)), vec![conversation("s-2", true)]);
 }
 
 /// A cwd too long to encode has no target to wait at: the Find is asked again after 15 pidfile
@@ -109,7 +133,7 @@ fn found_nowhere_with_a_long_cwd_finds_again_after_15_pidfile_reads() {
         m.handle(file(PIDFILE, &pidfile)),
         vec![session("s-1"), find("s-1")]
     );
-    assert_eq!(m.handle(found(&[])), Vec::new());
+    assert_eq!(m.handle(found(&[])), vec![conversation("s-1", false)]);
     for n in 1..=14 {
         assert_eq!(m.handle(AgentInput::Tick), vec![read(PIDFILE)], "{n}");
         assert_eq!(m.handle(file(PIDFILE, &pidfile)), Vec::new(), "read {n}");

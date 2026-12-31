@@ -85,6 +85,16 @@ pub enum AgentEvent {
         /// The terminal.
         terminal: TerminalId,
     },
+    /// Whether the agent's session has a conversation, which it can resume
+    /// ([`AgentOutput::Conversation`](super::AgentOutput::Conversation)).
+    Conversation {
+        /// The terminal.
+        terminal: TerminalId,
+        /// The session.
+        session: AgentSessionId,
+        /// Whether it has one.
+        exists: bool,
+    },
     /// Commands the agent ran: what one step of the host learned for the terminal, in order
     /// (a long transcript replayed at once is one event, not one per command).
     Activity {

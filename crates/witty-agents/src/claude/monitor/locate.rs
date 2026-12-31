@@ -54,6 +54,7 @@ impl ClaudeMonitor {
             .iter()
             .filter_map(|p| inside(&projects.projects, p))
             .collect();
+        self.set_transcript(!paths.is_empty(), out);
         let target = self.encoded_dir().map(|dir| format!("{dir}/{file_name}"));
         let pick = match target {
             Some(t) if found.is_empty() || found.contains(&t) => Some(t),
