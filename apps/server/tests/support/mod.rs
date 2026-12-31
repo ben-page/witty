@@ -60,10 +60,18 @@ pub fn server_command_at(exe: &Path, tmp: &Path, runtime: &Path) -> Command {
 }
 
 /// The commands that build the keeper and the client, for failure messages.
+#[allow(
+    dead_code,
+    reason = "not every test crate that shares this module needs the keeper"
+)]
 const BUILD_KEEPER: &str = "cargo build -p witty-keeper-app";
 const BUILD_CLIENT: &str = "cargo build -p witty-client-app";
 
 /// Fails unless `witty-keeper` sits beside the server under test, where the server looks first; see [`require_built`].
+#[allow(
+    dead_code,
+    reason = "not every test crate that shares this module needs the keeper"
+)]
 pub fn require_keeper() {
     require_built("witty-keeper", BUILD_KEEPER);
 }

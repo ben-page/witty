@@ -273,6 +273,10 @@ The control API therefore gets its own socket beside the hook socket: one JSON r
 user id checked, fields only ever added, unknown fields ignored. The MCP server connects for each call. Only the waiter
 holds a connection. This replaces "new messages in `witty-protocol`" from the earlier draft.
 
+The MCP server and the waiter find the socket beside the hook socket that `WITTY_HOOK_SOCKET` names. **Codex passes its MCP
+servers neither that variable nor `XDG_RUNTIME_DIR`** (source of 0.180.0), so for Codex the MCP server falls back to
+`$XDG_RUNTIME_DIR/witty`, then `/run/user/<uid>/witty`.
+
 ### 5.9 Where the code goes
 
 - `witty-core`: a pure module for messages, states and the pair limit, with time passed in (ADR-0052).

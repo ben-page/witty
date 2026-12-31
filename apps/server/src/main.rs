@@ -89,18 +89,31 @@
 //! `WITTY_TERMINAL_ID`. A bare `hook` (global hooks written before hook
 //! commands named their adapter) means Claude Code. It never starts a server,
 //! prints nothing and always exits 0.
+//!
+//! `witty-server hook <adapter-id> --wait` is the second hook client
+//! (ADR-0022): it waits until a message from another agent arrives, prints a
+//! fixed notice to stderr and exits 2, which wakes the agent. Every other end
+//! is silent with exit code 0; see `wait`.
+//!
+//! `witty-server mcp <adapter-id>` is the MCP server through which an agent
+//! lists, messages and answers the others (ADR-0022), on stdin and stdout
+//! until stdin closes; see `mcp`. An adapter without messages exits 2.
 
 mod daemon;
 mod hook;
 #[cfg(target_os = "linux")]
 mod keeper;
 mod log;
+mod mcp;
 mod settings;
 mod signals;
 mod state_lock;
+#[cfg(test)]
+mod test_witty;
 mod tray_helper;
 #[cfg(target_os = "linux")]
 mod upgrade;
+mod wait;
 
 use std::os::fd::{AsFd, BorrowedFd};
 use std::path::{Path, PathBuf};
@@ -125,12 +138,17 @@ use crate::hook::{agent_adapters, agent_configs, hook_client};
 use crate::log::{
     Foreground, KeeperArg, TAKE_OVER_ARG, init_tracing, latency_trace, parse_foreground,
 };
+use crate::mcp::mcp_server;
 use crate::settings::{forward_reloads, live_settings, load_at_start, warn_settings_errors};
 use crate::signals::spawn_signal_thread;
 use crate::state_lock::{LOCK_WAIT, pause_until, take_lock, take_state_lock};
 use crate::tray_helper::tray_launcher;
+use crate::wait::waiting_hook;
 
-const USAGE: &str = "usage: witty-server [--foreground | hook [<adapter-id>]]";
+const USAGE: &str =
+    "usage: witty-server [--foreground | hook [<adapter-id> [--wait]] | mcp <adapter-id>]";
+/// Makes `hook` wait for a message instead of reporting an event.
+const WAIT_ARG: &str = "--wait";
 
 fn main() -> anyhow::Result<ExitCode> {
     // Git starts this helper with one prompt argument. Never enter logging or service
@@ -162,6 +180,8 @@ fn main() -> anyhow::Result<ExitCode> {
                 std::env::var_os("WITTY_HOOK_SOCKET"),
             ))
         }
+        [cmd, adapter, flag] if cmd == "hook" && flag == WAIT_ARG => Ok(waiting_hook(adapter)),
+        [cmd, adapter] if cmd == "mcp" => Ok(mcp_server(adapter)),
         _ => {
             eprintln!("{USAGE}");
             Ok(ExitCode::from(2))
