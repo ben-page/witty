@@ -730,20 +730,6 @@ impl Model {
         })
     }
 
-    /// Sets a terminal's title. It counts as the [place](Self::set_place)'s while there is one, unless it is the
-    /// command line that leads there. Unknown terminals are ignored.
-    pub fn set_title(&mut self, t: TerminalId, title: String) {
-        checked!(self, {
-            if let Some(info) = self.terminals.get_mut(&t) {
-                info.title_from_place = info
-                    .place
-                    .as_ref()
-                    .is_some_and(|p| !place::is_command_line(&title, p));
-                info.title = title;
-            }
-        });
-    }
-
     /// Sets (or, with `None`, clears) the agent detected in terminal `t`;
     /// unknown terminals are ignored.
     pub fn set_detected_agent(&mut self, t: TerminalId, agent: Option<AgentInfo>) {

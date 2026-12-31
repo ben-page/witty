@@ -39,7 +39,8 @@ Overview:  ▾ ops
   host alone.
 - A title starting with the same host doesn't repeat it: `deploy@build-box: ~/app` shows as `build-box · ~/app`.
 - A title from the local shell is ignored: one set before ssh came to the front, or one that starts with the ssh
-  command itself.
+  command itself. The first title that arrives with ssh in front can be from either side, so it also counts as the
+  local shell's when it has `ssh` or `mosh` as a word, as in `~/app - ssh`.
 - A name the user gave the tab is shown as it is.
 - **Databases:** `staging · psql`, or `staging@db-1 · psql` when the command names a host. Only what the command
   names is shown; when it names nothing, the tab is named as today. A password in a connection URL or an option is
@@ -88,7 +89,8 @@ look idle.
 - **witty-core:** the provider trait, the place it answers with, both providers (pure argument parsing), the naming
   rule, and a status input that says the front program is an interactive prompt.
 - **witty-server:** reads the front program when it changes. A shell starts a program in two steps, so it looks again
-  for about a second when the first look may have been early. The place is kept beside the git context, never saved.
+  for about a second when the first look may have been early. It also looks when a title arrives, so a quick login's
+  title counts as the remote side's. The place is kept beside the git context, never saved.
 - **witty-protocol:** the place is a field of `TerminalView`, so the protocol version goes up.
 - **witty-ui:** Overview headings, search, and hiding the branch and folder.
 - **ssh arguments:** options with a separate value (`-p 22`), options after the host, `ssh://` addresses, and `-t`,

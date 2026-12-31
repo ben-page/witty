@@ -5,6 +5,29 @@ use crate::ids::TerminalId;
 use crate::program::Place;
 
 impl Model {
+    /// Sets a terminal's title. It counts as the [place](Self::set_place)'s while there is one, unless it is the
+    /// command line that leads there. Unknown terminals are ignored.
+    pub fn set_title(&mut self, t: TerminalId, title: String) {
+        self.retitle(t, title, is_command_line);
+    }
+
+    /// [`set_title`](Self::set_title) for the title that led to the place being found, so nothing tells which side of
+    /// the program's start it comes from. A shell names the command it is about to run, often with more around it, so
+    /// such a title is the shell's as well.
+    pub fn set_title_found_with_place(&mut self, t: TerminalId, title: String) {
+        self.retitle(t, title, names_command);
+    }
+
+    /// Sets terminal `t`'s title, the place's unless there is none or `is_shells` says that it is the shell's.
+    fn retitle(&mut self, t: TerminalId, title: String, is_shells: fn(&str, &Place) -> bool) {
+        checked!(self, {
+            if let Some(info) = self.terminals.get_mut(&t) {
+                info.title_from_place = info.place.as_ref().is_some_and(|p| !is_shells(&title, p));
+                info.title = title;
+            }
+        });
+    }
+
     /// Sets where terminal `t`'s front program works, or `None` for here; whether that changed. A title set from the
     /// old place goes with it. Unknown terminals are ignored.
     pub fn set_place(&mut self, t: TerminalId, place: Option<Place>) -> bool {
@@ -23,12 +46,20 @@ impl Model {
 
 /// Whether `title` is the command line that led to `place`: a shell shows it while the command runs, and that report
 /// can come after the program was seen in front.
-pub(super) fn is_command_line(title: &str, place: &Place) -> bool {
+fn is_command_line(title: &str, place: &Place) -> bool {
     place.commands().any(|command| {
         title
             .strip_prefix(command)
             .is_some_and(|rest| rest.starts_with(' '))
     })
+}
+
+/// Whether `title` has a command that leads to `place` as a word of its own, as in `~/app - ssh`. A longer name that
+/// holds it, such as `ssh-box` or `me@ssh`, is another word.
+fn names_command(title: &str, place: &Place) -> bool {
+    title
+        .split(|c: char| !c.is_alphanumeric() && !"-_.@".contains(c))
+        .any(|word| place.commands().any(|command| command == word))
 }
 
 #[cfg(test)]
@@ -110,6 +141,28 @@ mod tests {
             m.set_title(t, text.into());
             assert_eq!(title(&m, t), (text, places));
         }
+    }
+
+    #[test]
+    fn a_title_that_came_with_a_place_is_the_shells_when_it_names_the_command() {
+        let (mut m, t) = one_terminal();
+        m.set_place(t, Some(ssh("build-box")));
+        for (text, places) in [
+            ("~/app - ssh", false),
+            ("ssh", false),
+            ("mosh: ~/app", false),
+            ("ssh build-box", false),
+            ("me@build-box: ~", true),
+            ("me@ssh: ~", true),
+            ("[ssh-box] ~/.ssh", true),
+            ("ssh.example.com: ~", true),
+        ] {
+            m.set_title_found_with_place(t, text.into());
+            assert_eq!(title(&m, t), (text, places));
+        }
+        m.set_place(t, None);
+        m.set_title_found_with_place(t, "~/app".into());
+        assert_eq!(title(&m, t), ("~/app", false));
     }
 
     #[test]

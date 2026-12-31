@@ -562,11 +562,17 @@ impl Router {
         // Whether a program status report arrived (its app or title may
         // have changed).
         let mut reported = false;
-        for ev in events.drain(..) {
-            restatused |= self.event_ends_program(t, &ev);
+        let mut rest = events.drain(..);
+        while let Some(ev) = rest.next() {
+            let before = self.before_event(t, &ev, rest.as_slice());
+            restatused |= before.changed;
             match ev {
                 TermEvent::Title(title) => {
-                    self.model.set_title(t, title);
+                    if before.found {
+                        self.model.set_title_found_with_place(t, title);
+                    } else {
+                        self.model.set_title(t, title);
+                    }
                     retitled = true;
                 }
                 TermEvent::ResetTitle => {
@@ -601,6 +607,7 @@ impl Router {
                 _ => {}
             }
         }
+        drop(rest);
         self.terminals.reuse(events);
         if restatused {
             self.status_changed(&[t], ViewCause::Output);

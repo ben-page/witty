@@ -17,7 +17,9 @@
 use std::collections::BTreeMap;
 use std::time::Instant;
 
-use witty_core::{Attention, StatusInput, TerminalId, TerminalNotification, WindowId, WorkspaceId};
+use witty_core::{
+    Attention, ProgramFact, StatusInput, TerminalId, TerminalNotification, WindowId, WorkspaceId,
+};
 use witty_protocol::{ServerMsg, needs_user};
 use witty_term::ports::TerminalIo;
 
@@ -140,21 +142,19 @@ impl Router {
     /// foreground reports; the shell owns the foreground when that pid is
     /// its own, except in a terminal running a launch's command or a program
     /// that replaced the shell: `shell_owns`), looks at a program
-    /// new in front (`Programs::poll`), reports status app
+    /// new in front (`poll_front`), reports status app
     /// changes to the agent host, and lets due timers fire.
     pub(super) fn poll_status(&mut self) {
         let now = self.now.at;
         let mut changed: Vec<TerminalId> = Vec::new();
-        for (t, h) in self.terminals.iter() {
+        let live: Vec<TerminalId> = self.terminals.ids().collect();
+        for t in live {
+            let Some(h) = self.terminals.get(t) else {
+                continue;
+            };
             let pid = h.foreground_pid();
             let shell = self.shell_owns(t, pid, h);
-            // The Overview shows each terminal's busy flag.
-            if self.status.board().sampled_shell_foreground(t) != Some(shell) {
-                self.overview.mark_stale();
-            }
-            let sampled = self.status.sample(t, self.terminals.activity(), shell, now);
-            let front = (&mut self.status, &mut self.model);
-            if self.programs.poll((t, h), (pid, shell), front, now) | sampled {
+            if self.poll_front(t, (pid, shell), None, ViewCause::Immediate) {
                 changed.push(t);
             }
             self.agents.foreground(t, pid, shell);
@@ -172,6 +172,29 @@ impl Router {
             }
         }
         self.status_changed(&changed, ViewCause::Immediate);
+    }
+
+    /// The part of a poll that goes by what is in front of terminal `t`: process `pid`, and whether that is its shell.
+    /// Samples the status, then looks at a program new in front. `found` is what was recognised in `pid` just now. A
+    /// change to the Overview counts as `cause`d. True when the status or the place may have changed.
+    pub(super) fn poll_front(
+        &mut self,
+        t: TerminalId,
+        (pid, shell): (Option<u32>, bool),
+        found: Option<ProgramFact>,
+        cause: ViewCause,
+    ) -> bool {
+        let Some(h) = self.terminals.get(t) else {
+            return false;
+        };
+        let now = self.now.at;
+        // The Overview shows each terminal's busy flag.
+        if self.status.board().sampled_shell_foreground(t) != Some(shell) {
+            self.overview.mark_stale_by(cause);
+        }
+        let sampled = self.status.sample(t, self.terminals.activity(), shell, now);
+        let state = (&mut self.status, &mut self.model);
+        self.programs.poll((t, h), (pid, shell), found, state, now) | sampled
     }
 
     /// `StatusBoard::shell_owns`, but not for a process recognised as a program such as ssh. A shell that became one

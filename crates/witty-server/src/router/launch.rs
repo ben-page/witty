@@ -270,12 +270,12 @@ impl Router {
         let left = self.mark_ends_program(t, ev);
         let at_prompt = matches!(ev, CommandEvent::Prompt);
         // The status ignores a prompt mark while it knows of a program's own prompt, so that goes first.
-        let mut changed = left && at_prompt && self.program_left(t);
+        let mut changed = left && at_prompt && self.program_left(t, self.front_pid(t));
         changed |= self
             .status
             .apply(t, StatusInput::Command(ev.clone()), self.now.at);
         // The exit status is judged by the program that gave it, so here that goes last.
-        changed |= left && !at_prompt && self.program_left(t);
+        changed |= left && !at_prompt && self.program_left(t, self.front_pid(t));
         let CommandEvent::Prompt = ev else {
             return changed;
         };

@@ -10,6 +10,8 @@ use super::*;
 use crate::router::status::running_tests::{END, PROMPT, START, poll, prints};
 use crate::router::test_support::{RouterHarness, capture_logs, config};
 
+mod early;
+
 fn at(ms: u64) -> Instant {
     RouterHarness::at(ms).at
 }
@@ -312,6 +314,9 @@ fn a_server_without_providers_reads_nothing() {
     h.terminal(t).set_foreground(Some(SSH));
     poll(&mut h);
     poll(&mut h);
+    let asked = h.terminal(t).foreground_reads();
+    prints(&mut h, t, "\x1b]2;~/app\x07");
+    assert_eq!(h.terminal(t).foreground_reads(), asked, "for a title");
     assert_eq!(h.terminal(t).name_reads(), 0);
 }
 
@@ -612,22 +617,6 @@ fn a_title_while_ssh_is_in_front_is_the_places() {
     rig.poll();
     assert_eq!(rig.title(), "build-box");
     assert_eq!(rig.reads(), (1, 1), "still the first find");
-}
-
-#[test]
-fn a_title_asks_what_is_in_front_only_with_a_recognised_program() {
-    let mut rig = Rig::new();
-    for (what, pid) in [("a shell", rig.shell_pid()), ("another program", 600)] {
-        rig.runs(pid, &["vim"]);
-        rig.poll();
-        let reads = rig.script().foreground_reads();
-        rig.prints(&format!("\x1b]2;~/app\x07{RESET_TITLE}"));
-        assert_eq!(rig.script().foreground_reads(), reads, "{what}");
-    }
-    let mut rig = Rig::in_ssh();
-    let reads = rig.script().foreground_reads();
-    rig.prints("\x1b]2;htop\x07");
-    assert_eq!(rig.script().foreground_reads(), reads + 1, "ssh");
 }
 
 /// The shell's title can come before its end mark, and before the poll.
