@@ -46,11 +46,12 @@ impl MemStore {
     }
 }
 
-/// The answers about messages in memory. The first `fails` saves fail.
+/// The answers about messages in memory. The first `fails` saves fail, and the first `unread` loads.
 #[derive(Clone, Default)]
 pub(crate) struct MemAnswers {
     kept: Arc<Mutex<MessagingAnswers>>,
     fails: Arc<Mutex<u32>>,
+    unread: Arc<Mutex<u32>>,
 }
 
 /// The hook command of a server at `/opt/witty`.
@@ -82,6 +83,10 @@ impl MemAnswers {
         *self.fails.lock().unwrap() = saves;
     }
 
+    pub(crate) fn fail_to_load(&self, loads: u32) {
+        *self.unread.lock().unwrap() = loads;
+    }
+
     pub(crate) fn items(&self) -> Vec<MessagingAnswer> {
         self.kept().items
     }
@@ -104,6 +109,11 @@ impl MemAnswers {
 
 impl MessagingStore for MemAnswers {
     fn load(&self) -> Result<MessagingAnswers, StoreError> {
+        let mut unread = self.unread.lock().unwrap();
+        if *unread > 0 {
+            *unread -= 1;
+            return Err(StoreError::Corrupt("the disk is slow".into()));
+        }
         Ok(self.kept())
     }
     fn save(&self, answers: &MessagingAnswers) -> Result<(), StoreError> {

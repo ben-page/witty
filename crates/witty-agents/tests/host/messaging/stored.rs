@@ -131,3 +131,38 @@ fn never_after_a_yes_that_no_longer_fits_removes_what_it_set_up() {
         assert!(!seen.iter().any(|e| is_on(e) || is_asked(e)), "{seen:?}");
     }
 }
+
+/// The setup for it did not come to its end, and yet nothing of it is left: the old answer is back, and counts as little.
+#[test]
+fn a_yes_that_no_longer_fits_counts_as_little_after_a_failure() {
+    for (kind, program, [_, check, _]) in KINDS {
+        let mut r = rig();
+        r.turn_on_whole(kind);
+        r.change_stored(kind, |a| a.set_up = None);
+        r.ran();
+        is_asked_again(&mut r, kind, program);
+        r.breaks(check, "it cannot");
+        r.turn_on_in_vain(kind);
+        r.rest();
+        assert_eq!(r.answers.state(kind), Some(ConsentState::Added));
+        assert!(!r.host.barrier().iter().any(is_on));
+        r.ask(kind);
+    }
+}
+
+/// The store could be read only once another answer was to be saved.
+#[test]
+fn a_yes_that_is_read_late_does_not_count_before_the_next_start() {
+    let mut r = rig();
+    r.turn_on_whole("codex");
+    r.answers.fail_to_load(1);
+    r.start_again(false);
+    let q = r.ask("claude-code");
+    r.answer(&q, ConsentChoiceCore::Never);
+    r.until("both answers", |r| r.answers.items().len() == 2);
+    assert_eq!(r.answers.state("codex"), Some(ConsentState::Added));
+    assert!(!r.host.barrier().iter().any(is_on));
+    r.ask("codex");
+    r.start_again(false);
+    assert!(r.host.barrier().iter().any(is_on));
+}
