@@ -24,7 +24,7 @@ takeover-faults = []
 
 [dependencies]
 witty-server.workspace = true
-# `SystemdScopes`: each terminal's program in a systemd scope of its own.
+# `SystemdScopes`: the keeper and the servers in a systemd scope of their own, and each terminal's program in one.
 witty-platform = { workspace = true, features = ["systemd-scopes"] }
 witty-protocol.workspace = true
 witty-persist.workspace = true

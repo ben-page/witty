@@ -12,7 +12,7 @@
 //!
 //! As a composition root it may name any server-side crate, but it must not depend on the client's crates
 //! (`witty-ui`, `witty-render`, `witty-preview`) or the tray's (`witty-tray`, `witty-dbus`). `witty-platform`, with its
-//! feature `systemd-scopes`, brings `witty-dbus` in for `src/main.rs` to ask for systemd scopes.
+//! feature `systemd-scopes`, brings `witty-dbus` in for the `witty-server` binary to ask for systemd scopes.
 
 #[cfg(feature = "takeover-faults")]
 pub mod takeover_faults;

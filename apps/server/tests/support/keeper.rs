@@ -149,9 +149,15 @@ pub fn start(tmp: &Path, runtime: &Path, log: Option<&str>) -> (Started, Stream)
 /// Makes `/bin/sh` the shell of every terminal in the sandbox `tmp`: the user's login shell comes before `$SHELL`, so
 /// the setting names the shell outright.
 pub fn use_sh(tmp: &Path) {
+    use_shell(tmp, &["/bin/sh"]);
+}
+
+/// Makes `shell`, a program and its arguments, what every terminal in the sandbox `tmp` runs.
+pub fn use_shell(tmp: &Path, shell: &[&str]) {
     let config = tmp.join("config").join("witty");
     std::fs::create_dir_all(&config).expect("config dir");
-    std::fs::write(config.join("config.toml"), "shell = [\"/bin/sh\"]\n").expect("config.toml");
+    std::fs::write(config.join("config.toml"), format!("shell = {shell:?}\n"))
+        .expect("config.toml");
 }
 
 /// [`start`], with `env` added to the server's environment.

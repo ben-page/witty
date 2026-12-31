@@ -60,10 +60,15 @@
 //! hand with `--foreground` alone, or on a platform with no keeper, says
 //! nothing.
 //!
-//! On Linux, a server below the user's systemd manager starts each terminal's
-//! program in a systemd scope of its own, so that a memory kill in one
-//! terminal does not end the others. A program that cannot be placed starts
-//! in the server's own unit, as every program does elsewhere.
+//! On Linux, below the user's systemd manager, the keeper and the servers it
+//! starts share a systemd scope of their own, and each terminal's program
+//! gets one, so that a memory kill in one terminal, or the end of the unit
+//! Witty was started from, does not end the others. The process that starts
+//! the keeper places it, or the server when it starts without one; the 2 s
+//! above cover that. A process that cannot be placed starts in the unit of
+//! the one that starts it, as every process does elsewhere. A server run by
+//! hand with `--foreground` stays where it is, and so does a keeper that
+//! already runs.
 //!
 //! The daemonized server's log is size-capped: over 1 MiB at a start, and
 //! over 8 MiB within a run (unless its path is not UTF-8), it becomes

@@ -5,10 +5,11 @@
 use std::io::{Read, Seek, SeekFrom};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use witty_platform::{SeqListener, seq_listen_at};
+use witty_platform::{ProcessScopes, ScopeError, ScopeLabel, SeqListener, seq_listen_at};
 use witty_protocol::keeper::decode_env;
 
 use super::*;
@@ -180,7 +181,13 @@ fn a_refused_hello_names_both_protocols_and_sends_no_start() {
     });
     let log = dir.path().join("server.log");
     let mut deadline = Instant::now() + Duration::from_secs(10);
-    let got = start_server(dir.path(), dir.path(), &log, &mut deadline);
+    let got = start_server(
+        dir.path(),
+        dir.path(),
+        &log,
+        &ServerScope::none(),
+        &mut deadline,
+    );
     keeper.join().expect("refusing keeper");
     let Err(KeeperStartError::NoKeeper(error)) = got else {
         panic!("expected no keeper, got {got:?}");
@@ -225,7 +232,13 @@ fn each_keeper_version_gets_its_start() {
         let keeper = fake_keeper(dir.path(), proto, start_failed);
         let log = dir.path().join("server.log");
         let mut deadline = Instant::now() + Duration::from_secs(10);
-        let got = start_server(dir.path(), dir.path(), &log, &mut deadline);
+        let got = start_server(
+            dir.path(),
+            dir.path(),
+            &log,
+            &ServerScope::none(),
+            &mut deadline,
+        );
         assert!(
             matches!(&got, Err(KeeperStartError::Failed(e)) if format!("{e}").contains("no such file")),
             "v{proto}: {got:?}"
@@ -243,7 +256,13 @@ fn a_start_the_keeper_closes_on_is_unanswered() {
     let keeper = fake_keeper(dir.path(), 3, |_| {});
     let log = dir.path().join("server.log");
     let mut deadline = Instant::now() + Duration::from_secs(10);
-    let got = start_server(dir.path(), dir.path(), &log, &mut deadline);
+    let got = start_server(
+        dir.path(),
+        dir.path(),
+        &log,
+        &ServerScope::none(),
+        &mut deadline,
+    );
     assert!(
         matches!(&got, Err(KeeperStartError::Unanswered(_))),
         "{got:?}"
@@ -262,10 +281,10 @@ fn failing_keeper(dir: &Path, line: &str) -> PathBuf {
 
 /// [`spawn_keeper_at`], tried again while the kernel calls the script busy: another test thread that forked while
 /// it was open for writing holds it until its child execs.
-fn spawn_retrying(program: &Path, log: &Path) -> Child {
+fn spawn_retrying(program: &Path, log: &Path, scope: &ServerScope) -> Child {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
-        match spawn_keeper_at(program, log) {
+        match spawn_keeper_at(program, log, scope) {
             Ok(child) => return child,
             Err(e)
                 if Instant::now() < deadline
@@ -286,7 +305,9 @@ fn a_keeper_failing_early_says_why_in_its_log() {
     let dir = tempfile::tempdir().expect("dir");
     let program = failing_keeper(dir.path(), "no keeper today");
     let log = dir.path().join("keeper.log");
-    let status = spawn_retrying(&program, &log).wait().expect("wait");
+    let status = spawn_retrying(&program, &log, &ServerScope::none())
+        .wait()
+        .expect("wait");
     assert_eq!(status.code(), Some(3));
     let text = std::fs::read_to_string(&log).expect("read keeper.log");
     assert!(text.contains("no keeper today"), "keeper.log: {text:?}");
@@ -299,6 +320,33 @@ fn a_keeper_log_that_cannot_be_opened_does_not_stop_the_start() {
     let program = failing_keeper(dir.path(), "said to nobody");
     let log = dir.path().join("keeper.log");
     std::fs::create_dir(&log).expect("a folder as the log");
-    let status = spawn_retrying(&program, &log).wait().expect("wait");
+    let status = spawn_retrying(&program, &log, &ServerScope::none())
+        .wait()
+        .expect("wait");
     assert_eq!(status.code(), Some(3), "the keeper ran");
+}
+
+/// Scopes that place nothing and keep what they were asked for.
+#[derive(Clone, Default)]
+struct Asked(Arc<Mutex<Vec<(u32, ScopeLabel)>>>);
+
+impl ProcessScopes for Asked {
+    fn place(&self, pid: u32, label: ScopeLabel, _deadline: Instant) -> Result<(), ScopeError> {
+        self.0.lock().expect("asked").push((pid, label));
+        Err(ScopeError::Refused)
+    }
+}
+
+/// The keeper is placed in the server's scope, and runs all the same where that fails.
+#[test]
+fn a_keeper_is_started_in_the_servers_scope() {
+    let dir = tempfile::tempdir().expect("dir");
+    let program = failing_keeper(dir.path(), "ran");
+    let log = dir.path().join("keeper.log");
+    let asked = Asked::default();
+    let mut keeper = spawn_retrying(&program, &log, &ServerScope::from(asked.clone()));
+    let status = keeper.wait().expect("wait");
+    assert_eq!(status.code(), Some(3), "the keeper ran");
+    let asked = asked.0.lock().expect("asked");
+    assert_eq!(asked.last(), Some(&(keeper.id(), ScopeLabel::Server)));
 }

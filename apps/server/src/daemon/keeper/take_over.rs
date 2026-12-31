@@ -10,6 +10,7 @@ use witty_platform::launch;
 use witty_protocol::keeper::{FromKeeper, KEEPER_MAX_PACKET};
 
 use super::{Waited, ensure_keeper, os_bytes, own_env, recv_by, send, start_request};
+use crate::daemon::scope::ServerScope;
 use crate::daemon::{ServerExit, take_over_args};
 
 /// The starter's exit code when another upgrade is in progress (`EX_TEMPFAIL`): the window asks again after it.
@@ -60,10 +61,11 @@ pub(crate) fn take_over(runtime: &Path, state: &Path, log: &Path) -> TookOver {
         return TookOver::Failed(line);
     }
     let mut deadline = Instant::now() + crate::daemon::DAEMON_WAIT;
+    let scope = ServerScope::for_this_process();
     let started = std::env::current_exe()
         .context("locate own executable")
         .and_then(|exe| {
-            let (keeper, proto) = ensure_keeper(runtime, state, &mut deadline)?;
+            let (keeper, proto) = ensure_keeper(runtime, state, &scope, &mut deadline)?;
             let (start, fds) = start_request(
                 proto,
                 exe.into_os_string().into_vec(),

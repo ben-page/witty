@@ -1,8 +1,10 @@
 //! Starting the server in the background: the child's command line and output, the wait for it to answer, the line
-//! a failed start prints, and the foreground server's exit code. On Linux the keeper starts it ([`keeper`]).
+//! a failed start prints, and the foreground server's exit code. On Linux the keeper starts it ([`keeper`]), and
+//! whichever of the two this process starts gets a systemd scope of its own where there are scopes ([`scope`]).
 
 #[cfg(target_os = "linux")]
 mod keeper;
+mod scope;
 
 use std::ffi::OsString;
 use std::fmt;
@@ -22,6 +24,7 @@ use witty_protocol::keeper::SERVER_HANDED_OVER;
 
 use crate::log::{KEEPER_ARG, KeeperArg, LOG_ARG, NO_KEEPER_ARG, TAKE_OVER_ARG, open_log};
 use crate::state_lock::pause_until;
+use scope::ServerScope;
 
 /// How long the daemonizing `witty-server` waits for the server it started to answer on the
 /// socket or exit, so a server that refuses to start can say why to whoever started it (#344).
@@ -163,9 +166,10 @@ fn state_folder(dir: Result<PathBuf, PlatformError>) -> Result<PathBuf, String> 
 fn start_in_background(state: &Path, log: &Path) -> anyhow::Result<Started> {
     let stdio = server_stdio(log);
     let mut deadline = Instant::now() + DAEMON_WAIT;
+    let scope = ServerScope::for_this_process();
     let cause = match runtime_dir().context("find the runtime folder") {
         Ok(runtime) => {
-            let result = keeper::start_server(&runtime, state, log, &mut deadline);
+            let result = keeper::start_server(&runtime, state, log, &scope, &mut deadline);
             let answered = || answered_by(&socket_path_in(&runtime), deadline);
             match after_keeper_start(result, answered)? {
                 AfterKeeper::Done(started) => return Ok(started),
@@ -178,7 +182,7 @@ fn start_in_background(state: &Path, log: &Path) -> anyhow::Result<Started> {
     eprintln!(
         "witty-server: starting the server without the keeper, so its terminals will not outlive a crash: {why}"
     );
-    start_plain(log, KeeperArg::Missing(&why), stdio)
+    start_plain(log, KeeperArg::Missing(&why), &scope, stdio)
 }
 
 /// What follows a start through the keeper.
@@ -220,32 +224,37 @@ fn after_keeper_start(
 /// The server could not be started.
 #[cfg(not(target_os = "linux"))]
 fn start_in_background(_state: &Path, log: &Path) -> anyhow::Result<Started> {
-    start_plain(log, KeeperArg::Unsaid, server_stdio(log))
+    let scope = ServerScope::for_this_process();
+    start_plain(log, KeeperArg::Unsaid, &scope, server_stdio(log))
 }
 
 /// Starts the server detached from this process and the caller's terminal job control (its
-/// own process group), with what `keeper` says on its command line and `stdio` (its stdout and
-/// stderr, the log [`server_stdio`] opened), and waits for it, for at most [`DAEMON_WAIT`].
+/// own process group) and in `scope`, with what `keeper` says on its command line and `stdio` (its
+/// stdout and stderr, the log [`server_stdio`] opened), and waits for it. Placing it in the scope and
+/// the wait take at most [`DAEMON_WAIT`] together.
 ///
 /// # Errors
 /// The server could not be started.
 fn start_plain(
     log: &Path,
     keeper: KeeperArg<'_>,
+    scope: &ServerScope,
     (out, err): (Stdio, Stdio),
 ) -> anyhow::Result<Started> {
     let exe = std::env::current_exe().context("locate own executable")?;
-    let mut child = Command::new(exe)
+    let deadline = Instant::now() + DAEMON_WAIT;
+    let mut server = Command::new(exe);
+    server
         .args(child_args(log, keeper))
         .process_group(0)
         .stdin(Stdio::null())
         .stdout(out)
-        .stderr(err)
-        .spawn()
+        .stderr(err);
+    let mut child = scope
+        .spawn(&mut server)
         .context("start background server")?;
     // No runtime directory: the server fails on it too, and its exit is the report.
     let socket = runtime_dir().ok().map(|d| socket_path_in(&d));
-    let deadline = Instant::now() + DAEMON_WAIT;
     Ok(wait_for_start(
         || socket.as_deref().is_some_and(|s| connect_at(s).is_ok()),
         || child.try_wait().ok().flatten().map(ServerExit::from),

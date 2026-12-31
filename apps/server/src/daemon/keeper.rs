@@ -1,7 +1,8 @@
 //! The starter's half of the keeper (ADR-0037, #372), Linux only: `witty-server` without arguments asks the
 //! per-user `witty-keeper` to start `witty-server --foreground` as its child, starting the keeper first when none
-//! runs, so the server's terminals can outlive a server crash. Elsewhere the server starts itself in the
-//! background, as `daemonize` did before the keeper.
+//! runs, so the server's terminals can outlive a server crash. A keeper started here gets a systemd scope of its own
+//! where there are scopes, and every server it starts runs there too; one that already runs stays where it is.
+//! On other platforms the server starts itself in the background, as `daemonize` did before the keeper.
 
 use std::ffi::OsString;
 use std::os::fd::{AsFd, OwnedFd};
@@ -20,6 +21,7 @@ use witty_protocol::keeper::{
     decode, encode, encode_env,
 };
 
+use super::scope::ServerScope;
 use super::{DAEMON_POLL, ServerExit, Started, child_args, wait_for_start};
 use crate::log::{KeeperArg, open_append};
 use crate::state_lock::pause_until;
@@ -48,8 +50,9 @@ pub(crate) enum KeeperStartError {
 /// Asks the keeper (started first if none runs, [`ensure_keeper`]) to start this executable as
 /// `witty-server --foreground --keeper` with [`child_args`], this process's whole environment and `log`
 /// ([`start_request`]), then waits for that server as [`wait_for_start`] does: until it answers on the server socket
-/// in `runtime`, or the keeper says it exited (`ServerExited`). The whole start, the keeper's included, ends at
-/// `deadline`; a start the keeper has not answered by then is a server still starting.
+/// in `runtime`, or the keeper says it exited (`ServerExited`). A keeper started here runs in `scope`. The whole start,
+/// the keeper's and its placement included, ends at `deadline`; a start the keeper has not answered by then is a server
+/// still starting.
 ///
 /// # Errors
 /// See [`KeeperStartError`].
@@ -57,13 +60,14 @@ pub(crate) fn start_server(
     runtime: &Path,
     state: &Path,
     log: &Path,
+    scope: &ServerScope,
     deadline: &mut Instant,
 ) -> Result<Started, KeeperStartError> {
     let exe = std::env::current_exe()
         .context("locate own executable")
         .map_err(KeeperStartError::Failed)?;
     let no_keeper = KeeperStartError::NoKeeper;
-    let (keeper, proto) = ensure_keeper(runtime, state, deadline).map_err(no_keeper)?;
+    let (keeper, proto) = ensure_keeper(runtime, state, scope, deadline).map_err(no_keeper)?;
     let (start, fds) = start_request(
         proto,
         exe.into_os_string().into_vec(),
@@ -198,12 +202,11 @@ fn os_bytes(args: Vec<OsString>) -> Vec<Vec<u8>> {
 }
 
 /// A connection to the keeper listening in `runtime` that has said `Hello` as a starter and been welcomed, and the
-/// keeper protocol it speaks (the lower of its `Welcome` and this build's). When
-/// the connect fails, or the keeper closes before its `Welcome` (it was exiting: it had nothing left, or it had
-/// been idle), the keeper is started unless one this call started is still starting, and the hello is tried
-/// again every [`DAEMON_POLL`] until `deadline`. A keeper started here that finds another holding the lock waits
-/// up to 2 s for it (an exiting keeper lets go well within that) and runs; only if the other still holds it then
-/// does it exit 0, and one is started again.
+/// keeper protocol it speaks (the lower of its `Welcome` and this build's). When the connect fails, or the keeper
+/// closes before its `Welcome` (it was exiting: it had nothing left, or it had been idle), the keeper is started in
+/// `scope` unless one this call started is still starting, and the hello is tried again every [`DAEMON_POLL`] until
+/// `deadline`. A keeper started here that finds another holding the lock waits up to 2 s for it (an exiting keeper lets
+/// go well within that) and runs; only if the other still holds it then does it exit 0, and one is started again.
 ///
 /// # Errors
 /// The keeper refuses our protocol version (naming both), its socket belongs to another user, a keeper started
@@ -211,6 +214,7 @@ fn os_bytes(args: Vec<OsString>) -> Vec<Vec<u8>> {
 pub(crate) fn ensure_keeper(
     runtime: &Path,
     state: &Path,
+    scope: &ServerScope,
     deadline: &mut Instant,
 ) -> anyhow::Result<(SeqStream, u32)> {
     let socket = keeper_socket_in(runtime);
@@ -245,7 +249,7 @@ pub(crate) fn ensure_keeper(
                 witty_server_app::test_hooks::hold_keeper(deadline)?;
             }
             let program = launch::sibling_binary(launch::KEEPER_PROGRAM);
-            started = Some(spawn_keeper_at(&program, &keeper_log_in(state))?);
+            started = Some(spawn_keeper_at(&program, &keeper_log_in(state), scope)?);
         }
         if !pause_until(*deadline, DAEMON_POLL) {
             bail!(
@@ -303,25 +307,27 @@ fn hello(
     }
 }
 
-/// Starts the keeper `program` (`witty-keeper`, beside this executable if it is there, else from `PATH`, as the
-/// client finds `witty-server`). Its stdout and stderr are `log` (`keeper.log`, opened to append, private to the
-/// user), so what it says before it sets up its own log is kept; when `log` cannot be opened, they are `/dev/null`
-/// and it starts all the same. Its stdin is `/dev/null`. It holds none of this process's pipes open (a client
-/// reading this process's stderr to its end would otherwise wait for the keeper); every other descriptor here is
-/// close-on-exec. It is not put in a process group: it leaves this session itself (`setsid`), which a group leader
-/// cannot. It runs in `/`, so it pins no folder of this process for its whole life. It outlives this process, which
-/// only checks whether it has exited ([`Child::try_wait`]).
-fn spawn_keeper_at(program: &Path, log: &Path) -> anyhow::Result<Child> {
+/// Starts the keeper `program` (`witty-keeper`, beside this executable if it is there, else from `PATH`, as the client
+/// finds `witty-server`) in `scope`. Its stdout and stderr are `log` (`keeper.log`, opened to append, private to the
+/// user), so what it says before it sets up its own log is kept; when `log` cannot be opened, they are `/dev/null` and
+/// it starts all the same. Its stdin is `/dev/null`. It holds none of this process's pipes open (a client reading this
+/// process's stderr to its end would otherwise wait for the keeper); every other descriptor here is close-on-exec. It
+/// is not put in a process group: it leaves this session itself (`setsid`), which a group leader cannot. It runs in
+/// `/`, so it pins no folder of this process for its whole life. It outlives this process, which only checks whether it
+/// has exited ([`Child::try_wait`]).
+fn spawn_keeper_at(program: &Path, log: &Path, scope: &ServerScope) -> anyhow::Result<Child> {
     let (out, err) = match open_append(log).and_then(|file| Ok((file.try_clone()?, file))) {
         Ok((out, err)) => (Stdio::from(out), Stdio::from(err)),
         Err(_) => (Stdio::null(), Stdio::null()),
     };
-    Command::new(program)
+    let mut keeper = Command::new(program);
+    keeper
         .current_dir("/")
         .stdin(Stdio::null())
         .stdout(out)
-        .stderr(err)
-        .spawn()
+        .stderr(err);
+    scope
+        .spawn(&mut keeper)
         .with_context(|| format!("start {}", program.display()))
 }
 

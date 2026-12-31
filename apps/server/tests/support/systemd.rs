@@ -45,9 +45,15 @@ fn output_of(program: &str, args: &[&str]) -> Result<String, String> {
 
 /// The property `name` of `unit`. For a unit it does not have, systemd gives each property its default: `ActiveState`
 /// is `inactive`, a list is empty, a count that needs a cgroup is `u64::MAX`.
-fn property(unit: &str, name: &str) -> String {
+pub fn property(unit: &str, name: &str) -> String {
     let name = format!("--property={name}");
     output_of("systemctl", &["--user", "show", "--value", &name, unit]).expect("ask systemd")
+}
+
+/// A name no unit of the type `suffix` has.
+pub fn unused_name(suffix: &str) -> String {
+    let nonce = std::fs::read_to_string("/proc/sys/kernel/random/uuid").expect("a random name");
+    format!("witty-test-{}.{suffix}", nonce.trim_end())
 }
 
 /// The folder of `cgroup` in the cgroup file system.
@@ -81,6 +87,11 @@ pub fn require_user_manager() -> PathBuf {
     bus
 }
 
+/// A property for [`start_in_unit`](super::keeper::start_in_unit): the service stays when no process is left in it, as
+/// the unit of a window that runs on does. Without it the service goes once its starter has exited, if the server and
+/// the keeper run elsewhere.
+pub const STAYS: &str = "RemainAfterExit=yes";
+
 /// The user service a test's starter runs in, and with it every process that is placed nowhere else. Dropped, it stops
 /// the service and each scope that holds a process of the same sandbox.
 pub struct TestUnit {
@@ -95,9 +106,8 @@ impl TestUnit {
     /// A new name for the service of the sandbox whose runtime directory is `runtime`; the caller starts it. `runtime`
     /// must be the test's own: with the user's, the user's scopes would count as the test's.
     pub(super) fn new(runtime: &Path) -> Self {
-        let nonce = std::fs::read_to_string("/proc/sys/kernel/random/uuid").expect("a random name");
         Self {
-            name: format!("witty-test-{}.service", nonce.trim_end()),
+            name: unused_name("service"),
             runtime: runtime.to_owned(),
             systemctl: |args| output_of("systemctl", args).map(drop),
         }
