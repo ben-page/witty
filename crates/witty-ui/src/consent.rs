@@ -45,8 +45,9 @@ pub fn body(v: &ConsentView) -> Vec<Part> {
             let mut parts: Vec<Part> = v.summary.lines().map(text).collect();
             parts.push(text("Witty runs this command:"));
             parts.push(Part::Exact(command.to_string()));
+            parts.push(text("If Witty's own older entry is there, it is replaced."));
             if !v.addition.is_empty() {
-                parts.push(Part::Text(format!("Then it adds this to {}:", v.path)));
+                parts.push(Part::Text(format!("Then Witty adds this to {}:", v.path)));
                 parts.push(Part::Exact(v.addition.to_string()));
                 parts.push(text(
                     "A backup of the current file is saved next to it. Witty never changes this file without asking.",
@@ -382,7 +383,7 @@ mod tests {
         assert_eq!(
             b,
             "It can write.\n\nYou are asked after 6 messages.\n\nWitty runs this command:\n\n\
-             claude mcp add witty\n\nThen it adds this to /home/u/.claude/settings.json:\n\n\
+             claude mcp add witty\n\nIf Witty's own older entry is there, it is replaced.\n\nThen Witty adds this to /home/u/.claude/settings.json:\n\n\
              {\"hooks\": {}}\n\nA backup of the current file is saved next to it. Witty never \
              changes this file without asking."
         );
@@ -392,8 +393,11 @@ mod tests {
         v.path = WireText::default();
         let parts = body(&v);
         assert_eq!(
-            parts.last(),
-            Some(&Part::Exact("claude mcp add witty".into()))
+            parts[parts.len() - 2..],
+            [
+                Part::Exact("claude mcp add witty".into()),
+                Part::Text("If Witty's own older entry is there, it is replaced.".into())
+            ]
         );
     }
 

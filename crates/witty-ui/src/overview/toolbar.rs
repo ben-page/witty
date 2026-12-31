@@ -2,10 +2,11 @@
 //! overlay state, returning what the pointer did.
 
 use egui::accesskit::Role;
+use egui::output::IMEOutput;
 use egui::text::{CCursor, TextFormat};
 use egui::{
-    Align, Align2, Button, CornerRadius, Layout, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder,
-    pos2, vec2,
+    Align, Align2, Button, CornerRadius, IMEPurpose, Layout, Rect, Sense, Stroke, StrokeKind, Ui,
+    UiBuilder, pos2, vec2,
 };
 
 use super::elided;
@@ -198,6 +199,9 @@ pub(crate) fn tabs(
                         ui.memory_mut(|m| m.request_focus(id));
                     }
                     let beside = drawn.focused.and_then(|i| beside(ui, i));
+                    if drawn.focused.is_some() {
+                        take_input_method(ui, parts.search);
+                    }
                     (beside, drawn.focused.is_some() && types(ui))
                 }
             };
@@ -232,8 +236,24 @@ fn types(ui: &Ui) -> bool {
     let is_text = |t: &str| t.chars().any(|c| !c.is_whitespace() && !c.is_control());
     ui.input(|i| {
         let mut events = i.events.iter();
-        events.any(|e| matches!(e, egui::Event::Text(t) if is_text(t)))
+        events.any(|e| match e {
+            egui::Event::Text(t) | egui::Event::Ime(egui::ImeEvent::Commit(t)) => is_text(t),
+            _ => false,
+        })
     })
+}
+
+/// Turns the platform's input method on while the tabs have the keyboard, at the page's search box `search`, which takes
+/// what it commits. Moving the keyboard there before that would end the composition.
+fn take_input_method(ui: &Ui, search: Rect) {
+    ui.output_mut(|o| {
+        o.ime = Some(IMEOutput {
+            purpose: IMEPurpose::Normal,
+            rect: search,
+            cursor_rect: Rect::from_min_size(search.min, vec2(1., search.height())),
+            should_interrupt_composition: false,
+        });
+    });
 }
 
 /// The index of the tab that Left or Right goes to from the focused tab `i`.

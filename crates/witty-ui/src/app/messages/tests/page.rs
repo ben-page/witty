@@ -16,7 +16,7 @@ use super::super::super::test_support::window as screen;
 use super::super::super::{Dialog, dialog_frame};
 use super::*;
 use crate::overview::{GroupBy, frame};
-use crate::test_events::{press, press_with, text as typed};
+use crate::test_events::{commit, preedit, press, press_with, text as typed};
 use crate::test_frame::{isolated, settled_costs};
 
 /// A window with room for the list and a conversation beside it.
@@ -1203,6 +1203,37 @@ fn typing_on_the_tabs_starts_a_search() {
         assert!(shows(&mut app, "dragon"), "{to}: still open");
         events(&mut app, WIDE, vec![typed("i")]);
         assert!(shows(&mut app, "dragoin"), "{to}: the caret moved");
+    }
+}
+
+/// An input method works on the tabs as in the search box: the first word that it commits is searched for.
+#[test]
+fn an_input_method_on_the_tabs_starts_a_search() {
+    for steps in [1, 2] {
+        let mut app = window(0, 1, MessagesStateView::On);
+        crate::chrome::apply_style(&app.ctx, &app.chrome);
+        app.run(Command::OpenOverview);
+        look(&mut app, WIDE);
+        click_on(&mut app, WIDE, "Workspaces");
+        for _ in 0..steps {
+            events(&mut app, WIDE, vec![press(Key::ArrowRight)]);
+            look(&mut app, WIDE);
+        }
+        let out = look(&mut app, WIDE);
+        let ime = out.platform_output.ime.expect("the platform's is on");
+        let search = crate::overview::toolbar_layout::parts(sheet(&app, WIDE).toolbar).search;
+        assert!(search.contains_rect(ime.cursor_rect), "{ime:?}");
+        let mut shows = |events_: Vec<Event>, text: &str| {
+            events(&mut app, WIDE, events_);
+            shapes(&look(&mut app, WIDE))
+                .into_iter()
+                .any(|s| matches!(s, Shape::Text(t) if t.galley.text() == text))
+        };
+        // A composition that comes to nothing starts nothing.
+        let hint = ["Search messages", "Filter by name or path"][steps - 1];
+        assert!(shows(vec![preedit("rsyuu"), preedit(""), commit("")], hint));
+        assert!(shows(vec![preedit(""), commit("竜")], "竜"), "{steps}");
+        assert!(shows(vec![typed("a")], "竜a"), "{steps}: typed on");
     }
 }
 
