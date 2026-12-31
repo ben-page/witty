@@ -133,8 +133,7 @@ pub(in crate::router) struct Messages {
     pub(super) wake_at: Option<Instant>,
     /// Something changed since the last save.
     pub(super) unsaved: bool,
-    /// The file has something: it was read from there, or saved.
-    stored: bool,
+    file: File,
     /// The last save before a restart, which nothing follows. Whether it worked is logged as the server exits.
     pub(in crate::router) for_restart: Option<Receiver<bool>>,
     phase: Phase,
@@ -143,6 +142,28 @@ pub(in crate::router) struct Messages {
     /// What each terminal's view says of messages.
     pub(in crate::router) views: MessageViews,
     pub(super) feed: Feed,
+}
+
+/// What the file of the messages has.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum File {
+    /// Nothing: messages were never used here.
+    None,
+    /// Messages: they were read from there, or saved.
+    Kept,
+    /// Something that could not be read, and the user has not been told.
+    Unread,
+}
+
+impl File {
+    /// The file that `saved` was read from.
+    fn with(saved: &SavedMailbox) -> Self {
+        if *saved == SavedMailbox::default() {
+            Self::None
+        } else {
+            Self::Kept
+        }
+    }
 }
 
 /// What of its work the mailbox does now.
@@ -158,7 +179,7 @@ enum Phase {
 impl Messages {
     pub(in crate::router) fn new(saved: SavedMailbox, pause_after: u8) -> Self {
         Self {
-            stored: saved != SavedMailbox::default(),
+            file: File::with(&saved),
             mailbox: Mailbox::restore(saved, pause_after),
             kinds: HashMap::new(),
             kind_names: HashMap::new(),
@@ -179,10 +200,33 @@ impl Messages {
         }
     }
 
+    /// The messages of a server that could not read the saved ones ([`cannot_read`](Self::cannot_read)).
+    pub(in crate::router) fn unread(pause_after: u8) -> Self {
+        let mut messages = Self::new(SavedMailbox::default(), pause_after);
+        messages.cannot_read();
+        messages
+    }
+
+    /// The saved messages cannot be read, and with them what the user stopped or turned off: every pair asks first, and
+    /// the user is told. Called before any agent is followed.
+    pub(in crate::router) fn cannot_read(&mut self) {
+        self.ask_every_pair();
+        self.file = File::Unread;
+    }
+
+    /// Whether the user is to be told that the saved messages could not be read; true once.
+    pub(super) fn take_lost(&mut self) -> bool {
+        let lost = self.file == File::Unread;
+        if lost {
+            self.file = File::Kept;
+        }
+        lost
+    }
+
     /// The older server saved the messages once more, as `saved`, after this one read them. Called before any agent is
     /// followed.
     pub(in crate::router) fn reload(&mut self, saved: SavedMailbox) {
-        self.stored = saved != SavedMailbox::default();
+        self.file = File::with(&saved);
         self.mailbox = Mailbox::restore(saved, self.pause_after);
     }
 
@@ -219,10 +263,13 @@ impl Messages {
         if self.phase == Phase::Frozen || !std::mem::take(&mut self.unsaved) {
             return None;
         }
-        self.stored |= self.kinds.values().any(|k| k.on)
+        let used = self.kinds.values().any(|k| k.on)
             || !self.mailbox.messages().is_empty()
             || self.mailbox.pairs().next().is_some();
-        self.stored.then(|| self.mailbox.saved())
+        if used && self.file == File::None {
+            self.file = File::Kept;
+        }
+        (self.file != File::None).then(|| self.mailbox.saved())
     }
 
     /// The same, changed or not: an earlier save may have failed.

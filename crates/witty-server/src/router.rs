@@ -18,7 +18,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::Receiver;
-use witty_core::messaging::SavedMailbox;
 use witty_core::{Model, WindowId};
 use witty_protocol::CrashProtectionOffView;
 
@@ -265,10 +264,13 @@ impl Router {
             })
             .ok();
         // Before the store moves to the persist thread.
-        let messages = cfg.mailbox.load().unwrap_or_else(|e| {
-            tracing::warn!(error = %e, "could not load the messages between agents; starting empty");
-            SavedMailbox::default()
-        });
+        let messages = match cfg.mailbox.load() {
+            Ok(saved) => Messages::new(saved, cfg.settings.pause_after),
+            Err(e) => {
+                tracing::warn!(error = %e, "could not load the messages between agents; starting empty");
+                Messages::unread(cfg.settings.pause_after)
+            }
+        };
         let context = cfg
             .context
             .start(Arc::new(ContextToRouter { tx: tx.clone() }));
@@ -331,7 +333,7 @@ impl Router {
             now,
             status: StatusTracker::new(now.at, cfg.intervals.busy_poll),
             agents: Agents::new(cfg.agents, cfg.hook_socket),
-            messages: Messages::new(messages, cfg.settings.pause_after),
+            messages,
             control,
             helper,
             latency,

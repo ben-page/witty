@@ -412,7 +412,7 @@ impl Router {
             }
             LastMessages::Unread(why) => {
                 tracing::warn!(why, "the last messages between agents may be lost");
-                self.messages.ask_every_pair();
+                self.messages.cannot_read();
             }
         }
         self.keep_message_terminals(taken);

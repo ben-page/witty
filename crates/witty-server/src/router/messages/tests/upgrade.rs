@@ -18,6 +18,7 @@ use witty_core::{
 };
 use witty_persist::JsonLayoutCodec;
 use witty_platform::{proc_identity, seq_pair};
+use witty_protocol::ServerMsg;
 
 /// The state of each message as last saved, without waiting for a save.
 fn states(kept: &Kept) -> Vec<Delivery> {
@@ -441,4 +442,72 @@ fn a_server_that_exits_saves_the_messages() {
     sent_without_a_save(&mut rig, a);
     assert!(rig.h.r.finish_exit());
     assert_eq!(states(&rig.kept), [Delivery::Waiting]);
+}
+
+/// A store whose file cannot be read. It takes saves as any other.
+struct Unreadable(Kept);
+
+impl MailboxStore for Unreadable {
+    fn load(&self) -> Result<SavedMailbox, StoreError> {
+        Err(StoreError::Io {
+            action: "read",
+            path: "agent-messages.json".to_owned(),
+            source: std::io::Error::other("no permission").into(),
+        })
+    }
+
+    fn save(&self, mailbox: &SavedMailbox) -> Result<(), StoreError> {
+        self.0.save(mailbox)
+    }
+}
+
+/// A server that starts with `store`, and what its first two windows are told.
+fn started(store: impl MailboxStore + 'static) -> (Rig, Who, [Vec<String>; 2]) {
+    let mut rig = Rig::with(Kept::default(), |cfg| cfg.mailbox = Box::new(store));
+    rig.h.r.keep_message_terminals(&[]);
+    let (a, _b) = rig.pair();
+    let told = [1, 2].map(|w| {
+        let sent = rig.h.sent(w).into_iter();
+        let notices = sent.filter_map(|m| match m {
+            ServerMsg::Notice { text } => Some(text.to_string()),
+            _ => None,
+        });
+        notices.collect()
+    });
+    (rig, a, told)
+}
+
+/// The file had every Stop, No and Off of the user, so any two agents ask, and the user is told once.
+#[test]
+fn a_start_without_the_saved_messages_has_every_pair_ask() {
+    let (mut rig, a, told) = started(Unreadable(Kept::default()));
+    let lost = "Witty could not read its saved messages between agents. It may have forgotten which agents you \
+                stopped or turned off, so it asks you before any two agents go on.";
+    assert_eq!(told, [vec![lost.to_owned()], vec![]]);
+    let reply = recv(&mut rig.message(a, "Level map", at(0)));
+    let ControlReply::Ask { question } = reply else {
+        panic!("no question: {reply:?}")
+    };
+    assert!(
+        question.starts_with("Witty may have lost your last answer"),
+        "{question}"
+    );
+}
+
+#[test]
+fn a_start_with_no_saved_messages_asks_nothing() {
+    let (mut rig, a, told) = started(Kept::default());
+    assert_eq!(told, [Vec::<String>::new(), vec![]]);
+    assert_eq!(rig.sent(a, "Level map", at(0)), "waiting");
+}
+
+/// An upgrade's new server reads the file first while the older one still writes it. Only the older one's last save
+/// counts.
+#[test]
+fn what_could_not_be_read_too_early_is_not_lost() {
+    let mut early = Messages::unread(6);
+    assert!(early.take_lost());
+    let mut early_then_whole = Messages::unread(6);
+    early_then_whole.reload(SavedMailbox::default());
+    assert!(!early_then_whole.take_lost());
 }
