@@ -24,19 +24,18 @@ inside() { case "${1:-}" in "$TMP"/?*) ;; *) echo "ABORT: path '${1:-}' is empty
 
 # Stubs live outside the repos. Each gate stub appends its name to $ORDER_LOG, writes its environment to
 # $STUB_ENV_DIR/<name>.env, prints canned output in the formats of the real gates and exits with $<NAME>_RC.
-# After its output the slice stub, given the fifo $SLICE_READY, writes a line to it and blocks on reading a line from the
-# fifo $SLICE_HOLD (the suite's release) or, without it, from a fifo nothing writes, until a signal stops it (60 s at
-# most). It blocks in bash's own `read`, with no child: a signal sent at any moment after the line stops it at once.
-# It then prints `slice stub: cleaned up` to its stdout as it exits, as a real gate's cleanup prints after a signal, even
-# when the signal lands while its stdout is still redirected to $SLICE_READY.
+# After its output the slice stub holds when HOLD_STEP=slice (hold_step, signal.fixture.sh).
 STUBS="$TMP/stubs"; mkdir -p "$STUBS"
+RUN_SCRIPT=scripts/release-gate.sh; RUN_GLOB='*'
+# shellcheck source=signal.fixture.sh
+source "$HERE/scripts/tests/signal.fixture.sh"
 cat > "$STUBS/gate.sh" <<'STUB'
 #!/usr/bin/env bash
-name="$(basename "$0" .sh)"; upper="$(tr a-z A-Z <<<"$name")"
+name="${0##*/}"; name="${name%.sh}"; upper="${name^^}"
 echo "$name" >> "$ORDER_LOG"
 env > "$STUB_ENV_DIR/$name.env"
 if [ -n "${INHIBIT_PID_FILE:-}" ]; then
-  if [ -s "$INHIBIT_PID_FILE" ] && kill -0 "$(cat "$INHIBIT_PID_FILE")" 2>/dev/null; then echo "$name alive" >> "$INHIBIT_LOG"; else echo "$name dead" >> "$INHIBIT_LOG"; fi
+  if [ -s "$INHIBIT_PID_FILE" ] && kill -0 "$(<"$INHIBIT_PID_FILE")" 2>/dev/null; then echo "$name alive" >> "$INHIBIT_LOG"; else echo "$name dead" >> "$INHIBIT_LOG"; fi
 fi
 case "$name" in
   idle)
@@ -67,15 +66,7 @@ cat                            alacritty=    100.0ms witty=     90.9ms  alacritt
 
 PASS: every case at or above 0.80
 OUT
-    if [ -n "${SLICE_READY:-}" ]; then
-      hold="${SLICE_HOLD:-$SLICE_READY.never}"; [ -p "$hold" ] || mkfifo "$hold"
-      # The trap writes to the stub's stdout saved on its own fd: a signal that lands while `echo ready` still has fd 1
-      # on the ready fifo runs the trap inside that redirection, and a bare `echo` would write into the fifo.
-      exec {stdout}>&1
-      trap 'echo "slice stub: cleaned up" >&"$stdout"' EXIT
-      echo ready > "$SLICE_READY"
-      read -t 60 -r _ <> "$hold"
-    fi
+    source "$HOLD_SH"; hold_step slice
     ;;
   latency)
     cat <<'OUT'
@@ -103,23 +94,6 @@ cat > "$STUBS/preflight.sh" <<'STUB'
 #!/usr/bin/env bash
 echo x >> "$PREFLIGHT_LOG"
 [ "$(wc -l < "$PREFLIGHT_LOG")" != "${PREFLIGHT_FAIL_ON:-0}" ] || { echo "preflight: stub refusal" >&2; exit 2; }
-STUB
-# A stub inhibitor: records its pid, runs the command it is given (as kde-inhibit and systemd-inhibit do) as a child
-# and records that child's pid, then waits for it. On TERM (trapped before the child starts) it reaps the child before
-# it exits, so once the leader is reaped the child is gone too; if only the leader were signalled, it would wait for
-# ever on the live child.
-cat > "$STUBS/inhibit.sh" <<'STUB'
-#!/usr/bin/env bash
-echo $$ > "$INHIBIT_PID_FILE"
-trap 'wait; exit 143' TERM
-"$@" & echo "$!" > "$INHIBIT_PID_FILE.child"
-wait
-STUB
-# The same, slow to take its lock (as on a loaded machine). It execs the command, so the command's pid is its own.
-cat > "$STUBS/inhibit-slow.sh" <<'STUB'
-#!/usr/bin/env bash
-sleep 0.5; echo $$ > "$INHIBIT_PID_FILE"; echo $$ > "$INHIBIT_PID_FILE.child"
-exec "$@"
 STUB
 # A kde-inhibit that logs its arguments, records its pid (its command's too: it execs it) and execs the command.
 mkdir -p "$STUBS/inh"
@@ -177,7 +151,7 @@ stage() {
   ORDER_LOG="$T/order.log"; STUB_ENV_DIR="$T/env"; BUILD_MARKER="$T/built"; PREFLIGHT_LOG="$T/preflight.log"
   : > "$ORDER_LOG"; : > "$PREFLIGHT_LOG"; pinned_tools
   echo "0.10 0.10 0.10" > "$T/load.ok"; echo "9.00 9.00 9.00" > "$T/load.high"; echo performance > "$T/governor"
-  DBUS_LOG="$T/dbus.log"; : > "$DBUS_LOG"; GATE_PID=""; export ORDER_LOG STUB_ENV_DIR BUILD_MARKER PREFLIGHT_LOG DBUS_LOG
+  DBUS_LOG="$T/dbus.log"; : > "$DBUS_LOG"; export ORDER_LOG STUB_ENV_DIR BUILD_MARKER PREFLIGHT_LOG DBUS_LOG
   export RELEASE_GATE_DBUS="bash $STUBS/dbus.sh" RELEASE_GATE_DBUS_DAEMON=sh
   export RELEASE_GATE_IDLE="$STUBS/idle.sh" RELEASE_GATE_SLICE="$STUBS/slice.sh" RELEASE_GATE_LATENCY="$STUBS/latency.sh"
   export RELEASE_GATE_BUILD="bash $STUBS/build.sh" RELEASE_GATE_PREFLIGHT=true RELEASE_GATE_LOAD_WAIT=0
@@ -185,7 +159,7 @@ stage() {
   export RELEASE_GATE_INHIBIT=none INHIBIT_PID_FILE="$T/inhibit.pid" INHIBIT_LOG="$T/inhibit.log" INHIBIT_ARGS_FILE="$T/inhibit.args"
   export REFRESH_HZ=120 LOADAVG_FILE="$T/load.ok" GOVERNOR_FILE="$T/governor" RELEASE_GATE_TEST=1
   unset CASES ROUNDS RUNS MAX_SECS COLS ROWS SPIKE_BIN SPIKE SUMMARY_ONLY TRAY_RUNS IDLE_AGENT BENCH_TRAY MAX_LOAD
-  unset DBUS_RC ALLOW_NOISY IDLE_RC SLICE_RC LATENCY_RC IDLE_QUIET SLICE_READY SLICE_HOLD PREFLIGHT_FAIL_ON IDLE_FAILLINE SLICE_FAILING
+  unset DBUS_RC ALLOW_NOISY IDLE_RC SLICE_RC LATENCY_RC IDLE_QUIET HOLD_STEP HOLD_READY HOLD_GO PREFLIGHT_FAIL_ON IDLE_FAILLINE SLICE_FAILING
   unset "${BINARY_ENV_NAMES[@]}"
 }
 # setup NAME: a fresh repo of its own, clean tree.
@@ -198,80 +172,11 @@ setup_refusal() {
   else R="$REFUSAL_R"; inside "$R/target"; rm -rf "$R/target"; fi
   stage "$1"
 }
-# Run release-gate in R. Sets OUT_TXT (stdout), ERR_TXT (stderr), rc and RUN (the newest run folder, if any).
-gate() {
-  inside "$R"
-  OUT_TXT="$(cd "$R" && bash scripts/release-gate.sh 2>"$T/stderr")"; rc=$?
-  ERR_TXT="$(cat "$T/stderr")"
-  RUN="$(ls -d "$R"/target/gate/*/ 2>/dev/null | tail -1)"; RUN="${RUN%/}"
-}
-# launch_gate [NAME=VALUE...]: starts release-gate in R in the background, with NAME=VALUE... added to the environment,
-# its stdout in $T/stdout and its stderr in $T/stderr. Sets GATE_PID, the script's own pid, which leads a new session
-# and process group, so `kill -SIG -- -$GATE_PID` signals the run as a terminal would. A background job of a
-# non-interactive shell starts with SIGINT ignored, and bash cannot trap what was ignored at entry; python resets INT
-# (and PIPE, which python itself ignores) to the default, makes the new session, and execs the script. A wrapper
-# outside that group reports the script's pid and then its exit status on the fifo $T/gate.fifo.
-launch_gate() {
-  GATE_PID=""; inside "$R"; fifo "$T/gate.fifo" || return 1; GATE_FD=$FD
-  (
-    cd "$R" || exit 99
-    env "$@" python3 -I -c '
-import os, signal
-signal.signal(signal.SIGINT, signal.SIG_DFL); signal.signal(signal.SIGPIPE, signal.SIG_DFL); os.setsid()
-os.execvp("bash", ["bash", "scripts/release-gate.sh"])' >"$T/stdout" 2>"$T/stderr" &
-    echo "$!" >&"$GATE_FD"; wait "$!"; echo "$?" >&"$GATE_FD"
-  ) &
-  GATE_WRAPPER=$!
-  read -t 60 -r -u "$GATE_FD" GATE_PID || { echo "launch_gate: no pid from the run within 60 s" >&2; return 1; }
-}
-# kill_run: kills the launched run's process group and, since the run's EXIT trap then never stops it, the stub
-# inhibitor's group (sweep_inhibitor).
-kill_run() {
-  kill -KILL -- "-$GATE_PID" 2>/dev/null || kill -KILL "$GATE_PID" 2>/dev/null
-  sweep_inhibitor
-}
-# sweep_inhibitor: kills the stub inhibitor's group named in $INHIBIT_PID_FILE, if one started.
-sweep_inhibitor() { [ ! -s "${INHIBIT_PID_FILE:-}" ] || kill -KILL -- "-$(cat "$INHIBIT_PID_FILE")" 2>/dev/null; }
-# finish_gate: waits for the launched run to exit, then sets rc, OUT_TXT, ERR_TXT and RUN as `gate` does. The bound is
-# a liveness limit: a run still going after 60 s has its group killed, and rc is 124.
-finish_gate() {
-  if ! read -t 60 -r -u "$GATE_FD" rc; then
-    rc=124; kill_run
-  fi
-  wait "$GATE_WRAPPER" 2>/dev/null; exec {GATE_FD}<&-
-  OUT_TXT="$(cat "$T/stdout")"; ERR_TXT="$(cat "$T/stderr")"
-  RUN="$(ls -d "$R"/target/gate/*/ 2>/dev/null | tail -1)"; RUN="${RUN%/}"
-}
-# fifo PATH: makes the fifo PATH afresh (replacing what is there) and holds it open read-write on the fd it names in
-# FD; returns 1, loudly, if it cannot. Opening it read-write never blocks, so the stub never waits on the suite, and a
-# `read -t` on FD times out if the stub never writes.
-fifo() {
-  inside "$1"; rm -f "$1"
-  mkfifo "$1" && exec {FD}<>"$1" || { echo "fifo: cannot make $1" >&2; return 1; }
-}
-# await_slice FD: waits for the slice stub's line on FD (liveness limit 60 s).
-await_slice() { read -t 60 -r -u "$1" _; }
-
+# gate: runs release-gate in R (run_script).
+gate() { run_script; }
 order() { tr '\n' ' ' < "$ORDER_LOG" | sed 's/ $//'; }
 row() { grep -E "^$1 " <<<"$OUT_TXT"; }
 # A refusal exits 2 before anything: no gate ran, no build, no run folder.
 refused() {
   [ $rc -eq 2 ] && [ ! -s "$ORDER_LOG" ] && [ ! -e "$BUILD_MARKER" ] && [ ! -e "$R/target/gate" ] && [ -n "$ERR_TXT" ]
-}
-# The inhibitor must be alive while each gate runs and gone (with its child) after the run.
-# gone PIDFILE: the pid PIDFILE names (it must name one) is no longer running; otherwise WHY says what was found.
-gone() {
-  local pid
-  pid="$(cat "$1" 2>/dev/null)"; [ -n "$pid" ] || { WHY="no pid in $(basename "$1")"; return 1; }
-  kill -0 "$pid" 2>/dev/null || return 0
-  WHY="$(basename "$1") pid $pid still there: $(awk '/^(State|PPid):/ {printf "%s %s ", $1, $2}' "/proc/$pid/status" 2>/dev/null)"
-  return 1
-}
-# inhibitor_gone: the stub inhibitor's leader and child are gone (WHY names the one that is not). It then sweeps the
-# inhibitor's group either way, so a run that never stopped it leaks nothing; a test calls it before its other checks,
-# which may stop the && chain.
-inhibitor_gone() {
-  local r=1
-  gone "$INHIBIT_PID_FILE" && gone "$INHIBIT_PID_FILE.child" && r=0
-  sweep_inhibitor; return "$r"
 }

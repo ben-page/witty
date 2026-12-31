@@ -18,32 +18,24 @@ bad() { FAIL=$((FAIL+1)); FAILED+=("$1"); echo "FAIL $1: $2"; }
 inside() { case "${1:-}" in "$TMP"/?*) ;; *) echo "ABORT: path '${1:-}' is empty or outside $TMP" >&2; exit 99 ;; esac; }
 
 STUBS="$TMP/stubs"; mkdir -p "$STUBS/scripts" "$STUBS/bin" "$STUBS/path"
+RUN_SCRIPT=scripts/perf-overnight.sh; RUN_GLOB='overnight-*'
+# shellcheck source=signal.fixture.sh
+source "$HERE/scripts/tests/signal.fixture.sh"
 # One stub for every script and binary: logs "<name> <args> BENCH=<v> ROUNDS=<v> PREVIEW=<v> CALLGRAPH=<v>" to $ORDER_LOG, records whether the
 # inhibitor is alive, and exits with $<NAME>_RC (name upper-cased, '-' and '.' as '_').
-# HOLD_STEP=<step>: that step's call (criterion: the first `cargo bench`; any other: the script or binary of that name)
-# writes a line to the fifo $HOLD_READY, then blocks on reading a line from the fifo $HOLD_GO (default $HOLD_READY.go,
-# which nothing writes) until a signal stops it (60 s at most). It blocks in bash's own `read`, with no child, and
-# prints `<step> stub: cleaned up` to its stdout as it exits, as a real step's cleanup prints after a signal, even when
-# the signal lands while its stdout is still redirected to $HOLD_READY.
+# HOLD_STEP=<step> holds that step's call (hold_step, signal.fixture.sh): for criterion the first `cargo bench`, for any
+# other the script or binary of that name.
 cat > "$STUBS/stub.sh" <<'STUB'
 #!/usr/bin/env bash
-name="$(basename "$0" .sh)"; var="$(tr 'a-z.-' 'A-Z__' <<<"$name")_RC"
+name="${0##*/}"; name="${name%.sh}"; var="${name//[.-]/_}"; var="${var^^}_RC"
 echo "$name $* BENCH=${BENCH:-} ROUNDS=${ROUNDS:-} PREVIEW=${PREVIEW:-} CALLGRAPH=${CALLGRAPH:-}" >> "$ORDER_LOG"
 if [ -n "${INHIBIT_PID_FILE:-}" ]; then
   # The inhibitor is a background process that writes its pid once it runs; when a test expects one, give it up to 5 s.
   if [ -n "${INHIBIT_EXPECTED:-}" ]; then for _ in $(seq 100); do [ -s "$INHIBIT_PID_FILE" ] && break; sleep 0.05; done; fi
-  if [ -s "$INHIBIT_PID_FILE" ] && kill -0 "$(cat "$INHIBIT_PID_FILE")" 2>/dev/null; then echo "$name alive" >> "$INHIBIT_LOG"; else echo "$name dead" >> "$INHIBIT_LOG"; fi
+  if [ -s "$INHIBIT_PID_FILE" ] && kill -0 "$(<"$INHIBIT_PID_FILE")" 2>/dev/null; then echo "$name alive" >> "$INHIBIT_LOG"; else echo "$name dead" >> "$INHIBIT_LOG"; fi
 fi
 step="$name"; [ "$name:${1:-}" != cargo:bench ] || step=criterion
-if [ -n "${HOLD_STEP:-}" ] && [ "$step" = "$HOLD_STEP" ]; then
-  hold="${HOLD_GO:-$HOLD_READY.go}"; [ -p "$hold" ] || mkfifo "$hold"
-  # The trap writes to the stub's stdout saved on its own fd: a signal that lands while `echo ready` still has fd 1
-  # on the ready fifo runs the trap inside that redirection, and a bare `echo` would write into the fifo.
-  exec {stdout}>&1
-  trap 'echo "$step stub: cleaned up" >&"$stdout"' EXIT
-  echo ready > "$HOLD_READY"
-  read -t 60 -r _ <> "$hold"
-fi
+source "$HOLD_SH"; hold_step "$step"
 case "$name" in
   cargo)
     # The engine gate runs through cargo (tools/vt-reference); its exit is $ENGINE_GATE_RC.
@@ -70,23 +62,6 @@ for s in release-gate bench-idle-mem bench-slice perf-latency profile-windowed b
 done
 for b in witty-drainbench cargo; do cp "$STUBS/stub.sh" "$STUBS/bin/$b"; chmod +x "$STUBS/bin/$b"; done
 printf '#!/usr/bin/env bash\ntouch "$BUILD_MARKER"\nexit "${BUILD_RC:-0}"\n' > "$STUBS/build.sh"
-# A stub inhibitor: records its pid, runs the command it is given (as kde-inhibit and systemd-inhibit do) as a child
-# and records that child's pid, then waits for it. On TERM (trapped before the child starts) it reaps the child before
-# it exits, so once the leader is reaped the child is gone too; if only the leader were signalled, it would wait for
-# ever on the live child.
-cat > "$STUBS/inhibit.sh" <<'STUB'
-#!/usr/bin/env bash
-echo $$ > "$INHIBIT_PID_FILE"
-trap 'wait; exit 143' TERM
-"$@" & echo "$!" > "$INHIBIT_PID_FILE.child"
-wait
-STUB
-# The same, slow to take its lock (as on a loaded machine). It execs the command, so the command's pid is its own.
-cat > "$STUBS/inhibit-slow.sh" <<'STUB'
-#!/usr/bin/env bash
-sleep 0.5; echo $$ > "$INHIBIT_PID_FILE"; echo $$ > "$INHIBIT_PID_FILE.child"
-exec "$@"
-STUB
 # loginctl reports $LOCKED_HINT (default: unlocked).
 printf '#!/usr/bin/env bash\necho "${LOCKED_HINT:-no}"\n' > "$STUBS/path/loginctl"; chmod +x "$STUBS/path/loginctl"
 export PATH="$STUBS/path:$PATH"
@@ -111,73 +86,8 @@ setup() {
   unset ALLOW_NOISY MAX_LOAD LOCKED_HINT BUILD_RC RG_FAILING SLICE_FAILING PERF_OVERNIGHT_SKIP_WINDOWED PERF_OVERNIGHT_SKIP_HEADLESS
   unset BENCH ROUNDS PREVIEW RELEASE_GATE_RC VT_DIFF_RC WITTY_DRAINBENCH_RC BENCH_AB_RC PROFILE_HEADLESS_RC PERF_OVERNIGHT_BASELINE HOLD_STEP HOLD_READY HOLD_GO
 }
-# Run the script in R. Sets OUT_TXT, ERR_TXT, rc and RUN (the overnight folder, if any).
-run() {
-  inside "$R"
-  OUT_TXT="$(cd "$R" && bash scripts/perf-overnight.sh "$@" 2>"$T/stderr")"; rc=$?
-  ERR_TXT="$(cat "$T/stderr")"
-  RUN="$(ls -d "$R"/target/gate/overnight-*/ 2>/dev/null | tail -1)"; RUN="${RUN%/}"
-}
-# launch_run [NAME=VALUE...]: starts perf-overnight in R in the background, with NAME=VALUE... added to the
-# environment, its stdout in $T/stdout and its stderr in $T/stderr. Sets RUN_PID, the script's own pid, which leads a
-# new session and process group, so `kill -SIG -- -$RUN_PID` signals the run as a terminal would. A background job of
-# a non-interactive shell starts with SIGINT ignored, and bash cannot trap what was ignored at entry; python resets INT
-# (and PIPE, which python itself ignores) to the default, makes the new session, and execs the script. A wrapper
-# outside that group reports the script's pid and then its exit status on the fifo $T/run.fifo.
-launch_run() {
-  RUN_PID=""; inside "$R"; fifo "$T/run.fifo" || return 1; RUN_FD=$FD
-  (
-    cd "$R" || exit 99
-    env "$@" python3 -I -c '
-import os, signal
-signal.signal(signal.SIGINT, signal.SIG_DFL); signal.signal(signal.SIGPIPE, signal.SIG_DFL); os.setsid()
-os.execvp("bash", ["bash", "scripts/perf-overnight.sh"])' >"$T/stdout" 2>"$T/stderr" &
-    echo "$!" >&"$RUN_FD"; wait "$!"; echo "$?" >&"$RUN_FD"
-  ) &
-  RUN_WRAPPER=$!
-  read -t 60 -r -u "$RUN_FD" RUN_PID || { echo "launch_run: no pid from the run within 60 s" >&2; return 1; }
-}
-# kill_run: kills the launched run's process group and, since the run's EXIT trap then never stops it, the stub
-# inhibitor's group (sweep_inhibitor).
-kill_run() {
-  kill -KILL -- "-$RUN_PID" 2>/dev/null || kill -KILL "$RUN_PID" 2>/dev/null
-  sweep_inhibitor
-}
-# sweep_inhibitor: kills the stub inhibitor's group named in $INHIBIT_PID_FILE, if one started.
-sweep_inhibitor() { [ ! -s "${INHIBIT_PID_FILE:-}" ] || kill -KILL -- "-$(cat "$INHIBIT_PID_FILE")" 2>/dev/null; }
-# finish_run: waits for the launched run to exit, then sets rc, OUT_TXT, ERR_TXT and RUN as `run` does. The bound is a
-# liveness limit: a run still going after 60 s has its group killed, and rc is 124.
-finish_run() {
-  if ! read -t 60 -r -u "$RUN_FD" rc; then
-    rc=124; kill_run
-  fi
-  wait "$RUN_WRAPPER" 2>/dev/null; exec {RUN_FD}<&-
-  OUT_TXT="$(cat "$T/stdout")"; ERR_TXT="$(cat "$T/stderr")"
-  RUN="$(ls -d "$R"/target/gate/overnight-*/ 2>/dev/null | tail -1)"; RUN="${RUN%/}"
-}
-# fifo PATH: makes the fifo PATH afresh (replacing what is there) and holds it open read-write on the fd it names in
-# FD; returns 1, loudly, if it cannot. Opening it read-write never blocks, so the stub never waits on the suite, and a
-# `read -t` on FD times out if the stub never writes.
-fifo() {
-  inside "$1"; rm -f "$1"
-  mkfifo "$1" && exec {FD}<>"$1" || { echo "fifo: cannot make $1" >&2; return 1; }
-}
-# gone PIDFILE: the pid PIDFILE names (it must name one) is no longer running; otherwise WHY says what was found.
-gone() {
-  local pid
-  pid="$(cat "$1" 2>/dev/null)"; [ -n "$pid" ] || { WHY="no pid in $(basename "$1")"; return 1; }
-  kill -0 "$pid" 2>/dev/null || return 0
-  WHY="$(basename "$1") pid $pid still there: $(awk '/^(State|PPid):/ {printf "%s %s ", $1, $2}' "/proc/$pid/status" 2>/dev/null)"
-  return 1
-}
-# inhibitor_gone: the stub inhibitor's leader and child are gone (WHY names the one that is not). It then sweeps the
-# inhibitor's group either way, so a run that never stopped it leaks nothing; a test calls it before its other checks,
-# which may stop the && chain.
-inhibitor_gone() {
-  local r=1
-  gone "$INHIBIT_PID_FILE" && gone "$INHIBIT_PID_FILE.child" && r=0
-  sweep_inhibitor; return "$r"
-}
+# run [ARG...]: runs perf-overnight in R (run_script).
+run() { run_script "$@"; }
 calls() { awk '{ print $1 }' "$ORDER_LOG" | awk '!seen[$0]++' | tr '\n' ' ' | sed 's/ $//'; }
 row() { grep -E "^$1 " <<<"$OUT_TXT"; }
 refused() { [ $rc -eq 2 ] && [ ! -s "$ORDER_LOG" ] && [ ! -e "$BUILD_MARKER" ] && [ ! -e "$R/target/gate" ] && [ -n "$ERR_TXT" ]; }
@@ -268,18 +178,6 @@ t_a_terminated_release_gate_stops_the_run() {
     && row profile-windowed | grep -qx 'profile-windowed NOT RUN' && row bench-headless | grep -qx 'bench-headless NOT RUN' \
     && [ -s "$RUN/summary.txt" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc calls='$(calls)' out=$OUT_TXT"
 }
-# signal_group NAME SIG: a run, holding the stub inhibitor, whose criterion step is running when SIG is sent to its
-# whole process group (as a closed terminal or `kill -- -PGID` sends it). Sets rc, OUT_TXT and RUN; returns 1 if the
-# run did not start or criterion never became ready.
-signal_group() {
-  local name="$1" sig="$2"
-  setup "$name"; fifo "$T/hold.ready" || return 1; local ready=$FD
-  launch_run HOLD_STEP=criterion HOLD_READY="$T/hold.ready" PERF_OVERNIGHT_INHIBIT="bash $STUBS/inhibit.sh" \
-    || { exec {ready}<&-; return 1; }
-  if ! read -t 60 -r -u "$ready" _; then kill_run; finish_run; exec {ready}<&-; return 1; fi
-  kill "-$sig" -- "-$RUN_PID"
-  finish_run; exec {ready}<&-
-}
 # stopped_at_criterion CODE: the state a group signal during criterion leaves: the steps before it done, criterion
 # stopped with CODE after its first bench, its output kept with what its cleanup printed, the steps after it not run,
 # the printed summary the one in summary.txt, and the inhibitor (leader and child) gone. WHY names the first check that
@@ -300,11 +198,11 @@ stopped_at_criterion() {
   WHY=""
 }
 t_hup_stops_the_run_and_keeps_the_summary() {
-  signal_group h3 HUP || { bad "${FUNCNAME[0]}" "the run did not start or criterion never became ready"; return; }
+  signal_group h3 HUP criterion PERF_OVERNIGHT_INHIBIT="bash $STUBS/inhibit.sh" || { bad "${FUNCNAME[0]}" "the run did not start or criterion never became ready"; return; }
   stopped_at_criterion 129 && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$WHY; rc=$rc calls='$(calls)' out=$OUT_TXT err=$ERR_TXT"
 }
 t_term_stops_the_run_and_keeps_the_summary() {
-  signal_group h4 TERM || { bad "${FUNCNAME[0]}" "the run did not start or criterion never became ready"; return; }
+  signal_group h4 TERM criterion PERF_OVERNIGHT_INHIBIT="bash $STUBS/inhibit.sh" || { bad "${FUNCNAME[0]}" "the run did not start or criterion never became ready"; return; }
   stopped_at_criterion 143 && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$WHY; rc=$rc calls='$(calls)' out=$OUT_TXT err=$ERR_TXT"
 }
 t_rehearsal_replaces_release_gate_and_says_so() {
