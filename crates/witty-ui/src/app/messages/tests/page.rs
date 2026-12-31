@@ -1223,15 +1223,19 @@ fn an_input_method_on_the_tabs_starts_a_search() {
         let ime = out.platform_output.ime.expect("the platform's is on");
         let search = crate::overview::toolbar_layout::parts(sheet(&app, WIDE).toolbar).search;
         assert!(search.contains_rect(ime.cursor_rect), "{ime:?}");
+        // The keyboard stays on the tabs while a word is composed: moving it would end that.
+        let keyboard = |app: &ClientApp| app.ctx.memory(egui::Memory::focused);
+        let on_tabs = keyboard(&app);
+        for end in [vec![preedit("rsyuu")], vec![preedit(""), commit("")]] {
+            events(&mut app, WIDE, end);
+            assert_eq!(keyboard(&app), on_tabs, "{steps}");
+        }
         let mut shows = |events_: Vec<Event>, text: &str| {
             events(&mut app, WIDE, events_);
             shapes(&look(&mut app, WIDE))
                 .into_iter()
                 .any(|s| matches!(s, Shape::Text(t) if t.galley.text() == text))
         };
-        // A composition that comes to nothing starts nothing.
-        let hint = ["Search messages", "Filter by name or path"][steps - 1];
-        assert!(shows(vec![preedit("rsyuu"), preedit(""), commit("")], hint));
         assert!(shows(vec![preedit(""), commit("竜")], "竜"), "{steps}");
         assert!(shows(vec![typed("a")], "竜a"), "{steps}: typed on");
     }
