@@ -125,6 +125,24 @@ the panes, ends the selection; a press on the menu bar or the tab bar keeps it.
 - The panel lists shell commands only, not file edits, reads or other tool calls, and not the commands of an agent's
   subagents. The scratch terminal has a status but no panel.
 
+## Messages between agents
+
+The Overview's **Messages** page lists every conversation between agents in different terminals, the one with the newest
+message first. Open it with the **Messages** tab in the [Overview](notifications-and-tray.md#the-overview), with **Agent
+Messages** in the command palette, or with a shortcut of your own (`agent_messages`, see [Keyboard](keyboard.md)).
+
+- **Read a conversation.** Click it, or choose it with **Up** and **Down**; its messages show beside the list. In a
+  narrow window click it or press **Enter** to open it, and **All conversations** goes back. Drag across a message to
+  select its text.
+- **Search** looks in the agents' names and in the text of the messages.
+- **Stop messages** ends the messages between the two agents until you choose **Allow messages**.
+- **When Witty asks whether two agents may go on**, the conversation says so. The **Go to** button, or **Enter**, closes
+  the Overview and shows the terminal with the question. Set how many messages come before it with
+  [`pause_after`](settings.md#agent_messages).
+- **The buttons at the bottom** show whether messages are on for each kind of agent. Click one to turn them on or off.
+- An agent that can't receive messages yet is listed under the conversations, with the reason. **Show how** says how to
+  start it again.
+
 ## Codex
 
 When Codex handles the mouse, **click** one of its file links for the native preview.

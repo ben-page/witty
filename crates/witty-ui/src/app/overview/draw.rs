@@ -20,10 +20,10 @@ impl ClientApp {
         area: Rect,
     ) -> Option<(OverlayRects, Rect)> {
         self.overview.as_ref()?;
-        // Manage uses the whole sheet and suspends the terminal preview.
+        // Manage and Messages use the whole sheet and suspend the terminal preview.
         if matches!(
             self.dialog.as_ref(),
-            Some(super::super::Dialog::WorkspaceManager(_))
+            Some(super::super::Dialog::WorkspaceManager(_) | super::super::Dialog::Messages(_))
         ) {
             return None;
         }

@@ -4,10 +4,11 @@
 //! private fields without widening them.
 
 use egui::{Key, Pos2};
-use witty_protocol::ClientMsg;
+use witty_config::WindowMode;
+use witty_protocol::{ClientMsg, TerminalId, WorkspaceId};
 
 use super::OverviewState;
-use crate::overview::actions::{Outcome, RowAction, outcome};
+use crate::overview::actions::{Outcome, RowAction, open_terminal, outcome};
 use crate::overview::dialogs::OverviewDialog;
 use crate::overview::feedback::{MenuFeedback, OverviewFacts};
 use crate::overview::menu_state::{MenuStep, RowMenu};
@@ -84,7 +85,29 @@ impl OverviewState {
             self.dialog = Some(OverviewDialog::Reopen(*session));
             return;
         }
-        for o in outcome(action, row, view, facts.has_workspace, facts.window_mode) {
+        let outcomes = outcome(action, row, view, facts.has_workspace, facts.window_mode);
+        self.take_outcomes(outcomes);
+    }
+
+    /// Opens terminal `id` as Open on its row does; `false` where the view does
+    /// not have it. `mine` is this window's workspace.
+    pub(crate) fn open_terminal(
+        &mut self,
+        id: TerminalId,
+        mine: Option<WorkspaceId>,
+        mode: WindowMode,
+    ) -> bool {
+        let view = self.list.view();
+        let Some(outcomes) = view.and_then(|v| open_terminal(id, mine, v, mode)) else {
+            return false;
+        };
+        self.take_outcomes(outcomes);
+        true
+    }
+
+    /// Queues the effects of `outcomes`.
+    fn take_outcomes(&mut self, outcomes: Vec<Outcome>) {
+        for o in outcomes {
             let effect = match o {
                 Outcome::Send(m @ ClientMsg::MarkSeen { term }) => {
                     self.preview.send_about(term, m, &mut self.effects);
@@ -105,9 +128,10 @@ impl OverviewState {
                     continue;
                 }
                 Outcome::RenameDialog(tab) => {
+                    let view = self.list.view();
                     let title = view
-                        .workspaces
-                        .iter()
+                        .into_iter()
+                        .flat_map(|v| &v.workspaces)
                         .flat_map(|w| &w.tabs)
                         .find(|t| t.id == tab)
                         .map_or_else(String::new, |t| t.title.to_string());

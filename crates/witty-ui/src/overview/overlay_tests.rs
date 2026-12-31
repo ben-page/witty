@@ -1887,8 +1887,11 @@ fn an_input_method_commit_types_only_into_the_search_box_with_the_keys() {
 }
 
 #[test]
-fn right_from_workspaces_and_the_manager_shortcut_open_manage() {
-    for via_key in [true, false] {
+fn right_from_workspaces_opens_messages_and_the_manager_shortcut_opens_manage() {
+    for (via_key, opens) in [
+        (true, Action::WorkspaceManager),
+        (false, Action::AgentMessages),
+    ] {
         let mut s = open();
         if via_key {
             press(&mut s, &press_with(Key::E, CTRL_SHIFT));
@@ -1896,9 +1899,6 @@ fn right_from_workspaces_and_the_manager_shortcut_open_manage() {
             s.keyboard_to_toolbar(ToolbarItem::GroupBy);
             press(&mut s, &press_with(Key::ArrowRight, Modifiers::NONE));
         }
-        assert_eq!(
-            s.take_effects(),
-            vec![Effect::RunAction(Action::WorkspaceManager)]
-        );
+        assert_eq!(s.take_effects(), vec![Effect::RunAction(opens)]);
     }
 }

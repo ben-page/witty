@@ -132,11 +132,14 @@ pub(crate) fn layout(window: Rect, pane_area: Rect, has_workspace: bool) -> Over
     }
 }
 
-/// The Manage tab uses egui's modal input for its editable fields. Give it
-/// the same sheet, toolbar and footer as the terminal views, across both columns.
-pub(crate) fn manage<R>(
+/// A page that takes the whole sheet, `tab`'s: Manage or Messages. It uses egui's modal
+/// input for its editable fields, with the same sheet, toolbar and footer as the terminal
+/// views, across both columns. `on_tabs` gives the tabs the keyboard. Returns the picked
+/// tab, whether to close, and what `footer` returned.
+pub(crate) fn sheet_page<R>(
     ctx: &egui::Context,
     id: Id,
+    (tab, on_tabs): (toolbar::Tab, bool),
     r: &OverlayRects,
     c: &ChromeColors,
     body: impl FnOnce(&mut egui::Ui, &mut egui::Ui, &mut egui::Ui),
@@ -161,7 +164,8 @@ pub(crate) fn manage<R>(
         .show(ctx, |ui| {
             ui.set_max_size(r.sheet.size());
             ui.set_min_size(r.sheet.size());
-            let (tab, close) = toolbar::tabs(ui, r.toolbar, toolbar::Tab::Manage, false, c);
+            let keys = toolbar::TabKeys::Focus { take: on_tabs };
+            let (tab, close) = toolbar::tabs(ui, r.toolbar, tab, keys, c);
             let parts = toolbar_layout::parts(r.toolbar);
             let mut control = |rect| {
                 ui.new_child(

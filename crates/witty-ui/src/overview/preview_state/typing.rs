@@ -129,7 +129,11 @@ impl PreviewState {
         let term = self.term;
         for item in routed {
             match item {
-                Routed::Action(action @ (Action::OpenOverview | Action::WorkspaceManager)) => {
+                Routed::Action(
+                    action @ (Action::OpenOverview
+                    | Action::WorkspaceManager
+                    | Action::AgentMessages),
+                ) => {
                     effects.push(Effect::RunAction(action));
                 }
                 Routed::Action(Action::Paste) if term.is_some() => {

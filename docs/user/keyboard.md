@@ -346,6 +346,7 @@ Every shortcut can be remapped with `[keys]` in `config.toml`; see below.
 | `move_tab_right` | Ctrl+Shift+Right |
 | `toggle_activity_panel` | Ctrl+Shift+Y |
 | `open_overview` | Ctrl+Shift+O |
+| `agent_messages` | none (unbound) |
 
 `move_tab_left` and `move_tab_right` take Ctrl+Shift+Left and Right from programs: nano and micro use them to select by
 word. Bind the two actions to other chords under `[keys]` to give them back.

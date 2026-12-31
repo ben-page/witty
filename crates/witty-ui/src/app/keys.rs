@@ -645,6 +645,7 @@ tab_position_top       SetTabPosition(Top)    SetTabPosition(Top)    SetTabPosit
 tab_position_bottom    SetTabPosition(Bottom) SetTabPosition(Bottom) SetTabPosition(Bottom)         SetTabPosition(Bottom)         SetTabPosition(Bottom)         SetTabPosition(Bottom)          SetTabPosition(Bottom)         SetTabPosition(Bottom)         SetTabPosition(Bottom)
 new_workspace          NewWorkspace           NewWorkspace           NewWorkspace                   NewWorkspace                   NewWorkspace                   NewWorkspace                    NewWorkspace                   NewWorkspace                   NewWorkspace
 workspace_manager      WorkspaceManager       WorkspaceManager       WorkspaceManager               WorkspaceManager               WorkspaceManager               WorkspaceManager                WorkspaceManager               WorkspaceManager               WorkspaceManager
+agent_messages         AgentMessages          AgentMessages          AgentMessages                  AgentMessages                  AgentMessages                  AgentMessages                   AgentMessages                  AgentMessages                  AgentMessages
 # #130, last row: with no workspace, nothing (the executor did nothing).
 save_layout - - SaveLayout SaveLayout SaveLayout SaveLayout SaveLayout SaveLayout SaveLayout
 open_layout - - OpenLayout OpenLayout OpenLayout OpenLayout OpenLayout OpenLayout OpenLayout

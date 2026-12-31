@@ -55,7 +55,7 @@ const MARK_W: f32 = 18.0;
 const GAP: f32 = 8.0;
 
 /// Milliseconds since the Unix epoch (0 if the clock is before it).
-pub(super) fn unix_ms_now() -> u64 {
+pub(in crate::app) fn unix_ms_now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))

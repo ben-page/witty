@@ -23,8 +23,9 @@ without one.
 - **Activity** and **Workspaces** share a terminal search. **Workspaces** also has a **Show** filter.
   Choose **[Manage](workspaces.md#workspace-manager)** or press **Ctrl+Shift+E** to open saved folders,
   filter workspaces by name or path, and manage scan roots. Switching back restores your terminal search.
-  On the toolbar, use **Tab** and **Shift+Tab** to reach the tabs, then **Right** to move from Activity
-  to Workspaces and on to Manage. In Manage, start typing to filter the list.
+  **[Messages](agents.md#messages-between-agents)** shows what your agents wrote to each other.
+  On the toolbar, use **Tab** and **Shift+Tab** to reach the tabs, then **Left** and **Right** to move between
+  Activity, Workspaces, Messages and Manage. In Messages and Manage, start typing to filter the list.
   Witty remembers the last terminal view and the Quiet and Recently closed folds for every window, also after
   a restart (in `client-state.json` under `~/.local/state/witty`). Show and the search last only while the window is
   open, so a filter left on never hides a terminal that needs you the next time. In a narrow window the toolbar takes

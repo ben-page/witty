@@ -26,12 +26,29 @@ use crate::status::marker;
 const SEARCH_H: f32 = 28.0;
 /// The Clear all button's height in the chrome's style, in points.
 pub(crate) const CLEAR_H: f32 = 26.0;
-/// The manager shares the tab strip but has its own rows and filter.
+/// A view of the Overview. Messages and Manage share the tab strip but have their own rows and search.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Tab {
     List(GroupBy),
+    Messages,
     Manage,
 }
+
+/// What the keyboard does on the tabs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TabKeys {
+    /// The Overview's own keys act on them, or none: only the outline is drawn,
+    /// when they are there.
+    Outlined(bool),
+    /// egui's focus is on them, as on a page that takes the whole sheet: Left
+    /// and Right go to the tab beside the focused one. `take` puts it there.
+    Focus { take: bool },
+}
+
+/// The tabs' four labels in the button font, in points, rounded up.
+const LABELS_W: f32 = 244.0;
+/// The tabs' trough around and between the buttons, in points.
+const TROUGH_W: f32 = 12.0;
 
 /// What the empty search box says.
 const HINT: &str = "Search terminals";
@@ -90,7 +107,7 @@ fn controls(
         ui,
         rect,
         Tab::List(s.list().options().group),
-        keyboard_is_on(ToolbarItem::GroupBy),
+        TabKeys::Outlined(keyboard_is_on(ToolbarItem::GroupBy)),
         c,
     );
     (clicks.search, clicks.caret) = in_part(ui, parts.search, from_left, |ui| {
@@ -105,17 +122,18 @@ fn controls(
     clicks
 }
 
-/// Shared navigation for all three views. Returns the clicked tab and Close.
+/// Shared navigation for all four views. Returns the picked tab and Close.
 pub(crate) fn tabs(
     ui: &mut Ui,
     rect: Rect,
     current: Tab,
-    has_keyboard: bool,
+    keys: TabKeys,
     c: &ChromeColors,
 ) -> (Option<Tab>, bool) {
-    const CHOICES: [Tab; 3] = [
+    const CHOICES: [Tab; 4] = [
         Tab::List(GroupBy::Status),
         Tab::List(GroupBy::Workspace),
+        Tab::Messages,
         Tab::Manage,
     ];
     let parts = toolbar_layout::parts(rect);
@@ -130,19 +148,44 @@ pub(crate) fn tabs(
             });
             let width = parts.group.width();
             if width < toolbar_layout::GROUP_W {
-                // The labels and trough need 192 points before padding.
-                // Share the rest between the six sides of the three buttons.
-                ui.spacing_mut().button_padding.x = ((width - 192.) / 6.).max(1.);
-                if width < 199. {
-                    ui.style_mut().override_font_id = Some(egui::FontId::proportional(10.));
+                // Share what the labels and the trough leave between the eight
+                // sides of the four buttons, in the whole points egui pads by.
+                let left = width - TROUGH_W - LABELS_W;
+                ui.spacing_mut().button_padding.x = (left / 8.).floor().max(1.);
+                if left < 8. {
+                    let body = egui::TextStyle::Button.resolve(ui.style()).size;
+                    let size = body * (width - TROUGH_W - 8.) / LABELS_W;
+                    let size = (size * 2.).floor() / 2.;
+                    ui.style_mut().override_font_id = Some(egui::FontId::proportional(size));
                 }
             }
             let now = CHOICES.iter().position(|t| *t == current);
-            let drawn = segmented(ui, &["Activity", "Workspaces", "Manage"], now, None, c);
-            if let Some(selected) = drawn.current.filter(|_| has_keyboard) {
-                focus_outline(ui, selected, 3);
-            }
-            drawn.picked.map(|i| CHOICES[i])
+            let drawn = segmented(
+                ui,
+                &["Activity", "Workspaces", "Messages", "Manage"],
+                now,
+                None,
+                c,
+            );
+            let beside = match keys {
+                TabKeys::Outlined(on) => {
+                    if let Some(selected) = drawn.current.filter(|_| on) {
+                        focus_outline(ui, selected, 3);
+                    }
+                    None
+                }
+                TabKeys::Focus { take } => {
+                    if let Some(id) = drawn.current_id.filter(|_| take) {
+                        ui.memory_mut(|m| m.request_focus(id));
+                    }
+                    drawn.focused.and_then(|i| beside(ui, i))
+                }
+            };
+            drawn
+                .picked
+                .or(beside)
+                .and_then(|i| CHOICES.get(i))
+                .copied()
         },
     );
     let close = in_part(
@@ -156,6 +199,18 @@ pub(crate) fn tabs(
         },
     );
     (tab, close)
+}
+
+/// The index of the tab that Left or Right goes to from the focused tab `i`.
+fn beside(ui: &Ui, i: usize) -> Option<usize> {
+    let pressed = |key| ui.input(|input| input.key_pressed(key));
+    if pressed(egui::Key::ArrowRight) {
+        Some(i + 1)
+    } else if pressed(egui::Key::ArrowLeft) {
+        i.checked_sub(1)
+    } else {
+        None
+    }
 }
 
 /// The painted search box, `width` wide, a field (`field`, bordered in

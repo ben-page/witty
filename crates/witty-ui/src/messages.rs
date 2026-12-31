@@ -48,10 +48,6 @@ impl PanelPage {
 
 /// Two agents that exchanged messages.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "a page of all conversations reads them")
-)]
 pub(crate) struct Conversation<'a> {
     /// The party with the smaller id.
     pub(crate) a: &'a PartyView,
@@ -156,6 +152,11 @@ impl MessageFeed {
         self.revision
     }
 
+    /// Every message, oldest first.
+    pub(crate) fn messages(&self) -> impl Iterator<Item = &AgentMessageView> {
+        self.messages.values()
+    }
+
     /// Message `id`.
     pub(crate) fn message(&self, id: u64) -> Option<&AgentMessageView> {
         self.messages.get(&id)
@@ -178,10 +179,6 @@ impl MessageFeed {
     }
 
     /// Every two agents that exchanged messages, the pair with the newest message first.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "a page of all conversations reads them")
-    )]
     pub(crate) fn conversations(&self) -> Vec<Conversation<'_>> {
         let mut seen = HashSet::new();
         self.messages
@@ -200,10 +197,6 @@ impl MessageFeed {
     }
 
     /// The messages between parties `a` and `b`, both ways, oldest first.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "a page of all conversations reads them")
-    )]
     pub(crate) fn conversation(
         &self,
         a: u64,
@@ -222,10 +215,6 @@ impl MessageFeed {
     }
 
     /// The kinds of agent that can exchange messages.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "a page of all conversations reads them")
-    )]
     pub(crate) fn kinds(&self) -> &[KindView] {
         &self.kinds
     }

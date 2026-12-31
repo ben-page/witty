@@ -79,6 +79,7 @@ impl Command {
             | Self::FileBrowser(_)
             | Self::CloseTerminal(_)
             | Self::WorkspaceManager
+            | Self::AgentMessages
             | Self::OpenOverview
             | Self::CloseWindow
             | Self::QuitAll
@@ -194,6 +195,7 @@ mod tests {
             (Command::FileBrowser(Some(t(1))), Other),
             (Command::CloseTerminal(t(1)), Other),
             (Command::WorkspaceManager, Other),
+            (Command::AgentMessages, Other),
             (Command::OpenOverview, Other),
             (Command::CloseWindow, Other),
             (Command::ReopenClosed(SessionId::from(1)), Other),

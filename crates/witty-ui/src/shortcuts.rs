@@ -53,6 +53,21 @@ pub fn match_action(
     match_binding(bindings, key, physical, mods)
 }
 
+/// Whether `action`'s shortcut was pressed in this frame, for a page that draws over the
+/// window: its keys are not routed. A key that repeats is no press.
+pub(crate) fn shortcut_pressed(
+    ctx: &egui::Context,
+    bindings: &[(Chord, Action)],
+    action: Action,
+) -> bool {
+    ctx.input(|i| {
+        i.events.iter().any(|e| {
+            matches!(e, egui::Event::Key { key, physical_key, modifiers, pressed: true, repeat: false, .. }
+                if match_action(bindings, *key, *physical_key, *modifiers) == Some(action))
+        })
+    })
+}
+
 /// Whether this key press fires `chord`, by position (digit chords, for a character key only) or by the
 /// logical key.
 ///

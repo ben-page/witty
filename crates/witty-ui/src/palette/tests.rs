@@ -73,6 +73,7 @@ fn a_window_with_no_workspace_lists_only_what_can_run() {
             "Tab Position: Bottom",
             "New Workspace…",
             "Workspace Manager",
+            "Agent Messages",
             "Open Overview",
             "Keyboard Shortcuts",
             "User Guides",

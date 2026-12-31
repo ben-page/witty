@@ -135,6 +135,7 @@ impl OverviewState {
                         a,
                         Action::OpenOverview
                             | Action::WorkspaceManager
+                            | Action::AgentMessages
                             | Action::Paste
                             | Action::ToggleWittyMode
                     )
@@ -263,6 +264,16 @@ impl OverviewState {
     pub(crate) fn set_view(&mut self, view: OverviewView) {
         self.list.set_view(view);
         self.offer_quit_all();
+    }
+
+    /// The server's latest view, and a number that is another one for each view.
+    pub(crate) fn view(&self) -> Option<(&OverviewView, u64)> {
+        self.list.view().map(|view| (view, self.list.views()))
+    }
+
+    /// Whether the keyboard is on the tabs.
+    pub(crate) fn keyboard_on_tabs(&self) -> bool {
+        self.keyboard == KeyboardAt::Toolbar && self.toolbar == ToolbarItem::GroupBy
     }
 
     /// Whether the view says that a window shows `term`'s workspace.

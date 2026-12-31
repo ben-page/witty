@@ -1,24 +1,25 @@
 //! The messages between agents in this window: the subscription to them, what a click on them asks for, and their
-//! drawing beside an agent's terminal.
+//! drawing beside an agent's terminal and in the Overview.
 //!
 //! The window is subscribed only while something on screen shows messages ([`ClientApp::needs_message_feed`]), and holds
 //! none otherwise. How many an agent has comes with its terminal, so a count needs no subscription.
 //!
-//! `rows` draws a list of messages, `panel` the Messages page of an activity panel, `foot` that page's controls, and
-//! `tests` holds them to their behaviour through whole frames.
+//! `rows` draws a list of messages, `panel` the Messages page of an activity panel, `foot` that page's controls, `page`
+//! the Overview's Messages page, and `tests` holds them to their behaviour through whole frames.
 
 use std::collections::HashMap;
 
 use witty_protocol::{ClientMsg, ServerMsg, TerminalId};
 
 use self::panel::{Ask, PageState};
-use super::ClientApp;
+use super::{ClientApp, Dialog};
 use crate::ConnState;
 use crate::messages::{MessageFeed, PanelPage};
 use crate::raise::Bring;
 use crate::selection::CopyTarget;
 
 mod foot;
+pub(super) mod page;
 pub(super) mod panel;
 pub(super) mod rows;
 
@@ -61,8 +62,11 @@ impl MessagesUi {
 }
 
 impl ClientApp {
-    /// Whether something on screen shows messages.
+    /// Whether something on screen shows messages: the Overview's page, or a panel.
     fn needs_message_feed(&self) -> bool {
+        if matches!(self.dialog.as_ref(), Some(Dialog::Messages(_))) {
+            return true;
+        }
         let shows =
             |&(term, _): &(TerminalId, _)| self.mirror.panel_page(term) == PanelPage::Messages;
         self.mirror.panels().iter().any(shows)

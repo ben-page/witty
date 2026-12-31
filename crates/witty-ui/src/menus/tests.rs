@@ -900,6 +900,7 @@ const PALETTE_ONLY: &[CommandId] = &[
     CommandId::GoToLastTab,
     CommandId::TabStyleWrap,
     CommandId::TabStyleScroll,
+    CommandId::AgentMessages,
     CommandId::MenuMode,
 ];
 

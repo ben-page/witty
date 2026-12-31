@@ -77,6 +77,7 @@ impl ClientApp {
             Command::FileBrowser(term) => self.open_repository(term, true),
             Command::CloseTerminal(term) => self.close_terminal(term),
             Command::WorkspaceManager => self.open_workspace_manager(),
+            Command::AgentMessages => self.open_messages(),
             Command::SaveLayout => self.layout_picker(true),
             Command::OpenLayout => self.layout_picker(false),
             Command::OpenOverview => self.toggle_overview(),

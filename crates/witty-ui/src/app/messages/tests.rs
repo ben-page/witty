@@ -1,6 +1,6 @@
 //! The messages beside an agent's terminal through the real `ClientApp`: which page the panel shows, when the window
 //! subscribes, what each message shows and does, and the controls for each partner. `list` holds the long feed's
-//! tests: what is laid out, and where the list stands as messages arrive.
+//! tests: what is laid out, and where the list stands as messages arrive. `page` tests the Overview's Messages page.
 
 use std::sync::Arc;
 
@@ -21,6 +21,7 @@ use crate::test_events::primary;
 use crate::test_frame::{FOREIGN, HasForeign};
 
 mod list;
+mod page;
 
 const HEADER: &str = "Agent activity";
 

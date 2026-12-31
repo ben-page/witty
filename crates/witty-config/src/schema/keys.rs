@@ -119,6 +119,7 @@ actions! {
     TabPositionBottom => "tab_position_bottom", "Put the tab bar at the bottom of the window (unbound by default).";
     NewWorkspace => "new_workspace", "Start a new workspace.";
     WorkspaceManager => "workspace_manager", "Manage saved and running workspaces.";
+    AgentMessages => "agent_messages", "Show the messages between agents in the Overview (unbound by default).";
     SaveLayout => "save_layout", "Save a workspace layout (unbound by default).";
     OpenLayout => "open_layout", "Open a reviewed workspace layout (unbound by default).";
     RenameWorkspace => "rename_workspace", "Rename this window's workspace (unbound by default).";
@@ -689,6 +690,18 @@ mod tests {
                 .iter()
                 .any(|(_, a)| *a == Action::PasteRaw)
         );
+    }
+
+    #[test]
+    fn agent_messages_parses_and_is_unbound_by_default() {
+        let named = "agent_messages".parse::<Action>().unwrap();
+        assert_eq!(named, Action::AgentMessages);
+        let bound = |keys| {
+            let keys = bindings(&keys).unwrap();
+            keys.iter().any(|(_, a)| *a == Action::AgentMessages)
+        };
+        assert!(!bound(KeyOverrides::default()));
+        assert!(bound(ov(&[("agent_messages", "ctrl+alt+m")])));
     }
 
     #[test]

@@ -62,6 +62,8 @@ pub enum Command {
     OpenOverview,
     /// Manage workspace folders across windows.
     WorkspaceManager,
+    /// Show every conversation between agents.
+    AgentMessages,
     /// Detach and close this window; the workspace keeps running.
     CloseWindow,
     /// End every terminal and stop the server.

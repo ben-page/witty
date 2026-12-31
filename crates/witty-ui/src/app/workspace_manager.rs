@@ -11,6 +11,7 @@ mod view;
 use crossbeam_channel::{Receiver, TryRecvError, bounded};
 use egui::{Align, Context, Layout, ScrollArea, Ui, vec2};
 use std::sync::Arc;
+use witty_config::Action;
 use witty_core::{CatalogPort, CatalogRequest, WorkspaceCatalog};
 use witty_preview::FileReader;
 use witty_protocol::{WirePath, WorkspaceId, WorkspaceSummary};
@@ -21,6 +22,7 @@ use super::{ClientApp, Dialog};
 use crate::chrome::ChromeColors;
 use crate::command::Command;
 use crate::overview::{GroupBy, frame, toolbar::Tab};
+use crate::shortcuts::shortcut_pressed;
 
 #[derive(Clone, Copy)]
 enum Add {
@@ -32,6 +34,7 @@ enum Pick {
     Stay,
     Close,
     List(GroupBy),
+    Messages,
     Add(Add),
     Edit(CatalogRequest),
     Open(String),
@@ -155,8 +158,14 @@ impl Manager {
                     });
             });
         };
-        let (tab, close, (back, submit)) =
-            frame::manage(ctx, dialog_frame::modal_id(), rects, chrome, body, |ui| {
+        let (tab, close, (back, submit)) = frame::sheet_page(
+            ctx,
+            dialog_frame::modal_id(),
+            (Tab::Manage, false),
+            rects,
+            chrome,
+            body,
+            |ui| {
                 let submit = adding.is_some_and(|kind| {
                     ui.add_enabled_ui(!busy && !empty, |ui| {
                         dialog_frame::primary_button(ui, kind.submit(), chrome).clicked()
@@ -168,9 +177,12 @@ impl Manager {
                     footer(ui, chrome, adding, busy, problem.as_deref());
                 });
                 (back, submit)
-            });
-        if let Some(Tab::List(group)) = tab {
-            return Pick::List(group);
+            },
+        );
+        match tab {
+            Some(Tab::List(group)) => return Pick::List(group),
+            Some(Tab::Messages) => return Pick::Messages,
+            Some(Tab::Manage) | None => {}
         }
         if close {
             return Pick::Close;
@@ -314,13 +326,13 @@ impl ClientApp {
         let Some(Dialog::WorkspaceManager(manager)) = self.dialog.as_mut() else {
             return;
         };
-        if manager.adding.is_none() && self.ctx.input(|input| input.events.iter().any(|event| {
-            matches!(event, egui::Event::Key { key, physical_key, modifiers, pressed: true, repeat: false, .. }
-                if crate::shortcuts::match_action(&self.bindings, *key, *physical_key, *modifiers)
-                    == Some(witty_config::Action::OpenOverview))
-        })) {
-            self.close_dialog();
-            self.close_overlay(false);
+        let pressed = |action| shortcut_pressed(&self.ctx, &self.bindings, action);
+        if manager.adding.is_none() && pressed(Action::OpenOverview) {
+            self.close_sheet();
+            return;
+        }
+        if manager.adding.is_none() && pressed(Action::AgentMessages) {
+            self.sheet_to_messages();
             return;
         }
         let home = self.profiles.home.as_deref();
@@ -328,21 +340,9 @@ impl ClientApp {
         let current = self.mirror.workspace().map(|w| w.id);
         match manager.show(&self.ctx, &self.chrome, &self.files, home, current, &rects) {
             Pick::Stay => {}
-            Pick::Close => {
-                self.close_dialog();
-                self.close_overlay(false);
-            }
-            Pick::List(group) => {
-                self.close_answered_dialog();
-                if self.overview.is_none() {
-                    self.open_overview(witty_protocol::OverviewRequest::Show);
-                }
-                if let Some(ov) = &mut self.overview {
-                    ov.select_tab(group);
-                }
-                self.refresh_overview();
-                self.ctx.request_repaint();
-            }
+            Pick::Close => self.close_sheet(),
+            Pick::List(group) => self.sheet_to_list(group),
+            Pick::Messages => self.sheet_to_messages(),
             Pick::Add(kind) => {
                 manager.adding = Some(kind);
                 manager.picker = FolderPicker::default();

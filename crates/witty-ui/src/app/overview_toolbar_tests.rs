@@ -82,9 +82,9 @@ fn text_where(out: &FullOutput, area: Rect, wanted: impl Fn(&str) -> bool) -> Op
 struct Drawn {
     search: Rect,
     close: Rect,
-    /// The tab control, its trough around all three segments.
+    /// The tab control, its trough around all four segments.
     group: Rect,
-    segments: [Rect; 3],
+    segments: [Rect; 4],
     show: Option<Rect>,
 }
 
@@ -98,8 +98,9 @@ impl Drawn {
             .expand2(egui::vec2(1000.0, 0.0))
             .with_min_y(top)
             .with_max_y(top + 128.0);
-        let segments = ["Activity", "Workspaces", "Manage"].map(|name| button_in(out, name, near));
-        let both = segments[0].union(segments[2]);
+        let segments =
+            ["Activity", "Workspaces", "Messages", "Manage"].map(|name| button_in(out, name, near));
+        let both = segments[0].union(segments[3]);
         let (group, boxes): (Vec<Rect>, Vec<Rect>) = shapes(out)
             .into_iter()
             .filter_map(|s| match s {
@@ -231,6 +232,7 @@ fn no_widget_changes_its_id_with_the_toolbar() {
                 drawn.segments[0].center(),
                 drawn.segments[1].center(),
                 drawn.segments[2].center(),
+                drawn.segments[3].center(),
                 r.list.center_top() + egui::vec2(0.0, 12.0),
                 clear,
             ];
@@ -249,11 +251,11 @@ fn no_widget_changes_its_id_with_the_toolbar() {
 }
 
 #[test]
-fn every_toolbar_control_is_inside_the_sheet() {
+fn the_four_tabs_fit_and_never_overlap() {
     // Each pair is either side of a width where the arrangement changes.
     let widths = [
-        1280.0, 1200.0, 879.0, 878.0, 856.0, 854.0, 800.0, 548.0, 547.0, 535.0, 533.0, 464.0,
-        463.0, 456.0, 454.0, 326.0, 324.0, 320.0, 250.0, 240.0,
+        1280.0, 1200.0, 1014.0, 1013.0, 900.0, 811.0, 810.0, 800.0, 562.0, 561.0, 464.0, 463.0,
+        462.0, 460.0, 449.0, 448.0, 370.0, 369.0, 368.0, 367.0, 320.0, 296.0, 295.0, 250.0, 240.0,
     ];
     for (has_workspace, open) in WINDOWS {
         let mut app = dressed(open());
@@ -493,7 +495,7 @@ fn manage_shares_the_overview_sheet_and_returns_to_activity() {
     let r = layout(&app, screen);
     let tabs = Drawn::of(&app, &out, r.toolbar);
     assert!(tabs.group.right() < tabs.search.left());
-    click(&mut app, screen, tabs.segments[2].center());
+    click(&mut app, screen, tabs.segments[3].center());
     let managed = settled_in(&mut app, screen);
     super::test_support::text(&managed, "Add workspace…");
     assert!(text_where(&managed, r.toolbar, |t| t == "Search terminals").is_none());

@@ -105,7 +105,10 @@ impl OverviewState {
             return;
         };
         let action = match_action(self.exempt(), *key, *physical_key, *modifiers);
-        if let Some(action @ (Action::OpenOverview | Action::WorkspaceManager)) = action {
+        if let Some(
+            action @ (Action::OpenOverview | Action::WorkspaceManager | Action::AgentMessages),
+        ) = action
+        {
             self.push_effect(Effect::RunAction(action));
             return;
         }
@@ -211,7 +214,7 @@ impl OverviewState {
             }
             (_, Key::ArrowDown | Key::Enter) => self.move_keyboard(KeyboardAt::List),
             (ToolbarItem::GroupBy, Key::ArrowRight) if group == GroupBy::Workspace => {
-                self.push_effect(Effect::RunAction(Action::WorkspaceManager));
+                self.push_effect(Effect::RunAction(Action::AgentMessages));
             }
             (ToolbarItem::GroupBy, Key::ArrowLeft | Key::ArrowRight | Key::Space) => {
                 self.set_group(match group {

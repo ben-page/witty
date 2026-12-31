@@ -177,6 +177,7 @@ const ACTION_NAMES: &[(Action, &str)] = &[
     (Action::TabPositionBottom, "Tab Position: Bottom"),
     (Action::NewWorkspace, "New Workspace…"),
     (Action::WorkspaceManager, "Workspace Manager"),
+    (Action::AgentMessages, "Agent Messages"),
     (Action::SaveLayout, "Save Layout"),
     (Action::OpenLayout, "Open Layout"),
     (Action::RenameWorkspace, "Rename Workspace"),

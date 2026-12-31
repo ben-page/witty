@@ -75,6 +75,8 @@ pub(crate) struct ListState {
     collapsed: Collapsed,
     /// The server's latest view.
     view: Option<OverviewView>,
+    /// How many views came: another number for each.
+    views: u64,
     /// Every terminal's status from the view, for marking the preview seen.
     terminals: HashMap<TerminalId, TerminalView>,
     /// Some terminal is Done, Failed or New output (Clear all), from the
@@ -145,6 +147,7 @@ impl ListState {
             options,
             collapsed: Collapsed::default(),
             view: None,
+            views: 0,
             terminals: HashMap::new(),
             clearable: false,
             show_labels: row_text::show_labels(None),
@@ -199,6 +202,11 @@ impl ListState {
         self.view.as_ref()
     }
 
+    /// Another number for each view that came.
+    pub(super) fn views(&self) -> u64 {
+        self.views
+    }
+
     /// Every terminal's status from the view.
     pub(super) fn terminals(&self) -> &HashMap<TerminalId, TerminalView> {
         &self.terminals
@@ -236,6 +244,7 @@ impl ListState {
         self.clearable = self.terminals.values().any(|t| clears_on_sight(t.status));
         self.show_labels = row_text::show_labels(Some(&view));
         self.view = Some(view);
+        self.views += 1;
         self.stale = true;
     }
 

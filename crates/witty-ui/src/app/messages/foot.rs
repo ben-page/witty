@@ -5,14 +5,14 @@
 use std::sync::Arc;
 
 use egui::{
-    Color32, FontId, Galley, Id, Pos2, Rect, Response, Role, ScrollArea, Sense, StrokeKind,
+    Color32, FontId, Galley, Id, Pos2, Rect, Response, Role, ScrollArea, Sense, Stroke, StrokeKind,
     TextStyle, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 use witty_protocol::{ClientMsg, MessagesStateView, MessagesView, TerminalId};
 
 use super::panel::{Ask, PageFrame};
 use super::rows::whole_pixels;
-use crate::chrome::ChromeColors;
+use crate::chrome::{ChromeColors, EDGE_W};
 use crate::galley_cache::{AtlasState, atlas_was_reset};
 use crate::kept_text;
 use crate::messages::{MessageFeed, WITTY};
@@ -23,6 +23,29 @@ use crate::uncut::whole_tooltip;
 pub(super) const LINE_GAP: f32 = 4.0;
 /// The space above a line that names the agent of the button under it, in points, on top of [`LINE_GAP`]: 8 in all.
 const NAME_GAP: f32 = 4.0;
+
+/// What the button says that stops the messages between two agents, or allows them again.
+pub(super) fn stop_words(stopped: bool) -> &'static str {
+    if stopped {
+        "Allow messages"
+    } else {
+        "Stop messages"
+    }
+}
+
+/// What that button asks for, for parties `a` and `b` in either order.
+pub(super) fn turn_pair(a: u64, b: u64, stopped: bool) -> Ask {
+    Ask::Send(ClientMsg::SetPairStopped {
+        a: a.min(b),
+        b: a.max(b),
+        stopped: !stopped,
+    })
+}
+
+/// What the button says that shows the terminal of the agent `name`.
+pub(super) fn go_to(name: &str) -> String {
+    format!("Go to {name}")
+}
 
 /// The agents this one exchanged messages with, and how high their lines are.
 #[derive(Default)]
@@ -192,7 +215,7 @@ impl<'a> Foot<'a> {
                 pen.wrapped(id, ("asks there", name), ink, || {
                     format!("{name} asks whether to go on with this agent. Answer in its terminal.")
                 });
-                let whole = || format!("Go to {name}");
+                let whole = || go_to(name);
                 if pen.button(id.with("button"), ("Go to", name), whole) {
                     *ask = Some(Ask::GoTo(asking));
                 }
@@ -200,11 +223,7 @@ impl<'a> Foot<'a> {
             return pen.height();
         }
         let stopped = pair.is_some_and(|p| p.stopped);
-        let verb = if stopped {
-            "Allow messages"
-        } else {
-            "Stop messages"
-        };
+        let verb = stop_words(stopped);
         let whole = || format!("{verb} with {name}");
         let clicked = if pen.fits((verb, name), whole) {
             pen.button(id.with("button"), (verb, name), whole)
@@ -214,11 +233,7 @@ impl<'a> Foot<'a> {
             pen.short_button(id.with("button"), verb, whole)
         };
         if clicked {
-            *ask = Some(Ask::Send(ClientMsg::SetPairStopped {
-                a: this.min(other),
-                b: this.max(other),
-                stopped: !stopped,
-            }));
+            *ask = Some(turn_pair(this, other, stopped));
         }
         pen.height()
     }
@@ -265,6 +280,8 @@ pub(super) struct Pen<'a> {
     font: FontId,
     /// The height of the lines so far.
     y: f32,
+    /// The buttons are primary ones, in these colours.
+    primary: Option<&'a ChromeColors>,
 }
 
 impl<'a> Pen<'a> {
@@ -282,10 +299,19 @@ impl<'a> Pen<'a> {
             width,
             font: TextStyle::Button.resolve(ui.style()),
             y: 0.0,
+            primary: None,
         }
     }
 
-    fn height(&self) -> f32 {
+    /// Makes the buttons primary ones.
+    pub(super) fn primary(self, colors: &'a ChromeColors) -> Self {
+        Self {
+            primary: Some(colors),
+            ..self
+        }
+    }
+
+    pub(super) fn height(&self) -> f32 {
         self.y
     }
 
@@ -313,8 +339,23 @@ impl<'a> Pen<'a> {
             <= self.room()
     }
 
+    /// How large a button is that says the text `make` builds, which `key` names, cut to the room.
+    pub(super) fn button_size(&self, key: impl std::hash::Hash, make: impl Fn() -> String) -> Vec2 {
+        let glyph = |c| char_width(self.ui, c, &self.font);
+        let room = self.room();
+        let label = kept_text::keyed_cut(self.ui.ctx(), key, &self.font, room, glyph, make);
+        self.around(&label.galley)
+    }
+
+    /// The size of a button around `label`.
+    fn around(&self, label: &Galley) -> Vec2 {
+        let spacing = self.ui.spacing();
+        let size = label.size() + 2.0 * spacing.button_padding;
+        size.max(vec2(0.0, spacing.interact_size.y))
+    }
+
     /// A text that wraps: `key` names it and `make` builds it.
-    fn wrapped(
+    pub(super) fn wrapped(
         &mut self,
         id: Id,
         key: impl std::hash::Hash,
@@ -345,7 +386,12 @@ impl<'a> Pen<'a> {
     }
 
     /// A button that says what `whole` builds, which `key` names, cut to the room; whether it was clicked.
-    fn button(&mut self, id: Id, key: impl std::hash::Hash, whole: impl Fn() -> String) -> bool {
+    pub(super) fn button(
+        &mut self,
+        id: Id,
+        key: impl std::hash::Hash,
+        whole: impl Fn() -> String,
+    ) -> bool {
         let glyph = |c| char_width(self.ui, c, &self.font);
         let room = self.room();
         let label = kept_text::keyed_cut(self.ui.ctx(), key, &self.font, room, glyph, &whole);
@@ -353,7 +399,7 @@ impl<'a> Pen<'a> {
     }
 
     /// A button that says `words`, short for what `whole` builds: its accessible name and its tooltip.
-    fn short_button(&mut self, id: Id, words: &str, whole: impl Fn() -> String) -> bool {
+    pub(super) fn short_button(&mut self, id: Id, words: &str, whole: impl Fn() -> String) -> bool {
         let label = kept_text::text(self.ui.ctx(), words, &self.font);
         self.put_button(id, label, true, whole)
     }
@@ -365,10 +411,7 @@ impl<'a> Pen<'a> {
         shortened: bool,
         whole: impl Fn() -> String,
     ) -> bool {
-        let spacing = self.ui.spacing();
-        let size = label.size() + 2.0 * spacing.button_padding;
-        let size = size.max(vec2(0.0, spacing.interact_size.y));
-        let Some(rect) = self.next(size) else {
+        let Some(rect) = self.next(self.around(&label)) else {
             return false;
         };
         let resp = self.ui.interact(rect, id, Sense::click());
@@ -376,17 +419,26 @@ impl<'a> Pen<'a> {
         if shortened {
             whole_tooltip(&resp, "whole", || Some(whole().into()));
         }
-        paint_button(self.ui, &resp, label);
+        paint_button(self.ui, &resp, label, self.primary);
         resp.clicked()
     }
 }
 
-/// Paints a framed button as egui's own.
-fn paint_button(ui: &Ui, resp: &Response, label: Arc<Galley>) {
+/// Paints a framed button as egui's own, or as a primary one ([`dialog_frame::primary_button`]) in its colours.
+///
+/// [`dialog_frame::primary_button`]: crate::app::dialog_frame::primary_button
+fn paint_button(ui: &Ui, resp: &Response, label: Arc<Galley>, primary: Option<&ChromeColors>) {
     let look = ui.style().interact(resp);
     let (rect, painter) = (resp.rect.expand(look.expansion), ui.painter());
-    let (fill, edge) = (look.weak_bg_fill, look.bg_stroke);
+    let (fill, edge, ink) = match primary {
+        None => (look.weak_bg_fill, look.bg_stroke, look.text_color()),
+        Some(c) => {
+            let lit = resp.hovered() || resp.has_focus();
+            let edge = if lit { c.accent_text } else { c.accent };
+            (c.accent, Stroke::new(EDGE_W, edge), c.accent_text)
+        }
+    };
     painter.rect(rect, look.corner_radius, fill, edge, StrokeKind::Inside);
     let at = resp.rect.center() - label.size() / 2.0;
-    painter.galley(at, label, look.text_color());
+    painter.galley(at, label, ink);
 }

@@ -359,6 +359,23 @@ pub fn outcome(
     }
 }
 
+/// What Open does for terminal `id`, in the list or not: `None` where `view`
+/// does not have it. `mine` is this window's workspace.
+pub(super) fn open_terminal(
+    id: TerminalId,
+    mine: Option<WorkspaceId>,
+    view: &OverviewView,
+    mode: WindowMode,
+) -> Option<Vec<Outcome>> {
+    let ws = view.workspaces.iter().find(|w| {
+        let tabs = w.tabs.iter().flat_map(|t| &t.terminals);
+        tabs.chain(&w.scratch_terminal).any(|t| t.view.id == id)
+    })?;
+    let here = mine == Some(ws.id);
+    let outcomes = reveal_terminal(id, ws.id, here, view, mine.is_some(), mode);
+    Some(outcomes)
+}
+
 fn reveal_terminal(
     id: TerminalId,
     ws: WorkspaceId,

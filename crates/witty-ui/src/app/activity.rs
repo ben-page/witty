@@ -18,7 +18,8 @@ use std::time::Duration;
 use egui::{Rect, Ui};
 use witty_protocol::{ServerMsg, TerminalId};
 
-use self::panel::{panel_ui, unix_ms_now};
+use self::panel::panel_ui;
+pub(super) use self::panel::unix_ms_now;
 use super::messages::panel::{Ask, PageFrame};
 use super::{ClientApp, Server};
 use crate::activity::{commands, has_agent, messages};
@@ -30,8 +31,7 @@ use crate::messages::PanelPage;
 mod output;
 mod panel;
 
-use output::OutputInput;
-pub(super) use output::{OutputCache, OutputId, message_text};
+pub(super) use output::{OutputCache, OutputId, OutputInput, message_text};
 
 /// How often a visible running row's time so far is redrawn.
 const RUNNING_TICK: Duration = Duration::from_secs(1);

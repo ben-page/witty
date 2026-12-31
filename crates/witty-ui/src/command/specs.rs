@@ -405,6 +405,8 @@ commands! {
     /// Manage workspace folders across windows.
     WorkspaceManager: "Workspace Manager…", Action::WorkspaceManager,
         |_| Some(Command::WorkspaceManager) => letter('a');
+    /// Show the messages between agents, a page of the Overview.
+    AgentMessages: "Agent Messages", Action::AgentMessages, |_| Some(Command::AgentMessages);
     /// Save terminal tabs and profile references.
     SaveLayout: "Save Layout…", Action::SaveLayout,
         |f| in_workspace(f,Command::SaveLayout) => letter('l');

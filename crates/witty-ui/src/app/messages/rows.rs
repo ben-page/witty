@@ -28,7 +28,7 @@ use crate::tabs::char_width;
 use crate::uncut::whole_tooltip;
 
 /// The size of a message's first line, in points.
-const HEAD_SIZE: f32 = 12.5;
+pub(super) const HEAD_SIZE: f32 = 12.5;
 /// The size of the Discard button's text, in points.
 const BUTTON_SIZE: f32 = 11.0;
 /// The space between the parts of a message's first line, in points.
@@ -39,6 +39,8 @@ const TEXT_GAP: f32 = 2.0;
 const GAP: f32 = 13.0;
 /// A list narrower than this gives the name a line of its own, in points.
 const NARROW: f32 = 220.0;
+/// The same where the time names the program too, in points.
+const NARROW_PAIR: f32 = 300.0;
 /// The space inside the Discard button, beside its text, in points.
 const BUTTON_PAD: f32 = 5.0;
 
@@ -53,10 +55,6 @@ pub(in crate::app) enum Viewpoint {
     /// From the agent in a terminal: "To" and "From" the other.
     Terminal(TerminalId),
     /// From outside: each message names who wrote it.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "a page of all conversations shows them")
-    )]
     Pair,
 }
 
@@ -422,7 +420,11 @@ impl Head {
                 format!("{to}{name}")
             })
         };
-        let narrow = width < NARROW;
+        let narrow = width
+            < match rows.viewpoint {
+                Viewpoint::Terminal(_) => NARROW,
+                Viewpoint::Pair => NARROW_PAIR,
+            };
         let beside_time = time.size().x + HEAD_GAP + state.size().x;
         let (name, state_below) = if narrow {
             (who(width - button_w), beside_time > width)
@@ -550,20 +552,30 @@ fn discard_button(
     resp
 }
 
-/// The time `at` as a message shows it: "9:58", with its date when that is not `today`'s, "28 Dec, 9:58", and its year
-/// when that differs too.
+/// The time `at` as a message shows it: "9:58", with its date ([`date_text`]) when that is not `today`'s: "28 Dec, 9:58".
 fn time_text(at: LocalTime, today: Option<LocalTime>) -> String {
     let time = format!("{}:{:02}", at.hour, at.minute);
+    match date_text(at, today) {
+        Some(date) => format!("{date}, {time}"),
+        None => time,
+    }
+}
+
+/// The time `at` where room is short: "9:58", or of another day than `today` only its date.
+pub(super) fn short_time_text(at: LocalTime, today: Option<LocalTime>) -> String {
+    date_text(at, today).unwrap_or_else(|| format!("{}:{:02}", at.hour, at.minute))
+}
+
+/// The date of `at` unless it is `today`'s: "28 Dec", with its year when that differs too.
+fn date_text(at: LocalTime, today: Option<LocalTime>) -> Option<String> {
     let date = |t: LocalTime| (t.year, t.month, t.day);
-    if today.is_none_or(|t| date(t) == date(at)) {
-        return time;
-    }
+    let today = today.filter(|&t| date(t) != date(at))?;
     let month = MONTHS.get(usize::from(at.month) - 1).unwrap_or(&"");
-    if today.is_some_and(|t| t.year == at.year) {
-        format!("{} {month}, {time}", at.day)
+    Some(if today.year == at.year {
+        format!("{} {month}", at.day)
     } else {
-        format!("{} {month} {}, {time}", at.day, at.year)
-    }
+        format!("{} {month} {}", at.day, at.year)
+    })
 }
 
 #[cfg(test)]
@@ -617,5 +629,8 @@ mod tests {
         assert_eq!(time_text(at, on(2026, 12, 29)), "28 Dec, 9:05");
         assert_eq!(time_text(at, on(2027, 12, 28)), "28 Dec 2026, 9:05");
         assert_eq!(time_text(at, None), "9:05");
+        assert_eq!(short_time_text(at, on(2026, 12, 28)), "9:05");
+        assert_eq!(short_time_text(at, on(2026, 12, 29)), "28 Dec");
+        assert_eq!(short_time_text(at, on(2027, 12, 28)), "28 Dec 2026");
     }
 }

@@ -245,26 +245,36 @@ fn note_ui(ui: &mut Ui, view: &MessagesView, colors: &ChromeColors, ask: &mut Op
             ui.label(why.as_str());
         }
         MessagesStateView::NeedsRestart { command, other_tab } => {
-            ui.label(
-                "This agent started before messages were turned on. Start it again to use them.",
-            );
-            // Never beside the agent: two processes would share its session.
-            ui.label(if *other_tab {
-                "Close this agent, then run this in another tab:"
-            } else {
-                "Exit this agent, then run this here:"
-            });
-            Frame::new()
-                .fill(colors.field)
-                .inner_margin(Margin::same(6))
-                .corner_radius(CornerRadius::same(4))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.label(RichText::new(command.as_str()).monospace());
-                });
-            if ui.button("Copy command").clicked() {
-                *ask = Some(Ask::Copy(command.to_string()));
-            }
+            restart_ui(ui, command, *other_tab, colors, ask);
         }
+    }
+}
+
+/// How to start an agent again that was running when messages were turned on: where to run `command`, and a button that
+/// copies it.
+pub(super) fn restart_ui(
+    ui: &mut Ui,
+    command: &str,
+    other_tab: bool,
+    colors: &ChromeColors,
+    ask: &mut Option<Ask>,
+) {
+    ui.label("This agent started before messages were turned on. Start it again to use them.");
+    // Never beside the agent: two processes would share its session.
+    ui.label(if other_tab {
+        "Close this agent, then run this in another tab:"
+    } else {
+        "Exit this agent, then run this here:"
+    });
+    Frame::new()
+        .fill(colors.field)
+        .inner_margin(Margin::same(6))
+        .corner_radius(CornerRadius::same(4))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new(command).monospace());
+        });
+    if ui.button("Copy command").clicked() {
+        *ask = Some(Ask::Copy(command.to_string()));
     }
 }

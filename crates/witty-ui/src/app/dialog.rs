@@ -66,6 +66,8 @@ pub(super) enum Dialog {
     Settings(Box<settings_dialog::SettingsDialog>),
     /// Global list of saved and running workspaces.
     WorkspaceManager(Box<super::workspace_manager::Manager>),
+    /// Every conversation between agents.
+    Messages(Box<super::messages::page::MessagesPage>),
     /// What the tab markers mean.
     TabMarkers,
     /// Version and license.

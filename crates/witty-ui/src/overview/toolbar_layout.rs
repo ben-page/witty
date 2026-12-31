@@ -1,4 +1,4 @@
-//! Keep the three tabs, search, Show and Close on one row when possible.
+//! Keep the four tabs, search, Show and Close on one row when possible.
 //! On narrower sheets search and Show move below the tabs. Reserve Show's
 //! slot on Activity too, so switching tabs never moves the list.
 
@@ -7,8 +7,8 @@ use egui::{Rect, pos2, vec2};
 /// The width kept for the Close button, in points. This and the other widths
 /// are the controls' own, in the chrome's font and style, rounded up.
 pub(crate) const CLOSE_W: f32 = 57.0;
-/// The three tabs with the standard button padding.
-pub(crate) const GROUP_W: f32 = 250.;
+/// The four tabs with the standard button padding.
+pub(crate) const GROUP_W: f32 = 336.;
 /// The Show button's width, in points: its longest label's.
 pub(crate) const SHOW_W: f32 = 154.0;
 /// The search box's least width on one row, in points.
@@ -64,7 +64,9 @@ pub(crate) fn parts(area: Rect) -> ToolbarParts {
     };
     let width = area.width();
     let rows = rows(width);
-    let group = at(0, area.left(), GROUP_W.min(width));
+    // On two rows the tabs share theirs with Close, and get narrower for it.
+    let beside = if rows == 2 { GAP + CLOSE_W } else { 0.0 };
+    let group = at(0, area.left(), GROUP_W.min(width - beside));
     let close = at(u8::from(rows == 3), area.right() - CLOSE_W, CLOSE_W);
     let search = match rows {
         1 => at(

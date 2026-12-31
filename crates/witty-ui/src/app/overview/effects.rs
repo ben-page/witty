@@ -1,10 +1,13 @@
 //! The Overview overlay's effects carried out: what it asks the window for, its layout kept
 //! for the next window, and its dialog shown as one of the window's own.
 
-use witty_protocol::{ClientMsg, CloseTarget, KeyCode, KeyEvent, KeyName, TerminalId};
+use witty_protocol::{
+    ClientMsg, CloseTarget, KeyCode, KeyEvent, KeyName, OverviewRequest, TerminalId,
+};
 
 use super::super::{ClientApp, Confirmed, Dialog, PasteFrom, WindowTarget};
 use crate::command::Command;
+use crate::overview::GroupBy;
 use crate::overview::dialogs::OverviewDialog;
 use crate::overview::overlay::{Effect, OverviewState};
 use crate::paste_check::PasteKind;
@@ -122,6 +125,56 @@ impl ClientApp {
     pub(super) fn finish_preview(&mut self, term: TerminalId, releases: Vec<KeyEvent>) {
         self.release_preview_keys(term, releases);
         self.leave_preview_focus(term);
+    }
+
+    /// Closes a page that takes the whole sheet, and the Overview with it.
+    pub(in crate::app) fn close_sheet(&mut self) {
+        self.close_dialog();
+        self.close_overlay(false);
+    }
+
+    /// From a page that takes the whole sheet to the list grouped by `group`.
+    pub(in crate::app) fn sheet_to_list(&mut self, group: GroupBy) {
+        self.close_answered_dialog();
+        if self.overview.is_none() {
+            self.open_overview(OverviewRequest::Show);
+        }
+        if let Some(ov) = &mut self.overview {
+            ov.select_tab(group);
+        }
+        self.refresh_overview();
+        self.ctx.request_repaint();
+    }
+
+    /// From another page that takes the whole sheet to the messages.
+    pub(in crate::app) fn sheet_to_messages(&mut self) {
+        self.close_answered_dialog();
+        self.open_messages();
+    }
+
+    /// From a page that takes the whole sheet to terminal `term`: as Open on its row in the
+    /// list, and the Overview closes also where it would stay (the terminal is shown elsewhere).
+    pub(in crate::app) fn sheet_to_terminal(&mut self, term: TerminalId) {
+        self.close_answered_dialog();
+        let mine = self.mirror.workspace().map(|w| w.id);
+        let mode = self.settings.get().workspaces.window_mode;
+        let opened = self
+            .overview
+            .as_mut()
+            .is_some_and(|ov| ov.open_terminal(term, mine, mode));
+        if opened {
+            self.overview_effects();
+        } else {
+            // The server knows where it is.
+            self.reveal_with_token(Bring::Terminal(term));
+            if !self.has_workspace() {
+                self.close_after_reveal();
+            }
+        }
+        if self.has_workspace() && self.overview.is_some() {
+            self.close_overlay(false);
+        }
+        self.ctx.request_repaint();
     }
 
     /// Shows the overlay's dialog as one of the window's own (so the rename,

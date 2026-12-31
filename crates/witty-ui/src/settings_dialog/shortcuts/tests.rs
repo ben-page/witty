@@ -112,6 +112,7 @@ fn every_action_is_in_one_group() {
             Action::GoToLastTab,
             Action::TabStyleWrap,
             Action::TabStyleScroll,
+            Action::AgentMessages,
         ]
     );
 }

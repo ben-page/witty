@@ -176,6 +176,9 @@ impl OverviewState {
             Some(Tab::Manage) => {
                 self.push_effect(Effect::RunAction(witty_config::Action::WorkspaceManager));
             }
+            Some(Tab::Messages) => {
+                self.push_effect(Effect::RunAction(witty_config::Action::AgentMessages));
+            }
             None => {}
         }
         if t.show {

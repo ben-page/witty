@@ -16,6 +16,10 @@ pub(crate) struct Segmented {
     pub(crate) picked: Option<usize>,
     /// The selected segment's rect.
     pub(crate) current: Option<Rect>,
+    /// The selected segment's id, to give it the keyboard.
+    pub(crate) current_id: Option<egui::Id>,
+    /// The index of the segment with the keyboard focus.
+    pub(crate) focused: Option<usize>,
 }
 
 /// A segmented control: each of `names` in a field's trough and border, the
@@ -53,6 +57,8 @@ pub(crate) fn segmented(
                 let mut drawn = Segmented {
                     picked: None,
                     current: None,
+                    focused: None,
+                    current_id: None,
                 };
                 for (i, &name) in names.iter().enumerate() {
                     let selected = now == Some(i);
@@ -61,8 +67,10 @@ pub(crate) fn segmented(
                     let resp = ui.add_enabled(off.is_none(), segment);
                     if selected {
                         drawn.current = Some(resp.rect);
+                        drawn.current_id = Some(resp.id);
                     }
                     if resp.has_focus() {
+                        drawn.focused = Some(i);
                         focus_edge(ui, &resp, selected, colors);
                     }
                     let resp = match off {
