@@ -164,37 +164,40 @@ command palette, or with a shortcut of your own (`agent_messages`, see [Keyboard
 **Waiting** beside a message means that the other agent has not been told about it yet, **Notified** that it has, and
 **Read** that it has read it. **Discard** takes back a message that is not read. **Not delivered** comes with the reason.
 
-Claude Code and Codex also have messages of their own between sessions. Witty doesn't show, count or stop those.
+Claude Code and Codex also have tools of their own for messages between sessions: `SendMessage` in Claude Code and
+`send_message_to_thread` in Codex. Witty doesn't show, count or stop what is sent with those.
 
-A Claude Code session whose last turn ended with an error, such as a lost sign-in, isn't told about new messages. They
-stay at **Waiting** until you write to it and a turn ends normally, or until it starts again.
+A Claude Code session whose last turn ended with an error, such as a lost sign-in, isn't told about new messages. After
+about 10 seconds the Messages page lists it with "It isn't waiting for messages". What was sent to it stays at
+**Waiting** until you write to it and a turn ends normally, or until it starts again.
 
 ### Turning messages on and off
 
-Click **Claude Code: Off** or **Codex: Off** at the bottom of the Messages page. Witty also offers it by itself, once for
-each kind, when two of these agents are open. A dialog shows the exact command Witty runs and the exact text it adds to a
-settings file. Nothing changes until you choose **Add**. The button says **On** a few seconds later.
+Click **Claude Code: Off** or **Codex: Off** at the bottom of the Messages page. Witty also offers it by itself, once
+for each kind, when two of these agents are open. A dialog shows the exact command Witty runs and the exact text it adds
+to a settings file. Nothing changes until you choose **Add**. The button says **Turning on…** while Witty works, and
+**On** a few seconds later. If the settings file exists, a backup is saved next to it first.
 
 | | Claude Code | Codex |
 |---|---|---|
 | Command | `claude mcp add --scope user witty …` | `codex mcp add witty …` |
 | Settings | A hook that waits for messages, on `SessionStart` and `Stop`, and permission for the four tools `list_agents`, `send_message`, `reply_to_message` and `read_messages`, in `~/.claude/settings.json` | None |
 
-**Sessions that are already open.** A Claude Code session that was open before has to start again to get the tools. Codex
-sessions get them at once if Codex's shared server is running, and have to start again if not. The Messages page lists
-each one that has to, and **Show how** shows the command, such as `claude --resume=<id>`, which keeps the conversation:
+**Sessions that are already open.** A Claude Code session that was open before has to start again to get the tools.
+Codex sessions get them at once if Codex's shared server is running, and have to start again if not. The Messages page
+lists each one that has to, and **Show how** shows the command, such as `claude --resume=<id>`, which keeps the
+conversation, or `claude` alone if nothing was said in it yet:
 
 - **Exit this agent, then run this in the same tab:** for an agent that you typed in a shell.
 - **Close this agent, then run this in another tab:** for one from a profile, whose tab closes with it.
-- If Claude Code answers "No conversation found", nothing was said in that session yet. Run `claude`.
 
 **The other answers.** **Not now** stops the offers until the Witty server restarts, and **Never** stops them for good.
 The buttons on the Messages page still work after both. These answers have nothing to do with the ones about activity
 updates.
 
-**Turning them off** stops all messages of that kind of agent at once. Then Witty removes what it added, and leaves your
-own hooks, permissions and MCP servers as they are. A permission you already had for one of the tools stays. If something
-can't be removed, a notice says what is left.
+**Turning them off** stops all messages of that kind of agent at once. Then Witty removes what it added, while the
+button says **Turning off…**, and leaves your own hooks, permissions and MCP servers as they are. A permission you
+already had for one of the tools stays. If something can't be removed, a notice says what is left.
 
 **When it doesn't work, or Witty asks again:**
 
@@ -204,8 +207,11 @@ can't be removed, a notice says what is left.
 - If Witty stops in the middle, the next start keeps messages off, removes what was added as far as it can, and tells
   you once. An upgrade of Witty can't begin while an agent is being set up; try it again in a moment.
 - Witty asks again if what it set up no longer matches: after it was moved to another folder, for example, or if you
-  removed its hook or permissions from `~/.claude/settings.json`. Messages are off until you answer. After **Never** it
-  doesn't ask. After **Not now**, messages stay off but Witty's entry stays in the agent's configuration.
+  removed its hook or permissions from `~/.claude/settings.json`. The dialog then says that messages were on, and
+  also why you are asked if Witty still knows it. Messages are off until you answer. After **Never** it doesn't ask.
+  After **Not now**, messages stay off but Witty's entry stays in the agent's configuration.
+- If Witty can't read its saved messages when it starts, a notice says so. It may have forgotten what you stopped or
+  turned off, so it asks you before any two agents go on.
 
 ### Before you turn them on
 

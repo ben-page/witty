@@ -48,8 +48,10 @@ what is saved each workspace's, tab's and terminal's id, which every restore kee
   that made it (`handed_over_by`, its pid and start time), which no other save does and only the new server looks at. If
   the file does not name the server it took over from, the last save failed, took longer than `MESSAGES_WAIT` or was
   never made. The new server then goes on with that older copy, or with what it read at its start if the file cannot be
-  read, and every two agents ask the user before their next message, for a No may be missing there. No file means no
-  messages, and nobody is asked. `Released` says nothing of this, since its form is frozen.
+  read, and every two agents ask the user before their next message, for a No may be missing there. No file, or one
+  with nothing in it, means no messages, and nobody is asked. A click of the user's that waited for the upgrade to end
+  and keeps agents from exchanging messages (Stop, Off, Discard, Never) is carried out before the last save; one that
+  allows more is dropped, as every other held command. `Released` says nothing of this, since its form is frozen.
   Waiting agents connect again, and a tool's call tries again for 5 s, also on `not_seen`, the answer until the agent
   host has found the agent in the caller's terminal. An upgrade that aborts after the socket was closed has the old
   server's takeover thread open it again.
@@ -63,8 +65,8 @@ what is saved each workspace's, tab's and terminal's id, which every restore kee
   (step 4), and the new window offers End Old Terminals… (Restart Now…'s stop and start, after a confirmation listing
   the terminals) and Keep Old Build.
 - **Input typed or pasted that a terminal took before the upgrade began is never cut off; what reaches the old server
-  once it has begun is held, replayed after an abort and dropped on success (#510).** The old server first tells
-  every window `Upgrading`, so each shows the overlay while it waits, and writes the mouse releases owed for presses
+  once it has begun is held, replayed after an abort and dropped on success (#510), but for clicks that
+  keep agents from exchanging messages (#136).** The old server first tells every window `Upgrading`, so each shows the overlay while it waits, and writes the mouse releases owed for presses
   already lost. It then waits for every terminal's writer to have written the input it holds
   (`TerminalIo::input_waiting`), pauses the readers, and waits for the writers again, for anything queued while a
   reader parked; both waits share one deadline. Waiting before the pause lets a program that blocks on writing its
@@ -590,3 +592,5 @@ A new build keeps reading what an older build writes; each item changes only by 
   `TAKEOVER_STATE_WAIT` from `Ready` to `Released`"; added the messages' `STORE_WAIT` to the New server item and to the
   Keeper item's sum, which was 44 s. Why: a message or a user's No between the new server's start and `Released`
   would have been lost.
+- 2026-12-31 (#136). Decision, the item on input during an upgrade: added the exception for clicks that keep agents from
+  exchanging messages. Why: a Stop, Off or Never clicked just before the overlay came up was dropped without a word.

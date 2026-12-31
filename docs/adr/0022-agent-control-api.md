@@ -81,6 +81,11 @@ agent status and knows each agent's session (ADR-0019), so it is the natural own
 
 ## Revisions
 
+- 2026-12-31 (#136). Decision: added "**What cannot be told counts as "no".**" and "**One change of an agent's
+  configuration at a time, and the user's latest answer wins.**" Why: the change is made by several commands and one
+  file write, so it can fail or be cut off between them, and an answer can come while it runs or be lost in an upgrade.
+  Without these rules messages could be on although the user had said no, or an entry of Witty's could stay behind
+  unseen.
 - 2026-12-31 (#19, #799). Decision, replaced: "**Messaging between open agents comes first.** Starting agents follows on
   the same API."; "A `witty agent …` CLI follows with v2 CLI control."; "**For starting agents:**". Alternatives: added
   the general control CLI. Consequences, removed: "The v2 CLI and the new-agent dialog reuse the API." Why: the owner cut

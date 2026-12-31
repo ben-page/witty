@@ -94,7 +94,8 @@ because Claude's message format is undocumented. Revisit the Claude half if Anth
 so that all exchanges are in one place with one limit: Claude's docs say two sessions replying slowly "can exchange
 thousands of messages without a prompt from you". Witty cannot see or limit messages sent with Claude's own tool. The
 MCP server's instructions ask agents to use Witty's tools for agents in Witty's list, and nothing enforces it.
-Denying `SendMessage` would, but it also breaks messages to subagents, so Witty does not propose it.
+Denying `SendMessage` would, but it also breaks messages to subagents, so Witty does not propose it. The same holds for
+Codex's own `send_message_to_thread`: Witty can neither see nor limit what is sent with it.
 
 ## 5. Messaging
 
@@ -187,11 +188,11 @@ The result itself starts with this line, because Codex's reviewer sees tool resu
 - Witty counts messages between each pair of agents, in both directions. After **6** the pair pauses (owner's decision,
   2026-12-30).
 - **The session asks the user.** The next send opens a dialog in the sender's terminal (`elicitation/create`):
-  ""Encounters" and "Level map" have exchanged 6 messages without you. Let them continue?" Agents choose these names, so
+  `"Encounters" and "Level map" have exchanged 6 messages without you. Let them continue?` Agents choose these names, so
   each is in quotation marks. The answer comes from the user, never from the model.
   - **After an upgrade or a fault that may have lost a No,** every pair asks before its next message, whatever the limit
-    is changed to: "Witty may have lost your last answer about messages between "Encounters" and "Level map". Let
-    them continue?"
+    is changed to: `Witty may have lost your last answer about messages between "Encounters" and "Level map". Let
+    them continue?`
   - **The form has one field,** `continue`, with No and Yes, and opens on No. Codex accepts a form without fields by itself when its
     approvals are bypassed. Only `accept` with Yes continues.
   - **Yes** sends the message and starts the count again.
@@ -218,8 +219,8 @@ The owner chose both places from mockups on 2026-12-30. They share one feed and 
 Both show each message's full text, time and state: waiting, notified, read, not sent yet, or not delivered with the
 reason. Actions:
 
-- **Stop** a pair and **Allow** it again, **Discard** an unread message, and go to either terminal. A paused pair is
-  continued in the terminal that asks, so both places lead there and have no second way to answer.
+- **Stop** a pair and **Allow** it again, **Discard** an unread message. A paused pair is continued in the
+  terminal that asks, so both places have a button that goes there, and no second way to answer.
 - **Turn messages off for one terminal,** in the panel. It then leaves the list, and sending to it fails.
 - **Turn messages on or off for a kind of agent,** on the Overview page.
 
@@ -234,8 +235,8 @@ Can your map say which doors close?
 [Stop messages with Level map]
 ```
 
-Messages are saved in Witty's state folder, readable only by the user, so an upgrade or a crash loses none. Witty keeps
-the newest 500.
+Messages are saved in Witty's state folder, readable only by the user. An upgrade loses none. A crash can lose what the
+last save had not written. Witty keeps the newest 500.
 
 ### 5.7 How a session gets the tools
 
@@ -244,22 +245,23 @@ An agent needs two things: the MCP server, to list, send and read, and a way to 
 | Session | What Witty does |
 |---|---|
 | Claude Code started after consent, typed by hand or from a profile | Finds both in the user's own settings |
-| Claude Code typed by hand, already running at consent | Picks up the hooks on its next turn, but **needs one restart for the tools:** exit, then `claude --resume=<id>`. The conversation is kept |
+| Claude Code typed by hand, already running at consent | Picks up the hooks on its next turn, but **needs one restart for the tools:** exit, then `claude --resume=<id>`. The conversation is kept. If nothing was said yet there is none to resume, and the command is `claude` |
 | Claude Code from a profile, already running at consent | **Needs a restart in another tab:** close it, then run `claude --resume=<id>` in a shell tab. The agent replaced its shell, so exiting ends the terminal, and Recently closed starts a profile's program afresh |
 | Codex, however it was started, on the shared server | Finds the server in `config.toml`. Witty asks the running server to reload its MCP servers, so open threads get it without a restart |
 | Codex off the shared server and already running | Needs one restart: `codex resume <id>` |
 
 - **Messaging is off until the user turns it on, once per kind of agent,** in its own dialog. It is separate from the
   question about activity hooks, so refusing messages leaves those alone, and the answer is saved separately. A profile
-  needs nothing of its own, since turning it on changes the user's settings. The Overview's Messages page turns it off
-  again.
+  needs nothing of its own, since turning it on changes the user's settings. Witty offers it by itself, once for
+  each kind, when two of these agents are open. The Overview's Messages page turns it on and off too.
 - **The dialog shows every change:** the text added to a settings file, and the exact command it will run. ADR-0019's
   stamp, backup and undo cover the file. The vendor's command writes its own file, so Witty instead reads the entry back.
   The command runs first. If the settings change then fails, Witty removes the entry and says so.
-- **Claude Code:** the hooks and permissions go in `settings.json`. Witty's merge keeps one Witty hook per event and
-  knows only `hooks` today, so it has to learn the second hook on `SessionStart` and `Stop`, and the permission list. The
-  server is added by running `claude mcp add --scope user`, not by editing `~/.claude.json`, which every running Claude
-  rewrites.
+- **Claude Code:** the hooks and permissions go in `settings.json`. Witty's merge knows the second hook on
+  `SessionStart` and `Stop`, and the permission list. The server is added by running `claude mcp add --scope user`, not
+  by editing `~/.claude.json`, which every running Claude rewrites.
+- **How a change is made and undone** (the check of a stored yes at a start, a change that was cut off, one change at a
+  time) is in [ADR-0022](../../adr/0022-agent-control-api.md).
 - **Codex:** `codex mcp add`. Never `-c`, even for a profile (§3). This drops the earlier "given per process" rule for
   Codex.
 - **Codex needs no permission rule:** it does not ask for a tool whose `readOnlyHint`, `destructiveHint` and `openWorldHint` are all false,
@@ -296,13 +298,16 @@ servers neither that variable nor `XDG_RUNTIME_DIR`** (source of 0.180.0), so fo
 
 ## 6. When things go wrong
 
-- **Nobody answers the question:** neither client gave up (18 minutes in Claude, 30 in Codex). It stays open until answered, the call is
-  cancelled or the connection ends. Witty then withdraws it (`notifications/cancelled`), and the next send asks again.
+- **Nobody answers the question:** neither client gave up (18 minutes in Claude, 30 in Codex). It stays open until
+  answered, the call is cancelled or the connection ends. Witty then withdraws it (`notifications/cancelled`), and the
+  next send asks again. Whether Codex then closes its dialog is not measured (§9).
 - **The receiver closes** with unread messages: they become "not delivered", and the sender is told through its own
   messages.
 - **The sender closes:** its message stays readable. A reply fails with that reason.
 - **`codex queue` fails or times out:** one retry, then "not delivered" with Codex's error.
-- **No waiter for a Claude session:** the message waits, and the next hook to connect gets it at once.
+- **No waiter for a Claude session:** the message waits, and the next hook to connect gets it at once. This is so after a
+  turn that ended with an error, for which Claude runs no `Stop` hook. Once such a session has been idle for 10 seconds,
+  Witty shows with it that it isn't waiting for messages.
 - **The user interrupts Codex with Esc:** its source shows that an interrupted thread does not start queued messages
   until another turn completes. The view shows "notified", not "read".
 - **Witty is removed:** hooks do nothing, as today. The MCP entries fail to start until the user removes them. The user
@@ -361,6 +366,7 @@ Replies carry content, not server-side paths, so a remote client (#137) can use 
 - Claude Code with `--dangerously-skip-permissions`: whether the question reaches the user.
 - `config/mcpServer/reload` on a shared server with a real model mid-turn. A scripted model was not disturbed.
 - Hooks added to the user's own `settings.json` in a running Claude. Tested with a project's settings file.
+- Withdrawing the question in Codex (`notifications/cancelled`): whether its dialog closes.
 - macOS and Windows.
 
 ## 10. Later
