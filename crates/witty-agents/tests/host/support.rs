@@ -311,6 +311,25 @@ pub(crate) fn start_boxed(
     procs: Box<dyn ProcessLookup>,
     cfg: AgentHostConfig,
 ) -> Host {
+    start_all(
+        adapters,
+        store,
+        hook_socket,
+        procs,
+        cfg,
+        HostMessaging::off(),
+    )
+}
+
+/// The same, with `messaging`.
+pub(crate) fn start_all(
+    adapters: Vec<Arc<dyn AgentAdapter>>,
+    store: Box<dyn ConsentStore>,
+    hook_socket: Option<PathBuf>,
+    procs: Box<dyn ProcessLookup>,
+    cfg: AgentHostConfig,
+    messaging: HostMessaging,
+) -> Host {
     let (tx, rx) = unbounded();
     let host = AgentHost::start(
         adapters,
@@ -319,7 +338,7 @@ pub(crate) fn start_boxed(
         Arc::new(ChanSink(tx)),
         procs,
         cfg,
-        HostMessaging::off(),
+        messaging,
     )
     .unwrap();
     Host {

@@ -199,13 +199,14 @@ pub(super) fn allowed(store: &dyn ConsentStore) -> Vec<AdapterId> {
         .collect()
 }
 
-/// Keeps in `store` that the user turned messages off for `id`.
+/// Keeps in `store` that the user turned messages off for `id`, unless they are off there.
 fn remember_off(store: &dyn ConsentStore, id: &AdapterId) -> Result<(), StoreError> {
     let mut answers = store.load()?;
-    match answers.iter_mut().find(|(a, _)| a == id) {
-        Some((_, state)) => *state = ConsentState::Never,
-        None => answers.push((id.clone(), ConsentState::Never)),
-    }
+    let on = |(a, state): &&mut (AdapterId, ConsentState)| a == id && *state == ConsentState::Added;
+    let Some((_, state)) = answers.iter_mut().find(on) else {
+        return Ok(());
+    };
+    *state = ConsentState::Never;
     store.save(&answers)
 }
 
@@ -231,13 +232,22 @@ impl HostThread {
 
     /// The user turned messages on or off for the agents of `id`. Nothing here can turn them on: that changes the
     /// agent's settings, which the user has to see and allow first.
+    ///
+    /// Off is saved whenever the store says otherwise, also if they were off here: the last save may have failed. The
+    /// wakes that wait are dropped without a word, as the server forgets them when it hears that messages are off.
     pub(super) fn set_messaging(&mut self, id: &AdapterId, on: bool) {
-        let Some(a) = self.adapters.iter().find(|a| a.id == *id) else {
+        let Some(index) = self.adapters.iter().position(|a| a.id == *id) else {
             tracing::warn!(adapter = %id, "messages for an unknown adapter ignored");
             return;
         };
-        if !on && self.messaging_on.contains(id) {
+        let a = &self.adapters[index];
+        if !on {
             self.messaging_on.retain(|other| other != id);
+            let terminals = &self.terminals;
+            self.wakes.waiting.retain(|j| {
+                let named = terminals.get(&j.terminal).and_then(|t| t.named.as_ref());
+                named.is_none_or(|n| n.adapter != index)
+            });
             if let Err(e) = remember_off(&*self.messaging_consent, id) {
                 tracing::warn!(adapter = %id, error = %e, "messages turned off, but not saved");
                 self.sink.event(AgentEvent::Notice(format!(
@@ -306,14 +316,20 @@ impl HostThread {
         }
     }
 
-    /// Starts the command of `job` if its session is still there.
+    /// Starts the command of `job` if its session is still there and messages are on for its agent.
     fn try_wake(&mut self, job: Job) {
         match self.aim(&job) {
             Aim::Gone => {}
             Aim::OtherSession => {
                 self.wake_failed(job, "its session changed in the meantime".to_owned());
             }
-            Aim::There { adapter, process } => self.start_wake(job, adapter, process),
+            Aim::There { adapter, process } => {
+                let a = &self.adapters[adapter];
+                // Turned off since it was asked for: the server forgets it too.
+                if a.messaging.is_none() || self.messaging_on.contains(&a.id) {
+                    self.start_wake(job, adapter, process);
+                }
+            }
         }
     }
 

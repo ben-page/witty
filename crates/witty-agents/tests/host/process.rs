@@ -1,8 +1,10 @@
 //! Which process a terminal's agent is, as the server is told: it checks callers against it and follows an agent by it.
 
-use witty_agents::{AgentCmd, CLAUDE_CODE_ID};
+use std::sync::{Arc, Mutex};
+
+use witty_agents::{AgentCmd, CLAUDE_CODE_ID, GenericAdapter, HostMessaging};
 use witty_core::messaging::AgentProcess;
-use witty_core::{AdapterId, AgentEvent, ForegroundProcess};
+use witty_core::{AdapterId, AgentEvent, ConsentState, ForegroundProcess};
 
 use crate::support::*;
 
@@ -61,10 +63,21 @@ fn agent_in_front(h: &Host) {
 
 /// A bash with claude as its child, and claude in front of terminal 1; its events so far are taken.
 fn running(fx: &Fixture) -> (FakeProcs, Host) {
+    running_with(fx, HostMessaging::off())
+}
+
+fn running_with(fx: &Fixture, messaging: HostMessaging) -> (FakeProcs, Host) {
     let p = procs("claude");
     p.put(process(SHELL, "bash"));
     p.spawn(SHELL, agent(1));
-    let h = fx.start(&MemStore::default(), None, p.clone());
+    let h = start_all(
+        vec![Arc::new(fx.adapter()), Arc::new(GenericAdapter::new())],
+        Box::new(MemStore::default()),
+        None,
+        Box::new(p.clone()),
+        SHORT,
+        messaging,
+    );
     h.claude_in(1);
     let seen = h.collect_until("the session", |e| session(e, "s-1"));
     let seen = who(seen);
@@ -150,7 +163,12 @@ fn a_status_app_names_no_process() {
 #[test]
 fn an_agent_with_no_way_to_be_woken_fails_a_wake() {
     let fx = fixture();
-    let (_p, h) = running(&fx);
+    let on = (AdapterId::new(CLAUDE_CODE_ID).unwrap(), ConsentState::Added);
+    let messaging = HostMessaging {
+        consent: Box::new(MemStore(Arc::new(Mutex::new(vec![on])))),
+        ..HostMessaging::off()
+    };
+    let (_p, h) = running_with(&fx, messaging);
     h.send(AgentCmd::Wake {
         terminal: t(1),
         session: witty_core::AgentSessionId::new("s-1").unwrap(),

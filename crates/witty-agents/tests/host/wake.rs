@@ -96,7 +96,9 @@ fn rig_with(env: &[(&str, &str)]) -> Rig {
     let procs = procs("bash");
     let (tx, runs) = unbounded();
     let codex = CodexAdapter::new(Some(dir.path().into()));
+    let on = (AdapterId::new("codex").unwrap(), ConsentState::Added);
     let messaging = HostMessaging {
+        consent: Box::new(MemStore(Arc::new(Mutex::new(vec![on])))),
         runner: Arc::new(Asks(tx)),
         env: env
             .iter()
@@ -564,8 +566,13 @@ type Answers = Arc<Mutex<Vec<(AdapterId, ConsentState)>>>;
 /// A host for both kinds with the answers `items`, which it can change.
 fn wished(items: Vec<(AdapterId, ConsentState)>) -> (Host, Answers) {
     let answers = Arc::new(Mutex::new(items));
+    (wished_with(Box::new(MemStore(answers.clone()))), answers)
+}
+
+/// A host for both kinds with the answers in `consent`.
+fn wished_with(consent: Box<dyn ConsentStore>) -> Host {
     let messaging = HostMessaging {
-        consent: Box::new(MemStore(answers.clone())),
+        consent,
         ..HostMessaging::off()
     };
     let claude = ClaudeCodeAdapter::new(ClaudeConfig {
@@ -576,7 +583,7 @@ fn wished(items: Vec<(AdapterId, ConsentState)>) -> (Host, Answers) {
         vec![Arc::new(claude), Arc::new(CodexAdapter::new(None))];
     let mut h = start_messaging(adapters, messaging, procs("bash"), SHORT);
     h.barrier();
-    (h, answers)
+    h
 }
 
 #[test]
@@ -602,6 +609,86 @@ fn messages_turned_off_stay_off() {
         [("codex".into(), false)]
     );
     assert!(answers.lock().unwrap().is_empty());
+}
+
+/// The wakes that wait for their turn go with the kind's messages, and what a running command is for is not tried again.
+#[test]
+fn messages_turned_off_end_the_wakes_of_that_kind() {
+    let mut r = rig();
+    r.codex_in(1, codex(1), "one", FIRST);
+    r.wake(1, FIRST);
+    let first = r.run();
+    r.wake(1, FIRST);
+    r.host.send(wish("codex", false));
+    r.host.barrier();
+    first.succeeds();
+    assert_eq!(r.taken().2, 1);
+    r.nothing_more();
+}
+
+#[test]
+fn a_failed_wake_is_not_tried_again_once_messages_are_off() {
+    let mut r = rig();
+    r.codex_in(1, codex(1), "one", FIRST);
+    r.wake(1, FIRST);
+    let first = r.run();
+    r.host.send(wish("codex", false));
+    r.host.barrier();
+    first.fails("busy");
+    r.nothing_more();
+    // The server may have asked for this one before it heard.
+    r.wake(1, FIRST);
+    r.nothing_more();
+}
+
+/// A store whose first `fails` saves fail.
+struct Failing {
+    answers: Answers,
+    fails: Mutex<u32>,
+}
+
+impl ConsentStore for Failing {
+    fn load(&self) -> Result<Vec<(AdapterId, ConsentState)>, StoreError> {
+        Ok(self.answers.lock().unwrap().clone())
+    }
+    fn save(&self, items: &[(AdapterId, ConsentState)]) -> Result<(), StoreError> {
+        let mut fails = self.fails.lock().unwrap();
+        if *fails > 0 {
+            *fails -= 1;
+            return Err(StoreError::Corrupt("the disk is full".into()));
+        }
+        *self.answers.lock().unwrap() = items.to_vec();
+        Ok(())
+    }
+}
+
+/// "Off" is the user's No. When it could not be saved they are told, and saying it again saves it.
+#[test]
+fn off_is_saved_by_a_later_wish_when_the_first_save_failed() {
+    let codex = AdapterId::new("codex").unwrap();
+    let answers = Arc::new(Mutex::new(vec![(codex.clone(), ConsentState::Added)]));
+    let store = Failing {
+        answers: answers.clone(),
+        fails: Mutex::new(2),
+    };
+    let mut h = wished_with(Box::new(store));
+    let mut off = || {
+        h.send(wish("codex", false));
+        let told = h.barrier();
+        let notices = told.iter().filter(|e| matches!(e, AgentEvent::Notice(_)));
+        let on = told
+            .iter()
+            .any(|e| matches!(e, AgentEvent::Messaging { on: true, .. }));
+        (on, notices.count())
+    };
+    assert_eq!(off(), (false, 1));
+    assert_eq!(off(), (false, 1), "it still says yes there");
+    assert_eq!(
+        *answers.lock().unwrap(),
+        [(codex.clone(), ConsentState::Added)]
+    );
+    assert_eq!(off(), (false, 0));
+    assert_eq!(*answers.lock().unwrap(), [(codex, ConsentState::Never)]);
 }
 
 /// Turning them on takes the user's yes to a change of the agent's settings, which a wish is not.
