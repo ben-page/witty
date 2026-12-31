@@ -48,6 +48,14 @@ impl Mailbox {
             })
     }
 
+    /// The two agents that question `q` is about, sender first, until its dialog is forgotten: also when its message has
+    /// failed since. Ask for them when they are needed, as an agent that is joined to another changes its id.
+    #[must_use]
+    pub fn asked_about(&self, q: QuestionId) -> Option<(PartyId, PartyId)> {
+        let dialog = self.dialogs.iter().find(|d| d.id == q)?;
+        Some((dialog.from, dialog.to))
+    }
+
     pub(super) fn is_held(&self, d: &Dialog) -> bool {
         self.message(d.message)
             .is_some_and(|m| m.state == Delivery::NotSent)
