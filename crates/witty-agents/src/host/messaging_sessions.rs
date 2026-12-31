@@ -7,6 +7,7 @@ use super::messaging_consent::NoQuestion;
 use super::terminal::Terminal;
 use super::{HostThread, Registered};
 use crate::guard::guarded;
+use crate::mcp_entry::is_server;
 
 impl HostThread {
     /// The process of the agent of `id` that was opened last.
@@ -134,8 +135,8 @@ impl HostThread {
         }
     }
 
-    /// Whether the process of `a` that started at `start_ticks` began before messages were turned on, and nothing gave
-    /// it what it needs since.
+    /// Whether the process of `a` that started at `start_ticks` began before messages were turned on, and has not what it
+    /// needs: nothing gave it that since, and it has none from an earlier time that they were on.
     fn is_too_old(&self, a: &Registered, pid: u32, start_ticks: u64) -> bool {
         let answer = self.messages.answer(&a.id);
         let Some(answer) = answer.filter(|_| self.messages.on(&a.id)) else {
@@ -156,6 +157,15 @@ impl HostThread {
                 .flatten()
                     == Some(true)
             });
-        !reached
+        !reached && !self.runs_our_server(&a.id, pid)
+    }
+
+    /// Whether Witty's MCP server for `id` runs as a child of process `pid`, which has the tools then. An agent keeps the
+    /// server that it started with, also once the entry is gone from its configuration.
+    fn runs_our_server(&self, id: &AdapterId, pid: u32) -> bool {
+        let children = self.processes.children(pid).into_iter();
+        children
+            .filter_map(|c| self.processes.foreground(c))
+            .any(|p| is_server(&p.argv, id.as_str()))
     }
 }

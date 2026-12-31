@@ -37,7 +37,10 @@ pub(super) use state::Messages;
 use super::Router;
 use super::takeover::server_process;
 use crate::view::{ViewInputs, terminal_title};
-use replies::{Refusal, agent_row, message_row, question, question_after_a_loss, state_word};
+use feed::{Hindrance, restart};
+use replies::{
+    Refusal, agent_row, message_row, needs_restart, question, question_after_a_loss, state_word,
+};
 use state::{Kind, OpenQuestion};
 
 /// An answer this soon after its question is a program's: no person is that fast. It means that the agent could not show
@@ -376,10 +379,26 @@ impl Router {
                     .and_then(|ws| self.model.workspace(ws))
                     .map_or_default(|ws| ws.name.clone());
                 let status = self.status.board().status(t);
-                Some(agent_row(p, workspace, status, self.messages.kind_of(p)))
+                let can_receive = self.messages.kind_of(p).is_some();
+                Some(agent_row(
+                    p,
+                    workspace,
+                    status,
+                    can_receive,
+                    self.why_wait(t),
+                ))
             })
             .collect();
         ControlReply::Agents { agents }
+    }
+
+    /// Why a message waits for the agent in terminal `t`, in words for another agent.
+    fn why_wait(&self, t: TerminalId) -> Option<String> {
+        let a = self.messages.agent(t)?;
+        Some(match self.messages.hindrance(t, a)? {
+            Hindrance::Restart => needs_restart(&restart(&self.agents, &self.model, t, a)),
+            Hindrance::Other(why) => why.to_owned(),
+        })
     }
 
     /// Replies with the unread messages of `me`. Where the reply never reaches its peer, they are unread again.

@@ -15,7 +15,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use witty_agents::{AgentCmd, CodexAdapter, HostMessaging};
-use witty_core::{AgentEvent, AskedIn, ConsentChoiceCore, ConsentState, TerminalId};
+use witty_core::{
+    AgentEvent, AskedIn, ConsentChoiceCore, ConsentState, ForegroundProcess, TerminalId,
+};
 
 use self::rig::*;
 use self::vendors::*;
@@ -593,6 +595,33 @@ fn open_claude_sessions_need_a_restart_and_new_ones_do_not() {
     r.agent(1, "claude", 3);
     let seen = r.host.barrier();
     assert_eq!(restarts(&seen), []);
+}
+
+/// Turned off and on again: a session that has Witty's server from before has the tools still.
+#[test]
+fn an_open_session_that_runs_wittys_server_needs_no_restart() {
+    for (argv, spared) in [
+        (&["mcp", "claude-code"], true),
+        (&["mcp", "codex"], false),
+        (&["hook", "claude-code"], false),
+    ] {
+        let mut r = rig();
+        r.agent(1, "claude", 900);
+        let server = ForegroundProcess {
+            argv: ["/an/older/witty-server"]
+                .iter()
+                .chain(argv)
+                .map(|a| (*a).to_owned())
+                .collect(),
+            ..process(9101, "witty-server")
+        };
+        r.procs.spawn(9001, server);
+        let mut seen = r.turn_on("claude-code");
+        r.rest();
+        seen.extend(r.host.barrier());
+        assert_eq!(restarts(&seen).is_empty(), spared, "{argv:?}: {seen:?}");
+        assert_eq!(notices(&seen).is_empty(), spared, "{seen:?}");
+    }
 }
 
 /// The shared Codex server takes the new configuration to its sessions; one with a server of its own does not hear of

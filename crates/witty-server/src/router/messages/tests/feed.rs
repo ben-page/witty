@@ -501,6 +501,24 @@ fn a_terminals_view_says_what_its_agent_has_to_do_with_messages() {
     );
 }
 
+/// A Claude Code that a profile started in window `window`, titled `title`.
+fn started_as_a_program(rig: &mut Rig, window: u64, title: &str) -> Who {
+    let program = LaunchSpec {
+        command: WireVec::cut(vec![WireText::cut("claude")]),
+        ..LaunchSpec::default()
+    };
+    rig.h.attach_launching(window, AttachTo::Default, program);
+    let terminals = rig.h.r.connections.terms_of(WindowId::from(window));
+    let who = Who {
+        adapter: CLAUDE,
+        window,
+        terminal: *terminals.last().expect("a terminal"),
+        pid: 100 + u32::try_from(window).expect("a small number"),
+    };
+    rig.detect(who, title);
+    who
+}
+
 /// The command goes on with the session, and the user learns where they can type it.
 #[test]
 fn an_agent_that_started_too_early_needs_a_restart() {
@@ -530,21 +548,47 @@ fn an_agent_that_started_too_early_needs_a_restart() {
     assert_eq!(state(&mut rig, a), Some(MessagesStateView::On));
 
     // A terminal that was started for the agent ends with it.
-    let program = LaunchSpec {
-        command: WireVec::cut(vec![WireText::cut("claude")]),
-        ..LaunchSpec::default()
-    };
-    rig.h.attach_launching(2, AttachTo::Default, program);
-    let terminals = rig.h.r.connections.terms_of(WindowId::from(2));
-    let b = Who {
-        adapter: CLAUDE,
-        window: 2,
-        terminal: *terminals.last().expect("a terminal"),
-        pid: 102,
-    };
-    rig.detect(b, "Level map");
+    let b = started_as_a_program(&mut rig, 2, "Level map");
     rig.event(needs(b, true));
     assert_eq!(state(&mut rig, b), restart("again s-102", true));
+}
+
+/// The agents that list it learn what its user can do, and may write to it all the same.
+#[test]
+fn the_list_says_how_an_agent_that_started_too_early_starts_again() {
+    let mut rig = Rig::new();
+    let (a, b) = rig.pair();
+    rig.event(AgentEvent::NeedsRestart {
+        terminal: b.terminal,
+        needed: true,
+    });
+    let row = &rig.list(a)[0];
+    assert!(row.can_receive);
+    assert_eq!(
+        row.reason.as_deref(),
+        Some(
+            "It started before messages were turned on, so a message waits until it starts again. The user has to \
+             exit it, then run this in the same tab: again s-102"
+        )
+    );
+    assert_eq!(rig.sent(a, "Level map", at(0)), "waiting");
+    rig.event(AgentEvent::NeedsRestart {
+        terminal: b.terminal,
+        needed: false,
+    });
+    assert_eq!(rig.list(a)[0].reason, None);
+
+    let c = started_as_a_program(&mut rig, 3, "Loot");
+    rig.event(AgentEvent::NeedsRestart {
+        terminal: c.terminal,
+        needed: true,
+    });
+    let rows = rig.list(a);
+    let reason = rows[1].reason.as_deref().expect("a reason");
+    assert!(
+        reason.ends_with("The user has to close it, then run this in another tab: again s-103"),
+        "{reason}"
+    );
 }
 
 /// A user who never turned them on sees none of this.

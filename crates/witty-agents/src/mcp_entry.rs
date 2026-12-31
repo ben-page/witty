@@ -15,6 +15,16 @@ pub(crate) fn mcp_argv(exe: &str, adapter: &str) -> [String; 3] {
     [exe.to_owned(), MCP.to_owned(), adapter.to_owned()]
 }
 
+/// Whether a process with the command line `argv` is Witty's MCP server for `adapter`, this build's or another's.
+pub(crate) fn is_server(argv: &[String], adapter: &str) -> bool {
+    argv.split_first()
+        .is_some_and(|(command, args)| has_our_name(command) && args == [MCP, adapter])
+}
+
+fn has_our_name(command: &str) -> bool {
+    Path::new(command).file_name() == Some(OsStr::new(PROGRAM))
+}
+
 /// Whether a check that ended with `output` said that there is no entry, with an error that begins with `words`. A
 /// configuration that cannot be read fails with the same code, so nothing but the words tells.
 pub(crate) fn says_none(output: &CommandOutput, words: &str) -> bool {
@@ -35,8 +45,7 @@ impl McpEntry<'_> {
     /// Whose it is: Witty's own runs a `witty-server` with exactly the arguments of [`mcp_argv`], and the current one
     /// runs `exe`.
     pub(crate) fn whose(&self, exe: &str, adapter: &str) -> SetupEntry {
-        let is_server =
-            self.command == exe || Path::new(self.command).file_name() == Some(OsStr::new(PROGRAM));
+        let is_server = self.command == exe || has_our_name(self.command);
         if !is_server || self.args != [MCP, adapter] {
             SetupEntry::Other
         } else if self.command == exe {

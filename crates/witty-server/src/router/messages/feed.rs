@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use witty_agents::AgentCmd;
 use witty_core::messaging::{MessageId, PartyId, QuestionId, SendError, Sender};
-use witty_core::{TerminalId, WindowId, shell_line};
+use witty_core::{Model, TerminalId, WindowId, shell_line};
 use witty_protocol::convert::{adapter_id, message_view, party_view};
 use witty_protocol::{
     AgentMessageView, KindView, MAX_AGENT_MESSAGES, MAX_MESSAGES_PART, MessagesStateView,
@@ -19,6 +19,7 @@ use witty_protocol::{
 use super::replies::{NO_SESSION_YET, Refusal};
 use super::state::{Agent, Messages};
 use crate::router::Router;
+use crate::router::agents::Agents;
 use crate::router::view_pace::ViewCause;
 
 /// What an agent is called that a question is about and that the mailbox no longer has.
@@ -32,6 +33,30 @@ impl MessageViews {
     /// The part of the agent in terminal `t`.
     pub(crate) fn of(&self, t: TerminalId) -> MessagesView {
         self.0.get(&t).cloned().unwrap_or_default()
+    }
+}
+
+/// Why messages wait for an agent.
+pub(super) enum Hindrance {
+    /// It started before messages were turned on, and has to start again.
+    Restart,
+    /// For another reason, in words for its user and for other agents.
+    Other(&'static str),
+}
+
+/// How the user starts an agent again.
+pub(super) struct Restart {
+    pub(super) command: String,
+    /// The terminal ends with the program that it was started for, so the command has to run in another tab.
+    pub(super) other_tab: bool,
+}
+
+/// How the agent `a` in terminal `t` is started again.
+pub(super) fn restart(agents: &Agents, model: &Model, t: TerminalId, a: &Agent) -> Restart {
+    let argv = agents.restart_command(&a.adapter, a.session.as_ref());
+    Restart {
+        command: argv.map_or_else(String::new, |argv| shell_line(&argv)),
+        other_tab: model.terminal(t).is_some_and(|i| !i.launched.is_empty()),
     }
 }
 
@@ -111,10 +136,7 @@ impl Messages {
 
     /// Makes every agent's part anew. Gives the terminals where it is another now. `restart` says how the agent in a
     /// terminal is started again.
-    fn update_views(
-        &mut self,
-        restart: impl Fn(TerminalId, &Agent) -> MessagesStateView,
-    ) -> Vec<TerminalId> {
+    fn update_views(&mut self, restart: impl Fn(TerminalId, &Agent) -> Restart) -> Vec<TerminalId> {
         let mut counts: HashMap<TerminalId, u32> = HashMap::new();
         if !self.agents.is_empty() {
             let terminal = |p| self.mailbox.party(p)?.terminal;
@@ -158,23 +180,39 @@ impl Messages {
         &self,
         t: TerminalId,
         a: &Agent,
-        restart: impl Fn(TerminalId, &Agent) -> MessagesStateView,
+        restart: impl Fn(TerminalId, &Agent) -> Restart,
     ) -> MessagesStateView {
-        let Some(kind) = self.kinds.get(&a.adapter).filter(|k| k.on) else {
+        if !self.kinds.get(&a.adapter).is_some_and(|k| k.on) {
             return MessagesStateView::Off;
-        };
+        }
         if self.mailbox.party_at(t).is_some_and(|p| !p.enabled) {
             return MessagesStateView::TurnedOff;
         }
+        match self.hindrance(t, a) {
+            None => MessagesStateView::On,
+            Some(Hindrance::Restart) => {
+                let how = restart(t, a);
+                MessagesStateView::NeedsRestart {
+                    command: WireText::cut(how.command),
+                    other_tab: how.other_tab,
+                }
+            }
+            Some(Hindrance::Other(why)) => MessagesStateView::NotYet {
+                why: WireText::cut(why),
+            },
+        }
+    }
+
+    /// Why messages for the agent in terminal `t`, whose kind has them on, wait for now.
+    pub(super) fn hindrance(&self, t: TerminalId, a: &Agent) -> Option<Hindrance> {
+        let waits = self.kinds.get(&a.adapter)?.waits;
         if self.restarts.contains(&t) {
-            return restart(t, a);
+            Some(Hindrance::Restart)
+        } else if !waits && a.session.is_none() {
+            Some(Hindrance::Other(NO_SESSION_YET))
+        } else {
+            None
         }
-        if !kind.waits && a.session.is_none() {
-            return MessagesStateView::NotYet {
-                why: WireText::cut(NO_SESSION_YET),
-            };
-        }
-        MessagesStateView::On
     }
 
     /// The oldest question open in terminal `t`, and the agent it is about.
@@ -324,14 +362,8 @@ impl Router {
         let changed = std::mem::take(&mut self.messages.feed.stale);
         if changed {
             let (agents, model) = (&self.agents, &self.model);
-            let terminals = self.messages.update_views(|t, a| {
-                let argv = agents.restart_command(&a.adapter, a.session.as_ref());
-                MessagesStateView::NeedsRestart {
-                    command: WireText::cut(argv.map_or_else(String::new, |argv| shell_line(&argv))),
-                    // The terminal ends with the program that it was started for.
-                    other_tab: model.terminal(t).is_some_and(|i| !i.launched.is_empty()),
-                }
-            });
+            let how = |t: TerminalId, a: &Agent| restart(agents, model, t, a);
+            let terminals = self.messages.update_views(how);
             if !terminals.is_empty() {
                 self.status_changed(&terminals, ViewCause::Immediate);
             }

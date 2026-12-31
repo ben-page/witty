@@ -5,7 +5,7 @@ use witty_agents::{AgentRow, ControlReply, MessageRow, NOT_SHOWN};
 use witty_core::messaging::{AgentMessage, Delivery, Mailbox, Party, SendError, Sender};
 use witty_core::{Status, UnixMillis};
 
-use super::state::Kind;
+use super::feed::Restart;
 
 /// Why an agent that is told by its session is not told yet.
 pub(super) const NO_SESSION_YET: &str =
@@ -143,17 +143,33 @@ fn no_messages(p: &Party) -> String {
     format!("Witty cannot pass messages to {}.", p.agent_name)
 }
 
-/// `p` for the list, in workspace `workspace` with `status`; `kind` is `None` for a kind without messages.
+/// Why a message waits for an agent that has to start again, and what its user can do about it.
+pub(super) fn needs_restart(how: &Restart) -> String {
+    let (end, place) = if how.other_tab {
+        ("close", "another")
+    } else {
+        ("exit", "the same")
+    };
+    format!(
+        "It started before messages were turned on, so a message waits until it starts again. The user has to {end} it, \
+         then run this in {place} tab: {}",
+        how.command
+    )
+}
+
+/// `p` for the list, in workspace `workspace` with `status`. `can_receive` is false for a kind without messages, and
+/// `waits` says why a message waits for now.
 pub(super) fn agent_row(
     p: &Party,
     workspace: String,
     status: Status,
-    kind: Option<Kind>,
+    can_receive: bool,
+    waits: Option<String>,
 ) -> AgentRow {
-    let reason = match kind {
-        None => Some(no_messages(p)),
-        Some(k) if !k.waits && p.session.is_none() => Some(NO_SESSION_YET.to_owned()),
-        Some(_) => None,
+    let reason = if can_receive {
+        waits
+    } else {
+        Some(no_messages(p))
     };
     AgentRow {
         id: p.id.to_string(),
@@ -161,7 +177,7 @@ pub(super) fn agent_row(
         agent: p.agent_name.clone(),
         workspace,
         status: status_word(status).to_owned(),
-        can_receive: kind.is_some(),
+        can_receive,
         reason,
     }
 }
