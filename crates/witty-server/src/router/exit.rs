@@ -41,11 +41,12 @@
 
 use std::io;
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crossbeam_channel::select;
 use witty_protocol::ServerMsg;
 
+use super::messages::log_last_save;
 use super::panics::contained;
 use super::{Router, RouterMsg};
 use crate::listener::Listening;
@@ -164,11 +165,15 @@ impl Router {
             }
         })
         .is_some();
-        clean &= contained("saving the messages", || self.save_messages()).is_some();
+        let messages = contained("saving the messages", || self.save_messages_last());
+        clean &= messages.is_some();
         // The last Recently closed list, layouts and messages are on disk before the
         // server exits, unless the store does not finish within its wait. Only
         // the writer is touched; a panic leaves the save unawaited.
         clean &= contained("waiting for the last save", || self.persist.finish()).is_some();
+        if let Some(saved) = messages.flatten() {
+            log_last_save(saved.recv_timeout(Duration::ZERO));
+        }
         clean &= self.terminals.kill_all();
         // Last: a late orphan the keeper link handed over while the steps above ran is in no window and held by
         // nothing here; dropping its copies would leave its program running unseen in the keeper.

@@ -37,13 +37,18 @@ what is saved each workspace's, tab's and terminal's id, which every restore kee
   once its locks are taken; answered `Busy`, never. An upgrade that aborts leaves the old build's scripts under the
   old server's shells.
 - **The messages between agents go through their file, and the control socket is not handed over (#136).** The old
-  server answers agents' calls until the upgrade begins and refuses them while it runs. On `Ready` its takeover thread
-  closes the control socket, which removes the file and ends every waiting connection. The router then ends the open
-  questions, saves the messages and waits for that save before `Released`. The new server read the messages when it
-  started, perhaps long before. After `Released` its takeover thread reads them again, and the router matches them with
-  the terminals it took over before it binds the control socket. If they cannot be read again, it goes on with what it
-  read at its start. Waiting agents connect again, and a tool's call tries again for 5 s. An upgrade that aborts after
-  the socket was closed has the old server's takeover thread open it again.
+  server answers agents' calls until the upgrade begins and refuses them while it runs, but for a user's No, which still
+  stops the two agents: the user is not to be asked twice. A Yes is refused, for it can be asked for again. On `Ready`
+  its takeover thread closes the control socket, which removes the file and ends every waiting connection. The router
+  then ends the open questions, and a notice whose command has not reported yet waits to be given again, since that
+  command ends with this server: an agent may be told twice. It saves the messages whole, also when nothing changed,
+  because an earlier save may have failed, and waits for that save before `Released`. The new server read the messages
+  when it started, perhaps long before. After `Released` its takeover thread reads them again, and the router matches
+  them with the terminals it took over before it binds the control socket. If they cannot be read again, it goes on with
+  what it read at its start, and every two agents ask the user before their next message, for a No may be missing there.
+  Waiting agents connect again, and a tool's call tries again for 5 s, also on `not_seen`, the answer until the agent
+  host has found the agent in the caller's terminal. An upgrade that aborts after the socket was closed has the old
+  server's takeover thread open it again.
 - **Upgrade… is offered only for a server the keeper lists with a takeover version** (`ServerInfo`, which a server
   sends once it knows whether it can hand itself over: as it starts serving, or, as an upgrade's new server, once it
   took over); for any other the banner keeps Restart Now… (ADR-0015).
@@ -245,10 +250,10 @@ A program the old server had already reaped is closed in the keeper, from its pi
   window while it runs (#510);
   `TAKEOVER_STATE_WAIT` 10 s (`Intervals::takeover_wait`) from the request to the state sent, then again to `Ready`;
   `STORE_WAIT` 5 s for its save before it answers `Hello`; at `Ready`, 1 s for the control socket's connections to
-  end, 1 s each for the listener's and the hook socket's accept threads to end (`ACCEPT_STOP_WAIT`,
-  `HOOK_STOP_WAIT`), then, side by side, `RELAUNCH_FLUSH` 2 s (`Intervals::relaunch_flush`) for the windows to read
-  `Relaunch` and `STORE_WAIT` 5 s for the messages to be saved, and `RELEASED_WAIT` 1 s to send `Released`: 9 s at most,
-  inside the new server's `TAKEOVER_STATE_WAIT` from `Ready` to `Released`.
+  end, 1 s each for the listener's and the hook socket's accept threads to end (`ACCEPT_STOP_WAIT`, `HOOK_STOP_WAIT`),
+  then, side by side, `RELAUNCH_FLUSH` 2 s (`Intervals::relaunch_flush`) for the windows to read `Relaunch` and
+  `MESSAGES_WAIT` 3 s for the messages to be saved, and `RELEASED_WAIT` 1 s to send `Released`: 7 s at most, inside the
+  new server's `TAKEOVER_STATE_WAIT` 10 s from `Ready` to `Released`, with room for a router that is late.
 - New server: `TAKE_OVER_WAIT` 2 s for the keeper's answer to `TakeOver` (none: a plain start); `TAKEOVER_STATE_WAIT` 10
   s from its start to the state and terminals received, then again from `Ready` to `Released`; `ORPHANS_WAIT` 2 s for
   the keeper's list of terminals; `STORE_WAIT` 5 s for the layout from disk (step 3); `OLD_EXIT_WAIT` 5 s for the old
@@ -579,5 +584,5 @@ A new build keeps reading what an older build writes; each item changes only by 
   to end (`ACCEPT_STOP_WAIT`, `HOOK_STOP_WAIT`), then `RELAUNCH_FLUSH` 2 s (`Intervals::relaunch_flush`) for the windows
   to read `Relaunch` and `RELEASED_WAIT` 1 s to send `Released`: that turn ends well inside the new server's
   `TAKEOVER_STATE_WAIT` from `Ready` to `Released`"; added the messages' `STORE_WAIT` to the New server item and to the
-  Keeper item's sum, which was 44 s. Why: a message or a user's No between the new server's start and `Ready` would
-  have been lost.
+  Keeper item's sum, which was 44 s. Why: a message or a user's No between the new server's start and `Released`
+  would have been lost.

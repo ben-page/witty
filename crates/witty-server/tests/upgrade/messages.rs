@@ -313,16 +313,26 @@ impl Pair {
     }
 
     /// The older server hands itself over to `newer`, whose agent host then finds the agents again.
-    fn upgrade(&mut self, mut newer: Newer) -> Newer {
+    fn upgrade(&mut self, newer: Newer) -> Newer {
+        let newer = self.hand_over(newer);
+        self.find_again(&newer);
+        newer
+    }
+
+    /// The older server hands itself over to `newer`, whose agent host has found no agent yet.
+    fn hand_over(&mut self, mut newer: Newer) -> Newer {
         let channel = newer.channel.take().expect("one upgrade");
         self.older
             .keeper
             .handoff_requested(NEW_CLIENT.as_bytes().to_vec(), OwnedFd::from(channel));
         let served = self.older.server.wait_result().expect("served");
         assert_eq!(served, Served::HandedOver);
+        newer
+    }
+
+    fn find_again(&self, newer: &Newer) {
         detect(&newer.events, self.a, "Encounters");
         detect(&newer.events, self.b, "Level map");
-        newer
     }
 }
 
@@ -381,6 +391,25 @@ fn a_message_and_a_no_after_the_new_server_started_are_kept() {
     let texts: Vec<String> = pair.control.read(b).into_iter().map(|m| m.text).collect();
     let sent: Vec<String> = (0..6).map(|n| format!("message {n}")).collect();
     assert_eq!(texts, sent);
+}
+
+/// The new server serves the control socket before its agent host has found the agents: a call that comes that early is
+/// told to come again, and a waiter is kept.
+#[test]
+fn an_agent_that_the_new_server_did_not_find_yet_may_try_again() {
+    let mut pair = pair();
+    let (a, b) = (pair.a, pair.b);
+    pair.control.sent(a, "the north gate is open");
+    let newer = pair.start_newer();
+    let newer = pair.hand_over(newer);
+    assert_eq!(code(pair.control.send(a, "too early")), "not_seen");
+    let mut waiter = pair.control.wait(b, true);
+    pair.find_again(&newer);
+    let told = recv(&mut waiter).expect("a notice");
+    assert!(matches!(told, ControlReply::Notice { .. }), "{told:?}");
+    pair.control.sent(a, "again");
+    let texts: Vec<String> = pair.control.read(b).into_iter().map(|m| m.text).collect();
+    assert_eq!(texts, ["the north gate is open", "again"]);
 }
 
 /// The new server says no: the older one serves on, its control socket and its messages with it.

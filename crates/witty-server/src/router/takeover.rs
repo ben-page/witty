@@ -27,7 +27,7 @@
 //! - **`AwaitingReady`**: the state part is sent; the new server takes the terminals from the keeper and builds them.
 //! - **`Released`**: `Ready` came. The takeover thread closed the control socket before it said so, and opens it again
 //!   if an abort came first. The listeners stopped accepting with their socket files kept, the open questions of agents
-//!   ended and the messages between agents were saved (waited for, bounded, before `Released`), then every window,
+//!   ended and the messages between agents were saved (`Released` waits for it, `MESSAGES_WAIT`), then every window,
 //!   and every window that waited to attach, was sent `Relaunch` (without the layout, one window; the others
 //!   `WindowClosed`; a tray helper that waited is cut) and given `RELAUNCH_FLUSH` to read it (one that relaunches at
 //!   once waits in the socket's queue for the new server), and `Released` sent (bounded); the router then ends

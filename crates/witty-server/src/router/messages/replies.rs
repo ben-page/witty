@@ -28,7 +28,7 @@ impl Refusal {
         }
     }
 
-    /// An upgrade runs, whose new server knows nothing of what is done here now.
+    /// An upgrade runs: the new server goes on with the messages.
     pub(super) fn restarting() -> Self {
         Self::new(
             "restarting",
@@ -50,10 +50,18 @@ impl Refusal {
         )
     }
 
+    /// The agent host has found no agent in the caller's terminal, as for a moment after a start or an upgrade.
+    pub(super) fn not_seen() -> Self {
+        Self::new(
+            "not_seen",
+            "Witty has not found the agent in this terminal yet. Try again in a few seconds.",
+        )
+    }
+
     pub(super) fn not_the_agent() -> Self {
         Self::new(
             "not_the_agent",
-            "Only the agent that runs in a Witty terminal can use its messages. This is not that agent, or Witty has not seen it yet.",
+            "Only the agent that runs in a Witty terminal can use its messages. This is not that agent.",
         )
     }
 

@@ -160,6 +160,12 @@ impl Messages {
         self.mailbox = Mailbox::restore(saved, self.pause_after);
     }
 
+    /// Those cannot be read, so this server goes on with the ones it read at its start. Called before any agent is
+    /// followed.
+    pub(in crate::router) fn keep_older(&mut self) {
+        self.mailbox.ask_every_pair();
+    }
+
     /// Changes the limit of every pair ([`Mailbox::set_pause_after`]).
     pub(in crate::router) fn set_pause_after(&mut self, n: u8) {
         self.pause_after = n;
@@ -183,6 +189,12 @@ impl Messages {
             || !self.mailbox.messages().is_empty()
             || self.mailbox.pairs().next().is_some();
         used.then(|| self.mailbox.saved())
+    }
+
+    /// The same, changed or not: an earlier save may have failed.
+    pub(in crate::router) fn take_all(&mut self) -> Option<SavedMailbox> {
+        self.unsaved = true;
+        self.take_unsaved()
     }
 
     /// Nothing changes and nothing is saved from now on.

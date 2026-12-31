@@ -2,13 +2,19 @@
 
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
+use std::time::Duration;
 
 use super::rig::*;
 use crate::router::RouterMsg;
+use crate::router::test_support::capture_logs;
 use crate::{NoAgents, ServerLocks};
-use witty_agents::{AgentCmd, AgentService, ControlReply, ControlRequest};
-use witty_core::messaging::{Delivery, Undelivered};
-use witty_core::{AdapterId, LaunchPlan, LaunchRequest};
+use crossbeam_channel::{Receiver, RecvTimeoutError};
+use parking_lot::Mutex;
+use witty_agents::{AgentCmd, AgentService, ControlClient, ControlReply, ControlRequest};
+use witty_core::messaging::{Delivery, PairStop, SavedMailbox, Undelivered};
+use witty_core::{
+    AdapterId, AgentEvent, LaunchPlan, LaunchRequest, MailboxStore, StoreError, WakeId,
+};
 use witty_persist::JsonLayoutCodec;
 use witty_platform::seq_pair;
 
@@ -52,17 +58,253 @@ fn a_reply_lost_during_an_upgrade_is_saved_for_the_new_server() {
     assert_eq!(states(&rig.kept), [Delivery::Waiting]);
 }
 
-/// A question that is still open cannot be answered in the new server, so its message is not sent there either, and the
-/// agent hears why.
-#[test]
-fn an_upgrade_ends_the_open_question() {
-    let mut rig = Rig::new();
+/// An agent whose user is asked whether it may go on writing to another, and the question's connection.
+fn asking(rig: &mut Rig) -> (Who, ControlClient) {
     let (a, _b) = rig.pair();
     for _ in 0..6 {
         rig.sent(a, "Level map", at(0));
     }
     let mut asks = rig.message(a, "Level map", at(0));
     assert!(matches!(recv(&mut asks), ControlReply::Ask { .. }));
+    (a, asks)
+}
+
+/// Longer than an answer can take that no person gave.
+const A_PERSON: Duration = Duration::from_millis(500);
+
+/// How the user stopped the only pair, as last saved, without waiting for a save.
+fn stop(kept: &Kept) -> Option<PairStop> {
+    let kept = kept.0.lock();
+    let pairs = &kept.last().expect("a save").pairs;
+    assert_eq!(pairs.len(), 1);
+    pairs[0].stopped
+}
+
+/// The user's No is for good, so the new server knows of it, though it comes while the upgrade runs.
+#[test]
+fn a_no_during_an_upgrade_is_saved_for_the_new_server() {
+    for action in ["decline", "cancel"] {
+        let mut rig = Rig::new();
+        let (_a, mut asks) = asking(&mut rig);
+        let _peer = rig.h.handoff();
+        let reply = rig.answer(&mut asks, action, A_PERSON, at(500));
+        assert_eq!(code(reply), "declined");
+        rig.h.finish_handoff();
+        assert!(matches!(stop(&rig.kept), Some(PairStop::Asked(_))));
+    }
+}
+
+/// The new server never comes: the No counts all the same, and is saved once the upgrade has ended.
+#[test]
+fn a_no_during_an_upgrade_that_fails_is_kept() {
+    let mut rig = Rig::new();
+    let (a, mut asks) = asking(&mut rig);
+    let _peer = rig.h.handoff();
+    rig.answer(&mut asks, "decline", A_PERSON, at(500));
+    rig.h.fail_handoff();
+    let refused = recv(&mut rig.message(a, "Level map", at(500)));
+    assert_eq!(code(refused), "stopped");
+    rig.saved();
+    assert!(matches!(stop(&rig.kept), Some(PairStop::Asked(_))));
+}
+
+/// A Yes would send the message in a server that lets go of its messages. The user can be asked for it again.
+#[test]
+fn a_yes_during_an_upgrade_is_refused_and_can_be_asked_for_again() {
+    let mut rig = Rig::new();
+    let (_a, mut asks) = asking(&mut rig);
+    let _peer = rig.h.handoff();
+    let reply = rig.answer(&mut asks, "accept", A_PERSON, at(500));
+    assert_eq!(code(reply), "restarting");
+    rig.h.finish_handoff();
+    assert_eq!(stop(&rig.kept), None);
+    let stopped = Delivery::Failed(Undelivered::UserStopped);
+    assert_eq!(states(&rig.kept).last(), Some(&stopped));
+}
+
+/// A program answers at once where it cannot show the question. That stops nobody.
+#[test]
+fn a_no_that_no_person_gave_stops_nothing_during_an_upgrade() {
+    let mut rig = Rig::new();
+    let (_a, mut asks) = asking(&mut rig);
+    let _peer = rig.h.handoff();
+    rig.answer(&mut asks, "cancel", Duration::from_millis(1), at(500));
+    rig.h.finish_handoff();
+    assert_eq!(stop(&rig.kept), None);
+}
+
+/// What the last message to a Codex counts as in the new server, when `ev` is what the agent host said of its wake
+/// before the older one let go.
+fn woken_at_the_handoff(ev: impl FnOnce(Who) -> Option<AgentEvent>) -> Delivery {
+    let mut rig = Rig::new();
+    let a = rig.agent(CLAUDE, 1, "Encounters");
+    let b = rig.agent(CODEX, 2, "Level map");
+    assert_eq!(rig.sent(a, "Level map", at(0)), "notified");
+    let _peer = rig.h.handoff();
+    if let Some(ev) = ev(b) {
+        rig.event(ev);
+    }
+    rig.h.finish_handoff();
+    states(&rig.kept).swap_remove(0)
+}
+
+/// The command that tells the agent goes with the older server, so the new one gives the notice again.
+#[test]
+fn a_notice_on_its_way_at_the_handoff_is_given_again() {
+    assert_eq!(woken_at_the_handoff(|_| None), Delivery::Waiting);
+}
+
+#[test]
+fn a_notice_taken_before_the_handoff_is_not_given_again() {
+    let taken = woken_at_the_handoff(|b| {
+        Some(AgentEvent::NoticeTaken {
+            terminal: b.terminal,
+            session: b.session(),
+            wake: WakeId::from(1),
+        })
+    });
+    assert_eq!(taken, Delivery::Notified, "and does not count as read");
+}
+
+/// A store whose next saves fail.
+#[derive(Clone, Default)]
+struct Failing {
+    kept: Kept,
+    fails: Arc<Mutex<u32>>,
+}
+
+impl MailboxStore for Failing {
+    fn load(&self) -> Result<SavedMailbox, StoreError> {
+        self.kept.load()
+    }
+
+    fn save(&self, mailbox: &SavedMailbox) -> Result<(), StoreError> {
+        let mut fails = self.fails.lock();
+        if *fails > 0 {
+            *fails -= 1;
+            return Err(StoreError::Io {
+                action: "write",
+                path: "agent-messages.json".to_owned(),
+                source: std::io::Error::other("no space left").into(),
+            });
+        }
+        self.kept.save(mailbox)
+    }
+}
+
+/// A router on `store` in which a message was sent while no save worked.
+fn unsaved(store: &Failing) -> Rig {
+    let mut rig = Rig::with(store.kept.clone(), |cfg| {
+        cfg.mailbox = Box::new(store.clone());
+    });
+    let (a, _b) = rig.pair();
+    rig.saved();
+    *store.fails.lock() = u32::MAX;
+    rig.sent(a, "Level map", at(0));
+    rig.saved();
+    assert_eq!(states(&store.kept), []);
+    rig
+}
+
+/// The disk was full for a while. Nothing changed since, and yet the new server needs what was not saved then.
+#[test]
+fn a_save_that_failed_is_made_again_for_the_new_server() {
+    let store = Failing::default();
+    let mut rig = unsaved(&store);
+    let _peer = rig.h.handoff();
+    // One failure more, which is tried again.
+    *store.fails.lock() = 1;
+    rig.h.finish_handoff();
+    assert_eq!(states(&store.kept), [Delivery::Waiting]);
+}
+
+#[test]
+fn a_save_that_failed_is_made_again_as_the_server_exits() {
+    let store = Failing::default();
+    let mut rig = unsaved(&store);
+    *store.fails.lock() = 1;
+    assert!(rig.h.r.finish_exit());
+    assert_eq!(states(&store.kept), [Delivery::Waiting]);
+}
+
+/// Where nothing more can be done, the log says that the messages were lost, and not that they were saved.
+#[test]
+fn the_log_says_whether_the_last_save_worked() {
+    let ends: [fn(&mut Rig); 2] = [
+        |rig| {
+            let _peer = rig.h.handoff();
+            rig.h.finish_handoff();
+        },
+        |rig| assert!(rig.h.r.finish_exit()),
+    ];
+    for end in ends {
+        let store = Failing::default();
+        let mut rig = unsaved(&store);
+        let log = capture_logs(|| end(&mut rig));
+        assert!(
+            log.contains("the last messages between agents were not saved"),
+            "{log}"
+        );
+        let store = Failing::default();
+        let mut rig = unsaved(&store);
+        *store.fails.lock() = 0;
+        let log = capture_logs(|| end(&mut rig));
+        assert!(
+            log.contains("the messages between agents are saved"),
+            "{log}"
+        );
+    }
+}
+
+/// Notes whether the takeover thread was told to send `Released` while a save ran.
+#[derive(Clone, Default)]
+struct Slow {
+    kept: Kept,
+    told: Arc<Mutex<Option<Receiver<()>>>>,
+    early: Arc<Mutex<Vec<bool>>>,
+}
+
+impl MailboxStore for Slow {
+    fn load(&self) -> Result<SavedMailbox, StoreError> {
+        self.kept.load()
+    }
+
+    fn save(&self, mailbox: &SavedMailbox) -> Result<(), StoreError> {
+        if let Some(told) = &*self.told.lock() {
+            let while_saving = told.recv_timeout(Duration::from_millis(300));
+            self.early
+                .lock()
+                .push(while_saving != Err(RecvTimeoutError::Timeout));
+        }
+        self.kept.save(mailbox)
+    }
+}
+
+/// The new server reads the messages once it hears `Released`.
+#[test]
+fn released_waits_for_the_save() {
+    let store = Slow::default();
+    let mut rig = Rig::with(store.kept.clone(), |cfg| {
+        cfg.mailbox = Box::new(store.clone());
+    });
+    let (a, _b) = rig.pair();
+    rig.sent(a, "Level map", at(0));
+    rig.saved();
+    let (_peer, told) = rig.h.handoff_asking();
+    *store.told.lock() = Some(told.clone());
+    // Something to save, whatever the handoff itself changes.
+    rig.event(messaging(CLAUDE, true));
+    rig.h.finish_handoff();
+    assert_eq!(told.try_recv(), Ok(()), "it was told in the end");
+    assert_eq!(*store.early.lock(), [false]);
+}
+
+/// A question that is still open cannot be answered in the new server, so its message is not sent there either, and the
+/// agent hears why.
+#[test]
+fn an_upgrade_ends_the_open_question() {
+    let mut rig = Rig::new();
+    let (_a, mut asks) = asking(&mut rig);
     let _peer = rig.h.handoff();
     rig.h.finish_handoff();
     assert_eq!(code(recv(&mut asks)), "restarting");

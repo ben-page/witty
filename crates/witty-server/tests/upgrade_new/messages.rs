@@ -47,8 +47,8 @@ fn taken_over(saved: &SavedMailbox, count: usize) -> bool {
 }
 
 /// Runs an upgrade in which the older server saves `last` once the new one is ready, and waits for the messages in the
-/// new server to be `count`.
-fn upgrade(speaks: u32, last: impl FnOnce(&Path), count: usize) {
+/// new server to be `count`. What it saved then.
+fn upgrade(speaks: u32, last: impl FnOnce(&Path), count: usize) -> SavedMailbox {
     let mut old = Old::start();
     let store = JsonMailboxStore::new(old.state.path());
     store.save(&mail(1)).expect("save");
@@ -73,6 +73,7 @@ fn upgrade(speaks: u32, last: impl FnOnce(&Path), count: usize) {
     poll_until("the messages in the new server", || {
         store.load().is_ok_and(|saved| taken_over(&saved, count))
     });
+    store.load().expect("the messages")
 }
 
 fn save_three(state: &Path) {
@@ -84,7 +85,9 @@ fn save_three(state: &Path) {
 /// one of them.
 #[test]
 fn the_last_save_of_the_older_server_counts() {
-    upgrade(TAKEOVER_PROTO, save_three, 3);
+    let saved = upgrade(TAKEOVER_PROTO, save_three, 3);
+    let counts: Vec<u32> = saved.pairs.iter().map(|p| p.count).collect();
+    assert_eq!(counts, [3], "nothing was lost, so nobody is asked early");
 }
 
 /// The same when the older server speaks another version of the state part, and hands no listeners over.
@@ -93,7 +96,7 @@ fn the_last_save_counts_without_the_state_part() {
     upgrade(TAKEOVER_PROTO + 1, save_three, 3);
 }
 
-/// Older messages are better than none.
+/// Older messages are better than none. What the user decided since may be missing, so each pair asks them first.
 #[test]
 fn messages_that_cannot_be_read_again_stay_as_they_were() {
     let damage = |state: &Path| {
@@ -104,5 +107,7 @@ fn messages_that_cannot_be_read_again_stay_as_they_were() {
             .expect("the messages' file");
         std::fs::write(&file, "{").expect("write");
     };
-    upgrade(TAKEOVER_PROTO, damage, 1);
+    let saved = upgrade(TAKEOVER_PROTO, damage, 1);
+    let counts: Vec<u32> = saved.pairs.iter().map(|p| p.count).collect();
+    assert_eq!(counts, [u32::from(DEFAULT_PAUSE_AFTER)]);
 }

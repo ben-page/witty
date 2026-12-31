@@ -97,6 +97,7 @@ impl Mailbox {
         );
         self.replace_others_in(t, id, now);
         self.claim_dialogs(t, id, seen.process);
+        self.ask_first(id);
         self.tidy();
         id
     }
@@ -339,6 +340,11 @@ impl Mailbox {
         self.fail_held(&Undelivered::UserStopped, |from, to| from == to);
         self.fail_repeated();
         self.parties.remove(&old);
+        if let Some(seen) = &mut self.asks_first
+            && seen.remove(&old)
+        {
+            seen.insert(new);
+        }
     }
 
     /// Adds `pair` to what is known of its two agents. A pair of one agent is nothing.

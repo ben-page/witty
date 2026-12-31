@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 use std::thread;
+use std::time::Duration;
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded, unbounded};
 use parking_lot::Mutex;
@@ -295,6 +296,22 @@ impl Rig {
             text: "hello".to_owned(),
         };
         self.send(from.process(), &request, now)
+    }
+
+    /// The answer `action` to the question open on `c`, which arrives `after` it was asked and is handled at `now`.
+    pub(super) fn answer(
+        &mut self,
+        c: &mut ControlClient,
+        action: &str,
+        after: Duration,
+        now: Moment,
+    ) -> ControlReply {
+        let action = action.to_owned();
+        c.send(&ControlRequest::Answer { action }).expect("send");
+        let mut call = self.next_call();
+        call.answered_after = Some(after);
+        self.h.msg(RouterMsg::Control(call), now);
+        recv(c)
     }
 
     /// The state of a message from `from` that was taken without a question.

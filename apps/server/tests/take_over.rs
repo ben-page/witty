@@ -110,14 +110,15 @@ fn an_upgrade_takes_the_old_servers_terminal_over() {
     assert!(keeper.exits_within(LIVENESS), "{}", keeper_log(tmp.path()));
 }
 
-/// The code of the server's refusal when a process that is no agent's lists the agents as `adapter`.
-fn refused(runtime: &Path, adapter: &str) -> String {
+/// The code of the server's refusal when a process that is no agent's lists the agents as `adapter` in terminal
+/// `terminal`.
+fn refused(runtime: &Path, adapter: &str, terminal: u64) -> String {
     let hooks = runtime.join("witty").join("hooks.sock");
     let control = witty_agents::control_socket_beside(&hooks);
     let mut c = ControlClient::connect(&control, LIVENESS).expect("the control socket");
     let caller = Caller {
         adapter: adapter.to_owned(),
-        terminal: Some(1),
+        terminal: Some(terminal),
         thread: None,
     };
     c.send(&ControlRequest::List { caller }).expect("send");
@@ -141,17 +142,19 @@ fn the_control_socket_is_served_before_and_after_an_upgrade() {
     JsonConsentStore::messaging(&state)
         .save(&[(claude, ConsentState::Added)])
         .expect("the user's answer");
-    let (mut sandbox, old_pid, _old, _window) = old_server(tmp.path(), &runtime);
+    let (mut sandbox, old_pid, _old, window) = old_server(tmp.path(), &runtime);
     let keeper = sandbox.keeper();
-    assert_eq!(refused(&runtime, "claude-code"), "not_the_agent");
-    assert_eq!(refused(&runtime, "codex"), "kind_off");
+    let shell = window.first.0;
+    assert_eq!(refused(&runtime, "claude-code", shell), "not_seen");
+    assert_eq!(refused(&runtime, "claude-code", 99), "not_the_agent");
+    assert_eq!(refused(&runtime, "codex", shell), "kind_off");
 
     let out = starter(tmp.path(), &runtime, &[]);
     let done = stdout(&out);
     assert_eq!(out.status.code(), Some(0), "{done}{}", logs(tmp.path()));
     let (_, new) = server_at(&runtime, Some(old_pid));
-    assert_eq!(refused(&runtime, "claude-code"), "not_the_agent");
-    assert_eq!(refused(&runtime, "codex"), "kind_off");
+    assert_eq!(refused(&runtime, "claude-code", shell), "not_seen");
+    assert_eq!(refused(&runtime, "codex", shell), "kind_off");
     assert!(new.stop(LIVENESS), "the new server kept running");
     assert!(keeper.exits_within(LIVENESS), "{}", keeper_log(tmp.path()));
 }

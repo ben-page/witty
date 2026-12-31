@@ -398,12 +398,13 @@ impl Router {
 
     /// Goes on with the messages between agents as the older server left them, `saved`, for the agents in the terminals
     /// `taken`, and takes the agents' calls from now on. When they cannot be read, what this server read at its start
-    /// is the best there is.
+    /// is the best there is. That can lack a No of the user, so every pair of agents asks them before its next message.
     fn take_over_messages(&mut self, saved: Result<SavedMailbox, String>, taken: &[TerminalId]) {
         match saved {
             Ok(saved) => self.messages.reload(saved),
             Err(why) => {
                 tracing::warn!(why, "the last messages between agents may be lost");
+                self.messages.keep_older();
             }
         }
         self.keep_message_terminals(taken);

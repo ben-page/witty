@@ -2,7 +2,7 @@
 
 use super::rig::*;
 use crate::router::RouterMsg;
-use witty_agents::{ControlRequest, ControlSink as _};
+use witty_agents::{Caller, ControlRequest, ControlSink as _};
 use witty_core::AgentEvent;
 
 #[test]
@@ -99,6 +99,62 @@ fn replies_that_are_always_lost_wake_the_reader_once_more() {
     assert_eq!(rig.read(b).len(), 1, "it can still be read");
     rig.sent(a, "Level map", at(0));
     assert_eq!(rig.wakes(), [b.terminal], "a new message wakes it");
+}
+
+/// After a start or an upgrade the agent host needs a moment to find the agents. A caller hears that it may try again,
+/// which one that is not the agent never does.
+#[test]
+fn a_caller_whose_agent_was_not_seen_yet_may_try_again() {
+    let mut rig = Rig::new();
+    let a = rig.open(CLAUDE, 1);
+    let b = rig.open(CODEX, 2);
+    // Codex says where it runs too, though it is never taken for that terminal's agent.
+    let in_terminal = Caller {
+        terminal: Some(b.terminal.get()),
+        ..b.caller()
+    };
+    for (who, caller) in [(a, a.caller()), (b, in_terminal.clone())] {
+        let (code, text) = error(rig.ask(who, &ControlRequest::List { caller }, at(0)));
+        assert_eq!(code, "not_seen");
+        assert!(text.contains("in a few seconds"), "{text}");
+    }
+    let caller = b.caller();
+    let refused = rig.ask(b, &ControlRequest::List { caller }, at(0));
+    assert_eq!(code(refused), "unknown_session", "it named no terminal");
+    let elsewhere = Caller {
+        terminal: Some(99),
+        ..a.caller()
+    };
+    let refused = rig.ask(a, &ControlRequest::List { caller: elsewhere }, at(0));
+    assert_eq!(code(refused), "not_the_agent", "there is no such terminal");
+
+    rig.detect(a, "Encounters");
+    rig.detect(b, "Level map");
+    assert_eq!(rig.list(a).len(), 1);
+    let other = Who { pid: 999, ..a };
+    let caller = a.caller();
+    let refused = rig.ask(other, &ControlRequest::List { caller }, at(0));
+    assert_eq!(code(refused), "not_the_agent");
+    let next = Caller {
+        thread: Some("s-next".to_owned()),
+        ..in_terminal
+    };
+    let refused = rig.ask(b, &ControlRequest::List { caller: next }, at(0));
+    assert_eq!(code(refused), "unknown_session");
+}
+
+/// An agent can be known from its hook before its process is. Once that has ended, there is none to wait for.
+#[test]
+fn a_caller_whose_agent_has_no_known_process_yet_may_try_again() {
+    let mut rig = Rig::new();
+    let a = rig.open(CLAUDE, 1);
+    rig.detect_by_hook(a, "Encounters");
+    let list = ControlRequest::List { caller: a.caller() };
+    assert_eq!(code(rig.ask(a, &list, at(0))), "not_seen");
+    rig.process(a, Some(a.process()));
+    assert_eq!(rig.list(a), []);
+    rig.process(a, None);
+    assert_eq!(code(rig.ask(a, &list, at(0))), "not_the_agent");
 }
 
 /// A process that takes the place of another has a session of its own, though it is not known yet.

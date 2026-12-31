@@ -183,6 +183,63 @@ fn ids_issued_after_a_damaged_file_survive_the_next_restore() {
     }
 }
 
+/// The copy may be older than a No, of a pair that wrote little when it was made, or of an agent it does not know.
+#[test]
+fn after_an_older_copy_every_pair_asks_first() {
+    let (mut m, a, b, c) = three();
+    sent(&mut m, a, b);
+    m.set_pair_stopped(b, c, true);
+    let mut m = Mailbox::restore(m.saved(), 6);
+    m.ask_every_pair();
+    // Saved like this even if no agent is seen before the next restart.
+    assert!(m.saved().pairs.iter().all(|p| p.count == 6));
+    m.keep_terminals(|_| true);
+    m.agent_seen(seen(1, "Encounters", 101, "s-a"), NOW);
+    m.agent_seen(seen(2, "Level map", 102, "s-b"), NOW);
+    m.agent_seen(seen(3, "Loot", 103, "s-c"), NOW);
+    let d = m.agent_seen(seen(4, "Music", 104, "s-d"), NOW);
+    assert_eq!(send(&mut m, b, c), Err(SendError::PairStopped));
+    for (from, to) in [(a, b), (c, a), (a, d), (d, b), (c, d)] {
+        let q = asked(&mut m, from, to);
+        assert_eq!(m.answer(q.id, Answer::Withdrawn, NOW), Ok(None));
+    }
+    // What is saved from here on says the same.
+    let mut again = Mailbox::restore(m.saved(), 6);
+    again.keep_terminals(|_| true);
+    again.agent_seen(seen(1, "Encounters", 101, "s-a"), NOW);
+    again.agent_seen(seen(4, "Music", 104, "s-d"), NOW);
+    asked(&mut again, a, d);
+
+    // Once the user has taken part, the pair has its count as any other, whatever is seen of its agents.
+    let q = asked(&mut m, a, b);
+    assert!(m.answer(q.id, Answer::Continue, NOW).is_ok());
+    m.user_typed(term(4), true, NOW);
+    m.agent_seen(seen(4, "Music 2", 104, "s-d"), NOW);
+    m.agent_seen(seen(1, "Encounters 2", 101, "s-a"), NOW);
+    for (from, to) in [(a, b), (b, a), (a, d), (d, b), (c, d)] {
+        sent(&mut m, from, to);
+    }
+}
+
+/// An agent is seen before its session is known: what it is asked for holds once it turns out to be a known one.
+#[test]
+fn an_agent_that_is_found_again_after_an_older_copy_still_asks_first() {
+    let (mut m, a, b, _) = three();
+    sent(&mut m, a, b);
+    let mut m = Mailbox::restore(m.saved(), 6);
+    m.ask_every_pair();
+    m.keep_terminals(|_| false);
+    m.agent_seen(seen(1, "Encounters", 201, ""), NOW);
+    m.agent_seen(seen(2, "Level map", 202, ""), NOW);
+    assert_eq!(m.agent_seen(seen(1, "Encounters", 201, "s-a"), NOW), a);
+    let c = m.agent_seen(seen(3, "Loot", 203, "s-c"), NOW);
+    // What the user allows an agent holds as well.
+    m.user_typed(term(2), true, NOW);
+    assert_eq!(m.agent_seen(seen(2, "Level map", 202, "s-b"), NOW), b);
+    asked(&mut m, a, b);
+    sent(&mut m, b, c);
+}
+
 #[test]
 fn an_empty_file_restores_an_empty_mailbox() {
     let mut m = Mailbox::restore(SavedMailbox::default(), 6);

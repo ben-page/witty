@@ -23,7 +23,8 @@ pub const STORE_WAIT: Duration = Duration::from_secs(5);
 enum Save {
     Recent(Vec<SessionRecord>),
     Layout(SavedLayout),
-    Mailbox(SavedMailbox),
+    /// The sender, if any, is told whether this save, or a newer one that took its place, is on disk.
+    Mailbox(SavedMailbox, Option<Sender<bool>>),
     /// Answered once every save queued before it is written.
     Flush(Sender<()>),
     /// Answered with the layouts on disk, once every save queued before it is written.
@@ -73,13 +74,16 @@ impl PersistWriter {
                 while let Ok(first) = rx.recv() {
                     // Only the newest save of each kind matters.
                     let (mut recent, mut layout, mut flushes) = (None, None, Vec::new());
-                    let mut mail = None;
+                    let (mut mail, mut mail_told) = (None, Vec::new());
                     let (mut loads, mut mail_loads) = (Vec::new(), Vec::new());
                     for save in std::iter::once(first).chain(rx.try_iter()) {
                         match save {
                             Save::Recent(items) => recent = Some(items),
                             Save::Layout(l) => layout = Some(l),
-                            Save::Mailbox(m) => mail = Some(m),
+                            Save::Mailbox(m, told) => {
+                                mail = Some(m);
+                                mail_told.extend(told);
+                            }
                             Save::Flush(done) => flushes.push(done),
                             Save::Load(answer) => loads.push(answer),
                             Save::LoadMailbox(answer) => mail_loads.push(answer),
@@ -92,7 +96,10 @@ impl PersistWriter {
                         save_layout_logged(&*layouts, &newer_layouts, &l);
                     }
                     if let Some(m) = mail {
-                        save_mailbox_logged(&*mailbox, &newer_mailbox, &m);
+                        let saved = save_mailbox_logged(&*mailbox, &newer_mailbox, &m);
+                        for told in mail_told {
+                            let _ = told.send(saved);
+                        }
                     }
                     for done in flushes {
                         let _ = done.send(());
@@ -126,7 +133,15 @@ impl PersistWriter {
 
     /// Queues the messages between agents to be written. Never blocks.
     pub(crate) fn save_mailbox(&self, mailbox: SavedMailbox) {
-        self.queue(Save::Mailbox(mailbox));
+        self.queue(Save::Mailbox(mailbox, None));
+    }
+
+    /// The same for the last save. The receiver gets whether it is on disk once that is known, and is disconnected when
+    /// the writer is gone.
+    pub(crate) fn save_mailbox_last(&self, mailbox: SavedMailbox) -> Receiver<bool> {
+        let (told, saved) = bounded(1);
+        self.queue(Save::Mailbox(mailbox, Some(told)));
+        saved
     }
 
     /// A receiver that gets one message once every save queued before this call is written (or failed, logged).
@@ -205,17 +220,20 @@ impl Loader {
     }
 }
 
-/// Retry an I/O failure once before the following layout can drop the only copy of a
-/// session that failed to start. A persistent failure must still let other saves through.
-fn save_logged(store: &dyn SessionStore, newer: &NewerOnce, items: &[SessionRecord]) {
-    let saved = match store.save(items) {
+/// Runs `save`, and once more after an I/O failure. A persistent failure must still let other saves through.
+fn retried(what: &str, save: impl Fn() -> Result<(), StoreError>) -> Result<(), StoreError> {
+    match save() {
         Err(e @ StoreError::Io { .. }) => {
-            tracing::debug!(error = %e, "retrying the Recently closed save");
-            store.save(items)
+            tracing::debug!(error = %e, "retrying the save of {what}");
+            save()
         }
         result => result,
-    };
-    if let Err(e) = saved {
+    }
+}
+
+/// Saves `items`, trying again before the following layout can drop the only copy of a session that failed to start.
+fn save_logged(store: &dyn SessionStore, newer: &NewerOnce, items: &[SessionRecord]) {
+    if let Err(e) = retried("Recently closed", || store.save(items)) {
         if newer.is_first(&e) {
             tracing::warn!(error = %e, "could not save Recently closed, sessions may be lost");
         } else {
@@ -235,15 +253,21 @@ fn save_layout_logged(store: &dyn LayoutStore, newer: &NewerOnce, layout: &Saved
     }
 }
 
-/// Saves `mailbox`; a refusal is logged as [`save_logged`] logs one.
-fn save_mailbox_logged(store: &dyn MailboxStore, newer: &NewerOnce, mailbox: &SavedMailbox) {
-    if let Err(e) = store.save(mailbox) {
-        if newer.is_first(&e) {
+/// Saves `mailbox` as [`save_logged`] saves its list. Whether it is on disk.
+fn save_mailbox_logged(
+    store: &dyn MailboxStore,
+    newer: &NewerOnce,
+    mailbox: &SavedMailbox,
+) -> bool {
+    let saved = retried("the messages between agents", || store.save(mailbox));
+    if let Err(e) = &saved {
+        if newer.is_first(e) {
             tracing::warn!(error = %e, "could not save the messages between agents");
         } else {
             tracing::debug!(error = %e, "could not save the messages between agents");
         }
     }
+    saved.is_ok()
 }
 
 impl Drop for PersistWriter {
@@ -463,6 +487,33 @@ mod tests {
         assert_eq!(flushed.recv_timeout(LIVENESS), Ok(()));
         assert_eq!(*mailboxes.0.lock().expect("mailboxes"), vec![mailbox(2)]);
         w.finish();
+    }
+
+    /// The last save says whether it is on disk, also when a newer one was written in its place.
+    #[test]
+    fn the_last_mailbox_save_tells_whether_it_is_on_disk() {
+        let (store, _seen, started, gate) = store();
+        let mailboxes = Mailboxes::default();
+        let mut w = PersistWriter::spawn(
+            Box::new(store),
+            Box::new(Layouts::default()),
+            Box::new(mailboxes.clone()),
+            LONG,
+        )
+        .expect("spawn");
+        // Declared after the writer, as above.
+        let gate = gate;
+        w.save(rec(1));
+        started.recv().expect("first save started");
+        let saved = w.save_mailbox_last(mailbox(1));
+        w.save_mailbox(mailbox(2));
+        assert!(saved.try_recv().is_err(), "answered before the save ran");
+        gate.send(()).expect("release");
+        assert_eq!(saved.recv_timeout(LIVENESS), Ok(true));
+        assert_eq!(*mailboxes.0.lock().expect("mailboxes"), vec![mailbox(2)]);
+        w.finish();
+        let gone = w.save_mailbox_last(mailbox(3)).recv_timeout(LIVENESS);
+        assert!(gone.is_err(), "a finished writer saves nothing");
     }
 
     /// Refuses every layout save as a newer file refuses it.

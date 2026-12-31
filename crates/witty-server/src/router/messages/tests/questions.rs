@@ -3,8 +3,8 @@
 use std::time::{Duration, Instant};
 
 use super::rig::*;
+use crate::router::Wake;
 use crate::router::test_support::LIVENESS;
-use crate::router::{RouterMsg, Wake};
 use witty_agents::{ControlClient, ControlReply, ControlRequest};
 use witty_core::messaging::{Delivery, Sender, Undelivered};
 use witty_core::{AgentEvent, TerminalId as CoreId};
@@ -48,12 +48,7 @@ fn answer_handled(
     ms: u64,
     handled: u64,
 ) -> ControlReply {
-    let action = action.to_owned();
-    c.send(&ControlRequest::Answer { action }).expect("send");
-    let mut call = rig.next_call();
-    call.answered_after = Some(Duration::from_millis(ms));
-    rig.h.msg(RouterMsg::Control(call), at(1000 + handled));
-    recv(c)
+    rig.answer(c, action, Duration::from_millis(ms), at(1000 + handled))
 }
 
 fn open_questions(rig: &Rig) -> usize {

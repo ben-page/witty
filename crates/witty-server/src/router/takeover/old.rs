@@ -21,7 +21,12 @@ use super::peer;
 use super::{Handoff, RELEASED_WAIT, TakeoverState};
 use crate::listener::Listening;
 use crate::persist::STORE_WAIT;
+use crate::router::messages::log_last_save;
 use crate::router::{Connection, Router};
+
+/// How long the new server's `Released` waits for the messages between agents to be saved. With the rest of what that
+/// waits for it stays well inside the time that server gives this one.
+const MESSAGES_WAIT: Duration = Duration::from_secs(3);
 
 /// How often the wait for the writers looks again (see `Router::wait_for_writers`).
 const WRITER_POLL: Duration = Duration::from_millis(10);
@@ -239,7 +244,7 @@ impl Router {
     /// `Ready` came: stops the listeners with their socket files kept, saves the messages between agents, then sends
     /// every window, and every window that waited to attach, its last message
     /// ([`relaunch_windows`](Self::relaunch_windows)), gives them `RELAUNCH_FLUSH` to read it and that save
-    /// `STORE_WAIT` in all, and has the thread send `Released` (bounded). The router ends after this turn.
+    /// `MESSAGES_WAIT` in all, and has the thread send `Released` (bounded). The router ends after this turn.
     pub(super) fn release_to_new_server(&mut self, kept_layout: bool) {
         let Some(handoff) = self.takeover.current.take() else {
             return;
@@ -258,12 +263,12 @@ impl Router {
         drop(self.agents.release_hooks());
         // The control socket is closed already (see `peer`), so nothing changes the messages after this.
         let saved = self.leave_messages();
-        let saved_by = Instant::now() + STORE_WAIT;
+        let saved_by = Instant::now() + MESSAGES_WAIT;
         self.relaunch_windows(&handoff.exe, kept_layout);
         self.flush_relaunches();
         // The new server reads them after `Released`.
-        if let Err(RecvTimeoutError::Timeout) = saved.recv_deadline(saved_by) {
-            tracing::warn!(wait = ?STORE_WAIT, "the messages between agents were not saved in time; the last may be lost");
+        if let Some(saved) = saved {
+            log_last_save(saved.recv_deadline(saved_by));
         }
         let _ = handoff.thread.release.send(());
         match handoff.thread.released.recv_timeout(RELEASED_WAIT) {

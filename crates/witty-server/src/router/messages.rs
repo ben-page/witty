@@ -17,7 +17,7 @@ mod waiters;
 
 use std::time::{Duration, Instant};
 
-use crossbeam_channel::Receiver;
+use crossbeam_channel::{Receiver, RecvTimeoutError};
 use witty_agents::{
     AgentCmd, Caller, ConnectionId, ControlCall, ControlReply, ControlRequest, ReplySender,
 };
@@ -38,6 +38,24 @@ use state::{Kind, OpenQuestion};
 /// An answer this soon after its question is a program's: no person is that fast. It means that the agent could not show
 /// the question.
 const ANSWERED_BY_NO_ONE: Duration = Duration::from_millis(100);
+
+/// Whether an answer says that the pair must stop.
+fn is_no(action: &str) -> bool {
+    matches!(action, "decline" | "cancel")
+}
+
+/// Logs what became of the last save of the messages.
+pub(super) fn log_last_save(saved: Result<bool, RecvTimeoutError>) {
+    match saved {
+        Ok(true) => tracing::debug!("the messages between agents are saved"),
+        Ok(false) | Err(RecvTimeoutError::Disconnected) => {
+            tracing::warn!("the last messages between agents were not saved; some may be lost");
+        }
+        Err(RecvTimeoutError::Timeout) => tracing::warn!(
+            "the messages between agents were not saved in time; the last may be lost"
+        ),
+    }
+}
 
 /// A call's reply; `None` when it stays open.
 type Outcome = Result<Option<ControlReply>, Refusal>;
@@ -160,9 +178,7 @@ impl Router {
     pub(super) fn control_call(&mut self, call: ControlCall) {
         let reply = call.reply.clone();
         let outcome = if self.hands_over() {
-            // What it changed would be lost: the messages are saved for the other server already.
-            self.withdraw_question(call.connection);
-            Err(Refusal::restarting())
+            self.call_in_upgrade(&call)
         } else {
             self.follow_agents();
             self.answer_call(call)
@@ -174,6 +190,19 @@ impl Router {
         };
         // A peer that has left needs no answer.
         let _ = reply.send(answer);
+    }
+
+    /// Handles a call while an upgrade runs. The new server goes on with the messages as this one saves them last, and
+    /// the agent asks that one again. A No counts here all the same, for the user is not to be asked twice; a Yes can be
+    /// asked for again.
+    fn call_in_upgrade(&mut self, call: &ControlCall) -> Outcome {
+        if let ControlRequest::Answer { action } = &call.request
+            && is_no(action)
+        {
+            return self.question_answered(call.connection, action, call.answered_after);
+        }
+        self.withdraw_question(call.connection);
+        Err(Refusal::restarting())
     }
 
     fn answer_call(&mut self, call: ControlCall) -> Outcome {
@@ -253,8 +282,8 @@ impl Router {
                 .and_then(|t| mailbox.party_at(TerminalId::from(t)))
                 .filter(|p| p.adapter == adapter && process.is_some() && p.process == process)
                 .map(|p| p.id)
-                .ok_or_else(Refusal::not_the_agent),
-            // The terminal it names is never used: the process that calls can serve many.
+                .ok_or_else(|| self.unseen_or(caller, Refusal::not_the_agent)),
+            // The terminal it names never says who it is: the process that calls can serve many.
             CallerId::Session => {
                 let session = caller
                     .thread
@@ -264,10 +293,24 @@ impl Router {
                 match mailbox.party_of_session(&adapter, &session) {
                     Ok(p) => Ok(p.id),
                     Err(SendError::Ambiguous(_)) => Err(Refusal::repeated_session()),
-                    Err(_) => Err(Refusal::unknown_session()),
+                    Err(_) => Err(self.unseen_or(caller, Refusal::unknown_session)),
                 }
             }
         }
+    }
+
+    /// Why `caller` is refused: its terminal's agent was not found yet, or else `why`.
+    fn unseen_or(&self, caller: &Caller, why: impl FnOnce() -> Refusal) -> Refusal {
+        let unseen = caller
+            .terminal
+            .map(TerminalId::from)
+            .filter(|t| self.terminals.contains(*t))
+            .is_some_and(|t| {
+                // One known from its hook alone gets its process with the next look at the terminal.
+                let agent = self.messages.agent(t);
+                agent.is_none_or(|a| a.process.is_none() && !a.exited)
+            });
+        if unseen { Refusal::not_seen() } else { why() }
     }
 
     /// The terminal and process a waiter waits for. Its agent may not have been seen there yet, but no other may have.
@@ -413,7 +456,7 @@ impl Router {
         } else {
             match action {
                 "accept" => (Answer::Continue, Refusal::question_ended()),
-                "decline" | "cancel" => (Answer::Stop, Refusal::declined()),
+                a if is_no(a) => (Answer::Stop, Refusal::declined()),
                 _ => (Answer::Withdrawn, Refusal::bad_answer()),
             }
         };
@@ -488,14 +531,21 @@ impl Router {
         }
     }
 
-    /// An upgrade's new server is ready: the open questions end here, and the messages are saved for it. The receiver is
-    /// answered once they are on disk.
-    pub(super) fn leave_messages(&mut self) -> Receiver<()> {
+    /// Queues the messages to be saved for the last time, changed or not. The receiver gets whether they are on disk
+    /// ([`log_last_save`]); `None` if there is nothing to save.
+    pub(super) fn save_messages_last(&mut self) -> Option<Receiver<bool>> {
+        let saved = self.messages.take_all()?;
+        Some(self.persist.save_mailbox_last(saved))
+    }
+
+    /// An upgrade's new server is ready: the open questions end here, the notices on their way are given again there,
+    /// and the messages are saved for it, as [`save_messages_last`](Self::save_messages_last) does.
+    pub(super) fn leave_messages(&mut self) -> Option<Receiver<bool>> {
         let now = self.now.unix_ms;
         self.messages
             .withdraw(now, Some(&Refusal::restarting()), |_| true);
-        self.save_messages();
-        self.persist.flushed()
+        self.messages.wakes_lost();
+        self.save_messages_last()
     }
 
     /// The saved agents are matched with `live`, the terminals this server took over at its start, running.

@@ -118,6 +118,10 @@ pub enum ControlReply {
         /// - `restarting`: the server stopped before it took the request, which can be sent again.
         /// - `unanswered`: the server let go of the request without a reply. It may have carried it out.
         /// - `reply_too_long`: the reply's line is over the limit.
+        ///
+        /// The server's own say why it did not do what was asked. Two of them pass by themselves, so the request can be
+        /// sent again after a moment: `restarting`, and `not_seen`: it has not found the agent in the caller's terminal
+        /// yet.
         code: String,
         /// The reason for people and agents.
         text: String,

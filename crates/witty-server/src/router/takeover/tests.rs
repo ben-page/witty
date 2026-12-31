@@ -1,5 +1,6 @@
 //! The upgrade's decisions that need no new server: what a window relaunches as, and what is dropped meanwhile.
 
+use crossbeam_channel::Receiver;
 use witty_protocol::{ClientMsg, TerminalId};
 
 use super::old::{exe_of, survivor};
@@ -14,8 +15,13 @@ mod late_orphans;
 /// test reports for it ([`reports`]), and asked for `Released` it has said it already. The new server's end of the
 /// channel: kept, it stays open and silent.
 fn begin_handoff(h: &mut RouterHarness, deadline: u64) -> SeqStream {
+    begin_handoff_asking(h, deadline).0
+}
+
+/// The same, and what the takeover thread would hear: that it may send `Released`.
+fn begin_handoff_asking(h: &mut RouterHarness, deadline: u64) -> (SeqStream, Receiver<()>) {
     let (ours, theirs) = witty_platform::seq_pair().expect("a channel");
-    let (release, _) = crossbeam_channel::bounded(1);
+    let (release, asked) = crossbeam_channel::bounded(1);
     let (said, released) = crossbeam_channel::bounded(1);
     said.send(true).expect("room for one");
     h.r.takeover.last_id = 1;
@@ -28,13 +34,18 @@ fn begin_handoff(h: &mut RouterHarness, deadline: u64) -> SeqStream {
         thread: peer::Thread { release, released },
     });
     h.r.takeover.state = TakeoverState::Paused;
-    theirs
+    (theirs, asked)
 }
 
 impl RouterHarness {
     /// Simulate a handoff. Keep the peer open until [`Self::fail_handoff`].
     pub(in crate::router) fn handoff(&mut self) -> SeqStream {
         begin_handoff(self, 3_600_000)
+    }
+
+    /// The same, and what tells the takeover thread to send `Released`.
+    pub(in crate::router) fn handoff_asking(&mut self) -> (SeqStream, Receiver<()>) {
+        begin_handoff_asking(self, 3_600_000)
     }
 
     /// The new server is ready: this one hands over, and ends with this turn.

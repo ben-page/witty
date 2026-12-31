@@ -68,6 +68,9 @@ pub struct Mailbox {
     changed: BTreeSet<MessageId>,
     /// The kept messages that were announced again after a lost reading. Not saved.
     announced_again: BTreeSet<MessageId>,
+    /// The agents seen since every pair was made to ask first ([`ask_every_pair`](Self::ask_every_pair)), each of
+    /// which has a count with the others. Not saved, but the counts are.
+    asks_first: Option<BTreeSet<PartyId>>,
 }
 
 impl Mailbox {
@@ -86,12 +89,45 @@ impl Mailbox {
             last_keys: BTreeMap::new(),
             changed: BTreeSet::new(),
             announced_again: BTreeSet::new(),
+            asks_first: None,
         }
     }
 
     /// Changes the limit. Counts stay, so it applies from the next message on.
     pub fn set_pause_after(&mut self, n: u8) {
         self.pause_after = n;
+    }
+
+    /// Has every pair ask the user before its next message, as at its limit: for a mailbox restored from an older copy
+    /// than the last, which can lack a No that the user gave since. Call it after [`restore`](Self::restore), before
+    /// anything is seen.
+    ///
+    /// The older the copy, the more agents and pairs it does not know, so any two agents seen from here on ask once,
+    /// also two that start much later. An answer or Enter settles it as at the limit.
+    pub fn ask_every_pair(&mut self) {
+        let limit = u32::from(self.pause_after);
+        for pair in self.pairs.values_mut() {
+            pair.count = pair.count.max(limit);
+        }
+        self.asks_first = Some(BTreeSet::new());
+    }
+
+    /// Agent `p` is seen: with each one seen before it asks the user first, if [`ask_every_pair`](Self::ask_every_pair)
+    /// said so.
+    fn ask_first(&mut self, p: PartyId) {
+        let Some(seen) = &mut self.asks_first else {
+            return;
+        };
+        let before: Vec<PartyId> = seen.iter().copied().collect();
+        if !seen.insert(p) {
+            return;
+        }
+        let limit = u32::from(self.pause_after);
+        for q in before {
+            // One that is not kept any more goes again with the next upkeep.
+            let pair = self.pair_mut(p, q);
+            pair.count = pair.count.max(limit);
+        }
     }
 
     /// The message `id`, unless it was dropped.
