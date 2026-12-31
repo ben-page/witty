@@ -378,11 +378,48 @@ fn image_previews_fit_zoom_and_leave_external_open_explicit() {
     click_action(&mut app, "Open externally");
     assert_eq!(opens(), [], "desktop refused");
     let side = app.text_preview.panel.as_mut().unwrap();
-    side.hover.desktop = crate::links::DesktopCheck::Opens;
+    let Subject::File(hover) = &mut side.subject else {
+        panic!("a file")
+    };
+    hover.desktop = crate::links::DesktopCheck::Opens;
     side.enabled = true;
     click_action(&mut app, "Open externally");
     assert_eq!(opens(), [DesktopCall::Path(path.clone())]);
     std::fs::write(&path, "no longer an image").unwrap();
     click_action(&mut app, "Open externally");
     assert_eq!(opens(), [DesktopCall::Path(path)]);
+}
+
+#[test]
+fn a_file_preview_copies_the_files_whole_path() {
+    use crate::app::test_support::{AREA, FakeDesktop, FrameIn, button_in, term};
+    let dir = tempfile::tempdir().unwrap();
+    for (name, body) in [
+        ("notes.md", "# Hi"),
+        ("page.html", "<p>Hi</p>"),
+        ("log.txt", "Hi"),
+    ] {
+        let path = dir.path().join(name);
+        std::fs::write(&path, body).unwrap();
+        let mut app = open_preview(&path, &FakeDesktop::default());
+        app.profiles.home = Some(dir.path().to_str().unwrap().into());
+        let mut panel = AREA;
+        panel.min.x = app.pane_rects(term(1)).0.right();
+        let pos = button_in(&app.frame(FrameIn::idle()), "Copy path", panel).center();
+        app.move_to(pos);
+        let mut sent = Vec::new();
+        for pressed in [true, false] {
+            let click = vec![crate::test_events::primary(pos, pressed)];
+            sent.extend(
+                app.frame(FrameIn::new(click).after(0.1))
+                    .platform_output
+                    .commands,
+            );
+        }
+        assert_eq!(
+            sent,
+            [egui::OutputCommand::CopyText(path.to_str().unwrap().into())],
+            "{name}"
+        );
+    }
 }

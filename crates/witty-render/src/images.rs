@@ -44,6 +44,29 @@ impl ImageLayer {
         // ID, which is independent of its source generation.
         self.placements.sort_by_key(|p| p.z);
     }
+
+    /// The topmost image drawn over the text at `pos`, for the `origin` and
+    /// cell size it is painted with. An image behind text is a backdrop: the
+    /// point belongs to the text over it.
+    #[must_use]
+    pub fn at(
+        &self,
+        pos: Pos2,
+        origin: Pos2,
+        cell_px: (f32, f32),
+        ppp: f32,
+    ) -> Option<&Arc<ImageSource>> {
+        let cell = vec2(cell_px.0, cell_px.1);
+        self.placements
+            .iter()
+            .rev()
+            .take_while(|p| p.z >= 0)
+            .find_map(|p| {
+                let source = self.sources.get(&p.source)?;
+                let (dest, _) = rectangles(p, source, origin, cell, ppp);
+                (dest.is_positive() && dest.contains(pos)).then_some(source)
+            })
+    }
 }
 
 impl TermCallback {

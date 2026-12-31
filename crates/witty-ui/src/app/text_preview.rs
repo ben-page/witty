@@ -1,4 +1,5 @@
-//! One read-only preview beside the active terminal tab. A new click replaces
+//! One read-only preview beside the active terminal tab: a file, or an image a
+//! program drew, which has no path. A new click replaces
 //! the previous panel and drops its reply channel, including any late answer.
 //! `worker` reads files and checks browser eligibility off the UI thread.
 //! `picture` fits and zooms a decoded PNG or JPEG.
@@ -22,9 +23,10 @@ use egui::text::{LayoutJob, TextWrapping};
 use egui::{Color32, Frame, Galley, Panel, TextStyle, Ui};
 use witty_platform::{Desktop, FileStamp, OpenPlan};
 use witty_preview::FileKind;
-use witty_protocol::LinkTargetView;
+use witty_protocol::{LinkTargetView, TerminalId};
 
 use super::ClientApp;
+use super::graphics::Snapshot;
 use crate::links::{Hover, push_shown};
 use document::Document;
 
@@ -46,10 +48,15 @@ enum Loaded {
 }
 
 struct Read {
-    image: bool,
-    path: String,
-    line: Option<u32>,
+    source: Source,
     reply: Sender<Answer>,
+}
+
+/// What the worker prepares.
+enum Source {
+    Text { path: String, line: Option<u32> },
+    Image { path: String },
+    Inline(Snapshot),
 }
 
 pub(super) struct Preview {
@@ -66,10 +73,54 @@ impl Preview {
             panel: None,
         }
     }
+
+    #[cfg(test)]
+    pub(super) fn is_open(&self) -> bool {
+        self.panel.is_some()
+    }
+
+    #[cfg(test)]
+    pub(super) fn is_loading(&self) -> bool {
+        self.panel
+            .as_ref()
+            .is_some_and(|side| matches!(side.content, Content::Loading { .. }))
+    }
+
+    /// Waits for the open preview's worker.
+    #[cfg(test)]
+    pub(super) fn finish_loading(&mut self) {
+        let side = self.panel.as_mut().expect("an open preview");
+        if let Content::Loading { reply, .. } = &side.content {
+            let answer = reply.recv_timeout(Duration::from_secs(10));
+            side.content = Content::Ready(answer.expect("the worker's answer"));
+        }
+    }
+}
+
+/// What the panel shows.
+enum Subject {
+    File(Box<Hover>),
+    Inline(TerminalId, Snapshot),
+}
+
+impl Subject {
+    fn term(&self) -> TerminalId {
+        match self {
+            Self::File(hover) => hover.term,
+            Self::Inline(term, _) => *term,
+        }
+    }
+
+    fn file(&self) -> Option<&Hover> {
+        match self {
+            Self::File(hover) => Some(hover),
+            Self::Inline(..) => None,
+        }
+    }
 }
 
 struct Side {
-    hover: Hover,
+    subject: Subject,
     header: LayoutCache<Arc<Galley>, Label>,
     title: String,
     path: String,
@@ -104,13 +155,17 @@ impl ClientApp {
         let LinkTargetView::File { path, line, .. } = &hover.link.target else {
             return;
         };
-        let (reply, rx) = bounded(1);
         let image = is_image(&hover);
-        let read = Read {
-            image,
-            path: path.to_string(),
-            line: line.filter(|_| !image),
-            reply,
+        let line = line.filter(|_| !image);
+        let source = if image {
+            Source::Image {
+                path: path.to_string(),
+            }
+        } else {
+            Source::Text {
+                path: path.to_string(),
+                line,
+            }
         };
         let mut shown = String::new();
         let display = if witty_preview::html_path(Path::new(path.as_str())) {
@@ -125,10 +180,52 @@ impl ClientApp {
             .and_then(|s| s.to_str())
             .unwrap_or(path);
         push_shown(&mut title, name);
-        if let Some(line) = read.line {
+        if let Some(line) = line {
             use std::fmt::Write;
             let _ = write!(title, " · line {line}");
         }
+        let content = self.prepare_preview(source);
+        self.text_preview.panel = Some(Box::new(Side {
+            header: LayoutCache::default(),
+            title,
+            path: shown,
+            enabled: self.refused_for_desktop(&hover).is_none(),
+            editor: self.editor_label(&hover),
+            settings: self.settings.get().links.clone(),
+            subject: Subject::File(Box::new(hover)),
+            content,
+        }));
+        self.drop_link_hover();
+        self.ctx.request_repaint();
+    }
+
+    /// Shows an image drawn in `term`. It has no file, so there is nothing to open elsewhere.
+    pub(super) fn preview_image(&mut self, term: TerminalId, image: Snapshot) {
+        if let Some(side) = &self.text_preview.panel
+            && let Subject::Inline(shown_in, shown) = &side.subject
+            && *shown_in == term
+            && shown.same(&image)
+        {
+            return;
+        }
+        let content = self.prepare_preview(Source::Inline(image.clone()));
+        self.text_preview.panel = Some(Box::new(Side {
+            header: LayoutCache::default(),
+            title: "Terminal image".into(),
+            path: String::new(),
+            enabled: false,
+            editor: String::new(),
+            settings: self.settings.get().links.clone(),
+            subject: Subject::Inline(term, image),
+            content,
+        }));
+        self.drop_link_hover();
+        self.ctx.request_repaint();
+    }
+
+    /// Hands `source` to the worker, in place of one still waiting.
+    fn prepare_preview(&mut self, source: Source) -> Content {
+        let (reply, rx) = bounded(1);
         let worker = &mut self.text_preview.worker;
         if worker.is_none() {
             *worker = Worker::spawn(
@@ -139,26 +236,15 @@ impl ClientApp {
         }
         if let Some(worker) = worker {
             let _ = worker.pending.try_recv();
-            let _ = worker.jobs.try_send(read);
+            let _ = worker.jobs.try_send(Read { source, reply });
         }
-        self.text_preview.panel = Some(Box::new(Side {
-            header: LayoutCache::default(),
-            title,
-            path: shown,
-            enabled: self.refused_for_desktop(&hover).is_none(),
-            editor: self.editor_label(&hover),
-            settings: self.settings.get().links.clone(),
-            hover,
-            content: Content::Loading {
-                reply: rx,
-                deadline: self.ctx.input(|i| i.time) + TIMEOUT.as_secs_f64(),
-            },
-        }));
-        self.drop_link_hover();
-        self.ctx.request_repaint();
+        Content::Loading {
+            reply: rx,
+            deadline: self.ctx.input(|i| i.time) + TIMEOUT.as_secs_f64(),
+        }
     }
 
-    fn editor_label(&self, hover: &Hover) -> String {
+    pub(super) fn editor_label(&self, hover: &Hover) -> String {
         if is_image(hover) {
             return "Open externally".into();
         }
@@ -179,7 +265,7 @@ impl ClientApp {
         let Some(mut side) = self.text_preview.panel.take() else {
             return;
         };
-        let term = side.hover.term;
+        let term = side.subject.term();
         if !self.mirror.in_workspace(term) {
             return;
         }
@@ -192,10 +278,12 @@ impl ClientApp {
             self.text_preview.panel = Some(side);
             return;
         }
-        if side.settings != self.settings.get().links {
+        if side.settings != self.settings.get().links
+            && let Some(hover) = side.subject.file()
+        {
             side.header = LayoutCache::default();
-            side.enabled = self.refused_for_desktop(&side.hover).is_none();
-            side.editor = self.editor_label(&side.hover);
+            side.enabled = self.refused_for_desktop(hover).is_none();
+            side.editor = self.editor_label(hover);
             side.settings = self.settings.get().links.clone();
         }
         let max = (ui.available_width() * 0.7).max(1.);
@@ -211,10 +299,19 @@ impl ClientApp {
                 self.ctx.request_repaint();
                 return;
             }
-            Action::Open => self.open_link(&side.hover),
+            Action::Open => {
+                if let Some(hover) = side.subject.file() {
+                    self.open_link(hover);
+                }
+            }
+            Action::Copy => match &side.subject {
+                Subject::File(hover) => self.copy_path(hover),
+                Subject::Inline(_, image) => self.copy_image(image.clone()),
+            },
             Action::Browser => {
                 if let Some(browser) = side.content.browser()
-                    && let LinkTargetView::File { path, .. } = &side.hover.link.target
+                    && let Some(hover) = side.subject.file()
+                    && let LinkTargetView::File { path, .. } = &hover.link.target
                 {
                     self.link_worker.send(Job::Open {
                         open: Open::Browser {
@@ -244,6 +341,7 @@ enum Action {
     None,
     Close,
     Open,
+    Copy,
     Browser,
 }
 
@@ -252,6 +350,7 @@ enum Label {
     Title,
     Path,
     Editor,
+    Copy,
     Browser,
     Warning,
     Close,
@@ -284,6 +383,14 @@ impl Side {
                 TextStyle::Button,
                 Color32::PLACEHOLDER,
             ),
+            Label::Copy => (
+                match self.subject {
+                    Subject::File(_) => "Copy path",
+                    Subject::Inline(..) => "Copy image",
+                },
+                TextStyle::Button,
+                Color32::PLACEHOLDER,
+            ),
             Label::Browser => ("Open in browser", TextStyle::Button, Color32::PLACEHOLDER),
             Label::Warning => (
                 self.content.browser().map_or("", |b| b.warning.as_str()),
@@ -295,7 +402,7 @@ impl Side {
         let font = style.resolve(ui.style());
         let width = match label {
             Label::Editor => ui.available_width() * 0.6,
-            Label::Close => f32::INFINITY,
+            Label::Close | Label::Copy => f32::INFINITY,
             _ => ui.available_width(),
         }
         .max(1.);
@@ -329,26 +436,32 @@ impl Side {
                 {
                     action = Action::Close;
                 }
-                if ui
-                    .add_enabled(
-                        self.enabled,
-                        egui::Button::new(self.label(ui, Label::Editor)),
-                    )
-                    .on_disabled_hover_text(if is_image(&self.hover) {
-                        "Desktop opening unavailable."
-                    } else {
-                        "Desktop opening unavailable. Set an editor in Terminal settings."
-                    })
-                    .clicked()
+                if let Some(image) = self.subject.file().map(is_image)
+                    && ui
+                        .add_enabled(
+                            self.enabled,
+                            egui::Button::new(self.label(ui, Label::Editor)),
+                        )
+                        .on_disabled_hover_text(if image {
+                            "Desktop opening unavailable."
+                        } else {
+                            "Desktop opening unavailable. Set an editor in Terminal settings."
+                        })
+                        .clicked()
                 {
                     action = Action::Open;
+                }
+                if ui.button(self.label(ui, Label::Copy)).clicked() {
+                    action = Action::Copy;
                 }
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                     ui.label(self.label(ui, Label::Title));
                 });
             });
         });
-        ui.label(self.label(ui, Label::Path));
+        if self.subject.file().is_some() {
+            ui.label(self.label(ui, Label::Path));
+        }
         if self.content.browser().is_some() {
             ui.horizontal_wrapped(|ui| {
                 if ui.button(self.label(ui, Label::Browser)).clicked() {

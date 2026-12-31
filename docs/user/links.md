@@ -10,6 +10,9 @@ Witty makes links of the URLs and file paths in terminal output, and of the link
   says what a click will do, for example "Preview in **Witty** · ~/src/main.rs, line 42" or
   "Open **https://example.org**". The pill always shows the full target, so link text can't hide where it goes.
 - **Ctrl+click** an armed link to open it.
+- **Right-click a file path** for **Open Preview**, the app or editor that opens it, and **Copy Path**. These rows
+  sit above the usual pane menu. The menu opens even while a program reads the mouse.
+  Witty refuses to copy a path with hidden characters or line breaks, which could run commands when pasted.
 
 When [Codex](agents.md#codex) handles the mouse, it draws its own file links and receives plain clicks.
 For local text files Witty waits until you hold Ctrl to add its underline.
@@ -22,7 +25,8 @@ program holds a mouse button.
 ## Preview text
 
 **Ctrl+click** a local text file to read it beside the terminal. Drag the panel’s left edge to resize
-it. Click **×** to close it. Opening another text link replaces the preview.
+it. Click **×** to close it. Opening another text link replaces the preview. **Copy path** copies the
+file’s full path.
 
 - Witty displays UTF-8 files such as source code, logs, JSON and configuration files as text.
 - Markdown files (`.md`, `.markdown`, `.mdown` and `.mkd`) show formatted headings, nested lists,
@@ -57,7 +61,8 @@ desktops classify it as plain text. An error message without a destination gives
 Ctrl+click a local PNG or JPEG to see it beside the terminal. **Fit** keeps the whole image
 in view as you resize the pane. Use **−** and **+** to zoom, then scroll to inspect details.
 Click the percentage for actual size. **Open externally** sends the file to the desktop viewer
-after the usual checks. The **×** closes the pane.
+after the usual checks. **Copy path** copies the file’s full path. The **×** closes the pane.
+An [image drawn in the terminal](inline-images.md#opening-an-image-at-full-size) opens here with a click.
 
 Witty reads the file again for the pane. The [thumbnail limits](#inspect-local-media) also
 apply here. The pane keeps the original proportions and shows the original dimensions, but

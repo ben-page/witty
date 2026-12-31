@@ -9,7 +9,8 @@
 //! (`links`; hovering changes nothing a program is told). A Ctrl+click on an
 //! armed link is Witty's alone: it opens the link, and neither its press nor
 //! its release reaches the program or starts a selection. The scratch
-//! terminal, when shown, is the topmost pane.
+//! terminal, when shown, is the topmost pane. A click on an image is Witty's
+//! too, and a drag from one is not (`image_click`).
 //!
 //! A release the window does not see (a lost release, a focus loss, a dialog
 //! or the Overview over the panes) ends every drag and releases every held
@@ -73,6 +74,7 @@ impl ClientApp {
             self.end_drags_as_released();
             // A Ctrl+click whose release was lost: no later release is its.
             self.link_press = false;
+            self.forget_image_press();
         }
         // Pressing or releasing Ctrl with the pointer still arms or disarms the link under it.
         self.link_ctrl(mods.ctrl);
@@ -117,6 +119,7 @@ impl ClientApp {
         self.auto_scroll_selection(time);
         self.resize_cursor(hover, layer);
         self.link_cursor();
+        self.image_cursor(hover, layer);
     }
 
     fn press(
@@ -134,6 +137,7 @@ impl ClientApp {
         }
         if button == PointerButton::Primary {
             self.link_press = false;
+            self.forget_image_press();
         }
         if !self.on_panes(pos, layer) {
             return;
@@ -187,6 +191,13 @@ impl ClientApp {
             self.pointer.forget_clicks();
             return;
         }
+        if button == PointerButton::Primary && self.press_image(term, cell, pos, mods) {
+            return;
+        }
+        // The pane menu opens on a path or an image, so its press is Witty's (see `target_menu`).
+        if button == PointerButton::Secondary && self.target_menu_in(term) {
+            return;
+        }
         if self.reporting(term, mods) {
             self.report(term, MouseKind::Press, btn, cell, mods);
             self.pointer.hold(ReportedPress {
@@ -218,6 +229,11 @@ impl ClientApp {
         if button == PointerButton::Primary && std::mem::take(&mut self.link_press) {
             return;
         }
+        let image_click = if button == PointerButton::Primary {
+            self.take_image_click(pos, mods)
+        } else {
+            None
+        };
         let selection_drag = if button == PointerButton::Primary {
             self.end_drags()
         } else {
@@ -229,6 +245,9 @@ impl ClientApp {
         if selection_drag.is_some() {
             self.settle_selection(Some((pos, layer)));
         }
+        if let Some(press) = image_click {
+            self.click_image(press, pos, mods);
+        }
     }
 
     /// The window lost focus: no release after it reaches the window. Every
@@ -239,6 +258,7 @@ impl ClientApp {
         self.end_drags_as_released();
         // A Ctrl+click whose release is lost: no later release is its.
         self.link_press = false;
+        self.forget_image_press();
     }
 
     /// Ends every drag as a primary release would, where no release is seen:
@@ -289,6 +309,7 @@ impl ClientApp {
         // shown) the drag is over (a separator's last ratio goes to its own
         // tab) and this move routes normally.
         self.end_orphaned_drags();
+        self.image_press_moved(pos, keymods);
         if self.drag_edge(pos) || self.drag_panel(pos) || self.drag_scroll(pos) {
             return;
         }

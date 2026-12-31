@@ -96,6 +96,7 @@ impl ClientApp {
         // last) takes the clicks where it covers a panel.
         self.git_pane(ui, area);
         let from_panel = self.draw_activity_panels(ui);
+        self.aim_target_menu(layer);
         let picked = self.pane_widgets(ui).or(from_panel);
         self.pointer(layer);
         self.drop_files(layer);
@@ -296,6 +297,7 @@ impl ClientApp {
     /// Every pane here is the active tab's or the shown scratch terminal's.
     pub(super) fn pane_widgets(&mut self, ui: &mut Ui) -> Option<Command> {
         let mut picked = None;
+        let mut target_pick = None;
         let shift = ui.input(|i| i.modifiers.shift);
         let scratch = self.mirror.scratch_pane().map(|p| p.term);
         // Looking (an open Overview, its preview with the keys) takes nothing back.
@@ -330,11 +332,17 @@ impl ClientApp {
             let resp = ui.interact(outer, Id::unique(("witty-pane", term.0)), Sense::CLICK);
             let reporting = self.reports_mouse(term);
             let menu_id = Popup::default_response_id(&resp);
-            // A program that reads the mouse gets the click, unless Shift is held; its pane's menu
-            // stays once open.
-            let offered = !reporting || shift || Popup::is_id_open(ui.ctx(), menu_id);
+            // A program that reads the mouse gets the click, unless Shift is held or it is on a
+            // path or an image; its pane's menu stays once open.
+            let offered = !reporting
+                || shift
+                || self.target_menu_in(term)
+                || Popup::is_id_open(ui.ctx(), menu_id);
             if offered {
                 show_context_menu(&resp, &self.chrome, |ui, styles| {
+                    if let Some(pick) = self.target_rows(ui, term) {
+                        target_pick = Some(pick);
+                    }
                     let facts = self.window_facts_for_pane(term);
                     let c = if scratch == Some(term) {
                         scratch_menu(ui, &facts, styles)
@@ -346,6 +354,9 @@ impl ClientApp {
                     }
                 });
             }
+        }
+        if let Some(pick) = target_pick {
+            self.run_target_pick(pick);
         }
         picked
     }

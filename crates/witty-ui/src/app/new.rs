@@ -195,6 +195,8 @@ impl ClientApp {
             media: super::media::Media::default(),
             text_preview: super::text_preview::Preview::new(opts.desktop),
             link_press: false,
+            image_press: None,
+            target_menu: super::target_menu::TargetMenu::default(),
             server,
             chrome,
             toggle_only,

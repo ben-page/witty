@@ -1,11 +1,13 @@
 //! A single decoder and texture budget per window. Pixel conversion lives in `decode`,
 //! sixel in `sixel`, timeline logic in `playback` and worker compositing in `compose`.
+//! `snapshot` takes one picture out for the side preview or the clipboard.
 //! Only an on-screen image can submit work. A stalled decoder delays
 //! other pictures, never a frame or a PTY. Neither channel can queue a second picture.
 mod compose;
 mod decode;
 mod playback;
 mod sixel;
+mod snapshot;
 #[cfg(test)]
 mod tests;
 
@@ -15,6 +17,7 @@ use std::time::Duration;
 
 use crossbeam_channel::{Receiver, Sender, bounded};
 use egui::{ColorImage, Context, TextureHandle, TextureId};
+pub(super) use snapshot::Snapshot;
 use witty_protocol::ImageSource;
 
 const BUDGET: usize = 128 * 1024 * 1024;

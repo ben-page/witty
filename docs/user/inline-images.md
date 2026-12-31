@@ -5,6 +5,20 @@ images and Kitty animations in the pane, the scratch terminal and the Overview p
 running over SSH can send image bytes too. It cannot use an image command to read a file on your
 computer, fetch a URL, use shared memory or save a download.
 
+## Opening an image at full size
+
+Click an image to open it in the [side preview](links.md#preview-an-image) with the same **Fit** and
+zoom controls as a file. You see every pixel the program sent. If the program shrank the picture
+before drawing it, open the original file to see more. An animation opens as the frame you clicked.
+
+Right-click an image for **Open Preview** and **Copy Image**, above the usual pane menu. The side
+preview has a **Copy image** button too. An image in the output carries no file name, so there is
+no path to copy.
+
+This works while a program such as Codex reads the mouse. Drag from an image to select text, or to
+send the drag to the program. To send the program a click on an image, hold Ctrl or Alt. An image drawn behind
+text takes no clicks.
+
 If you see a path to a local screenshot, [hold Ctrl over the path](links.md#inspect-local-media)
 to preview the file. Sending a screenshot to an agent depends on the agent's own input controls.
 

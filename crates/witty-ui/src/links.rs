@@ -27,7 +27,8 @@ use crate::cell::Cell;
 mod pill_text;
 
 pub(crate) use pill_text::{
-    Opener, PillText, not_for_desktop_notice, open_failure_notice, pill_text, push_shown,
+    Opener, PillText, has_hidden, not_for_desktop_notice, open_failure_notice, pill_text,
+    push_shown,
 };
 
 /// The link under the pointer.

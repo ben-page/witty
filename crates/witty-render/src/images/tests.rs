@@ -103,3 +103,46 @@ fn animation_edits_refresh_only_the_changed_raster() {
     drop(layer);
     assert!(identity.upgrade().is_none());
 }
+
+#[test]
+fn a_point_finds_the_topmost_image_over_text_inside_its_own_rectangle() {
+    let mut snap = snapshot();
+    let mut second = snap.sources[0].clone();
+    second.id = 2;
+    let place = ImagePlacement {
+        source: 1,
+        row: 1,
+        col: 1,
+        cols: 4,
+        rows: 2,
+        ..Default::default()
+    };
+    snap.sources = WireVec::cut(vec![snap.sources[0].clone(), second]);
+    snap.placements = WireVec::cut(vec![
+        ImagePlacement { z: 1, ..place },
+        ImagePlacement {
+            source: 2,
+            col: 3,
+            ..place
+        },
+        ImagePlacement {
+            source: 2,
+            col: 10,
+            z: -1,
+            ..place
+        },
+    ]);
+    let mut layer = ImageLayer::default();
+    layer.replace(&snap);
+    // Cells of 4 × 8 points at a scale of 2, from (100, 100).
+    let id = |x: f32, y: f32| {
+        layer
+            .at(pos2(x, y), pos2(100., 100.), (8., 16.), 2.)
+            .map(|s| s.id)
+    };
+    assert_eq!(id(105., 110.), Some(1));
+    assert_eq!(id(114., 110.), Some(1), "the higher z wins the overlap");
+    assert_eq!(id(122., 110.), Some(2));
+    assert_eq!(id(105., 107.), None, "the row above");
+    assert_eq!(id(142., 110.), None, "behind text");
+}

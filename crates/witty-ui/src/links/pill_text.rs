@@ -49,6 +49,12 @@ fn hidden_char(c: char) -> bool {
     )
 }
 
+/// Whether `s` holds a character the pill masks ([`hidden_char`]): it is not what it looks like,
+/// and a line break in it could run what follows once pasted into a shell.
+pub(crate) fn has_hidden(s: &str) -> bool {
+    s.chars().any(hidden_char)
+}
+
 /// Appends `s` to `out` as the pill shows it: hidden characters ([`hidden_char`]) as U+FFFD, and at
 /// most [`MAX_SHOWN_CHARS`] characters, the middle of a longer `s` elided with "…". Counts
 /// characters, so a cut never splits one.

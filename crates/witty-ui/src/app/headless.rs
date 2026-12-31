@@ -125,6 +125,8 @@ impl ClientApp {
             media: super::media::Media::default(),
             text_preview: super::text_preview::Preview::new(p.desktop),
             link_press: false,
+            image_press: None,
+            target_menu: super::target_menu::TargetMenu::default(),
             server: p.server,
             new_shortcuts: NewShortcuts::new(&bindings),
             toggle_only: toggle_only(&bindings),

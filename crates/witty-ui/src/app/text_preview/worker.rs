@@ -1,5 +1,6 @@
 //! Prepare the document and the optional browser action away from the render loop.
-use super::{Answer, Browser, Document, Loaded, Read, TIMEOUT};
+use super::picture::Picture;
+use super::{Answer, Browser, Document, Loaded, Read, Source, TIMEOUT};
 use crate::app::link_worker::html_browser;
 use crate::links::push_shown;
 use crossbeam_channel::{Receiver, Sender, bounded};
@@ -12,20 +13,32 @@ use witty_preview::FileReader;
 
 impl Read {
     fn load(&self, files: &dyn FileReader, queries: &mut DesktopQueries, ctx: &Context) -> Answer {
-        let path = Path::new(&self.path);
-        if self.image {
-            let limit = ctx.input(|i| i.max_texture_side);
-            let image = files
-                .image_preview(path, limit)
-                .map_err(|_| "Couldn’t read this image.")?
-                .ok_or("Couldn’t preview this image. It may be missing, damaged or too large.")?;
-            return Ok(Loaded::Image(super::picture::Picture::new(ctx, &image)));
-        }
+        let limit = ctx.input(|i| i.max_texture_side);
+        let (shown_path, line) = match &self.source {
+            Source::Inline(image) => {
+                let image = image
+                    .decode()
+                    .filter(|i| i.width() <= limit && i.height() <= limit)
+                    .ok_or("Couldn’t preview this image. It may be damaged or too large.")?;
+                return Ok(Loaded::Image(Picture::inline(ctx, image)));
+            }
+            Source::Image { path } => {
+                let image = files
+                    .image_preview(Path::new(path), limit)
+                    .map_err(|_| "Couldn’t read this image.")?
+                    .ok_or(
+                        "Couldn’t preview this image. It may be missing, damaged or too large.",
+                    )?;
+                return Ok(Loaded::Image(Picture::new(ctx, &image)));
+            }
+            Source::Text { path, line } => (path, *line),
+        };
+        let path = Path::new(shown_path);
         if let Ok(Some((source, stamp))) = files.html_preview(path) {
             let mut shown = String::new();
-            push_shown(&mut shown, &self.path);
+            push_shown(&mut shown, shown_path);
             // An escaped or abbreviated name cannot authorize active content.
-            let browser = (shown == self.path)
+            let browser = (shown == *shown_path)
                 .then(|| {
                     html_browser(queries, path, Instant::now() + TIMEOUT)
                         .ok()
@@ -43,7 +56,7 @@ impl Read {
                     })
                 });
             return Ok(Loaded::Text {
-                doc: Document::new(&source, false, self.line),
+                doc: Document::new(&source, false, line),
                 browser,
             });
         }
@@ -62,7 +75,7 @@ impl Read {
         // A line number refers to the source, including blank lines and markup.
         Ok(Loaded::Text {
             browser: None,
-            doc: Document::new(&source, markdown && self.line.is_none(), self.line),
+            doc: Document::new(&source, markdown && line.is_none(), line),
         })
     }
 }

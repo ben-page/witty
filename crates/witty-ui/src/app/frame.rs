@@ -27,6 +27,7 @@ impl ClientApp {
         self.drain();
         self.poll_upgrade();
         self.drain_link_worker();
+        self.poll_image_copy();
         self.carry_out_raise(frame);
         self.frame_free_logic(ctx, now);
         self.reveal_tokens(frame);

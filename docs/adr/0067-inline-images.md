@@ -83,3 +83,18 @@ decoder shares its time between visible images and budgets up to 128 MiB of temp
 pixel storage for composition. A window displays at most 30 animation updates per second
 across all images. The texture budget is separate. File and shared-memory transfers,
 temporary file deletion and downloads remain disabled.
+
+## Revision for clicks on images
+
+A plain click on an image opens it in the side preview, and a right click opens Witty's menu,
+even while the program reads the mouse. The agents that draw images also read the mouse, so
+leaving them the click would leave the feature out where it is most used. The window withholds
+the press until it knows what it is. Leaving the pressed cell sends the program the press and
+the drag. A click with a modifier goes to the program, and so does one on an image behind text.
+A program that wants plain clicks on its own images loses them. A program that needs them would
+be evidence against this choice.
+
+The preview holds the source rather than the placement, so it stays after the image scrolls away
+or the program deletes it. That source and its texture are outside the budgets above, and there is
+at most one of each. No protocol carries a file path with an image, so Witty offers none and
+does not guess one from nearby text.

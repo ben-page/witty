@@ -81,6 +81,8 @@
 //! and the overlay), `select_mode` (keyboard select-and-copy: its keys,
 //! cursor and hint), `links` (the link under the pointer: its requests,
 //! underline and hand pointer), `link_pill` (the pill under an armed link),
+//! `image_click` (a click on an image a program drew),
+//! `target_menu` (the pane menu's rows for a path or an image),
 //! `media` (media cards and their worker), `text_preview` (the document and image side panel),
 //! `link_worker` (the thread that checks a link's file, asks the desktop,
 //! opens links and the user guides, and runs an upgrade's relaunch),
@@ -149,6 +151,7 @@ mod help;
 #[cfg(test)]
 mod hints_tests;
 mod icons;
+mod image_click;
 mod ime;
 #[cfg(test)]
 mod ime_field_tests;
@@ -230,6 +233,7 @@ mod tab_bar_tests;
 #[cfg(test)]
 mod tab_id_tests;
 mod tab_markers;
+mod target_menu;
 #[cfg(test)]
 mod test_gpu;
 #[cfg(test)]
@@ -345,6 +349,10 @@ pub struct ClientApp {
     /// A Ctrl+click opened a link: its primary release is Witty's too, never reported or ending a
     /// selection.
     link_press: bool,
+    /// A press on an image, until it is a click or a drag.
+    image_press: Option<image_click::ImagePress>,
+    /// What the pane menu's first rows are about, and an image being copied.
+    target_menu: target_menu::TargetMenu,
     server: Server,
     /// The latency trace's arrival stamps, shared with every connection's
     /// reader.

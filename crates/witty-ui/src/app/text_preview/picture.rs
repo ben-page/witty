@@ -12,8 +12,18 @@ pub(super) struct Picture {
 
 impl Picture {
     pub(super) fn new(ctx: &Context, image: &witty_preview::ImagePreview) -> Self {
-        let (width, height) = image.dimensions;
         let color = egui::ColorImage::from_rgba_unmultiplied(image.pixels.size, &image.pixels.rgba);
+        Self::load(ctx, color, image.dimensions)
+    }
+
+    /// An image from the terminal, at the size the program sent.
+    pub(super) fn inline(ctx: &Context, color: egui::ColorImage) -> Self {
+        let edge = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+        let dimensions = (edge(color.width()), edge(color.height()));
+        Self::load(ctx, color, dimensions)
+    }
+
+    fn load(ctx: &Context, color: egui::ColorImage, (width, height): (u32, u32)) -> Self {
         // Only layout uses floats. The dimension label keeps the exact pixel counts.
         #[allow(clippy::cast_precision_loss)]
         let original = vec2(width as f32, height as f32);

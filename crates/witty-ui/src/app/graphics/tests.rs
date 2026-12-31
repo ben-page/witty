@@ -386,3 +386,79 @@ fn an_animation_keeps_its_previous_pixels_while_waiting_for_a_fair_turn() {
     assert_eq!(graphics.bytes, 0);
     assert!(graphics.players.is_empty());
 }
+
+#[test]
+fn a_snapshot_keeps_the_animation_frame_and_palette_shown() {
+    use std::time::Duration;
+    use witty_protocol::{
+        FrameOp, FrameSource, ImageAnimation, ImageFrame, ImagePlacement, ImageSnapshot, WireVec,
+    };
+    let mut moving = source(ImageFormat::Rgb, &[255, 0, 0]);
+    let frame = |node| ImageFrame { node, gap_ms: 40 };
+    moving.animation = Some(Box::new(ImageAnimation {
+        frames: [frame(0), frame(1)].into(),
+        ops: [FrameOp {
+            base: None,
+            background: 0,
+            at: [0, 0],
+            replace: true,
+            source: FrameSource::Patch {
+                width: 1,
+                height: 1,
+                format: ImageFormat::Rgb,
+                compressed: false,
+                data: ImageBytes::try_new([0, 0, 255].as_slice().into()).unwrap(),
+            },
+        }]
+        .into(),
+        state: 3,
+        current: 0,
+        loops: 1,
+        seek: 0,
+        revision: 1,
+    }));
+    let mut indexed = source(ImageFormat::Indexed, &[1]);
+    indexed.id = 2;
+    let place = |source, col| ImagePlacement {
+        source,
+        col,
+        cols: 1,
+        rows: 1,
+        ..Default::default()
+    };
+    let mut view = crate::term_view::TermView::default();
+    let layer = view.images.insert(Box::default());
+    layer.replace(&ImageSnapshot {
+        sources: WireVec::cut(vec![moving, indexed]),
+        placements: WireVec::cut(vec![place(1, 0), place(2, 1)]),
+    });
+    let at = |x| {
+        let layer = view.images.as_deref().unwrap();
+        let pos = egui::pos2(x, 0.5);
+        std::sync::Arc::clone(layer.at(pos, egui::Pos2::ZERO, (1., 1.), 1.).unwrap())
+    };
+    let scheme = witty_config::scheme("crisp-dark").unwrap();
+    let chrome = crate::chrome::chrome_colors(&scheme);
+    let shown = super::ImageView {
+        view: &view,
+        scheme: &scheme,
+        chrome: &chrome,
+    };
+    let ctx = egui::Context::default();
+    let mut graphics = super::Graphics::default();
+    let owner = || Some(view.images.as_deref().unwrap().identity());
+    graphics.target(&ctx, &at(0.5), owner());
+    let first = graphics.snapshot(&shown, &at(0.5));
+    graphics.now = Duration::from_millis(60);
+    graphics.pass += 1;
+    graphics.target(&ctx, &at(0.5), owner());
+    let second = graphics.snapshot(&shown, &at(0.5));
+    assert_eq!(first.decode().unwrap().pixels(), [egui::Color32::RED]);
+    assert_eq!(second.decode().unwrap().pixels(), [egui::Color32::BLUE]);
+    assert!(!first.same(&second) && second.same(&second.clone()));
+
+    let witty_config::Rgb(r, g, b) = shown.palette()[1];
+    let still = graphics.snapshot(&shown, &at(1.5));
+    let want = egui::Color32::from_rgb(r, g, b);
+    assert_eq!(still.decode().unwrap().pixels(), [want]);
+}

@@ -29,7 +29,7 @@ impl ClientApp {
         !mods.shift && self.reports_mouse(term)
     }
 
-    pub(super) fn report(
+    pub(in crate::app) fn report(
         &self,
         term: TerminalId,
         kind: MouseKind,
