@@ -157,13 +157,14 @@ key in that terminal, so that a turn doesn't start under their fingers. A draft 
   a second. If the server restarts, the waiter reconnects, and it exits 0 after 60 seconds without one.
   Claude enforces the hook's `timeout` (600 seconds unless set), so the hook sets 604800.
 - **Codex.** The agent host runs `codex queue --thread <uuid> --message <notice>`, always with the UUID, using the
-  Codex program and home folder of that terminal's process, with a 10-second limit. While Witty has no session id for the
-  terminal, the message waits and the list says why. Exit 0 means stored, not read: a closed session gives it too, and runs
-  the notice when it is resumed. Needs Codex 0.149.0.
+  Codex program and home folder of that terminal's process, with a 10-second limit. While the
+  terminal shows no session, as after `/new`, the message waits and the list says why. Exit 0 means stored,
+  not read: a closed session gives it too, and runs the notice when it is resumed. Needs Codex 0.149.0.
 - **Any other agent** is listed as unable to receive. There is no typing fallback.
 
-An agent that ends its turn without reading is not woken again for the same message. It shows as unread. The one
-exception is a waiter that reconnects after a server restart: unread mail is then announced once more, because the
+An agent that ends its turn without reading is not woken again for the same message. It shows as unread. There are
+two exceptions. When a Codex terminal goes on to another thread, that one is told of what the thread before left unread.
+And when a waiter reconnects after a server restart, unread mail is announced once more, because the
 server cannot tell a notice that was ignored from one that was lost with the connection. A waiter whose connection ends
 without a refusal always counts as reconnecting, even if no server had accepted its wait: the cost is one repeated notice
 for mail that was already announced.

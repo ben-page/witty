@@ -11,7 +11,7 @@ use witty_core::{
 };
 
 use super::replies::Refusal;
-use super::state::{Kind, Messages, is_gone};
+use super::state::{Agent, Kind, Messages, is_gone};
 
 /// A connection that waits for an agent's next notice.
 pub(super) struct Waiter {
@@ -251,9 +251,10 @@ impl Messages {
             .filter(|m| m.state == Delivery::Waiting)
             .map(|m| (m.id, m.to))
             .collect();
-        let due = self
-            .mailbox
-            .due_notices(now.1, reachable(&self.kinds, &self.waiters.open));
+        let due = self.mailbox.due_notices(
+            now.1,
+            reachable(&self.kinds, &self.waiters.open, &self.agents),
+        );
         for p in due {
             self.unsaved = true;
             let announced = waiting.iter().filter(|(_, to)| *to == p);
@@ -261,7 +262,7 @@ impl Messages {
         }
         self.wake_at = self
             .mailbox
-            .next_due(reachable(&self.kinds, &self.waiters.open))
+            .next_due(reachable(&self.kinds, &self.waiters.open, &self.agents))
             .and_then(|due| {
                 let wait = Duration::from_millis(due.0.saturating_sub(now.1.0));
                 now.0.checked_add(wait)
@@ -373,17 +374,20 @@ impl Waiter {
     }
 }
 
-/// Whether a notice for a party would reach it now.
+/// Whether a notice for a party would reach it now. One that is woken through its session has to show that session: the
+/// one it is only remembered by can be gone from the screen, as after `/new` in Codex.
 fn reachable<'a>(
     kinds: &'a HashMap<AdapterId, Kind>,
     waiters: &'a [Waiter],
+    agents: &'a HashMap<TerminalId, Agent>,
 ) -> impl Fn(&Party) -> bool + 'a {
     move |p| {
         kinds.get(&p.adapter).is_some_and(|k| {
             k.on && if k.waits {
                 waiters.iter().any(|w| w.is_for(p))
             } else {
-                p.session.is_some()
+                let agent = p.terminal.and_then(|t| agents.get(&t));
+                p.session.is_some() && agent.is_some_and(|a| a.session == p.session)
             }
         })
     }

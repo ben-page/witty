@@ -2,7 +2,7 @@
 
 use super::rig::*;
 use crate::router::RouterMsg;
-use witty_agents::{ControlReply, ControlRequest, ControlSink as _};
+use witty_agents::{AgentCmd, ControlReply, ControlRequest, ControlSink as _};
 use witty_core::{AdapterId, AgentEvent, AgentSessionId, MESSAGE_NOTICE, WakeId};
 use witty_protocol::{ClientMsg, KeyCode, KeyKind, KeyName, MessagesStateView, WireText};
 
@@ -206,39 +206,178 @@ fn a_kind_turned_off_and_on_again_is_told_what_waits() {
     assert_eq!(rig.read(a), []);
 }
 
-/// The agent goes on to another session (`/new` in Codex) while the wake for the old one runs. It is still the agent
-/// that the message is for, so its sender is told.
+/// The sessions that the agent host was asked to wake since the last call, or since [`Rig::wakes`].
+fn woken(rig: &Rig) -> Vec<String> {
+    let cmds = rig.cmds.take().into_iter();
+    cmds.filter_map(|c| match c {
+        AgentCmd::Wake { session, .. } => Some(session.to_string()),
+        _ => None,
+    })
+    .collect()
+}
+
+/// The agent in `b`'s terminal goes on to `session`.
+fn goes_on(b: Who, session: &AgentSessionId) -> AgentEvent {
+    AgentEvent::Session {
+        terminal: b.terminal,
+        session: session.clone(),
+    }
+}
+
+/// As [`Rig::read`], for the thread `session` in the process of `b`.
+fn read_as(rig: &mut Rig, b: Who, session: &AgentSessionId) -> ControlReply {
+    let mut caller = b.caller();
+    caller.thread = Some(session.to_string());
+    rig.ask(b, &ControlRequest::Read { caller }, at(0))
+}
+
+/// The agent goes on to another session (`/new` in Codex) while the wake for the old one runs. The message is for the
+/// agent, so the new session is woken for it, and what comes of the old wake says nothing any more.
 #[test]
-fn a_failed_wake_reaches_an_agent_that_changed_its_session() {
+fn a_message_announced_to_the_old_session_is_announced_to_the_new_one() {
+    for typing in [false, true] {
+        let mut rig = Rig::new();
+        let a = rig.agent(CLAUDE, 1, "Encounters");
+        let b = rig.agent(CODEX, 2, "Level map");
+        rig.sent(a, "Level map", at(0));
+        assert_eq!(woken(&rig), [b.session().to_string()]);
+        let new = AgentSessionId::new("s-new").expect("session id");
+        rig.event(AgentEvent::SessionCleared {
+            terminal: b.terminal,
+        });
+        if typing {
+            rig.key(b, KeyCode::Char('x'), 0, at(0));
+        }
+        rig.event(goes_on(b, &new));
+        rig.event(wake_failed(b, 1));
+        rig.h.tick(at(5000));
+        assert_eq!(woken(&rig), [new.to_string()], "typing: {typing}");
+        rig.event(goes_on(b, &new));
+        assert_eq!(woken(&rig), [] as [String; 0]);
+        let old = read_as(&mut rig, b, &b.session());
+        assert!(matches!(old, ControlReply::Error { .. }), "{old:?}");
+        let ControlReply::Messages { messages } = read_as(&mut rig, b, &new) else {
+            panic!("no messages")
+        };
+        assert_eq!(messages.len(), 1);
+        assert_eq!(rig.read(a), [], "it did not fail");
+    }
+}
+
+/// The old session took the notice and read the message before the new one showed.
+#[test]
+fn a_message_that_the_old_session_read_is_not_announced_again() {
     let mut rig = Rig::new();
     let a = rig.agent(CLAUDE, 1, "Encounters");
     let b = rig.agent(CODEX, 2, "Level map");
     rig.sent(a, "Level map", at(0));
-    rig.event(AgentEvent::Session {
+    rig.event(AgentEvent::SessionCleared {
         terminal: b.terminal,
-        session: AgentSessionId::new("s-new").expect("session id"),
     });
-    rig.event(wake_failed(b, 1));
-    assert_eq!(rig.read(a).len(), 1, "the sender is told");
-    // The failure is reported once.
-    rig.event(wake_failed(b, 1));
-    assert_eq!(rig.read(a), []);
+    assert_eq!(rig.read(b).len(), 1);
+    rig.wakes();
+    let new = AgentSessionId::new("s-new").expect("session id");
+    rig.event(goes_on(b, &new));
+    assert_eq!(rig.wakes(), []);
+}
+
+/// A rename shows no session for a moment.
+#[test]
+fn a_session_that_shows_again_is_not_told_twice() {
+    let mut rig = Rig::new();
+    let a = rig.agent(CLAUDE, 1, "Encounters");
+    let b = rig.agent(CODEX, 2, "Level map");
+    rig.sent(a, "Level map", at(0));
+    assert_eq!(rig.wakes(), [b.terminal]);
+    rig.event(AgentEvent::SessionCleared {
+        terminal: b.terminal,
+    });
+    rig.event(goes_on(b, &b.session()));
+    assert_eq!(rig.wakes(), []);
+}
+
+/// Its session turned out to be another terminal's, so the notice went there.
+#[test]
+fn a_message_announced_to_another_terminals_session_is_announced_again() {
+    let mut rig = Rig::new();
+    let a = rig.agent(CLAUDE, 1, "Encounters");
+    let b = rig.agent(CODEX, 2, "Level map");
+    let other = rig.agent(CODEX, 3, "Old map");
+    rig.sent(a, "Level map", at(0));
+    rig.wakes();
+    rig.event(AgentEvent::SessionCleared {
+        terminal: b.terminal,
+    });
+    rig.event(goes_on(other, &b.session()));
+    assert_eq!(rig.wakes(), []);
+    let new = AgentSessionId::new("s-new").expect("session id");
+    rig.event(goes_on(b, &new));
+    assert_eq!(rig.wakes(), [b.terminal]);
+}
+
+/// After `/new` a Codex shows no session until its first prompt. The one before is on no screen any more.
+#[test]
+fn a_message_to_an_agent_that_shows_no_session_waits_for_its_next() {
+    let mut rig = Rig::new();
+    let a = rig.agent(CLAUDE, 1, "Encounters");
+    let b = rig.agent(CODEX, 2, "Level map");
+    rig.event(AgentEvent::SessionCleared {
+        terminal: b.terminal,
+    });
+    let why = rig.list(a).remove(0).reason.expect("a reason");
+    assert!(why.contains("A message waits"), "{why}");
+    assert_eq!(rig.sent(a, "Level map", at(0)), "waiting");
+    rig.h.tick(at(60_000));
+    assert_eq!(woken(&rig), [] as [String; 0]);
+    assert_eq!(rig.h.r.messages_deadline(), None, "nothing is due");
+    let new = AgentSessionId::new("s-new").expect("session id");
+    rig.event(goes_on(b, &new));
+    assert_eq!(woken(&rig), [new.to_string()]);
+}
+
+/// The agent host found the agent again, as after an upgrade, and has not matched its title yet.
+#[test]
+fn an_agent_found_again_is_woken_once_its_session_shows() {
+    let mut rig = Rig::new();
+    let a = rig.agent(CLAUDE, 1, "Encounters");
+    let b = rig.agent(CODEX, 2, "Level map");
+    rig.event(AgentEvent::Detected {
+        terminal: b.terminal,
+        adapter: AdapterId::new(CODEX).expect("adapter id"),
+        name: "Codex".to_owned(),
+        icon: None,
+    });
+    rig.process(b, Some(b.process()));
+    rig.event(AgentEvent::Title {
+        terminal: b.terminal,
+        title: "Level map".to_owned(),
+    });
+    assert_eq!(rig.sent(a, "Level map", at(0)), "waiting");
+    rig.h.tick(at(60_000));
+    assert_eq!(rig.wakes(), []);
+    rig.event(goes_on(b, &b.session()));
+    assert_eq!(rig.wakes(), [b.terminal]);
 }
 
 /// That other session can be one that Witty knew before, from another terminal.
 #[test]
-fn a_failed_wake_reaches_an_agent_that_went_back_to_a_known_session() {
+fn an_agent_that_went_back_to_a_known_session_is_told_there() {
     let mut rig = Rig::new();
     let a = rig.agent(CLAUDE, 1, "Encounters");
     let before = rig.agent(CODEX, 2, "Old map");
     rig.process(before, None);
     let b = rig.agent(CODEX, 3, "Level map");
     rig.sent(a, "Level map", at(0));
-    rig.event(AgentEvent::Session {
-        terminal: b.terminal,
-        session: before.session(),
-    });
+    rig.wakes();
+    rig.event(goes_on(b, &before.session()));
+    assert_eq!(woken(&rig), [before.session().to_string()]);
     rig.event(wake_failed(b, 1));
+    assert_eq!(rig.read(a), []);
+    let there = Who {
+        pid: before.pid,
+        ..b
+    };
+    rig.event(wake_failed(there, 2));
     assert_eq!(rig.read(a).len(), 1, "the sender is told");
 }
 

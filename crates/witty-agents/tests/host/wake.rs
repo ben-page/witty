@@ -864,3 +864,22 @@ fn a_talk_is_held_in_the_root_folder() {
     let ended = SystemRunner.talk(&argv, &[], WAIT, &mut Says(Vec::new()));
     assert_eq!(ended, Err("/\n".to_owned()));
 }
+
+/// An agent found again, as after an upgrade, has no session until its title matches. A wake before that fails, so the
+/// server asks for none.
+#[test]
+fn a_wake_before_the_session_shows_fails() {
+    let r = rig();
+    let p = codex(1);
+    let pid = p.pid;
+    r.procs.put(p);
+    r.host.send(AgentCmd::TerminalStarted {
+        terminal: t(1),
+        cwd: None,
+        profile_adapter: None,
+    });
+    r.front(1, pid, false);
+    r.wake(1, FIRST);
+    let why = "its session changed in the meantime".to_owned();
+    assert_eq!(r.failure(), (1, FIRST.to_owned(), 1, why));
+}

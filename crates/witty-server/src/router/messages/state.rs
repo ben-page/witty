@@ -503,7 +503,14 @@ impl Messages {
         }
         a.seen = Some(seen.clone());
         let process = a.process;
+        let wakes_session = self.kinds.get(&a.adapter).is_some_and(|k| !k.waits);
+        let new = a.session.clone().filter(|_| wakes_session);
+        let old = self.mailbox.party_at(t).and_then(|p| p.session.clone());
         let p = self.mailbox.agent_seen(seen, now);
+        if new.is_some() && old.is_some() && old != new {
+            // The notice went to the session before, which shows no more. What that has not read is for this one.
+            self.mailbox.notice_lost(p);
+        }
         self.forget_sessions_shown_elsewhere();
         self.touch();
         let Some(process) = process else {
@@ -537,6 +544,7 @@ impl Messages {
             .collect();
         for p in taken {
             self.mailbox.forget_session(p);
+            self.mailbox.notice_lost(p);
         }
     }
 
