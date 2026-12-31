@@ -99,6 +99,9 @@ pub struct PairView {
     pub stopped: bool,
     /// The terminal in which the user is asked whether they may go on.
     pub asking: Option<TerminalId>,
+    /// How many messages they exchanged without the user, if that is why the user is asked. `None` while nobody is
+    /// asked, and when the user is asked because an earlier answer may be lost.
+    pub without_user: Option<u32>,
 }
 
 /// One kind of agent that can exchange messages.

@@ -1140,6 +1140,7 @@ fn agent_messages() -> ServerMsg {
             b: 2,
             stopped: true,
             asking: Some(term(1)),
+            without_user: Some(6),
         }]
         .into(),
         kinds: [KindView {

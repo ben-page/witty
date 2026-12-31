@@ -158,6 +158,7 @@ fn parts_change_drop_and_replace() {
         b: 2,
         stopped: true,
         asking: None,
+        without_user: None,
     };
     feed.apply(&with_pairs(false, vec![read], vec![1, 2], vec![stopped]));
     assert_eq!(ids(feed.conversation(1, 2)), [3]);

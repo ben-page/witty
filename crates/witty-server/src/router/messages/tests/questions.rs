@@ -435,6 +435,13 @@ fn a_question_after_a_lost_answer_says_so() {
         question,
         "Witty may have lost your last answer about messages between Encounters and Level map. Let them continue?"
     );
+    let pairs = rig.h.r.messages.pair_views();
+    let told: Vec<_> = pairs.iter().map(|p| (p.asking, p.without_user)).collect();
+    assert_eq!(
+        told,
+        [(Some(a.terminal.into()), None)],
+        "nor do the windows"
+    );
     let reply = answer(&mut rig, &mut c, "accept", 5000);
     assert!(matches!(reply, ControlReply::Sent { .. }), "{reply:?}");
     rig.sent(b, "Encounters", at(7000));

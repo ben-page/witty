@@ -547,6 +547,7 @@ fn a_full_part_of_the_message_feed_fits_the_frame() {
         b: u64::MAX,
         stopped: true,
         asking: Some(crate::TerminalId(u64::MAX)),
+        without_user: Some(u32::MAX),
     };
     let kind = crate::KindView {
         adapter: text_at(),

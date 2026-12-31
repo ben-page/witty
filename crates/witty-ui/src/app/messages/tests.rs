@@ -184,6 +184,7 @@ fn stopped(a: u64, b: u64) -> PairView {
         b,
         stopped: true,
         asking: None,
+        without_user: None,
     }
 }
 
@@ -193,6 +194,7 @@ fn asking(a: u64, b: u64, terminal: u64) -> PairView {
         b,
         stopped: false,
         asking: Some(term(terminal)),
+        without_user: Some(6),
     }
 }
 

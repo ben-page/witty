@@ -415,6 +415,7 @@ fn a_question_that_ends_in_any_way_asks_no_more() {
             b: 2,
             stopped: false,
             asking: Some(a.terminal.into()),
+            without_user: Some(6),
         };
         assert_eq!(feed(&mut rig, 7)[0].pairs, [asked]);
         assert_eq!(rig.h.r.needs_you_count(), 1);
@@ -538,6 +539,7 @@ fn a_window_stops_a_pair_and_lets_it_go_on() {
         b: 2,
         stopped: true,
         asking: None,
+        without_user: None,
     };
     let [part] = &feed(&mut rig, 1)[..] else {
         panic!("one part")
@@ -700,6 +702,7 @@ fn a_question_follows_an_agent_that_becomes_another() {
             b: other,
             stopped: false,
             asking: Some(a.terminal.into()),
+            without_user: Some(6),
         };
         assert_eq!(last.pairs, [asked], "{joined}");
         let ids: Vec<u64> = last

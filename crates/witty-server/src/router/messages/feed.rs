@@ -181,7 +181,7 @@ impl Messages {
     }
 
     /// The pairs that are stopped or asked about, these first.
-    fn pair_views(&self) -> Vec<PairView> {
+    pub(super) fn pair_views(&self) -> Vec<PairView> {
         let mut pairs: BTreeMap<(PartyId, PartyId), PairView> = BTreeMap::new();
         let mut pair = |a: PartyId, b: PartyId, change: &dyn Fn(&mut PairView)| {
             let (a, b) = (a.min(b), a.max(b));
@@ -198,6 +198,11 @@ impl Messages {
         }
         for p in self.mailbox.pairs().filter(|p| p.stopped.is_some()) {
             pair(p.a, p.b, &|p| p.stopped = true);
+        }
+        for p in self.mailbox.pairs() {
+            if let Some(asked) = pairs.get_mut(&(p.a, p.b)).filter(|v| v.asking.is_some()) {
+                asked.without_user = (!p.answer_may_be_lost()).then_some(p.count);
+            }
         }
         let mut pairs: Vec<PairView> = pairs.into_values().collect();
         pairs.sort_by_key(|p| p.asking.is_none());

@@ -1683,6 +1683,7 @@ fn messages_between_agents_are_pinned() {
             b: 2,
             stopped: false,
             asking: Some(term),
+            without_user: Some(6),
         }]
         .into(),
         kinds: [KindView {
@@ -1694,7 +1695,7 @@ fn messages_between_agents_are_pinned() {
     };
     assert_bytes(
         &feed,
-        "25 00 00 00 2d 01 01 09 01 01 41 01 43 01 07 02 01 42 01 43 00 02 68 69 05 04 03 01 03 01 01 02 00 01 07 01 01 63 01 43 01",
+        "27 00 00 00 2d 01 01 09 01 01 41 01 43 01 07 02 01 42 01 43 00 02 68 69 05 04 03 01 03 01 01 02 00 01 07 01 06 01 01 63 01 43 01",
     );
     let messages = MessagesView {
         count: 2,
