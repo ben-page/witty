@@ -55,8 +55,9 @@ without one.
   of several repositories list the repositories' names. Two clones with one name show the folder that tells them apart
   (`work/witty · main` and `forks/witty · main`), and so do two worktrees. Terminals connected with `ssh` or `mosh` are
   grouped under their host instead, and the header leaves them out. As with worktrees, headings appear only when the
-  workspace's terminals are in more than one place; a local terminal outside any repository doesn't count. **Show**
-  narrows the list to one status (All, Needs you, Failed, Done, Working, Gone quiet, New output).
+  workspace's terminals are in more than one place; a local terminal outside any repository doesn't count, and
+  neither does a scratch terminal. **Show** narrows the list to one status (All, Needs you, Failed, Done, Working,
+  Gone quiet, New output).
 - **Clear all**, under the list, marks every Done, Failed and New output session seen, in every workspace. It shows
   only when there is one.
 - The **preview** shows the selected terminal live. Move the keyboard into it (Ctrl+Tab cycles the list, the toolbar and

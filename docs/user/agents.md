@@ -129,6 +129,7 @@ on the host follows, as in `build-box · htop`; it can also be a remote agent's 
 - **The name is where the command first connected.** A second `ssh` typed on that host doesn't change it.
 - **A script you type at the shell can hide `ssh`.** If it works for more than a second before it starts `ssh`, Witty
   doesn't recognise the host. If it is quicker, Witty does only when the script starts `ssh` with `exec`.
+- **Witty misses `ssh` inside `tmux`** or behind another command in a pipeline, so the tab doesn't name the host.
 
 The tab also [hides the local branch](workspaces.md#branch-label-and-repo-marker), and the
 [Overview](notifications-and-tray.md#the-overview) groups terminals by host.
