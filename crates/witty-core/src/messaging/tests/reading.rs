@@ -122,6 +122,31 @@ fn a_reading_that_was_lost_is_unread_and_announced_again() {
     assert_eq!(ids(&m.read(b)), lost);
 }
 
+/// Each notice can start a turn of the agent with no user there, so a reader that never gets its reply must not go on
+/// asking for one.
+#[test]
+fn a_reading_lost_again_and_again_is_announced_once_more() {
+    let (mut m, a, b, _) = three();
+    let id = sent(&mut m, a, b);
+    let mut notices = m.due_notices(NOW, |_| true).len();
+    for _ in 0..5 {
+        assert_eq!(ids(&m.read(b)), [id], "still there to read");
+        m.read_lost(&[id], NOW);
+        notices += m.due_notices(NOW, |_| true).len();
+    }
+    assert_eq!(notices, 2);
+    assert_eq!(state(&m, id), Delivery::Notified);
+    // A new message has a notice of its own, and one more if it is lost too.
+    let new = sent(&mut m, a, b);
+    assert_eq!(m.due_notices(NOW, |_| true), [b]);
+    assert_eq!(ids(&m.read(b)), [id, new]);
+    m.read_lost(&[id, new], NOW);
+    assert_eq!(state(&m, id), Delivery::Notified);
+    assert_eq!(state(&m, new), Delivery::Waiting);
+    assert_eq!(m.due_notices(NOW, |_| true), [b]);
+    assert_eq!(ids(&m.read(b)), [id, new]);
+}
+
 /// The reader's ids are all it says: what became of them since is looked up.
 #[test]
 fn only_what_counts_as_read_can_be_unread_again() {

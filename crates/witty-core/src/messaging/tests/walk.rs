@@ -156,6 +156,8 @@ fn check(m: &Mailbox) {
     let saved = m.saved();
     assert!(saved.messages.len() <= MAX_KEPT_MESSAGES);
     assert!(saved.messages.is_sorted_by(|a, b| a.id < b.id));
+    let mut marked = m.announced_again.iter();
+    assert!(marked.all(|id| m.message(*id).is_some()), "marks go too");
     let held = saved
         .messages
         .iter()

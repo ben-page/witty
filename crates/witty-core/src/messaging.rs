@@ -66,6 +66,8 @@ pub struct Mailbox {
     /// The user's last key in each terminal, while it can still hold a notice.
     last_keys: BTreeMap<TerminalId, UnixMillis>,
     changed: BTreeSet<MessageId>,
+    /// The kept messages that were announced again after a lost reading. Not saved.
+    announced_again: BTreeSet<MessageId>,
 }
 
 impl Mailbox {
@@ -83,6 +85,7 @@ impl Mailbox {
             dialogs: Vec::new(),
             last_keys: BTreeMap::new(),
             changed: BTreeSet::new(),
+            announced_again: BTreeSet::new(),
         }
     }
 
@@ -331,9 +334,13 @@ impl Mailbox {
         out
     }
 
-    /// The reply that carried the messages `ids`, read just now, never reached their reader: they are unread again and
-    /// wait for a notice. Only those that still count as read change. For a receiver whose terminal has closed since
-    /// they fail, as its unread mail did then, and their senders are told.
+    /// The reply that carried the messages `ids`, read just now, never reached their reader: they are unread again.
+    /// Only those that still count as read change. For a receiver whose terminal has closed since they fail, as its
+    /// unread mail did then, and their senders are told.
+    ///
+    /// A message waits for a notice again after its first lost reading only. After another it is
+    /// [`Delivery::Notified`]: a notice can start a turn of the agent, and one whose readings are always lost would be
+    /// woken without end. A restart of the server forgets this, so it allows one more.
     ///
     /// Call it once for each such reply. More than [`MAX_UNREAD`] can be unread after it, which only stops new ones.
     pub fn read_lost(&mut self, ids: &[MessageId], now: UnixMillis) {
@@ -347,7 +354,12 @@ impl Mailbox {
                 continue;
             }
             changed = true;
-            self.set_state(id, Delivery::Waiting);
+            let state = if self.announced_again.insert(id) {
+                Delivery::Waiting
+            } else {
+                Delivery::Notified
+            };
+            self.set_state(id, state);
             let to = self.messages[i].to;
             if self
                 .parties

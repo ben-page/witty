@@ -48,6 +48,7 @@ impl Mailbox {
         let dropped: HashSet<MessageId> =
             settled.chain(unread).take(excess).map(|m| m.id).collect();
         self.messages.retain(|m| !dropped.contains(&m.id));
+        self.announced_again.retain(|id| !dropped.contains(id));
         self.changed.extend(dropped);
     }
 

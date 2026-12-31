@@ -76,6 +76,31 @@ fn messages_whose_reply_was_lost_are_unread_again() {
     assert_eq!(rig.read(b), []);
 }
 
+/// Each wake is a turn of the agent that nobody asked for, so replies that are always lost must not go on causing them.
+#[test]
+fn replies_that_are_always_lost_wake_the_reader_once_more() {
+    let mut rig = Rig::new();
+    let a = rig.agent(CLAUDE, 1, "Encounters");
+    let b = rig.agent(CODEX, 2, "Level map");
+    rig.sent(a, "Level map", at(0));
+    let mut wakes = rig.wakes().len();
+    for _ in 0..50 {
+        let caller = b.caller();
+        let mut c = rig.request(b.process(), &ControlRequest::Read { caller });
+        let call = rig.next_call();
+        let connection = call.connection;
+        rig.h.msg(RouterMsg::Control(call), at(0));
+        recv(&mut c);
+        rig.sink.undelivered(connection);
+        rig.arrives(at(0));
+        wakes += rig.wakes().len();
+    }
+    assert_eq!(wakes, 2);
+    assert_eq!(rig.read(b).len(), 1, "it can still be read");
+    rig.sent(a, "Level map", at(0));
+    assert_eq!(rig.wakes(), [b.terminal], "a new message wakes it");
+}
+
 /// A process that takes the place of another has a session of its own, though it is not known yet.
 #[test]
 fn a_new_process_does_not_keep_the_old_session() {
