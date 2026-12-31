@@ -174,7 +174,7 @@ fn an_agent_with_no_way_to_be_woken_fails_a_wake() {
     let answers = MemAnswers::default();
     answers.put(MessagingAnswers {
         items: vec![yes],
-        handed_over_by: None,
+        ..MessagingAnswers::default()
     });
     let messaging = HostMessaging {
         consent: Box::new(answers),

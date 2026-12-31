@@ -323,11 +323,25 @@ fn a_yes_during_an_upgrade_waits_for_its_end() {
             assert_eq!(notices(&seen), Vec::<&str>::new());
             assert_eq!(r.ran(), Vec::<String>::new());
             if happens {
-                r.host.service.leave_answers(Some(OLD)).unwrap();
-                let seen = r.host.collect_until("a notice", is_notice);
-                let told = notices(&seen)[0];
-                assert!(told.contains("a newer Witty took over"), "{told}");
+                let saved = r.host.service.leave_answers(Some(OLD)).unwrap();
+                assert_eq!(saved.recv_timeout(WAIT), Ok(true));
+                // Its windows are on their way to the new server.
+                assert_eq!(notices(&r.host.barrier()), Vec::<&str>::new());
+                r.start_again(true);
+                r.host.service.take_answers(LastSave::By(Some(OLD)), WAIT);
+                let seen = r.host.barrier();
+                let told = notices(&seen);
+                assert_eq!(told.len(), 1, "{told:?}");
+                assert!(told[0].contains("were not turned on"), "{told:?}");
+                assert!(told[0].contains("Witty was upgraded"), "{told:?}");
+                assert!(!seen.iter().any(is_on));
                 assert_eq!(r.entry(program), None);
+                // Neither a yes nor said again.
+                assert_eq!(r.stored(kind), None);
+                r.start_again(false);
+                let seen = r.host.barrier();
+                assert_eq!(notices(&seen), Vec::<&str>::new());
+                assert!(!seen.iter().any(is_on));
             } else {
                 r.host.service.go_on_with_setups();
                 r.host.expect("messages on", is_on);
@@ -357,4 +371,25 @@ fn an_upgrade_waits_for_the_setups_of_every_kind() {
     go.send(()).unwrap();
     r.host.expect("messages on", is_on);
     r.rest();
+}
+
+/// The store could be read only as the older server left it: what it holds stands.
+#[test]
+fn a_yes_that_an_upgrade_cut_short_leaves_the_stored_answer() {
+    for (kind, ..) in KINDS {
+        let mut r = rig_with(&[(kind, ConsentState::Never)], no_hooks());
+        r.answers.fail_to_load(1);
+        r.start_again(false);
+        let q = r.ask(kind);
+        assert!(r.host.service.hold_setups());
+        r.answer(&q, ConsentChoiceCore::Add);
+        let saved = r.host.service.leave_answers(Some(OLD)).unwrap();
+        assert_eq!(saved.recv_timeout(WAIT), Ok(true));
+        r.start_again(true);
+        r.host.service.take_answers(LastSave::By(Some(OLD)), WAIT);
+        assert_eq!(notices(&r.host.barrier()).len(), 1);
+        assert_eq!(r.answers.state(kind), Some(ConsentState::Never));
+        r.start_again(false);
+        assert_eq!(notices(&r.host.barrier()), Vec::<&str>::new());
+    }
 }

@@ -150,14 +150,11 @@ impl Messages {
         is_new
     }
 
-    /// Takes the yeses that waited for the end of an upgrade: the names of their agents.
-    pub(super) fn drop_waiting(&mut self) -> Vec<String> {
-        let waiting = self.kinds.values_mut().filter_map(|k| {
+    /// Takes the yeses that waited for the end of an upgrade: the kinds they are about.
+    pub(super) fn drop_waiting(&mut self) -> Vec<AdapterId> {
+        let waiting = self.kinds.iter_mut().filter_map(|(id, k)| {
             let on = k.then.take_if(|t| matches!(t, Then::On(_)));
-            on.and_then(|t| match t {
-                Then::On(q) => Some(q.setup.agent.name.clone()),
-                Then::Ask(_) => None,
-            })
+            on.map(|_| id.clone())
         });
         waiting.collect()
     }

@@ -52,6 +52,8 @@ struct BodyDto {
     items: Vec<ItemDto>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     handed_over_by: Option<ProcessDto>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    missed: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -157,6 +159,7 @@ impl MessagingStore for JsonMessagingStore {
                 pid: p.pid,
                 start_ticks: p.start_ticks,
             }),
+            missed: body.missed.iter().filter_map(|a| adapter_id(a)).collect(),
         })
     }
 
@@ -167,6 +170,11 @@ impl MessagingStore for JsonMessagingStore {
                 pid: p.pid,
                 start_ticks: p.start_ticks,
             }),
+            missed: answers
+                .missed
+                .iter()
+                .map(|a| a.as_str().to_owned())
+                .collect(),
         })
     }
 }
@@ -192,7 +200,7 @@ mod tests {
     fn answers(items: Vec<MessagingAnswer>) -> MessagingAnswers {
         MessagingAnswers {
             items,
-            handed_over_by: None,
+            ..MessagingAnswers::default()
         }
     }
 

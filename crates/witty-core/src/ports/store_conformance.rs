@@ -257,7 +257,7 @@ pub fn messaging_store_conformance<S: MessagingStore>(
     let mut samples = samples
         .map(|items| MessagingAnswers {
             items,
-            handed_over_by: None,
+            ..MessagingAnswers::default()
         })
         .to_vec();
     // A last save, and the next one, which is none.
@@ -266,6 +266,7 @@ pub fn messaging_store_conformance<S: MessagingStore>(
             pid: 77,
             start_ticks: u64::MAX,
         }),
+        missed: vec![AdapterId::new("codex").expect("valid adapter id")],
         ..samples[0].clone()
     };
     samples.insert(1, last);

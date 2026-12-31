@@ -426,6 +426,9 @@ pub struct MessagingAnswers {
     /// The server process whose last save this is, made for the newer server that takes over from it (ADR-0037). That one
     /// can so tell it from an older copy, which may lack a "no". Any other save removes it.
     pub handed_over_by: Option<AgentProcess>,
+    /// The kinds about which the user said yes just as an upgrade began, so that nothing was done about it. They are no
+    /// answers and never count as a yes: the next server tells the user that messages were not turned on, once.
+    pub missed: Vec<AdapterId>,
 }
 
 /// Persistence of the answers about messages between agents. A missing store loads empty. The contract is

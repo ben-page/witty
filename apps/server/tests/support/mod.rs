@@ -98,7 +98,7 @@ pub fn turn_messages_on(tmp: &Path) {
     JsonMessagingStore::new(&state)
         .save(&MessagingAnswers {
             items: vec![answer],
-            handed_over_by: None,
+            ..MessagingAnswers::default()
         })
         .expect("the user's answer");
 }

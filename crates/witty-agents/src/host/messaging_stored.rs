@@ -33,13 +33,21 @@ impl HostThread {
                 doubted = true;
             }
         }
+        let missed = self.messages.answers.take_missed();
         // The next server must not count them either. If nothing could be read, that is tried again with the save.
-        if (doubted || !is_last)
+        if (doubted || !is_last || !missed.is_empty())
             && let Err(e) = self.messages.answers.save(Instant::now())
         {
             tracing::warn!(error = %e, "that messages are off until a new yes is not saved yet");
         }
         self.announce_messaging();
+        for a in adapters.iter().filter(|a| missed.contains(&a.id)) {
+            self.notice(format!(
+                "Messages for {} were not turned on, because Witty was upgraded. Turn them on again on the Messages page \
+                 of the Overview.",
+                a.name
+            ));
+        }
         for a in &adapters {
             self.report_restarts(&a.id);
         }
@@ -97,12 +105,9 @@ impl HostThread {
         if !self.messages.answers.are_used() {
             return false;
         }
-        for name in self.messages.drop_waiting() {
-            self.notice(format!(
-                "Could not turn on messages for {name}: a newer Witty took over. Try again there"
-            ));
-        }
-        let saved = self.messages.answers.leave(own);
+        // This server's windows are on their way: the next one tells the user.
+        let missed = self.messages.drop_waiting();
+        let saved = self.messages.answers.leave(own, missed);
         if let Err(e) = &saved {
             tracing::warn!(error = %e, "the last answers about agent messages are not saved");
         }

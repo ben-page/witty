@@ -29,6 +29,8 @@ pub(super) struct Answers {
     store: Box<dyn MessagingStore>,
     used: Use,
     items: Vec<MessagingAnswer>,
+    /// The kinds about which a yes came as an upgrade began, and of which the user was not told yet.
+    missed: Vec<AdapterId>,
     /// Whether the store was read. Until it was, what it holds must not be written over.
     loaded: bool,
     /// The kinds that are on by what the store holds, which a save that fails does not change.
@@ -45,6 +47,7 @@ impl Answers {
             store,
             used: Use::Later,
             items: Vec::new(),
+            missed: Vec::new(),
             loaded: false,
             stored_on: HashSet::new(),
             again: None,
@@ -72,6 +75,11 @@ impl Answers {
         let stored = self.store.load()?;
         self.loaded = true;
         self.stored_on = on_by(&stored.items);
+        for id in stored.missed {
+            if !self.missed.contains(&id) {
+                self.missed.push(id);
+            }
+        }
         for item in stored.items {
             if self.of(&item.adapter).is_none() {
                 let id = item.adapter.clone();
@@ -162,6 +170,11 @@ impl Answers {
         }
     }
 
+    /// The kinds about which a yes came too late for the server before, which the next save forgets.
+    pub(super) fn take_missed(&mut self) -> Vec<AdapterId> {
+        std::mem::take(&mut self.missed)
+    }
+
     /// When they are to be saved again, if they are not saved.
     pub(super) fn save_due(&self) -> Option<Instant> {
         self.again.map(|(when, _)| when)
@@ -182,8 +195,14 @@ impl Answers {
         saved
     }
 
-    /// Saves them for the server that takes over from this process, `own`, and never again.
-    pub(super) fn leave(&mut self, own: Option<AgentProcess>) -> Result<(), StoreError> {
+    /// Saves them for the server that takes over from this process, `own`, and never again. The user said yes about the
+    /// kinds `missed`, too late for this server.
+    pub(super) fn leave(
+        &mut self,
+        own: Option<AgentProcess>,
+        missed: Vec<AdapterId>,
+    ) -> Result<(), StoreError> {
+        self.missed.extend(missed);
         let saved = self.write(own);
         self.used = Use::Over;
         self.again = None;
@@ -197,6 +216,7 @@ impl Answers {
         self.store.save(&MessagingAnswers {
             items: self.items.clone(),
             handed_over_by,
+            missed: self.missed.clone(),
         })?;
         self.stored_on = on_by(&self.items);
         Ok(())
