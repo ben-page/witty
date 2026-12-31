@@ -19,7 +19,7 @@ use witty_platform::FileStamp;
 
 use super::consent::read_settings;
 use super::messaging_answers::Answers;
-use super::messaging_jobs::{Gate, Job, Removal, Running, SetupDone};
+use super::messaging_jobs::{Gate, Job, Removal, Running, SetupDone, Threads, threads};
 use super::messaging_setup::Setup;
 use super::wake::use_what_is_there;
 use super::{HostThread, Registered};
@@ -49,6 +49,7 @@ pub(super) struct Messages {
     pub(super) jobs: HashMap<AdapterId, Job>,
     pub(super) done: (Sender<SetupDone>, Receiver<SetupDone>),
     pub(super) gate: Arc<Gate>,
+    pub(super) threads: Threads,
     /// The kinds of which an agent that was opened gave another chance to finish an earlier change.
     pub(super) tried: HashSet<AdapterId>,
 }
@@ -67,6 +68,7 @@ impl Messages {
             jobs: HashMap::new(),
             done: unbounded(),
             gate,
+            threads: threads(),
             tried: HashSet::new(),
         }
     }

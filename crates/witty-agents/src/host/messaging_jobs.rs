@@ -1,6 +1,7 @@
 //! Carrying out what the user said about messages between agents (ADR-0022): the threads that change an agent's
 //! configuration, one at a time for each kind, and what follows when one ends.
 
+use std::io;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Instant;
@@ -102,6 +103,16 @@ impl Gate {
     }
 }
 
+/// Starts a thread that does this. A test runs it when it wants to.
+pub(super) type Threads = Box<dyn FnMut(Box<dyn FnOnce() + Send>) -> io::Result<()> + Send>;
+
+pub(super) fn threads() -> Threads {
+    Box::new(|work| {
+        let thread = thread::Builder::new().name(THREAD_NAME.to_owned());
+        thread.spawn(work).map(drop)
+    })
+}
+
 /// A thread's work that ended.
 pub(super) struct SetupDone {
     id: AdapterId,
@@ -122,16 +133,13 @@ impl Messages {
             Running::Off => Ended::Off(Err(setup.all_left("an internal error"))),
             Running::After => Ended::After(Err("an internal error".to_owned())),
         };
-        let spawned = thread::Builder::new()
-            .name(THREAD_NAME.to_owned())
-            .spawn(move || {
-                let ended =
-                    guarded("messages setup", || on_thread.carry_out(work)).unwrap_or(panicked);
-                let _ = done.send(SetupDone {
-                    id: thread_id,
-                    ended,
-                });
+        let spawned = (self.threads)(Box::new(move || {
+            let ended = guarded("messages setup", || on_thread.carry_out(work)).unwrap_or(panicked);
+            let _ = done.send(SetupDone {
+                id: thread_id,
+                ended,
             });
+        }));
         if let Err(e) = spawned {
             tracing::warn!(error = %e, "no thread to set up an agent for messages");
             let why = "Witty could not start a thread for it";
