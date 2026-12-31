@@ -1,6 +1,6 @@
 # 0022. Agents message and start each other through a server control API, exposed over MCP
 
-- Status: Accepted (2026-12-30)
+- Status: Accepted (2026-12-30); revised 2026-12-31 (#19, #799)
 - Date: 2026-12-08, rewritten 2026-12-30 before it was accepted
 - Deciders: owner, Claude session
 
@@ -11,9 +11,9 @@ what was tested: `docs/superpowers/specs/2026-12-08-agent-control-design.md`. Th
 agent status and knows each agent's session (ADR-0019), so it is the natural owner of both.
 
 ## Decision
-- **Messaging between open agents comes first.** Starting agents follows on the same API.
-- **MCP is the way in.** `witty-server mcp <adapter-id>` is a stdio MCP server over the control API. A `witty agent …`
-  CLI follows with v2 CLI control.
+- **Witty builds messaging between open agents.** Starting agents is a backlog idea that may not be built (#799).
+- **MCP is the way in.** `witty-server mcp <adapter-id>` is a stdio MCP server over the control API. There is no
+  control CLI.
 - **The control API has its own socket:** JSON lines, fields only added, peer user id checked. MCP servers and waiting
   hooks live as long as their agent and outlive Witty upgrades. The window protocol accepts only its own version.
 - **Notice, then fetch.** Witty wakes the receiver with fixed text that names no sender and quotes nothing. The agent
@@ -36,8 +36,8 @@ agent status and knows each agent's session (ADR-0019), so it is the natural own
   a wildcard.
 - **Witty implements MCP itself,** on `serde_json` with threads and blocking I/O, and checks it against Claude Code and
   Codex each release.
-- **For starting agents:** the prompt goes through the adapter's launch plan, never typed and never read as a flag. Only
-  `spawnable` profiles can be spawned, with the profile's permissions. Live children and depth are capped by settings.
+- **If starting agents is built:** the prompt goes through the adapter's launch plan, never typed and never read as a
+  flag. Only `spawnable` profiles can be spawned, with the profile's permissions. Live children and depth are capped by settings.
 - **Attribution is not a security boundary** against processes of the same user.
 - **Replies carry content, not server-side paths,** so a remote client (#137) can use the same API.
 
@@ -59,12 +59,21 @@ agent status and knows each agent's session (ADR-0019), so it is the natural own
 - **Letting the caller pass flags or a permission mode.** Lost: a restricted parent could start an unrestricted child
   without any reviewer seeing it.
 - **Letting a parent answer its children's permission prompts.** Lost: the same escalation.
+- **A general control CLI** (run, act, stream events). Lost: it has no named use, agents have the MCP tools, and an agent
+  could run it from its shell to press what only the user may press.
 
 ## Consequences
-- Easier: agents of any supported vendor settle questions directly. The v2 CLI and the new-agent dialog reuse the API.
+- Easier: agents of any supported vendor settle questions directly.
 - Harder: one waiting process per Claude session, a mechanism to maintain per vendor, and a second socket whose format
   must stay compatible.
 - Claude sessions already running when the user consents need one restart to get the tools.
 - Messages sent with Claude Code's own tool do not appear in Witty or count towards the limit.
 - An agent with no wake mechanism cannot receive messages.
 - Must do: track MCP revisions, `codex queue` and `asyncRewake` against each release.
+
+## Revisions
+
+- 2026-12-31 (#19, #799). Decision, replaced: "**Messaging between open agents comes first.** Starting agents follows on
+  the same API."; "A `witty agent …` CLI follows with v2 CLI control."; "**For starting agents:**". Alternatives: added
+  the general control CLI. Consequences, removed: "The v2 CLI and the new-agent dialog reuse the API." Why: the owner cut
+  the CLI and made starting agents a backlog idea.

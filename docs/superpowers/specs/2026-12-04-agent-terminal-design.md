@@ -38,6 +38,8 @@ Zed + delta was considered as an alternative and rejected. As far as we could te
 - Being an editor.
 - Warp-style AI command input: the agents running in the terminal already do that job.
 - Restoring process state across reboots (restore is browser-style, §9).
+- A general control CLI that runs commands, acts on windows or streams events (owner's decision, 2026-12-31). Agents use
+  the MCP tools. The launch flags of `witty` stay.
 
 **Anti-goals (failure even if it "works")**
 - Heavy or sluggish: worse typing latency or throughput than mainstream GPU terminals, or noticeable idle CPU.
@@ -55,7 +57,7 @@ Zed + delta was considered as an alternative and rejected. As far as we could te
 ## 4. Approaches considered (decided)
 
 ### 4.1 Session persistence
-- **A. Separate background server + GUI client (CHOSEN).** The server owns PTYs, terminal state and agent state; windows are viewers. Agents survive GUI crashes and updates, several windows can view one server, and the v2 CLI falls out naturally. Cost: the client/server protocol is the hardest part of v1, and Windows needs named-pipe plumbing.
+- **A. Separate background server + GUI client (CHOSEN).** The server owns PTYs, terminal state and agent state; windows are viewers. Agents survive GUI crashes and updates, several windows can view one server, and other callers can be added later. Cost: the client/server protocol is the hardest part of v1, and Windows needs named-pipe plumbing.
 - B. A single process that hides to the tray. Simpler, but a crash or update kills every agent, and moving to A later means a rewrite.
 - Existing backends rejected: **tmux control mode** (iTerm2-style) and dtach/shpool are Unix-only. **Embedding Zellij** (a library since 0.46) renders screens to ANSI for its clients, which doesn't feed a GUI, and would tie us to its model.
 
@@ -137,7 +139,7 @@ The list of every workspace and terminal across windows is the **Overview** in c
 
 ### 5.4 Data flow
 - The server holds the authoritative terminal state. Clients get screen updates (diffs of the visible grid plus scrollback on demand). Diffs versus snapshots, update coalescing, and encoding are left to the builder, subject to §6.
-- More than one client can attach at once: several GUI windows, and the v2 CLI.
+- More than one client can attach at once: several GUI windows.
 - The server starts on demand when the first client launches. Optional start-at-login comes in v2.
 - If the client and server versions don't match, the client must detect it and handle it gracefully (exact policy is the builder's call).
 
@@ -385,9 +387,8 @@ how to run it: `docs/rules/process/releasing.md`.
     for supported PNG and JPEG images and cover art, a thumbnail. Witty opens media in the desktop's
     default application. It never fetches remote previews or plays media (#155).
 - Saved layouts (e.g. agent pane + activity panel + shell below) usable as profiles. Swap layouts are optional.
-- Stacked panes, pinned floating panes, break a pane out to a new tab, and broadcast input to every terminal in a tab or workspace.
-- CLI control: run, act, and stream events as JSON.
-- **Agent control:** open agents (any supported vendor) list and message each other, and later start others in new tabs with a prompt, wait for them and read their results, through a server control API exposed over MCP (#136, [design](2026-12-08-agent-control-design.md)).
+- Stacked panes, pinned floating panes, break a pane out to a new tab, and broadcast input to chosen visible panes of a tab (built, ADR-0068).
+- **Agent control:** open agents (any supported vendor) list and message each other through a server control API exposed over MCP (#136, [design](2026-12-08-agent-control-design.md)). An agent starting others is a backlog idea outside v2 that may not be built (#799).
 - From other terminals (survey, 2026-12-06; each issue names the terminals that have it):
   - OSC 8 hyperlinks, drawn and clickable (#61).
   - Prompt navigation from shell-integration marks: jump between prompts, select or copy a command's output (#62).

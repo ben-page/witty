@@ -12,8 +12,8 @@ but not built: #137.
 The user runs several long-lived agents at once, from different vendors. Each owns a part of one project and the parts
 have to fit together, so today the user carries questions between them by hand. They are peers, not parent and child.
 
-Witty lets an agent in one terminal list the other open agents, send one a message and reply to one. Later, an agent
-can also start other agents. What Witty adds that the agents don't have themselves:
+Witty lets an agent in one terminal list the other open agents, send one a message and reply to one. What Witty
+adds that the agents don't have themselves:
 
 - **Any vendor.** Claude Code and Codex message each other in both directions.
 - **One place to watch.** Every exchange that goes through Witty is visible in full, and stops at a limit.
@@ -26,10 +26,12 @@ agents spend an afternoon talking to each other.
 ## 2. Order of work
 
 1. **Messaging between open agents** (§5). Claude Code and Codex.
-2. **Starting agents** (§7): spawnable profiles, launch prompts, wait, result, stop, caps and the tree.
+
+**Starting agents** (§7) is a backlog idea that may not be built (owner's decision, 2026-12-31). It is not part of v2
+(#799).
 
 The owner decided on 2026-12-30 that messaging belongs in Witty, exposed over MCP, with no separate script or shared
-file as a stopgap. Version: v2, beside CLI control (owner's decision, 2026-12-08).
+file as a stopgap. Version: v2 (owner's decision, 2026-12-08).
 
 ## 3. What was tested
 
@@ -303,9 +305,10 @@ servers neither that variable nor `XDG_RUNTIME_DIR`** (source of 0.180.0), so fo
 - **Witty is removed:** hooks do nothing, as today. The MCP entries fail to start until the user removes them. The user
   guide gives both commands.
 
-## 7. Starting agents (second plan)
+## 7. Starting agents (backlog idea, not planned)
 
-Unchanged from the 2026-12-08 draft except where noted.
+This may not be built (#799). Before planning it, use messaging for a while and name a task it does not cover. The rest of
+this section is the 2026-12-08 draft, except where noted.
 
 - **Operations:** `spawn { profile, prompt, placement, title? }`, `status`, `wait { ids, until: any | all, timeout }`,
   `result { id }` and `stop { id, descendants }`, with a tool for each. Placement is a new tab next to the caller
@@ -367,5 +370,4 @@ Replies carry content, not server-side paths, so a remote client (#137) can use 
 - `spawn { worktree }` and `agent_diff { id }`.
 - Restoring agent trees after a reboot.
 - "New agent with this as its prompt" from selected output. The new-agent dialog becomes a caller of the control API.
-- A `witty agent …` CLI, as part of v2 CLI control.
 - Adapters for agents without OSC 7501 (v3, #20).
