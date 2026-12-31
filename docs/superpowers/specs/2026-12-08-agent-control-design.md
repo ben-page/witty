@@ -300,7 +300,7 @@ servers neither that variable nor `XDG_RUNTIME_DIR`** (source of 0.180.0), so fo
 
 - **Nobody answers the question:** neither client gave up (18 minutes in Claude, 30 in Codex). It stays open until
   answered, the call is cancelled or the connection ends. Witty then withdraws it (`notifications/cancelled`), and the
-  next send asks again. Whether Codex then closes its dialog is not measured (§9).
+  next send asks again. Both clients then close their dialog.
 - **The receiver closes** with unread messages: they become "not delivered", and the sender is told through its own
   messages.
 - **The sender closes:** its message stays readable. A reply fails with that reason.
@@ -362,11 +362,10 @@ Replies carry content, not server-side paths, so a remote client (#137) can use 
 ## 9. Not measured
 
 - A wait longer than 3 hours, and a `timeout` above 604800.
-- Memory of 15 real waiters. Today's hook client takes 10.4 MB for 15.
+- Memory of 15 waiters of a release build. A debug build took 29 MB for 15.
 - Claude Code with `--dangerously-skip-permissions`: whether the question reaches the user.
 - `config/mcpServer/reload` on a shared server with a real model mid-turn. A scripted model was not disturbed.
 - Hooks added to the user's own `settings.json` in a running Claude. Tested with a project's settings file.
-- Withdrawing the question in Codex (`notifications/cancelled`): whether its dialog closes.
 - macOS and Windows.
 
 ## 10. Later
