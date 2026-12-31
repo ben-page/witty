@@ -496,6 +496,51 @@ fn at_most_200_departed_agents_are_kept_for_a_stop() {
 }
 
 #[test]
+fn an_off_outlives_the_messages() {
+    let (mut m, a, b, c) = three();
+    sent(&mut m, a, b);
+    m.read(b);
+    m.set_enabled(b, false);
+    m.terminal_closed(term(2), NOW);
+    push_out(&mut m, a, c);
+    assert!(m.messages().iter().all(|m| m.to == c));
+    assert_eq!(m.agent_seen(seen(12, "Level map", 302, "s-b"), NOW), b);
+    assert_eq!(send(&mut m, a, b), Err(SendError::TurnedOff));
+}
+
+/// Being off counts as one more stop: the agents for which the user decided the least go first, the oldest of them
+/// before the others.
+#[test]
+fn departed_agents_that_are_off_share_the_room_with_the_stopped_ones() {
+    let (mut m, a, b, _) = three();
+    let mut departed = Vec::new();
+    for i in 0..203 {
+        let p = m.agent_seen(seen(100 + i, "Gone", 0, &format!("s-gone-{i}")), NOW);
+        if i == 0 {
+            m.set_pair_stopped(p, a, true);
+        }
+        if i == 1 {
+            m.set_pair_stopped(p, a, true);
+            m.set_pair_stopped(p, b, true);
+        }
+        if i != 1 {
+            m.set_enabled(p, false);
+        }
+        m.terminal_closed(term(100 + i), NOW);
+        departed.push(p);
+    }
+    let kept: Vec<PartyId> = departed
+        .iter()
+        .copied()
+        .filter(|p| m.party(*p).is_some())
+        .collect();
+    let expected = [&departed[..2], &departed[5..]].concat();
+    assert_eq!(kept, expected);
+    let saved = m.saved();
+    assert_eq!(Mailbox::restore(saved.clone(), 6).saved(), saved);
+}
+
+#[test]
 fn a_stop_with_an_agent_that_cannot_come_back_is_dropped() {
     let (mut m, a, b, c) = three();
     let p = m.agent_seen(seen(5, "Five", 105, ""), NOW);

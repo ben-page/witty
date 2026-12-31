@@ -6,9 +6,9 @@ use super::party::Presence;
 use super::{MAX_KEPT_MESSAGES, Mailbox, MessageId, PartyId, Sender, Undelivered};
 use crate::ids::TerminalId;
 
-/// Most agents kept only because the user stopped a pair they are in: they are not open, and no kept
-/// message names them. The ones in the fewest stopped pairs go first, the oldest of them before the
-/// others, and their stops with them.
+/// Most agents kept only because the user turned them off or stopped a pair they are in: they are not
+/// open, and no kept message names them. The ones with the fewest stops go first, being off counted as
+/// one, the oldest of them before the others, and what the user decided for them goes with them.
 const MAX_DEPARTED: usize = 200;
 
 impl Mailbox {
@@ -54,7 +54,7 @@ impl Mailbox {
 
     /// Drops the parties and pairs that nothing needs. A party that is not open stays while a message
     /// or a dialog names it (`named`), while it is the last agent of its terminal, or while it could come
-    /// back to a pair the user stopped.
+    /// back and is off or in a pair the user stopped.
     fn drop_unneeded(&mut self, named: &HashSet<PartyId>) {
         loop {
             let before = self.parties.len();
@@ -84,7 +84,8 @@ impl Mailbox {
             .collect();
         // Few stops first, then the oldest: an agent that many were kept apart from goes last, since
         // all those stops would go with it.
-        let mut stops: BTreeMap<PartyId, usize> = BTreeMap::new();
+        let off = self.parties.values().filter(|e| !e.party.enabled);
+        let mut stops: BTreeMap<PartyId, usize> = off.map(|e| (e.party.id, 1)).collect();
         for pair in self.pairs.values().filter(|p| p.stopped.is_some()) {
             for p in [pair.a, pair.b] {
                 *stops.entry(p).or_default() += 1;

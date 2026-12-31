@@ -224,6 +224,43 @@ fn a_terminal_turned_off_stays_off_for_its_next_agent() {
     assert_eq!(send(&mut m, a, next), Err(SendError::TurnedOff));
 }
 
+/// The user's Off holds for the session, with a message kept that names it or without.
+#[test]
+fn an_agent_turned_off_is_still_off_after_a_cold_start() {
+    for with_a_message in [false, true] {
+        let (mut m, a, b, _) = three();
+        if with_a_message {
+            sent(&mut m, a, b);
+        }
+        m.set_enabled(b, false);
+        let mut m = Mailbox::restore(m.saved(), 6);
+        m.keep_terminals(|_| false);
+        let a = m.agent_seen(seen(11, "Encounters", 301, "s-a"), NOW);
+        let again = m.agent_seen(seen(12, "Level map", 302, "s-b"), NOW);
+        assert_eq!(again, b, "{with_a_message}");
+        assert_eq!(send(&mut m, a, b), Err(SendError::TurnedOff));
+    }
+}
+
+#[test]
+fn an_agent_turned_off_is_still_off_in_another_terminal() {
+    let (mut m, a, b, _) = three();
+    m.set_enabled(b, false);
+    m.terminal_closed(term(2), NOW);
+    assert_eq!(m.agent_seen(seen(12, "Level map", 302, "s-b"), NOW), b);
+    assert_eq!(send(&mut m, a, b), Err(SendError::TurnedOff));
+}
+
+/// Without a session nothing would tell that it came back.
+#[test]
+fn an_agent_turned_off_without_a_session_goes_with_its_terminal() {
+    let (mut m, _, _, _) = three();
+    let d = m.agent_seen(seen(4, "Four", 104, ""), NOW);
+    m.set_enabled(d, false);
+    m.terminal_closed(term(4), NOW);
+    assert!(m.party(d).is_none());
+}
+
 #[test]
 fn a_shown_text_holds_nothing_that_changes_how_it_reads() {
     for plain in ["", "one\n\ttwo", "héllo 日本 👩\u{200d}💻"] {
