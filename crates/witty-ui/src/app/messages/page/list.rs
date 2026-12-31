@@ -41,7 +41,7 @@ const GAP: f32 = 8.0;
 const BLOCKED_GAP: f32 = 8.0;
 /// The space under what to do for one of them, in points.
 const HOW_GAP: f32 = 10.0;
-/// The most of a message's start that is laid out for a row, in characters.
+/// The most of a message's start that is laid out for a row, in characters without the spaces.
 const START: usize = 240;
 
 /// Two agents that exchanged messages, as the list shows them.
@@ -356,18 +356,19 @@ fn start(detail: &str, text: &str) -> String {
         line.push_str(detail);
         line.push_str(" · ");
     }
-    let mut words = text.split_whitespace();
-    line.extend(words.next());
-    let mut chars = 0;
-    for word in words {
-        chars += word.len();
-        if chars > START {
+    let mut left = START;
+    for (i, word) in text.split_whitespace().enumerate() {
+        if i > 0 {
+            line.push(' ');
+        }
+        if let Some((end, _)) = word.char_indices().nth(left) {
             // More than any row has room for: the cut to it puts the mark.
-            line.push_str(" …");
+            line.push_str(&word[..end]);
+            line.push('…');
             break;
         }
-        line.push(' ');
         line.push_str(word);
+        left -= word.chars().count();
     }
     line
 }
@@ -552,5 +553,11 @@ mod tests {
         let long = "word ".repeat(500);
         let line = start("", &long);
         assert!(line.ends_with(" …") && line.len() < 400, "{}", line.len());
+        // One word can be all there is, and a character more than a byte.
+        assert_eq!(start("", &"é".repeat(START)), "é".repeat(START));
+        let long = "é".repeat(5000);
+        assert_eq!(start("", &long), format!("{}…", "é".repeat(START)));
+        let line = start("here", &format!("a {long}"));
+        assert_eq!(line, format!("here · a {}…", "é".repeat(START - 1)));
     }
 }
