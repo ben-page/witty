@@ -105,12 +105,16 @@ impl OverviewState {
             return;
         };
         let action = match_action(self.exempt(), *key, *physical_key, *modifiers);
-        if let Some(
-            action @ (Action::OpenOverview | Action::WorkspaceManager | Action::AgentMessages),
-        ) = action
-        {
-            self.push_effect(Effect::RunAction(action));
-            return;
+        match action {
+            Some(action @ Action::OpenOverview) => {
+                self.push_effect(Effect::RunAction(action));
+                return;
+            }
+            Some(action @ (Action::WorkspaceManager | Action::AgentMessages)) => {
+                self.leave_for(action);
+                return;
+            }
+            _ => {}
         }
         let pastes = action == Some(Action::Paste) && self.searching();
         if pastes {

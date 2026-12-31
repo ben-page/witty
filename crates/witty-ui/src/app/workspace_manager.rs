@@ -21,7 +21,8 @@ use super::name_dialog::FolderPicker;
 use super::{ClientApp, Dialog};
 use crate::chrome::ChromeColors;
 use crate::command::Command;
-use crate::overview::{GroupBy, frame, toolbar::Tab};
+use crate::overview::toolbar::{Picked, Tab};
+use crate::overview::{GroupBy, frame};
 use crate::shortcuts::shortcut_pressed;
 
 #[derive(Clone, Copy)]
@@ -34,7 +35,8 @@ enum Pick {
     Stay,
     Close,
     List(GroupBy),
-    Messages,
+    /// The Messages page, with the keyboard on its tab or not.
+    Messages(bool),
     Add(Add),
     Edit(CatalogRequest),
     Open(String),
@@ -50,6 +52,8 @@ pub(super) struct Manager {
     picker: FolderPicker,
     pending: Option<Receiver<Result<WorkspaceCatalog, String>>>,
     message: Option<String>,
+    /// The first frame gives the tabs the keyboard.
+    on_tabs: bool,
 }
 
 impl Manager {
@@ -158,10 +162,11 @@ impl Manager {
                     });
             });
         };
+        let on_tabs = std::mem::take(&mut self.on_tabs);
         let (tab, close, (back, submit)) = frame::sheet_page(
             ctx,
             dialog_frame::modal_id(),
-            (Tab::Manage, false),
+            (Tab::Manage, on_tabs),
             rects,
             chrome,
             body,
@@ -179,10 +184,12 @@ impl Manager {
                 (back, submit)
             },
         );
-        match tab {
-            Some(Tab::List(group)) => return Pick::List(group),
-            Some(Tab::Messages) => return Pick::Messages,
-            Some(Tab::Manage) | None => {}
+        if let Some(Picked { tab, by_key }) = tab {
+            match tab {
+                Tab::List(group) => return Pick::List(group),
+                Tab::Messages => return Pick::Messages(by_key),
+                Tab::Manage => {}
+            }
         }
         if close {
             return Pick::Close;
@@ -302,11 +309,16 @@ fn root(ui: &mut Ui, c: &ChromeColors, path: &str, home: Option<&str>, pick: &mu
 }
 
 impl ClientApp {
-    pub(super) fn open_workspace_manager(&mut self) {
+    /// Opens Manage; not while a dialog is open. `on_tabs`: the tabs have the keyboard, not the filter.
+    pub(super) fn open_workspace_manager(&mut self, on_tabs: bool) {
         if self.dialog.is_open() {
             return;
         }
-        let mut manager = Manager::default();
+        let mut manager = Manager {
+            on_tabs,
+            ..Manager::default()
+        };
+        manager.rows.wait_for_focus(on_tabs);
         manager.refresh(&self.workspaces.list, self.profiles.home.as_deref());
         manager.request(&self.ctx, &self.catalog, CatalogRequest::Load);
         if self.open_dialog(Dialog::WorkspaceManager(Box::new(manager))) {
@@ -332,7 +344,7 @@ impl ClientApp {
             return;
         }
         if manager.adding.is_none() && pressed(Action::AgentMessages) {
-            self.sheet_to_messages();
+            self.sheet_to_messages(false);
             return;
         }
         let home = self.profiles.home.as_deref();
@@ -342,7 +354,7 @@ impl ClientApp {
             Pick::Stay => {}
             Pick::Close => self.close_sheet(),
             Pick::List(group) => self.sheet_to_list(group),
-            Pick::Messages => self.sheet_to_messages(),
+            Pick::Messages(on_tabs) => self.sheet_to_messages(on_tabs),
             Pick::Add(kind) => {
                 manager.adding = Some(kind);
                 manager.picker = FolderPicker::default();

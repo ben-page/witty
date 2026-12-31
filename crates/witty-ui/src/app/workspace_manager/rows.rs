@@ -186,6 +186,11 @@ impl Rows {
         self.cursor = self.cursor.min(self.visible.len().saturating_sub(1));
     }
 
+    /// Whether the filter leaves the keyboard where it is when the page opens.
+    pub(super) fn wait_for_focus(&mut self, waits: bool) {
+        self.focused = waits;
+    }
+
     pub(super) fn refocus(&mut self) {
         self.focused = false;
     }

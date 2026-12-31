@@ -34,6 +34,14 @@ pub(crate) enum Tab {
     Manage,
 }
 
+/// The tab the user went to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Picked {
+    pub(crate) tab: Tab,
+    /// With an arrow key, not a click: the tabs keep the keyboard.
+    pub(crate) by_key: bool,
+}
+
 /// What the keyboard does on the tabs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TabKeys {
@@ -103,13 +111,15 @@ fn controls(
     let keyboard_is_on = |item| s.keyboard() == KeyboardAt::Toolbar && s.toolbar_item() == item;
     let parts = toolbar_layout::parts(rect);
     let from_left = Layout::left_to_right(Align::Center);
-    (clicks.tab, clicks.close) = tabs(
+    let (picked, close) = tabs(
         ui,
         rect,
         Tab::List(s.list().options().group),
         TabKeys::Outlined(keyboard_is_on(ToolbarItem::GroupBy)),
         c,
     );
+    clicks.tab = picked.map(|p| p.tab);
+    clicks.close = close;
     (clicks.search, clicks.caret) = in_part(ui, parts.search, from_left, |ui| {
         let has_keyboard = keyboard_is_on(ToolbarItem::Search);
         search_box(ui, s, parts.search.width(), has_keyboard, c, preedit)
@@ -129,7 +139,7 @@ pub(crate) fn tabs(
     current: Tab,
     keys: TabKeys,
     c: &ChromeColors,
-) -> (Option<Tab>, bool) {
+) -> (Option<Picked>, bool) {
     const CHOICES: [Tab; 4] = [
         Tab::List(GroupBy::Status),
         Tab::List(GroupBy::Workspace),
@@ -181,11 +191,10 @@ pub(crate) fn tabs(
                     drawn.focused.and_then(|i| beside(ui, i))
                 }
             };
-            drawn
-                .picked
-                .or(beside)
-                .and_then(|i| CHOICES.get(i))
-                .copied()
+            let clicked = drawn.picked.map(|i| (i, false));
+            let (i, by_key) = clicked.or(beside.map(|i| (i, true)))?;
+            let tab = *CHOICES.get(i)?;
+            Some(Picked { tab, by_key })
         },
     );
     let close = in_part(

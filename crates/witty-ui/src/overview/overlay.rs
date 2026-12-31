@@ -271,6 +271,14 @@ impl OverviewState {
         self.list.view().map(|view| (view, self.list.views()))
     }
 
+    /// Asks for Manage or Messages, whose `action` a click or a shortcut ran: the keyboard goes there from the tabs.
+    pub(super) fn leave_for(&mut self, action: Action) {
+        if self.keyboard_on_tabs() {
+            self.move_keyboard(KeyboardAt::List);
+        }
+        self.push_effect(Effect::RunAction(action));
+    }
+
     /// Whether the keyboard is on the tabs.
     pub(crate) fn keyboard_on_tabs(&self) -> bool {
         self.keyboard == KeyboardAt::Toolbar && self.toolbar == ToolbarItem::GroupBy

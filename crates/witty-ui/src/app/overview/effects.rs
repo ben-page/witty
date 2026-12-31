@@ -146,10 +146,22 @@ impl ClientApp {
         self.ctx.request_repaint();
     }
 
-    /// From another page that takes the whole sheet to the messages.
-    pub(in crate::app) fn sheet_to_messages(&mut self) {
+    /// Whether the keyboard is on the tabs of the open Overview.
+    pub(in crate::app) fn on_overview_tabs(&self) -> bool {
+        let ov = self.overview.as_ref();
+        ov.is_some_and(OverviewState::keyboard_on_tabs)
+    }
+
+    /// From another page that takes the whole sheet to the messages. `on_tabs`: the tabs have the keyboard there.
+    pub(in crate::app) fn sheet_to_messages(&mut self, on_tabs: bool) {
         self.close_answered_dialog();
-        self.open_messages();
+        self.open_messages(on_tabs);
+    }
+
+    /// From another page that takes the whole sheet to Manage. `on_tabs`: the tabs have the keyboard there.
+    pub(in crate::app) fn sheet_to_manage(&mut self, on_tabs: bool) {
+        self.close_answered_dialog();
+        self.open_workspace_manager(on_tabs);
     }
 
     /// From a page that takes the whole sheet to terminal `term`: as Open on its row in the

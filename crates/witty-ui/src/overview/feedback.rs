@@ -174,10 +174,10 @@ impl OverviewState {
         match t.tab {
             Some(Tab::List(g)) => self.select_tab(g),
             Some(Tab::Manage) => {
-                self.push_effect(Effect::RunAction(witty_config::Action::WorkspaceManager));
+                self.leave_for(witty_config::Action::WorkspaceManager);
             }
             Some(Tab::Messages) => {
-                self.push_effect(Effect::RunAction(witty_config::Action::AgentMessages));
+                self.leave_for(witty_config::Action::AgentMessages);
             }
             None => {}
         }

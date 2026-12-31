@@ -998,6 +998,75 @@ fn the_arrows_reach_messages_from_both_sides() {
     assert_eq!(group, GroupBy::Workspace);
 }
 
+/// The tabs keep the keyboard over all four, both ways.
+#[test]
+fn the_arrows_go_on_from_page_to_page() {
+    let mut app = window(0, 1, MessagesStateView::On);
+    app.run(Command::OpenOverview);
+    look(&mut app, WIDE);
+    click_on(&mut app, WIDE, "Activity");
+    let at = |app: &ClientApp| match app.dialog.as_ref() {
+        Some(Dialog::Messages(_)) => "Messages",
+        Some(Dialog::WorkspaceManager(_)) => "Manage",
+        _ => match app.overview.as_ref().expect("open").list_options().group {
+            GroupBy::Status => "Activity",
+            GroupBy::Workspace => "Workspaces",
+        },
+    };
+    let mut seen = vec![at(&app)];
+    for key in [Key::ArrowRight, Key::ArrowLeft] {
+        for _ in 0..3 {
+            events(&mut app, WIDE, vec![press(key)]);
+            look(&mut app, WIDE);
+            seen.push(at(&app));
+        }
+    }
+    let there = ["Activity", "Workspaces", "Messages", "Manage"];
+    let back = ["Messages", "Workspaces", "Activity"];
+    assert_eq!(seen, [&there[..], &back[..]].concat());
+}
+
+/// A page opened with a click or its shortcut takes what is typed into its search, also from tabs that had the keyboard.
+#[test]
+fn a_clicked_page_takes_what_is_typed() {
+    let manage_keys = Event::Key {
+        key: Key::E,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::CTRL | Modifiers::SHIFT,
+    };
+    for from in ["Workspaces", "the arrows"] {
+        for to in ["Messages", "Manage", "the shortcut"] {
+            let mut app = window(0, 1, MessagesStateView::On);
+            crate::chrome::apply_style(&app.ctx, &app.chrome);
+            app.run(Command::OpenOverview);
+            look(&mut app, WIDE);
+            click_on(&mut app, WIDE, "Workspaces");
+            if from == "the arrows" {
+                // On the page beside the wanted one, with the keyboard on its tab.
+                for _ in 0..if to == "Messages" { 2 } else { 1 } {
+                    events(&mut app, WIDE, vec![press(Key::ArrowRight)]);
+                    look(&mut app, WIDE);
+                }
+            }
+            if to == "the shortcut" {
+                events(&mut app, WIDE, vec![manage_keys.clone()]);
+            } else {
+                click_on(&mut app, WIDE, to);
+            }
+            look(&mut app, WIDE);
+            events(&mut app, WIDE, vec![typed("dragon")]);
+            look(&mut app, WIDE);
+            let out = look(&mut app, WIDE);
+            let written = shapes(&out)
+                .into_iter()
+                .any(|s| matches!(s, Shape::Text(t) if t.galley.text() == "dragon"));
+            assert!(written, "from {from} to {to}");
+        }
+    }
+}
+
 /// Gives the open page's tab `label` egui's focus, as Tab does.
 fn focus_tab(app: &mut ClientApp, label: &str) {
     let at = place(app, WIDE, label).center();

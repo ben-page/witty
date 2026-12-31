@@ -24,7 +24,8 @@ use crate::chrome::{ChromeColors, text_field};
 use crate::galley_cache::AtlasState;
 use crate::kept_text;
 use crate::messages::MessageFeed;
-use crate::overview::{frame, overlay::OverviewState, toolbar::Tab};
+use crate::overview::frame;
+use crate::overview::toolbar::{Picked, Tab};
 use crate::selection::CopyTarget;
 use crate::shortcuts::shortcut_pressed;
 
@@ -67,17 +68,14 @@ struct Sources<'a> {
 #[derive(Default)]
 struct Asked {
     ask: Option<Ask>,
-    tab: Option<Tab>,
+    tab: Option<Picked>,
     close: bool,
 }
 
 impl ClientApp {
-    /// Opens the Messages page over the Overview, which knows every agent; not while a dialog is open.
-    pub(in crate::app) fn open_messages(&mut self) {
-        let on_tabs = self
-            .overview
-            .as_ref()
-            .is_some_and(OverviewState::keyboard_on_tabs);
+    /// Opens the Messages page over the Overview, which knows every agent; not while a dialog is open. `on_tabs`: the
+    /// tabs have the keyboard, not the search.
+    pub(in crate::app) fn open_messages(&mut self, on_tabs: bool) {
         let page = MessagesPage {
             on_tabs,
             ..MessagesPage::default()
@@ -107,8 +105,7 @@ impl ClientApp {
             return;
         }
         if pressed(Action::WorkspaceManager) {
-            self.close_answered_dialog();
-            self.open_workspace_manager();
+            self.sheet_to_manage(false);
             return;
         }
         let copy = pressed(Action::Copy);
@@ -133,13 +130,12 @@ impl ClientApp {
         if let Some(text) = copied {
             self.set_clipboard(CopyTarget::Clipboard, text);
         }
-        match asked.tab {
-            Some(Tab::List(group)) => return self.sheet_to_list(group),
-            Some(Tab::Manage) => {
-                self.close_answered_dialog();
-                return self.open_workspace_manager();
+        if let Some(Picked { tab, by_key }) = asked.tab {
+            match tab {
+                Tab::List(group) => return self.sheet_to_list(group),
+                Tab::Manage => return self.sheet_to_manage(by_key),
+                Tab::Messages => {}
             }
-            Some(Tab::Messages) | None => {}
         }
         match asked.ask {
             Some(Ask::GoTo(term)) => self.sheet_to_terminal(term),

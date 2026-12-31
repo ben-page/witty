@@ -144,7 +144,7 @@ pub(crate) fn sheet_page<R>(
     c: &ChromeColors,
     body: impl FnOnce(&mut egui::Ui, &mut egui::Ui, &mut egui::Ui),
     footer: impl FnOnce(&mut egui::Ui) -> R,
-) -> (Option<toolbar::Tab>, bool, R) {
+) -> (Option<toolbar::Picked>, bool, R) {
     let area = egui::Area::new(id)
         .kind(egui::UiKind::Modal)
         .order(Order::Foreground)
