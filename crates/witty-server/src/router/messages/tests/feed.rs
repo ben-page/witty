@@ -105,12 +105,13 @@ fn a_subscriber_gets_every_message_then_changes() {
     let resets: Vec<bool> = parts.iter().map(|p| p.reset).collect();
     assert_eq!(resets, [true, false]);
     let ids: Vec<Vec<u64>> = parts.iter().map(Part::ids).collect();
-    let cap = u64::try_from(MAX_MESSAGES_PART).expect("small");
+    // The newest first: a window can draw between two parts, and shows the newest from the first on.
+    let rest = 40 - u64::try_from(MAX_MESSAGES_PART).expect("small");
     assert_eq!(
         ids,
         [
-            (1..=cap).collect::<Vec<_>>(),
-            (cap + 1..=40).collect::<Vec<_>>()
+            (rest + 1..=40).rev().collect::<Vec<_>>(),
+            (1..=rest).rev().collect::<Vec<_>>()
         ]
     );
     let first = &parts[0].messages[0];
@@ -190,7 +191,7 @@ fn each_subscription_starts_over() {
         let [part] = &feed(&mut rig, w)[..] else {
             panic!("one part")
         };
-        assert_eq!((part.reset, part.ids()), (true, vec![1, 2]), "window {w}");
+        assert_eq!((part.reset, part.ids()), (true, vec![2, 1]), "window {w}");
         rig.h.sent(w);
     }
     subscribe(&mut rig, 2, true);

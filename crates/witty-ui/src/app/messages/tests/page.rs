@@ -427,6 +427,39 @@ fn many(n: u64) -> Vec<AgentMessageView> {
         .collect()
 }
 
+/// The server sends everything in parts, the newest message first. What a frame between two of them chose stays the
+/// newest, and what the user chose there stays chosen.
+#[test]
+fn a_frame_between_two_parts_chooses_the_newest_conversation() {
+    for (downs, chosen) in [(0, "Encounters ↔ Agent 1"), (2, "Encounters ↔ Agent 3")] {
+        let mut all = many(40);
+        let older = all.split_off(32);
+        let mut app = open(all, Vec::new());
+        assert_eq!(heading(&mut app), "Encounters ↔ Agent 1");
+        for _ in 0..downs {
+            events(&mut app, WIDE, vec![press(Key::ArrowDown)]);
+        }
+        assert_eq!(heading(&mut app), chosen);
+        app.deliver(told(false, older, Vec::new(), &kinds()));
+        assert_eq!(heading(&mut app), chosen, "after the second part");
+        let first = listed(&mut app, WIDE).swap_remove(0);
+        assert_eq!(first, "Encounters ↔ Agent 1");
+    }
+}
+
+/// The names over the conversation beside the list.
+fn heading(app: &mut ClientApp) -> String {
+    let out = look(app, WIDE);
+    let beside_the_list = sheet(app, WIDE).sheet.left() + 300.0;
+    let names = shapes(&out).into_iter().find_map(|s| match s {
+        Shape::Text(t) if t.pos.x > beside_the_list && t.galley.text().contains(" ↔ ") => {
+            Some(t.galley.text().to_owned())
+        }
+        _ => None,
+    });
+    names.expect("a conversation is shown")
+}
+
 #[test]
 fn the_chosen_row_stays_in_view_when_the_order_changes() {
     let mut app = open(many(30), Vec::new());

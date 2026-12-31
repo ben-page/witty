@@ -282,9 +282,10 @@ impl Messages {
         Some(told)
     }
 
-    /// Everything, as the subscribers were told last ([`take_feed_changes`](Self::take_feed_changes) comes first).
+    /// Everything, as the subscribers were told last ([`take_feed_changes`](Self::take_feed_changes) comes first). The
+    /// newest message first: a window that draws between two parts has the newest conversation then.
     fn whole_feed(&self) -> Told {
-        let messages = self.mailbox.messages().iter();
+        let messages = self.mailbox.messages().iter().rev();
         Told {
             messages: messages.map(|m| message_view(&self.mailbox, m)).collect(),
             dropped: Vec::new(),

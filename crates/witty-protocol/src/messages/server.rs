@@ -370,7 +370,8 @@ pub enum ServerMsg {
     AgentMessages {
         /// Everything the window holds from before is void. Set on the first part after each subscription.
         reset: bool,
-        /// Messages, oldest first. Each replaces the one with its id. The latest view of a party holds for all its
+        /// Messages: the newest first after a subscription, so the first part has the newest conversation, and the
+        /// oldest first in a change. Each replaces the one with its id. The latest view of a party holds for all its
         /// messages, so when an agent is renamed one of them comes again.
         messages: WireVec<crate::AgentMessageView, { crate::MAX_MESSAGES_PART }>,
         /// Messages the server no longer keeps.
