@@ -49,6 +49,31 @@ fn an_unnamed_process_is_followed_while_its_session_file_exists() {
 }
 
 /// A file left by an earlier process with the same pid names nothing.
+/// The session file says what the agent does. A version that doesn't is never taken for an idle one.
+#[test]
+fn the_session_file_says_whether_the_agent_is_idle() {
+    let (mut m, _) = start(Detection::ByProcess, Some(claude(42)));
+    let mut told = |status: &str| {
+        m.handle(AgentInput::Tick);
+        let json = format!(r#"{{"pid":42,"sessionId":"s-1"{status}}}"#);
+        let mut outs = m.handle(file(PIDFILE, json.as_bytes()));
+        outs.retain(|o| matches!(o, AgentOutput::Idle(_)));
+        outs
+    };
+    let (yes, no) = (
+        vec![AgentOutput::Idle(true)],
+        vec![AgentOutput::Idle(false)],
+    );
+    assert_eq!(told(""), []);
+    assert_eq!(told(r#","status":"idle""#), yes);
+    assert_eq!(told(r#","status":"idle""#), [], "once");
+    for busy in ["busy", "waiting", "another"] {
+        assert_eq!(told(&format!(r#","status":"{busy}""#)), no, "{busy}");
+        assert_eq!(told(r#","status":"idle""#), yes);
+    }
+    assert_eq!(told(""), no);
+}
+
 #[test]
 fn a_session_file_from_a_reused_pid_is_ignored() {
     let (mut m, _) = start(Detection::ByProcess, Some(claude(42)));

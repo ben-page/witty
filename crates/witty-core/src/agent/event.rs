@@ -95,6 +95,13 @@ pub enum AgentEvent {
         /// Whether it has one.
         exists: bool,
     },
+    /// Whether the agent itself says that it does nothing ([`AgentOutput::Idle`](super::AgentOutput::Idle)).
+    Idle {
+        /// The terminal.
+        terminal: TerminalId,
+        /// Whether it does nothing.
+        idle: bool,
+    },
     /// Commands the agent ran: what one step of the host learned for the terminal, in order
     /// (a long transcript replayed at once is one event, not one per command).
     Activity {

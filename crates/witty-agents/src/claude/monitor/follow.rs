@@ -49,6 +49,7 @@ impl ClaudeMonitor {
             named: is_claude_process(p),
         });
         self.pidfile_pending = false;
+        self.set_idle(false, out);
         self.request_pidfile(out);
     }
 
@@ -97,6 +98,7 @@ impl ClaudeMonitor {
         let Some(pf) = parse_pidfile(bytes, pid, start) else {
             return;
         };
+        self.set_idle(pf.idle, out);
         // The pidfile is this process's: its edge resets only when it is another claude than the
         // one whose pidfile was read last.
         let replaced = self.last_followed.is_some_and(|l| l != (pid, start));

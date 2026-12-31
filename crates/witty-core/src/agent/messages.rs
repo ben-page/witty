@@ -81,6 +81,9 @@ pub enum AgentOutput {
         /// Whether it has one.
         exists: bool,
     },
+    /// Whether the agent itself says that it does nothing: no turn runs and nothing is asked of its user. Until a
+    /// monitor says so, it may be at work.
+    Idle(bool),
     /// An activity event.
     Activity(ActivityEvent),
     /// Clear the activity log (the transcript restarted).

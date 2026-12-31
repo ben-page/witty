@@ -11,6 +11,10 @@ use super::feed::Restart;
 pub(super) const NO_SESSION_YET: &str =
     "Witty does not know its session yet. A message waits until it does.";
 
+/// Why an agent that is told by a waiter of its own is not told now, though it does nothing.
+pub(super) const NO_WAITER: &str = "It isn't waiting for messages: its last turn may have ended with an error. It gets \
+                                    them after its next turn.";
+
 /// A refused request: why, for programs and for the agent.
 pub(super) struct Refusal {
     code: &'static str,

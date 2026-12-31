@@ -1,7 +1,7 @@
 //! The connections that wait for an agent's next notice, and how the notices are given.
 
 use std::collections::HashMap;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crossbeam_channel::Receiver;
 use witty_agents::{ConnectionId, ControlReply, ReplySender};
@@ -20,6 +20,39 @@ pub(super) struct Waiter {
     pub(super) process: AgentProcess,
     reply: ReplySender,
     gone: Receiver<()>,
+}
+
+/// How long an idle agent can be without a waiter before that is said: the next one starts a moment after a turn's end,
+/// and comes back within seconds after a restart of the server.
+const WAITER_GAP: Duration = Duration::from_secs(10);
+
+/// Whether an agent that a waiter wakes has none, though it does nothing.
+#[derive(Default)]
+pub(super) struct MissingWaiter {
+    /// The agent says that it does nothing.
+    idle: bool,
+    /// Since when it has no waiter while it is idle.
+    since: Option<Instant>,
+    /// It has had none for [`WAITER_GAP`].
+    told: bool,
+}
+
+impl MissingWaiter {
+    pub(super) fn is_told(&self) -> bool {
+        self.told
+    }
+
+    /// When it is to be told.
+    fn due(&self) -> Option<Instant> {
+        self.since.filter(|_| !self.told)?.checked_add(WAITER_GAP)
+    }
+
+    /// Whether what is told changed at `now`, the agent being without a waiter if `missing`.
+    fn look(&mut self, missing: bool, now: Instant) -> bool {
+        self.since = missing.then(|| self.since.unwrap_or(now));
+        let told = (self.since).is_some_and(|s| now.duration_since(s) >= WAITER_GAP);
+        std::mem::replace(&mut self.told, told) != told
+    }
 }
 
 /// A wake asked of the agent host that has not said yet what came of it.
@@ -144,6 +177,12 @@ impl Messages {
             reply,
             gone,
         });
+        if let Some(a) = self.agents.get_mut(&t)
+            && a.process == Some(process)
+        {
+            // It can take a notice, and end, in this very turn.
+            a.missing.since = None;
+        }
         if reconnecting {
             self.notice_lost(t, process);
         }
@@ -224,7 +263,7 @@ impl Messages {
             .mailbox
             .next_due(reachable(&self.kinds, &self.waiters.open))
             .and_then(|due| {
-                let wait = std::time::Duration::from_millis(due.0.saturating_sub(now.1.0));
+                let wait = Duration::from_millis(due.0.saturating_sub(now.1.0));
                 now.0.checked_add(wait)
             });
     }
@@ -298,9 +337,33 @@ impl Messages {
         }
     }
 
-    /// When a notice is due next.
+    /// The agent in terminal `t` says whether it does nothing.
+    pub(super) fn idle(&mut self, t: TerminalId, idle: bool) {
+        if let Some(a) = self.agents.get_mut(&t) {
+            a.missing.idle = idle;
+        }
+    }
+
+    /// Notes which idle agents have no waiter at `now`.
+    pub(super) fn look_for_waiters(&mut self, now: Instant) {
+        for (t, a) in &mut self.agents {
+            let kind = self.kinds.get(&a.adapter);
+            let has_waiter = |p: AgentProcess| {
+                let mut open = self.waiters.open.iter();
+                open.any(|w| w.terminal == *t && w.process == p && !is_gone(&w.gone))
+            };
+            let missing = a.missing.idle
+                && a.detected
+                && kind.is_some_and(|k| k.on && k.waits)
+                && a.process.is_some_and(|p| !has_waiter(p));
+            self.feed.stale |= a.missing.look(missing, now);
+        }
+    }
+
+    /// When a notice is due next, or an agent has been without a waiter for too long.
     pub(in crate::router) fn deadline(&self) -> Option<Instant> {
-        self.wake_at
+        let missing = self.agents.values().filter_map(|a| a.missing.due());
+        missing.chain(self.wake_at).min()
     }
 }
 

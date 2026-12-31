@@ -325,6 +325,7 @@ fn act(out: &mut Out<'_>, agent: &mut Agent, o: AgentOutput, queue: &mut VecDequ
             session,
             exists,
         }),
+        AgentOutput::Idle(idle) => out.event(AgentEvent::Idle { terminal, idle }),
         AgentOutput::Activity(mut event) => {
             cut_event(&mut event);
             out.activity.push(event);

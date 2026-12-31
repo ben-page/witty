@@ -57,6 +57,8 @@ pub(crate) struct ClaudeMonitor {
     has_transcript: Option<bool>,
     parser: TranscriptParser,
     pid_name: Option<String>,
+    /// Whether the pidfile said last that the agent is idle.
+    idle: bool,
     transcript_name: Option<String>,
     title: Option<String>,
 }
@@ -87,6 +89,7 @@ impl ClaudeMonitor {
             has_transcript: None,
             parser: TranscriptParser::new(),
             pid_name: None,
+            idle: false,
             transcript_name: None,
             title: None,
         };
@@ -166,6 +169,12 @@ impl ClaudeMonitor {
         if self.parser.names() != self.transcript_name.as_deref() {
             self.transcript_name = self.parser.names().map(str::to_owned);
             self.update_title(out);
+        }
+    }
+
+    fn set_idle(&mut self, idle: bool, out: &mut Vec<AgentOutput>) {
+        if std::mem::replace(&mut self.idle, idle) != idle {
+            out.push(AgentOutput::Idle(idle));
         }
     }
 

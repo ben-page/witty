@@ -4,7 +4,7 @@ use super::rig::*;
 use crate::router::RouterMsg;
 use witty_agents::{ControlReply, ControlRequest, ControlSink as _};
 use witty_core::{AdapterId, AgentEvent, AgentSessionId, MESSAGE_NOTICE, WakeId};
-use witty_protocol::{ClientMsg, KeyCode, KeyKind, KeyName, WireText};
+use witty_protocol::{ClientMsg, KeyCode, KeyKind, KeyName, MessagesStateView, WireText};
 
 fn is_notice(reply: &ControlReply) -> bool {
     matches!(reply, ControlReply::Notice { text } if text == MESSAGE_NOTICE)
@@ -297,6 +297,111 @@ fn a_failed_wake_of_the_same_session_in_an_old_process_changes_nothing() {
     });
     assert_eq!(rig.wakes(), [b.terminal]);
     assert_eq!(rig.read(a), []);
+}
+
+const NO_WAITER: &str = "It isn't waiting for messages: its last turn may have ended with an error. It gets them \
+                         after its next turn.";
+
+fn idle(who: Who, idle: bool) -> AgentEvent {
+    AgentEvent::Idle {
+        terminal: who.terminal,
+        idle,
+    }
+}
+
+/// What the view of `who`'s terminal says keeps messages from it.
+fn waits_for(rig: &Rig, who: Who) -> Option<String> {
+    match rig.h.r.messages.views.of(who.terminal).state {
+        MessagesStateView::NotYet { why } => Some(why.into_string()),
+        _ => None,
+    }
+}
+
+/// Claude Code runs no hook after a turn that ended with an error, so nothing waits for it then.
+#[test]
+fn an_idle_agent_without_a_waiter_says_why_after_ten_seconds() {
+    let mut rig = Rig::new();
+    let (a, b) = rig.pair();
+    let mut waiter = rig.wait(b, false, at(0));
+    rig.event(idle(b, true));
+    rig.h.tick(at(60_000));
+    assert_eq!(waits_for(&rig, b), None, "it waits");
+    assert_eq!(rig.sent(a, "Level map", at(60_000)), "notified");
+    assert!(is_notice(&recv(&mut waiter)));
+    // The loop wakes for it by itself.
+    assert_eq!(rig.h.r.messages_deadline(), Some(at(70_000).at));
+    rig.h.tick(at(69_999));
+    assert_eq!(waits_for(&rig, b), None);
+    assert_eq!(rig.list(a)[0].reason, None);
+    rig.h.tick(at(70_000));
+    assert_eq!(waits_for(&rig, b).as_deref(), Some(NO_WAITER));
+    assert_eq!(rig.h.r.messages_deadline(), None, "nothing more is due");
+    let row = &rig.list(a)[0];
+    assert!(row.can_receive);
+    assert_eq!(row.reason.as_deref(), Some(NO_WAITER));
+    assert_eq!(rig.sent(a, "Level map", at(70_000)), "waiting");
+
+    // A needed restart is the stronger reason.
+    let restart = |needed| AgentEvent::NeedsRestart {
+        terminal: b.terminal,
+        needed,
+    };
+    rig.event(restart(true));
+    let reason = rig.list(a)[0].reason.clone().expect("a reason");
+    assert!(reason.contains("again s-102"), "{reason}");
+    rig.event(restart(false));
+
+    let mut waiter = rig.wait(b, false, at(80_000));
+    assert!(is_notice(&recv(&mut waiter)));
+    rig.h.tick(at(80_000));
+    assert_eq!(waits_for(&rig, b), None);
+    assert_eq!(rig.list(a)[0].reason, None);
+}
+
+/// A turn can take long, and the next waiter starts a moment after its end.
+#[test]
+fn an_agent_at_work_and_one_between_two_waiters_are_not_said_to_miss_one() {
+    let mut rig = Rig::new();
+    let (_, b) = rig.pair();
+    rig.h.tick(at(60_000));
+    assert_eq!(waits_for(&rig, b), None, "nobody said that it is idle");
+    for turn in 1..5 {
+        let start = turn * 100_000;
+        rig.h.tick(at(start));
+        rig.event(idle(b, true));
+        rig.h.tick(at(start));
+        rig.h.tick(at(start + 9_000));
+        rig.event(idle(b, false));
+        rig.h.tick(at(start + 9_000));
+        rig.h.tick(at(start + 60_000));
+        assert_eq!(waits_for(&rig, b), None);
+        assert_eq!(rig.h.r.messages_deadline(), None);
+    }
+    // Another process says for itself what it does.
+    rig.event(idle(b, true));
+    rig.process(b, None);
+    rig.process(b, Some(b.process()));
+    rig.h.tick(at(600_000));
+    rig.h.tick(at(700_000));
+    assert_eq!(waits_for(&rig, b), None);
+}
+
+/// Codex is woken through its session, and nothing is due where messages are off.
+#[test]
+fn only_an_agent_that_has_to_wait_can_miss_a_waiter() {
+    let mut rig = Rig::new();
+    let a = rig.agent(CLAUDE, 1, "Encounters");
+    let b = rig.agent(CODEX, 2, "Level map");
+    rig.event(idle(b, true));
+    rig.h.tick(at(0));
+    rig.h.tick(at(60_000));
+    assert_eq!(waits_for(&rig, b), None);
+    rig.event(messaging(CLAUDE, false));
+    rig.event(idle(a, true));
+    rig.h.tick(at(60_000));
+    assert_eq!(rig.h.r.messages_deadline(), None);
+    rig.h.tick(at(90_000));
+    assert_eq!(waits_for(&rig, a), None);
 }
 
 /// Without its session's id there is no way to reach the agent: the list says so, and the notice waits for the id.

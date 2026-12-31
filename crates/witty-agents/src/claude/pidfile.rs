@@ -12,6 +12,9 @@ pub(crate) struct Pidfile {
     pub cwd: Option<String>,
     /// `name`, the session's display name, if not empty.
     pub name: Option<String>,
+    /// Whether `status` says that no turn runs and nothing is asked: it is `busy`, `waiting` or `idle`, and missing in
+    /// older versions.
+    pub idle: bool,
 }
 
 /// `procStart`: `/proc/<pid>/stat` field 22 of the claude that wrote the file, which Claude
@@ -51,6 +54,7 @@ pub(crate) fn parse_pidfile(bytes: &[u8], pid: u32, start_ticks: u64) -> Option<
         session_id: text("sessionId").and_then(|s| AgentSessionId::new(s).ok()),
         cwd: text("cwd").map(str::to_owned),
         name: text("name").filter(|n| !n.is_empty()).map(str::to_owned),
+        idle: text("status") == Some("idle"),
     })
 }
 

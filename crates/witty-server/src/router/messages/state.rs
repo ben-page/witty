@@ -16,7 +16,7 @@ use witty_protocol::WireName;
 use super::consent::AskedKinds;
 use super::feed::{Feed, MessageViews};
 use super::replies::Refusal;
-use super::waiters::Waiters;
+use super::waiters::{MissingWaiter, Waiters};
 use crate::router::RouterMsg;
 
 /// The control socket's [`ControlSink`] into the server: a sender into the router's inbox, from
@@ -64,6 +64,7 @@ pub(super) struct Agent {
     unsaid: bool,
     /// Its process ended, though the terminal's launch still names the agent. True until another starts.
     pub(super) exited: bool,
+    pub(super) missing: MissingWaiter,
     /// What the mailbox was last told of it.
     seen: Option<SeenAgent>,
 }
@@ -364,6 +365,7 @@ impl Messages {
                 session: None,
                 unsaid: false,
                 exited: false,
+                missing: MissingWaiter::default(),
                 seen: None,
             },
         );
@@ -399,6 +401,7 @@ impl Messages {
         };
         // What was heard before is the old process's. A session heard after its end is the next one's.
         a.session = None;
+        a.missing = MissingWaiter::default();
         if process.is_none() {
             a.exited = true;
             if !a.detected {

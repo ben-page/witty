@@ -16,7 +16,7 @@ use witty_protocol::{
     MessagesView, PairView, PartyView, ServerMsg, WireName, WireText, WireVec,
 };
 
-use super::replies::{NO_SESSION_YET, Refusal};
+use super::replies::{NO_SESSION_YET, NO_WAITER, Refusal};
 use super::state::{Agent, Messages};
 use crate::router::Router;
 use crate::router::agents::Agents;
@@ -210,6 +210,8 @@ impl Messages {
             Some(Hindrance::Restart)
         } else if !waits && a.session.is_none() {
             Some(Hindrance::Other(NO_SESSION_YET))
+        } else if a.missing.is_told() {
+            Some(Hindrance::Other(NO_WAITER))
         } else {
             None
         }

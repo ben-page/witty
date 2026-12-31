@@ -120,6 +120,10 @@ impl Router {
                 self.messages.conversation(terminal, &session, exists);
                 return;
             }
+            AgentEvent::Idle { terminal, idle } => {
+                self.messages.idle(terminal, idle);
+                return;
+            }
             AgentEvent::Messaging {
                 adapter,
                 name,
@@ -545,7 +549,7 @@ impl Router {
         self.takeover.is_active() || self.takeover.replaying()
     }
 
-    /// Gives the notices that are due. Not while an upgrade runs: the other server gives them.
+    /// Gives the notices that are due, and notes the agents that nothing can give one to. Not while an upgrade runs: the other server gives them.
     pub(super) fn run_notices(&mut self) {
         if self.hands_over() {
             return;
@@ -559,9 +563,10 @@ impl Router {
                 wake,
             });
         });
+        self.messages.look_for_waiters(now.0);
     }
 
-    /// When the next notice is due; `None` with nothing to give, or no way to give it.
+    /// When the next notice is due, or an agent has been without a waiter for too long; `None` with neither.
     pub(super) fn messages_deadline(&self) -> Option<Instant> {
         self.messages.deadline().filter(|_| !self.hands_over())
     }
