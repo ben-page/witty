@@ -238,6 +238,21 @@ assert about["accepted"][0] == "MIT"
 PY
 }
 
+# Packaging refuses a row for a version that is not in the build. Say so when the lock changes, not at the next release.
+t_every_listed_crate_version_is_locked() {
+  cd "$HERE"
+  python3 -I - <<'PY'
+from pathlib import Path
+import tomllib
+locked = {(p["name"], p["version"]) for p in tomllib.loads(Path("Cargo.lock").read_text())["package"]}
+for manifest in ("crates.txt", "supplemental.txt"):
+    rows = [tuple(line.split()[:2]) for line in Path("packaging/licenses", manifest).read_text().splitlines()
+            if line.strip() and not line.startswith("#")]
+    assert rows
+    assert set(rows) <= locked, sorted(set(rows) - locked)
+PY
+}
+
 t_every_bundled_font_is_listed() {
   cd "$HERE"
   python3 -I - <<'PY'
