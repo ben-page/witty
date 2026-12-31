@@ -6,8 +6,4 @@ wayland-protocols 0.32.13 wayland/wayland-protocols.txt
 wayland-protocols-experimental 20250721.0.1 wayland/wayland-protocols-experimental.txt
 wayland-protocols-misc 0.3.12 wayland/wayland-protocols-misc.txt
 wayland-protocols-misc 0.3.12 wayland/LGPL-2.1-or-later.txt
-wayland-protocols-plasma 0.3.12 wayland/wayland-protocols-plasma.txt
-wayland-protocols-plasma 0.3.12 wayland/BSD-3-Clause.txt
-wayland-protocols-plasma 0.3.12 wayland/LGPL-2.1-or-later.txt
-wayland-protocols-plasma 0.3.12 wayland/MIT-CMU.txt
 wayland-protocols-wlr 0.3.12 wayland/wayland-protocols-wlr.txt

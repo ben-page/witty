@@ -72,21 +72,19 @@ PY
 
 t_the_wayland_protocol_notices_reach_the_archive() {
   cp -r "$HERE/packaging/licenses/wayland" licenses/
-  grep '^wayland-protocols-plasma ' "$HERE/packaging/licenses/supplemental.txt" >licenses/supplemental.txt
-  sed 's/paint/wayland-protocols-plasma/g; s/1\.2\.3/0.3.12/g' client.json >plasma.json
-  generate plasma.json
+  grep '^wayland-protocols-misc ' "$HERE/packaging/licenses/supplemental.txt" >licenses/supplemental.txt
+  sed 's/paint/wayland-protocols-misc/g; s/1\.2\.3/0.3.12/g' client.json >misc.json
+  generate misc.json
   python3 -I - <<'PY'
 from pathlib import Path
 output = Path("notices").read_text()
-assert """/blur.xml
+assert """/server-decoration.xml
   SPDX-FileCopyrightText: 2015 Martin Gräßlin
-  SPDX-FileCopyrightText: 2015 Marco Martin
 
   SPDX-License-Identifier: LGPL-2.1-or-later
 """ in output
-for name in ("LGPL-2.1-or-later", "MIT-CMU", "BSD-3-Clause"):
-    text = Path(f"licenses/wayland/{name}.txt").read_text()
-    assert output.count("wayland-protocols-plasma 0.3.12\n\n" + text) == 1, name
+text = Path("licenses/wayland/LGPL-2.1-or-later.txt").read_text()
+assert output.count("wayland-protocols-misc 0.3.12\n\n" + text) == 1
 assert "GNU LESSER GENERAL PUBLIC LICENSE" in output
 PY
 }

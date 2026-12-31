@@ -55,7 +55,8 @@ functions. The capabilities now live in `src/unix/`, one file each, and the root
   0.30.13 never wrote it, so xfwm4's focus-stealing prevention let an older activation take the focus while the user
   typed. Witty builds winit from the `ben-page/winit` fork at a pinned rev through the workspace `[patch.crates-io]`,
   and `deny.toml` allows that one git source (`allow-git`). The fix is proposed upstream as rust-windowing/winit#4913
-  (issue rust-windowing/winit#4914). #564 removes the patch once a winit release Witty can use carries it. Witty does
+  (issue rust-windowing/winit#4914). The fork also leaves out KDE blur (#727, ADR-0062). #564 removes the patch once a
+  winit release Witty can use carries the fix and makes blur optional. Witty does
   not set `_NET_WM_USER_TIME_WINDOW`: EWMH makes it optional, and GTK and Qt use it only to spare the window manager
   the work of watching every window.
 - **Deliberate (owner, 2026-12-13, #448):** the focus wait is 500 ms; no platform sends `ViewportCommand::Focus`
@@ -174,6 +175,8 @@ library crates that depend on `witty-config` stop compiling for Windows through 
   from a personal git repository. `Cargo.lock` may move other crates when the patch goes.
 
 ## Revisions
+- 2026-12-31 (#727): in Decision, the patched winit also leaves out KDE blur, and #564 waits for that too. Replaced:
+  "#564 removes the patch once a winit release Witty can use carries it."
 - 2026-12-13 (#448): in Decision, a window session offers a token source and an activator apart, X11 has a session,
   and the tray makes X11 tokens. Replaced:
   > - **A capability chosen at run time, or that a caller fakes, is a trait**: `WindowSession` and `Activator`

@@ -116,7 +116,8 @@ opt-level = 3
 [profile.dev.package.ttf-parser]
 opt-level = 3
 
-# winit 0.30.13 with _NET_WM_USER_TIME on key and button presses (#475), until a 0.30 release carries it:
-# rust-windowing/winit#4913. #564 removes this patch.
+# winit 0.30.13 with two changes. _NET_WM_USER_TIME is set on key and button presses (#475), proposed as
+# rust-windowing/winit#4913. KDE blur is removed, whose bindings come from an LGPL-labelled file (#727, ADR-0062); a
+# release can replace that once it makes blur optional (rust-windowing/winit#4833). #564 removes this patch.
 [patch.crates-io]
-winit = { git = "https://github.com/ben-page/winit", rev = "59f34f67c3214a497d7d9d46b25900ecd450a4e6" }
+winit = { git = "https://github.com/ben-page/winit", rev = "996da6122b87b14d39aa85571e28199bb1355595" }

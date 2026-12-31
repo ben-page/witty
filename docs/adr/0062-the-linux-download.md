@@ -55,24 +55,20 @@ crates into `packaging/licenses/wayland/`, and `scripts/check.sh` fails when a n
 licence it names is missing or out of date. `cargo deny` reads only the declared licence, so it
 does not see these labels:
 
-- `wayland-protocols-plasma` 0.3.12 and `wayland-protocols-misc` 0.3.12 declare MIT. KDE labels 17 of the
-  30 files the first generates from, and `server-decoration.xml` in the second, LGPL-2.1-or-later. The
-  other files with a notice in the six binding crates carry permissive terms. `fullscreen-shell.xml` has
-  no notice.
-- Both crates come in through winit and smithay-clipboard. A build compiles every protocol in them. Of
-  the LGPL-labelled ones, only winit's window blur (`blur.xml`) is used: the stripped `witty` program
-  contains the names of its two interfaces and their five requests, and no interface name from the others.
-  winit binds the protocol when the compositor offers it. Witty never asks for blur.
+- `wayland-protocols-misc` 0.3.12 declares MIT, and KDE labels its `server-decoration.xml` LGPL-2.1-or-later.
+  The other files with a notice in the five binding crates carry permissive terms.
+- The crate comes in through smithay-clipboard, and a build compiles every protocol in it. Nothing uses
+  `server-decoration.xml`: the stripped `witty` program contains no interface name from it.
+- winit's window blur was the one LGPL-labelled protocol in the program (`blur.xml`, from
+  `wayland-protocols-plasma`). Witty never asks for blur, so the pinned winit fork no longer has it, and
+  that crate is gone.
 - Upstream views differ on whether the label reaches generated code. A wayland-rs maintainer says it does
   not ([wayland-rs#796](https://github.com/Smithay/wayland-rs/issues/796), open). Fedora labelled its
   `wayland-protocols-misc` package `LGPL-2.1-or-later AND MIT` and added the licence text
   ([review](https://bugzilla.redhat.com/show_bug.cgi?id=2344240)). A request to make winit's blur optional
-  for this reason is open ([winit#4833](https://github.com/rust-windowing/winit/issues/4833)). KDE has
-  since relicensed `appmenu.xml` to MIT, but not `blur.xml`
-  ([commit](https://github.com/KDE/plasma-wayland-protocols/commit/d5e0289c15)).
+  for this reason is open ([winit#4833](https://github.com/rust-windowing/winit/issues/4833)).
 
-These are facts as of 2026-12-31, not a legal conclusion. Shipping the notices does not settle whether
-[ADR-0008](0008-license-mit-or-apache.md)'s rule against copyleft dependencies covers `blur.xml`.
+These are facts as of 2026-12-31, not a legal conclusion.
 
 Test the archive in fresh containers with `scripts/package-smoke.sh`. Require Ubuntu 24.04, Ubuntu 26.04,
 Debian 13 and current Fedora to pass. Try Ubuntu 22.04 and Debian 12 too. File an issue for a failed
@@ -115,3 +111,9 @@ remain outside this test. An arm64 download needs its own build and smoke runs (
 Updates are manual (#724). A new window offers **Upgrade…** only for a newer protocol (#718).
 With the same protocol the old server keeps running until **File › Quit and End Everything**, which
 ends every terminal.
+
+## Revisions
+- 2026-12-31 (#727). Decision, the notices of the Wayland protocol files: replaced the items on
+  `wayland-protocols-plasma` and on winit's window blur being used, and removed the open question whether
+  [ADR-0008](0008-license-mit-or-apache.md)'s rule covers `blur.xml`. Why: the owner chose to remove blur from
+  the winit fork, so the program no longer contains code from that file.

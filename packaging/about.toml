@@ -67,12 +67,3 @@ checksum = "1cb6f4dee8c649f175736380495f0af0c753c87f22d50931692968bb24bf2161"
 [[wayland-protocols.clarify.files]]
 path = "protocols/COPYING"
 checksum = "f1a2b233e8a9a71c40f4aa885be08a0842ac85bb8588703c1dd7e6e6502e3124"
-
-[wayland-protocols-plasma.clarify]
-license = "MIT"
-[[wayland-protocols-plasma.clarify.files]]
-path = "LICENSE.txt"
-checksum = "1cb6f4dee8c649f175736380495f0af0c753c87f22d50931692968bb24bf2161"
-[[wayland-protocols-plasma.clarify.files]]
-path = "plasma-wayland-protocols/LICENSES/MIT.txt"
-checksum = "8f25018489d6fe0dec34a352314c38dc146247b7de65735790f4398a92afa84b"
