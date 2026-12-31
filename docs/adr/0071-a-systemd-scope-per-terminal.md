@@ -30,11 +30,15 @@ opening, or a program that lives longer or shorter than before.
   of many terminals pays the wait once. That includes a placement systemd accepted but did not carry out in time. A
   refusal starts no pause.
 - **The scope's properties:** `CollectMode=inactive-or-failed`, `TimeoutStopUSec` 10 s (as desktop app units have),
-  `OOMPolicy=continue`, and `PartOf` copied from the unit the asking process runs in, so logout ends what it ended
-  before. systemd before 253 has no `OOMPolicy` for scopes and does not stop them on a memory kill, so a refused
-  request is made once more without it.
-- **A program whose `PartOf` cannot be read is not placed.** A scope without it could outlive logout. Its cost: no
-  protection where systemd refuses that read.
+  `OOMPolicy=continue`, and `PartOf`. systemd before 253 has no `OOMPolicy` for scopes and does not stop them on a
+  memory kill, so a refused request is made once more without it.
+- **A scope is `PartOf` every unit in the `PartOf` and the `BindsTo` of the unit the asking process runs in,** so the
+  end of the session, which stops that unit, stops the scopes too. Desktops make their apps `PartOf` the session. A
+  compositor that runs as a user service can be tied to it by `BindsTo` alone, and what it starts runs in its unit. The
+  scope has no `BindsTo` of its own, which would start the other unit. A terminal's scope copies the list from the
+  server's.
+- **A program is not placed when either list cannot be read.** Its scope could outlive logout. The cost: no protection
+  where systemd refuses that read.
 - **Witty never stops a scope.** Closing, quitting, a crash and an upgrade signal the same processes as before, and a
   program that left its terminal's session lives on as before. A scope goes when its last process does. One change:
   stopping the unit of the window that came first no longer ends the server.
@@ -61,7 +65,7 @@ opening, or a program that lives longer or shorter than before.
 - **Moving the terminals, the server or the keeper that already run when a new build takes over.** Not done: they stay
   in the unit they were started in. A terminal gets its scope when it is opened again, and the keeper and its servers
   get theirs at the first start after everything was quit.
-- **A scope without `PartOf` when it cannot be read.** Rejected, as above.
+- **A scope without `PartOf` when the lists cannot be read.** Rejected, as above.
 - **Comparing the child's start time before each request,** against the pid race below. It narrows the window without
   closing it.
 

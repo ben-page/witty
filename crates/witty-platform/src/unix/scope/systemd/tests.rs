@@ -52,6 +52,30 @@ fn refusal() -> Reply {
     )
 }
 
+/// systemd's reply to a unit property's `Get`: a list of one unit.
+fn units(name: &str) -> Reply {
+    let names = Value::Array(
+        Signature::parse("s").unwrap(),
+        vec![Value::Str(name.into())],
+    );
+    let names = Value::Variant(Box::new(names));
+    Reply::Ok(Signature::parse("v").unwrap(), vec![names])
+}
+
+/// The property `name` in a `StartTransientUnit` call.
+fn property_in<'a>(call: &'a Message, name: &str) -> Option<&'a Value> {
+    let Some(Value::Array(_, properties)) = call.body.get(2) else {
+        panic!("no properties in {call:?}");
+    };
+    properties.iter().find_map(|property| match property {
+        Value::Struct(fields) => match fields.as_slice() {
+            [Value::Str(n), Value::Variant(value)] if n == name => Some(&**value),
+            _ => None,
+        },
+        _ => None,
+    })
+}
+
 /// The scope's name in a `StartTransientUnit` call.
 fn name_in(call: &Message) -> String {
     match call.body.first() {
@@ -71,7 +95,15 @@ struct Desk {
 
 impl Desk {
     /// `start` answers `StartTransientUnit`, given the call and the root of the test's `/proc`.
-    fn new(mut start: impl FnMut(&Message, &Path) -> Reply + Send + 'static) -> Self {
+    fn new(start: impl FnMut(&Message, &Path) -> Reply + Send + 'static) -> Self {
+        Self::bound(start, || units("wayland-session@a.target"))
+    }
+
+    /// [`Desk::new`], with `binds_to` answering for the `BindsTo` of this process's unit.
+    fn bound(
+        mut start: impl FnMut(&Message, &Path) -> Reply + Send + 'static,
+        mut binds_to: impl FnMut() -> Reply + Send + 'static,
+    ) -> Self {
         let bus = Arc::new(FakeBus::new());
         let proc = tempfile::tempdir().unwrap();
         move_to(proc.path(), "/start.scope");
@@ -84,13 +116,10 @@ impl Desk {
             let unit = Value::Path(UNIT_OBJECT.into());
             Reply::Ok(Signature::parse("o").unwrap(), vec![unit])
         });
-        systemd.handle(UNIT_OBJECT, |_| {
-            let units = vec![Value::Str("graphical-session.target".into())];
-            let units = Value::Array(Signature::parse("s").unwrap(), units);
-            Reply::Ok(
-                Signature::parse("v").unwrap(),
-                vec![Value::Variant(Box::new(units))],
-            )
+        systemd.handle(UNIT_OBJECT, move |get| match get.body.get(1) {
+            Some(Value::Str(name)) if name == "PartOf" => units("graphical-session.target"),
+            Some(Value::Str(name)) if name == "BindsTo" => binds_to(),
+            other => panic!("asked for {other:?}"),
         });
         Self {
             bus,
@@ -284,7 +313,7 @@ fn another_pid_namespace_is_refused() {
 }
 
 #[test]
-fn a_scope_is_part_of_what_this_process_is() {
+fn a_scope_is_part_of_all_that_this_process_stops_with() {
     let desk = Desk::moving();
     let scopes = desk.scopes();
     for id in 1..3 {
@@ -293,12 +322,28 @@ fn a_scope_is_part_of_what_this_process_is() {
     let asked = desk.calls("GetUnitByPID");
     assert_eq!(asked.len(), 1, "once per connection");
     assert_eq!(asked[0].body, [Value::U32(std::process::id())]);
-    for start in desk.calls("StartTransientUnit") {
-        let properties = format!("{:?}", start.body);
-        assert!(properties.contains("PartOf"), "{properties}");
-        assert!(properties.contains("graphical-session.target"));
-        assert!(properties.contains(&PID.to_string()), "{properties}");
+    let starts = desk.calls("StartTransientUnit");
+    assert_eq!(starts.len(), 2);
+    let list = |sig, items| Value::Array(Signature::parse(sig).unwrap(), items);
+    let both = ["graphical-session.target", "wayland-session@a.target"];
+    let both = list("s", both.map(|u| Value::Str(u.into())).to_vec());
+    for start in &starts {
+        assert_eq!(property_in(start, "PartOf"), Some(&both));
+        // A scope's own `BindsTo` would start the other unit.
+        assert_eq!(property_in(start, "BindsTo"), None);
+        let pids = list("u", vec![Value::U32(PID)]);
+        assert_eq!(property_in(start, "PIDs"), Some(&pids));
     }
+}
+
+/// A scope that lacks one of them could outlive the session.
+#[test]
+fn nothing_is_placed_while_what_this_process_stops_with_is_unknown() {
+    let desk = Desk::bound(|_, _| job(), refusal);
+    let scopes = desk.scopes();
+    let placed = scopes.place(PID, terminal(1), later());
+    assert_eq!(placed, Err(ScopeError::Refused));
+    assert_eq!(desk.starts(), 0);
 }
 
 #[test]

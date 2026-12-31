@@ -216,30 +216,50 @@ fn both_tries_share_one_timeout() {
     );
 }
 
+/// The reply to `GetUnitByPID`.
+fn unit_object() -> Reply {
+    Reply::Ok(Signature::fixed("o"), vec![Value::Path(UNIT_OBJECT.into())])
+}
+
+/// The reply to a property's `Get`: a list of units.
+fn units(names: &[&str]) -> Reply {
+    Reply::Ok(
+        Signature::fixed("v"),
+        vec![Value::Variant(Box::new(strings(names)))],
+    )
+}
+
+/// The property a `Get` asks for.
+fn asked_for(get: &Message) -> &str {
+    match get.body.get(1) {
+        Some(Value::Str(name)) => name,
+        other => panic!("no property name: {other:?}"),
+    }
+}
+
 #[test]
-fn part_of_is_read_from_the_units_object() {
+fn what_a_unit_stops_with_is_read_from_its_object() {
     let bus = FakeBus::new();
-    let systemd = fake_systemd(&bus, |_| {
-        Reply::Ok(Signature::fixed("o"), vec![Value::Path(UNIT_OBJECT.into())])
-    });
-    systemd.handle(UNIT_OBJECT, |_| {
-        Reply::Ok(
-            Signature::fixed("v"),
-            vec![Value::Variant(Box::new(strings(&[
-                "graphical-session.target",
-                "app.slice",
-            ])))],
-        )
+    let systemd = fake_systemd(&bus, |_| unit_object());
+    systemd.handle(UNIT_OBJECT, |get| match asked_for(get) {
+        "PartOf" => units(&["graphical-session.target", "a.target"]),
+        "BindsTo" => units(&["wayland-session@a.target", "graphical-session.target"]),
+        other => panic!("asked for {other}"),
     });
     let c = bus.connect();
     assert_eq!(
-        unit_part_of(&c, 4321, WAIT).unwrap(),
-        ["graphical-session.target", "app.slice"]
+        unit_stops_with(&c, 4321, WAIT).unwrap(),
+        [
+            "graphical-session.target",
+            "a.target",
+            "wayland-session@a.target"
+        ]
     );
 
     let calls = calls_to_systemd(&bus);
-    assert_eq!(calls.len(), 2);
-    let (find, get) = (&calls[0], &calls[1]);
+    let [find, gets @ ..] = calls.as_slice() else {
+        panic!("no calls");
+    };
     assert_eq!(find.path.as_deref(), Some(OBJECT));
     assert_eq!(
         find.interface.as_deref(),
@@ -248,35 +268,67 @@ fn part_of_is_read_from_the_units_object() {
     assert_eq!(find.member.as_deref(), Some("GetUnitByPID"));
     assert_eq!(find.signature.as_str(), "u");
     assert_eq!(find.body, [Value::U32(4321)]);
-    assert_eq!(get.path.as_deref(), Some(UNIT_OBJECT));
-    assert_eq!(
-        get.interface.as_deref(),
-        Some("org.freedesktop.DBus.Properties")
-    );
-    assert_eq!(get.member.as_deref(), Some("Get"));
-    assert_eq!(get.signature.as_str(), "ss");
-    assert_eq!(
-        get.body,
-        [text("org.freedesktop.systemd1.Unit"), text("PartOf")]
-    );
+    assert_eq!(gets.len(), 2);
+    for (get, name) in gets.iter().zip(["PartOf", "BindsTo"]) {
+        assert_eq!(get.path.as_deref(), Some(UNIT_OBJECT));
+        assert_eq!(
+            get.interface.as_deref(),
+            Some("org.freedesktop.DBus.Properties")
+        );
+        assert_eq!(get.member.as_deref(), Some("Get"));
+        assert_eq!(get.signature.as_str(), "ss");
+        assert_eq!(
+            get.body,
+            [text("org.freedesktop.systemd1.Unit"), text(name)]
+        );
+    }
+}
+
+/// Half of the answer would pass for all of it.
+#[test]
+fn either_property_refused_is_the_error() {
+    for refused in ["PartOf", "BindsTo"] {
+        let bus = FakeBus::new();
+        let systemd = fake_systemd(&bus, |_| unit_object());
+        systemd.handle(UNIT_OBJECT, move |get| {
+            if asked_for(get) == refused {
+                refusal()
+            } else {
+                units(&["graphical-session.target"])
+            }
+        });
+        let c = bus.connect();
+        let read = unit_stops_with(&c, 4321, WAIT);
+        assert!(
+            matches!(read, Err(DbusError::Remote { .. })),
+            "{refused} refused: {read:?}"
+        );
+    }
 }
 
 #[test]
-fn both_part_of_calls_share_one_timeout() {
+fn the_calls_for_what_a_unit_stops_with_share_one_timeout() {
     let bus = FakeBus::new();
     let limit = Duration::from_secs(2);
-    let systemd = fake_systemd(&bus, |_| {
-        std::thread::sleep(Duration::from_millis(1500));
-        Reply::Ok(Signature::fixed("o"), vec![Value::Path(UNIT_OBJECT.into())])
+    let slow = Duration::from_millis(800);
+    let systemd = fake_systemd(&bus, move |_| {
+        std::thread::sleep(slow);
+        unit_object()
     });
-    systemd.handle(UNIT_OBJECT, |_| Reply::Ignore);
+    systemd.handle(UNIT_OBJECT, move |get| {
+        if asked_for(get) == "BindsTo" {
+            return Reply::Ignore;
+        }
+        std::thread::sleep(slow);
+        units(&["graphical-session.target"])
+    });
     let c = bus.connect();
     let started = Instant::now();
-    let read = unit_part_of(&c, 4321, limit);
+    let read = unit_stops_with(&c, 4321, limit);
     let took = started.elapsed();
     assert!(matches!(read, Err(DbusError::Timeout(_))), "{read:?}");
-    assert_eq!(calls_to_systemd(&bus).len(), 2, "the second call was made");
-    // A timeout of its own for the second call would end at 3.5 s or later.
+    assert_eq!(calls_to_systemd(&bus).len(), 3, "the last call was made");
+    // A timeout of its own for the last call would end at 3.6 s or later.
     assert!(
         took < limit + Duration::from_secs(1),
         "gave up after {took:?}"

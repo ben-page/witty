@@ -199,14 +199,44 @@ fn scopes_end_with_what_the_server_is_part_of() {
     let (shell_pid, _shell) = shell_of(&window, term, tmp.path(), "shell.pid");
     assert_eq!(property(test_unit.name(), "PartOf"), target);
 
-    for (pid, scope) in [
-        (started.server_pid, "witty-server-"),
-        (shell_pid, "witty-terminal-"),
-    ] {
-        let unit = unit_of(pid);
-        assert!(unit.starts_with(scope), "{unit} is no {scope} scope");
-        assert_eq!(property(&unit, "PartOf"), target, "what {unit} is part of");
-    }
+    assert_scopes_are_part_of(&target, started.server_pid, shell_pid);
 
     started.stop(tmp.path());
+}
+
+/// A compositor that runs as a user service is bound to the session, and what it starts runs in its unit.
+#[test]
+#[ignore = "needs a systemd user manager and cgroup v2"]
+fn scopes_end_with_what_the_server_is_bound_to() {
+    require_keeper();
+    require_user_manager();
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let runtime = runtime_dir(tmp.path(), "run");
+    let session = TestUnit::idle();
+    let binds_to = format!("BindsTo={}", session.name());
+    let (started, stream, test_unit) = start_in_unit(tmp.path(), &runtime, &[STAYS, &binds_to]);
+    let (window, term) = first_terminal(stream);
+    let (shell_pid, shell) = shell_of(&window, term, tmp.path(), "shell.pid");
+    assert_eq!(property(test_unit.name(), "BindsTo"), session.name());
+    assert_eq!(property(test_unit.name(), "PartOf"), "");
+    assert_scopes_are_part_of(session.name(), started.server_pid, shell_pid);
+
+    session.stop();
+
+    assert!(started.server.exits_within(LIVENESS), "the server runs on");
+    assert!(started.keeper.exits_within(LIVENESS), "the keeper runs on");
+    assert!(shell.exits_within(LIVENESS), "the shell runs on");
+}
+
+/// Checks that the server and the shell `shell_pid` run in scopes that are part of `unit` alone, and bound to nothing.
+fn assert_scopes_are_part_of(unit: &str, server_pid: u32, shell_pid: u32) {
+    for (pid, prefix) in [
+        (server_pid, "witty-server-"),
+        (shell_pid, "witty-terminal-"),
+    ] {
+        let scope = unit_of(pid);
+        assert!(scope.starts_with(prefix), "{scope} is no {prefix} scope");
+        assert_eq!(property(&scope, "PartOf"), unit, "what {scope} is part of");
+        assert_eq!(property(&scope, "BindsTo"), "", "what {scope} is bound to");
+    }
 }

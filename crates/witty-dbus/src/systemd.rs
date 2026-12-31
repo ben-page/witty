@@ -21,6 +21,8 @@ const MANAGER: &str = "org.freedesktop.systemd1.Manager";
 const UNIT: &str = "org.freedesktop.systemd1.Unit";
 /// The property that names the units whose stop or restart also stops this one.
 const PART_OF: &str = "PartOf";
+/// The property that names the units this one starts with and cannot run without: it stops when one of them does.
+const BINDS_TO: &str = "BindsTo";
 /// How long systemd waits for a stopping scope's processes before it kills them, in microseconds: what desktop
 /// application units have.
 const STOP_TIMEOUT_USEC: u64 = 10_000_000;
@@ -82,12 +84,16 @@ pub fn start_scope(
     .map(drop)
 }
 
-/// The `PartOf` of the unit the process `pid` runs in.
+/// The units whose stop also stops the unit the process `pid` runs in, each once: its `PartOf` and its `BindsTo`.
 ///
 /// # Errors
 /// What [`Connection::call`] returns (systemd answers an error for a process in no unit);
 /// [`DbusError::Malformed`] for a reply of another shape.
-pub fn unit_part_of(c: &Connection, pid: u32, timeout: Duration) -> Result<Vec<String>, DbusError> {
+pub fn unit_stops_with(
+    c: &Connection,
+    pid: u32,
+    timeout: Duration,
+) -> Result<Vec<String>, DbusError> {
     let deadline = Instant::now() + timeout;
     let reply = manager(timeout).call(c, "GetUnitByPID", "u", vec![Value::U32(pid)])?;
     let Some(Value::Path(unit)) = reply.body.first() else {
@@ -95,19 +101,38 @@ pub fn unit_part_of(c: &Connection, pid: u32, timeout: Duration) -> Result<Vec<S
             "a GetUnitByPID reply without its path",
         ));
     };
+    let mut units = Vec::new();
+    for property in [PART_OF, BINDS_TO] {
+        let left = deadline.saturating_duration_since(Instant::now());
+        for other in unit_list(c, unit, property, left)? {
+            if !units.contains(&other) {
+                units.push(other);
+            }
+        }
+    }
+    Ok(units)
+}
+
+/// The `property` of the unit object at `path`, which is a list of units.
+fn unit_list(
+    c: &Connection,
+    path: &str,
+    property: &str,
+    timeout: Duration,
+) -> Result<Vec<String>, DbusError> {
     let properties = Proxy {
         destination: NAME,
-        path: unit,
+        path,
         interface: PROPERTIES_INTERFACE,
-        timeout: deadline.saturating_duration_since(Instant::now()),
+        timeout,
     };
     let reply = properties.call(
         c,
         "Get",
         "ss",
-        vec![Value::Str(UNIT.to_owned()), Value::Str(PART_OF.to_owned())],
+        vec![Value::Str(UNIT.to_owned()), Value::Str(property.to_owned())],
     )?;
-    let what = "a PartOf that is not a list of strings";
+    let what = "a unit property that is not a list of strings";
     match reply.body.first() {
         Some(Value::Variant(value)) => strings_in(Some(value), what),
         _ => Err(DbusError::Malformed(what)),

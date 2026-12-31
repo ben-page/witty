@@ -125,6 +125,16 @@ impl TestUnit {
         }
     }
 
+    /// Starts a service that does nothing and stays, for another unit to be bound to: systemd starts no unit that is
+    /// bound to one it does not have. No scope counts as this one's, as no process has its runtime directory.
+    pub fn idle() -> Self {
+        let unit = Self::new(Path::new(&unused_name("none")));
+        let name = format!("--unit={}", unit.name());
+        let args = ["--user", "--collect", "--quiet", &name, "-p", STAYS, "true"];
+        output_of("systemd-run", &args).expect("start an idle service");
+        unit
+    }
+
     pub fn name(&self) -> &str {
         &self.name
     }

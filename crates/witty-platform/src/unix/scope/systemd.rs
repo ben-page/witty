@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{RecvTimeoutError, Sender, bounded, unbounded};
 use witty_dbus::{
-    BusAddress, Connection, DbusError, ScopeRequest, pid_on_bus, start_scope, unit_part_of,
+    BusAddress, Connection, DbusError, ScopeRequest, pid_on_bus, start_scope, unit_stops_with,
 };
 
 use super::{ProcessScopes, ScopeError, ScopeLabel};
@@ -171,8 +171,8 @@ struct Bus {
 
 /// What the bus and systemd say about this process.
 enum Terms {
-    /// The bus sees it under its own pid, and its unit is part of these.
-    Known { part_of: Vec<String> },
+    /// The bus sees it under its own pid, and a stop of any of these units stops its own.
+    Known { stops_with: Vec<String> },
     /// The bus sees it under another pid.
     ForeignPids,
 }
@@ -214,7 +214,7 @@ impl Worker {
             Some(terms) => terms,
             none => none.insert(ask_terms(connection, request.deadline)?),
         };
-        let Terms::Known { part_of } = terms else {
+        let Terms::Known { stops_with } = terms else {
             return Err(ScopeError::ForeignPids);
         };
         let (name, description) = name_and_description(request.label)?;
@@ -222,7 +222,7 @@ impl Worker {
             name: &name,
             description: &description,
             pid: request.pid,
-            part_of,
+            part_of: stops_with,
         };
         start_scope(connection, &scope, time_left(request.deadline)?).map_err(|e| failure(&e))?;
         self.wait_until_in(&name, request)
@@ -250,8 +250,9 @@ fn ask_terms(connection: &Connection, deadline: Instant) -> Result<Terms, ScopeE
         tracing::debug!(own, seen, "the bus sees this process under another pid");
         return Ok(Terms::ForeignPids);
     }
-    let part_of = unit_part_of(connection, own, time_left(deadline)?).map_err(|e| failure(&e))?;
-    Ok(Terms::Known { part_of })
+    let stops_with =
+        unit_stops_with(connection, own, time_left(deadline)?).map_err(|e| failure(&e))?;
+    Ok(Terms::Known { stops_with })
 }
 
 /// The time until `deadline`, or [`ScopeError::TimedOut`] once it has passed.

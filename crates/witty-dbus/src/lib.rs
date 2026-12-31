@@ -77,7 +77,7 @@ pub use settings::read_setting;
 #[cfg(unix)]
 pub use sni::{MAX_PIXMAP_SIZE, StatusNotifier, TrayEvent, TrayModel, tray_host_present};
 #[cfg(unix)]
-pub use systemd::{ScopeRequest, pid_on_bus, start_scope, unit_part_of};
+pub use systemd::{ScopeRequest, pid_on_bus, start_scope, unit_stops_with};
 pub use value::{Signature, Value};
 pub use wire::{decode_body, encode_body};
 pub use witty_core::MAX_ACTIVATION_TOKEN;
