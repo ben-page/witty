@@ -12,6 +12,33 @@ fn count_excludes_muted_and_other_states() {
     assert_eq!(needs_you_count(&OverviewView::default()), 0);
 }
 
+/// A terminal whose agent asks the user about its messages needs them, whatever its status.
+#[test]
+fn an_asking_terminal_needs_you() {
+    let asking = |status| {
+        with(term(1, status), |t| {
+            let mut agent = witty_protocol::AgentView::default();
+            agent.messages.asking = Some(witty_protocol::WireName::cut("Level map"));
+            t.view.agent = Some(agent);
+        })
+    };
+    let v = one(vec![
+        asking(StatusView::Working),
+        term(2, StatusView::Working),
+    ]);
+    assert_eq!(needs_you_count(&v), 1);
+    let (m, _) = tray_model(&v, &MenuState::default());
+    let MenuEntry::Submenu { items, .. } = &m.menu[1] else {
+        panic!()
+    };
+    assert_eq!(labels(items), ["t1 — Needs you", "t2 — Working"]);
+    assert_eq!(needs_you_count(&one(vec![asking(StatusView::NeedsYou)])), 1);
+    let muted = with(asking(StatusView::Working), |t| {
+        t.attention = AttentionView::Muted;
+    });
+    assert_eq!(needs_you_count(&one(vec![muted])), 0);
+}
+
 #[test]
 fn one_terminal_is_counted_in_the_singular() {
     let (m, _) = tray_model(

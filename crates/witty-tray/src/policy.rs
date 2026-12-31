@@ -18,11 +18,13 @@ use std::time::{Duration, Instant, SystemTime};
 use witty_config::{NotificationSettings, NotifyWhen};
 use witty_protocol::{
     AttentionView, NotificationView, OccasionView, OverviewTerminal, OverviewView, StatusView,
-    TerminalId, UrgencyView,
+    TerminalId, UrgencyView, asks_line,
 };
 
 mod on_screen;
+mod questions;
 mod text;
+use questions::Questions;
 pub use text::notification_text;
 pub(crate) use text::{clean, escape};
 
@@ -73,6 +75,8 @@ pub struct NotifyPolicy {
     on_screen: HashMap<u32, TerminalId>,
     /// When a program notification last showed for a terminal, forgotten after [`PROGRAM_WINDOW`].
     last_program: HashMap<TerminalId, Instant>,
+    /// The questions agents ask the user about their messages.
+    questions: Questions,
     /// Program notifications for terminals not yet in a view, oldest first, with when each came; the next view
     /// decides them.
     held: Vec<(NotificationView, Instant)>,
@@ -136,7 +140,8 @@ impl NotifyPolicy {
         self.markup
     }
 
-    /// Takes a new view: the notifications its status changes call for, and the closes for terminals that are
+    /// Takes a new view: the notifications its status changes and its agents' new questions about messages call for (one
+    /// for each question: see [`questions`]), and the closes for terminals that are
     /// looked at (unless `when = Always`) or gone. The first view only primes.
     ///
     /// It first decides the held program notifications ([`NotifyPolicy::on_program`]) younger than
@@ -159,7 +164,6 @@ impl NotifyPolicy {
         let first = !self.primed;
         self.primed = true;
         let was = std::mem::take(&mut self.status);
-        let paused = self.paused();
         let was_looking = std::mem::take(&mut self.looking);
         let mut present = HashMap::new();
         let mut looked_at = Vec::new();
@@ -173,10 +177,18 @@ impl NotifyPolicy {
                 looked_at.push(id);
             }
             self.status.insert(id, status);
-            if first || was.get(&id).copied().unwrap_or_default() == status {
-                continue;
-            }
-            if let Some(show) = self.status_show(t, ws, s, paused, now) {
+            let changed = !first && was.get(&id).copied().unwrap_or_default() != status;
+            let asks = t.view.asking();
+            let show = if self.questions.see(id, asks.is_some(), first, now) {
+                let line = asks.map(|other| asks_line(other));
+                self.event_show(t, ws, (StatusView::NeedsYou, line.as_deref()), s, now)
+            } else if changed && !self.questions.covers_status(id, status, now) {
+                self.event_show(t, ws, (status, t.view.status_msg.as_deref()), s, now)
+            } else {
+                None
+            };
+            if let Some(show) = show {
+                self.questions.noticed(id);
                 new_shows.push(id);
                 out.push(show);
             }
@@ -185,17 +197,19 @@ impl NotifyPolicy {
         out
     }
 
-    /// The notification a terminal's change to a new status earns, if any: the status is wanted, notifications are
-    /// on and not paused, the user is not looking, and the program's own notification did not cover the event.
-    fn status_show(
+    /// The notification a terminal's change to a new status, or its question as [`StatusView::NeedsYou`], earns with
+    /// its message, if any: the status is wanted, notifications are on and not paused, the user is not looking, and
+    /// the program's own notification did not cover the event.
+    fn event_show(
         &mut self,
         t: &OverviewTerminal,
         ws: &str,
+        (status, message): (StatusView, Option<&str>),
         s: &NotificationSettings,
-        paused: bool,
         now: Instant,
     ) -> Option<NotifyAction> {
-        let (id, status) = (t.view.id, t.view.status);
+        let id = t.view.id;
+        let paused = self.paused();
         let wanted = match t.attention {
             AttentionView::Muted => false,
             AttentionView::Watched => status != StatusView::Idle,
@@ -208,14 +222,12 @@ impl NotifyPolicy {
                 .last_program
                 .remove(&id)
                 .is_some_and(|at| now.saturating_duration_since(at) < PROGRAM_WINDOW);
+        if same_event {
+            self.questions.noticed(id);
+        }
         if wanted && s.enabled && !paused && !seen && !same_event {
-            let (summary, body, workspace) = notification_text(
-                &t.title,
-                label(status),
-                t.view.status_msg.as_deref(),
-                ws,
-                self.markup,
-            );
+            let (summary, body, workspace) =
+                notification_text(&t.title, label(status), message, ws, self.markup);
             Some(NotifyAction::Show {
                 term: id,
                 workspace,
@@ -269,11 +281,12 @@ impl NotifyPolicy {
         self.last_program.retain(|t, at| {
             present.contains_key(t) && now.saturating_duration_since(*at) < PROGRAM_WINDOW
         });
+        self.questions.retain(|t| present.contains_key(t), now);
     }
 
     /// Takes a notification a program raised (OSC 9, 99 or 777). It needs `program` and `enabled`, an unmuted terminal
     /// in `view`, and that the terminal is not looked at, unless `when = Always` or the program asked for
-    /// `Occasion::Always`.
+    /// `Occasion::Always`. It shows nothing for a question of its agent the user was notified of already.
     ///
     /// One for a terminal not in `view` (it can come before the view that has a new terminal) is held for the next
     /// [`NotifyPolicy::on_view`] to decide; at most [`MAX_HELD`] are held, the oldest going first.
@@ -300,6 +313,7 @@ impl NotifyPolicy {
             || t.attention == AttentionView::Muted
             || self.paused()
             || (t.looking && !always)
+            || self.questions.covers_program(n.term, now)
         {
             return Vec::new();
         }
@@ -316,6 +330,7 @@ impl NotifyPolicy {
             Some(UrgencyView::Critical) => 2,
             Some(UrgencyView::Normal) | None => 1,
         };
+        self.questions.noticed(n.term);
         self.last_program.insert(n.term, now);
         *self.in_flight.entry(n.term).or_default() += 1;
         vec![NotifyAction::Show {

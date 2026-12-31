@@ -64,6 +64,7 @@ fn close_ids(a: &[NotifyAction]) -> Vec<u32> {
 mod in_flight;
 mod looking;
 mod program;
+mod questions;
 mod text;
 
 #[test]

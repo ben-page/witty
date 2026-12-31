@@ -119,10 +119,11 @@ fn terminals(view: &OverviewView) -> impl Iterator<Item = &OverviewTerminal> {
     })
 }
 
-/// How many terminals need the user: `NeedsYou` and not muted.
+/// How many terminals need the user ([`TerminalView::needs_user`](witty_protocol::TerminalView::needs_user)) and are
+/// not muted.
 pub fn needs_you_count(view: &OverviewView) -> usize {
     terminals(view)
-        .filter(|t| t.view.status == StatusView::NeedsYou && t.attention != AttentionView::Muted)
+        .filter(|t| t.view.needs_user() && t.attention != AttentionView::Muted)
         .count()
 }
 
@@ -178,7 +179,13 @@ fn terminal_label(t: &OverviewTerminal, scratch: bool) -> String {
     } else {
         &title
     };
-    match label(t.view.status) {
+    // An agent's question to the user counts as that status everywhere, and shows as it.
+    let status = if t.view.needs_user() {
+        StatusView::NeedsYou
+    } else {
+        t.view.status
+    };
+    match label(status) {
         "" => name.to_owned(),
         l => format!("{name} — {l}"),
     }
