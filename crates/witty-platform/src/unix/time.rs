@@ -2,6 +2,7 @@
 //! through the C library's time zone rules (`localtime_r`, `mktime`), so daylight saving changes and the user's `TZ`
 //! are honoured.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rustix::time::{ClockId, clock_gettime};
@@ -40,6 +41,12 @@ pub struct LocalTime {
 /// `time_t`).
 #[must_use]
 pub fn local_time(at: SystemTime) -> Option<LocalTime> {
+    local_time_seen(at, SystemTime::now())
+}
+
+/// [`local_time`] while the wall clock reads `now`.
+fn local_time_seen(at: SystemTime, now: SystemTime) -> Option<LocalTime> {
+    refresh_zone(now);
     let secs = at.duration_since(UNIX_EPOCH).ok()?.as_secs();
     let tm = local_tm(nix::libc::time_t::try_from(secs).ok()?)?;
     Some(LocalTime {
@@ -58,6 +65,7 @@ pub fn local_time(at: SystemTime) -> Option<LocalTime> {
 /// saving change, it is the first instant of that day the C library reports.
 #[must_use]
 pub fn next_local_midnight(now: SystemTime) -> Option<SystemTime> {
+    refresh_zone(SystemTime::now());
     let secs = now.duration_since(UNIX_EPOCH).ok()?.as_secs();
     let t = nix::libc::time_t::try_from(secs).ok()?;
     let midnight = u64::try_from(mktime_next_midnight(t)?).ok()?;
@@ -65,7 +73,23 @@ pub fn next_local_midnight(now: SystemTime) -> Option<SystemTime> {
     (at > now).then_some(at)
 }
 
-/// `localtime_r(t)`.
+/// Makes the C library look at the time zone again (`TZ`, or the system's zone file) in the first call of each minute of
+/// the wall clock `now`: `localtime_r` alone keeps the zone the process started with.
+#[allow(unsafe_code)]
+fn refresh_zone(now: SystemTime) {
+    /// The minute of the last look.
+    static SEEN: AtomicU64 = AtomicU64::new(u64::MAX);
+    let minute = now.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()) / 60;
+    if SEEN.swap(minute, Ordering::Relaxed) == minute {
+        return;
+    }
+    // SAFETY: `tzset` takes no arguments. It reads the environment, which only an `unsafe` `set_var` changes, whose
+    // caller promises that no other thread reads it then. The C library locks its zone data against the `localtime_r`
+    // and `mktime` of other threads.
+    unsafe { nix::libc::tzset() };
+}
+
+/// `localtime_r(t)`, in the zone [`refresh_zone`] last saw.
 #[allow(unsafe_code)]
 fn local_tm(t: nix::libc::time_t) -> Option<nix::libc::tm> {
     let mut tm = std::mem::MaybeUninit::<nix::libc::tm>::uninit();
@@ -168,6 +192,44 @@ mod tests {
             );
         }
         assert_eq!(local_time(UNIX_EPOCH - Duration::from_secs(1)), None);
+    }
+
+    /// Whether this process is the one that `a_changed_zone_shows_within_a_minute` starts.
+    const ZONE_CHILD: &str = "WITTY_TEST_ZONE_CHILD";
+
+    /// In a process of its own: it changes the environment, which no other thread may read then.
+    #[test]
+    #[allow(unsafe_code)]
+    fn a_changed_zone_shows_within_a_minute() {
+        if std::env::var_os(ZONE_CHILD).is_none() {
+            let out = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "unix::time::tests::a_changed_zone_shows_within_a_minute",
+                ])
+                .args(["--test-threads", "1"])
+                .env(ZONE_CHILD, "1")
+                .env("TZ", "AAA0")
+                .output()
+                .unwrap();
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            assert!(
+                out.status.success() && stdout.contains("1 passed"),
+                "{stdout}"
+            );
+            return;
+        }
+        let at = UNIX_EPOCH + Duration::from_hours(30 * 24);
+        let hour = |now: u64| {
+            local_time_seen(at, UNIX_EPOCH + Duration::from_secs(now))
+                .unwrap()
+                .hour
+        };
+        assert_eq!(hour(600), 0);
+        // SAFETY: this process runs only this test, on one thread, so nothing reads the environment now.
+        unsafe { std::env::set_var("TZ", "BBB-5") };
+        assert_eq!(hour(659), 0, "the zone is read once a minute");
+        assert_eq!(hour(660), 5);
     }
 
     #[test]
