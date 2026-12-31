@@ -798,6 +798,10 @@ Show Git branches on agent tabs** ([`tabs.show_agent_branches`](settings.md#tabs
   yellow, blue, magenta and cyan, normal and bright) and is chosen by the repository, so it is the same in every window
   and after a restart. Two repositories can share a colour. A tab outside a repository has no marker.
   **Help › Tab markers** explains the markers on a tab.
+- **On another machine:** while `ssh` or `mosh` is in front, the tab shows no branch and no repo marker, because they
+  describe a folder on this machine. In the tooltip, **Connected to** and the host take the place of the folder,
+  worktree and branch. [The tab's title](agents.md#on-another-machine) says the host too. The terminal stays in its
+  workspace, and new tabs and splits still open in the local folder.
 
 ## How repositories and worktrees are recognised
 

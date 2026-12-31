@@ -446,7 +446,7 @@ See [shell integration](shell-integration.md).
 
 | Setting | Default | Range |
 |---|---|---|
-| `long_running_secs` | `10` | 1 to 86,400; a foreground command running this long counts as Working |
+| `long_running_secs` | `10` | 1 to 86,400; a foreground command running this long counts as Working, and so does this much steady output [at a remote prompt](agents.md#at-a-remote-prompt) |
 | `quiet_after_secs` | `30` | 1 to 86,400; silence this long after busy output is Gone quiet |
 | `busy_min_secs` | `2` | 1 to 86,400; output must have flowed this long before silence counts |
 

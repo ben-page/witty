@@ -98,10 +98,40 @@ change applies at once, to every terminal.
 Some cases these rules miss: a program started with `exec` looks like your shell when
 [shell integration](shell-integration.md) is off, and a long loop of shell builtins never shows Working.
 
+### At a remote prompt
+
+`ssh` and `mosh` stay in front for as long as you are connected, so other rules apply while you can type at their
+prompt:
+
+- **An idle prompt shows no status**, however long you stay connected.
+- **Working** starts after 10 seconds of steady output, with no pause longer than 2 seconds. It ends when you type,
+  or turns into **Gone quiet** after 30 seconds of silence.
+- **Disconnecting shows neither Done nor Failed**, because `ssh` ends with the result of your last remote command.
+  The exception is an error of its own, such as a lost connection: if `ssh` exits with code 255 after 10 seconds or
+  more, the tab shows Failed.
+- Status reports, bells and notifications from the host work as they do for a local program.
+
+A single remote command (`ssh build-box make`), a tunnel (`ssh -N`) and `ssh` with its input from a file or a pipe keep
+the rules for local programs.
+
 ## The tab title
 
 A tab is named, in this order: the title you gave it (Rename Tab), the agent's session name, the title the program
 reports in OSC 7501, the window title the program sets, then the folder.
+
+### On another machine
+
+While `ssh` or `mosh` is in front, the tab says which host it is on. The host comes first, as you typed it but without
+the user name and port, so you can still read it on a narrow tab. The title set on the host follows, as in
+`build-box · htop`; it can also be a remote agent's session name. Without one, the tab says `build-box`. A title you
+gave the tab stays as it is. When you disconnect, the tab gets its local name back.
+
+- **The name is where the command first connected.** A second `ssh` typed on that host doesn't change it.
+- **A script with another name can hide `ssh`.** If it works for more than a second before it starts `ssh`, Witty
+  doesn't recognise the host. If it is quicker, Witty does only when the script starts `ssh` with `exec`.
+
+The tab also [hides the local branch](workspaces.md#branch-label-and-repo-marker), and the
+[Overview](notifications-and-tray.md#the-overview) groups terminals by host.
 
 ## The activity panel
 

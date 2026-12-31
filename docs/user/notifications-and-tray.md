@@ -30,10 +30,10 @@ without one.
   a restart (in `client-state.json` under `~/.local/state/witty`). Show and the search last only while the window is
   open, so a filter left on never hides a terminal that needs you the next time. In a narrow window the toolbar takes
   two or three rows, so every control stays in reach; only the window's width moves them.
-- **Search** (Ctrl+F, or click the box) matches a terminal's title, workspace, folder and branch, case ignored, and a
-  Recently Closed session's title or folder in the status view. It also finds sessions in folded
-  sections. The box takes a paste (your Paste shortcut) and types nothing for a shortcut such as Alt+letter. A search
-  holds at most 4,096 bytes; a notice above the list says when text was cut, until you delete some. Outside the
+- **Search** (Ctrl+F, or click the box) matches a terminal's title, workspace, folder and branch, or the host it is on
+  over `ssh`, case ignored, and a Recently Closed session's title or folder in the status view. It also finds sessions
+  in folded sections. The box takes a paste (your Paste shortcut) and types nothing for a shortcut such as Alt+letter.
+  A search holds at most 4,096 bytes; a notice above the list says when text was cut, until you delete some. Outside the
   preview, Escape clears a search; with none, it closes the Overview. With the keyboard in the preview, Escape goes to
   the terminal.
 - **Activity** (the default) lists every terminal under its status: Needs you, Failed, Done, Working, Gone
@@ -45,14 +45,17 @@ without one.
   Select the session to [reopen it and choose whether to resume](shell-integration.md#recently-closed).
 - In a wide list a row is one line: the workspace, the title, and at the right the folder (`~` for your home folder)
   and the branch. In a narrow list a row takes two lines: the title, then workspace · folder · branch. The
-  [`[overview] rows`](settings.md#overview) setting can fix either.
+  [`[overview] rows`](settings.md#overview) setting can fix either. A terminal on another machine shows no folder or
+  branch: its [title](agents.md#on-another-machine) starts with the host.
 - **Workspaces** lists workspaces as sections, each a card, with each terminal's status at the right. A card's
   header shows the workspace's name, its repository and branch (`witty · main`), and its window, or "detached". The
   repository is left out when the workspace is named after it. Terminals in several worktrees are grouped under a
   heading per worktree, and the header names only the repository; all in one worktree, they get no heading. Terminals
   of several repositories list the repositories' names. Two clones with one name show the folder that tells them apart
-  (`work/witty · main` and `forks/witty · main`), and so do two worktrees. **Show** narrows
-  the list to one status (All, Needs you, Failed, Done, Working, Gone quiet, New output).
+  (`work/witty · main` and `forks/witty · main`), and so do two worktrees. Terminals connected with `ssh` or `mosh` are
+  grouped under their host instead, and the header leaves them out. As with worktrees, headings appear only when the
+  workspace's terminals are in more than one place. **Show** narrows the list to one status (All, Needs you, Failed,
+  Done, Working, Gone quiet, New output).
 - **Clear all**, under the list, marks every Done, Failed and New output session seen, in every workspace. It shows
   only when there is one.
 - The **preview** shows the selected terminal live. Move the keyboard into it (Ctrl+Tab cycles the list, the toolbar and
