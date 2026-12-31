@@ -56,7 +56,7 @@ impl AgentMessaging for ClaudeCodeAdapter {
                 path: path.to_str()?.to_owned(),
                 addition: settings::addition(&self.hook_argv)?,
                 summary:
-                    "A hook that waits for messages, and permission for Witty's four message tools."
+                    "Witty adds a hook that waits for messages, and permission for its four message tools."
                         .to_owned(),
             }),
             after: AfterSetup::Nothing,

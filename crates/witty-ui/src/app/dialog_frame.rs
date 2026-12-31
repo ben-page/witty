@@ -26,7 +26,7 @@ pub(super) const NARROW: f32 = 440.0;
 pub(super) const WIDE: f32 = 560.0;
 
 /// The tallest a dialog's long text (the Reopen and paste dialogs' command and
-/// text, the consent dialog's addition) gets, in points; a longer text scrolls.
+/// text) gets, in points; a longer text scrolls.
 pub(super) const TEXT_HEIGHT: f32 = 240.0;
 
 /// Whether Escape was pressed this frame: a dialog's cancel.

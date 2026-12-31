@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use egui::{Context, Galley, Ui};
 
-use super::dialog_frame::{self, TEXT_HEIGHT, WIDE};
+use super::dialog_frame::{self, WIDE};
 use super::messages::page::MessagesPage;
 use crate::consent::{self, ConsentPick, Part};
 use crate::galley_cache::{AtlasState, LayoutCache, LayoutKey};
@@ -37,7 +37,7 @@ impl ConsentDialog {
         }
     }
 
-    /// Draws the body: the exact parts monospace, selectable and scrolling.
+    /// Draws the body: the exact parts monospace and selectable, each whole, for the dialog's body scrolls.
     fn body_ui(&mut self, ui: &mut Ui) {
         let Self { body, galleys, .. } = self;
         galleys.begin_frame(|| AtlasState::of(ui.ctx()));
@@ -48,14 +48,9 @@ impl ConsentDialog {
                 }
                 Part::Exact(text) => {
                     dialog_frame::inset(ui).show(ui, |ui| {
-                        egui::ScrollArea::vertical()
-                            .id_salt(i)
-                            .max_height(TEXT_HEIGHT)
-                            .auto_shrink([false, true])
-                            .show(ui, |ui| {
-                                let galley = Self::galley(galleys, i, text, ui);
-                                ui.add(egui::Label::new(galley).selectable(true));
-                            });
+                        ui.set_width(ui.available_width());
+                        let galley = Self::galley(galleys, i, text, ui);
+                        ui.add(egui::Label::new(galley).selectable(true));
                     });
                 }
             }
