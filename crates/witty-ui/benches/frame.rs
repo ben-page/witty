@@ -432,11 +432,11 @@ fn overview_view(workspaces: u64, tabs: u64) -> OverviewView {
             let mut term = OverviewTerminal::default();
             term.view.id = TerminalId::from(n);
             term.view.status = StatusView::Working;
-            term.title = WireName::cut(format!("cargo test -p crate-{t}"));
+            term.view.title = WireName::cut(format!("cargo test -p crate-{t}"));
             term.view.cwd = WirePath::new(format!("/home/user/src/project-{ws}/crate-{t}"));
             let mut tab = OverviewTab::default();
             tab.id = TabId::from(n);
-            tab.title = term.title.clone();
+            tab.title = term.view.title.clone();
             tab.status = StatusView::Working;
             tab.terminals.try_push(term).expect("within the cap");
             w.tabs.try_push(tab).expect("within the cap");

@@ -18,7 +18,7 @@ fn long_view(app: &ClientApp) -> OverviewView {
     let mut view = witty_view(app);
     view.crash_protection_off = Some(CrashProtectionOffView::KeeperLost);
     let mut last = overview_term(term(FAR), StatusView::Working);
-    last.title = witty_protocol::WireName::cut("last");
+    last.view.title = witty_protocol::WireName::cut("last");
     let terms = &mut view.workspaces[0].tabs[0].terminals;
     *terms = [overview_term(term(NEAR), StatusView::Working)].into();
     let between = (100..140).map(|n| overview_term(term(n), StatusView::Working));

@@ -54,6 +54,7 @@ use witty_config::{RepoMarker, TabStyle};
 use witty_protocol::{LayoutNode, TabId, TabView, TerminalId, TerminalView};
 
 use crate::chrome::ChromeColors;
+use crate::command::tab_terms;
 use crate::command::{Command, WindowFacts, tab_index};
 use crate::context::TabDeco;
 use crate::galley_cache::AtlasState;
@@ -90,9 +91,6 @@ const TINT_D: f32 = 6.0;
 const DOT_W: f32 = TINT_D + 8.0;
 /// Thickness of the repo underline.
 const UNDERLINE_H: f32 = 3.0;
-/// Height of the strip along a tab's bottom edge that is the underline's
-/// for its tooltip.
-const UNDERLINE_HOVER: f32 = 8.0;
 /// Side of the close button's square hit target.
 const CLOSE_S: f32 = 22.0;
 /// Room between the close button and what is left of it.
@@ -227,9 +225,9 @@ pub struct TabBarModel<'a> {
     pub active: usize,
     /// How tabs that do not fit are laid out.
     pub style: TabStyle,
-    /// Show the focused terminal's agent icon when its adapter supplies one.
+    /// Show the first pane's agent icon when its adapter supplies one.
     pub show_agent_icons: bool,
-    /// How a tab shows its focused terminal's repo.
+    /// How a tab shows its first pane's repo.
     pub repo_marker: RepoMarker,
     /// The most height `Wrap` style's rows take; past it they scroll.
     pub max_height: f32,
@@ -262,7 +260,7 @@ impl TabBarModel<'_> {
         if !self.show_agent_icons {
             return None;
         }
-        let agent = self.terminals.get(&tab.focused()?)?.agent.as_ref()?;
+        let agent = self.terminals.get(&tab.first()?)?.agent.as_ref()?;
         Some((&agent.name, agent.icon.as_ref()?))
     }
 }
@@ -318,9 +316,7 @@ pub fn tab_bar(
         active: i == active,
         deco: model.decos.get(i).unwrap_or(&none),
         marker: marker(tabs[i].status),
-        progress: tabs[i]
-            .focused()
-            .and_then(|t| model.terminals.get(&t)?.progress),
+        progress: tab_terms(&tabs[i]).find_map(|t| model.terminals.get(&t)?.progress),
         agent_icon: model.agent_icon(&tabs[i]),
         repo: model.repo_marker,
     };

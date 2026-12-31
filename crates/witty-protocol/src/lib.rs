@@ -175,4 +175,5 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 /// - 66: messages between agents: `SubscribeMessages` with `ServerMsg::AgentMessages`, `SetPairStopped`,
 ///   `DiscardMessage`, `SetTerminalMessages`, `SetAgentMessages` with `KindView::change`, and `AgentView::messages`.
 ///   Consent for them: `ConsentView::kind`, `ConsentView::file_exists`, `Consent::about` and `ServerMsg::ConsentWithdrawn`.
-pub const PROTO_VERSION: u32 = 66;
+/// - 67: every terminal view carries its title, in place of the Overview terminal's own title and the tab's folder.
+pub const PROTO_VERSION: u32 = 67;

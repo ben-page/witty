@@ -83,7 +83,7 @@ fn summary_falls_back_to_terminal_title_then_witty() {
     };
     assert_eq!(summary, "t1");
     let v = one(vec![with(term(1, StatusView::Idle), |t| {
-        t.title = witty_protocol::WireName::default();
+        t.view.title = witty_protocol::WireName::default();
     })]);
     let a = p.on_program(&program(1, None, "b"), &v, &settings(), t0);
     let NotifyAction::Show { summary, .. } = &a[0] else {

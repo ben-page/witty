@@ -5,7 +5,8 @@
 use std::ops::RangeInclusive;
 
 use egui::{
-    Align2, Color32, CornerRadius, FontId, Painter, Pos2, Rect, Sense, Stroke, StrokeKind, Ui,
+    Align2, Color32, CornerRadius, FontId, Painter, Pos2, Rect, Sense, Stroke, StrokeKind, Tooltip,
+    Ui,
 };
 use egui::{pos2, vec2};
 use witty_config::RepoMarker;
@@ -13,14 +14,13 @@ use witty_protocol::TabId;
 
 use super::{
     CLOSE_GAP, CLOSE_INSET, CLOSE_S, MARK_GAP, MARK_W, PAD, Placed, RADIUS, TAB_H, TINT_D, TabDrag,
-    TabFace, TabInput, UNDERLINE_H, UNDERLINE_HOVER,
+    TabFace, TabInput, UNDERLINE_H,
 };
 use crate::chrome::{self, ChromeColors, EDGE_W};
 use crate::command::{Command, WindowFacts};
 use crate::kept_text;
 use crate::menus::{show_context_menu, tab_menu};
 use crate::status::Marker;
-use crate::uncut::own_tooltip;
 
 /// Radius of a status marker's circle (a small one is smaller).
 const MARK_R: f32 = 4.0;
@@ -64,7 +64,7 @@ pub(super) fn close_rect(tab: Rect) -> Rect {
 }
 
 /// The centre of the repo dot: just before the close button.
-fn dot_center(tab: Rect) -> Pos2 {
+pub(super) fn dot_center(tab: Rect) -> Pos2 {
     pos2(
         close_rect(tab).left() - CLOSE_GAP - TINT_D / 2.0,
         tab.center().y,
@@ -78,61 +78,16 @@ fn underline_x(tab: Rect) -> RangeInclusive<f32> {
 }
 
 /// The repo underline: along the inside of `tab`'s bottom edge.
-fn underline_rect(tab: Rect) -> Rect {
+pub(super) fn underline_rect(tab: Rect) -> Rect {
     let bottom = tab.bottom() - EDGE_W;
     Rect::from_x_y_ranges(underline_x(tab), bottom - UNDERLINE_H..=bottom)
 }
 
-/// The part of `tab` that is its repo marker's, for the marker's tooltip:
-/// a square around the dot, or the strip along the bottom edge that holds
-/// the underline. Only a tab whose terminal is in a repo draws the marker.
-pub(super) fn repo_marker_area(tab: Rect, marker: RepoMarker) -> Rect {
-    match marker {
-        RepoMarker::Underline => Rect::from_x_y_ranges(
-            underline_x(tab),
-            tab.bottom() - UNDERLINE_HOVER..=tab.bottom(),
-        ),
-        // Dot, and any marker added later until it is drawn.
-        _ => Rect::from_center_size(dot_center(tab), vec2(MARK_W, MARK_W)),
-    }
-}
-
-/// What the pointer is on, for a tab's tooltip.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Pointed {
-    /// The status marker.
-    Status,
-    /// The repo marker.
-    Repo,
-    /// Anywhere else on the tab (the close button included).
-    Tab,
-}
-
-/// What the pointer at `pos` is on, on `tab` at `rect` whose part in view
-/// is `visible`: a marker only where the tab draws one.
-fn pointed(tab: &TabFace<'_>, rect: Rect, visible: Rect, pos: Option<Pos2>) -> Pointed {
-    let Some(p) = pos.filter(|p| visible.contains(*p)) else {
-        return Pointed::Tab;
-    };
-    if tab.marker.is_some() && status_slot(rect).contains(p) {
-        Pointed::Status
-    } else if tab.deco.tint.is_some()
-        && !close_rect(rect).contains(p)
-        && repo_marker_area(rect, tab.repo).contains(p)
-    {
-        Pointed::Repo
-    } else {
-        Pointed::Tab
-    }
-}
-
-/// A tab's accessibility label (its full title, agent icon's name, status and status
-/// message, then its repo) and its tooltip, which names what the pointer
-/// is on (`pointed`): over the status marker the status and its message,
-/// over the repo marker the repo's name and path, elsewhere the full title,
-/// workspace and details of the focused pane or Git checkout. Built only when asked for: the tooltip
-/// while it shows, the label when an accessibility tree is being produced.
-fn describe_tab(resp: &egui::Response, tab: &TabInput<'_>, pointed: Pointed) {
+/// A tab's accessibility label (its full title, agent icon's name, status and
+/// status message, then its repo) and its tooltip, the same wherever the
+/// pointer is on the tab. Built only when asked for: the tooltip while it
+/// shows, the label when an accessibility tree is being produced.
+fn describe_tab(resp: &egui::Response, tab: &TabInput<'_>) {
     let (marker, deco) = (tab.face.marker, tab.face.deco);
     resp.widget_info(|| {
         let mut label = tab.view.title.to_string();
@@ -168,29 +123,7 @@ fn describe_tab(resp: &egui::Response, tab: &TabInput<'_>, pointed: Pointed) {
         }
         egui::WidgetInfo::labeled(egui::Role::Button, true, label)
     });
-    let status_tip = |ui: &mut Ui, m: Marker| match tab.message {
-        Some(msg) => ui.label(format!("{}: {msg}", m.label)),
-        None => ui.label(m.label),
-    };
-    match (pointed, marker) {
-        (Pointed::Status, Some(m)) => {
-            own_tooltip(resp, "status", |ui| {
-                status_tip(ui, m);
-            });
-        }
-        // A Git tab already describes the checkout, including its last known status.
-        (Pointed::Repo, _) if tab.view.focused().is_some() => {
-            own_tooltip(resp, "repo", |ui| {
-                if let Some(name) = &deco.repo_name {
-                    ui.label(name);
-                }
-                if let Some(path) = &deco.repo_path {
-                    ui.label(path);
-                }
-            });
-        }
-        _ => own_tooltip(resp, "tab", |ui| super::tooltip::show(ui, tab)),
-    }
+    Tooltip::for_enabled(resp).show(|ui| super::tooltip::show(ui, tab, resp.rect));
 }
 
 /// The font of a tab's title, and of the `×` of its close button, so the
@@ -213,7 +146,7 @@ fn paint_tab_face(
     hovered: bool,
     font: &FontId,
     colors: &ChromeColors,
-) -> Rect {
+) {
     // The text is guarded against the pill's fill (`tab_text` at rest and
     // under the pointer, `strong` and `tab_active_text` selected).
     let (title_color, second_color) = if tab.active {
@@ -248,7 +181,7 @@ fn paint_tab_face(
     if let Some(progress) = tab.progress {
         crate::status::paint_progress(painter, title_rect, progress);
     }
-    let branch_rect = if let Some(branch) = tab.branch {
+    if let Some(branch) = tab.branch {
         kept_text::paint(
             painter,
             pos2(title_rect.right() + PAD / 2.0, rect.center().y),
@@ -256,14 +189,11 @@ fn paint_tab_face(
             branch,
             font,
             second_color,
-        )
-    } else {
-        Rect::NOTHING
-    };
+        );
+    }
     if let Some(t) = tab.deco.tint {
         paint_repo_marker(painter, rect, chrome::color32(t), tab.repo);
     }
-    branch_rect
 }
 
 /// Paints a tab's bordered pill in `rect`: selected (`active`), under the
@@ -387,8 +317,8 @@ fn next_shape(ui: &Ui) -> usize {
 
 /// Places one tab and paints it where it rests (see [`super::drag`] for moving
 /// it): takes its space, clicks, drag, menu, tooltip and accessibility
-/// label. `hover` is the pointer, for the close button's highlight and the
-/// tooltip; `tab_facts` aims the window's facts at a tab, for its menu.
+/// label. `hover` is the pointer, for the close button's highlight;
+/// `tab_facts` aims the window's facts at a tab, for its menu.
 /// Returns where it went and the command given to it, if any.
 pub(super) fn place_tab<'a>(
     ui: &mut Ui,
@@ -405,7 +335,6 @@ pub(super) fn place_tab<'a>(
     if tab.reveal {
         ui.scroll_to_rect(rect.expand2(vec2(tab.reveal_margin, 0.0)), None);
     }
-    let terminal = tab.view.focused();
     let resp = ui.interact(
         rect.intersect(tab.clear),
         tab_widget_id(tab.view.id),
@@ -413,7 +342,7 @@ pub(super) fn place_tab<'a>(
     );
     let start = next_shape(ui);
     let hot = resp.hovered() && is_on(close_in_view(rect, visible), hover);
-    let branch = paint_tab(
+    paint_tab(
         ui.painter(),
         rect,
         &tab.face,
@@ -422,18 +351,11 @@ pub(super) fn place_tab<'a>(
         font,
         colors,
     );
-    let branch = branch.intersect(visible);
     let shapes = (start, next_shape(ui));
     let mut picked = None;
     if resp.clicked() {
         let at = resp.interact_pointer_pos();
-        picked = Some(
-            if terminal.is_some() && is_on(branch, at) && !is_on(close_rect(rect), at) {
-                Command::OpenGit(terminal)
-            } else {
-                click_command(tab.view.id, rect, visible, at)
-            },
-        );
+        picked = Some(click_command(tab.view.id, rect, visible, at));
     }
     if resp.middle_clicked() {
         picked = Some(Command::CloseTab(tab.view.id));
@@ -441,13 +363,7 @@ pub(super) fn place_tab<'a>(
     if resp.drag_started_by(egui::PointerButton::Primary) {
         egui::DragAndDrop::set_payload(ui.ctx(), TabDrag { tab: tab.view.id });
     }
-    let tip = if terminal.is_some() && resp.hovered() && is_on(branch, hover) && !hot {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        Pointed::Tab
-    } else {
-        pointed(&tab.face, rect, visible, hover)
-    };
-    describe_tab(&resp, tab, tip);
+    describe_tab(&resp, tab);
     show_context_menu(&resp, colors, |ui, styles| {
         if let Some(c) = tab_menu(ui, &tab_facts(tab.view.id), styles) {
             picked = Some(c);
@@ -471,10 +387,9 @@ pub(super) fn paint_tab(
     hot: bool,
     font: &FontId,
     colors: &ChromeColors,
-) -> Rect {
-    let branch = paint_tab_face(painter, rect, face, hovered, font, colors);
+) {
+    paint_tab_face(painter, rect, face, hovered, font, colors);
     paint_close(painter, rect, face.active, hot, font, colors);
-    branch
 }
 
 /// Draws a status marker centred in `slot` (see [`status_slot`]): a filled

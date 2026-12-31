@@ -119,7 +119,7 @@ fn workspace(
         let mut terminal = OverviewTerminal::default();
         terminal.view.id = term(*n);
         terminal.view.agent = Some(agent);
-        terminal.title = WireName::cut(*title);
+        terminal.view.title = WireName::cut(*title);
         let mut tab = OverviewTab::default();
         tab.id = TabId::from(100 + n);
         tab.title = WireName::cut(*title);

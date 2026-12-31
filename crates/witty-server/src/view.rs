@@ -58,11 +58,6 @@ pub(crate) fn workspace_view(
     }
 }
 
-/// Use the folder already in the model. Building or comparing a view never polls the OS.
-pub(crate) fn tab_cwd<'a>(tab: &Tab, model: &'a Model) -> Option<&'a str> {
-    terminal_cwd(tab.focused()?, model).filter(|s| s.len() <= witty_protocol::MAX_ARG)
-}
-
 fn tab_view(tab: &Tab, wk: &Workspace, model: &Model, inputs: &ViewInputs<'_>) -> TabView {
     TabView {
         layers: WireVec::cut(
@@ -73,7 +68,6 @@ fn tab_view(tab: &Tab, wk: &Workspace, model: &Model, inputs: &ViewInputs<'_>) -
         ),
         id: tab.id.into(),
         title: WireName::cut(tab_title(tab, wk, model, inputs)),
-        cwd: tab_cwd(tab, model).and_then(WirePath::new),
         custom_title: tab.custom_title.is_some(),
         content: (&tab.content).into(),
         status: inputs.status.tab_status(tab).into(),
@@ -114,12 +108,13 @@ pub(crate) fn terminal_view(t: TerminalId, model: &Model, inputs: &ViewInputs<'_
     }
 }
 
-/// One terminal's status part of its view (its status and detected agent):
+/// One terminal's status part of its view (its title, folder, status and detected agent):
 /// no context.
 fn status_terminal_view(t: TerminalId, model: &Model, inputs: &ViewInputs<'_>) -> TerminalView {
     let status = inputs.status;
     TerminalView {
         id: t.into(),
+        title: WireName::cut(terminal_title(t, model, inputs)),
         context: None,
         status: status.status(t).into(),
         progress: status.progress(t).map(|p| {
@@ -199,6 +194,24 @@ impl StatusParts {
     }
 }
 
+impl StatusParts {
+    /// Whether `terms` are not the terminals of these parts, or the title or folder of one differs. A folder the wire
+    /// cannot carry counts as none, as the view sends it.
+    pub(crate) fn terminals_differ(
+        &self,
+        terms: &[TerminalId],
+        model: &Model,
+        inputs: &ViewInputs<'_>,
+    ) -> bool {
+        terms.len().min(MAX_WORKSPACE_TERMINALS) != self.terminals.len()
+            || terms.iter().zip(&self.terminals).any(|(t, sent)| {
+                sent.id != (*t).into()
+                    || terminal_cwd(*t, model).and_then(WirePath::new).as_ref() != sent.cwd.as_ref()
+                    || WireName::cut(terminal_title(*t, model, inputs)) != sent.title
+            })
+    }
+}
+
 /// The statuses [`workspace_view`] would show for `wk` now.
 pub(crate) fn status_parts(wk: &Workspace, model: &Model, inputs: &ViewInputs<'_>) -> StatusParts {
     StatusParts {
@@ -239,7 +252,7 @@ fn git_name<'a>(path: &'a str, wk: &Workspace) -> &'a str {
         .map_or(path, |(i, _)| &path[i + 1..])
 }
 
-/// A custom title takes precedence over the focused terminal or Git folder.
+/// A custom title, else the first pane's (so neither a split nor a focus change renames the tab) or the Git folder's.
 pub(crate) fn tab_title(
     tab: &Tab,
     wk: &Workspace,
@@ -250,8 +263,8 @@ pub(crate) fn tab_title(
         return t.clone();
     }
     match &tab.content {
-        witty_core::TabContent::Terminals { focused, .. } => {
-            terminal_title(*focused, model, inputs)
+        witty_core::TabContent::Terminals { layout, .. } => {
+            terminal_title(layout.first(), model, inputs)
         }
         witty_core::TabContent::Git(git) => {
             let label = if git.page == witty_core::GitPage::Browser {
@@ -348,13 +361,36 @@ mod tests {
         assert_eq!(v.tabs.len(), 1);
         assert_eq!(v.tabs[0].nodes().len(), 3);
         assert!(matches!(v.tabs[0].nodes()[0], LayoutNode::Split { .. }));
-        // The new pane has focus and the default title.
-        assert_eq!(v.tabs[0].title, "terminal");
+        // The new pane has focus; the tab keeps the first pane's title.
+        assert_eq!(v.tabs[0].title, "vim");
 
         let tab = wk.tabs[0].id;
         m.rename_tab(ws, tab, Some("build".into()));
         let v = workspace_view(m.workspace(ws).expect("workspace"), &m, &inputs(&board));
         assert_eq!(v.tabs[0].title, "build");
+    }
+
+    #[test]
+    fn a_tab_is_titled_after_its_first_pane_until_that_pane_closes() {
+        let mut m = Model::new(Vec::new());
+        let (ws, _) = m.attach_window(WindowId::from(100)).unwrap();
+        let first = active_terminal(&m, ws);
+        m.set_title(first, "vim".into());
+        m.split(ws, first, SplitDir::Right, None);
+        let second = active_terminal(&m, ws);
+        assert_ne!(first, second, "the new pane has focus");
+        let title = |m: &Model| {
+            let wk = m.workspace(ws).expect("workspace");
+            workspace_view(wk, m, &inputs(&board())).tabs[0]
+                .title
+                .clone()
+        };
+        m.set_title(second, "htop".into());
+        assert_eq!(title(&m), "vim");
+        m.set_title(first, "make".into());
+        assert_eq!(title(&m), "make", "the unfocused first pane retitles it");
+        m.close_terminal(first, UnixSeconds::default());
+        assert_eq!(title(&m), "htop", "the next pane takes over");
     }
 
     #[test]

@@ -1,4 +1,4 @@
-//! What a tab shows of its focused terminal's git context: a branch label,
+//! What a tab shows of its first pane's git context: a branch label,
 //! a per-repo tint, and the repo's name and path for its tooltip. The
 //! `labels` module distinguishes clones for the tab's accessibility label
 //! and the Overview.
@@ -65,19 +65,19 @@ pub fn branch_label(b: &BranchView) -> Option<String> {
 pub struct TabDeco {
     /// The visible branch label. The tooltip reads the full branch from the terminal.
     pub branch: Option<String>,
-    /// The repo tint, if the focused terminal is in a repository.
+    /// The repo tint, if the first pane is in a repository.
     pub tint: Option<Rgb>,
-    /// The repo's name, if the focused terminal is in a repository.
+    /// The repo's name, if the first pane is in a repository.
     pub repo_name: Option<String>,
     /// The path suffix to announce in place of the name when tabs show different clones of that name.
     pub repo_label: Option<String>,
-    /// The repo's path, if the focused terminal is in a repository: its
+    /// The repo's path, if the first pane is in a repository: its
     /// worktree's root, or the repo's git directory when it has none.
     pub repo_path: Option<String>,
 }
 
 /// Refills `out` with one [`TabDeco`] per tab of `ws`, from each tab's
-/// focused terminal. Reuses `out`'s capacity.
+/// first pane, which its title is from too. Reuses `out`'s capacity.
 pub fn tab_decos(
     ws: &WorkspaceView,
     palette: &[Rgb; 16],
@@ -97,8 +97,9 @@ pub fn tab_decos(
                     .find(|c| c.worktree.as_ref().unwrap_or(&c.repo) == path)
                     .map(|c| (c, true))
             }
-            witty_protocol::TabContentView::Terminals { focused, .. } => {
-                let term = ws.terminals.iter().find(|t| t.id == *focused)?;
+            witty_protocol::TabContentView::Terminals { .. } => {
+                let first = tab.first()?;
+                let term = ws.terminals.iter().find(|t| t.id == first)?;
                 let show_branch = term.agent.is_none() || show_agent_branches;
                 Some((term.context.as_ref()?, show_branch))
             }
@@ -170,6 +171,8 @@ mod tests {
             layout: witty_protocol::LayoutView::default(),
             focused: TerminalId::from(focused),
         };
+        let pane = witty_protocol::LayoutNode::Leaf(TerminalId::from(focused));
+        t.layout_mut().expect("terminal tab").nodes = [pane].into();
         t
     }
 
@@ -211,7 +214,7 @@ mod tests {
     }
 
     #[test]
-    fn decos_follow_the_focused_terminal() {
+    fn decos_follow_the_tabs_terminal() {
         let repo = "/r/.git";
         let mut ws = WorkspaceView::default();
         ws.terminals = [
@@ -242,6 +245,41 @@ mod tests {
                 repo_path: Some(repo.into()),
             }]
         );
+    }
+
+    #[test]
+    fn a_split_tab_keeps_its_first_panes_deco() {
+        use witty_protocol::{LayoutNode, SplitDir, WireName};
+        let on = |repo, branch| {
+            let branch = BranchView::Named(WireName::cut(branch));
+            Some(ctx(repo, None, branch))
+        };
+        let mut ws = WorkspaceView::default();
+        ws.terminals = [
+            term(1, on("/a/.git", "main")),
+            term(2, on("/b/.git", "dev")),
+        ]
+        .into();
+        ws.tabs = [tab(1)].into();
+        let mut alone = Vec::new();
+        tab_decos(&ws, &palette(), false, &mut alone);
+        assert_eq!(alone[0].branch.as_deref(), Some("main"));
+        for focused in [1, 2] {
+            let mut split = tab(focused);
+            split.layout_mut().expect("terminal tab").nodes = [
+                LayoutNode::Split {
+                    dir: SplitDir::Right,
+                    ratio: 0.5,
+                },
+                LayoutNode::Leaf(TerminalId::from(1)),
+                LayoutNode::Leaf(TerminalId::from(2)),
+            ]
+            .into();
+            ws.tabs = [split].into();
+            let mut out = Vec::new();
+            tab_decos(&ws, &palette(), false, &mut out);
+            assert_eq!(out, alone, "focus on {focused}");
+        }
     }
 
     #[test]

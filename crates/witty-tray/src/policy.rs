@@ -228,7 +228,7 @@ impl NotifyPolicy {
         }
         if wanted && s.enabled && !paused && !seen && !same_event {
             let (summary, body, workspace) =
-                notification_text(&t.title, label(status), message, ws, self.markup);
+                notification_text(&t.view.title, label(status), message, ws, self.markup);
             Some(NotifyAction::Show {
                 term: id,
                 workspace,
@@ -320,7 +320,7 @@ impl NotifyPolicy {
         }
         let own = n.title.as_deref().unwrap_or_default();
         let title = if clean(own, MAX_SUMMARY).is_empty() {
-            &t.title
+            &t.view.title
         } else {
             own
         };

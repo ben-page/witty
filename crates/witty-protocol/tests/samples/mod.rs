@@ -181,7 +181,6 @@ fn workspace_view() -> WorkspaceView {
         focused: term(2),
     };
     tab_view.status = StatusView::NeedsYou;
-    tab_view.cwd = witty_protocol::WirePath::new("/r/src");
     tab_view.custom_title = true;
     let mut scratch = ScratchView::default();
     scratch.term = term(9);
@@ -254,7 +253,7 @@ fn term_update() -> TermUpdate {
 fn overview_view() -> OverviewView {
     let mut overview_term = OverviewTerminal::default();
     overview_term.view = terminal_view();
-    overview_term.title = witty_protocol::WireName::cut("zsh");
+    overview_term.view.title = witty_protocol::WireName::cut("zsh");
     overview_term.view.cwd = Some(witty_protocol::WirePath::new("/home").expect("fits"));
     overview_term.attention = AttentionView::Watched;
     overview_term.looking = true;

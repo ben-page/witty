@@ -45,7 +45,7 @@ fn terminal(n: u64, status: StatusView) -> OverviewTerminal {
     let mut t = OverviewTerminal::default();
     t.view.id = TerminalId::from(n);
     t.view.status = status;
-    t.title = WireName::cut(format!("cargo test --workspace — project-{n:03}"));
+    t.view.title = WireName::cut(format!("cargo test --workspace — project-{n:03}"));
     t.view.cwd = WirePath::new(format!("/home/user/Solutions/project-{n:03}/crates/core"));
     t.busy = status == StatusView::Working;
     t

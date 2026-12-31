@@ -614,16 +614,18 @@ impl Router {
         if retitled {
             self.overview.mark_stale_from_output();
         }
-        // A tab shows its focused terminal's title, so only that terminal
-        // can change the view, and only a changed title is offered; the view
-        // is paced (`paced_refresh`), so a pane retitling itself in a loop costs one
-        // view per interval. A window whose paced view waits is not compared:
-        // that view carries the title, and comparing would read folders.
+        // A tab shows its first pane's title, so only that terminal's is
+        // offered at once, and only when it changed; the view is paced
+        // (`paced_refresh`), so a pane retitling itself in a loop costs one
+        // view per interval. The other panes' titles, which only the tab's
+        // tooltip shows, go with the next poll (`poll_busy_all`). A window
+        // whose paced view waits is not compared: that view carries the title,
+        // and comparing would read folders.
         if retitled
             && let Some(w) = self.connections.holder_of(t)
             && !self.view_pace.is_pending(w)
             && let Some(ws) = self.connections.workspace_of(w)
-            && self.is_focused(ws, t)
+            && self.names_a_tab(ws, t)
             && self.titles_changed(w)
         {
             self.refresh_from_output(ws);
@@ -655,11 +657,12 @@ impl Router {
         }
     }
 
-    /// Whether `t` is the focused terminal of one of `ws`'s tabs.
-    fn is_focused(&self, ws: WorkspaceId, t: TerminalId) -> bool {
-        self.model
-            .workspace(ws)
-            .is_some_and(|wk| wk.tabs.iter().any(|tab| tab.focused() == Some(t)))
+    /// Whether `t` is the first pane of one of `ws`'s tabs, whose title is the tab's.
+    fn names_a_tab(&self, ws: WorkspaceId, t: TerminalId) -> bool {
+        self.model.workspace(ws).is_some_and(|wk| {
+            let mut layouts = wk.tabs.iter().filter_map(witty_core::Tab::layout);
+            layouts.any(|layout| layout.first() == t)
+        })
     }
 }
 

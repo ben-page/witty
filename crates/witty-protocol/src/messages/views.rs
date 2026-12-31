@@ -20,8 +20,6 @@ pub struct TabView {
     pub content: super::TabContentView,
     /// The tab's status: the loudest of its terminals'.
     pub status: StatusView,
-    /// Last known local directory of the focused terminal, absent for Git tabs and overlong paths.
-    pub cwd: Option<WirePath>,
     /// A user-supplied title takes precedence over a compact label in the tab bar.
     pub custom_title: bool,
     /// Layered members of the split tree, in stack and float order.
@@ -95,6 +93,8 @@ pub enum ProgressView {
 pub struct TerminalView {
     /// Terminal id.
     pub id: TerminalId,
+    /// Its title (at most 256 chars; the server cuts a longer one).
+    pub title: WireName,
     /// Its git context; `None` outside a repository, before its first lookup answers, or when its repo id or
     /// worktree path is longer than the wire carries.
     pub context: Option<ContextView>,
@@ -441,10 +441,8 @@ pub struct DesktopServicesView {
 /// One terminal in the Overview.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
 pub struct OverviewTerminal {
-    /// The terminal as every window sees it: id, context, status, status message and agent.
+    /// The terminal as every window sees it: id, title, context, status, status message and agent.
     pub view: TerminalView,
-    /// Its title (at most 256 chars).
-    pub title: WireName,
     /// Its attention setting.
     pub attention: AttentionView,
     /// Shown in a focused window's active tab, or previewed in a focused window's open Overview.

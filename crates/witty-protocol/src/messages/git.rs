@@ -95,6 +95,15 @@ impl super::TabView {
         self.layout().map_or(&[], |l| l.nodes.as_slice())
     }
 
+    /// The first pane in reading order, absent for Git tabs: the tab's title, icon and repo are its.
+    #[must_use]
+    pub fn first(&self) -> Option<TerminalId> {
+        self.nodes().iter().find_map(|node| match node {
+            LayoutNode::Leaf(t) => Some(*t),
+            LayoutNode::Split { .. } => None,
+        })
+    }
+
     /// The currently focused pane, absent for Git tabs.
     #[must_use]
     pub fn focused(&self) -> Option<TerminalId> {

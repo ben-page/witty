@@ -9,7 +9,7 @@ fn labels_are_cleaned_and_capped() {
         &nasty,
         Some(1),
         vec![with(term(1, StatusView::Idle), |t| {
-            t.title = witty_protocol::WireName::cut(nasty.as_str());
+            t.view.title = witty_protocol::WireName::cut(nasty.as_str());
         })],
     );
     w.window = None;
@@ -26,7 +26,7 @@ fn labels_are_cleaned_and_capped() {
     assert!(!label.contains('\x1b') && !label.contains('\n'));
     let (m, _) = tray_model(
         &one(vec![with(term(1, StatusView::Idle), |t| {
-            t.title = witty_protocol::WireName::cut("\x07");
+            t.view.title = witty_protocol::WireName::cut("\x07");
         })]),
         &MenuState::default(),
     );
@@ -51,10 +51,10 @@ fn spoofing_characters_never_reach_a_menu_label() {
         Some(1),
         vec![
             with(term(1, StatusView::Idle), |t| {
-                t.title = witty_protocol::WireName::try_new(only).expect("within the cap");
+                t.view.title = witty_protocol::WireName::try_new(only).expect("within the cap");
             }),
             with(term(2, StatusView::Idle), |t| {
-                t.title = witty_protocol::WireName::cut(spaced.as_str());
+                t.view.title = witty_protocol::WireName::cut(spaced.as_str());
             }),
         ],
     );

@@ -122,7 +122,7 @@ There is **no separate "group" concept** (owner's decision): the workspace is th
 The list of every workspace and terminal across windows is the **Overview** in code, UI and docs, never "Inbox".
 
 ### 5.2 Lifecycle (my calls, refined with the owner)
-- A terminal tab gets its tint and branch label from the focused terminal. Its status marker shows the "loudest" state among its terminals (needs-you > error > done > working).
+- A terminal tab gets its title, agent icon, tint and branch label from its first pane in reading order, so a split or a focus change leaves them alone. Its status marker shows the "loudest" state among its terminals (needs-you > error > done > working).
 - **Closing a terminal or terminal tab ends its processes**, but **its session is remembered** in a "Recently closed" list, like a browser's. The list survives reboots, and reopening an entry restores it as §9 describes. If an agent or a non-shell foreground process is running, ask for confirmation first.
 - A Git tab stays on its chosen checkout when the source terminal changes directory or exits. It has no shell or Recently Closed entry. Its folder and page survive restoration. A saved layout grants no repository access. A confirmed operation can finish after its window detaches. See [ADR 0063](../../adr/0063-git-tabs-and-interactive-repository-reads.md).
 - **Closing a window detaches its workspace.** All its terminals keep running in the server, and the workspace stays listed in the Overview and the workspace switcher, ready to reopen. Quitting the GUI detaches every workspace. The app menu also has an explicit **"Quit and end everything"**.
@@ -167,7 +167,7 @@ how to run it: `docs/rules/process/releasing.md`.
 
 ### 7.1 Windows, tabs, panes
 - Tab bar style is a setting: **wrap onto multiple rows** or **scroll**.
-- Terminal tabs show a status marker and title. The branch link is hidden by default on agent tabs. Git tabs show **Git** or a custom title followed by the available branch. Tabs from the same repo share a color tint.
+- Terminal tabs show a status marker and title. The branch label is plain text, hidden by default on agent tabs. Hovering a tab lists every pane. Git tabs show **Git** or a custom title followed by the available branch. Tabs from the same repo share a color tint.
 - [Git tabs](../../user/workspaces.md#git-tabs) put Working Copy, History, Terminals and Hosting beside the repository lists. Open Git uses the selected workspace. The folder picker, hosted repository discovery and recent checkouts are the entry points for repositories. The owner excluded a separate repository manager, including favorites, grouping, cross-repository search, statistics and a dashboard.
 - Drag tabs to reorder them. Drag a tab out to make a new window. Drop a tab on another window to merge it there.
 - A setting controls whether new terminals open in a new tab or a new window by default.

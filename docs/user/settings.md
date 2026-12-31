@@ -282,8 +282,8 @@ and dashed underlines in the color the program requests.
 | `position` | `"top"` | `top` or `bottom` (no vertical tabs yet) |
 | `max_width_px` | `525.0` | 119.0 to 1200.0; preferred maximum width in points, including padding, markers, text and the close button. A longer title ends in "…" |
 | `wheel_switches` | `true` | `true` or `false`; the wheel over the tab bar selects the next or previous tab, stopping at the ends; Shift+wheel or a sideways scroll scrolls the bar |
-| `show_agent_icons` | `true` | `true` or `false`. Show the focused pane’s agent icon before the title when the adapter supplies one. |
-| `show_agent_branches` | `false` | `true` or `false`. Show a clickable Git branch on tabs whose focused terminal runs an agent. |
+| `show_agent_icons` | `true` | `true` or `false`. Show the first pane’s agent icon before the title when the adapter supplies one. |
+| `show_agent_branches` | `false` | `true` or `false`. Show the Git branch on tabs whose first pane runs an agent. |
 | `repo_marker` | `"dot"` | `dot` or `underline` |
 
 The Tab menu's Tab Position entries write `position`; `style` is in Settings > Tabs & Windows and in the command

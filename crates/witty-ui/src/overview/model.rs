@@ -37,8 +37,8 @@ struct Entry<'a> {
 
 /// The title a terminal's row shows: its own, else its tab's.
 pub(crate) fn terminal_title(t: &OverviewTerminal, tab_title: &str) -> String {
-    if !t.title.is_empty() {
-        t.title.to_string()
+    if !t.view.title.is_empty() {
+        t.view.title.to_string()
     } else if !tab_title.is_empty() {
         tab_title.to_owned()
     } else {

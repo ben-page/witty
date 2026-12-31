@@ -334,7 +334,7 @@ fn views_through_a_sync(c: &mut common::TestClient) -> usize {
 }
 
 #[test]
-fn title_spam_from_an_unfocused_terminal_sends_no_views() {
+fn title_spam_from_a_pane_that_names_no_tab_sends_no_views_of_its_own() {
     let (server, spawner) = TestServer::scripted();
     let (mut c, t1) = attach(&server);
     c.send(&ClientMsg::Split {
@@ -350,22 +350,23 @@ fn title_spam_from_an_unfocused_terminal_sends_no_views() {
     );
     c.sync();
 
-    // t1 is not focused: its titles cannot change any tab title. The titles
-    // reached the router before the `Sync`, so every view they caused comes
-    // before its answer.
+    // t1 is the first pane, so t2's titles cannot change any tab title, focused
+    // as it is. The titles reached the router before the `Sync`, so every view
+    // they caused comes before its answer. The poll, which carries them for the
+    // tab's tooltip, may fall in between.
     let spam: Vec<u8> = (0..50)
         .flat_map(|i| format!("\x1b]0;spam{i}\x07").into_bytes())
         .collect();
-    script(&spawner, t1).output(&spam);
-    assert_eq!(
-        views_through_a_sync(&mut c),
-        0,
-        "workspace views sent for an unfocused terminal's titles"
-    );
+    script(&spawner, t2).output(&spam);
+    let views = views_through_a_sync(&mut c);
+    assert!(views <= 1, "{views} workspace views sent for 50 titles");
 
-    // The focused terminal's title still reaches the tab.
-    script(&spawner, t2).output(b"\x1b]0;focused42\x07");
-    c.wait_workspace(|w| w.tabs[0].title == "focused42");
+    // The first pane's title still reaches the tab, and the last of the others' its pane.
+    script(&spawner, t1).output(b"\x1b]0;first42\x07");
+    c.wait_workspace(|w| {
+        let second = w.terminals.iter().find(|v| v.id.0 == t2);
+        w.tabs[0].title == "first42" && second.is_some_and(|v| v.title == "spam49")
+    });
 }
 
 /// The one end-to-end check of the folder the OS reports (`/proc`): a real

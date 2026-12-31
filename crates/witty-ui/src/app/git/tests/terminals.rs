@@ -63,6 +63,7 @@ fn open_git_with_terminals(
 
 fn rich_agent_terminal(id: u64) -> TerminalView {
     TerminalView {
+        title: WireName::default(),
         progress: None,
         id: term(id),
         context: Some(ContextView {
@@ -89,6 +90,7 @@ fn rich_agent_terminal(id: u64) -> TerminalView {
 
 fn plain_shell_terminal(id: u64, status: StatusView) -> TerminalView {
     TerminalView {
+        title: WireName::default(),
         progress: None,
         id: term(id),
         context: Some(ContextView {
@@ -118,9 +120,9 @@ fn inspector_displays_all_session_details_callouts_and_recent_commands() {
     );
     let mut ws = app.mirror.workspace().cloned().expect("ws");
     ws.tabs[0].title = WireName::cut("Claude session");
-    ws.tabs[0].cwd = Some(path("/home/dev/repo/crates/witty-ui"));
+    ws.terminals[0].cwd = Some(path("/home/dev/repo/crates/witty-ui"));
     ws.tabs[1].title = WireName::cut("Build shell");
-    ws.tabs[1].cwd = Some(path("/home/dev/repo"));
+    ws.terminals[1].cwd = Some(path("/home/dev/repo"));
     app.show(ws);
 
     app.handle(ServerMsg::Activity {

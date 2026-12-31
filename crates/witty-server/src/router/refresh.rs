@@ -7,7 +7,7 @@ use witty_protocol::{MAX_WORKSPACE_TABS, ServerMsg, WireName};
 use super::Router;
 use super::connections::{Connection, Role, VisibilityChange};
 use super::view_pace::ViewCause;
-use crate::view::{StatusParts, ViewInputs, tab_cwd, tab_title, workspace_view};
+use crate::view::{StatusParts, ViewInputs, tab_title, workspace_view};
 
 impl Router {
     /// Sends workspace `ws`'s view to the client showing it and updates what
@@ -87,11 +87,7 @@ impl Router {
             messages: &self.messages.views,
         };
         let view = workspace_view(wk, &self.model, &inputs);
-        s.titles = view
-            .tabs
-            .iter()
-            .map(|t| (t.title.clone(), t.cwd.clone()))
-            .collect();
+        s.titles = view.tabs.iter().map(|t| t.title.clone()).collect();
         s.sent_status = StatusParts::of(&view);
         link.out.msg(ServerMsg::Workspace(view));
         let terms = wk.terminals();
@@ -216,8 +212,9 @@ impl Router {
         }
     }
 
-    /// Every `busy_poll`: busy flags, and tab titles that follow a folder
-    /// only the OS knows (a shell without OSC 7 changing directory).
+    /// Every `busy_poll`: busy flags, tab titles that follow a folder only
+    /// the OS knows (a shell without OSC 7 changing directory), and the titles
+    /// and folders of panes that name no tab.
     pub(super) fn poll_busy_all(&mut self) {
         for w in self.connections.window_ids() {
             self.poll_busy(w);
@@ -232,7 +229,8 @@ impl Router {
         }
     }
 
-    /// Whether client `w`'s tab titles or focused directories differ from the last view it was sent.
+    /// Whether client `w`'s tab titles, or the title or folder of any of its terminals (a tab's tooltip lists every
+    /// pane), differ from the last view it was sent.
     pub(super) fn titles_changed(&self, w: WindowId) -> bool {
         let Some(c) = self.connections.shows(w) else {
             return false;
@@ -246,10 +244,11 @@ impl Router {
         };
         // As the view sends them: at most `MAX_WORKSPACE_TABS` tabs, each title cut.
         wk.tabs.len().min(MAX_WORKSPACE_TABS) != c.titles.len()
-            || wk.tabs.iter().zip(&c.titles).any(|(tab, (title, cwd))| {
-                tab_cwd(tab, &self.model) != cwd.as_deref()
-                    || WireName::cut(tab_title(tab, wk, &self.model, &inputs)) != *title
+            || wk.tabs.iter().zip(&c.titles).any(|(tab, title)| {
+                WireName::cut(tab_title(tab, wk, &self.model, &inputs)) != *title
             })
+            || c.sent_status
+                .terminals_differ(&wk.terminals(), &self.model, &inputs)
     }
 }
 

@@ -19,7 +19,7 @@ fn overview_title(v: &OverviewView, t: TerminalId) -> Option<String> {
         .iter()
         .flat_map(|w| w.tabs.iter().flat_map(|tab| tab.terminals.iter()))
         .find(|o| o.view.id == t)
-        .map(|o| o.title.as_str().to_owned())
+        .map(|o| o.view.title.as_str().to_owned())
 }
 
 /// For each Overview among `sent`, in order, terminal `t`'s title in it (`None` once `t` is gone).

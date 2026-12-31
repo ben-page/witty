@@ -39,6 +39,7 @@ fn pos(line: u64, offset: u32) -> Pos {
 fn terminal_view(id: u64) -> TerminalView {
     TerminalView {
         id: TerminalId(id),
+        title: witty_protocol::WireName::cut("zsh"),
         context: Some(ContextView {
             repo: witty_protocol::WirePath::new("/r/.git").unwrap(),
             repo_name: witty_protocol::WireName::cut("r"),
@@ -70,7 +71,6 @@ fn terminal_view(id: u64) -> TerminalView {
 fn overview_terminal(id: u64) -> OverviewTerminal {
     OverviewTerminal {
         view: terminal_view(id),
-        title: witty_protocol::WireName::cut("zsh"),
         attention: AttentionView::Muted,
         looking: true,
         busy: true,
@@ -144,7 +144,6 @@ fn server_builds_a_workspace_and_its_list() {
                 focused: TerminalId(9),
             },
             status: StatusView::Working,
-            cwd: None,
             custom_title: false,
         }]
         .into(),

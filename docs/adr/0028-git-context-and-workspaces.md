@@ -5,7 +5,7 @@
 - Deciders: owner, Claude session
 
 ## Context
-Spec §5.1 (context, workspace), §5.2 (tab tint and branch from the focused terminal), §7.1, §7.7 and §7.9; plan
+Spec §5.1 (context, workspace), §5.2 (tab tint and branch from the first pane), §7.1, §7.7 and §7.9; plan
 `docs/superpowers/plans/2026-12-06-v1-git-context-and-workspaces.md`, issues #14 and #48. The owner approved D1 to D7
 on 2026-12-07.
 
@@ -449,3 +449,11 @@ on 2026-12-07.
   text: the button said "Move to *repo* workspace" for every move. Why: a workspace that has the repo may have another
   name (`witty-2`, or the user's own), and one with the repo's name may belong to a clone, so the button named a
   workspace the terminal did not go to (#98).
+
+- 2026-12-31: in the header, "tab tint and branch from the first pane" replaced:
+
+  > tab tint and branch from the focused terminal
+
+  The tab's title and agent icon come from that pane too, and its branch label no longer opens Git. Why: a split moves
+  the focus to the new pane, so the tab changed its name and colour under the user, and a click meant to select the tab
+  opened Git. The cost: a split tab does not show which repo the focused pane is in; its tooltip lists every pane.

@@ -100,7 +100,7 @@ mod fixtures {
         let mut t = OverviewTerminal::default();
         t.view.id = tid(n);
         t.view.status = status;
-        t.title = witty_protocol::WireChars::cut(format!("t{n}"));
+        t.view.title = witty_protocol::WireChars::cut(format!("t{n}"));
         t
     }
 

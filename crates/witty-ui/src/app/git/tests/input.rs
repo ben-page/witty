@@ -29,7 +29,7 @@ fn an_aborted_upgrade_restarts_only_an_approved_read() {
 }
 
 #[test]
-fn a_branch_click_uses_the_terminal_it_was_drawn_for() {
+fn clicking_a_tabs_branch_selects_the_tab_and_opens_no_git_view() {
     let mut app = ClientApp::keyboard_on_1();
     let mut ws = app.mirror.workspace().cloned().expect("workspace");
     ws.terminals
@@ -47,24 +47,21 @@ fn a_branch_click_uses_the_terminal_it_was_drawn_for() {
         .expect("room");
     ws.tabs.try_push(tab(9)).expect("room");
     ws.active_tab = 1;
-    let workspace = ws.id;
+    let first = ws.tabs[0].id;
     app.show(ws);
     app.frame(FrameIn::idle());
     app.take_sent();
     click(&mut app, "branch-one");
     let sent = app.take_sent();
     assert!(
-        sent.contains(&ClientMsg::OpenGit {
-            workspace,
-            target: GitOpen::Terminal(term(1)),
-            another: false
-        }),
+        sent.contains(&ClientMsg::SelectTab { tab: first }),
         "{sent:?}"
     );
     assert!(
         !sent
             .iter()
-            .any(|m| matches!(m, ClientMsg::SelectTab { .. } | ClientMsg::GitRead { .. }))
+            .any(|m| matches!(m, ClientMsg::OpenGit { .. } | ClientMsg::GitRead { .. })),
+        "{sent:?}"
     );
 }
 

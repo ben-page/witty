@@ -242,8 +242,7 @@ Upgrade… falls back a step at a time rather than failing:
 
 ## Git tabs
 
-Click the branch on a terminal tab to review that worktree. On [agent tabs](#branch-label-and-repo-marker) the
-branch link is hidden by default. Press **Ctrl+Shift+G** or choose **File → Git Client**,
+To review a terminal's worktree, press **Ctrl+Shift+G** or choose **File → Git Client**,
 **▾ → Git Client**, or **Git Client** in the command palette or a terminal's right-click menu. In the
 Overview, right-click a worktree in the current workspace. In a split, the focused pane supplies the folder.
 If there's no local Git context, choose a known worktree or enter a repository path under
@@ -769,23 +768,26 @@ a summary. The diff displays up to 100,000 rows and highlights up to 65,536 matc
 
 ## Branch label and repo marker
 
-Each terminal tab shows the context of its focused terminal. Unless you rename the tab, a Git tab
+Each terminal tab takes its title, agent icon, branch and repo colour from its first pane, the one at the top
+left. Splitting the tab or focusing another pane changes none of them. When the first pane closes or you
+rearrange the panes, the pane now at the top left takes over. Unless you rename the tab, a Git tab
 shows the branch (for example, **Git · main**). A File Browser tab shows the worktree path at
 the root, for example **Files · ~/projects/api**. Open a folder or preview a file to see its repository-relative path, such as
 **Files · src/main.rs**. Long paths keep the end so the filename stays visible.
 
-Hover over a tab title or its branch to see the workspace, status, directory, worktree and full branch name when available.
-On a split tab, the tooltip identifies the focused pane. On a Git tab, **Last status** comes from
+Hover anywhere on a tab to see its workspace and, for every pane, the title, status, agent and message,
+folder, worktree if it's a different folder, full branch name and profile when available. On a split tab, the
+tooltip marks the focused pane. If the window is too short for every pane, the last line counts the rest.
+On a Git tab, **Last status** comes from
 the most recent refresh. Witty remembers recent Git tab details across workspace switches in the
 same window. Before a tab's first refresh, a terminal in the same checkout can supply the worktree
 and full branch name.
 
-Claude Code, Codex and Antigravity show an icon before the tab title. In a split tab the icon
-follows the focused pane. Only tabs with an icon use the extra space. To hide the icons, turn off
+Claude Code, Codex and Antigravity show an icon before the tab title when they run in the first pane. Only tabs with an icon use the extra space. To hide the icons, turn off
 **Settings → Tabs & Windows → Show agent icons** ([`tabs.show_agent_icons`](settings.md#tabs)).
 
-When Witty detects an agent in the focused terminal, the tab hides the branch link by default.
-The tooltip still shows the full branch name. To put the link back, turn on **Settings → Tabs & Windows →
+When Witty detects an agent in the first pane, the tab hides the branch by default.
+The tooltip still shows the full branch name. To put the branch back, turn on **Settings → Tabs & Windows →
 Show Git branches on agent tabs** ([`tabs.show_agent_branches`](settings.md#tabs)).
 
 - **The branch** normally follows the title, shortened to 24 characters with `…`. A detached `HEAD` shows `@` and

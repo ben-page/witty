@@ -29,7 +29,7 @@ pub(super) fn term(id: u64, title: &str, status: StatusView) -> OverviewTerminal
     let mut t = OverviewTerminal::default();
     t.view.id = TerminalId::from(id);
     t.view.status = status;
-    t.title = witty_protocol::WireChars::cut(title);
+    t.view.title = witty_protocol::WireChars::cut(title);
     t
 }
 

@@ -482,6 +482,7 @@ fn text_at<const N: usize>() -> crate::WireText<N> {
 fn widest_terminal_view() -> crate::TerminalView {
     crate::TerminalView {
         id: crate::TerminalId(u64::MAX),
+        title: widest_name(),
         context: Some(crate::ContextView {
             repo: longest_path(),
             repo_name: widest_name(),
@@ -573,7 +574,6 @@ fn the_largest_server_views_fit_the_frame() {
     // The Overview at every cap at once: as many workspaces, tabs and terminals as it may carry, every text widest.
     let terminal = crate::OverviewTerminal {
         view: widest_terminal_view(),
-        title: widest_name(),
         attention: crate::AttentionView::Watched,
         looking: true,
         busy: true,
@@ -620,7 +620,6 @@ fn the_largest_server_views_fit_the_frame() {
             MAX_WORKSPACE_TERMINALS
         ])
         .expect("within layer cap"),
-        cwd: Some(longest_path()),
         custom_title: true,
         id: crate::TabId(u64::MAX),
         title: widest_name(),

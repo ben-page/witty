@@ -121,7 +121,7 @@ fn with_row_2(title: &str, status: StatusView, worktrees: Option<[&str; 2]>) -> 
     let mut app = dressed(with_two_cards());
     let mut view = witty_view(&app);
     let t = &mut view.workspaces[0].tabs[0].terminals[1];
-    t.title = WireChars::cut(title);
+    t.view.title = WireChars::cut(title);
     t.view.status = status;
     t.attention = AttentionView::Muted;
     t.view.cwd = WirePath::new("/home/someone/projects/a-long-folder/of-a-repository");
@@ -145,7 +145,7 @@ fn with_a_bare_row(title: &str) -> ClientApp {
     let mut app = with_a_full_row(title);
     let mut view = witty_view(&app);
     let t = &mut view.workspaces[0].tabs[0].terminals[1];
-    t.title = WireChars::cut(title);
+    t.view.title = WireChars::cut(title);
     t.view.status = StatusView::NewOutput;
     app.overview_view(view);
     app

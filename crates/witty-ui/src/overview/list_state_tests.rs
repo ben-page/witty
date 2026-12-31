@@ -102,7 +102,7 @@ fn the_status_view_holds_a_selected_row_under_its_heading_across_rebuilds() {
     for n in 0..2 {
         let mut v = overlay_sample();
         v.workspaces[2].tabs[0].terminals[0].view.status = StatusView::Idle;
-        v.workspaces[0].tabs[1].terminals[0].title =
+        v.workspaces[0].tabs[1].terminals[0].view.title =
             witty_protocol::WireChars::cut(format!("cargo {n}"));
         s.set_view(v);
         s.refresh(&[], mine());

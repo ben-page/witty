@@ -57,7 +57,6 @@ fn largest_mixed_workspace_round_trips() {
     };
     let mut tabs = vec![
         TabView {
-            cwd: Some(longest_path()),
             title: widest_name(),
             ..TabView::default()
         };

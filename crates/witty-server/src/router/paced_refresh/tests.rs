@@ -507,3 +507,45 @@ fn shell_marks_while_pending_send_no_view_and_read_no_folder() {
 
 mod context;
 mod overview;
+
+/// The first pane's title names the tab, so it goes at once though another pane has focus. The other pane's, which only
+/// the tab's tooltip shows, waits for the poll however often it changes.
+#[test]
+fn the_first_panes_title_goes_at_once_and_another_panes_with_the_poll() {
+    let (mut h, first, _) = two_tabs();
+    let split = ClientMsg::Split {
+        term: first.into(),
+        dir: witty_protocol::SplitDir::Right,
+    };
+    h.from(W, split, at(100));
+    let terms = h.r.connections.terms_of(WindowId::from(W));
+    let second = *terms.last().expect("the new pane");
+    assert_ne!(first, second);
+    h.tick(at(200));
+    let _ = h.sent(W);
+    let last = |h: &mut RouterHarness| {
+        let mut views = h.sent(W).into_iter().filter_map(|m| match m {
+            ServerMsg::Workspace(v) => Some(v),
+            _ => None,
+        });
+        views.next_back().expect("a view")
+    };
+    let pane = |v: &witty_protocol::WorkspaceView, t: TerminalId| {
+        let term = v.terminals.iter().find(|v| v.id == t.into());
+        term.expect("listed").title.to_string()
+    };
+    retitle(&mut h, first, "build", 300);
+    let v = last(&mut h);
+    assert_eq!(v.tabs[1].focused(), Some(second.into()));
+    assert_eq!(v.tabs[1].title, "build");
+    for i in 0..5 {
+        retitle(&mut h, second, &format!("logs {i}"), 400 + 20 * i);
+    }
+    assert_eq!(view_count(&h.sent(W)), 0, "before the poll");
+    let mut poll = h.r.now;
+    poll.at = h.next_poll;
+    h.tick(poll);
+    let v = last(&mut h);
+    assert_eq!(v.tabs[1].title, "build");
+    assert_eq!([pane(&v, first), pane(&v, second)], ["build", "logs 4"]);
+}

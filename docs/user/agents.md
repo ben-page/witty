@@ -55,7 +55,7 @@ you can also Ctrl+click a PNG or JPEG link. HTML visualizations need a
 | none | Idle | Nothing to show. |
 
 Every tab is a bordered pill with its status marker on the left. **Help › Tab markers** (also in the tab's context
-menu) lists the markers, and hovering a tab's marker shows its status in words, with the program's message if it sent one. A tab shows the loudest status of its terminals, in the order of the table:
+menu) lists the markers, and hovering a tab shows each pane's status in words, with the program's message if it sent one. A tab shows the loudest status of its terminals, in the order of the table:
 Needs you is the loudest, New output the quietest. Every tab keeps room for a marker, so a marker appearing never
 moves your tabs.
 
@@ -65,7 +65,7 @@ notification.
 
 ### Progress
 
-A thin bar under the tab title shows the focused pane's progress. In Overview each terminal
+A thin bar under the tab title shows progress from the first pane that reports any. In Overview each terminal
 has its own bar. The status marker stays visible when a program needs your attention. Blue
 means running, amber means paused and red means an error. Dashes mean the program didn't give
 a percentage.

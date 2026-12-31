@@ -160,6 +160,18 @@ impl Layout {
         a.remove_inner(target) || b.remove_inner(target)
     }
 
+    /// The first terminal in reading order: the top left pane.
+    #[must_use]
+    pub fn first(&self) -> TerminalId {
+        let mut node = self;
+        loop {
+            match node {
+                Self::Leaf(id) => return *id,
+                Self::Split { a, .. } => node = a,
+            }
+        }
+    }
+
     /// All terminals in reading order (left/top first).
     #[must_use]
     pub fn terminals(&self) -> Vec<TerminalId> {

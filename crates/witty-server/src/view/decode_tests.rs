@@ -197,7 +197,7 @@ fn check_overview(case: &Case) {
     assert_eq!(w.tabs[0].title.as_str(), "日".repeat(MAX_TITLE));
     let term = &w.tabs[0].terminals[0];
     assert_eq!(term.view.id, t.into());
-    assert_eq!(term.title.as_str(), "日".repeat(MAX_TITLE));
+    assert_eq!(term.view.title.as_str(), "日".repeat(MAX_TITLE));
     assert_eq!(term.view.cwd.as_deref(), case.path_seen());
 }
 

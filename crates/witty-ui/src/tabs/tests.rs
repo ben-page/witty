@@ -4,7 +4,7 @@
 use super::cache::{
     Fit, TITLE_FLOOR, fixed_w, measure_font, short_title_into, split_room, tab_width,
 };
-use super::tab::{click_command, close_rect, repo_marker_area, status_slot, title_font};
+use super::tab::{click_command, close_rect, dot_center, status_slot, title_font, underline_rect};
 use super::*;
 use crate::chrome;
 use crate::new_button::PINNED_W;
@@ -51,6 +51,14 @@ fn the_close_button_has_the_titles_font() {
     assert_ne!(active, regular);
 }
 
+/// Where `tab` shows its repo: a square around the dot, or the underline.
+fn repo_marker_area(tab: Rect, marker: RepoMarker) -> Rect {
+    match marker {
+        RepoMarker::Underline => underline_rect(tab),
+        _ => Rect::from_center_size(dot_center(tab), vec2(MARK_W, MARK_W)),
+    }
+}
+
 #[test]
 fn the_status_slot_is_left_and_the_close_button_right() {
     let tab = Rect::from_min_size(pos2(10.0, 0.0), vec2(120.0, TAB_H));
@@ -66,7 +74,7 @@ fn the_status_slot_is_left_and_the_close_button_right() {
     let dot = repo_marker_area(tab, RepoMarker::Dot);
     assert!(dot.right() <= close.left() && dot.left() > status.right());
     let line = repo_marker_area(tab, RepoMarker::Underline);
-    assert_eq!(line.bottom(), tab.bottom());
+    assert!(line.bottom() <= tab.bottom() && line.top() > tab.center().y);
     assert!(line.left() > tab.left() && line.right() < tab.right());
 }
 
@@ -134,6 +142,8 @@ struct Bar {
     height: f32,
     /// The id of the last `Sync` the window would have sent after a pick.
     syncs: u64,
+    /// The user's home folder.
+    home: Option<&'static str>,
     /// The width of the lead drawn before row one's first tab (none
     /// unless set).
     lead: Option<f32>,
@@ -176,6 +186,7 @@ impl Bar {
             time: 0.0,
             height: 0.0,
             syncs: 0,
+            home: None,
             lead: None,
             lead_rect: Rect::NOTHING,
         }
@@ -192,6 +203,7 @@ impl Bar {
             tabs: f.tabs,
             active_tab: f.tabs.get(f.active).map(|t| t.id),
             has_workspace: true,
+            home: self.home,
             ..WindowFacts::empty()
         };
         let tab_facts = |tab: TabId| WindowFacts {
@@ -1243,7 +1255,7 @@ fn a_tabs_state_never_changes_the_row_split() {
 }
 
 #[test]
-fn only_the_focused_agents_icon_takes_room_before_the_title() {
+fn only_the_first_panes_agent_icon_takes_room_before_the_title() {
     use witty_protocol::{AgentView, TabContentView, WireName};
 
     let mut list = tabs(&["Review"]);
@@ -1299,7 +1311,11 @@ fn only_the_focused_agents_icon_takes_room_before_the_title() {
     };
     *focused = TerminalId(42);
     bar.step(&list, vec![]);
-    assert_eq!(strokes(&bar), 0);
+    assert_eq!(strokes(&bar), 1, "a focus change moves nothing");
+    list[0].layout_mut().unwrap().nodes =
+        [LayoutNode::Leaf(TerminalId(42)), LayoutNode::Leaf(id)].into();
+    bar.step(&list, vec![]);
+    assert_eq!(strokes(&bar), 0, "the agent is not in the first pane");
     assert_eq!(bar.rects[0], plain);
 }
 
@@ -1394,6 +1410,8 @@ fn tabs(titles: &[&str]) -> Vec<TabView> {
             let mut v = TabView::default();
             v.id = TabId::from(u64::try_from(i).unwrap());
             v.title = witty_protocol::WireChars::cut(*t);
+            let pane = LayoutNode::Leaf(v.focused().expect("a terminal tab"));
+            v.layout_mut().expect("a terminal tab").nodes = [pane].into();
             v
         })
         .collect()
@@ -2838,38 +2856,12 @@ fn dot_mode_paints_the_tint_before_the_close_button() {
 }
 
 #[test]
-fn hovering_a_marker_names_it() {
+fn a_tabs_accessibility_label_names_its_status_and_repo() {
     let mut list = tabs(&["zsh"]);
     list[0].status = StatusView::NeedsYou;
-    let label = marker(StatusView::NeedsYou).expect("a marker").label;
-    for repo_marker in [RepoMarker::Dot, RepoMarker::Underline] {
-        let mut bar = marked_bar(&list, &[repo_deco()], repo_marker);
-        let tab = bar.rects[0];
-        let shown = hover_at(&mut bar, &list, status_slot(tab).center());
-        assert!(
-            shown.iter().any(|t| t.contains(label)),
-            "{repo_marker:?}: the status slot names the status: {shown:?}"
-        );
-        assert!(
-            !shown.iter().any(|t| t.contains("witty")),
-            "{repo_marker:?}: and not the repo: {shown:?}"
-        );
-        let shown = hover_at(&mut bar, &list, repo_marker_area(tab, repo_marker).center());
-        assert!(
-            shown.iter().any(|t| t.contains("witty"))
-                && shown.iter().any(|t| t.contains("/src/witty")),
-            "{repo_marker:?}: the repo marker names the repo and its path: {shown:?}"
-        );
-        assert!(
-            !shown.iter().any(|t| t.contains(label)),
-            "{repo_marker:?}: and not the status: {shown:?}"
-        );
-        assert!(
-            bar.labeled("zsh, Needs you, repo witty").is_some(),
-            "the accessibility label names the repo: {:?}",
-            bar.labels
-        );
-    }
+    let bar = marked_bar(&list, &[repo_deco()], RepoMarker::Dot);
+    let label = bar.labeled("zsh, Needs you, repo witty");
+    assert!(label.is_some(), "{:?}", bar.labels);
 }
 
 /// The fill and border of the pill painted exactly at `tab`.
@@ -3212,7 +3204,7 @@ fn scroll_style_keeps_the_picker_out_of_the_scrolling_row() {
 }
 
 #[test]
-fn progress_uses_only_the_focused_pane_and_leaves_tab_width_and_attention_alone() {
+fn progress_ignores_the_focus_and_leaves_tab_width_and_attention_alone() {
     use witty_protocol::{ProgressView, TabContentView};
     let mut list = tabs(&["Review"]);
     let id = list[0].focused().unwrap();
@@ -3247,6 +3239,6 @@ fn progress_uses_only_the_focused_pane_and_leaves_tab_width_and_attention_alone(
     };
     *focused = TerminalId(42);
     bar.step(&list, vec![]);
-    assert!(!fill(&bar));
+    assert!(fill(&bar), "a focus change moves nothing");
     assert_eq!(bar.rects[0], plain);
 }

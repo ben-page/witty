@@ -171,7 +171,7 @@ fn workspace_id(workspace: WorkspaceId) -> Option<u32> {
 }
 
 fn terminal_label(t: &OverviewTerminal, scratch: bool) -> String {
-    let title = clean(&t.title, MAX_LABEL);
+    let title = clean(&t.view.title, MAX_LABEL);
     let name = if scratch {
         "Scratch"
     } else if title.is_empty() {

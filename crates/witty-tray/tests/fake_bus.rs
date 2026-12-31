@@ -134,7 +134,7 @@ fn view_of(terms: &[(u64, StatusView)]) -> OverviewView {
                 let mut t = OverviewTerminal::default();
                 t.view.id = TerminalId::from(*n);
                 t.view.status = *status;
-                t.title = witty_protocol::WireName::cut("agent");
+                t.view.title = witty_protocol::WireName::cut("agent");
                 t
             })
             .collect(),

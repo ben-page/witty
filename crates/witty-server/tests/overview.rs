@@ -868,7 +868,7 @@ fn program_notification_without_a_tray_is_dropped_quietly() {
     let s = script(&spawner, ta);
     s.output(NOTIFY);
     s.output(AFTER_NOTIFY);
-    b.wait_overview(|v| terminal(v, ta).is_some_and(|t| t.title == "after-notify"));
+    b.wait_overview(|v| terminal(v, ta).is_some_and(|t| t.view.title == "after-notify"));
     b.sync();
     assert!(!b.eof && !b.window_closed, "the window stays connected");
     assert!(b.notifications.is_empty(), "{:?}", b.notifications);
@@ -1149,7 +1149,7 @@ fn a_slow_tray_gets_the_notification_before_the_overview_it_caused() {
     let s = script(&spawner, ta);
     s.output(NOTIFY);
     s.output(AFTER_NOTIFY);
-    a.wait_overview(|v| terminal(v, ta).is_some_and(|t| t.title == "after-notify"));
+    a.wait_overview(|v| terminal(v, ta).is_some_and(|t| t.view.title == "after-notify"));
 
     let mut notified = false;
     loop {
@@ -1159,7 +1159,7 @@ fn a_slow_tray_gets_the_notification_before_the_overview_it_caused() {
                 notified = true;
             }
             ServerMsg::Overview(v)
-                if terminal(&v, ta).is_some_and(|t| t.title == "after-notify") =>
+                if terminal(&v, ta).is_some_and(|t| t.view.title == "after-notify") =>
             {
                 assert!(notified, "the Overview came before the notification");
                 break;
@@ -1831,7 +1831,7 @@ fn an_overflowing_tray_reaches_the_helper() {
     let mut e = attach_with(&server, AttachTo::Overview);
     e.wait_overview(|_| true);
     script(&spawner, ta).output(&notify_then_title());
-    e.wait_overview(|v| terminal(v, ta).is_some_and(|t| t.title == "after-notify"));
+    e.wait_overview(|v| terminal(v, ta).is_some_and(|t| t.view.title == "after-notify"));
 
     // The router handled the notifications before the title, so it has
     // dropped the tray by now.
@@ -1887,7 +1887,7 @@ fn an_overflowing_window_starts_no_helper() {
             .all(|t| t.title == last)
     });
     script(&spawner, ta).output(&notify_then_title());
-    e.wait_overview(|v| terminal(v, ta).is_some_and(|t| t.title == "after-notify"));
+    e.wait_overview(|v| terminal(v, ta).is_some_and(|t| t.view.title == "after-notify"));
 
     // A window is not the tray: the helper ending cleanly is not a restart.
     exit.ended(HelperEnd::Exited);

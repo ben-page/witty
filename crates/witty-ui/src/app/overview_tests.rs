@@ -287,7 +287,7 @@ pub(super) fn overview_term(id: TerminalId, status: StatusView) -> OverviewTermi
     let mut t = OverviewTerminal::default();
     t.view.id = id;
     t.view.status = status;
-    t.title = witty_protocol::WireName::cut("zsh");
+    t.view.title = witty_protocol::WireName::cut("zsh");
     t
 }
 
@@ -1674,7 +1674,7 @@ fn forty_workspaces(app: &ClientApp) -> OverviewView {
         for tab in &mut ws.tabs {
             for t in &mut tab.terminals {
                 if t.view.id == term(1) {
-                    t.title = witty_protocol::WireName::cut("target");
+                    t.view.title = witty_protocol::WireName::cut("target");
                 }
             }
         }

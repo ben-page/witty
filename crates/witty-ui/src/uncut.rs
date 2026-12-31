@@ -11,7 +11,7 @@
 
 use std::borrow::Cow;
 
-use egui::{AsIdSalt, Context, Event, Id, Response, Tooltip, Ui, Vec2};
+use egui::{AsIdSalt, Context, Event, Id, Response, Tooltip, Vec2};
 use witty_protocol::{SessionId, TabId, WorkspaceId};
 
 use crate::command::WindowFacts;
@@ -129,12 +129,6 @@ fn is_key(event: &Event) -> bool {
             | Event::Cut
             | Event::Paste(_)
     )
-}
-
-/// Shows `content` as a tooltip of `resp` while the pointer rests on it, as
-/// `on_hover_ui` does, but under an id of its own `kind` ([`with_own_id`]).
-pub(crate) fn own_tooltip(resp: &Response, kind: &str, content: impl FnOnce(&mut Ui)) {
-    Tooltip::for_enabled(&with_own_id(resp, kind)).show(content);
 }
 
 /// `resp` as the owner of a tooltip of its own `kind`. egui sizes a

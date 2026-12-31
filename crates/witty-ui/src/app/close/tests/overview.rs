@@ -45,7 +45,7 @@ fn a_renamed_terminal_and_workspace_keep_the_names_the_user_chose() {
     let mut view = witty_view(&app);
     let mut other = other_workspace();
     other.name = WireName::cut("renamed");
-    other.tabs[0].terminals[0].title = WireName::cut("vim");
+    other.tabs[0].terminals[0].view.title = WireName::cut("vim");
     view.workspaces.try_push(other).expect("room");
     app.overview_view(view);
     app.refresh_overview();

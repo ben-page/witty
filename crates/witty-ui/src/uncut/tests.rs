@@ -5,7 +5,7 @@
 
 use std::cell::RefCell;
 
-use egui::{Event, Key, Order, Pos2, Rect, vec2};
+use egui::{Event, Key, Order, Pos2, Rect, Ui, vec2};
 use witty_config::{Profile, default_profiles};
 use witty_protocol::{SessionView, TabView, WireChars, WirePath};
 

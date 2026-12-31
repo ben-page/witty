@@ -30,7 +30,7 @@ fn overview_folders(sent: &[ServerMsg], t: TerminalId) -> Vec<(&str, &str)> {
                 .expect("terminal in Overview");
             Some((
                 term.view.cwd.as_ref().expect("folder").as_str(),
-                term.title.as_str(),
+                term.view.title.as_str(),
             ))
         })
         .collect()
@@ -187,7 +187,9 @@ fn a_new_tabs_first_view_names_its_folder() {
                 .iter()
                 .find(|tab| tab.focused().expect("terminal tab") == t.into())
                 .expect("new pane focused");
-            assert_eq!(tab.title, "os");
+            assert_eq!(tab.focused(), Some(t.into()));
+            let term = workspace.terminals.iter().find(|v| v.id == t.into());
+            assert_eq!(term.expect("the new pane's view").title, "os");
             scripts.terminal(t).unwrap().set_cwd(Some("/source".into()));
         }
     }
@@ -202,15 +204,16 @@ fn a_directory_change_reaches_the_tab_even_with_a_fixed_title() {
     let _ = h.sent(W);
     h.terminal(t).set_cwd(Some("/new/folder".into()));
     poll(&mut h);
-    let tab = h
+    let (tab, term) = h
         .sent(W)
         .into_iter()
         .find_map(|m| match m {
-            ServerMsg::Workspace(v) => Some(v.tabs[0].clone()),
+            ServerMsg::Workspace(v) => Some((v.tabs[0].clone(), v.terminals[0].clone())),
             _ => None,
         })
         .expect("updated workspace for the tooltip");
     assert_eq!(tab.title, "build");
     assert!(tab.custom_title);
-    assert_eq!(tab.cwd.as_deref(), Some("/new/folder"));
+    assert_eq!(term.cwd.as_deref(), Some("/new/folder"));
+    assert_eq!(term.title, "folder");
 }

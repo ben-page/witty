@@ -8,7 +8,7 @@ use witty_protocol::{
     WireVec,
 };
 
-use crate::view::{ViewInputs, tab_title, terminal_title, terminal_view};
+use crate::view::{ViewInputs, tab_title, terminal_view};
 
 /// Per-terminal answers the Overview needs from the router.
 struct Facts<'a> {
@@ -141,7 +141,6 @@ fn terminal(t: TerminalId, model: &Model, facts: &Facts<'_>) -> OverviewTerminal
     let inputs = facts.inputs;
     OverviewTerminal {
         view: terminal_view(t, model, inputs),
-        title: WireName::cut(terminal_title(t, model, inputs)),
         attention: model
             .terminal(t)
             .map_or(AttentionView::Normal, |i| i.attention.into()),
@@ -412,18 +411,18 @@ mod tests {
 
         let tab = &v.workspaces[0].tabs[0];
         assert_eq!(tab.status, StatusView::NeedsYou);
-        // The focused pane names the tab, as in the workspace view.
-        assert_eq!(tab.title, "www");
+        // The first pane names the tab, as in the workspace view.
+        assert_eq!(tab.title, "vim");
         let (ta, tb) = (&tab.terminals[0], &tab.terminals[1]);
         assert_eq!(ta.view.id, a.into());
         assert_eq!(ta.view.status, StatusView::NeedsYou);
         assert_eq!(ta.view.status_msg.as_deref(), Some("approve?"));
-        assert_eq!(ta.title, "vim");
+        assert_eq!(ta.view.title, "vim");
         assert_eq!(ta.attention, AttentionView::Watched);
         assert!(!ta.looking);
         assert!(ta.busy);
         assert_eq!(tb.view.status, StatusView::Idle);
-        assert_eq!(tb.title, "www");
+        assert_eq!(tb.view.title, "www");
         assert_eq!(tb.view.cwd.as_deref(), Some("/srv/www"));
         assert_eq!(tb.attention, AttentionView::Muted);
         assert!(tb.looking);
@@ -454,6 +453,6 @@ mod tests {
         assert_eq!(in_tabs, [first.get()], "the scratch is in no tab");
         let s = w.scratch_terminal.as_ref().expect("scratch listed");
         assert_eq!(s.view.id, scratch.into());
-        assert_eq!(s.title, "terminal");
+        assert_eq!(s.view.title, "terminal");
     }
 }

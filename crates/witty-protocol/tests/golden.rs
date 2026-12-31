@@ -42,8 +42,8 @@ fn assert_bytes<T: serde::Serialize>(msg: &T, want: &str) {
 }
 
 #[test]
-fn proto_version_is_66() {
-    assert_eq!(PROTO_VERSION, 66);
+fn proto_version_is_67() {
+    assert_eq!(PROTO_VERSION, 67);
     assert_bytes(
         &ClientMsg::ArrangePane {
             tab: TabId(2),
@@ -301,7 +301,7 @@ fn client_messages_are_pinned() {
             proto: PROTO_VERSION,
             client_version: "witty".into(),
         },
-        "08 00 00 00 00 42 05 77 69 74 74 79",
+        "08 00 00 00 00 43 05 77 69 74 74 79",
     );
     // Appended in PROTO_VERSION 3: Attach is ClientMsg variant 20 (0x14),
     // ClaimDroppedTab variant 23 (0x17).
@@ -566,7 +566,7 @@ fn server_messages_are_pinned() {
     // and `BranchView::Named` is variant 1. PROTO_VERSION 8 appends the terminal's
     // `status` (Idle), `status_msg` and `agent` (both None): `00 00 00`; PROTO_VERSION 19 appends
     // its `profile` (None): `00`; PROTO_VERSION 20 its `held_command` (None): `00`.
-    // Versions 57 and 59 append cwd and progress, both None.
+    // Versions 57 and 59 append cwd and progress, both None. Version 67 puts the title (empty: `00`) after the id.
     let mut ctx = ContextView::default();
     ctx.repo = WirePath::new("/r/.git").expect("fits");
     ctx.repo_name = WireName::cut("r");
@@ -581,7 +581,7 @@ fn server_messages_are_pinned() {
     ws.resize_after_return = [TerminalId::from(9)].into();
     assert_bytes(
         &ServerMsg::Workspace(ws),
-        "24 00 00 00 02 07 00 00 00 00 01 09 01 07 2f 72 2f 2e 67 69 74 01 72 00 01 04 6d 61 69 6e 00 00 00 00 00 00 00 00 01 09",
+        "25 00 00 00 02 07 00 00 00 00 01 09 00 01 07 2f 72 2f 2e 67 69 74 01 72 00 01 04 6d 61 69 6e 00 00 00 00 00 00 00 00 01 09",
     );
     assert_bytes(
         &ServerMsg::RepoOffer {
@@ -601,15 +601,14 @@ fn agent_server_messages_are_pinned() {
     // tab content discriminant before the layout (zero for a terminal tab).
     let mut tab = TabView::default();
     tab.status = StatusView::NeedsYou;
-    // Version 43 adds the focused directory and custom title flag after the status.
-    tab.cwd = WirePath::new("/r");
+    // Version 43 adds the custom title flag after the status.
     tab.custom_title = true;
     let mut ws = WorkspaceView::default();
     ws.id = WorkspaceId::from(7);
     ws.tabs = [tab].into();
     assert_bytes(
         &ServerMsg::Workspace(ws),
-        "15 00 00 00 02 07 00 01 00 00 00 00 00 06 01 02 2f 72 01 00 00 00 00 00 00",
+        "11 00 00 00 02 07 00 01 00 00 00 00 00 06 01 00 00 00 00 00 00",
     );
     // Activity is ServerMsg variant 13 (0x0d); Failed is EntryStateView
     // variant 2; 1000 is the varint e8 07.
@@ -707,10 +706,10 @@ fn overview_messages_are_pinned() {
     );
     let mut view = TerminalView::default();
     view.id = TerminalId::from(5);
+    view.title = WireName::cut("sh");
     view.status = StatusView::NeedsYou;
     let mut term = OverviewTerminal::default();
     term.view = view;
-    term.title = WireName::cut("sh");
     term.attention = AttentionView::Muted;
     term.busy = true;
     let mut tab = OverviewTab::default();
@@ -727,18 +726,18 @@ fn overview_messages_are_pinned() {
     overview.workspaces = [ws].into();
     // workspaces: len 1; workspace: id 7, name "w", window None, detached
     // Some(1000 = e8 07), active_tab 0, tabs len 1; tab: id 3, title "t",
-    // status 6, terminals len 1; terminal: view (id 5, context None, status 6,
-    // no message, no agent, no profile, no held command, cwd or progress), title "sh", attention 1 (Muted),
+    // status 6, terminals len 1; terminal: view (id 5, title "sh" (in the view since PROTO_VERSION 65), context None, status 6,
+    // no message, no agent, no profile, no held command, cwd or progress), attention 1 (Muted),
     // looking false, busy true; scratch None; desktop: three false bools; truncated (since PROTO_VERSION 24);
     // crash_protection_off None (since PROTO_VERSION 33, last).
     assert_bytes(
         &ServerMsg::Overview(overview.clone()),
-        "25 00 00 00 11 01 07 01 77 00 01 e8 07 00 01 03 01 74 06 01 05 00 06 00 00 00 00 00 00 02 73 68 01 00 01 00 00 00 00 00 00",
+        "25 00 00 00 11 01 07 01 77 00 01 e8 07 00 01 03 01 74 06 01 05 02 73 68 00 06 00 00 00 00 00 00 01 00 01 00 00 00 00 00 00",
     );
     overview.truncated = true;
     assert_bytes(
         &ServerMsg::Overview(overview),
-        "25 00 00 00 11 01 07 01 77 00 01 e8 07 00 01 03 01 74 06 01 05 00 06 00 00 00 00 00 00 02 73 68 01 00 01 00 00 00 00 01 00",
+        "25 00 00 00 11 01 07 01 77 00 01 e8 07 00 01 03 01 74 06 01 05 02 73 68 00 06 00 00 00 00 00 00 01 00 01 00 00 00 00 01 00",
     );
 }
 
@@ -1049,7 +1048,7 @@ fn held_commands_are_pinned() {
     ws.terminals = [term].into();
     assert_bytes(
         &ServerMsg::Workspace(ws),
-        "1a 00 00 00 02 07 00 00 00 00 01 09 00 00 00 00 00 01 04 6d 61 6b 65 00 01 00 01 32 00 00",
+        "1b 00 00 00 02 07 00 00 00 00 01 09 00 00 00 00 00 00 01 04 6d 61 6b 65 00 01 00 01 32 00 00",
     );
 }
 
@@ -1292,10 +1291,7 @@ fn git_tabs_and_requests_have_distinct_encodings() {
         source: Some(TerminalId::from(9)),
         page: GitPageView::Changes,
     };
-    assert_bytes(
-        &tab,
-        "0e 00 00 00 04 00 01 01 02 2f 72 01 09 01 00 00 00 00",
-    );
+    assert_bytes(&tab, "0d 00 00 00 04 00 01 01 02 2f 72 01 09 01 00 00 00");
 }
 
 #[test]

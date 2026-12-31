@@ -215,7 +215,7 @@ pub(super) fn collect<'a>(mirror: &'a Mirror, data: &'a GitSnapshot) -> Vec<Term
                 pane: (leaf_count > 1).then_some((index + 1, leaf_count)),
                 focused_in_tab,
                 root,
-                cwd: focused_in_tab.then_some(tab.cwd.as_deref()).flatten(),
+                cwd: focused_in_tab.then_some(term.cwd.as_deref()).flatten(),
                 scratch_shown: None,
                 is_source: Some(id) == source,
                 busy: mirror.is_busy(id),
