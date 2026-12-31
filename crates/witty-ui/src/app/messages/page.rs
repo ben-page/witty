@@ -5,7 +5,7 @@
 //! The page covers the panes, so it does for its texts what the window does for the panes': it keeps their selection,
 //! copies it, and Escape drops it before Escape closes the sheet.
 //!
-//! `list` holds the conversations and draws them, `talk` draws the chosen one.
+//! `list` holds the conversations and draws them, `naming` names them, `talk` draws the chosen one.
 
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -29,6 +29,7 @@ use crate::selection::CopyTarget;
 use crate::shortcuts::shortcut_pressed;
 
 mod list;
+mod naming;
 mod talk;
 
 /// The list's width beside a conversation, in points.
