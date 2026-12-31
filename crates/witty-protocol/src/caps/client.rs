@@ -504,7 +504,9 @@ pub fn validate_client_msg(msg: &ClientMsg) -> Result<(), CapError> {
         | ClientMsg::ReopenClosed {
             launch: Some(spec), ..
         } => check_launch_spec(spec),
-        ClientMsg::Consent { adapter, .. } => check_launch_str("adapter", adapter),
+        ClientMsg::Consent { adapter, .. } | ClientMsg::SetAgentMessages { adapter, .. } => {
+            check_launch_str("adapter", adapter)
+        }
         // Each text and list field caps itself, and no number or content rule applies: ids, positions, flags,
         // enums, and capped values only.
         ClientMsg::Hello { .. }
@@ -571,6 +573,10 @@ pub fn validate_client_msg(msg: &ClientMsg) -> Result<(), CapError> {
         | ClientMsg::MoveTerminalToNewWindow { .. }
         | ClientMsg::QuickSelect { .. }
         | ClientMsg::LinkAt { .. }
+        | ClientMsg::SubscribeMessages { .. }
+        | ClientMsg::SetPairStopped { .. }
+        | ClientMsg::DiscardMessage { .. }
+        | ClientMsg::SetTerminalMessages { .. }
         | ClientMsg::CloseUnlessRunning(_) => Ok(()),
     }
 }

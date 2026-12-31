@@ -375,6 +375,11 @@ fn read_loop(
             | ClientMsg::AnswerHeld { .. }
             | ClientMsg::MoveTerminalToNewWindow { .. }
             | ClientMsg::QuickSelect { .. }
+            | ClientMsg::SubscribeMessages { .. }
+            | ClientMsg::SetPairStopped { .. }
+            | ClientMsg::DiscardMessage { .. }
+            | ClientMsg::SetTerminalMessages { .. }
+            | ClientMsg::SetAgentMessages { .. }
             | ClientMsg::LinkAt { .. }
             | ClientMsg::Sync { .. }) => router.send(RouterMsg::FromClient(window, other)).is_ok(),
         };

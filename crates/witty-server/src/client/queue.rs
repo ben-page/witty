@@ -337,6 +337,7 @@ impl Outbox {
             | ServerMsg::SearchMatches { .. }
             | ServerMsg::HandedOff
             | ServerMsg::QuickMatches { .. }
+            | ServerMsg::AgentMessages { .. }
             | ServerMsg::Link { .. }
             | ServerMsg::Upgrading
             | ServerMsg::Relaunch { .. }

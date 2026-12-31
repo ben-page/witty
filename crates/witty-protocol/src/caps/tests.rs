@@ -496,6 +496,14 @@ fn widest_terminal_view() -> crate::TerminalView {
             name: widest_name(),
             title: Some(widest_name()),
             session_id: Some(text_at()),
+            messages: crate::MessagesView {
+                count: u32::MAX,
+                state: crate::MessagesStateView::NeedsRestart {
+                    command: text_at(),
+                    other_tab: true,
+                },
+                asking: Some(widest_name()),
+            },
         }),
         profile: Some(widest_name()),
         held_command: Some(text_at()),
@@ -513,6 +521,47 @@ fn framed_len(msg: &ServerMsg) -> usize {
         .expect("one frame");
     assert_eq!(validate_server_msg(&got), Ok(()));
     frame.len() - 4
+}
+
+/// A full part of the feed of messages between agents, every text at its cap, takes a small share of the frame: the
+/// server cuts the feed by count alone.
+#[test]
+fn a_full_part_of_the_message_feed_fits_the_frame() {
+    let party = crate::PartyView {
+        id: u64::MAX,
+        name: widest_name(),
+        agent: widest_name(),
+        term: Some(crate::TerminalId(u64::MAX)),
+    };
+    let message = crate::AgentMessageView {
+        id: u64::MAX,
+        from: party.clone(),
+        to: party,
+        text: text_at(),
+        at_unix_ms: u64::MAX,
+        state: crate::DeliveryView::Failed(crate::UndeliveredView::NotWoken { why: widest_name() }),
+    };
+    let pair = crate::PairView {
+        a: u64::MAX,
+        b: u64::MAX,
+        stopped: true,
+        asking: Some(crate::TerminalId(u64::MAX)),
+    };
+    let kind = crate::KindView {
+        adapter: text_at(),
+        name: widest_name(),
+        on: true,
+    };
+    let len = framed_len(&ServerMsg::AgentMessages {
+        reset: true,
+        messages: crate::WireVec::try_new(vec![message; crate::MAX_MESSAGES_PART])
+            .expect("at the cap"),
+        dropped: crate::WireVec::try_new(vec![u64::MAX; crate::MAX_AGENT_MESSAGES])
+            .expect("at the cap"),
+        pairs: crate::WireVec::try_new(vec![pair; crate::MAX_AGENT_PAIRS]).expect("at the cap"),
+        kinds: crate::WireVec::try_new(vec![kind; crate::MAX_AGENT_KINDS]).expect("at the cap"),
+    });
+    assert!(len < 1024 * 1024, "a part is {len} bytes");
 }
 
 #[test]

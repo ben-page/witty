@@ -348,6 +348,11 @@ impl Router {
             | ClientMsg::MarkAllSeen
             | ClientMsg::MoveTerminalToNewWindow { .. }
             | ClientMsg::QuickSelect { .. }
+            | ClientMsg::SubscribeMessages { .. }
+            | ClientMsg::SetPairStopped { .. }
+            | ClientMsg::DiscardMessage { .. }
+            | ClientMsg::SetTerminalMessages { .. }
+            | ClientMsg::SetAgentMessages { .. }
             | ClientMsg::LinkAt { .. }) => return self.terminal_command(w, other),
         };
         self.apply(fx);
@@ -472,6 +477,11 @@ impl Router {
             // included) before it gets here. The row actions (`Close*`, `RenameTab`, `MoveTab*`, `MoveTerminal*`) are
             // diverted to `row_action` by `is_row_action` before reaching this arm.
             ClientMsg::Sync { .. }
+            | ClientMsg::SubscribeMessages { .. }
+            | ClientMsg::SetPairStopped { .. }
+            | ClientMsg::DiscardMessage { .. }
+            | ClientMsg::SetTerminalMessages { .. }
+            | ClientMsg::SetAgentMessages { .. }
             | ClientMsg::Hello { .. }
             | ClientMsg::Pace { .. }
             | ClientMsg::FrameDone { .. }

@@ -365,6 +365,21 @@ pub enum ServerMsg {
         /// Visible matches in display order.
         matches: WireVec<crate::QuickMatchView, { crate::MAX_QUICK_MATCHES }>,
     },
+    /// Messages between agents, to a window that subscribed ([`ClientMsg::SubscribeMessages`](crate::ClientMsg)):
+    /// everything first, in as many of these as it takes, then only what changes.
+    AgentMessages {
+        /// Everything the window holds from before is void. Set on the first part after each subscription.
+        reset: bool,
+        /// Messages, oldest first. Each replaces the one with its id. The latest view of a party holds for all its
+        /// messages, so when an agent is renamed one of them comes again.
+        messages: WireVec<crate::AgentMessageView, { crate::MAX_MESSAGES_PART }>,
+        /// Messages the server no longer keeps.
+        dropped: WireVec<u64, { crate::MAX_AGENT_MESSAGES }>,
+        /// Every pair that is stopped or asked about; replaces the list before.
+        pairs: WireVec<crate::PairView, { crate::MAX_AGENT_PAIRS }>,
+        /// Every kind of agent that can exchange messages; replaces the list before.
+        kinds: WireVec<crate::KindView, { crate::MAX_AGENT_KINDS }>,
+    },
 }
 
 impl ServerMsg {

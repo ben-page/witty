@@ -100,6 +100,11 @@ pub(super) fn is_row_action(msg: &ClientMsg) -> bool {
         | ClientMsg::RaiseWorkspace { .. }
         | ClientMsg::AnswerHeld { .. }
         | ClientMsg::QuickSelect { .. }
+        | ClientMsg::SubscribeMessages { .. }
+        | ClientMsg::SetPairStopped { .. }
+        | ClientMsg::DiscardMessage { .. }
+        | ClientMsg::SetTerminalMessages { .. }
+        | ClientMsg::SetAgentMessages { .. }
         | ClientMsg::LinkAt { .. } => false,
     }
 }

@@ -610,6 +610,42 @@ pub enum ClientMsg {
         /// Copy-only patterns. Compile outside the terminal lock.
         patterns: crate::QuickExpressions,
     },
+    /// Start (or stop) receiving [`ServerMsg::AgentMessages`](crate::ServerMsg::AgentMessages). Each start sends
+    /// everything again. A new connection is not subscribed.
+    SubscribeMessages {
+        /// Whether to receive them.
+        on: bool,
+    },
+    /// Stop two agents from exchanging messages, or let them go on. What is stopped here is allowed again only here;
+    /// letting them go on also starts their count again.
+    SetPairStopped {
+        /// One party.
+        a: u64,
+        /// The other.
+        b: u64,
+        /// Whether they are stopped.
+        stopped: bool,
+    },
+    /// Discard an unread message. Its sender is not told.
+    DiscardMessage {
+        /// The message.
+        id: u64,
+    },
+    /// Turn messages on or off for the agent in one terminal.
+    SetTerminalMessages {
+        /// The terminal.
+        term: TerminalId,
+        /// Whether it takes part.
+        on: bool,
+    },
+    /// Turn messages on or off for one kind of agent. The answer is what the next
+    /// [`KindView`](crate::KindView) says.
+    SetAgentMessages {
+        /// Adapter id (at most 64 bytes).
+        adapter: WireText<MAX_AGENT_ID>,
+        /// Whether they take part.
+        on: bool,
+    },
 }
 
 /// A tab-scoped arrangement action.

@@ -23,6 +23,10 @@ use witty_protocol::{
     WindowId, WindowModeView, WireText, WorkspaceId, WorkspaceSummary, WorkspaceTarget,
     WorkspaceView,
 };
+use witty_protocol::{
+    AgentMessageView, DeliveryView, KindView, MessagesStateView, MessagesView, PairView, PartyView,
+    UndeliveredView,
+};
 
 /// An enum's index table and its samples.
 pub struct WireEnum<T> {
@@ -112,6 +116,22 @@ fn attach(to: AttachTo, launch: Option<LaunchSpec>) -> ClientMsg {
     }
 }
 
+/// Builds a [`WireEnum`] from `("Name", index, pattern => sample)` rows, one per variant; the patterns make its
+/// [`Labels`].
+macro_rules! wire_enum {
+    ($fn_name:ident, $ty:ty, [$(($variant:literal, $index:literal, $pat:pat => $sample:expr)),+ $(,)?]) => {
+        #[doc = concat!("`", stringify!($ty), "`: one sample per variant.")]
+        pub fn $fn_name() -> WireEnum<$ty> {
+            WireEnum {
+                name: stringify!($ty),
+                pins: &[$(($variant, $index)),+],
+                samples: vec![$(($variant, $sample)),+],
+                labels: labels!($ty, [$($pat => $variant),+]),
+            }
+        }
+    };
+}
+
 fn terminal_view() -> TerminalView {
     let mut context = ContextView::default();
     context.repo = witty_protocol::WirePath::new("/r/.git").expect("fits");
@@ -124,6 +144,11 @@ fn terminal_view() -> TerminalView {
     agent.icon = Some([[1, 2, 3, 4]; 8]);
     agent.title = Some(witty_protocol::WireName::cut("fix the bug"));
     agent.session_id = Some(witty_protocol::WireText::cut("s-1"));
+    agent.messages = MessagesView {
+        count: 3,
+        state: MessagesStateView::On,
+        asking: Some(witty_protocol::WireName::cut("Level map")),
+    };
     let mut view = TerminalView::default();
     view.id = term(3);
     view.context = Some(context);
@@ -873,6 +898,33 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
                 top: at(4, 3),
             },
         ),
+        (
+            "SubscribeMessages",
+            ClientMsg::SubscribeMessages { on: true },
+        ),
+        (
+            "SetPairStopped",
+            ClientMsg::SetPairStopped {
+                a: 1,
+                b: 2,
+                stopped: true,
+            },
+        ),
+        ("DiscardMessage", ClientMsg::DiscardMessage { id: 7 }),
+        (
+            "SetTerminalMessages",
+            ClientMsg::SetTerminalMessages {
+                term: term(1),
+                on: false,
+            },
+        ),
+        (
+            "SetAgentMessages",
+            ClientMsg::SetAgentMessages {
+                adapter: WireText::cut("codex"),
+                on: true,
+            },
+        ),
         m(
             "ScrollToTop",
             ClientMsg::ScrollToTop {
@@ -963,6 +1015,11 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
             ("ScrollToTop", 76),
             ("DropPaths", 77),
             ("QuickSelect", 78),
+            ("SubscribeMessages", 79),
+            ("SetPairStopped", 80),
+            ("DiscardMessage", 81),
+            ("SetTerminalMessages", 82),
+            ("SetAgentMessages", 83),
         ],
         samples,
         labels: labels!(
@@ -1047,10 +1104,114 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
                 ClientMsg::ScrollToTop { .. } => "ScrollToTop",
                 ClientMsg::DropPaths { .. } => "DropPaths",
                 ClientMsg::QuickSelect { .. } => "QuickSelect",
+                ClientMsg::SubscribeMessages { .. } => "SubscribeMessages",
+                ClientMsg::SetPairStopped { .. } => "SetPairStopped",
+                ClientMsg::DiscardMessage { .. } => "DiscardMessage",
+                ClientMsg::SetTerminalMessages { .. } => "SetTerminalMessages",
+                ClientMsg::SetAgentMessages { .. } => "SetAgentMessages",
             ]
         ),
     }
 }
+
+/// A message between two agents, one of them gone, with every list filled.
+fn agent_messages() -> ServerMsg {
+    let party = |id, name, term| PartyView {
+        id,
+        name: witty_protocol::WireName::cut(name),
+        agent: witty_protocol::WireName::cut("Codex"),
+        term,
+    };
+    ServerMsg::AgentMessages {
+        reset: true,
+        messages: [AgentMessageView {
+            id: 7,
+            from: party(1, "Encounters", Some(term(1))),
+            to: party(2, "Level map", None),
+            text: WireText::cut("rows first?"),
+            at_unix_ms: 1_700_000_000_000,
+            state: DeliveryView::Failed(UndeliveredView::Closed),
+        }]
+        .into(),
+        dropped: [3].into(),
+        pairs: [PairView {
+            a: 1,
+            b: 2,
+            stopped: true,
+            asking: Some(term(1)),
+        }]
+        .into(),
+        kinds: [KindView {
+            adapter: WireText::cut("codex"),
+            name: witty_protocol::WireName::cut("Codex"),
+            on: true,
+        }]
+        .into(),
+    }
+}
+
+wire_enum!(
+    delivery_view,
+    DeliveryView,
+    [
+        ("NotSent", 0, DeliveryView::NotSent => DeliveryView::NotSent),
+        ("Waiting", 1, DeliveryView::Waiting => DeliveryView::Waiting),
+        ("Notified", 2, DeliveryView::Notified => DeliveryView::Notified),
+        ("Read", 3, DeliveryView::Read => DeliveryView::Read),
+        (
+            "Failed",
+            4,
+            DeliveryView::Failed(_) => DeliveryView::Failed(UndeliveredView::Discarded)
+        ),
+    ]
+);
+
+wire_enum!(
+    undelivered_view,
+    UndeliveredView,
+    [
+        ("Closed", 0, UndeliveredView::Closed => UndeliveredView::Closed),
+        (
+            "SessionChanged",
+            1,
+            UndeliveredView::SessionChanged => UndeliveredView::SessionChanged
+        ),
+        ("Discarded", 2, UndeliveredView::Discarded => UndeliveredView::Discarded),
+        ("NotAllowed", 3, UndeliveredView::NotAllowed => UndeliveredView::NotAllowed),
+        (
+            "NotWoken",
+            4,
+            UndeliveredView::NotWoken { .. } => UndeliveredView::NotWoken {
+                why: witty_protocol::WireName::cut("no such thread"),
+            }
+        ),
+    ]
+);
+
+wire_enum!(
+    messages_state_view,
+    MessagesStateView,
+    [
+        ("Off", 0, MessagesStateView::Off => MessagesStateView::Off),
+        ("On", 1, MessagesStateView::On => MessagesStateView::On),
+        ("TurnedOff", 2, MessagesStateView::TurnedOff => MessagesStateView::TurnedOff),
+        (
+            "NeedsRestart",
+            3,
+            MessagesStateView::NeedsRestart { .. } => MessagesStateView::NeedsRestart {
+                command: WireText::cut("codex resume u-1"),
+                other_tab: true,
+            }
+        ),
+        (
+            "NotYet",
+            4,
+            MessagesStateView::NotYet { .. } => MessagesStateView::NotYet {
+                why: WireText::cut("no session yet"),
+            }
+        ),
+    ]
+);
 
 /// `ServerMsg`: every server message.
 #[allow(clippy::too_many_lines)]
@@ -1390,6 +1551,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
                 text: WireText::cut("hi"),
             },
         ),
+        ("AgentMessages", agent_messages()),
     ];
     WireEnum {
         name: "ServerMsg",
@@ -1439,6 +1601,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
             ("ClipboardQuestion", 42),
             ("ClipboardWrite", 43),
             ("QuickMatches", 44),
+            ("AgentMessages", 45),
         ],
         samples,
         labels: labels!(
@@ -1489,25 +1652,10 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
                 ServerMsg::ClipboardQuestion { .. } => "ClipboardQuestion",
                 ServerMsg::ClipboardWrite { .. } => "ClipboardWrite",
                 ServerMsg::QuickMatches { .. } => "QuickMatches",
+                ServerMsg::AgentMessages { .. } => "AgentMessages",
             ]
         ),
     }
-}
-
-/// Builds a [`WireEnum`] from `("Name", index, pattern => sample)` rows, one per variant; the patterns make its
-/// [`Labels`].
-macro_rules! wire_enum {
-    ($fn_name:ident, $ty:ty, [$(($variant:literal, $index:literal, $pat:pat => $sample:expr)),+ $(,)?]) => {
-        #[doc = concat!("`", stringify!($ty), "`: one sample per variant.")]
-        pub fn $fn_name() -> WireEnum<$ty> {
-            WireEnum {
-                name: stringify!($ty),
-                pins: &[$(($variant, $index)),+],
-                samples: vec![$(($variant, $sample)),+],
-                labels: labels!($ty, [$($pat => $variant),+]),
-            }
-        }
-    };
 }
 
 wire_enum!(

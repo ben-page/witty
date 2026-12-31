@@ -467,3 +467,123 @@ fn a_link_target_over_the_wire_cap_is_dropped() {
     assert!(link_target_view(file(crate::MAX_LINK_BYTES)).is_some());
     assert_eq!(link_target_view(file(crate::MAX_LINK_BYTES + 1)), None);
 }
+
+/// `Encounters` in terminal 1 wrote to `Level map` in terminal 2; the text and both names hold what a row must not.
+fn mailbox() -> witty_core::messaging::Mailbox {
+    use witty_core::messaging::{Mailbox, SeenAgent};
+    let mut m = Mailbox::new(6);
+    let [a, b] = [(1, "Enc\u{202e}ounters"), (2, "Level\nmap")].map(|(t, name)| {
+        let seen = SeenAgent {
+            adapter: AdapterId::new("codex").expect("adapter id"),
+            agent_name: "Codex".into(),
+            name: name.into(),
+            tab_name: None,
+            session: None,
+            process: None,
+            terminal: witty_core::TerminalId::from(t),
+        };
+        m.agent_seen(seen, witty_core::UnixMillis(1))
+    });
+    m.send(
+        a,
+        b,
+        "rows\u{202e}\r\nfirst?".into(),
+        witty_core::UnixMillis(5),
+    )
+    .expect("sent");
+    m
+}
+
+#[test]
+fn a_message_between_agents_reaches_the_wire_clean() {
+    let m = mailbox();
+    let view = message_view(&m, &m.messages()[0]);
+    let party = |id, name, term| crate::PartyView {
+        id,
+        name: WireName::cut(name),
+        agent: WireName::cut("Codex"),
+        term: Some(TerminalId(term)),
+    };
+    assert_eq!(
+        view,
+        crate::AgentMessageView {
+            id: 1,
+            from: party(1, "Encounters", 1),
+            to: party(2, "Level map", 2),
+            text: WireText::cut("rows\nfirst?"),
+            at_unix_ms: 5,
+            state: crate::DeliveryView::Waiting,
+        }
+    );
+}
+
+#[test]
+fn a_message_from_witty_has_party_zero() {
+    let mut m = mailbox();
+    m.terminal_closed(witty_core::TerminalId::from(2), witty_core::UnixMillis(9));
+    let notice = m.messages().last().expect("a notice");
+    let view = message_view(&m, notice);
+    assert_eq!((view.from.id, view.from.name.as_str()), (0, "Witty"));
+    assert_eq!((view.from.agent.as_str(), view.from.term), ("", None));
+    assert_eq!(view.to.id, 1);
+    // The closed one is still named, without a terminal.
+    let first = message_view(&m, &m.messages()[0]);
+    assert_eq!((first.to.name.as_str(), first.to.term), ("Level map", None));
+    assert_eq!(
+        first.state,
+        crate::DeliveryView::Failed(crate::UndeliveredView::Closed)
+    );
+}
+
+/// The user's No and a sender that left are one state in core, so the wire names neither.
+#[test]
+fn every_delivery_state_reaches_the_wire() {
+    use crate::{DeliveryView, UndeliveredView};
+    use witty_core::messaging::{Delivery, Undelivered};
+    for (core, wire) in [
+        (Undelivered::Closed, UndeliveredView::Closed),
+        (Undelivered::SessionChanged, UndeliveredView::SessionChanged),
+        (Undelivered::Discarded, UndeliveredView::Discarded),
+        (Undelivered::UserStopped, UndeliveredView::NotAllowed),
+        (
+            Undelivered::Wake("no such thread".into()),
+            UndeliveredView::NotWoken {
+                why: WireName::cut("no such thread"),
+            },
+        ),
+    ] {
+        assert_eq!(
+            DeliveryView::from(&Delivery::Failed(core)),
+            DeliveryView::Failed(wire)
+        );
+    }
+    for (core, wire) in [
+        (Delivery::NotSent, DeliveryView::NotSent),
+        (Delivery::Waiting, DeliveryView::Waiting),
+        (Delivery::Notified, DeliveryView::Notified),
+        (Delivery::Read, DeliveryView::Read),
+    ] {
+        assert_eq!(DeliveryView::from(&core), wire);
+    }
+}
+
+#[test]
+fn a_terminal_that_asks_needs_the_user_whatever_its_status() {
+    let mut view = TerminalView::default();
+    view.status = StatusView::Working;
+    assert!(!view.needs_user());
+    view.agent = Some(AgentView::default());
+    assert!(!view.needs_user());
+    if let Some(a) = &mut view.agent {
+        a.messages.asking = Some(WireName::cut("Level map"));
+    }
+    assert!(view.needs_user());
+    assert_eq!(view.asking().map(WireName::as_str), Some("Level map"));
+    view.agent = None;
+    view.status = StatusView::NeedsYou;
+    assert!(view.needs_user());
+    assert_eq!(
+        crate::asks_line("Level map"),
+        "Asks: keep messaging Level map?"
+    );
+}

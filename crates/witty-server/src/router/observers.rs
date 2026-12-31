@@ -188,6 +188,11 @@ impl Router {
             | ClientMsg::AnswerHeld { .. }
             | ClientMsg::MoveTerminalToNewWindow { .. }
             | ClientMsg::QuickSelect { .. }
+            | ClientMsg::SubscribeMessages { .. }
+            | ClientMsg::SetPairStopped { .. }
+            | ClientMsg::DiscardMessage { .. }
+            | ClientMsg::SetTerminalMessages { .. }
+            | ClientMsg::SetAgentMessages { .. }
             | ClientMsg::LinkAt { .. }) => {
                 if tray.is_none() {
                     self.empty_window_command(w, msg);
@@ -302,6 +307,11 @@ impl Router {
             | ClientMsg::AnswerHeld { .. }
             | ClientMsg::MoveTerminalToNewWindow { .. }
             | ClientMsg::QuickSelect { .. }
+            | ClientMsg::SubscribeMessages { .. }
+            | ClientMsg::SetPairStopped { .. }
+            | ClientMsg::DiscardMessage { .. }
+            | ClientMsg::SetTerminalMessages { .. }
+            | ClientMsg::SetAgentMessages { .. }
             | ClientMsg::LinkAt { .. }
             | ClientMsg::Sync { .. }) => {
                 if is_row_action(&msg) {

@@ -100,7 +100,7 @@ fn proto_version_is_65() {
             icon: Some([[1, 2, 3, 4]; 8]),
             ..Default::default()
         },
-        "25 00 00 00 00 00 00 00 01 01 02 03 04 01 02 03 04 01 02 03 04 01 02 03 04 01 02 03 04 01 02 03 04 01 02 03 04 01 02 03 04",
+        "28 00 00 00 00 00 00 00 01 01 02 03 04 01 02 03 04 01 02 03 04 01 02 03 04 01 02 03 04 01 02 03 04 01 02 03 04 01 02 03 04 00 00 00",
     );
     assert_bytes(
         &ClientMsg::CreateWorkspaceIn {
@@ -1627,4 +1627,86 @@ fn terminal_progress_states_are_pinned() {
     assert_bytes(&ProgressView::Running(None), "02 00 00 00 00 00");
     assert_bytes(&ProgressView::Paused(Some(0)), "03 00 00 00 01 01 00");
     assert_bytes(&ProgressView::Error(None), "02 00 00 00 02 00");
+}
+
+#[test]
+fn messages_between_agents_are_pinned() {
+    use witty_protocol::{
+        AgentMessageView, DeliveryView, KindView, MessagesStateView, MessagesView, PairView,
+        PartyView, UndeliveredView,
+    };
+    let term = TerminalId(7);
+    assert_bytes(
+        &ClientMsg::SubscribeMessages { on: true },
+        "02 00 00 00 4f 01",
+    );
+    assert_bytes(
+        &ClientMsg::SetPairStopped {
+            a: 1,
+            b: 2,
+            stopped: true,
+        },
+        "04 00 00 00 50 01 02 01",
+    );
+    assert_bytes(&ClientMsg::DiscardMessage { id: 9 }, "02 00 00 00 51 09");
+    assert_bytes(
+        &ClientMsg::SetTerminalMessages { term, on: false },
+        "03 00 00 00 52 07 00",
+    );
+    assert_bytes(
+        &ClientMsg::SetAgentMessages {
+            adapter: WireText::cut("c"),
+            on: true,
+        },
+        "04 00 00 00 53 01 63 01",
+    );
+    let party = |id, name, term| PartyView {
+        id,
+        name: WireName::cut(name),
+        agent: WireName::cut("C"),
+        term,
+    };
+    let feed = ServerMsg::AgentMessages {
+        reset: true,
+        messages: [AgentMessageView {
+            id: 9,
+            from: party(1, "A", Some(term)),
+            to: party(2, "B", None),
+            text: WireText::cut("hi"),
+            at_unix_ms: 5,
+            state: DeliveryView::Failed(UndeliveredView::NotAllowed),
+        }]
+        .into(),
+        dropped: [3].into(),
+        pairs: [PairView {
+            a: 1,
+            b: 2,
+            stopped: false,
+            asking: Some(term),
+        }]
+        .into(),
+        kinds: [KindView {
+            adapter: WireText::cut("c"),
+            name: WireName::cut("C"),
+            on: true,
+        }]
+        .into(),
+    };
+    assert_bytes(
+        &feed,
+        "25 00 00 00 2d 01 01 09 01 01 41 01 43 01 07 02 01 42 01 43 00 02 68 69 05 04 03 01 03 01 01 02 00 01 07 01 01 63 01 43 01",
+    );
+    let messages = MessagesView {
+        count: 2,
+        state: MessagesStateView::NotYet {
+            why: WireText::cut("w"),
+        },
+        asking: Some(WireName::cut("B")),
+    };
+    assert_bytes(&messages, "07 00 00 00 02 04 01 77 01 01 42");
+    let restart = MessagesStateView::NeedsRestart {
+        command: WireText::cut("x"),
+        other_tab: true,
+    };
+    assert_bytes(&restart, "04 00 00 00 03 01 78 01");
 }

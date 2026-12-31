@@ -25,7 +25,7 @@ mod upkeep;
 
 pub use message::{
     AgentMessage, Answer, Delivery, MessageId, Question, QuestionId, SendError, SendOutcome,
-    Sender, Undelivered,
+    Sender, Undelivered, shown_text,
 };
 pub use pair::{Pair, PairStop};
 pub use party::{AgentProcess, Party, PartyId, SeenAgent, clean_name};

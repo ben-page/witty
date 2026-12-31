@@ -164,6 +164,7 @@ fn read_loop(
             | ServerMsg::WittyMode { .. }
             | ServerMsg::SearchMatches { .. }
             | ServerMsg::QuickMatches { .. }
+            | ServerMsg::AgentMessages { .. }
             | ServerMsg::HandedOff
             | ServerMsg::Link { .. }
             | ServerMsg::Upgrading

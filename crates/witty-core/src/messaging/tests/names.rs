@@ -223,3 +223,26 @@ fn a_terminal_turned_off_stays_off_for_its_next_agent() {
     assert_ne!(next, b);
     assert_eq!(send(&mut m, a, next), Err(SendError::TurnedOff));
 }
+
+#[test]
+fn a_shown_text_holds_nothing_that_changes_how_it_reads() {
+    for plain in ["", "one\n\ttwo", "héllo 日本 👩\u{200d}💻"] {
+        assert!(
+            matches!(shown_text(plain), std::borrow::Cow::Borrowed(t) if t == plain),
+            "{plain:?}"
+        );
+    }
+    for (raw, shown) in [
+        ("a\r\nb\rc", "a\nb\nc"),
+        ("a\u{2028}b\u{2029}c", "a\nb\nc"),
+        ("\u{1b}[31mred\u{7}\0", "[31mred"),
+        (
+            "pay\u{202e}lla\u{202c} \u{2066}x\u{2069}\u{200f}",
+            "paylla x",
+        ),
+        ("hid\u{200b}den\u{feff}\u{e0041}\u{85}", "hidden"),
+    ] {
+        assert_eq!(shown_text(raw), shown, "{raw:?}");
+        assert!(shown_text(raw).len() <= raw.len());
+    }
+}

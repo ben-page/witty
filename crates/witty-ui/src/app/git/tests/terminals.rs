@@ -79,6 +79,7 @@ fn rich_agent_terminal(id: u64) -> TerminalView {
             title: Some(WireName::cut("Polish Terminals UX")),
             session_id: Some(WireText::cut("sess-9a8b7c")),
             icon: Some(SAMPLE_ICON),
+            messages: witty_protocol::MessagesView::default(),
         }),
         profile: Some(WireName::cut("Agent")),
         cwd: None,

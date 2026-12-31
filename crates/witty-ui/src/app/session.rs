@@ -306,6 +306,8 @@ impl ClientApp {
             // the ends, which arrive as `Incoming::End`, and `Exiting`, its flag); and a program's notification is
             // the tray's to show.
             ServerMsg::Welcome { .. }
+            // No page shows messages between agents, so no window subscribes.
+            | ServerMsg::AgentMessages { .. }
             | ServerMsg::Incompatible { .. }
             | ServerMsg::WindowClosed
             | ServerMsg::HandedOff

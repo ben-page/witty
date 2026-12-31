@@ -4,6 +4,7 @@
 //! `From` conversions exist both ways. Both peers are built from this workspace, so the types are exhaustive: a
 //! match on a wire enum names every variant, and a new variant is a compile error wherever one is matched.
 
+mod agent_messages;
 mod client;
 mod git;
 mod ids;
@@ -13,6 +14,11 @@ mod server;
 mod term;
 mod views;
 
+pub use agent_messages::{
+    AgentMessageView, DeliveryView, KindView, MAX_AGENT_KINDS, MAX_AGENT_MESSAGES, MAX_AGENT_PAIRS,
+    MAX_MESSAGE_TEXT, MAX_MESSAGES_PART, MAX_NOT_YET, MAX_RESTART_COMMAND, MessagesStateView,
+    MessagesView, PairView, PartyView, UndeliveredView, asks_line,
+};
 pub use client::{BroadcastChoice, BroadcastInput, ClientMsg, LayoutLaunch, PaneAction, PaneLayer};
 pub use git::{
     GitAnswer, GitCommit, GitFile, GitOpen, GitOperationView, GitPageView, GitQuery, GitRefKind,

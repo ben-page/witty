@@ -1,8 +1,10 @@
 //! A message, how far it has come, and what a send can answer.
 
+use std::borrow::Cow;
 use std::fmt::Write as _;
 
 use super::PartyId;
+use crate::activation_token::is_format;
 use crate::time::UnixMillis;
 
 /// Defines an id shown to agents as a letter and a number, like `a12`.
@@ -142,6 +144,33 @@ pub struct AgentMessage {
     pub reply_to: Option<MessageId>,
     /// How far it has come.
     pub state: Delivery,
+}
+
+/// Whether `c` can hide text or change how the text around it reads. The two joiners stay: letters and emoji need them.
+fn misleads(c: char) -> bool {
+    (c.is_control() && !matches!(c, '\n' | '\t'))
+        || matches!(c, '\u{2028}' | '\u{2029}')
+        || (is_format(c) && !matches!(c, '\u{200c}' | '\u{200d}'))
+}
+
+/// A message's text for the user to read: its lines, without control characters and without characters that hide text or
+/// turn its direction. Never longer than `raw`. The receiver still gets the text as it was sent.
+#[must_use]
+pub fn shown_text(raw: &str) -> Cow<'_, str> {
+    if !raw.contains(misleads) {
+        return Cow::Borrowed(raw);
+    }
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\r' if chars.peek() == Some(&'\n') => {}
+            '\r' | '\u{2028}' | '\u{2029}' => out.push('\n'),
+            c if misleads(c) => {}
+            c => out.push(c),
+        }
+    }
+    Cow::Owned(out)
 }
 
 /// What became of an accepted send.

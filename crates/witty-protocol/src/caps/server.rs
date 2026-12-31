@@ -197,6 +197,7 @@ pub fn validate_server_msg(msg: &ServerMsg) -> Result<(), CapError> {
         | ServerMsg::HostingResult { .. }
         | ServerMsg::ClipboardQuestion { .. }
         | ServerMsg::ClipboardWrite { .. }
+        | ServerMsg::AgentMessages { .. }
         | ServerMsg::Placed { .. } => Ok(()),
     }
 }

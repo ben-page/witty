@@ -54,6 +54,11 @@ fn terminal_view(id: u64) -> TerminalView {
             icon: Some([[1, 2, 3, 4]; 8]),
             title: Some(witty_protocol::WireName::cut("fixing")),
             session_id: Some(witty_protocol::WireText::cut("s1")),
+            messages: witty_protocol::MessagesView {
+                count: 2,
+                state: witty_protocol::MessagesStateView::On,
+                asking: Some(witty_protocol::WireName::cut("Level map")),
+            },
         }),
         profile: Some(witty_protocol::WireName::cut("Claude Code here")),
         cwd: None,

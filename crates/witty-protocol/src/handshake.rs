@@ -173,6 +173,7 @@ where
         | ServerMsg::HostingResult { .. }
         | ServerMsg::ClipboardQuestion { .. }
         | ServerMsg::ClipboardWrite { .. }
+        | ServerMsg::AgentMessages { .. }
         | ServerMsg::Placed { .. } => Err(HandshakeError::NotWelcome),
     }
 }

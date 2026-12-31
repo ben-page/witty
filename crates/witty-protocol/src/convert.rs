@@ -17,6 +17,8 @@
 //!   [`MAX_ARG`](crate::MAX_ARG) bytes gives no context, since a cut path names another folder)
 //! - `AgentInfo` to `AgentView`, `ActivityEntry` to `ActivityEntryView`, `SessionRecord` to `SessionView`
 //!   ([`session_views`] for a list), [`notification_view`] (a terminal's `TerminalNotification`)
+//! - [`party_view`] and [`message_view`]: an agent that exchanges messages, and one message; `Delivery` to
+//!   `DeliveryView`
 //! - [`profile_name`]: a profile name for the wire, or `None` (never cut)
 //! - `LaunchSpec` to `Launch`; its agent id goes through [`adapter_id`], so an id core rejects leaves the launch
 //!   with no agent
@@ -29,6 +31,7 @@
 
 pub(crate) mod git;
 pub mod hosting;
+mod messages;
 
 use witty_core::{
     ActivityEntry, AdapterId, AgentInfo, Attention, Branch, ConsentChoiceCore, EntryState, Launch,
@@ -40,8 +43,9 @@ use crate::{
     ActivityEntryView, AgentView, AttentionView, BranchView, ConsentChoice, ContextView,
     EntryStateView, LaunchSpec, LayoutError, LayoutNode, LayoutView, LinkTargetView, MAX_AGENT_ID,
     MAX_CLOSED_SESSIONS, MAX_COMMAND, MAX_LAYOUT_DEPTH, MAX_NOTIFY_BODY, MAX_NOTIFY_TITLE,
-    NotificationView, NotifySourceView, OccasionView, SessionView, SplitDir, StatusView,
-    TerminalId, UrgencyView, WireChars, WireName, WirePath, WireText, WireVec, WorkspaceTarget,
+    MessagesView, NotificationView, NotifySourceView, OccasionView, SessionView, SplitDir,
+    StatusView, TerminalId, UrgencyView, WireChars, WireName, WirePath, WireText, WireVec,
+    WorkspaceTarget,
 };
 
 // A layout the server builds (at most `MAX_SPLIT_DEPTH` deep) always passes the wire's depth check.
@@ -57,6 +61,8 @@ const _: () = assert!(
 );
 // The Recently closed list is never longer than the wire's list.
 const _: () = assert!(witty_core::RECENTLY_CLOSED_CAP <= MAX_CLOSED_SESSIONS);
+
+pub use messages::{message_view, party_view};
 
 #[cfg(test)]
 mod tests;
@@ -376,7 +382,7 @@ pub fn context_view(ctx: &TerminalContext) -> Option<ContextView> {
 }
 
 impl From<&AgentInfo> for AgentView {
-    /// A detected agent on the wire.
+    /// A detected agent on the wire. What it has to do with messages is not in `a`: the server fills it in.
     fn from(a: &AgentInfo) -> Self {
         Self {
             adapter: WireText::cut(a.adapter.as_str()),
@@ -388,6 +394,7 @@ impl From<&AgentInfo> for AgentView {
                 .session
                 .as_ref()
                 .and_then(|s| WireText::try_new(s.as_str()).ok()),
+            messages: MessagesView::default(),
         }
     }
 }

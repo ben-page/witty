@@ -124,6 +124,7 @@ fn command_terminal(msg: &ClientMsg) -> Option<TerminalId> {
         | ClientMsg::Preview { term: Some(term) }
         | ClientMsg::Reveal { term, .. }
         | ClientMsg::SetAttention { term, .. }
+        | ClientMsg::SetTerminalMessages { term, .. }
         | ClientMsg::Key { term, .. }
         | ClientMsg::Text { term, .. }
         | ClientMsg::FocusReport { term, .. }
@@ -196,6 +197,10 @@ fn command_terminal(msg: &ClientMsg) -> Option<TerminalId> {
         | ClientMsg::MarkAllSeen
         | ClientMsg::EndWorkspace { .. }
         | ClientMsg::RaiseWorkspace { .. }
+        | ClientMsg::SubscribeMessages { .. }
+        | ClientMsg::SetPairStopped { .. }
+        | ClientMsg::DiscardMessage { .. }
+        | ClientMsg::SetAgentMessages { .. }
         | ClientMsg::Sync { .. } => return None,
     };
     Some(term.into())
@@ -204,7 +209,7 @@ fn command_terminal(msg: &ClientMsg) -> Option<TerminalId> {
 /// `w`, for a command whose handler checks that window `w` can reach the
 /// terminal it names (`owned`, `shown_to` or `Reach::*`). `None` for the
 /// commands that name a terminal in any workspace by design (a row's
-/// `CloseTerminal` or `CloseUnlessRunning`, `SetAttention`, `Reveal`, `Preview`)
+/// `CloseTerminal` or `CloseUnlessRunning`, `SetAttention`, `SetTerminalMessages`, `Reveal`, `Preview`)
 /// or act on the window's workspace through the model (`Focus`,
 /// `PromotePane`): their panics keep
 /// the blame on the named terminal.
@@ -288,6 +293,11 @@ fn command_window(msg: &ClientMsg, w: WindowId) -> Option<WindowId> {
         | ClientMsg::EndWorkspace { .. }
         | ClientMsg::RaiseWorkspace { .. }
         | ClientMsg::MoveTerminalToNewWindow { .. }
+        | ClientMsg::SubscribeMessages { .. }
+        | ClientMsg::SetPairStopped { .. }
+        | ClientMsg::DiscardMessage { .. }
+        | ClientMsg::SetTerminalMessages { .. }
+        | ClientMsg::SetAgentMessages { .. }
         | ClientMsg::Sync { .. } => None,
     }
 }

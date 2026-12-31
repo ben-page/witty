@@ -3,9 +3,9 @@
 use crate::{
     MAX_AGENT_ID, MAX_AGENT_SESSION_ID, MAX_COMMAND, MAX_CONSENT_SUMMARY, MAX_CONSENT_TEXT,
     MAX_LINK_BYTES, MAX_LINK_RANGES, MAX_NOTIFY_BODY, MAX_NOTIFY_TITLE, MAX_OVERVIEW_TERMINALS,
-    MAX_STATUS_MSG, MAX_WORKSPACE_TABS, MAX_WORKSPACE_TERMINALS, MAX_WORKSPACES, PosRange,
-    SessionId, TabId, TerminalId, WindowId, WireChars, WireName, WirePath, WireText, WireVec,
-    WorkspaceId,
+    MAX_STATUS_MSG, MAX_WORKSPACE_TABS, MAX_WORKSPACE_TERMINALS, MAX_WORKSPACES, MessagesView,
+    PosRange, SessionId, TabId, TerminalId, WindowId, WireChars, WireName, WirePath, WireText,
+    WireVec, WorkspaceId,
 };
 use serde::{Deserialize, Serialize};
 
@@ -243,6 +243,8 @@ pub struct AgentView {
     pub session_id: Option<WireText<MAX_AGENT_SESSION_ID>>,
     /// Optional monochrome strokes in the format of [`witty_core::AgentIcon`].
     pub icon: Option<[[u8; 4]; 8]>,
+    /// Its messages with other agents.
+    pub messages: MessagesView,
 }
 
 /// How an activity entry ended.
@@ -413,6 +415,20 @@ pub struct OverviewTerminal {
 #[must_use]
 pub fn needs_user(status: StatusView, asking: bool) -> bool {
     status == StatusView::NeedsYou || asking
+}
+
+impl TerminalView {
+    /// The agent the user is asked about here: whether this terminal's agent may go on exchanging messages with it.
+    #[must_use]
+    pub fn asking(&self) -> Option<&WireName> {
+        self.agent.as_ref()?.messages.asking.as_ref()
+    }
+
+    /// Whether the terminal needs the user ([`needs_user`]).
+    #[must_use]
+    pub fn needs_user(&self) -> bool {
+        needs_user(self.status, self.asking().is_some())
+    }
 }
 
 /// One tab in the Overview.
