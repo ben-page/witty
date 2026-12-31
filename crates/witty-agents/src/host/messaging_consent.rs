@@ -34,6 +34,8 @@ const SETUP_LIMIT: Duration = Duration::from_secs(30);
 pub(super) struct Question {
     /// Its number, which the answer names.
     number: u64,
+    /// Witty asks without being asked to.
+    by_itself: bool,
     pub(super) setup: Setup,
     /// The settings file as it was, if one changes.
     pub(super) shown: Option<FileStamp>,
@@ -217,6 +219,7 @@ impl HostThread {
             a.id.clone(),
             Question {
                 number,
+                by_itself: matches!(ask, AskedIn::Terminal(_)),
                 setup,
                 shown,
                 users_rules,
@@ -313,8 +316,11 @@ impl HostThread {
             .get(id)
             .is_some_and(|q| q.number == number)
         {
-            self.messages.questions.remove(id);
-            self.messages.offered.remove(id);
+            let question = self.messages.questions.remove(id);
+            // One that the user asked for is no offer, and brings none back.
+            if question.is_some_and(|q| q.by_itself) {
+                self.messages.offered.remove(id);
+            }
             self.go_on(id);
         }
     }

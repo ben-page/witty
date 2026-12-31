@@ -3,7 +3,7 @@
 use std::fs;
 
 use witty_agents::AgentCmd;
-use witty_core::{ConsentChoiceCore, ConsentState, MessagingAnswer, ServerEntry};
+use witty_core::{AskedIn, ConsentChoiceCore, ConsentState, MessagingAnswer, ServerEntry};
 
 use super::rig::*;
 use super::vendors::*;
@@ -262,4 +262,47 @@ fn what_no_window_could_show_is_asked_in_the_first_that_can() {
         shown(&r, 1);
         assert!(!r.host.barrier().iter().any(is_asked));
     }
+}
+
+/// They said "Not now" to the offer. That they looked at the question once more does not bring it back.
+#[test]
+fn a_question_the_user_asked_for_is_no_offer_that_was_missed() {
+    let mut r = rig();
+    r.agent(1, "codex", 2000);
+    r.agent(2, "codex", 2000);
+    let q = asked(r.host.expect("an offer", is_asked));
+    r.answer(&q, ConsentChoiceCore::NotNow);
+    let q = r.ask("codex");
+    r.host.send(AgentCmd::MessagesConsentDropped {
+        adapter: id(&q.adapter),
+        question: q.number,
+    });
+    r.agent(3, "codex", 2000);
+    r.host.send(AgentCmd::OfferMessages { shown: vec![t(1)] });
+    assert!(!r.host.barrier().iter().any(is_asked));
+}
+
+/// A window shows an agent while the user is asked about something else. What is asked next goes to the newest agent,
+/// which no window may show: the server says so, and which ones are shown.
+#[test]
+fn an_offer_that_came_in_between_reaches_a_window() {
+    let mut r = rig();
+    r.agent(1, "codex", 2000);
+    r.agent(2, "claude", 2000);
+    let q = asked(r.host.expect("an offer", is_asked));
+    assert_eq!(q.adapter, "claude-code");
+    r.agent(3, "codex", 2000);
+    let shown = || AgentCmd::OfferMessages { shown: vec![t(1)] };
+    r.host.send(shown());
+    assert!(!r.host.barrier().iter().any(is_asked));
+    r.answer(&q, ConsentChoiceCore::NotNow);
+    let q = asked(r.host.expect("the next offer", is_asked));
+    assert_eq!(q.ask, AskedIn::Terminal(t(3)));
+    r.host.send(AgentCmd::MessagesConsentDropped {
+        adapter: id(&q.adapter),
+        question: q.number,
+    });
+    r.host.send(shown());
+    let q = asked(r.host.expect("it again", is_asked));
+    assert_eq!(q.ask, AskedIn::Terminal(t(1)));
 }
