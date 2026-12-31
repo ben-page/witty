@@ -104,6 +104,14 @@ t_home_leaks_names_each_file() {
   home_leaks "$FAKEHOME" clean
 }
 
+# The linker stores string constants end to end: AT-SPI's root object is followed by whatever constant comes next.
+t_home_leaks_ignores_the_accessibility_root() {
+  printf '\0/org/a11y/atspi/accessible/root/org/a11y/atspi/cache' >accessible
+  home_leaks /home/example accessible
+  printf '/root/.cargo' >>accessible
+  refuses home_leaks /home/example accessible
+}
+
 t_no_engine_is_refused() {
   mkdir engines
   PATH="$PWD/engines" refuses container_engine

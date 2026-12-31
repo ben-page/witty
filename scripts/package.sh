@@ -84,7 +84,8 @@ version_at_least() {
 home_leaks() {
   local home=$1 rc=0
   shift
-  LC_ALL=C grep -aFl -e "${home%/}/" -e '/root/' -- "$@" || rc=$?
+  # String constants lie end to end, so AT-SPI's `/org/a11y/atspi/accessible/root` can precede one that starts with `/`.
+  LC_ALL=C grep -aPl -e "\\Q${home%/}/\\E|(?<!/org/a11y/atspi/accessible)/root/" -- "$@" || rc=$?
   case $rc in
     0) return 1 ;; # grep printed the files containing a home path
     1) return 0 ;; # no matches
