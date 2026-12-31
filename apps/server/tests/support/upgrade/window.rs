@@ -13,7 +13,7 @@ use crossbeam_channel::{Receiver, RecvTimeoutError, unbounded};
 use witty_platform::{PlatformError, Stream, connect_at, peer_pid};
 use witty_protocol::{
     AttachTo, ClientMsg, FrameReader, LayoutNode, Modes, PROTO_VERSION, ServerMsg, TermUpdate,
-    TerminalId, WireText, WorkspaceId, write_client_msg,
+    TerminalId, WireText, WorkspaceId, WorkspaceView, write_client_msg,
 };
 
 use super::{AWAIT_SERVER, LIVENESS, logs, socket};
@@ -68,6 +68,8 @@ pub struct Window {
     pub workspace: Option<WorkspaceId>,
     /// Each terminal's screen, from the updates read so far.
     screens: RefCell<HashMap<TerminalId, Screen>>,
+    /// The last workspace view read.
+    shown: RefCell<Option<WorkspaceView>>,
     /// The sandbox, for the logs.
     tmp: PathBuf,
 }
@@ -204,6 +206,7 @@ impl Window {
             first: TerminalId(0),
             workspace: None,
             screens: RefCell::default(),
+            shown: RefCell::default(),
             tmp: runtime.parent().expect("the sandbox").to_path_buf(),
         };
         write_client_msg(
@@ -271,7 +274,7 @@ impl Window {
 
     /// Reads until a message satisfies `pred`, and returns it. Every message read on the way is taken in: each
     /// update is acknowledged (so the server keeps sending them) and applied to its terminal's screen, and each
-    /// workspace view names the window's workspace.
+    /// workspace view is kept for [`wait_workspace`](Self::wait_workspace).
     pub fn wait(&self, what: &str, pred: impl FnMut(&ServerMsg) -> bool) -> ServerMsg {
         self.wait_or(what, str::to_owned, pred)
     }
@@ -307,6 +310,9 @@ impl Window {
     }
 
     fn take_in(&self, m: &ServerMsg) {
+        if let ServerMsg::Workspace(view) = m {
+            *self.shown.borrow_mut() = Some(view.clone());
+        }
         if let ServerMsg::TermUpdate(u) = m {
             // A window the server has closed (after `Relaunch`) may still be reading what came before.
             let ack = ClientMsg::FrameDone {
@@ -359,6 +365,19 @@ impl Window {
             matches!(m, ServerMsg::TermUpdate(u) if u.term == term) && pred(&self.screen(term))
         });
         self.screen(term)
+    }
+
+    /// Reads until the workspace view satisfies `pred` (the last one read, or one after it).
+    pub fn wait_workspace(&self, what: &str, pred: impl Fn(&WorkspaceView) -> bool) {
+        if self.shown.borrow().as_ref().is_some_and(&pred) {
+            return;
+        }
+        let seen = |what: &str| format!("{what}; the view then:\n{:?}\n", self.shown.borrow());
+        self.wait_or(
+            what,
+            seen,
+            |m| matches!(m, ServerMsg::Workspace(view) if pred(view)),
+        );
     }
 
     /// Reads until terminal `term`'s next update, and returns it with the screen after it.
