@@ -49,6 +49,7 @@ fn other_value(entry: &Entry, s: &Settings) -> SettingValue {
         (Kind::Profile, _) => str_value(&s.profiles.last().unwrap().name),
         (Kind::Text { .. }, _) => str_value("_-"),
         (Kind::Patterns, _) => list(&["TASK-[0-9]+"]),
+        (Kind::Features { .. }, _) => list(&["cv01=2", "-ss03"]),
         (Kind::FontList { .. }, _) => list(&["Witty Test Font"]),
         (Kind::Command { .. }, _) => list(&["/bin/sh", "-l"]),
         (Kind::EditorTemplate, _) => str_value("nvim +{line} {file}"),
@@ -137,7 +138,7 @@ fn defaults_match_settings_default() {
         let mut want = doc_value(&row.default);
         if matches!(
             e.kind,
-            Kind::Patterns | Kind::FontList { .. } | Kind::Command { .. }
+            Kind::Patterns | Kind::Features { .. } | Kind::FontList { .. } | Kind::Command { .. }
         ) && want == str_value("")
         {
             // `none`: the list is empty.
@@ -184,6 +185,7 @@ fn numeric_ranges_match_the_loader() {
             | Kind::Profile
             | Kind::Text { .. }
             | Kind::Patterns
+            | Kind::Features { .. }
             | Kind::FontList { .. }
             | Kind::Command { .. }
             | Kind::EditorTemplate
@@ -791,7 +793,7 @@ fn the_editor_template_matches_the_loader() {
 #[test]
 fn empty_lists_and_automatic_remove_the_key() {
     let none = |key| SettingEdit { key, value: None };
-    for key in ["font.fallbacks", "shell"] {
+    for key in ["font.fallbacks", "font.features", "shell"] {
         assert_eq!(entry(key).unwrap().edit(&list(&[])), none(key), "{key}");
     }
     let e = entry("links.editor").unwrap();
@@ -903,6 +905,11 @@ fn check_gives_the_loader_message() {
     }
     let cases = [
         ("font.fallbacks", items17(), "at most 16"),
+        (
+            "font.features",
+            list(&["cv1"]),
+            "\"cv1\" is not a font feature",
+        ),
         ("shell", list(&[""]), "shell must name a program"),
         ("links.editor", str_value("nvim"), "links.editor"),
     ];
@@ -911,6 +918,38 @@ fn check_gives_the_loader_message() {
         assert!(err.contains(want), "{key}: {err}");
         assert!(!err.starts_with("config.toml:"), "{key}: {err}");
     }
+}
+
+#[test]
+fn feature_limits_match_the_loader() {
+    let e = entry("font.features").unwrap();
+    let Kind::Features { max } = e.kind else {
+        panic!("font.features is a list of features");
+    };
+    let full = list(&vec!["cv01"; max]);
+    assert_eq!(e.read(&load_with(e, &full).unwrap()), full);
+    let err = load_with(e, &list(&vec!["cv01"; max + 1])).unwrap_err();
+    assert!(err.to_string().contains("at most 32"), "{err}");
+    let s = load_with(e, &list(&["cv01=2", "-ss03"])).unwrap();
+    let got: Vec<_> = s.font.font_features().map(|f| (f.tag, f.value)).collect();
+    assert_eq!(got, [(*b"cv01", 2), (*b"ss03", 0)]);
+}
+
+#[test]
+fn picking_a_scheme_keeps_the_minimum_contrast() {
+    let mut s = load_text("[colors]\nscheme = \"witty-dark\"\nminimum_contrast = 4.5\n").unwrap();
+    assert_eq!(s.colors.name(), "witty-dark");
+    entry("colors.scheme")
+        .unwrap()
+        .write(&mut s, &str_value("solarized-dark"));
+    assert_eq!(s.colors.name(), "solarized-dark");
+    assert_eq!(s.colors.minimum_contrast, 4.5);
+    let alone = load_text("[colors]\nminimum_contrast = 3\n").unwrap();
+    assert_eq!(
+        (alone.colors.name(), alone.colors.minimum_contrast),
+        ("crisp-dark", 3.0)
+    );
+    assert!(load_text("[colors]\nminimum_contrast = nan\n").is_err());
 }
 
 fn items17() -> SettingValue {

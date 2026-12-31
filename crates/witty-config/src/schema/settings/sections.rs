@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::color::ColorScheme;
+use super::features::{FontFeature, MAX_FONT_FEATURES};
 use super::problem::Problem;
 use crate::schema::clipboard::ClipboardSettings;
 use crate::schema::keys;
@@ -61,6 +62,10 @@ pub struct FontSettings {
     /// Programming ligatures: runs of 2 to 16 ASCII punctuation cells with one style (`->`,
     /// `=>`, `!=`) are drawn joined when the font has a ligature for them. Default off.
     pub ligatures: bool,
+    /// OpenType features for the primary family, each as [`FontFeature::parse`] reads it, in order (a
+    /// later one wins). At most [`MAX_FONT_FEATURES`]. Never applied to a fallback: a font gives its
+    /// `cvNN` and `ssNN` tags its own meanings. Default empty.
+    pub features: Vec<String>,
 }
 
 /// The smallest `[font] size_px` the loader accepts.
@@ -76,6 +81,13 @@ pub const MAX_FONT_FALLBACK_BYTES: usize = 128;
 impl FontSettings {
     /// The bundled terminal family, including Nerd Font symbols.
     pub const DEFAULT_FAMILY: &'static str = "Monaspace Neon NF";
+
+    /// The [`features`](Self::features) that parse, in order. Loaded settings hold no other.
+    pub fn font_features(&self) -> impl Iterator<Item = FontFeature> + '_ {
+        self.features
+            .iter()
+            .filter_map(|f| FontFeature::parse(f).ok())
+    }
 }
 
 impl Default for FontSettings {
@@ -85,12 +97,13 @@ impl Default for FontSettings {
             size_px: 14.0,
             fallbacks: Vec::new(),
             ligatures: false,
+            features: Vec::new(),
         }
     }
 }
 
 impl Check for FontSettings {
-    /// The size range, the family name's limits, and the fallback list's.
+    /// The size range, the family name's limits, and the fallback and feature lists'.
     fn problems(&self) -> Vec<Problem> {
         let mut out = Vec::new();
         if !(MIN_FONT_SIZE..=MAX_FONT_SIZE).contains(&f64::from(self.size_px)) {
@@ -120,6 +133,21 @@ impl Check for FontSettings {
         for (i, name) in self.fallbacks.iter().enumerate() {
             if let Some(why) = font_name_problem(&format!("font.fallbacks[{i}]"), name) {
                 out.push(Problem::new(why).at("fallbacks").at(i));
+            }
+        }
+        if self.features.len() > MAX_FONT_FEATURES {
+            out.push(
+                Problem::new(format!(
+                    "font.features has {} entries; at most {MAX_FONT_FEATURES} are allowed",
+                    self.features.len()
+                ))
+                .at("features"),
+            );
+        }
+        for (i, text) in self.features.iter().enumerate() {
+            if let Err(why) = FontFeature::parse(text) {
+                let why = format!("font.features[{i}]: {why}");
+                out.push(Problem::new(why).at("features").at(i));
             }
         }
         out

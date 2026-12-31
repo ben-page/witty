@@ -182,6 +182,7 @@ restores the text, except what new output pushed out while the terminal was narr
 | `size_px` | `14.0` | 4.0 to 200.0 |
 | `fallbacks` | `[]` | up to 16 family names, each 1 to 128 bytes with no NUL |
 | `ligatures` | `false` | `true` or `false` |
+| `features` | `[]` | up to 32 OpenType features, each `"cv01"` (on), `"-ss03"` (off) or `"cv01=2"` (0 to 999) |
 
 Choose **Font** and **UI font** independently under **Settings → Appearance**. Both preview live.
 The terminal ships with Monaspace Neon NF in regular, bold, italic and bold italic. Menus, tabs and dialogs
@@ -210,6 +211,19 @@ runs. Letters and digits never join (`fi`, `www`, `0x`),
 and a run with a wide character in it is drawn cell by cell. Selection, search tint and the cursor still work per
 cell. With `false`, or a font without ligatures, text is drawn as before. It follows the file live, with no restart.
 
+`features` turns OpenType features of the main font on or off, such as a slashed zero. Each font gives its `cv` and `ss`
+tags its own meanings, so they never apply to `fallbacks`, and you may need to change them when you change the font. A
+tag the font lacks does nothing. In the dialog, type them with spaces between. Monaspace Neon NF has `cv01` (four other
+zeros), `cv02` (a `1` without a base), `cv10` and `cv11` (`l i` and `f j r t`), `cv30` and `cv31` (asterisks), and
+`ss01` to `ss10`, its ligature sets. Witty turns those ten on with `ligatures`; `-ss03` turns off the arrows.
+Witty draws letters one cell at a time, so features that depend on neighbouring letters, such as Monaspace's texture
+healing, have no effect.
+
+```toml
+[font]
+features = ["cv01=2", "-ss03"]
+```
+
 Font Bigger, Font Smaller and Font Reset change one window only. Edit > Save Font Size as Default writes
 `font.size_px` and all windows follow.
 
@@ -218,6 +232,13 @@ Font Bigger, Font Smaller and Font Reset change one window only. Edit > Save Fon
 | Setting | Default | Range |
 |---|---|---|
 | `scheme` | `"crisp-dark"` | `crisp-dark`, `crisp-light`, `witty-dark`, `solarized-dark`, `solarized-light`, `gruvbox-dark` |
+| `minimum_contrast` | `1.0` | 1.0 to 21.0; the least contrast ratio between text and its background. 1.0 is off |
+
+`minimum_contrast` lightens or darkens text that is too close to its background, only as far as needed. It uses the
+[WCAG contrast ratio](https://www.w3.org/TR/WCAG22/#dfn-contrast-ratio), where 4.5 suits most text and 7 is strong. It
+includes dim and selected text. Box drawing, block and Powerline shapes, emoji and images keep their colors. Text that
+a program hides by giving it the background's color shows. Dimming of unfocused panes and a translucent window come
+after it, so text there can fall below the ratio.
 
 The settings file rejects individual `foreground`, `background`, `cursor`, `selection` and `palette` keys.
 

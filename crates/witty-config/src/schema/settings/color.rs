@@ -4,6 +4,7 @@ use std::fmt;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use super::problem::Problem;
 use super::sections::Check;
 use crate::schema::schemes;
 
@@ -49,8 +50,9 @@ impl<'de> Deserialize<'de> for Rgb {
 /// readable on the default background).
 ///
 /// In the file this is the `[colors]` table: `scheme = "<name>"` picks a
-/// named scheme (see [`crate::SCHEME_NAMES`]; default `crisp-dark`). The
-/// colour override keys were removed; a file that has one is rejected.
+/// named scheme (see [`crate::SCHEME_NAMES`]; default `crisp-dark`) and
+/// `minimum_contrast` is the user's own, whatever the scheme. The colour
+/// override keys were removed; a file that has one is rejected.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ColorScheme {
@@ -67,7 +69,15 @@ pub struct ColorScheme {
     pub selection: Rgb,
     /// The 16 ANSI colors (exactly 16 entries).
     pub palette: [Rgb; 16],
+    /// The least WCAG contrast ratio text keeps against its background, 1.0
+    /// to 21.0. Default 1.0: colours are drawn as they are.
+    pub minimum_contrast: f32,
 }
+
+/// The least `[colors] minimum_contrast` the loader accepts: off.
+pub(crate) const MIN_CONTRAST: f64 = 1.0;
+/// The largest `[colors] minimum_contrast` the loader accepts: black on white.
+pub(crate) const MAX_CONTRAST: f64 = 21.0;
 
 impl Default for ColorScheme {
     fn default() -> Self {
@@ -79,6 +89,7 @@ impl Default for ColorScheme {
             cursor: p(0xda, 0xda, 0xda),
             selection: p(0x21, 0x35, 0x46),
             palette: crate::schema::schemes::CRISP_DARK_PALETTE,
+            minimum_contrast: 1.0,
         }
     }
 }
@@ -91,7 +102,19 @@ impl ColorScheme {
     }
 }
 
-impl Check for ColorScheme {}
+impl Check for ColorScheme {
+    /// The contrast's range.
+    fn problems(&self) -> Vec<Problem> {
+        if (MIN_CONTRAST..=MAX_CONTRAST).contains(&f64::from(self.minimum_contrast)) {
+            return Vec::new();
+        }
+        let why = format!(
+            "colors.minimum_contrast {} is out of range {MIN_CONTRAST:?}..={MAX_CONTRAST:?}",
+            self.minimum_contrast
+        );
+        vec![Problem::new(why).at("minimum_contrast")]
+    }
+}
 
 // Not derived: serde would require `'de: 'static` for the `&'static str` name.
 impl<'de> Deserialize<'de> for ColorScheme {
@@ -108,6 +131,7 @@ impl<'de> Deserialize<'de> for ColorScheme {
 #[serde(deny_unknown_fields)]
 struct ColorsFile {
     scheme: Option<String>,
+    minimum_contrast: Option<f32>,
     foreground: Option<toml::Value>,
     background: Option<toml::Value>,
     cursor: Option<toml::Value>,
@@ -131,14 +155,18 @@ impl TryFrom<ColorsFile> for ColorScheme {
                 "colors.{key} was removed: colour overrides are gone; choose a `scheme`"
             ));
         }
-        match f.scheme.as_deref() {
-            None => Ok(Self::default()),
+        let mut colors = match f.scheme.as_deref() {
+            None => Self::default(),
             Some(name) => schemes::scheme(name).ok_or_else(|| {
                 format!(
                     "unknown color scheme {name:?}; available: {}",
                     schemes::SCHEME_NAMES.join(", ")
                 )
-            }),
+            })?,
+        };
+        if let Some(ratio) = f.minimum_contrast {
+            colors.minimum_contrast = ratio;
         }
+        Ok(colors)
     }
 }

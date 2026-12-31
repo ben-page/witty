@@ -214,6 +214,8 @@ fn the_emoji_row_names_its_default_and_shows_no_dot() {
         monospace: vec!["DejaVu Sans Mono".into()],
         all: vec!["DejaVu Sans".into(), NOTO_EMOJI.into(), "Twemoji".into()],
     };
+    // The row is below the fold of its page.
+    the_dialog(&mut app).query = "emoji".into();
     let out = app.show_dialog(big(), 4, Vec::new());
     let button = control(&out, "Emoji font");
     let shown = text(&out, NOTO_EMOJI).1;
@@ -281,6 +283,8 @@ fn ui_font_previews_saves_and_resets_independently() {
     let dir = tempfile::tempdir().expect("tempdir");
     let (mut app, path) = saving_app(dir.path(), None);
     the_dialog(&mut app).fonts.all = vec!["Example".into(), "Inter".into()];
+    // The row is below the fold of its page.
+    the_dialog(&mut app).query = "ui font".into();
     let out = app.show_dialog(big(), 4, Vec::new());
     let button = control(&out, "UI font");
     assert!(button.contains_rect(text(&out, "Inter").1));

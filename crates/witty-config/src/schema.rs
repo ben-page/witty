@@ -52,12 +52,13 @@ pub use schemes::{SCHEME_NAMES, scheme};
 pub use selection::{DEFAULT_WORD_CHARS, MAX_WORD_CHARS_BYTES, SelectionSettings};
 pub use settings::{
     ACTIVITY_PANEL_WIDTH_MAX, ACTIVITY_PANEL_WIDTH_MIN, ActivityPanelSettings, ChordModifier,
-    ColorScheme, CursorSettings, CursorStyle, FontSettings, GpuSettings, KeyOverrides,
-    KeyboardSettings, Loaded, MAX_FONT_FALLBACK_BYTES, MAX_FONT_FALLBACKS, MenuHints, MenuPosition,
-    MenuSettings, NewTerminal, OverviewSettings, PanelChoice, PanelSide, PowerPreference,
-    ProfileProblem, RepoMarker, Rgb, RowLayout, Settings, ShellIntegrationSettings, StatusSettings,
-    TAB_MAX_WIDTH_DEFAULT, TAB_MAX_WIDTH_MAX, TAB_MAX_WIDTH_MIN, TabPosition, TabSettings,
-    TabStyle, WindowMode, WindowSettings, WorkspaceSettings, profile_problems,
+    ColorScheme, CursorSettings, CursorStyle, FontFeature, FontSettings, GpuSettings, KeyOverrides,
+    KeyboardSettings, Loaded, MAX_FONT_FALLBACK_BYTES, MAX_FONT_FALLBACKS, MAX_FONT_FEATURES,
+    MenuHints, MenuPosition, MenuSettings, NewTerminal, OverviewSettings, PanelChoice, PanelSide,
+    PowerPreference, ProfileProblem, RepoMarker, Rgb, RowLayout, Settings,
+    ShellIntegrationSettings, StatusSettings, TAB_MAX_WIDTH_DEFAULT, TAB_MAX_WIDTH_MAX,
+    TAB_MAX_WIDTH_MIN, TabPosition, TabSettings, TabStyle, WindowMode, WindowSettings,
+    WorkspaceSettings, profile_problems,
 };
 pub(crate) use settings::{parse, parse_with_defaults};
 pub use shortcuts::{ChordCheck, ShortcutOwner, check_chord, menu_chord_holders};

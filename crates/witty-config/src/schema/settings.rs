@@ -7,6 +7,7 @@
 //! file's [`load`](crate::load) is the I/O half's.
 
 mod color;
+mod features;
 mod parse;
 mod problem;
 mod profile_check;
@@ -15,6 +16,8 @@ mod sections;
 mod tests;
 
 pub use color::{ColorScheme, Rgb};
+pub(crate) use color::{MAX_CONTRAST, MIN_CONTRAST};
+pub use features::{FontFeature, MAX_FONT_FEATURES};
 pub use parse::Loaded;
 pub(crate) use parse::{line_col, parse, parse_with_defaults};
 pub(crate) use problem::Problem;

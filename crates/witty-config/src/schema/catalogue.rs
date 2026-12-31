@@ -22,10 +22,11 @@ use crate::schema::profiles::{MAX_PROFILE_ARGS, MAX_PROFILE_TEXT};
 use crate::schema::schemes;
 use crate::schema::selection::MAX_WORD_CHARS_BYTES;
 use crate::schema::settings::{
-    ACTIVITY_PANEL_WIDTH_MAX, ACTIVITY_PANEL_WIDTH_MIN, ActivityPanelSettings, DEFAULT_EMOJI_FONT,
-    DEFAULT_UI_FONT, FontSettings, MAX_FONT_FALLBACKS, MAX_FONT_SIZE, MAX_OPACITY, MAX_SCROLLBACK,
-    MAX_STATUS_SECS, MIN_FONT_SIZE, MIN_OPACITY, PanelChoice, Settings, TAB_MAX_WIDTH_MAX,
-    TAB_MAX_WIDTH_MIN, emoji_font_or_default, family_or_default, spelling, ui_font_or_default,
+    ACTIVITY_PANEL_WIDTH_MAX, ACTIVITY_PANEL_WIDTH_MIN, ActivityPanelSettings, ColorScheme,
+    DEFAULT_EMOJI_FONT, DEFAULT_UI_FONT, FontSettings, MAX_CONTRAST, MAX_FONT_FALLBACKS,
+    MAX_FONT_FEATURES, MAX_FONT_SIZE, MAX_OPACITY, MAX_SCROLLBACK, MAX_STATUS_SECS, MIN_CONTRAST,
+    MIN_FONT_SIZE, MIN_OPACITY, PanelChoice, Settings, TAB_MAX_WIDTH_MAX, TAB_MAX_WIDTH_MIN,
+    emoji_font_or_default, family_or_default, spelling, ui_font_or_default,
 };
 
 /// A page of the settings dialog.
@@ -163,6 +164,12 @@ pub enum Kind {
     },
     /// Regular expressions entered as quoted words, one per pattern.
     Patterns,
+    /// OpenType font features entered as words: [`SettingValue::List`], each
+    /// as [`FontFeature::parse`](crate::FontFeature::parse) reads it.
+    Features {
+        /// Most features the loader accepts.
+        max: usize,
+    },
     /// A list of font family names: [`SettingValue::List`], at most `max`.
     FontList {
         /// Most names the loader accepts.
@@ -230,7 +237,10 @@ impl Entry {
         let is_default = match (self.kind, v) {
             (Kind::Font { .. } | Kind::Profile, SettingValue::Str(s)) => s.is_empty(),
             (
-                Kind::Patterns | Kind::FontList { .. } | Kind::Command { .. },
+                Kind::Patterns
+                | Kind::Features { .. }
+                | Kind::FontList { .. }
+                | Kind::Command { .. },
                 SettingValue::List(l),
             ) => l.is_empty(),
             (Kind::EditorTemplate, SettingValue::Str(s)) => s.is_empty() || s == "auto",
@@ -474,14 +484,34 @@ static ENTRIES: &[Entry] = &[
         applies: Applies::Now,
         previews: true,
         read: |s| SettingValue::Str(s.colors.name().to_owned()),
-        // The whole scheme, so preview and Save see its colours.
+        // The whole scheme, so preview and Save see its colours. The contrast is not the scheme's.
         write: |s, v| {
             if let SettingValue::Str(name) = v
                 && let Some(scheme) = schemes::scheme(name)
             {
-                s.colors = scheme;
+                s.colors = ColorScheme {
+                    minimum_contrast: s.colors.minimum_contrast,
+                    ..scheme
+                };
             }
         },
+    },
+    Entry {
+        key: "colors.minimum_contrast",
+        category: Category::Appearance,
+        label: "Minimum contrast",
+        hint: Some("Lightens or darkens text that is hard to read; 1 is off, 4.5 suits most text"),
+        kind: Kind::Float {
+            min: MIN_CONTRAST,
+            max: MAX_CONTRAST,
+            step: 0.5,
+            percent: false,
+            slider: false,
+        },
+        applies: Applies::Now,
+        previews: true,
+        read: |s| SettingValue::from_f32(s.colors.minimum_contrast),
+        write: |s, v| set_f32(&mut s.colors.minimum_contrast, v),
     },
     Entry {
         key: "font.family",
@@ -528,6 +558,23 @@ static ENTRIES: &[Entry] = &[
         previews: true,
         read: |s| SettingValue::Bool(s.font.ligatures),
         write: |s, v| set_bool(&mut s.font.ligatures, v),
+    },
+    Entry {
+        key: "font.features",
+        category: Category::Appearance,
+        label: "Font features",
+        hint: Some("OpenType tags for the main font, such as cv01=2 or -ss03"),
+        kind: Kind::Features {
+            max: MAX_FONT_FEATURES,
+        },
+        applies: Applies::Now,
+        previews: true,
+        read: |s| SettingValue::List(s.font.features.clone()),
+        write: |s, v| {
+            if let SettingValue::List(features) = v {
+                s.font.features.clone_from(features);
+            }
+        },
     },
     Entry {
         key: "emoji_font",

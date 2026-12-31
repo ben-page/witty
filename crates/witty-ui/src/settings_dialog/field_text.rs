@@ -119,12 +119,12 @@ impl FieldTexts {
     }
 }
 
-/// Whether entries of `kind` are edited in a [`FieldText`]: a command, a pattern list or
-/// an editor template, whose text is kept as typed.
+/// Whether entries of `kind` are edited in a [`FieldText`]: a command, a pattern or
+/// feature list, or an editor template, whose text is kept as typed.
 pub(crate) fn has_field_text(kind: Kind) -> bool {
     matches!(
         kind,
-        Kind::Patterns | Kind::Command { .. } | Kind::EditorTemplate
+        Kind::Patterns | Kind::Features { .. } | Kind::Command { .. } | Kind::EditorTemplate
     )
 }
 
@@ -135,7 +135,9 @@ pub(crate) fn has_field_text(kind: Kind) -> bool {
 /// otherwise.
 pub(crate) fn entry_text(e: &Entry, v: &SettingValue) -> String {
     let fits = match e.kind {
-        Kind::Patterns | Kind::Command { .. } => matches!(v, SettingValue::List(_)),
+        Kind::Patterns | Kind::Features { .. } | Kind::Command { .. } => {
+            matches!(v, SettingValue::List(_))
+        }
         _ => matches!(v, SettingValue::Str(_)),
     };
     debug_assert!(
@@ -147,7 +149,10 @@ pub(crate) fn entry_text(e: &Entry, v: &SettingValue) -> String {
         return String::new();
     }
     match (e.kind, v) {
-        (Kind::Patterns | Kind::Command { .. }, SettingValue::List(words)) => join_command(words),
+        (
+            Kind::Patterns | Kind::Features { .. } | Kind::Command { .. },
+            SettingValue::List(words),
+        ) => join_command(words),
         (Kind::EditorTemplate, SettingValue::Str(s)) if s == "auto" => String::new(),
         (_, SettingValue::Str(s)) => s.clone(),
         _ => String::new(),
@@ -160,7 +165,7 @@ pub(crate) fn entry_text(e: &Entry, v: &SettingValue) -> String {
 /// other kind passes the plain string to the check.
 pub(crate) fn parse_entry_text(e: &Entry, text: &str) -> Result<SettingValue, String> {
     let value = match e.kind {
-        Kind::Patterns | Kind::Command { .. } => {
+        Kind::Patterns | Kind::Features { .. } | Kind::Command { .. } => {
             SettingValue::List(split_command(text).map_err(|err| err.to_string())?)
         }
         Kind::EditorTemplate => {
@@ -195,6 +200,16 @@ mod tests {
             values
         );
         assert!(parse_entry_text(e, "'a*'").is_err());
+    }
+
+    #[test]
+    fn features_are_words_and_a_half_typed_one_is_a_problem() {
+        let e = entry("font.features").unwrap();
+        let values = list(&["cv01=2", "-ss03"]);
+        assert_eq!(parse_entry_text(e, " cv01=2  -ss03 ").unwrap(), values);
+        assert_eq!(entry_text(e, &values), "cv01=2 -ss03");
+        assert!(parse_entry_text(e, "cv01=").is_err());
+        assert_eq!(parse_entry_text(e, "").unwrap(), list(&[]));
     }
 
     fn shell() -> &'static witty_config::Entry {
