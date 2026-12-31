@@ -202,3 +202,153 @@ fn an_unchanged_frame_allocates_nothing_for_a_partner() {
         assert!(many[0].0 < 6, "only lines in view are drawn: {many:?}");
     });
 }
+
+/// From half the window down past where the page scrolls as a whole and where its header scrolls with it.
+const LOWER: [f32; 7] = [250.0, 180.0, 160.0, 140.0, 100.0, 75.0, 60.0];
+
+/// The first text that starts with `start` and shows in terminal 1's panel.
+fn topmost(app: &mut ClientApp, start: &str) -> Option<String> {
+    let out = idle(app);
+    let panel = app.panel_rect(term(1));
+    let shown = |s: &&egui::epaint::ClippedShape| {
+        s.clip_rect
+            .intersect(panel)
+            .intersect(s.shape.visual_bounding_rect())
+            .is_positive()
+    };
+    out.shapes
+        .iter()
+        .filter(shown)
+        .find_map(|s| match &s.shape {
+            Shape::Text(t) if t.galley.text().starts_with(start) => {
+                t.galley.text().lines().next().map(str::to_owned)
+            }
+            _ => None,
+        })
+}
+
+/// `n` messages of four lines, on a page `width` wide.
+fn talk_of(n: u64, width: f32) -> ClientApp {
+    let mut app = page_of_width(width, MessagesStateView::On);
+    let messages = (1..=n)
+        .map(|i| {
+            let words = format!("message {i}\nand\nthree\nmore");
+            message(i, encounters(), level_map(), &words)
+        })
+        .collect();
+    app.deliver(feed(true, messages, Vec::new()));
+    app
+}
+
+#[test]
+fn a_scrolled_list_keeps_its_place_in_a_low_pane_and_back() {
+    for width in [360.0, 160.0] {
+        let mut app = talk_of(32, width);
+        let high = app.panel_rect(term(1)).height();
+        wheel(&mut app, 700.0);
+        let before = topmost(&mut app, "message ");
+        assert!(before.is_some());
+        for height in LOWER
+            .into_iter()
+            .chain(LOWER.into_iter().rev())
+            .chain([high])
+        {
+            lower(&mut app, height);
+            let now = topmost(&mut app, "message ");
+            assert_eq!(now, before, "{width} x {height}");
+        }
+    }
+}
+
+#[test]
+fn a_place_picked_in_a_low_pane_stays_when_it_grows() {
+    for width in [360.0, 160.0] {
+        for low in [140.0, 75.0] {
+            let mut app = talk_of(32, width);
+            let high = app.panel_rect(term(1)).height();
+            lower(&mut app, low);
+            let out = idle(&mut app);
+            let panel = app.panel_rect(term(1));
+            let over = drawn_as(&out, "message ")
+                .into_iter()
+                .map(|(at, clip)| at.intersect(clip).intersect(panel))
+                .find(Rect::is_positive)
+                .expect("a message in view");
+            wheel_at(&mut app, over.center(), 1000.0);
+            // The lowest pane shows less of the list than one message.
+            while topmost(&mut app, "message ").is_none() {
+                wheel_at(&mut app, over.center(), 15.0);
+            }
+            let picked = topmost(&mut app, "message ");
+            assert_ne!(picked.as_deref(), Some("message 32"));
+            for height in [100.0, 160.0, 250.0, high] {
+                lower(&mut app, height);
+                let now = topmost(&mut app, "message ");
+                assert_eq!(now, picked, "{width} x {low}, then {height}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_selection_stays_in_a_low_pane_and_back() {
+    for width in [360.0, 160.0] {
+        let mut app = talk_of(32, width);
+        let high = app.panel_rect(term(1)).height();
+        wheel(&mut app, 700.0);
+        let out = idle(&mut app);
+        let (at, _) = drawn_as(&out, "message ")
+            .into_iter()
+            .find(|(at, clip)| clip.contains_rect(*at))
+            .expect("a whole message in view");
+        // A double click on its first line's first word.
+        let word = at.min + vec2(10.0, 6.0);
+        app.frame(vec![Event::PointerMoved(word)]);
+        let press = |down| vec![primary(word, down)];
+        for (down, after) in [(true, 0.1), (false, 0.05), (true, 0.05), (false, 0.05)] {
+            app.frame(FrameIn::new(press(down)).after(after));
+        }
+        for height in LOWER.into_iter().chain([high]) {
+            lower(&mut app, height);
+            assert!(app.window_facts().has_selection, "{width} x {height}");
+            app.run(Command::Copy);
+            let copied = copied(&app.frame(FrameIn::idle()));
+            assert_eq!(copied, ["message"], "{width} x {height}");
+        }
+    }
+}
+
+#[test]
+fn the_partners_keep_their_place_in_a_low_pane_and_back() {
+    let mut app = page_of_width(360.0, MessagesStateView::On);
+    let high = app.panel_rect(term(1)).height();
+    app.deliver(feed(true, four_lines_to(20), Vec::new()));
+    let out = idle(&mut app);
+    let over = drawn_as(&out, "Stop messages")[0].0.center();
+    wheel_at(&mut app, over, -200.0);
+    let before = topmost(&mut app, "Stop messages");
+    assert_ne!(before.as_deref(), Some("Stop messages with Agent 1"));
+    // Below 140 points they are under the edge.
+    for height in [250.0, 140.0, 75.0, 140.0, 250.0, high] {
+        lower(&mut app, height);
+        if height > 75.0 {
+            let now = topmost(&mut app, "Stop messages");
+            assert_eq!(now, before, "at {height}");
+        }
+    }
+}
+
+#[test]
+fn a_note_keeps_its_place_after_a_low_pane() {
+    let mut app = page_of_width(160.0, restart());
+    lower(&mut app, 180.0);
+    let note = |app: &mut ClientApp| drawn_as(&idle(app), "This agent started")[0].0;
+    let unscrolled = note(&mut app);
+    wheel(&mut app, -20.0);
+    let before = note(&mut app);
+    assert_eq!(before.top(), unscrolled.top() - 20.0);
+    // The lowest pane scrolls as a whole, its note with it.
+    lower(&mut app, 60.0);
+    lower(&mut app, 180.0);
+    assert_eq!(note(&mut app), before);
+}

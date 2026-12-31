@@ -218,7 +218,8 @@ struct Places {
     turn: Rect,
 }
 
-/// The messages, the partners and the switch, each in its place.
+/// The messages, the partners and the switch, each in its place. The lists' ids don't depend on `ui`: the page and the
+/// panel around it start to scroll in a low pane, and each list keeps its place then.
 fn parts_ui(
     ui: &mut Ui,
     places: &Places,
@@ -231,7 +232,10 @@ fn parts_ui(
     let foot = Foot::of(page, colors);
     let has_messages = page.has_messages();
     let PageState { list, partners } = &mut *page.kept;
-    ui.scope_builder(UiBuilder::new().max_rect(places.list), |ui| {
+    let list_at = UiBuilder::new()
+        .max_rect(places.list)
+        .scope_id(Id::unique(("witty-message-list", page.term)));
+    ui.scope_builder(list_at, |ui| {
         if has_messages {
             let mut f = ListFrame {
                 feed: page.feed,
@@ -259,7 +263,10 @@ fn parts_ui(
         }
     });
     if !partners.ids.is_empty() {
-        ui.scope_builder(UiBuilder::new().max_rect(places.partners), |ui| {
+        let partners_at = UiBuilder::new()
+            .max_rect(places.partners)
+            .scope_id(Id::unique(("witty-message-partner-list", page.term)));
+        ui.scope_builder(partners_at, |ui| {
             foot.partners_ui(ui, partners, &mut ask);
         });
     }

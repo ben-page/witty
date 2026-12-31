@@ -756,12 +756,9 @@ fn an_agent_is_no_partner_of_itself() {
 /// Makes terminal 1's pane `height` points high.
 fn lower(app: &mut ClientApp, height: f32) {
     let sep = app.mirror.separators()[0];
-    let mut ratio = 0.5;
-    for _ in 0..4 {
-        ratio *= height / app.panel_rect(term(1)).height();
-        app.mirror.set_ratio(&sep, ratio);
-        idle(app);
-    }
+    let both: f32 = app.mirror.split_rects().iter().map(|(_, r)| r.h).sum();
+    app.mirror.set_ratio(&sep, height / both);
+    idle(app);
     let got = app.panel_rect(term(1)).height();
     assert!((got - height).abs() < 0.5, "{got} for {height}");
 }
