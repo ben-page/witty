@@ -6,17 +6,20 @@ use witty_config::MenuHints;
 use super::{chrome_app, frame_cost, step};
 use crate::app::ClientApp;
 use crate::app::test_support::shapes;
+use crate::test_frame::isolated;
 
 #[test]
 fn the_letters_cost_no_allocation() {
-    let cost = |hints| {
-        let mut app = chrome_app(3, "api", |app| {
-            app.settings.get_mut().menus.hints = hints;
-        });
-        frame_cost(&mut app)
-    };
-    let (always, never) = (cost(MenuHints::Always), cost(MenuHints::Never));
-    assert_eq!(always, never, "letters drawn, letters left out");
+    isolated(|| {
+        let cost = |hints| {
+            let mut app = chrome_app(3, "api", |app| {
+                app.settings.get_mut().menus.hints = hints;
+            });
+            frame_cost(&mut app)
+        };
+        let (always, never) = (cost(MenuHints::Always), cost(MenuHints::Never));
+        assert_eq!(always, never, "letters drawn, letters left out");
+    });
 }
 
 /// A settled window told that `count` terminals need the user.
@@ -26,10 +29,12 @@ fn needing(count: u32) -> ClientApp {
 
 #[test]
 fn a_count_costs_no_allocation() {
-    let costs = [0, 3, 99, 100].map(|count| (count, frame_cost(&mut needing(count))));
-    for (count, cost) in costs {
-        assert_eq!(cost, costs[0].1, "{count} terminals need you: {costs:?}");
-    }
+    isolated(|| {
+        let costs = [0, 3, 99, 100].map(|count| (count, frame_cost(&mut needing(count))));
+        for (count, cost) in costs {
+            assert_eq!(cost, costs[0].1, "{count} terminals need you: {costs:?}");
+        }
+    });
 }
 
 #[test]

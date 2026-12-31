@@ -18,9 +18,12 @@ use crate::test_events::press;
 static ALLOCATOR: witty_platform::conformance::CountingAllocator =
     witty_platform::conformance::CountingAllocator;
 
-/// In debug builds egui shares its map of widget names across all contexts. Another
-/// test's frames can evict entries between samples, making our frame allocate again.
-/// Run just this comparison in a fresh process, with the same allocation counter.
+/// Runs `check`, a comparison of what frames allocate, alone in a fresh process with the same allocation counter.
+///
+/// In debug builds egui shares one map of widget names across all contexts, and other tests' frames change the count
+/// in two ways. They can evict names between two samples, so our frame allocates them again. And the end of every pass
+/// takes the map's write lock: when more than 8 threads wait for it, `parking_lot` lists the ones to wake on the heap,
+/// on the thread that unlocks. Under steady contention that is every frame.
 pub(crate) fn isolated(check: impl FnOnce()) {
     let thread = std::thread::current();
     let test = thread
@@ -48,11 +51,10 @@ pub(crate) fn isolated(check: impl FnOnce()) {
 /// counts; the first two are left out, and each count is the least of the
 /// next three.
 ///
-/// The least, because a frame now and then allocates twice more: a debug
-/// build of egui keeps the names of its ids in one map for the whole process,
-/// and the first time a thread waits for that map's lock, which another
-/// test's thread holds, `parking_lot` may grow its table of threads.
-/// So an allocation that not every frame makes is not seen.
+/// The least, because a frame now and then allocates more, as when a buffer grows.
+/// So an allocation that not every frame makes is not seen. That does not remove
+/// what other tests' threads add to every frame: a comparison of whole frames
+/// runs in [`isolated`].
 pub fn settled_costs<const N: usize>(mut frame: impl FnMut() -> [u64; N]) -> [u64; N] {
     for _ in 0..2 {
         frame();

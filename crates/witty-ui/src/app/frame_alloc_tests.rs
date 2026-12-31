@@ -121,7 +121,8 @@ fn text_at(out: &FullOutput, wanted: &str) -> Option<Pos2> {
     })
 }
 
-/// What an idle frame of `app` allocates.
+/// What an idle frame of `app` allocates. Call it inside [`isolated`](crate::test_frame::isolated): the end of a frame
+/// allocates more while other tests' threads wait for egui.
 fn frame_cost(app: &mut ClientApp) -> u64 {
     let [cost] = settled_costs(|| [allocations(|| step(app, Vec::new())).1]);
     cost

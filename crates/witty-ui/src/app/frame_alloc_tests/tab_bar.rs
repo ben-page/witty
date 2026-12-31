@@ -13,7 +13,7 @@ use crate::app::ClientApp;
 use crate::app::test_support::{shapes, text};
 use crate::system_fonts::SystemFonts;
 use crate::test_events::press;
-use crate::test_frame::{FOREIGN, FindsNothing, HasForeign, ink};
+use crate::test_frame::{FOREIGN, FindsNothing, HasForeign, ink, isolated};
 
 /// Where tab `i` (counted from 0) was drawn in the last frame.
 fn tab_rect(app: &ClientApp, i: usize) -> Rect {
@@ -22,25 +22,27 @@ fn tab_rect(app: &ClientApp, i: usize) -> Rect {
 
 #[test]
 fn a_tab_costs_no_allocation() {
-    let cost = |n| {
-        // Scroll style: each of Wrap style's rows is an egui `Ui`, which allocates.
-        let mut app = chrome_app(n, "api", |app| {
-            app.settings.choose_tab_style(TabStyle::Scroll);
-        });
-        let shared = frame_cost(&mut app);
-        // One clone per tab: computing their distinguishing labels belongs to the view change.
-        let mut ws = workspace(n, "api");
-        for (i, terminal) in ws.terminals.iter_mut().enumerate() {
-            terminal.context.as_mut().unwrap().repo =
-                WirePath::new(format!("/{i}/repo/.git")).unwrap();
-        }
-        app.show(ws);
-        settle(&mut app);
-        assert_eq!(frame_cost(&mut app), shared, "{n} clones");
-        shared
-    };
-    let (twenty, forty) = (cost(20), cost(40));
-    assert_eq!(twenty, forty, "20 tabs, 40 tabs");
+    isolated(|| {
+        let cost = |n| {
+            // Scroll style: each of Wrap style's rows is an egui `Ui`, which allocates.
+            let mut app = chrome_app(n, "api", |app| {
+                app.settings.choose_tab_style(TabStyle::Scroll);
+            });
+            let shared = frame_cost(&mut app);
+            // One clone per tab: computing their distinguishing labels belongs to the view change.
+            let mut ws = workspace(n, "api");
+            for (i, terminal) in ws.terminals.iter_mut().enumerate() {
+                terminal.context.as_mut().unwrap().repo =
+                    WirePath::new(format!("/{i}/repo/.git")).unwrap();
+            }
+            app.show(ws);
+            settle(&mut app);
+            assert_eq!(frame_cost(&mut app), shared, "{n} clones");
+            shared
+        };
+        let (twenty, forty) = (cost(20), cost(40));
+        assert_eq!(twenty, forty, "20 tabs, 40 tabs");
+    });
 }
 
 /// The `×` drawn in `tab`.

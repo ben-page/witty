@@ -111,10 +111,12 @@ fn agent(commands: u64) -> ClientApp {
 
 #[test]
 fn a_count_of_commands_costs_no_allocation() {
-    let costs = [1, 2, 99, 100].map(|count| (count, frame_cost(&mut agent(count))));
-    for (count, cost) in costs {
-        assert_eq!(cost, costs[0].1, "{count} commands: {costs:?}");
-    }
+    crate::test_frame::isolated(|| {
+        let costs = [1, 2, 99, 100].map(|count| (count, frame_cost(&mut agent(count))));
+        for (count, cost) in costs {
+            assert_eq!(cost, costs[0].1, "{count} commands: {costs:?}");
+        }
+    });
 }
 
 #[test]
