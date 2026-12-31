@@ -370,7 +370,7 @@ impl Mailbox {
             }
         }
         for p in closed {
-            self.fail_mail(p, &Undelivered::Closed, now, Delivery::is_unread);
+            self.fail_mail(p, &Undelivered::Closed, now, |m| m.state.is_unread());
         }
         if changed {
             self.tidy();

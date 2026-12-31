@@ -1,7 +1,7 @@
 //! What the agent host tells the server: the events an [`AgentSink`](crate::AgentSink) takes.
 
 use super::{ActivityEvent, AdapterId, AgentSessionId, GlobalIntegration};
-use crate::ids::TerminalId;
+use crate::ids::{TerminalId, WakeId};
 use crate::messaging::AgentProcess;
 
 /// How an agent that sends or reads messages is told apart from the others.
@@ -104,12 +104,24 @@ pub enum AgentEvent {
         /// Whether a waiter of its own takes the notice, so that the server gives it. Otherwise the host wakes it.
         waits: bool,
     },
+    /// The program of the terminal's agent took the notice of a message. That says neither that the agent woke nor that
+    /// it read anything.
+    NoticeTaken {
+        /// The terminal.
+        terminal: TerminalId,
+        /// The session the notice was for.
+        session: AgentSessionId,
+        /// The latest wake this settles, with every earlier one for the session that nothing was said of yet.
+        wake: WakeId,
+    },
     /// The host could not wake the terminal's agent for a message.
     WakeFailed {
         /// The terminal.
         terminal: TerminalId,
         /// The session that was to be woken. The terminal can have another agent by now.
         session: AgentSessionId,
+        /// The latest wake that failed, as in [`NoticeTaken`](Self::NoticeTaken).
+        wake: WakeId,
         /// The reason.
         why: String,
     },

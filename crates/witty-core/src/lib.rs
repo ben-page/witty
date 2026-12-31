@@ -61,7 +61,7 @@ pub use context::{
     RepoId, TerminalContext,
 };
 pub use elsewhere::{may_run_elsewhere, runs_elsewhere};
-pub use ids::{ID_LIMIT, IdGen, SessionId, TabId, TerminalId, WindowId, WorkspaceId};
+pub use ids::{ID_LIMIT, IdGen, SessionId, TabId, TerminalId, WakeId, WindowId, WorkspaceId};
 pub use layers::{PaneAction, PaneLayer, visible_tiles};
 pub use layout::{
     FocusDir, Layout, MAX_SPLIT_DEPTH, MAX_SPLIT_RATIO, MIN_SPLIT_RATIO, Rect, Removal, SplitDir,

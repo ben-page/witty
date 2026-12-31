@@ -651,7 +651,11 @@ impl HostThread {
             }
             AgentCmd::Consent { adapter, choice } => self.on_consent(&adapter, choice),
             AgentCmd::ConsentDropped { adapter } => self.consent.dropped(&adapter),
-            AgentCmd::Wake { terminal, session } => self.wake(terminal, session),
+            AgentCmd::Wake {
+                terminal,
+                session,
+                wake,
+            } => self.wake(terminal, session, wake),
         }
     }
 

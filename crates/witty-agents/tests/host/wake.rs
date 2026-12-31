@@ -1,5 +1,6 @@
 //! Telling an agent that messages wait for it, by running its own command.
 
+use std::cell::Cell;
 use std::fs;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -12,7 +13,7 @@ use witty_agents::{
 };
 use witty_core::{
     AdapterId, AgentAdapter, AgentEvent, AgentSessionId, CallerId, ConsentState, ConsentStore,
-    ForegroundProcess, MESSAGE_NOTICE, StoreError,
+    ForegroundProcess, MESSAGE_NOTICE, StoreError, WakeId,
 };
 
 use crate::support::*;
@@ -85,6 +86,7 @@ struct Rig {
     procs: FakeProcs,
     runs: Receiver<Run>,
     dir: tempfile::TempDir,
+    wakes: Cell<u64>,
 }
 
 /// A host that knows Codex, whose server has the environment `env`.
@@ -108,6 +110,7 @@ fn rig_with(env: &[(&str, &str)]) -> Rig {
         procs,
         runs,
         dir,
+        wakes: Cell::new(0),
     }
 }
 
@@ -175,10 +178,13 @@ impl Rig {
         self.host.expect("the session", |e| session(e, id));
     }
 
+    /// The next wake, the first being 1.
     fn wake(&self, n: u64, id: &str) {
+        self.wakes.set(self.wakes.get() + 1);
         self.host.send(AgentCmd::Wake {
             terminal: t(n),
             session: AgentSessionId::new(id).unwrap(),
+            wake: WakeId::from(self.wakes.get()),
         });
     }
 
@@ -186,18 +192,33 @@ impl Rig {
         self.runs.recv_timeout(WAIT).unwrap()
     }
 
-    /// The next failure told: its terminal, session and reason.
-    fn failure(&self) -> (u64, String, String) {
+    /// The next notice said to be taken: its terminal, session and wake.
+    fn taken(&self) -> (u64, String, u64) {
+        let ev = self.host.expect("a notice taken", is_taken);
+        let AgentEvent::NoticeTaken {
+            terminal,
+            session,
+            wake,
+        } = ev
+        else {
+            unreachable!()
+        };
+        (terminal.get(), session.to_string(), wake.get())
+    }
+
+    /// The next failure told: its terminal, session, wake and reason.
+    fn failure(&self) -> (u64, String, u64, String) {
         let ev = self.host.expect("a failure", is_failure);
         let AgentEvent::WakeFailed {
             terminal,
             session,
+            wake,
             why,
         } = ev
         else {
             unreachable!()
         };
-        (terminal.get(), session.to_string(), why)
+        (terminal.get(), session.to_string(), wake.get(), why)
     }
 
     /// Neither a command nor a failure came of what was sent so far.
@@ -208,6 +229,10 @@ impl Rig {
         let run = self.runs.recv_timeout(Duration::from_millis(100));
         assert!(run.is_err(), "an unexpected command");
     }
+}
+
+fn is_taken(ev: &AgentEvent) -> bool {
+    matches!(ev, AgentEvent::NoticeTaken { .. })
 }
 
 fn is_failure(ev: &AgentEvent) -> bool {
@@ -304,13 +329,14 @@ fn a_failed_command_is_tried_once_more_then_reported() {
     let again = r.run();
     assert_eq!(again.thread(), FIRST);
     again.fails("still busy");
-    let told = (1, FIRST.to_owned(), "still busy".to_owned());
+    let told = (1, FIRST.to_owned(), 1, "still busy".to_owned());
     assert_eq!(r.failure(), told);
     r.nothing_more();
 
     r.wake(1, FIRST);
     r.run().fails("busy");
     r.run().succeeds();
+    assert_eq!(r.taken(), (1, FIRST.to_owned(), 2));
     r.nothing_more();
 }
 
@@ -352,6 +378,50 @@ fn at_most_four_commands_run_at_once_and_the_rest_wait_their_turn() {
     r.nothing_more();
 }
 
+/// Many messages to one agent take one place, and at most one more command follows for those that came meanwhile.
+#[test]
+fn one_command_runs_per_terminal_and_another_terminal_gets_its_turn() {
+    let mut r = rig();
+    r.codex_in(1, codex(1), "one", FIRST);
+    r.codex_in(2, codex(2), "two", SECOND);
+    for _ in 0..5 {
+        r.wake(1, FIRST);
+    }
+    let first = r.run();
+    r.wake(2, SECOND);
+    let other = r.run();
+    assert_eq!((first.thread(), other.thread()), (FIRST, SECOND));
+    r.nothing_more();
+    first.succeeds();
+    assert_eq!(r.taken(), (1, FIRST.to_owned(), 1));
+    let follow_up = r.run();
+    assert_eq!(follow_up.thread(), FIRST);
+    r.nothing_more();
+    follow_up.succeeds();
+    assert_eq!(r.taken(), (1, FIRST.to_owned(), 5), "for all that waited");
+    other.succeeds();
+    assert_eq!(r.taken(), (2, SECOND.to_owned(), 6));
+    r.nothing_more();
+}
+
+/// What came while a command ran has a command of its own, whatever becomes of the first.
+#[test]
+fn a_wake_after_a_failed_one_is_tried_by_itself() {
+    let mut r = rig();
+    r.codex_in(1, codex(1), "one", FIRST);
+    r.wake(1, FIRST);
+    let first = r.run();
+    r.wake(1, FIRST);
+    r.nothing_more();
+    first.fails("busy");
+    r.run().fails("still busy");
+    assert_eq!(r.failure().2, 1);
+    r.run().fails("busy");
+    r.run().succeeds();
+    assert_eq!(r.taken(), (1, FIRST.to_owned(), 2));
+    r.nothing_more();
+}
+
 /// `/new` in Codex: the process runs another session. The sender hears of it, and nothing runs for the old one.
 #[test]
 fn a_session_the_agent_left_is_not_woken() {
@@ -359,8 +429,8 @@ fn a_session_the_agent_left_is_not_woken() {
     r.codex_in(1, codex(1), "one", FIRST);
     r.shows(1, "two", SECOND);
     r.wake(1, FIRST);
-    let (terminal, session, why) = r.failure();
-    assert_eq!((terminal, session.as_str()), (1, FIRST));
+    let (terminal, session, wake, why) = r.failure();
+    assert_eq!((terminal, session.as_str(), wake), (1, FIRST, 1));
     assert!(why.contains("session"), "{why}");
     r.nothing_more();
 }

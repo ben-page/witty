@@ -83,7 +83,7 @@ fn any_order_of_calls_keeps_the_mailbox_whole() {
                 let i = usize::try_from(pick(u64::try_from(screen.len()).unwrap())).unwrap();
                 late_stops += u32::from(answer_dialog(&mut m, screen.remove(i).0, answer, now));
             }
-            9 => m.wake_failed(a, "no".into(), now),
+            9 => m.wake_failed(a, &ids(m.messages()), "no", now),
             10 if step % 5 == 0 => m.set_pair_stopped(a, b, pick(3) == 0),
             11 if step % 50 == 0 => {
                 m = Mailbox::restore(m.saved(), 2);

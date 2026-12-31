@@ -50,7 +50,7 @@ tray helper.
 | `witty-ctx-probe`, `witty-ctx-reap` | Calls that may hang on a dead disk: file checks, and the reaping of a killed `git`. The context thread stops waiting for them; with 16 stuck it starts no more | The context thread lets go of it, or, once given up, the call returns; the process is reaped |
 | `witty-agents` | The agent adapters' work (ADR-0019) | The server lets go of it |
 | `witty-agents-hooks`, `witty-agents-hook` | The hook socket; one thread per hook line, 64 at most, 2 s each | As above; the line is read |
-| `witty-agents-wake` | One command that tells an agent that a message waits for it (ADR-0022), 4 at most, 10 s each | The command ends, or is killed |
+| `witty-agents-wake` | One command that tells an agent that a message waits for it (ADR-0022), 4 at most and one for each terminal, 10 s each | The command ends, or is killed |
 | `witty-control` | Accepting the connections of agents and their tools (ADR-0022) | The server lets go of it, or an upgrade's new server is ready |
 | `witty-control-read`, `witty-control-write` | One each per connection, 320 at most: its requests, and the replies | The connection's end |
 | `witty-config-watch` | Rereading a changed `config.toml`; the `notify` crate has a thread of its own beside it | The server's end |

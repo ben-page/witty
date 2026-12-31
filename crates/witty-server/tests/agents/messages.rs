@@ -11,7 +11,7 @@ use witty_agents::{
     ControlRequest, MessageRow,
 };
 use witty_core::messaging::AgentProcess;
-use witty_core::{AdapterId, AgentEvent, AgentSessionId, CallerId};
+use witty_core::{AdapterId, AgentEvent, AgentSessionId, CallerId, WakeId};
 use witty_pty::testing::ScriptedSpawner;
 use witty_server::{AgentEvents, ServerConfig};
 
@@ -303,6 +303,7 @@ fn a_message_reaches_the_agent_host_as_a_wake() {
     let wake = AgentCmd::Wake {
         terminal: id(b.terminal),
         session: AgentSessionId::new("s-102").expect("session id"),
+        wake: WakeId::from(1),
     };
     loop {
         let cmd = rig.cmds.recv_timeout(LIVENESS).expect("a wake");

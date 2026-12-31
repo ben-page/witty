@@ -231,7 +231,7 @@ impl Mailbox {
         for &p in closed {
             // One that is open again has become one with its twin, under this id.
             if !self.is_open(p) {
-                self.fail_mail(p, why, now, Delivery::is_unread);
+                self.fail_mail(p, why, now, |m| m.state.is_unread());
             }
         }
     }

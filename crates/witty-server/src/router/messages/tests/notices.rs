@@ -3,7 +3,7 @@
 use super::rig::*;
 use crate::router::RouterMsg;
 use witty_agents::{ControlReply, ControlRequest, ControlSink as _};
-use witty_core::{AdapterId, AgentEvent, AgentSessionId, MESSAGE_NOTICE, TerminalId};
+use witty_core::{AdapterId, AgentEvent, AgentSessionId, MESSAGE_NOTICE, WakeId};
 use witty_protocol::{ClientMsg, KeyCode, KeyKind, KeyName, WireText};
 
 fn is_notice(reply: &ControlReply) -> bool {
@@ -85,11 +85,22 @@ fn a_key_saves_nothing() {
     assert_eq!(rig.kept.0.lock().len(), before);
 }
 
-fn wake_failed(terminal: TerminalId, session: AgentSessionId) -> AgentEvent {
+/// Wake `n`, the first being 1, failed for `who` in its first session.
+fn wake_failed(who: Who, n: u64) -> AgentEvent {
     AgentEvent::WakeFailed {
-        terminal,
-        session,
+        terminal: who.terminal,
+        session: who.session(),
+        wake: WakeId::from(n),
         why: "it is gone".to_owned(),
+    }
+}
+
+/// Wake `n` for `who` reached its program.
+fn notice_taken(who: Who, n: u64) -> AgentEvent {
+    AgentEvent::NoticeTaken {
+        terminal: who.terminal,
+        session: who.session(),
+        wake: WakeId::from(n),
     }
 }
 
@@ -103,7 +114,7 @@ fn a_failed_wake_of_an_old_session_changes_nothing() {
     rig.process(b, None);
     rig.detect(next, "Level map");
     rig.sent(a, "Level map", at(0));
-    rig.event(wake_failed(b.terminal, b.session()));
+    rig.event(wake_failed(b, 1));
     assert_eq!(rig.read(next).len(), 1);
     assert_eq!(rig.read(a), []);
 }
@@ -116,11 +127,63 @@ fn a_failed_wake_is_reported_to_the_sender() {
     let b = rig.agent(CODEX, 2, "Level map");
     rig.sent(a, "Level map", at(0));
     assert_eq!(rig.wakes(), [b.terminal]);
-    rig.event(wake_failed(b.terminal, b.session()));
+    rig.event(wake_failed(b, 1));
     assert_eq!(rig.read(b), []);
     let told = rig.read(a);
     assert_eq!((told.len(), told[0].from.as_str()), (1, "Witty"));
     assert!(!told[0].from_user);
+}
+
+/// Each command answers for the messages it announced, not for those of another one.
+#[test]
+fn a_failed_wake_leaves_the_messages_of_another_wake_alone() {
+    let mut rig = Rig::new();
+    let a = rig.agent(CLAUDE, 1, "Encounters");
+    let b = rig.agent(CODEX, 2, "Level map");
+    rig.sent(a, "Level map", at(0));
+    rig.sent(a, "Level map", at(0));
+    rig.event(wake_failed(b, 1));
+    let ids: Vec<String> = rig.read(b).into_iter().map(|m| m.id).collect();
+    assert_eq!(ids, ["m2"], "the second wake is on its way");
+    assert_eq!(rig.read(a).len(), 1, "the sender is told of the first");
+}
+
+/// Wakes that came while a command ran are one command, and what comes of it is said once.
+#[test]
+fn a_failed_wake_is_that_of_the_earlier_ones_nothing_was_said_of() {
+    let mut rig = Rig::new();
+    let a = rig.agent(CLAUDE, 1, "Encounters");
+    let b = rig.agent(CODEX, 2, "Level map");
+    for _ in 0..4 {
+        rig.sent(a, "Level map", at(0));
+    }
+    rig.event(notice_taken(b, 1));
+    rig.event(wake_failed(b, 3));
+    let ids: Vec<String> = rig.read(b).into_iter().map(|m| m.id).collect();
+    assert_eq!(ids, ["m1", "m4"]);
+    let told = rig.read(a);
+    assert_eq!(told.len(), 1, "once for both");
+    assert!(told[0].text.contains("m2, m3"), "{}", told[0].text);
+}
+
+/// The reply that carried a message was lost, so it was announced once more: only that wake can fail it now.
+#[test]
+fn a_message_announced_again_does_not_fail_with_its_first_wake() {
+    let mut rig = Rig::new();
+    let a = rig.agent(CLAUDE, 1, "Encounters");
+    let b = rig.agent(CODEX, 2, "Level map");
+    rig.sent(a, "Level map", at(0));
+    let caller = b.caller();
+    let _c = rig.request(b.process(), &ControlRequest::Read { caller });
+    let call = rig.next_call();
+    let connection = call.connection;
+    rig.h.msg(RouterMsg::Control(call), at(0));
+    rig.h.msg(RouterMsg::ControlUndelivered(connection), at(0));
+    assert_eq!(rig.wakes().len(), 2);
+    rig.event(wake_failed(b, 1));
+    assert_eq!(rig.read(a), []);
+    rig.event(wake_failed(b, 2));
+    assert_eq!(rig.read(a).len(), 1);
 }
 
 /// The agent goes on to another session (`/new` in Codex) while the wake for the old one runs. It is still the agent
@@ -135,10 +198,10 @@ fn a_failed_wake_reaches_an_agent_that_changed_its_session() {
         terminal: b.terminal,
         session: AgentSessionId::new("s-new").expect("session id"),
     });
-    rig.event(wake_failed(b.terminal, b.session()));
+    rig.event(wake_failed(b, 1));
     assert_eq!(rig.read(a).len(), 1, "the sender is told");
     // The failure is reported once.
-    rig.event(wake_failed(b.terminal, b.session()));
+    rig.event(wake_failed(b, 1));
     assert_eq!(rig.read(a), []);
 }
 
@@ -155,7 +218,7 @@ fn a_failed_wake_reaches_an_agent_that_went_back_to_a_known_session() {
         terminal: b.terminal,
         session: before.session(),
     });
-    rig.event(wake_failed(b.terminal, b.session()));
+    rig.event(wake_failed(b, 1));
     assert_eq!(rig.read(a).len(), 1, "the sender is told");
 }
 
@@ -171,8 +234,9 @@ fn a_failed_wake_of_a_replaced_agent_changes_nothing() {
     rig.detect(next, "Level map");
     assert_eq!(rig.read(a).len(), 1, "another session started there");
     rig.sent(a, "Level map", at(0));
+    assert_eq!(rig.h.r.messages.unsettled(b.terminal), 1, "the new one's");
     let before = rig.saved().expect("a save").messages;
-    rig.event(wake_failed(b.terminal, b.session()));
+    rig.event(wake_failed(b, 1));
     assert_eq!(rig.saved().expect("a save").messages, before);
     assert_eq!(rig.read(a), []);
 }
@@ -193,7 +257,7 @@ fn a_failed_wake_leaves_the_next_agents_notice_alone() {
     rig.detect(next, "Level map");
     let _waiter = rig.wait(next, false, at(0));
     assert_eq!(rig.sent(a, "Level map", at(0)), "notified");
-    rig.event(wake_failed(b.terminal, b.session()));
+    rig.event(wake_failed(b, 1));
     assert_eq!(rig.read(next).len(), 1);
 }
 
@@ -206,7 +270,7 @@ fn a_failed_wake_of_the_same_session_in_an_old_process_changes_nothing() {
     rig.sent(a, "Level map", at(0));
     rig.wakes();
     rig.process(b, Some(Who { pid: 777, ..b }.process()));
-    rig.event(wake_failed(b.terminal, b.session()));
+    rig.event(wake_failed(b, 1));
     rig.event(AgentEvent::Session {
         terminal: b.terminal,
         session: b.session(),

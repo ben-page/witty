@@ -99,6 +99,7 @@ fn agent_terminal(ev: &AgentEvent) -> Option<TerminalId> {
         | AgentEvent::Activity { terminal, .. }
         | AgentEvent::ActivityReset { terminal }
         | AgentEvent::ConsentNeeded { terminal, .. }
+        | AgentEvent::NoticeTaken { terminal, .. }
         | AgentEvent::WakeFailed { terminal, .. } => Some(*terminal),
         AgentEvent::Messaging { .. } | AgentEvent::Notice(_) => None,
     }

@@ -42,6 +42,10 @@ id_type!(
     /// Identifies a session.
     SessionId
 );
+id_type!(
+    /// Identifies a request to tell an agent that messages wait for it. A later one is greater.
+    WakeId
+);
 
 /// The first id no loaded record may carry: stored ids at or above it are
 /// damaged and dropped, so the generator starts below it.

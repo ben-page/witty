@@ -89,12 +89,22 @@ impl Router {
                 self.follow_agents();
                 return;
             }
+            AgentEvent::NoticeTaken {
+                terminal,
+                session,
+                wake,
+            } => {
+                self.messages.waiters.settle(terminal, &session, wake);
+                return;
+            }
             AgentEvent::WakeFailed {
                 terminal,
                 session,
+                wake,
                 why,
             } => {
-                self.messages.wake_failed(terminal, &session, why, now);
+                let of = (&session, wake);
+                self.messages.wake_failed(terminal, of, &why, now);
                 return;
             }
             // A title is looked at when an agent's name is needed. An agent behind the shell keeps its process.
@@ -448,8 +458,12 @@ impl Router {
         }
         let agents = &self.agents;
         let now = (self.now.at, self.now.unix_ms);
-        self.messages.give_notices(now, |terminal, session| {
-            agents.send(AgentCmd::Wake { terminal, session });
+        self.messages.give_notices(now, |terminal, session, wake| {
+            agents.send(AgentCmd::Wake {
+                terminal,
+                session,
+                wake,
+            });
         });
     }
 

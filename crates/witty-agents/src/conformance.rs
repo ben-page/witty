@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use witty_core::{
-    AdapterId, AgentSessionId, ConsentChoiceCore, LaunchPlan, LaunchRequest, TerminalId,
+    AdapterId, AgentSessionId, ConsentChoiceCore, LaunchPlan, LaunchRequest, TerminalId, WakeId,
 };
 use witty_platform::listen_at;
 
@@ -99,6 +99,7 @@ pub fn agent_service_conformance(
         AgentCmd::Wake {
             terminal,
             session: AgentSessionId::new("s-1").expect("session id"),
+            wake: WakeId::from(1),
         },
         AgentCmd::TerminalEnded { terminal },
     ];

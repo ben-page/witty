@@ -1,11 +1,13 @@
 //! Messages between agents, as the host sees them: which agents take part, and the commands that tell an agent that
 //! messages wait for it (ADR-0022).
 //!
-//! A command runs on a short-lived thread of its own (`witty-agents-wake`), at most [`MAX_RUNNING`] at once, and is
-//! tried once more if it fails. Its success says that the agent's program took the notice, not that the agent woke.
-//! What a wake is for can change while it waits, so that is looked at just before each try.
+//! A command runs on a short-lived thread of its own (`witty-agents-wake`), at most [`MAX_RUNNING`] at once and one for
+//! each terminal, and is tried once more if it fails. Its success says that the agent's program took the notice, not that
+//! the agent woke. The wakes for a session that come while its terminal's command runs become one, which follows it: they
+//! may be for messages that came too late for that command. What a wake is for can change while it waits, so that is
+//! looked at just before each try.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::path::Path;
 use std::sync::Arc;
 use std::thread;
@@ -15,7 +17,7 @@ use crossbeam_channel::{Receiver, Sender, unbounded};
 use witty_core::messaging::AgentProcess;
 use witty_core::{
     AdapterId, AgentEvent, AgentSessionId, ConsentState, ConsentStore, MESSAGE_NOTICE, StoreError,
-    TerminalId,
+    TerminalId, WakeId,
 };
 
 use super::command::{CommandRunner, SystemRunner};
@@ -25,7 +27,7 @@ use crate::guard::guarded;
 
 /// How long one command may take by default.
 pub(super) const WAKE_LIMIT: Duration = Duration::from_secs(10);
-/// Most commands that run at once.
+/// Most commands that run at once, each for another terminal.
 const MAX_RUNNING: usize = 4;
 /// The name of a thread that runs a command.
 const THREAD_NAME: &str = "witty-agents-wake";
@@ -87,6 +89,8 @@ pub(super) struct Named {
 struct Job {
     terminal: TerminalId,
     session: AgentSessionId,
+    /// The latest of the wakes it is for.
+    wake: WakeId,
     /// It failed once.
     again: bool,
 }
@@ -102,7 +106,8 @@ pub(super) struct Wakes {
     runner: Arc<dyn CommandRunner>,
     env: Vec<(String, String)>,
     limit: Duration,
-    running: usize,
+    /// The terminals a command runs for.
+    running: HashSet<TerminalId>,
     waiting: VecDeque<Job>,
     done: (Sender<Done>, Receiver<Done>),
 }
@@ -117,7 +122,7 @@ impl Wakes {
             runner,
             env,
             limit,
-            running: 0,
+            running: HashSet::new(),
             waiting: VecDeque::new(),
             done: unbounded(),
         }
@@ -143,7 +148,7 @@ impl Wakes {
                     .map(drop);
                 let _ = done.send(Done { job, result });
             });
-        self.running += 1;
+        self.running.insert(failed.terminal);
         if let Err(e) = spawned {
             tracing::warn!(error = %e, "no thread to wake an agent");
             let _ = self.done.0.send(Done {
@@ -209,15 +214,17 @@ impl HostThread {
         }
     }
 
-    /// Messages wait for `session` in `terminal`.
-    pub(super) fn wake(&mut self, terminal: TerminalId, session: AgentSessionId) {
-        let waits = |j: &Job| j.terminal == terminal && j.session == session;
-        if self.wakes.waiting.iter().any(waits) {
+    /// Messages wait for `session` in `terminal`, says `wake`.
+    pub(super) fn wake(&mut self, terminal: TerminalId, session: AgentSessionId, wake: WakeId) {
+        let mut waiting = self.wakes.waiting.iter_mut();
+        if let Some(same) = waiting.find(|j| j.terminal == terminal && j.session == session) {
+            same.wake = wake;
             return;
         }
         self.wakes.waiting.push_back(Job {
             terminal,
             session,
+            wake,
             again: false,
         });
         self.start_wakes();
@@ -225,20 +232,26 @@ impl HostThread {
 
     /// A command ended.
     pub(super) fn on_woken(&mut self, done: Done) {
-        self.wakes.running -= 1;
         let Done { job, result } = done;
+        self.wakes.running.remove(&job.terminal);
         let terminal = job.terminal.get();
         match result {
-            Ok(()) => tracing::debug!(terminal, "an agent's program took the notice of a message"),
+            Ok(()) => {
+                tracing::debug!(terminal, "an agent's program took the notice of a message");
+                self.sink.event(AgentEvent::NoticeTaken {
+                    terminal: job.terminal,
+                    session: job.session,
+                    wake: job.wake,
+                });
+            }
             Err(why) if job.again => {
                 tracing::info!(terminal, %why, "an agent could not be woken");
                 self.wake_failed(job, why);
             }
             Err(why) => {
                 tracing::debug!(terminal, %why, "an agent could not be woken; trying again");
-                let same = |j: &Job| j.terminal == job.terminal && j.session == job.session;
-                self.wakes.waiting.retain(|j| !same(j));
-                self.wakes.waiting.push_front(Job { again: true, ..job });
+                // At once, in the room it had: before the wakes that came for its terminal in the meantime.
+                self.try_wake(Job { again: true, ..job });
             }
         }
         self.start_wakes();
@@ -246,17 +259,26 @@ impl HostThread {
 
     /// Starts what waits, as far as there is room.
     fn start_wakes(&mut self) {
-        while self.wakes.running < MAX_RUNNING {
-            let Some(job) = self.wakes.waiting.pop_front() else {
+        while self.wakes.running.len() < MAX_RUNNING {
+            let Wakes {
+                waiting, running, ..
+            } = &mut self.wakes;
+            let next = waiting.iter().position(|j| !running.contains(&j.terminal));
+            let Some(job) = next.and_then(|i| waiting.remove(i)) else {
                 return;
             };
-            match self.aim(&job) {
-                Aim::Gone => {}
-                Aim::OtherSession => {
-                    self.wake_failed(job, "its session changed in the meantime".to_owned());
-                }
-                Aim::There { adapter, process } => self.start_wake(job, adapter, process),
+            self.try_wake(job);
+        }
+    }
+
+    /// Starts the command of `job` if its session is still there.
+    fn try_wake(&mut self, job: Job) {
+        match self.aim(&job) {
+            Aim::Gone => {}
+            Aim::OtherSession => {
+                self.wake_failed(job, "its session changed in the meantime".to_owned());
             }
+            Aim::There { adapter, process } => self.start_wake(job, adapter, process),
         }
     }
 
@@ -347,6 +369,7 @@ impl HostThread {
         self.sink.event(AgentEvent::WakeFailed {
             terminal: job.terminal,
             session: job.session,
+            wake: job.wake,
             why,
         });
     }

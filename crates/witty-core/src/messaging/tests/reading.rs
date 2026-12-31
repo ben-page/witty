@@ -72,18 +72,21 @@ fn read_returns_each_message_once_oldest_first() {
 #[test]
 fn a_failed_wake_fails_only_what_was_announced() {
     let (mut m, a, b, _) = three();
+    let earlier = sent(&mut m, a, b);
     let first = sent(&mut m, a, b);
     m.due_notices(NOW, |_| true);
     let second = sent(&mut m, a, b);
-    m.wake_failed(b, format!("no\nthread{}", "x".repeat(9_000)), NOW);
+    let why = format!("no\nthread{}", "x".repeat(9_000));
+    m.wake_failed(b, &[first, second], &why, NOW);
     let Delivery::Failed(Undelivered::Wake(why)) = state(&m, first) else {
         panic!("{:?}", state(&m, first));
     };
     assert!(why.starts_with("no thread") && why.chars().count() <= MAX_WAKE_REASON);
-    assert_eq!(state(&m, second), Delivery::Waiting);
+    assert_eq!(state(&m, second), Delivery::Waiting, "not announced yet");
+    assert_eq!(state(&m, earlier), Delivery::Notified, "another notice's");
     assert_eq!(
         m.read(a)[0].text,
-        "Your message m1 to agent a2 was not delivered: Witty could not wake it."
+        "Your message m2 to agent a2 was not delivered: Witty could not wake it."
     );
 }
 
@@ -155,7 +158,7 @@ fn only_what_counts_as_read_can_be_unread_again() {
     m.discard(discarded);
     let failed = sent(&mut m, a, b);
     m.due_notices(NOW, |_| true);
-    m.wake_failed(b, "no".into(), NOW);
+    m.wake_failed(b, &[failed], "no", NOW);
     let notified = sent(&mut m, a, b);
     m.due_notices(NOW, |_| true);
     let before: Vec<_> = m.messages().to_vec();

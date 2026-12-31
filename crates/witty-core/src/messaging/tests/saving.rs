@@ -190,7 +190,7 @@ fn an_empty_file_restores_an_empty_mailbox() {
     m.agent_left(term(1));
     m.terminal_closed(term(1), NOW);
     m.user_typed(term(1), true, NOW);
-    m.wake_failed(PartyId::from(1), "x".into(), NOW);
+    m.wake_failed(PartyId::from(1), &[MessageId::from(1)], "x", NOW);
     m.set_pair_stopped(PartyId::from(1), PartyId::from(2), true);
     m.set_enabled(PartyId::from(1), false);
     assert_eq!(m.saved(), SavedMailbox::default());

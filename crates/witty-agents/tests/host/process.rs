@@ -154,16 +154,18 @@ fn an_agent_with_no_way_to_be_woken_fails_a_wake() {
     h.send(AgentCmd::Wake {
         terminal: t(1),
         session: witty_core::AgentSessionId::new("s-1").unwrap(),
+        wake: witty_core::WakeId::from(4),
     });
     let failed = h.expect("WakeFailed", |e| matches!(e, AgentEvent::WakeFailed { .. }));
     let AgentEvent::WakeFailed {
         terminal,
         session,
+        wake,
         why,
     } = failed
     else {
         unreachable!()
     };
     assert_eq!((terminal, why.is_empty()), (t(1), false));
-    assert_eq!(session.as_str(), "s-1");
+    assert_eq!((session.as_str(), wake.get()), ("s-1", 4));
 }

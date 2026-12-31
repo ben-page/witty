@@ -1,13 +1,14 @@
 //! The connections that wait for an agent's next notice, and how the notices are given.
 
 use std::collections::HashMap;
-use std::collections::hash_map::Entry;
 use std::time::Instant;
 
 use crossbeam_channel::Receiver;
 use witty_agents::{ConnectionId, ControlReply, ReplySender};
-use witty_core::messaging::{AgentProcess, Party, PartyId};
-use witty_core::{AdapterId, AgentSessionId, MESSAGE_NOTICE, TerminalId, UnixMillis};
+use witty_core::messaging::{AgentProcess, Delivery, MessageId, Party, PartyId};
+use witty_core::{
+    AdapterId, AgentSessionId, IdGen, MESSAGE_NOTICE, TerminalId, UnixMillis, WakeId,
+};
 
 use super::replies::Refusal;
 use super::state::{Kind, Messages, is_gone};
@@ -21,14 +22,17 @@ pub(super) struct Waiter {
     gone: Receiver<()>,
 }
 
-/// Whom the agent host was asked to wake.
-struct Woken {
+/// A wake asked of the agent host that has not said yet what came of it.
+pub(super) struct Wake {
+    id: WakeId,
     session: AgentSessionId,
     party: PartyId,
     process: Option<AgentProcess>,
+    /// The messages it announces.
+    messages: Vec<MessageId>,
 }
 
-impl Woken {
+impl Wake {
     /// Whether `p` is still that agent. It can have another session by now, and joining two parties changes an id, so
     /// the process says it where it is known.
     fn is(&self, p: &Party) -> bool {
@@ -48,8 +52,9 @@ pub(super) struct Waiters {
     noticed: HashMap<TerminalId, (ConnectionId, AgentProcess)>,
     /// The processes whose last notice was lost while the agent was not seen: the mailbox is told once it is.
     lost: HashMap<TerminalId, AgentProcess>,
-    /// Whom the last wake in each terminal was for, in case it fails.
-    woken: HashMap<TerminalId, Woken>,
+    /// The unsettled wakes in each terminal, oldest first.
+    wakes: HashMap<TerminalId, Vec<Wake>>,
+    wake_ids: IdGen,
 }
 
 impl Waiters {
@@ -69,7 +74,48 @@ impl Waiters {
     pub(super) fn forget(&mut self, t: TerminalId) {
         self.noticed.remove(&t);
         self.lost.remove(&t);
-        self.woken.remove(&t);
+        self.wakes.remove(&t);
+    }
+
+    /// The agent host said what came of wake `last` for `session` in terminal `t`, and so of every earlier one for it:
+    /// those that were unsettled, which they no longer are.
+    pub(super) fn settle(
+        &mut self,
+        t: TerminalId,
+        session: &AgentSessionId,
+        last: WakeId,
+    ) -> Vec<Wake> {
+        let Some(wakes) = self.wakes.get_mut(&t) else {
+            return Vec::new();
+        };
+        let settled = wakes.extract_if(.., |w| w.id <= last && w.session == *session);
+        settled.collect()
+    }
+
+    /// Asks for a wake of `party` in terminal `t` for `messages`.
+    fn add_wake(
+        &mut self,
+        t: TerminalId,
+        party: &Party,
+        session: AgentSessionId,
+        messages: Vec<MessageId>,
+    ) -> WakeId {
+        let id = self.wake_ids.next();
+        let wakes = self.wakes.entry(t).or_default();
+        // The host says nothing of a wake whose agent is gone.
+        wakes.retain(|w| w.is(party));
+        for w in wakes.iter_mut() {
+            // Announced again: it is this wake now that can fail them.
+            w.messages.retain(|m| !messages.contains(m));
+        }
+        wakes.push(Wake {
+            id,
+            session,
+            party: party.id,
+            process: party.process,
+            messages,
+        });
+        id
     }
 }
 
@@ -139,6 +185,12 @@ impl Messages {
         self.waiters.noticed.get(&t).map(|(c, _)| *c)
     }
 
+    /// The wakes for terminal `t` that the agent host said nothing of yet.
+    #[cfg(test)]
+    pub(super) fn unsettled(&self, t: TerminalId) -> usize {
+        self.waiters.wakes.get(&t).map_or(0, Vec::len)
+    }
+
     #[cfg(test)]
     pub(super) fn has_waiter(&self, t: TerminalId) -> bool {
         self.waiters.open.iter().any(|w| w.terminal == t)
@@ -149,18 +201,24 @@ impl Messages {
     pub(super) fn give_notices(
         &mut self,
         now: (Instant, UnixMillis),
-        wake: impl Fn(TerminalId, AgentSessionId),
+        wake: impl Fn(TerminalId, AgentSessionId, WakeId),
     ) {
         if !self.stale && self.wake_at.is_none_or(|at| at > now.0) {
             return;
         }
         self.stale = false;
+        let messages = self.mailbox.messages().iter();
+        let waiting: Vec<(MessageId, PartyId)> = messages
+            .filter(|m| m.state == Delivery::Waiting)
+            .map(|m| (m.id, m.to))
+            .collect();
         let due = self
             .mailbox
             .due_notices(now.1, reachable(&self.kinds, &self.waiters.open));
         for p in due {
             self.unsaved = true;
-            self.give_notice(p, &wake);
+            let announced = waiting.iter().filter(|(_, to)| *to == p);
+            self.give_notice(p, announced.map(|(m, _)| *m).collect(), &wake);
         }
         self.wake_at = self
             .mailbox
@@ -171,7 +229,13 @@ impl Messages {
             });
     }
 
-    fn give_notice(&mut self, p: PartyId, wake: impl Fn(TerminalId, AgentSessionId)) {
+    /// Tells `p` that `messages` wait for it.
+    fn give_notice(
+        &mut self,
+        p: PartyId,
+        messages: Vec<MessageId>,
+        wake: impl Fn(TerminalId, AgentSessionId, WakeId),
+    ) {
         let Some(party) = self.mailbox.party(p) else {
             return;
         };
@@ -180,13 +244,8 @@ impl Messages {
         };
         if !kind.waits {
             if let Some(session) = party.session.clone() {
-                let woken = Woken {
-                    session: session.clone(),
-                    party: p,
-                    process: party.process,
-                };
-                self.waiters.woken.insert(t, woken);
-                wake(t, session);
+                let id = self.waiters.add_wake(t, party, session.clone(), messages);
+                wake(t, session, id);
             }
             return;
         }
@@ -205,25 +264,22 @@ impl Messages {
         }
     }
 
-    /// The agent host could not wake `session` in terminal `t`: its messages fail, unless another agent runs there now or
-    /// a later wake is on its way.
+    /// The agent host could not wake the session of `of` in terminal `t`, says that of its wake and of every unsettled one
+    /// before: the messages those announced to the agent that runs there now fail.
     pub(super) fn wake_failed(
         &mut self,
         t: TerminalId,
-        session: &AgentSessionId,
-        why: String,
+        of: (&AgentSessionId, WakeId),
+        why: &str,
         now: UnixMillis,
     ) {
-        let Entry::Occupied(last) = self.waiters.woken.entry(t) else {
+        let failed = self.waiters.settle(t, of.0, of.1);
+        let Some(p) = self.mailbox.party_at(t) else {
             return;
         };
-        if last.get().session != *session {
-            return;
-        }
-        let woken = last.remove();
-        let party = self.mailbox.party_at(t).filter(|p| woken.is(p));
-        if let Some(p) = party.map(|p| p.id) {
-            self.mailbox.wake_failed(p, why, now);
+        let announced: Vec<MessageId> = failed.into_iter().flat_map(|w| w.messages).collect();
+        if !announced.is_empty() {
+            self.mailbox.wake_failed(p.id, &announced, why, now);
             self.touch();
         }
     }

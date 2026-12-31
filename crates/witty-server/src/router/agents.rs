@@ -53,6 +53,7 @@ fn names_an_agent(ev: &AgentEvent) -> bool {
         | AgentEvent::Session { .. }
         | AgentEvent::SessionCleared { .. }
         | AgentEvent::Messaging { .. }
+        | AgentEvent::NoticeTaken { .. }
         | AgentEvent::WakeFailed { .. } => true,
         AgentEvent::Background { .. }
         | AgentEvent::Title { .. }
@@ -263,6 +264,7 @@ impl Router {
             // Only about messages (see `messages`).
             AgentEvent::Process { .. }
             | AgentEvent::Messaging { .. }
+            | AgentEvent::NoticeTaken { .. }
             | AgentEvent::WakeFailed { .. } => {}
         }
     }

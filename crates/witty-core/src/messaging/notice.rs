@@ -90,25 +90,27 @@ impl Mailbox {
         }
     }
 
-    /// Waking `p` failed for good: the messages it had a notice of fail, and their senders are told.
-    #[allow(clippy::needless_pass_by_value)] // The caller has no more use for the error's text.
-    pub fn wake_failed(&mut self, p: PartyId, why: String, now: UnixMillis) {
-        let why = Undelivered::Wake(clean_line(&why, MAX_WAKE_REASON));
-        self.fail_mail(p, &why, now, |s| *s == Delivery::Notified);
+    /// Waking `p` for the messages `announced` failed for good: those it has not read fail, and their senders are told.
+    /// Others that it had a notice of stay, for that notice may have arrived.
+    pub fn wake_failed(&mut self, p: PartyId, announced: &[MessageId], why: &str, now: UnixMillis) {
+        let why = Undelivered::Wake(clean_line(why, MAX_WAKE_REASON));
+        self.fail_mail(p, &why, now, |m| {
+            m.state == Delivery::Notified && announced.contains(&m.id)
+        });
         self.tidy();
     }
 
-    /// Fails the messages to `p` whose state `which` picks, and tells each sender once.
+    /// Fails the messages to `p` that `which` picks, and tells each sender once.
     pub(super) fn fail_mail(
         &mut self,
         p: PartyId,
         why: &Undelivered,
         now: UnixMillis,
-        which: impl Fn(&Delivery) -> bool,
+        which: impl Fn(&AgentMessage) -> bool,
     ) {
         let mut by_sender: BTreeMap<PartyId, Vec<MessageId>> = BTreeMap::new();
         for m in &mut self.messages {
-            if m.to == p && which(&m.state) {
+            if m.to == p && which(m) {
                 m.state = Delivery::Failed(why.clone());
                 self.changed.insert(m.id);
                 if let Sender::Agent(from) = m.from {

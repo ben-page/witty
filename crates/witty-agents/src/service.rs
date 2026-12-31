@@ -5,8 +5,8 @@ use std::os::fd::OwnedFd;
 use std::path::Path;
 use std::sync::Arc;
 
-use witty_core::TerminalId;
 use witty_core::{AdapterId, AgentSessionId, ConsentChoiceCore, LaunchPlan, LaunchRequest};
+use witty_core::{TerminalId, WakeId};
 use witty_platform::Listener;
 
 use crate::control::ControlSink;
@@ -73,6 +73,8 @@ pub enum AgentCmd {
         terminal: TerminalId,
         /// The agent's session.
         session: AgentSessionId,
+        /// Which wake this is: what comes of it names it. One that was sent later is greater.
+        wake: WakeId,
     },
 }
 
