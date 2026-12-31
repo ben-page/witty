@@ -341,7 +341,7 @@ fn held_in_exit() -> (TestServer, Gate) {
         |cfg| cfg.store = Box::new(store),
         ExitWaits {
             store: HELD,
-            ..ExitWaits::default()
+            ..ExitWaits::for_tests()
         },
     );
     let (mut c, _) = attach(&server);
@@ -400,7 +400,7 @@ fn a_shutdown_stops_listening_before_it_closes_the_windows() {
         |cfg| cfg.layouts = Box::new(store),
         ExitWaits {
             store: HELD,
-            ..ExitWaits::default()
+            ..ExitWaits::for_tests()
         },
     );
     let _release = gate.release_on_drop();
@@ -430,7 +430,7 @@ fn a_server_no_client_reaches_exits_on_its_own() {
         |_| {},
         ExitWaits {
             no_client: Duration::ZERO,
-            ..ExitWaits::default()
+            ..ExitWaits::for_tests()
         },
     );
     server.wait_exit();
@@ -448,7 +448,7 @@ fn a_window_welcomed_before_the_exit_decision_is_told_it_is_closed() {
         |_| {},
         ExitWaits {
             handshake: HELD,
-            ..ExitWaits::default()
+            ..ExitWaits::for_tests()
         },
     );
     let (mut c, _) = attach(&server);

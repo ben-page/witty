@@ -35,8 +35,8 @@ use witty_protocol::{
 use witty_pty::PtySpawner;
 use witty_pty::testing::ScriptedSpawner;
 use witty_server::{
-    ExitWaits, HelperExit, HelperLauncher, LiveSettings, Served, ServerConfig, ServerError,
-    Upgrade, run_with_shutdown, take_over,
+    ExitWaits, HelperExit, HelperLauncher, Intervals, LiveSettings, Served, ServerConfig,
+    ServerError, Upgrade, run_with_shutdown, take_over,
 };
 use witty_term::ports::{
     AdoptSpec, PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
@@ -121,6 +121,7 @@ fn real_config(state: &Path) -> ServerConfig {
         LiveSettings::new(vec!["/bin/sh".into()]),
     );
     cfg.settings.emulator.scrollback = 1000;
+    cfg.intervals = Intervals::for_tests();
     cfg.layouts = Box::new(JsonLayoutStore::new(state));
     cfg.mailbox = Box::new(JsonMailboxStore::new(state));
     cfg
@@ -159,7 +160,7 @@ impl TestServer {
             state,
             real_config(state),
             |_, _| {},
-            ExitWaits::default(),
+            ExitWaits::for_tests(),
             None,
         )
     }
@@ -167,7 +168,7 @@ impl TestServer {
     /// A server with fresh dirs that ends everything, as on `SIGTERM`, when
     /// the returned sender sends.
     pub fn start_with_shutdown() -> (Self, Sender<()>) {
-        Self::start_with_shutdown_and(|_| {}, ExitWaits::default())
+        Self::start_with_shutdown_and(|_| {}, ExitWaits::for_tests())
     }
 
     /// Like [`start_with_shutdown`](Self::start_with_shutdown), with a
@@ -192,7 +193,7 @@ impl TestServer {
     /// A server with fresh dirs and a configuration changed by `tweak`
     /// (the default runs `/bin/sh` with real PTYs).
     pub fn start_with_config(tweak: impl FnOnce(&mut ServerConfig)) -> Self {
-        Self::start_with_waits(tweak, ExitWaits::default())
+        Self::start_with_waits(tweak, ExitWaits::for_tests())
     }
 
     /// Like [`start_with_config`](Self::start_with_config), with the exit
@@ -224,7 +225,7 @@ impl TestServer {
                 tweak(cfg);
                 cfg.live = rx;
             },
-            ExitWaits::default(),
+            ExitWaits::for_tests(),
             None,
         );
         s.state_tmp = Some(state);

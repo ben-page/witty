@@ -299,7 +299,7 @@ fn a_panic_that_ends_everything_stops_listening_first() {
         cfg.store = Box::new(store);
         cfg.exit_waits = ExitWaits {
             store: Duration::from_secs(600),
-            ..ExitWaits::default()
+            ..ExitWaits::for_tests()
         };
     });
     let _release = gate.release_on_drop();

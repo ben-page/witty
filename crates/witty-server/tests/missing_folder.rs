@@ -14,6 +14,7 @@ use witty_persist::JsonSessionStore;
 use witty_protocol::ClientMsg;
 use witty_protocol::{LaunchCwd, LaunchPlace, LaunchSpec, WirePath};
 use witty_pty::testing::ScriptedSpawner;
+use witty_server::Intervals;
 use witty_term::ports::{
     AdoptSpec, PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
 };
@@ -116,6 +117,10 @@ fn check_other_window(after_check: bool, action: WhileHeld) {
             entered,
             release,
         });
+        if matches!(action, WhileHeld::Timeout) {
+            // Production's: the limit is what is checked.
+            cfg.intervals.start_wait = Intervals::default().start_wait;
+        }
     });
     // Unblock the spawn before server shutdown even when Sync fails.
     let unblock = gate;

@@ -1,8 +1,9 @@
 //! Hostile or broken peers: silent and stuck clients, oversized values,
 //! protocol mismatch. On scripted terminals. A test that a peer is not held
 //! up by another sets the handshake wait past [`LIVENESS`], so only a
-//! handshake that runs on its own lets it through in time; the handshake's
-//! limit is read from `ServerConfig::exit_waits`, never copied.
+//! handshake that runs on its own lets it through in time. A test of the
+//! limit itself runs under production's ([`limited_handshakes`]), read from
+//! `witty_server`, never copied: the other tests' servers have a longer one.
 
 #![allow(clippy::expect_used)]
 
@@ -23,14 +24,14 @@ use witty_protocol::{
     ServerMsg, TerminalId, WireText, WireVec, write_msg,
 };
 use witty_pty::testing::ScriptedSpawner;
-use witty_server::ServerConfig;
+use witty_server::HANDSHAKE_TIMEOUT;
 
 /// A handshake wait no test outlasts.
 const HELD: Duration = Duration::from_secs(600);
 
-/// The server's handshake limit, as the tests' servers have it.
-fn handshake_limit() -> Duration {
-    ServerConfig::for_tests().exit_waits.handshake
+/// A server with production's handshake limit ([`HANDSHAKE_TIMEOUT`]).
+fn limited_handshakes() -> (TestServer, Arc<ScriptedSpawner>) {
+    TestServer::scripted_with(|cfg| cfg.exit_waits.handshake = HANDSHAKE_TIMEOUT)
 }
 
 /// A server whose handshakes wait [`HELD`]: a peer that is let through in
@@ -62,7 +63,7 @@ fn silent_client_does_not_block_others() {
     c.wait_workspace(|w| w.tabs.len() == 2);
 
     // A silent client is dropped once the handshake's limit ends.
-    let (server, _spawner) = TestServer::scripted();
+    let (server, _spawner) = limited_handshakes();
     let silent = server.raw_stream();
     set_read_timeout(&silent, Some(LIVENESS)).expect("timeout");
     let mut buf = [0u8; 1];
@@ -280,8 +281,8 @@ fn trickling_hello_is_cut_at_the_total_deadline() {
 
     // This covers the Hello half of the handshake's limit;
     // `attach_dripped_past_the_deadline_is_dropped` covers the Attach half.
-    let limit = handshake_limit();
-    let (server, _spawner) = TestServer::scripted();
+    let limit = HANDSHAKE_TIMEOUT;
+    let (server, _spawner) = limited_handshakes();
     let s = server.raw_stream();
     let mut frame = Vec::new();
     let hello = ClientMsg::Hello {
@@ -534,7 +535,7 @@ fn client_that_never_sends_attach_does_not_block_others() {
     let (_c, _t) = attach(&server);
 
     // A half-open client is dropped once the handshake's limit ends.
-    let (server, _spawner) = TestServer::scripted();
+    let (server, _spawner) = limited_handshakes();
     let half = server.raw_stream();
     send_hello(&half);
     set_read_timeout(&half, Some(LIVENESS)).expect("timeout");
@@ -554,8 +555,8 @@ fn client_that_never_sends_attach_does_not_block_others() {
 
 #[test]
 fn attach_dripped_past_the_deadline_is_dropped() {
-    let limit = handshake_limit();
-    let (server, _spawner) = TestServer::scripted();
+    let limit = HANDSHAKE_TIMEOUT;
+    let (server, _spawner) = limited_handshakes();
     let s = server.raw_stream();
     send_hello(&s);
     // The Attach is padded past 100 bytes so the drip below never runs out

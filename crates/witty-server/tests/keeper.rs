@@ -312,8 +312,10 @@ fn a_terminal_whose_program_exits_is_closed_in_the_keeper() {
 #[test]
 fn stopping_the_server_closes_every_keeper_copy() {
     let mut log = None;
-    let (mut server, shutdown) =
-        TestServer::start_with_shutdown_and(|cfg| log = Some(recorded(cfg)), ExitWaits::default());
+    let (mut server, shutdown) = TestServer::start_with_shutdown_and(
+        |cfg| log = Some(recorded(cfg)),
+        ExitWaits::for_tests(),
+    );
     let log = log.expect("configured");
     let (mut c, first) = attach(&server);
     c.send(&ClientMsg::NewTab { cwd_from: None });
