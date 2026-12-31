@@ -227,6 +227,17 @@ fn submodule_history_and_the_parent_pointer_use_different_repositories() {
 }
 
 #[test]
+fn a_read_past_its_limit_reports_a_timeout() {
+    let (tmp, reader) = repo();
+    let root = tmp.path().join("repo");
+    let reader = reader.with_read_limit(std::time::Duration::ZERO);
+    assert_eq!(
+        read(&reader, &root, None, Query::Snapshot),
+        Err(Failure::Timeout)
+    );
+}
+
+#[test]
 fn a_missing_executable_is_distinct_from_a_missing_repository() {
     let (tmp, _) = repo();
     let git = Git::new([("PATH".into(), tmp.path().into())]);

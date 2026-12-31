@@ -28,8 +28,8 @@ mod trust;
 mod watch;
 mod write;
 
-/// Deadline shared by all subprocesses of a query.
-const BUDGET: Duration = Duration::from_secs(10);
+/// Default time limit shared by all subprocesses of a query.
+const READ_LIMIT: Duration = Duration::from_secs(10);
 
 /// Git CLI adapter. Construction does not touch a repository or start a process.
 pub struct Git {
@@ -38,6 +38,7 @@ pub struct Git {
     settings: local::Book,
     observers: watch::Budget,
     askpass: Option<std::path::PathBuf>,
+    read_limit: Duration,
 }
 
 impl Git {
@@ -62,6 +63,14 @@ impl Git {
         self
     }
 
+    /// Give each query this long instead of the default 10 seconds. The server's own wait
+    /// (`Intervals::git_read`) should be longer, so that the reader stops its child and answers first.
+    #[must_use]
+    pub fn with_read_limit(mut self, limit: Duration) -> Self {
+        self.read_limit = limit;
+        self
+    }
+
     /// Keep the user's environment except for Git overrides. Capture once at startup.
     #[must_use]
     pub fn new(env: impl IntoIterator<Item = (OsString, OsString)>) -> Self {
@@ -71,6 +80,7 @@ impl Git {
             settings: local::Book::default(),
             observers: watch::Budget::default(),
             askpass: None,
+            read_limit: READ_LIMIT,
         }
     }
 }
@@ -102,7 +112,7 @@ impl Reader for Git {
         let run = runner::Run {
             git: self,
             folder: &pin.root.path,
-            deadline: Instant::now() + BUDGET,
+            deadline: Instant::now() + self.read_limit,
             cancelled,
         };
         run.remaining()?;
@@ -123,7 +133,7 @@ impl Reader for Git {
         let run = runner::Run {
             git: self,
             folder,
-            deadline: Instant::now() + BUDGET,
+            deadline: Instant::now() + self.read_limit,
             cancelled,
         };
         run.remaining()?;

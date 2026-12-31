@@ -84,7 +84,7 @@ fn begin(prompt: bool) -> (Fixture, u64) {
     let (release, rx) = bounded(1);
     let (server, _) = TestServer::scripted_with(|cfg| {
         cfg.git = Some(Arc::new(Blocking {
-            git: witty_git::Git::new(env(root)),
+            git: common::git_reader(cfg, env(root)),
             started: tx,
             release: rx,
             prompt,

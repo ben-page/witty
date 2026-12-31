@@ -23,7 +23,7 @@ struct Review {
 impl Review {
     fn connect(root: &str) -> (Self, Box<GitSnapshot>) {
         let (server, _) = TestServer::scripted_with(|cfg| {
-            cfg.git = Some(Arc::new(witty_git::Git::new(env(Path::new(root)))));
+            cfg.git = Some(Arc::new(common::git_reader(cfg, env(Path::new(root)))));
         });
         let (mut client, _) = attach(&server);
         let ws = client.workspace.as_ref().expect("workspace").id;
@@ -115,8 +115,9 @@ fn a_live_ref_change_never_retargets_the_frozen_walk_or_a_path() {
     };
     assert_eq!(content.lines[0].text.as_str(), "first");
     assert_eq!(content.lines[0].origin.as_ref().expect("origin").at, head);
-    let GitAnswer::Snapshot(next) = review.read(GitQuery::Refresh) else {
-        panic!("refresh");
+    let next = match review.read(GitQuery::Refresh) {
+        GitAnswer::Snapshot(next) => next,
+        other => panic!("expected a refreshed snapshot, got {other:?}"),
     };
     assert_eq!(next.commits.len(), 2);
     assert_ne!(next.head, Some(head.clone()));

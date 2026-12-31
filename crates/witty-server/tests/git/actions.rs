@@ -36,7 +36,7 @@ impl Checkout {
         let root = Path::new(&base);
         let (dir, _, _) = linked_checkouts(root);
         let (server, _) = TestServer::scripted_with(|cfg| {
-            cfg.git = Some(reader(witty_git::Git::new(env(root))));
+            cfg.git = Some(reader(common::git_reader(cfg, env(root))));
         });
         let (mut client, _) = attach(&server);
         let ws = client.workspace.as_ref().expect("workspace").id;
@@ -80,7 +80,7 @@ impl Checkout {
         );
     }
     fn reply(&mut self, req: u64) -> (u64, Event) {
-        let r=self.client.wait_for("Git action",|_,m|
+        let r=self.client.wait_for_within("Git action",common::GIT_WAIT,|_,m|
             matches!(m,ServerMsg::GitEvent{request,event,..} if *request==req && !matches!(**event,Event::Progress(_))));
         let ServerMsg::GitEvent {
             operation, event, ..
@@ -123,10 +123,7 @@ impl Checkout {
     }
     fn refresh(&mut self, req: u64) {
         ask(&self.client, self.ws, self.tab, req, 1, GitQuery::Refresh);
-        assert!(matches!(
-            answer(&mut self.client, req),
-            GitAnswer::Snapshot(_)
-        ));
+        snapshot(&mut self.client, req);
     }
 
     fn expect_change(&mut self, what: &str, generation: u64) {
@@ -418,7 +415,7 @@ fn a_refresh_rearms_the_watch_at_the_start_of_the_check() {
     changed();
     w.check_changes(&[1]);
     release.try_send(()).expect("release snapshot");
-    assert!(matches!(answer(&mut w.client, 2), GitAnswer::Snapshot(_)));
+    snapshot(&mut w.client, 2);
 
     // Installing the result does not rearm the watch a second time.
     changed();

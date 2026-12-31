@@ -413,7 +413,7 @@ fn dual_host_switching_revoked_local_continuity_unapproved_guard_and_remote_remo
     let provider_ref = Arc::clone(&provider);
 
     let (server, _) = TestServer::scripted_with(|cfg| {
-        cfg.git = Some(Arc::new(witty_git::Git::new(env)));
+        cfg.git = Some(Arc::new(common::git_reader(cfg, env)));
         cfg.hosting_providers = vec![provider_ref];
     });
     let (mut c, _) = attach(&server);
@@ -470,16 +470,20 @@ fn dual_host_switching_revoked_local_continuity_unapproved_guard_and_remote_remo
         generation: 0,
         query: GitQuery::Approve(path),
     });
-    let snap = c.wait_for("approved snapshot", |_, m| {
+    let snap = c.wait_for_within("approved snapshot", common::GIT_WAIT, |_, m| {
         matches!(m, ServerMsg::GitResult { request: 1, .. })
     });
-    assert!(matches!(
-        snap.msg,
-        ServerMsg::GitResult {
-            answer: GitAnswer::Snapshot(_),
-            ..
-        }
-    ));
+    assert!(
+        matches!(
+            snap.msg,
+            ServerMsg::GitResult {
+                answer: GitAnswer::Snapshot(_),
+                ..
+            }
+        ),
+        "{:?}",
+        snap.msg
+    );
 
     // Discover now matches `origin -> github.com/alice/demo`.
     hosting_ask(&c, ws, tab, 3, HostingQuery::Discover);
@@ -550,16 +554,20 @@ fn dual_host_switching_revoked_local_continuity_unapproved_guard_and_remote_remo
         generation: 1,
         query: GitQuery::Refresh,
     });
-    let local_ok = c.wait_for("local refresh", |_, m| {
+    let local_ok = c.wait_for_within("local refresh", common::GIT_WAIT, |_, m| {
         matches!(m, ServerMsg::GitResult { request: 2, .. })
     });
-    assert!(matches!(
-        local_ok.msg,
-        ServerMsg::GitResult {
-            answer: GitAnswer::Snapshot(_),
-            ..
-        }
-    ));
+    assert!(
+        matches!(
+            local_ok.msg,
+            ServerMsg::GitResult {
+                answer: GitAnswer::Snapshot(_),
+                ..
+            }
+        ),
+        "{:?}",
+        local_ok.msg
+    );
 
     // Removing the local Git remote makes ZERO hosting provider calls!
     c.send(&ClientMsg::GitAction {
@@ -617,7 +625,7 @@ fn typed_delete_guard_and_non_blocking_isolation_from_terminals_and_local_git() 
     let provider_ref = Arc::clone(&provider);
 
     let (server, _) = TestServer::scripted_with(|cfg| {
-        cfg.git = Some(Arc::new(witty_git::Git::new(env)));
+        cfg.git = Some(Arc::new(common::git_reader(cfg, env)));
         cfg.hosting_providers = vec![provider_ref];
     });
     let (mut c, _) = attach(&server);
@@ -802,16 +810,22 @@ fn typed_delete_guard_and_non_blocking_isolation_from_terminals_and_local_git() 
         generation: 0,
         query: GitQuery::Approve(path),
     });
-    let snap = c.wait_for("local Git while hosting blocked", |_, m| {
-        matches!(m, ServerMsg::GitResult { request: 1, .. })
-    });
-    assert!(matches!(
-        snap.msg,
-        ServerMsg::GitResult {
-            answer: GitAnswer::Snapshot(_),
-            ..
-        }
-    ));
+    let snap = c.wait_for_within(
+        "local Git while hosting blocked",
+        common::GIT_WAIT,
+        |_, m| matches!(m, ServerMsg::GitResult { request: 1, .. }),
+    );
+    assert!(
+        matches!(
+            snap.msg,
+            ServerMsg::GitResult {
+                answer: GitAnswer::Snapshot(_),
+                ..
+            }
+        ),
+        "{:?}",
+        snap.msg
+    );
     flush(&mut c);
     // Unblock cleanly so shutdown finishes fast.
     provider.block_repos.store(false, Ordering::Release);
@@ -927,7 +941,7 @@ fn server_pr_checkout_bridges_into_reviewed_git_write_path() {
     let provider = FakeProvider::github();
     let (server, _) = TestServer::scripted_with(|cfg| {
         cfg.git = Some(Arc::new(HostedRemoteGit {
-            inner: witty_git::Git::new(env.clone()),
+            inner: common::git_reader(cfg, env.clone()),
             hosted_url: "https://github.com/alice/demo.git".into(),
         }));
         cfg.hosting_providers = vec![provider];

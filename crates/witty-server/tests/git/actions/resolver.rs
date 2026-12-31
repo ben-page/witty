@@ -54,10 +54,7 @@ fn board(w: &mut Checkout, request: u64, generation: u64) -> Box<GitSnapshot> {
         GitQuery::Refresh
     };
     ask(&w.client, w.ws, w.tab, request, generation, query);
-    let GitAnswer::Snapshot(board) = answer(&mut w.client, request) else {
-        panic!("missing refreshed status")
-    };
-    board
+    snapshot(&mut w.client, request)
 }
 
 fn prepare(request: Resolver) -> Action {
@@ -242,9 +239,7 @@ fn linked_checkout_with_an_identical_conflict_path_gets_no_ticket() {
     });
     assert_eq!(view.tabs[view.active_tab as usize].id, w.tab);
     ask(&w.client, w.ws, w.tab, 4, 0, GitQuery::Refresh);
-    let GitAnswer::Snapshot(fresh) = answer(&mut w.client, 4) else {
-        panic!("linked checkout missing")
-    };
+    let fresh = snapshot(&mut w.client, 4);
     assert!(fresh.files[0].conflict);
     assert_eq!(fresh.root, path);
     w.action(5, 4, prepare(Resolver::Reload(3)));

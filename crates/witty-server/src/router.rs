@@ -293,10 +293,12 @@ impl Router {
             orphans_whole: true,
             ended_at_start: Vec::new(),
             starts: terminals::Starts::default(),
-            git: git::Reads::new(cfg.git.as_ref(), &tx).map_err(|source| ServerError::Thread {
-                what: "git-read",
-                source,
-            })?,
+            git: git::Reads::new(cfg.git.as_ref(), &tx, cfg.intervals.git_read).map_err(
+                |source| ServerError::Thread {
+                    what: "git-read",
+                    source,
+                },
+            )?,
             hosting: hosting::Coordinator::new(
                 cfg.hosting_providers,
                 cfg.hosting_prefs,

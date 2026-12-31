@@ -44,6 +44,9 @@ pub struct Intervals {
     /// the relaunched windows to come back to the workspaces they showed (`REATTACH_WAIT`); past it, it opens as an
     /// Overview window.
     pub reattach_wait: Duration,
+    /// How long a window waits for a Git read before it is told that Git took too long. Longer than the reader's own
+    /// limit, so this only answers for a read stuck where the reader cannot check its clock.
+    pub git_read: Duration,
 }
 
 /// How long an upgrade waits for the new server at each stage (see [`Intervals::takeover_wait`]).
@@ -73,6 +76,7 @@ impl Default for Intervals {
             takeover_wait: TAKEOVER_STATE_WAIT,
             relaunch_flush: RELAUNCH_FLUSH,
             reattach_wait: REATTACH_WAIT,
+            git_read: Duration::from_secs(12),
         }
     }
 }
@@ -100,5 +104,6 @@ mod tests {
         assert_eq!(i.takeover_wait, Duration::from_secs(10));
         assert_eq!(i.relaunch_flush, Duration::from_secs(2));
         assert_eq!(i.reattach_wait, Duration::from_secs(30));
+        assert_eq!(i.git_read, Duration::from_secs(12));
     }
 }

@@ -6,7 +6,7 @@ fn start(root: &Path, path: &WirePath) -> (TestServer, TestClient, WorkspaceId, 
     let (server, _) = TestServer::scripted_with(|cfg| {
         let store = witty_persist::JsonGitTrust::new(&root.join("state"));
         cfg.git = Some(Arc::new(
-            witty_git::Git::new(env(root)).with_trust(Box::new(store)),
+            common::git_reader(cfg, env(root)).with_trust(Box::new(store)),
         ));
     });
     let (mut c, _) = attach(&server);
@@ -25,7 +25,7 @@ fn first(root: &Path, path: &WirePath) {
     ask(&c, ws, tab, 1, 0, GitQuery::Recall);
     assert!(matches!(answer(&mut c,1),GitAnswer::Approval(paths) if paths.is_empty()));
     ask(&c, ws, tab, 2, 0, GitQuery::Approve(path.clone()));
-    assert!(matches!(answer(&mut c, 2), GitAnswer::Snapshot(_)));
+    snapshot(&mut c, 2);
 }
 
 #[test]
@@ -39,7 +39,7 @@ fn remember_repository_across_restarts_and_forget_it_from_a_linked_worktree() {
     for folder in [&path, &linked] {
         let (_server, mut c, ws, tab) = start(root, folder);
         ask(&c, ws, tab, 1, 0, GitQuery::Recall);
-        assert!(matches!(answer(&mut c,1),GitAnswer::Snapshot(s) if &s.root==folder));
+        assert_eq!(&snapshot(&mut c, 1).root, folder);
         if folder == &linked {
             ask(&c, ws, tab, 2, 1, GitQuery::Forget);
             assert!(matches!(answer(&mut c,2),GitAnswer::Approval(paths) if paths.is_empty()));
@@ -85,13 +85,14 @@ fn explicitly_approved_aliases_survive_sibling_approval_and_restart() {
     {
         let (_server, mut c, ws, tab) = start(root, &sibling);
         ask(&c, ws, tab, 1, 0, GitQuery::Approve(sibling));
-        assert!(matches!(answer(&mut c, 1), GitAnswer::Snapshot(_)));
+        snapshot(&mut c, 1);
     }
     {
         let (_server, mut c, ws, tab) = start(root, &path);
         ask(&c, ws, tab, 1, 0, GitQuery::Recall);
-        assert!(
-            matches!(answer(&mut c,1),GitAnswer::Snapshot(s) if s.root.as_str()==api.to_str().expect("api"))
+        assert_eq!(
+            snapshot(&mut c, 1).root.as_str(),
+            api.to_str().expect("api")
         );
     }
     fs::rename(&alias, root.join("before")).expect("rename");
@@ -113,9 +114,11 @@ fn late_worktrees_inherit_an_approval_even_after_it_leaves_the_recent_list() {
     // Approve other repositories in a separate process lifetime. The picker
     // should show the new paths without evicting the first repository's grant.
     {
-        let reader = witty_git::Git::new(env(root)).with_trust(Box::new(
-            witty_persist::JsonGitTrust::new(&root.join("state")),
-        ));
+        let reader = witty_git::Git::new(env(root))
+            .with_read_limit(common::GIT_WAIT)
+            .with_trust(Box::new(witty_persist::JsonGitTrust::new(
+                &root.join("state"),
+            )));
         for index in 0..RECENT {
             let name = format!("checkout-{index}");
             git(root, &["init", "-q", "-b", "main", &name]);
@@ -149,6 +152,6 @@ fn late_worktrees_inherit_an_approval_even_after_it_leaves_the_recent_list() {
     for folder in [&path, &later] {
         let (_server, mut c, ws, tab) = start(root, folder);
         ask(&c, ws, tab, 1, 0, GitQuery::Recall);
-        assert!(matches!(answer(&mut c,1),GitAnswer::Snapshot(s) if &s.root==folder));
+        assert_eq!(&snapshot(&mut c, 1).root, folder);
     }
 }

@@ -35,7 +35,9 @@ impl Reader for Probe {
     }
 }
 
-fn started(stall: Option<Receiver<()>>) -> (Reads, Receiver<()>) {
+const LIMIT: Duration = Duration::from_secs(90);
+
+fn started(stall: Option<Receiver<()>>) -> (Reads, Receiver<()>, Instant) {
     let (entered, began) = bounded(1);
     let (exited, finished) = bounded(1);
     let fake: Arc<dyn Reader> = Arc::new(Probe {
@@ -44,29 +46,37 @@ fn started(stall: Option<Receiver<()>>) -> (Reads, Receiver<()>) {
         stall,
     });
     let (tx, _) = unbounded();
-    let mut reads = Reads::new(Some(&fake), &tx).expect("workers");
+    let mut reads = Reads::new(Some(&fake), &tx, LIMIT).expect("workers");
     let tag = Tag {
         window: WindowId::from(1),
         workspace: WorkspaceId::from(2),
         tab: TabId::from(3),
         request: 1,
     };
+    let now = Instant::now();
     reads
         .submit(
             tag,
             "/repo",
             0,
             GitQuery::Approve(WirePath::new("/repo").expect("path")),
-            Instant::now(),
+            now,
         )
         .expect("accepted");
     began.recv_timeout(LIVENESS).expect("entered");
-    (reads, finished)
+    (reads, finished, now)
+}
+
+#[test]
+fn a_read_is_given_the_configured_time() {
+    let (mut reads, _finished, now) = started(None);
+    assert_eq!(reads.deadline(), Some(now + LIMIT));
+    reads.shutdown();
 }
 
 #[test]
 fn shutdown_lets_a_cancelled_read_reap_its_child() {
-    let (mut reads, finished) = started(None);
+    let (mut reads, finished, _) = started(None);
     reads.shutdown();
     finished.try_recv().expect("child reaped before exit");
 }
@@ -74,7 +84,7 @@ fn shutdown_lets_a_cancelled_read_reap_its_child() {
 #[test]
 fn shutdown_releases_the_server_even_when_a_worker_is_stuck() {
     let (release, gate) = bounded(1);
-    let (mut reads, finished) = started(Some(gate));
+    let (mut reads, finished, _) = started(Some(gate));
     let (stopped, done) = bounded(1);
     let thread = std::thread::spawn(move || {
         reads.shutdown();

@@ -13,18 +13,27 @@ mod trust;
 use common::{TestClient, TestServer, attach, flush};
 use std::{fs, process::Command, sync::Arc};
 use witty_protocol::{
-    ClientMsg, GitAnswer, GitOpen, GitQuery, ServerMsg, TabId, WirePath, WorkspaceId,
+    ClientMsg, GitAnswer, GitOpen, GitQuery, GitSnapshot, ServerMsg, TabId, WirePath, WorkspaceId,
 };
 
 fn answer(c: &mut TestClient, request: u64) -> GitAnswer {
-    let received = c.wait_for(
+    let received = c.wait_for_within(
         "Git reply",
+        common::GIT_WAIT,
         |_, m| matches!(m, ServerMsg::GitResult { request: r, .. } if *r == request),
     );
     let ServerMsg::GitResult { answer, .. } = received.msg else {
         unreachable!()
     };
     answer
+}
+
+/// The answer to `request`, which must be a snapshot. A failure shows the answer that came instead.
+fn snapshot(c: &mut TestClient, request: u64) -> Box<GitSnapshot> {
+    match answer(c, request) {
+        GitAnswer::Snapshot(snapshot) => snapshot,
+        other => panic!("expected a Git snapshot for request {request}, got {other:?}"),
+    }
 }
 
 fn ask(
@@ -65,7 +74,7 @@ fn only_reviewed_paths_in_the_active_approved_snapshot_can_be_read() {
     );
     fs::write(repo.path().join("hello"), "test patch\n").expect("file");
     let (server, _) =
-        TestServer::scripted_with(|cfg| cfg.git = Some(Arc::new(witty_git::Git::new(env))));
+        TestServer::scripted_with(|cfg| cfg.git = Some(Arc::new(common::git_reader(cfg, env))));
     let (mut a, _) = attach(&server);
     let (mut other, _) = attach(&server);
     let ws = a.workspace.as_ref().expect("attached").id;
@@ -95,9 +104,7 @@ fn only_reviewed_paths_in_the_active_approved_snapshot_can_be_read() {
     );
     assert!(matches!(answer(&mut a, 2), GitAnswer::Error { .. }));
     ask(&a, ws, tab, 3, 0, GitQuery::Approve(path));
-    let GitAnswer::Snapshot(s) = answer(&mut a, 3) else {
-        panic!("snapshot")
-    };
+    let s = snapshot(&mut a, 3);
     assert_eq!(s.branch.as_str(), "test");
     assert_eq!(s.files.len(), 1);
     let file = GitQuery::File {
@@ -110,7 +117,7 @@ fn only_reviewed_paths_in_the_active_approved_snapshot_can_be_read() {
     };
     assert!(text.contains("+test patch"));
     ask(&a, ws, tab, 5, 3, GitQuery::Refresh);
-    assert!(matches!(answer(&mut a, 5), GitAnswer::Snapshot(_)));
+    snapshot(&mut a, 5);
     ask(&a, ws, tab, 6, 3, file);
     assert!(matches!(answer(&mut a, 6), GitAnswer::Error { .. }));
     ask(
@@ -174,7 +181,7 @@ fn a_blocked_read_never_blocks_terminal_input_or_follows_a_tab_across_windows() 
     let mut vars = env(folder);
     vars[0].1 = folder.into();
     let (server, spawner) =
-        TestServer::scripted_with(|c| c.git = Some(Arc::new(witty_git::Git::new(vars))));
+        TestServer::scripted_with(|c| c.git = Some(Arc::new(common::git_reader(c, vars))));
     let (mut a, _) = attach(&server);
     let (mut b, t) = attach(&server);
     let from = a.workspace.as_ref().expect("attached").id;
@@ -229,7 +236,7 @@ fn open(
     root: &str,
     source: GitOpen,
     request: u64,
-) -> (TabId, Box<witty_protocol::GitSnapshot>) {
+) -> (TabId, Box<GitSnapshot>) {
     let path = WirePath::new(root).expect("root");
     c.send(&ClientMsg::OpenGit {
         workspace: ws,
@@ -244,10 +251,7 @@ fn open(
     });
     let tab = view.tabs[view.active_tab as usize].id;
     ask(c, ws, tab, request, 0, GitQuery::Approve(path));
-    let GitAnswer::Snapshot(snapshot) = answer(c, request) else {
-        panic!("expected Git snapshot")
-    };
-    (tab, snapshot)
+    (tab, snapshot(c, request))
 }
 
 fn linked_checkouts(
@@ -285,7 +289,7 @@ fn two_agent_terminals_review_separate_linked_worktrees_and_keep_their_directori
     let api = api_dir.to_str().expect("api");
     let docs = docs_dir.to_str().expect("docs");
     let (server, spawner) = TestServer::scripted_with(|cfg| {
-        cfg.git = Some(Arc::new(witty_git::Git::new(env(root))));
+        cfg.git = Some(Arc::new(common::git_reader(cfg, env(root))));
         cfg.context = Box::new(fake);
     });
     let (mut client, t1) = attach(&server);
@@ -359,7 +363,7 @@ fn two_agent_terminals_review_separate_linked_worktrees_and_keep_their_directori
     ));
     fs::write(docs_dir.join("file"), "external edit\n").expect("edit");
     ask(&client, ws, other, 6, 4, GitQuery::Refresh);
-    assert!(matches!(answer(&mut client, 6), GitAnswer::Snapshot(s) if s.files[0].xy == *b"MM"));
+    assert_eq!(snapshot(&mut client, 6).files[0].xy, *b"MM");
     let workspace = client.workspace.as_ref().expect("shown");
     for (id, folder) in [(t1, api), (t2, docs)] {
         let terminal = workspace

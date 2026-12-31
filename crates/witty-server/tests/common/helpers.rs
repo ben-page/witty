@@ -1,7 +1,9 @@
 //! Helpers shared by the end-to-end tests: a recording spawner, the kitty keyboard child, a server on a
 //! real shell with shell integration, and the scripted terminals' helpers.
 
+use std::ffi::OsString;
 use std::sync::Arc;
+use std::time::Duration;
 
 use crossbeam_channel::Sender;
 use witty_protocol::{ClientMsg, KeyCode, KeyEvent, KeyKind, KeyName, TerminalId};
@@ -15,6 +17,20 @@ use tempfile::TempDir;
 use witty_server::ServerConfig;
 
 use super::{HomeSpawner, TestClient, TestServer};
+
+/// The limits [`git_reader`] sets, for the reader and then for the server's own wait on it.
+const GIT_READ: Duration = Duration::from_secs(60);
+const GIT_SERVER_WAIT: Duration = Duration::from_secs(65);
+/// How long a test waits for Git's answer: longer than both limits [`git_reader`] sets, so a slow read
+/// reports what the server said.
+pub const GIT_WAIT: Duration = Duration::from_secs(70);
+
+/// A real Git reader for `cfg`, with time limits a loaded machine does not reach. One read starts many
+/// processes, and the limits a user gets (10 s) have run out while other builds were running.
+pub fn git_reader(cfg: &mut ServerConfig, env: Vec<(OsString, OsString)>) -> witty_git::Git {
+    cfg.intervals.git_read = GIT_SERVER_WAIT;
+    witty_git::Git::new(env).with_read_limit(GIT_READ)
+}
 
 /// Sends each [`SpawnSpec`] before starting its terminal. Taking over a running program records no start.
 pub struct RecordingSpawner {

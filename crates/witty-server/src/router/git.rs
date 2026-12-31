@@ -168,6 +168,7 @@ pub(super) struct Reads {
     pool: Option<worker::Pool>,
     windows: HashMap<WindowId, Window>,
     outstanding: usize,
+    limit: Duration,
     actions: actions::Coordinator,
 }
 
@@ -175,11 +176,13 @@ impl Reads {
     pub(super) fn new(
         reader: Option<&Arc<dyn Reader>>,
         tx: &Sender<RouterMsg>,
+        limit: Duration,
     ) -> std::io::Result<Self> {
         Ok(Self {
             pool: reader.map(|r| worker::start(r, tx)).transpose()?,
             windows: HashMap::new(),
             outstanding: 0,
+            limit,
             actions: actions::Coordinator::new(reader.cloned(), tx.clone()),
         })
     }
@@ -262,7 +265,7 @@ impl Reads {
         window.pending = Some(Pending {
             tag,
             cancel,
-            expires: now + Duration::from_secs(12),
+            expires: now + self.limit,
         });
         Ok(())
     }

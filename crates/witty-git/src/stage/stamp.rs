@@ -38,7 +38,7 @@ fn bounded<'a>(read: &'a Run<'_>) -> Run<'a> {
             .deadline
             .checked_sub(Duration::from_millis(40))
             .unwrap_or(read.deadline)
-            .min(Instant::now() + crate::BUDGET),
+            .min(Instant::now() + read.git.read_limit),
     }
 }
 

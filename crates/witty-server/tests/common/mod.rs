@@ -46,8 +46,8 @@ use witty_term::ports::{
 pub use context::{Call, FakeContext, FakeGate, FakeLog, FakeMap};
 #[allow(unused_imports)] // only some test binaries use the helpers
 pub use helpers::{
-    PROGRAM, RecordingSpawner, cwd_of, print_and_wait, run_and_sync, run_kitty_child,
-    run_kitty_key, script, server_with_home, shell_server, spec_of, type_reaches,
+    GIT_WAIT, PROGRAM, RecordingSpawner, cwd_of, git_reader, print_and_wait, run_and_sync,
+    run_kitty_child, run_kitty_key, script, server_with_home, shell_server, spec_of, type_reaches,
     wait_marks_routed, written,
 };
 
@@ -827,9 +827,19 @@ impl TestClient {
     pub fn wait_for(
         &mut self,
         what: &str,
+        pred: impl FnMut(&Self, &ServerMsg) -> bool,
+    ) -> Received {
+        self.wait_for_within(what, LIVENESS, pred)
+    }
+
+    /// [`TestClient::wait_for`] with its own bound, for an answer whose time limit is longer than [`LIVENESS`].
+    pub fn wait_for_within(
+        &mut self,
+        what: &str,
+        limit: Duration,
         mut pred: impl FnMut(&Self, &ServerMsg) -> bool,
     ) -> Received {
-        let deadline = Instant::now() + LIVENESS;
+        let deadline = Instant::now() + limit;
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
             assert!(!left.is_zero(), "timed out waiting for {what}");

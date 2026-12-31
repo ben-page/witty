@@ -32,7 +32,7 @@ fn new_tab_from_git_uses_the_selected_worktree_even_during_a_return_refresh() {
     let api = api_dir.to_str().expect("api");
     let docs = WirePath::new(docs_dir.to_str().expect("docs")).expect("path");
     let (server, spawner) = TestServer::scripted_with(|cfg| {
-        cfg.git = Some(Arc::new(witty_git::Git::new(env(root))));
+        cfg.git = Some(Arc::new(common::git_reader(cfg, env(root))));
     });
     let (mut client, _) = attach(&server);
     let ws = client.workspace.as_ref().expect("attached").id;
@@ -46,7 +46,7 @@ fn new_tab_from_git_uses_the_selected_worktree_even_during_a_return_refresh() {
     select(&client, ws, tab, &docs, false);
     client.wait_workspace(|w| shows(w, 1, &docs));
     ask(&client, ws, tab, 2, 0, GitQuery::Refresh);
-    assert!(matches!(answer(&mut client, 2), GitAnswer::Snapshot(s) if s.root == docs));
+    assert_eq!(snapshot(&mut client, 2).root, docs);
 
     client.send(&ClientMsg::Launch {
         spec: LaunchSpec::default(),
@@ -77,7 +77,7 @@ fn new_tab_from_git_respects_workspace_and_profile_directories() {
     let api = api.to_str().expect("api");
     let docs = docs.to_str().expect("docs");
     let (server, spawner) = TestServer::scripted_with(|cfg| {
-        cfg.git = Some(Arc::new(witty_git::Git::new(env(root))));
+        cfg.git = Some(Arc::new(common::git_reader(cfg, env(root))));
         cfg.context = Box::new(context);
     });
     let (mut client, _) = attach(&server);
@@ -129,7 +129,7 @@ fn a_switch_shares_repository_trust_but_forgets_the_previous_rows() {
     let api_path = WirePath::new(api).expect("path");
     let docs = WirePath::new(docs_dir.to_str().expect("docs")).expect("path");
     let (server, _) = TestServer::scripted_with(|cfg| {
-        cfg.git = Some(Arc::new(witty_git::Git::new(env(root))));
+        cfg.git = Some(Arc::new(common::git_reader(cfg, env(root))));
     });
     let (mut client, _) = attach(&server);
     let ws = client.workspace.as_ref().expect("attached").id;
@@ -163,13 +163,13 @@ fn a_switch_shares_repository_trust_but_forgets_the_previous_rows() {
         }
     ));
     ask(&client, ws, first, 3, 0, GitQuery::Refresh);
-    assert!(matches!(answer(&mut client,3), GitAnswer::Snapshot(s) if s.branch.as_str() == "docs"));
+    assert_eq!(snapshot(&mut client, 3).branch.as_str(), "docs");
     ask(&client, ws, first, 4, 1, GitQuery::Commit(0));
     assert!(matches!(answer(&mut client, 4), GitAnswer::Error { .. }));
     select(&client, ws, first, &api_path, false);
     client.wait_workspace(|w| shows(w, 1, &api_path));
     ask(&client, ws, first, 5, 0, GitQuery::Refresh);
-    assert!(matches!(answer(&mut client,5), GitAnswer::Snapshot(s) if s.branch.as_str() == "main"));
+    assert_eq!(snapshot(&mut client, 5).branch.as_str(), "main");
 
     // Open beside the source even when a tab for that worktree already exists.
     select(&client, ws, first, &docs, true);
@@ -179,7 +179,7 @@ fn a_switch_shares_repository_trust_but_forgets_the_previous_rows() {
     assert_ne!(first, second);
     assert!(shows(&next, 1, &api_path));
     ask(&client, ws, second, 6, 0, GitQuery::Refresh);
-    assert!(matches!(answer(&mut client, 6), GitAnswer::Snapshot(s) if s.root==docs));
+    assert_eq!(snapshot(&mut client, 6).root, docs);
     select(&client, ws, first, &api_path, false);
     client.sync();
     assert!(shows(
@@ -202,7 +202,7 @@ fn a_reference_row_previews_the_exact_snapshot_commit_only_in_its_generation() {
     let api = api_dir.to_str().expect("api");
     git(&api_dir, &["tag", "v1"]);
     let (server, _) = TestServer::scripted_with(|cfg| {
-        cfg.git = Some(Arc::new(witty_git::Git::new(env(root))));
+        cfg.git = Some(Arc::new(common::git_reader(cfg, env(root))));
     });
     let (mut client, _) = attach(&server);
     let ws = client.workspace.as_ref().expect("attached").id;
@@ -227,7 +227,7 @@ fn a_reference_row_previews_the_exact_snapshot_commit_only_in_its_generation() {
     ask(&client, ws, tab, 3, 1, GitQuery::Reference(u32::MAX));
     assert!(matches!(answer(&mut client, 3), GitAnswer::Error { .. }));
     ask(&client, ws, tab, 4, 1, GitQuery::Refresh);
-    assert!(matches!(answer(&mut client, 4), GitAnswer::Snapshot(_)));
+    snapshot(&mut client, 4);
     ask(&client, ws, tab, 5, 1, GitQuery::Reference(tag));
     assert!(matches!(answer(&mut client, 5), GitAnswer::Error { .. }));
 }
@@ -241,7 +241,7 @@ fn switching_back_from_the_prompt_does_not_require_approving_a_new_folder() {
     let original = WirePath::new(api).expect("path");
     let docs = WirePath::new(docs_dir.to_str().expect("docs")).expect("path");
     let (server, _) = TestServer::scripted_with(|cfg| {
-        cfg.git = Some(Arc::new(witty_git::Git::new(env(root))));
+        cfg.git = Some(Arc::new(common::git_reader(cfg, env(root))));
     });
     let (mut client, _) = attach(&server);
     let ws = client.workspace.as_ref().expect("attached").id;
@@ -268,7 +268,7 @@ fn switching_back_from_the_prompt_does_not_require_approving_a_new_folder() {
         &original
     ));
     ask(&client, ws, tab, 2, 0, GitQuery::Refresh);
-    assert!(matches!(answer(&mut client,2),GitAnswer::Snapshot(s) if s.root==original));
+    assert_eq!(snapshot(&mut client, 2).root, original);
 }
 
 #[test]
@@ -279,7 +279,7 @@ fn changing_a_listed_gitfile_in_place_cannot_redirect_inherited_trust() {
     let api = api_dir.to_str().expect("api");
     let docs = WirePath::new(docs_dir.to_str().expect("docs")).expect("path");
     let (server, _) = TestServer::scripted_with(|cfg| {
-        cfg.git = Some(Arc::new(witty_git::Git::new(env(root))));
+        cfg.git = Some(Arc::new(common::git_reader(cfg, env(root))));
     });
     let (mut client, _) = attach(&server);
     let ws = client.workspace.as_ref().expect("attached").id;
