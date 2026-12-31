@@ -294,6 +294,8 @@ A new build keeps reading what an older build writes; each item changes only by 
   `Ready { kept_layout }`, `Abort { reason }` and `Released` keep their variant indices and fields, and the state
   part's version is `TAKEOVER_PROTO`; a side that does not speak the other's state part answers `Refused`. Either side
   may say `Abort`: a new server from before #671 takes the old one's as a message out of turn and fails the same way.
+  Decide at the first `TAKEOVER_PROTO` bump whether a newer server also speaks the older state part, which `Hello`
+  names: that would keep screens across a one-version gap. Until then any difference means the processes only.
 - **The relaunch command line**, which an older server writes and a newer client parses: `--attach-workspace <id>`,
   `--overview`, `--new-workspace` with `--cwd-from <terminal>`, `--profile <name>` and `--name <name>`, or no target
   flag at all (a plain attach); every later client keeps parsing each; then `--relaunched` and,
@@ -595,3 +597,5 @@ A new build keeps reading what an older build writes; each item changes only by 
   would have been lost.
 - 2026-12-31 (#136). Decision, the item on input during an upgrade: added the exception for clicks that keep agents from
   exchanging messages. Why: a Stop, Off or Never clicked just before the overlay came up was dropped without a word.
+- 2026-12-31 (#519). Decision, "A cross-build contract", the frozen part: added what to decide at the first
+  `TAKEOVER_PROTO` bump. Why: the owner put that choice off until then, and only an open issue said so.
