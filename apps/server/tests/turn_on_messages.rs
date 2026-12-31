@@ -19,8 +19,8 @@ use support::keeper::{LIVENESS, Window, leaves, poll, use_sh};
 use support::{runtime_dir, server_command};
 use witty_platform::connect_at;
 use witty_protocol::{
-    ClientMsg, ConsentAbout, ConsentChoice, ConsentKindView, ConsentView, KindView,
-    MessagesStateView, ServerMsg, TerminalId, WireText,
+    ClientMsg, ConsentChoice, ConsentKindView, ConsentView, KindView, MessagesStateView, ServerMsg,
+    TerminalId, WireText,
 };
 
 const SERVER: &str = env!("CARGO_BIN_EXE_witty-server");
@@ -344,12 +344,6 @@ fn claude_code_is_turned_on_and_off_again() {
     assert_eq!(rig.commands(), [] as [String; 0]);
     assert_eq!(rig.read("claude/settings.json"), USERS_SETTINGS);
 
-    // An answer to another question allows nothing. The one that follows it shows that it was taken.
-    rig.window.send(&ClientMsg::Consent {
-        adapter: question.adapter.clone(),
-        about: ConsentAbout::Messages { question: 4000 },
-        choice: ConsentChoice::Add,
-    });
     rig.answer(&question, ConsentChoice::Add);
     rig.until_kind(CLAUDE, true);
     let check = "claude mcp get witty";

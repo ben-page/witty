@@ -484,24 +484,33 @@ fn a_failed_settings_write_removes_the_entry_and_says_so() {
 /// A late Add allows only what was shown.
 #[test]
 fn a_file_that_changed_since_the_question_stops_it_before_any_command() {
-    let mut r = rig();
+    let r = rig();
     let q = r.ask("claude-code");
     fs::write(&r.fakes.settings, "{}").unwrap();
     r.answer(&q, ConsentChoiceCore::Add);
     r.host.expect("a notice", is_notice);
     assert_eq!(r.ran(), Vec::<String>::new());
     assert_eq!(r.settings().unwrap(), "{}");
-    // Nor does an answer to an earlier question, or a second answer.
+}
+
+/// Nor does an Add for an earlier question, or a second one. What a wrong one had started would run beside the last
+/// question here, or in its place.
+#[test]
+fn an_answer_to_another_question_allows_nothing() {
+    let r = rig();
     let old = r.ask("claude-code");
     let new = r.ask("claude-code");
     assert_ne!(old.number, new.number);
     r.answer(&old, ConsentChoiceCore::Add);
-    r.host.barrier();
     r.answer(&new, ConsentChoiceCore::NotNow);
     r.answer(&new, ConsentChoiceCore::Add);
-    let seen = r.host.barrier();
-    assert!(!seen.iter().any(is_on));
+    let last = r.ask("claude-code");
     assert_eq!(r.ran(), Vec::<String>::new());
+    r.answer(&last, ConsentChoiceCore::Add);
+    let seen = r.host.collect_until("messages on", is_on);
+    assert_eq!(notices(&seen), Vec::<&str>::new());
+    let adds = r.ran().iter().filter(|c| c.contains(" add ")).count();
+    assert_eq!(adds, 1);
 }
 
 #[test]
