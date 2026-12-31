@@ -48,8 +48,9 @@ use parking_lot::Mutex;
 use portable_pty::{Child, PtySize, native_pty_system};
 use witty_core::TerminalId;
 use witty_platform::{
-    ProcessHandle, Signal, Waker, Writable, dup_master_fd, poll_writable_or_woken, proc_cwd,
-    process_name, pty_foreground_group, set_nonblocking, set_pty_size, shares_mounts,
+    ProcessHandle, ProcessScopes, ScopeLabel, Signal, Waker, Writable, dup_master_fd,
+    poll_writable_or_woken, proc_cwd, process_name, pty_foreground_group, set_nonblocking,
+    set_pty_size, shares_mounts, spawn_placed,
 };
 use witty_term::TermState;
 use witty_term::ports::{
@@ -69,7 +70,8 @@ use source::PtySource;
 /// How long after SIGHUP a child may live before it is sent SIGKILL.
 pub const KILL_GRACE: Duration = Duration::from_secs(2);
 
-/// Spawns real PTY-backed terminals, and takes over those a crashed server left.
+/// Spawns real PTY-backed terminals, and takes over those a crashed server left. A program starts in the control group
+/// of this process; [`ScopedPtySpawner`] gives each its own.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PtySpawner;
 
@@ -90,6 +92,42 @@ impl TerminalSpawner for PtySpawner {
         sink: Arc<dyn TerminalSink>,
     ) -> Result<Box<dyn TerminalIo>, PtyError> {
         Ok(Box::new(TerminalHandle::adopt(id, spec, sink)?))
+    }
+}
+
+/// [`PtySpawner`], except that each program it starts is placed in a control group of its own before it runs
+/// ([`spawn_placed`]). One that cannot be placed runs where [`PtySpawner`] would start it. A terminal taken over stays
+/// in the group it is in.
+pub struct ScopedPtySpawner {
+    scopes: Arc<dyn ProcessScopes>,
+}
+
+impl ScopedPtySpawner {
+    /// A spawner whose programs `scopes` places, each as its terminal's ([`ScopeLabel::Terminal`]).
+    #[must_use]
+    pub fn new(scopes: Arc<dyn ProcessScopes>) -> Self {
+        Self { scopes }
+    }
+}
+
+impl TerminalSpawner for ScopedPtySpawner {
+    fn spawn(
+        &self,
+        id: TerminalId,
+        spec: SpawnSpec,
+        sink: Arc<dyn TerminalSink>,
+    ) -> Result<Box<dyn TerminalIo>, PtyError> {
+        let handle = TerminalHandle::spawn_in(id, spec, sink, Some(&*self.scopes))?;
+        Ok(Box::new(handle))
+    }
+
+    fn adopt(
+        &self,
+        id: TerminalId,
+        spec: AdoptSpec,
+        sink: Arc<dyn TerminalSink>,
+    ) -> Result<Box<dyn TerminalIo>, PtyError> {
+        PtySpawner.adopt(id, spec, sink)
     }
 }
 
@@ -165,6 +203,7 @@ fn start_folder(id: TerminalId, cwd: Option<&str>) -> Result<Option<PathBuf>, Pt
     }
 }
 
+/// Starts `program` on `pair` in `cwd`, placed by `scopes` if given.
 fn spawn_checked(
     id: TerminalId,
     spec: &SpawnSpec,
@@ -172,6 +211,7 @@ fn spawn_checked(
     cwd: Option<&Path>,
     program: &str,
     args: &[String],
+    scopes: Option<&dyn ProcessScopes>,
 ) -> Result<ReapOnDrop, PtyError> {
     let mut cmd = std::process::Command::new(program);
     cmd.args(args).env_clear();
@@ -196,7 +236,14 @@ fn spawn_checked(
     let master = dup_master_fd(&*pair.master).map_err(|e| io_err(id, "dup master fd", e))?;
     witty_platform::attach_pty(&mut cmd, master.as_fd(), spec.cancelled.clone())
         .map_err(|e| io_err(id, "attach pty", e))?;
-    let child = cmd.spawn().map_err(|e| pty_err(id, "spawn command", &e))?;
+    let child = match scopes {
+        Some(scopes) => {
+            let label = ScopeLabel::Terminal(id);
+            spawn_placed(&mut cmd, scopes, label, spec.cancelled.clone())
+        }
+        None => cmd.spawn(),
+    }
+    .map_err(|e| pty_err(id, "spawn command", &e))?;
     Ok(ReapOnDrop {
         id,
         child: Some(Box::new(child)),
@@ -238,11 +285,21 @@ impl TerminalHandle {
     /// # Errors
     /// The shell command is empty, `cwd` is not a folder, the PTY could not be opened, the program
     /// could not be started, or a thread could not be spawned.
-    #[allow(clippy::needless_pass_by_value)] // the spec is part of the by-value spawn contract
     pub fn spawn(
         id: TerminalId,
         spec: SpawnSpec,
         sink: Arc<dyn TerminalSink>,
+    ) -> Result<Self, PtyError> {
+        Self::spawn_in(id, spec, sink, None)
+    }
+
+    /// [`Self::spawn`], with the program placed by `scopes` if given.
+    #[allow(clippy::needless_pass_by_value)] // the spec is part of the by-value spawn contract
+    fn spawn_in(
+        id: TerminalId,
+        spec: SpawnSpec,
+        sink: Arc<dyn TerminalSink>,
+        scopes: Option<&dyn ProcessScopes>,
     ) -> Result<Self, PtyError> {
         let (program, args) = spec
             .shell
@@ -257,7 +314,7 @@ impl TerminalHandle {
                 pixel_height: 0,
             })
             .map_err(|e| pty_err(id, "open pty", &e))?;
-        let child = spawn_checked(id, &spec, &pair, cwd.as_deref(), program, args)?;
+        let child = spawn_checked(id, &spec, &pair, cwd.as_deref(), program, args, scopes)?;
         // The child holds the slave; ours must close so EOF reaches the reader.
         drop(pair.slave);
         // The terminal keeps its own copy; portable-pty's closes here.
@@ -776,7 +833,8 @@ mod tests {
             ..SpawnSpec::default()
         };
         let pair = native_pty_system().openpty(PtySize::default()).unwrap();
-        assert!(spawn_checked(id, &spec, &pair, cwd.as_deref(), "/bin/true", &[]).is_err());
+        let cwd = cwd.as_deref();
+        assert!(spawn_checked(id, &spec, &pair, cwd, "/bin/true", &[], None).is_err());
     }
 
     #[test]
@@ -796,7 +854,8 @@ mod tests {
                 &pair,
                 Some(dir.path()),
                 "/bin/true",
-                &[]
+                &[],
+                None
             )
             .is_err()
         );

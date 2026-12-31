@@ -3,12 +3,15 @@
 //!
 //! It implements `witty-term`'s terminal ports ([`TerminalSpawner`],
 //! [`TerminalIo`], [`TerminalSink`]; ADR-0039). The server depends on those
-//! traits and wires [`PtySpawner`] at its composition root, so tests can
-//! substitute fakes. With the `testing` feature, `testing::ScriptedSpawner`
-//! starts terminals whose output a test scripts. This crate depends on
-//! `witty-term`, `witty-platform` (feature `pty`) and `witty-core` only; it
-//! must not depend on `witty-protocol` directly, nor on the server or the
-//! GUI.
+//! traits and wires [`PtySpawner`] or [`ScopedPtySpawner`] at its composition
+//! root, so tests can substitute fakes. The scoped one gives each program a
+//! control group of its own, through the
+//! [`ProcessScopes`](witty_platform::ProcessScopes) it is given. With the
+//! `testing` feature, `testing::ScriptedSpawner` starts terminals whose output
+//! a test scripts. This crate depends on `witty-term`, `witty-platform`
+//! (feature `pty`) and `witty-core` only; it must not depend on
+//! `witty-protocol` directly, nor on the server or the GUI, nor turn on
+//! `witty-platform`'s `systemd-scopes`, which links D-Bus.
 //!
 //! [`TerminalSpawner`]: witty_term::ports::TerminalSpawner
 //! [`TerminalIo`]: witty_term::ports::TerminalIo
@@ -46,4 +49,4 @@ pub use adopt::EXIT_CODE_WAIT;
 pub use gate::PAUSE_WAIT;
 #[doc(hidden)]
 pub use io::KILL_GRACE;
-pub use io::{PtySpawner, TerminalHandle};
+pub use io::{PtySpawner, ScopedPtySpawner, TerminalHandle};

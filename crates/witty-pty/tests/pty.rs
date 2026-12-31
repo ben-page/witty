@@ -3,15 +3,16 @@
 
 mod common;
 
+use std::os::fd::AsFd;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use common::{ID, TestSink, screen, start, start_sized, wait_until};
+use common::{ID, TestSink, screen, start, start_sized, start_with, wait_until};
 use crossbeam_channel::{Sender, unbounded};
 use witty_core::TerminalId;
-use witty_platform::{ProcessHandle, Signal};
-use witty_pty::{KILL_GRACE, PAUSE_WAIT, PtySpawner, TerminalHandle};
+use witty_platform::{ProcessHandle, ProcessScopes, ScopeError, ScopeLabel, Signal, Waker};
+use witty_pty::{KILL_GRACE, PAUSE_WAIT, PtySpawner, ScopedPtySpawner, TerminalHandle};
 use witty_term::TermEvent;
 use witty_term::ports::{
     EmulatorSettings, PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
@@ -895,4 +896,88 @@ fn a_resize_reaches_an_idle_program_in_band() {
         screen(&*h.io).contains("E[48;30;100;600;1000")
     });
     h.io.kill();
+}
+
+/// Scopes whose placement is a closure.
+struct FakeScopes<F>(F);
+
+impl<F> ProcessScopes for FakeScopes<F>
+where
+    F: Fn(u32, ScopeLabel, Instant) -> Result<(), ScopeError> + Send + Sync,
+{
+    fn place(&self, pid: u32, label: ScopeLabel, deadline: Instant) -> Result<(), ScopeError> {
+        (self.0)(pid, label, deadline)
+    }
+}
+
+/// A spawner whose programs `place` places.
+fn scoped(
+    place: impl Fn(u32, ScopeLabel, Instant) -> Result<(), ScopeError> + Send + Sync + 'static,
+) -> ScopedPtySpawner {
+    ScopedPtySpawner::new(Arc::new(FakeScopes(place)))
+}
+
+#[test]
+fn a_scoped_terminal_is_placed_under_its_own_id() {
+    let (placed_tx, placed) = unbounded();
+    let spawner = scoped(move |pid, label, _| {
+        placed_tx.send((pid, label)).expect("the test listens");
+        Ok(())
+    });
+    let h = start_with(&spawner, spec_in(&["sh"], None));
+    let label = ScopeLabel::Terminal(TerminalId::from(ID));
+    assert_eq!(
+        placed.try_iter().collect::<Vec<_>>(),
+        [(h.io.shell_pid(), label)]
+    );
+}
+
+#[test]
+fn a_scoped_terminal_whose_placement_fails_still_answers() {
+    let spawner = scoped(|_, _, _| Err(ScopeError::NoBus));
+    let shell = ["sh", "-c", "stty -echo; read x; printf 'got:%s' \"$x\""];
+    let h = start_with(&spawner, spec_in(&shell, None));
+    h.io.write(b"ping\n".to_vec());
+    wait_until("the program to answer", Duration::from_secs(5), || {
+        screen(&*h.io).contains("got:ping")
+    });
+}
+
+#[test]
+fn cancelling_a_held_start_ends_it() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let ran = dir.path().join("ran");
+    let cancel = Waker::new().expect("a waker");
+    let cancelled = cancel.as_fd().try_clone_to_owned().expect("its copy");
+    let (ended_tx, ended) = unbounded();
+    let spawner = scoped(move |pid, _, deadline| {
+        let program = ProcessHandle::open(pid).expect("the held program");
+        cancel.wake();
+        let left = deadline.saturating_duration_since(Instant::now());
+        let gone = program.wait_exit(left).expect("wait for the program");
+        ended_tx.send(gone).expect("the test listens");
+        Ok(())
+    });
+    let spec = SpawnSpec {
+        cancelled: Some(Arc::new(cancelled)),
+        ..spec_in(
+            &["sh", "-c", ": > \"$0\"", ran.to_str().expect("utf-8")],
+            None,
+        )
+    };
+    let (sink, exited, _events) = TestSink::new();
+    let started = spawner.spawn(TerminalId::from(ID), spec, sink);
+    assert_eq!(
+        ended.try_iter().collect::<Vec<_>>(),
+        [true],
+        "ended while held"
+    );
+    assert!(started.is_err(), "a cancelled start gave a terminal");
+    assert!(!ran.exists(), "the program ran");
+    assert!(exited.is_empty(), "sink notified for a failed start");
+}
+
+#[test]
+fn scoped_pty_terminal_contract() {
+    witty_pty::testing::conformance::spawner(&scoped(|_, _, _| Ok(())), None);
 }

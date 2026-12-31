@@ -60,6 +60,11 @@
 //! hand with `--foreground` alone, or on a platform with no keeper, says
 //! nothing.
 //!
+//! On Linux, a server below the user's systemd manager starts each terminal's
+//! program in a systemd scope of its own, so that a memory kill in one
+//! terminal does not end the others. A program that cannot be placed starts
+//! in the server's own unit, as every program does elsewhere.
+//!
 //! The daemonized server's log is size-capped: over 1 MiB at a start, and
 //! over 8 MiB within a run (unless its path is not UTF-8), it becomes
 //! `server.log.1`. A rotation within a run moves the process's stdout and
@@ -132,6 +137,7 @@ use witty_protocol::keeper::SERVER_HANDED_OVER;
 use witty_pty::PtySpawner;
 use witty_server::{Served, ServerConfig, ServerError, ServerLocks, run_with_shutdown};
 use witty_server_app::{Composition, HookSocket, OnFailure, Services, ShellIntegration, compose};
+use witty_term::ports::TerminalSpawner;
 
 use crate::daemon::{daemonize, serve_exit};
 use crate::hook::{agent_adapters, agent_configs, hook_client};
@@ -395,7 +401,7 @@ fn run_server(
     .inspect_err(|e| tracing::warn!(error = %e, "settings will not follow the file"))
     .ok();
     tracing::info!(shell = ?at_start.shell, pid = std::process::id(), "server starting");
-    let spawner: Arc<dyn witty_term::ports::TerminalSpawner> = Arc::new(PtySpawner);
+    let spawner = terminal_spawner();
     #[cfg(feature = "test-hooks")]
     let spawner = witty_server_app::test_hooks::spawner(spawner);
     let mut cfg = ServerConfig::new(
@@ -482,6 +488,20 @@ fn run_server(
     let _stopped = served.context("server")?;
     tracing::info!("server stopped");
     Ok(())
+}
+
+/// The spawner of real terminals: each program in a systemd scope of its own where this process can ask for one
+/// ([`SystemdScopes::for_this_process`](witty_platform::SystemdScopes::for_this_process)). Logs which.
+fn terminal_spawner() -> Arc<dyn TerminalSpawner> {
+    #[cfg(target_os = "linux")]
+    if let Some(scopes) = witty_platform::SystemdScopes::for_this_process() {
+        tracing::info!("asking systemd for a scope of its own for each new terminal");
+        return Arc::new(witty_pty::ScopedPtySpawner::new(Arc::new(scopes)));
+    }
+    tracing::info!(
+        "terminals get no systemd scopes: this server is not below a systemd user manager"
+    );
+    Arc::new(PtySpawner)
 }
 
 /// Copies of the locks' descriptors for an upgrade to hand over (`ServerConfig::locks`); `None`, so the server
