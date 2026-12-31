@@ -19,6 +19,10 @@ use crate::overview::{GroupBy, frame};
 use crate::test_events::{commit, preedit, press, press_with, text as typed};
 use crate::test_frame::{isolated, settled_costs};
 
+/// What the server says about a Codex terminal that shows no session: the longest reason a row has.
+const NO_SESSION: &str = "Witty can't tell which session this is. It may be new, or its name is long or not unique. \
+                          Messages wait until it can; /rename to a short, unique name helps.";
+
 /// A window with room for the list and a conversation beside it.
 const WIDE: (f32, f32) = (1200.0, 800.0);
 /// One that has room for one column.
@@ -874,7 +878,7 @@ fn restarts(app: &ClientApp, other_tab: bool) -> OverviewView {
         other_tab,
     };
     let not_yet = MessagesStateView::NotYet {
-        why: WireText::cut("Witty does not know its session yet. A message waits until it does."),
+        why: WireText::cut(NO_SESSION),
     };
     let agents = [
         (1, "Encounters", MessagesStateView::On),
@@ -905,10 +909,7 @@ fn an_agent_that_cannot_take_part_is_listed_with_what_to_do() {
         ] {
             assert!(shown.iter().any(|t| t == part), "{part}: {shown:?}");
         }
-        assert!(
-            shown.iter().any(|t| t.starts_with("Witty does not know")),
-            "{shown:?}"
-        );
+        assert!(shown.iter().any(|t| t == NO_SESSION), "{shown:?}");
         assert!(
             !shown.iter().any(|t| t == "Music" || t == says),
             "{shown:?}"
@@ -927,7 +928,7 @@ fn an_agent_that_cannot_take_part_is_listed_with_what_to_do() {
 /// Every line of the reason shows, and nothing covers it, whether the list is narrow or low.
 #[test]
 fn the_reason_an_agent_cannot_take_part_is_never_cut() {
-    let why = "Witty does not know its session yet. A message waits until it does.";
+    let why = NO_SESSION;
     for size in [WIDE, LEAST_WIDE, NARROW, (240.0, 700.0), (900.0, 330.0)] {
         for messages in [talks(), Vec::new()] {
             let mut app = open(messages, Vec::new());

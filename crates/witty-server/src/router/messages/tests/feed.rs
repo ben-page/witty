@@ -521,9 +521,9 @@ fn a_terminals_view_says_what_its_agent_has_to_do_with_messages() {
     let MessagesStateView::NotYet { why } = state else {
         panic!("{state:?}")
     };
-    assert_eq!(
-        why,
-        "Witty does not know its session yet. A message waits until it does."
+    assert!(
+        why.starts_with("Witty can't tell which session this is.") && why.contains("/rename"),
+        "{why}"
     );
 }
 

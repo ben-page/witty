@@ -188,6 +188,11 @@ the session isn't told about new messages. After about 10 seconds the Messages p
 messages". What was sent to it stays at **Waiting** until you write to it and a turn ends normally, or until it starts
 again. The same goes for an open session after you turned messages off and on again.
 
+**When a Codex session isn't told.** Witty finds the conversation by the name in the terminal title. A new conversation has
+no name until your first prompt, and a name can be too long for the title or shared with another conversation. The
+Messages page then says "Witty can't tell which session this is", and what was sent stays at **Waiting**. If it doesn't
+pass after your first prompt, give the conversation a short name of its own with `/rename`.
+
 **Claude Code's background sessions can't use messages.** The left arrow at an empty prompt moves the session to the
 background, and it stays there when you open it again. To get its messages back, press the left arrow, stop the session
 with **Ctrl+X**, leave Claude Code, and run `claude --resume` in the same terminal. A `claude -p` that an agent runs

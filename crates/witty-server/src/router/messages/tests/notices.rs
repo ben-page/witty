@@ -325,7 +325,7 @@ fn a_message_to_an_agent_that_shows_no_session_waits_for_its_next() {
         terminal: b.terminal,
     });
     let why = rig.list(a).remove(0).reason.expect("a reason");
-    assert!(why.contains("A message waits"), "{why}");
+    assert!(why.contains("Messages wait until"), "{why}");
     assert_eq!(rig.sent(a, "Level map", at(0)), "waiting");
     rig.h.tick(at(60_000));
     assert_eq!(woken(&rig), [] as [String; 0]);
