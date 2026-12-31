@@ -81,11 +81,7 @@ impl ClientApp {
             Command::SaveLayout => self.layout_picker(true),
             Command::OpenLayout => self.layout_picker(false),
             Command::OpenOverview => self.toggle_overview(),
-            Command::CloseWindow => {
-                if !self.guard_window_close() {
-                    self.close_window_now();
-                }
-            }
+            Command::CloseWindow => self.close_window_or_ask(),
             // Always asks: it sits next to Close Window in the File menu and
             // ends detached workspaces too.
             Command::QuitAll => {
@@ -150,6 +146,12 @@ impl ClientApp {
             Command::ToggleMenuMode => self.toggle_menu_mode(),
             Command::ToggleWittyMode => self.toggle_witty_mode(),
             Command::RenameTab(tab) => self.ask_rename_tab(tab),
+        }
+    }
+
+    fn close_window_or_ask(&mut self) {
+        if !self.guard_window_close() {
+            self.close_window_now();
         }
     }
 
