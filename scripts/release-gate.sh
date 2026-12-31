@@ -133,6 +133,7 @@ BINARY_ENV_UNRECORDED=(
   'EDITOR|the user'"'"'s editor, run only when a file is opened in it from a terminal'
   'CLAUDE_CONFIG_DIR|the user'"'"'s Claude Code folder (else $HOME/.claude), where the agent hooks go (witty-agents from_vars)'
   'WITTY_PLATFORM_REDIRECT_CHILD|read only by witty-platform'"'"'s own unit test (an inline test module, in unix/process.rs)'
+  'WITTY_TEST_ZONE_CHILD|read only by witty-platform'"'"'s own unit test (an inline test module, in unix/time.rs)'
   'WITTY_PLATFORM_PARENT_DEATH_CHILD|read only by witty-platform'"'"'s own unit test (an inline test module, in unix/parent_death.rs)'
   'WITTY_TRAY|the gate scripts set it (witty_server_start from BENCH_TRAY; the latency probe sets 0), so a caller'"'"'s value never reaches a measured binary'
 )
