@@ -2,6 +2,7 @@
 
 use std::time::{Duration, Instant};
 
+use super::super::state::is_gone;
 use super::rig::*;
 use crate::router::Wake;
 use crate::router::test_support::LIVENESS;
@@ -62,11 +63,14 @@ fn newest(rig: &Rig) -> Delivery {
     newest.next().expect("a message").state.clone()
 }
 
-/// The loop's wait, which the end of a question's connection ends.
+/// The loop's wait, which the end of a question's connection ends. Another timer of the router may end it first, when
+/// the tests run for longer than that takes.
 fn wait_for_the_end(rig: &mut Rig) {
     let bound = Instant::now() + LIVENESS;
-    assert!(matches!(rig.h.r.next(bound), Wake::Timeout));
-    assert!(Instant::now() < bound, "only the time ended the wait");
+    while !rig.h.r.messages.question_ends().any(is_gone) {
+        assert!(matches!(rig.h.r.next(bound), Wake::Timeout));
+        assert!(Instant::now() < bound, "only the time ended the wait");
+    }
 }
 
 const STOPPED: Delivery = Delivery::Failed(Undelivered::UserStopped);
