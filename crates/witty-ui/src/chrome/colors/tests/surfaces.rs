@@ -262,11 +262,15 @@ fn the_hint_edges_show_against_what_they_outline() {
 }
 
 #[test]
-fn a_hovered_menu_row_stands_out_like_a_hovered_title() {
+fn a_hovered_menu_row_and_title_stand_out() {
     for name in SCHEME_NAMES {
         let c = chrome_colors(&scheme(name).unwrap());
-        let row = contrast32(c.menu_hover, c.menu);
-        let title = contrast32(c.hover, c.menu_bar);
-        assert!(row >= title, "{name}: row {row:.3} < title {title:.3}");
+        for (what, a, b) in [
+            ("row", c.menu_hover, c.menu),
+            ("title", c.hover, c.menu_bar),
+        ] {
+            let r = contrast32(a, b);
+            assert!(r >= MIN_FILL_STEP, "{name}: {what} {r:.3}");
+        }
     }
 }

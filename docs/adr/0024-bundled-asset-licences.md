@@ -1,6 +1,6 @@
 # 0024. Licences of bundled assets such as fonts
 
-- Status: Accepted; revised 2026-12-10 (#223); revised 2026-12-17 (#77); revised 2026-12-22 (#784)
+- Status: Accepted; revised 2026-12-10 (#223); revised 2026-12-17 (#77); revised 2026-12-22 (#784); revised 2026-12-31 (#134)
 - Date: 2026-12-08
 - Deciders: owner, Claude session
 
@@ -15,6 +15,9 @@ ADR-0008 sets the licence of Witty's own code and has `deny.toml` police the lic
   - [Monaspace Neon NF 1.400](https://github.com/githubnext/monaspace/releases/tag/v1.400), Regular, Bold, Italic
     and Bold Italic in `assets/fonts/`, SIL OFL 1.1, licence in `assets/fonts/Monaspace-LICENSE.txt`.
   - Liberation Mono Regular 2.1.5, `crates/witty-render/testdata/fonts/`, SIL OFL 1.1, licence in `crates/witty-render/testdata/fonts/OFL.txt`; for tests only, never shipped.
+- Another project's terminal colour scheme may be bundled when that project publishes it under MIT or Apache-2.0. Its
+  values are written out in `crates/witty-config/src/schema/schemes/`, one file per project, whose module doc names the
+  source and anything Witty changed. Its licence is in `packaging/licenses/schemes/` under the same name.
 - Any other asset licence, or a modified asset, needs a new decision.
 
 This adds a case ADR-0008 does not cover. It does not supersede it.
@@ -25,10 +28,15 @@ This adds a case ADR-0008 does not cover. It does not supersede it.
 ## Consequences
 - Adding a font or other asset means adding its licence file beside it and a line to this list.
 - The download's `THIRD-PARTY-NOTICES.txt` includes the licence of each listed asset it ships (ADR-0062).
-  `scripts/tests/notices.test.sh` fails if a font in `assets/fonts/` has no matching entry in
+  `scripts/tests/notices.test.sh` fails if a font in `assets/fonts/` or a scheme file has no matching entry in
   `packaging/licenses/assets.txt`.
 
 ## Revisions
+
+2026-12-31 (#134) added other projects' colour schemes to **Decision**, and replaced this line in
+**Consequences**, since the owner asked for the popular schemes and the same test now covers them.
+
+> `scripts/tests/notices.test.sh` fails if a font in `assets/fonts/` has no matching entry in
 
 2026-12-22 (#784) added the bundled terminal faces and their licence to the list in **Decision**.
 No text was replaced.

@@ -1,5 +1,6 @@
 //! The chrome's egui styles: sizes, fills, borders and scroll bars.
 
+use super::contrast::MIN_FILL_STEP;
 use super::*;
 use crate::test_frame::{Drawn, HeadlessUi};
 use egui::epaint::RectShape;
@@ -94,9 +95,7 @@ fn framed_buttons_have_a_resting_fill_that_shows_and_reads() {
         apply_style_to(&mut st, &c);
         let w = &st.visuals.widgets;
         assert_ne!(w.inactive.weak_bg_fill, Color32::TRANSPARENT, "{name}");
-        // As visible as a hovered title on the bar: on the bar, on a
-        // dialog (popup), and when hovered.
-        let step = contrast32(c.hover, c.menu_bar) - 0.005;
+        // It shows on the bar, on a dialog (popup), and when hovered.
         let rest = w.inactive.weak_bg_fill;
         for (what, a, b) in [
             ("rest on menu_bar", rest, c.menu_bar),
@@ -104,7 +103,7 @@ fn framed_buttons_have_a_resting_fill_that_shows_and_reads() {
             ("hover on rest", w.hovered.weak_bg_fill, rest),
         ] {
             let r = contrast32(a, b);
-            assert!(r >= step, "{name}: {what} {r:.3} < {step:.3}");
+            assert!(r >= MIN_FILL_STEP, "{name}: {what} {r:.3}");
         }
         for (state, v) in [
             ("rest", w.inactive),

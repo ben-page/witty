@@ -5,7 +5,7 @@
 
 use std::sync::LazyLock;
 
-use super::super::contrast::{contrast, contrast32, outread};
+use super::super::contrast::{MIN_FILL_STEP, contrast, contrast32, outread};
 use super::super::oklab::lightness;
 use super::super::roles::{MIN_EDGE_GAP, MIN_SURFACE_GAP, QUIET_EDGE_GAP};
 use super::inks::egui_visuals;

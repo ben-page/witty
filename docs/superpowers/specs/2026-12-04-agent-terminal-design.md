@@ -43,7 +43,7 @@ Zed + delta was considered as an alternative and rejected. As far as we could te
 - A connection manager that stores passwords or keys. ssh hosts come from `~/.ssh/config`, and ssh signs in (owner's
   decision, 2026-12-31).
 - Output triggers (#70), tmux control mode (#74), a cursor trail (#73), a visual bell, background blur and a theme
-  editor (owner's decision, 2026-12-31). Popular colour schemes are a backlog idea (#134).
+  editor (owner's decision, 2026-12-31).
 
 **Anti-goals (failure even if it "works")**
 - Heavy or sluggish: worse typing latency or throughput than mainstream GPU terminals, or noticeable idle CPU.
@@ -335,7 +335,8 @@ how to run it: `docs/rules/process/releasing.md`.
 - *Note (2026-12-09, v1 completion plan):* every setting follows the file live, except opacity below 1.0 in a window opened opaque (it applies when the window is reopened). The server's settings (`[status]` at once; `kitty_protocol`, `scrollback_lines`, `shell` and `shell_integration.enabled` for terminals started after) and `[tray] enabled` follow it too. See `docs/user/settings.md`.
 - *Note (2026-12-07, v1 polish plan A):* implemented so far: `font.family`, `font.size_px`, `font.fallbacks`, `[colors] scheme` (witty-dark, solarized-dark, solarized-light, gruvbox-dark; per-field colour overrides were later removed, and editing a scheme is rejected, below), `tabs.style`, `tabs.position` (top or bottom only; vertical tabs are deferred), `cursor.style` (block, beam, underline; no blinking), `window.opacity`, `scrollback_lines`, `emoji_font`, `[keys]`, `[[profiles]]`, `default_profile`, `shell`, `shell_integration.enabled`, `[menus] alt_tap` and `alt_letters`. Ligatures belong to plan B. Every setting with its default and range: `docs/user/settings.md`.
 - Rejected (owner, 2026-12-14): editing colour schemes beyond picking one, in the dialog or in a theme editor. Witty
-  ships its schemes and `colors.scheme` picks one; the per-colour override keys were removed.
+  ships its schemes, popular ones included where their licence allows (#134), and `colors.scheme` picks one; the
+  per-colour override keys were removed.
 
 ### 7.10 Look (owner's taste; binds new UI)
 - Modern and simple, roomy rather than dense. A new piece of UI gets a mockup the owner picks from before it is built.

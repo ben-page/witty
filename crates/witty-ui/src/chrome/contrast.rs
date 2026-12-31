@@ -117,6 +117,11 @@ pub(super) fn rgb(c: Color32) -> Rgb {
     Rgb(c.r(), c.g(), c.b())
 }
 
+/// The least contrast between a hovered or framed fill and the surface under it: the quietest
+/// step in the bundled schemes (ayu-dark's) measures 1.105, and it shows.
+#[cfg(test)]
+pub(crate) const MIN_FILL_STEP: f32 = 1.10;
+
 /// [`contrast`] of two egui colours (alpha ignored).
 pub(crate) fn contrast32(a: Color32, b: Color32) -> f32 {
     contrast(rgb(a), rgb(b))

@@ -1,171 +1,212 @@
 //! Named color schemes selectable with `[colors] scheme = "<name>"`.
 //!
-//! Sources: the Solarized values are Ethan Schoonover's palette
-//! (<https://ethanschoonover.com/solarized/>); the gruvbox values are
-//! morhetz/gruvbox (<https://github.com/morhetz/gruvbox>); the Crisp values are
-//! from <https://github.com/ben-page/zellij-theme-crisp> (CC0). `crisp-dark`
-//! is the default ([`ColorScheme::default`]); `witty-dark` is Witty's v0 look.
+//! Each of the other projects' schemes is in the child module named after it, whose doc names its
+//! source and licence; the licence texts are in `packaging/licenses/schemes/`. The Crisp values are
+//! from <https://github.com/ben-page/zellij-theme-crisp> (CC0). `crisp-dark` is the default
+//! ([`ColorScheme::default`]); `witty-dark` is Witty's v0 look.
+
+#![expect(
+    clippy::unreadable_literal,
+    reason = "a colour is written as its six hex digits, as its source writes it"
+)]
 
 use crate::schema::settings::{ColorScheme, Rgb};
 
-/// Every scheme name [`scheme`] accepts, in display order.
-pub const SCHEME_NAMES: &[&str] = &[
-    "crisp-dark",
-    "crisp-light",
-    "witty-dark",
-    "solarized-dark",
-    "solarized-light",
-    "gruvbox-dark",
+mod ayu;
+mod catppuccin;
+mod dracula;
+mod everforest;
+mod github;
+mod gruvbox;
+mod kanagawa;
+mod monokai;
+mod night_owl;
+mod nord;
+mod one_dark;
+mod one_light;
+mod rose_pine;
+mod solarized;
+mod tokyo_night;
+
+/// One scheme as it is bundled.
+struct Bundled {
+    /// Its name in the settings file.
+    name: &'static str,
+    /// Its name in the Settings dialog.
+    label: &'static str,
+    foreground: Rgb,
+    background: Rgb,
+    cursor: Rgb,
+    selection: Rgb,
+    palette: [Rgb; 16],
+}
+
+/// The colour `0xrrggbb`.
+const fn rgb(hex: u32) -> Rgb {
+    let [_, r, g, b] = hex.to_be_bytes();
+    Rgb(r, g, b)
+}
+
+/// Every scheme, in display order: Witty's own, then the others by name.
+const ALL: [&Bundled; 33] = [
+    &CRISP_DARK,
+    &CRISP_LIGHT,
+    &WITTY_DARK,
+    &ayu::AYU_DARK,
+    &ayu::AYU_MIRAGE,
+    &ayu::AYU_LIGHT,
+    &catppuccin::CATPPUCCIN_LATTE,
+    &catppuccin::CATPPUCCIN_FRAPPE,
+    &catppuccin::CATPPUCCIN_MACCHIATO,
+    &catppuccin::CATPPUCCIN_MOCHA,
+    &dracula::DRACULA,
+    &everforest::EVERFOREST_DARK,
+    &everforest::EVERFOREST_LIGHT,
+    &github::GITHUB_DARK,
+    &github::GITHUB_LIGHT,
+    &gruvbox::GRUVBOX_DARK,
+    &gruvbox::GRUVBOX_LIGHT,
+    &kanagawa::KANAGAWA_WAVE,
+    &kanagawa::KANAGAWA_LOTUS,
+    &monokai::MONOKAI,
+    &night_owl::NIGHT_OWL,
+    &nord::NORD,
+    &one_dark::ONE_DARK,
+    &one_light::ONE_LIGHT,
+    &rose_pine::ROSE_PINE,
+    &rose_pine::ROSE_PINE_MOON,
+    &rose_pine::ROSE_PINE_DAWN,
+    &solarized::SOLARIZED_DARK,
+    &solarized::SOLARIZED_LIGHT,
+    &tokyo_night::TOKYO_NIGHT,
+    &tokyo_night::TOKYO_NIGHT_STORM,
+    &tokyo_night::TOKYO_NIGHT_MOON,
+    &tokyo_night::TOKYO_NIGHT_DAY,
 ];
+
+/// Every scheme name [`scheme`] accepts, in display order.
+pub const SCHEME_NAMES: &[&str] = &{
+    let mut names = [""; ALL.len()];
+    let mut i = 0;
+    while i < ALL.len() {
+        names[i] = ALL[i].name;
+        i += 1;
+    }
+    names
+};
+
+/// Every scheme as `(name, label)`, in display order: the Settings dialog's choices.
+pub(crate) const SCHEME_CHOICES: &[(&str, &str)] = &{
+    let mut choices = [("", ""); ALL.len()];
+    let mut i = 0;
+    while i < ALL.len() {
+        choices[i] = (ALL[i].name, ALL[i].label);
+        i += 1;
+    }
+    choices
+};
 
 /// The Crisp dark scheme's sixteen ANSI colors: the default scheme's palette
 /// ([`ColorScheme::default`]).
-pub(crate) const CRISP_DARK_PALETTE: [Rgb; 16] = [
-    Rgb(0x33, 0x35, 0x3a),
-    Rgb(0xfe, 0x6f, 0x63),
-    Rgb(0x83, 0xca, 0x40),
-    Rgb(0xda, 0xb0, 0x5e),
-    Rgb(0x44, 0xae, 0xfe),
-    Rgb(0xba, 0x81, 0xe7),
-    Rgb(0x3d, 0xbb, 0xca),
-    Rgb(0xda, 0xda, 0xda),
-    Rgb(0x8b, 0x8d, 0x96),
-    Rgb(0xfe, 0x95, 0x8a),
-    Rgb(0xa0, 0xda, 0x6f),
-    Rgb(0xec, 0xcc, 0x8d),
-    Rgb(0x7d, 0xc3, 0xfe),
-    Rgb(0xcd, 0xa3, 0xef),
-    Rgb(0x7d, 0xd1, 0xdb),
-    Rgb(0xf2, 0xf1, 0xec),
-];
+pub(crate) const CRISP_DARK_PALETTE: [Rgb; 16] = CRISP_DARK.palette;
 
-/// The sixteen ANSI colors Solarized uses for both its dark and light variants.
-const SOLARIZED_PALETTE: [Rgb; 16] = [
-    Rgb(0x07, 0x36, 0x42),
-    Rgb(0xdc, 0x32, 0x2f),
-    Rgb(0x85, 0x99, 0x00),
-    Rgb(0xb5, 0x89, 0x00),
-    Rgb(0x26, 0x8b, 0xd2),
-    Rgb(0xd3, 0x36, 0x82),
-    Rgb(0x2a, 0xa1, 0x98),
-    Rgb(0xee, 0xe8, 0xd5),
-    Rgb(0x00, 0x2b, 0x36),
-    Rgb(0xcb, 0x4b, 0x16),
-    Rgb(0x58, 0x6e, 0x75),
-    Rgb(0x65, 0x7b, 0x83),
-    Rgb(0x83, 0x94, 0x96),
-    Rgb(0x6c, 0x71, 0xc4),
-    Rgb(0x93, 0xa1, 0xa1),
-    Rgb(0xfd, 0xf6, 0xe3),
-];
+/// Crisp Dark.
+const CRISP_DARK: Bundled = Bundled {
+    name: "crisp-dark",
+    label: "Crisp Dark",
+    foreground: rgb(0xdadada),
+    background: rgb(0x1b1c1f),
+    cursor: rgb(0xdadada),
+    selection: rgb(0x213546),
+    palette: [
+        rgb(0x33353a),
+        rgb(0xfe6f63),
+        rgb(0x83ca40),
+        rgb(0xdab05e),
+        rgb(0x44aefe),
+        rgb(0xba81e7),
+        rgb(0x3dbbca),
+        rgb(0xdadada),
+        rgb(0x8b8d96),
+        rgb(0xfe958a),
+        rgb(0xa0da6f),
+        rgb(0xeccc8d),
+        rgb(0x7dc3fe),
+        rgb(0xcda3ef),
+        rgb(0x7dd1db),
+        rgb(0xf2f1ec),
+    ],
+};
 
-/// The Crisp light scheme's sixteen ANSI colors.
-const CRISP_LIGHT_PALETTE: [Rgb; 16] = [
-    Rgb(0x1c, 0x1e, 0x22),
-    Rgb(0xac, 0x22, 0x20),
-    Rgb(0x1d, 0x67, 0x17),
-    Rgb(0x70, 0x54, 0x19),
-    Rgb(0x16, 0x54, 0xb7),
-    Rgb(0x85, 0x26, 0xbd),
-    Rgb(0x1b, 0x62, 0x6b),
-    Rgb(0xc4, 0xc3, 0xbd),
-    Rgb(0x4e, 0x51, 0x57),
-    Rgb(0xc0, 0x28, 0x26),
-    Rgb(0x23, 0x74, 0x1c),
-    Rgb(0x80, 0x60, 0x1d),
-    Rgb(0x1b, 0x5f, 0xcd),
-    Rgb(0x96, 0x2b, 0xd5),
-    Rgb(0x21, 0x6e, 0x78),
-    Rgb(0xff, 0xff, 0xff),
-];
+/// Crisp Light.
+const CRISP_LIGHT: Bundled = Bundled {
+    name: "crisp-light",
+    label: "Crisp Light",
+    foreground: rgb(0x1c1e22),
+    background: rgb(0xeeeeeb),
+    cursor: rgb(0x1c1e22),
+    selection: rgb(0xbfd4e7),
+    palette: [
+        rgb(0x1c1e22),
+        rgb(0xac2220),
+        rgb(0x1d6717),
+        rgb(0x705419),
+        rgb(0x1654b7),
+        rgb(0x8526bd),
+        rgb(0x1b626b),
+        rgb(0xc4c3bd),
+        rgb(0x4e5157),
+        rgb(0xc02826),
+        rgb(0x23741c),
+        rgb(0x80601d),
+        rgb(0x1b5fcd),
+        rgb(0x962bd5),
+        rgb(0x216e78),
+        rgb(0xffffff),
+    ],
+};
 
-/// Witty's v0 spike palette.
-const WITTY_DARK_PALETTE: [Rgb; 16] = [
-    Rgb(0x1d, 0x1f, 0x21),
-    Rgb(0xcc, 0x66, 0x66),
-    Rgb(0xb5, 0xbd, 0x68),
-    Rgb(0xf0, 0xc6, 0x74),
-    Rgb(0x81, 0xa2, 0xbe),
-    Rgb(0xb2, 0x94, 0xbb),
-    Rgb(0x8a, 0xbe, 0xb7),
-    Rgb(0xc5, 0xc8, 0xc6),
-    Rgb(0x66, 0x66, 0x66),
-    Rgb(0xd5, 0x4e, 0x53),
-    Rgb(0xb9, 0xca, 0x4a),
-    Rgb(0xe7, 0xc5, 0x47),
-    Rgb(0x7a, 0xa6, 0xda),
-    Rgb(0xc3, 0x97, 0xd8),
-    Rgb(0x70, 0xc0, 0xb1),
-    Rgb(0xea, 0xea, 0xea),
-];
-
-const GRUVBOX_PALETTE: [Rgb; 16] = [
-    Rgb(0x28, 0x28, 0x28),
-    Rgb(0xcc, 0x24, 0x1d),
-    Rgb(0x98, 0x97, 0x1a),
-    Rgb(0xd7, 0x99, 0x21),
-    Rgb(0x45, 0x85, 0x88),
-    Rgb(0xb1, 0x62, 0x86),
-    Rgb(0x68, 0x9d, 0x6a),
-    Rgb(0xa8, 0x99, 0x84),
-    Rgb(0x92, 0x83, 0x74),
-    Rgb(0xfb, 0x49, 0x34),
-    Rgb(0xb8, 0xbb, 0x26),
-    Rgb(0xfa, 0xbd, 0x2f),
-    Rgb(0x83, 0xa5, 0x98),
-    Rgb(0xd3, 0x86, 0x9b),
-    Rgb(0x8e, 0xc0, 0x7c),
-    Rgb(0xeb, 0xdb, 0xb2),
-];
+/// Witty Dark.
+const WITTY_DARK: Bundled = Bundled {
+    name: "witty-dark",
+    label: "Witty Dark",
+    foreground: rgb(0xd8d8d8),
+    background: rgb(0x181818),
+    cursor: rgb(0xd8d8d8),
+    selection: rgb(0x373b41),
+    palette: [
+        rgb(0x1d1f21),
+        rgb(0xcc6666),
+        rgb(0xb5bd68),
+        rgb(0xf0c674),
+        rgb(0x81a2be),
+        rgb(0xb294bb),
+        rgb(0x8abeb7),
+        rgb(0xc5c8c6),
+        rgb(0x666666),
+        rgb(0xd54e53),
+        rgb(0xb9ca4a),
+        rgb(0xe7c547),
+        rgb(0x7aa6da),
+        rgb(0xc397d8),
+        rgb(0x70c0b1),
+        rgb(0xeaeaea),
+    ],
+};
 
 /// Returns the scheme called `name`, or `None` if it is not in [`SCHEME_NAMES`].
 #[must_use]
 pub fn scheme(name: &str) -> Option<ColorScheme> {
-    let name = *SCHEME_NAMES.iter().find(|n| **n == name)?;
-    let mut s = ColorScheme {
-        name,
+    let s = ALL.iter().find(|s| s.name == name)?;
+    Some(ColorScheme {
+        name: s.name,
+        foreground: s.foreground,
+        background: s.background,
+        cursor: s.cursor,
+        selection: s.selection,
+        palette: s.palette,
         ..ColorScheme::default()
-    };
-    match name {
-        "crisp-dark" => {}
-        "crisp-light" => {
-            s.foreground = Rgb(0x1c, 0x1e, 0x22);
-            s.background = Rgb(0xee, 0xee, 0xeb);
-            s.cursor = Rgb(0x1c, 0x1e, 0x22);
-            s.selection = Rgb(0xbf, 0xd4, 0xe7);
-            s.palette = CRISP_LIGHT_PALETTE;
-        }
-        "witty-dark" => {
-            s.foreground = Rgb(0xd8, 0xd8, 0xd8);
-            s.background = Rgb(0x18, 0x18, 0x18);
-            s.cursor = Rgb(0xd8, 0xd8, 0xd8);
-            s.selection = Rgb(0x37, 0x3b, 0x41);
-            s.palette = WITTY_DARK_PALETTE;
-        }
-        "solarized-dark" => {
-            s.foreground = Rgb(0x83, 0x94, 0x96);
-            s.background = Rgb(0x00, 0x2b, 0x36);
-            s.cursor = Rgb(0x93, 0xa1, 0xa1);
-            s.selection = Rgb(0x07, 0x36, 0x42);
-            s.palette = SOLARIZED_PALETTE;
-        }
-        "solarized-light" => {
-            s.foreground = Rgb(0x65, 0x7b, 0x83);
-            s.background = Rgb(0xfd, 0xf6, 0xe3);
-            s.cursor = Rgb(0x58, 0x6e, 0x75);
-            s.selection = Rgb(0xee, 0xe8, 0xd5);
-            s.palette = SOLARIZED_PALETTE;
-        }
-        "gruvbox-dark" => {
-            s.foreground = Rgb(0xeb, 0xdb, 0xb2);
-            s.background = Rgb(0x28, 0x28, 0x28);
-            s.cursor = Rgb(0xeb, 0xdb, 0xb2);
-            s.selection = Rgb(0x50, 0x49, 0x45);
-            s.palette = GRUVBOX_PALETTE;
-        }
-        _ => return None,
-    }
-    Some(s)
+    })
 }
 
 #[cfg(test)]
@@ -173,15 +214,32 @@ mod tests {
     use super::*;
     use std::collections::HashSet;
 
-    /// "Readable" here means the foreground differs from the background.
+    /// Many schemes repeat their normal colours as the bright ones, so eight is the least.
     #[test]
-    fn every_scheme_has_16_distinct_slots_and_readable_fg() {
+    fn every_scheme_is_named_once_and_has_eight_colours_or_more() {
+        let names: HashSet<_> = SCHEME_NAMES.iter().collect();
+        let labels: HashSet<_> = SCHEME_CHOICES.iter().map(|(_, label)| label).collect();
+        assert_eq!((names.len(), labels.len()), (ALL.len(), ALL.len()));
         for name in SCHEME_NAMES {
             let s = scheme(name).unwrap_or_else(|| panic!("{name} missing"));
+            assert_eq!(s.name(), *name);
             let distinct: HashSet<_> = s.palette.iter().collect();
-            assert_eq!(distinct.len(), 16, "{name} palette repeats a color");
+            assert!(distinct.len() >= 8, "{name}: {} colours", distinct.len());
             assert_ne!(s.foreground, s.background, "{name} fg == bg");
+            assert_ne!(s.selection, s.background, "{name}: the selection shows");
         }
+    }
+
+    #[test]
+    fn the_others_are_listed_by_label_after_wittys_own() {
+        let (own, others) = SCHEME_CHOICES.split_at(3);
+        assert!(
+            own.iter()
+                .all(|(n, _)| n.starts_with("crisp") || n.starts_with("witty"))
+        );
+        let family = |l: &str| l.split(' ').next().unwrap_or_default().to_lowercase();
+        let families: Vec<_> = others.iter().map(|(_, l)| family(l)).collect();
+        assert!(families.is_sorted(), "{families:?}");
     }
 
     /// Parses `#rrggbb` text.

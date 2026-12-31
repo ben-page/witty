@@ -463,16 +463,6 @@ const STATUS_SECS: Kind = Kind::Int {
 /// The menu chord modifiers, as `menus.chord_modifiers` offers them.
 const CHORD_MODIFIERS: &[(&str, &str)] = &[("ctrl", "Ctrl"), ("alt", "Alt")];
 
-/// Display names for [`crate::SCHEME_NAMES`], in its order.
-const SCHEMES: &[(&str, &str)] = &[
-    ("crisp-dark", "Crisp Dark"),
-    ("crisp-light", "Crisp Light"),
-    ("witty-dark", "Witty Dark"),
-    ("solarized-dark", "Solarized Dark"),
-    ("solarized-light", "Solarized Light"),
-    ("gruvbox-dark", "Gruvbox Dark"),
-];
-
 static ENTRIES: &[Entry] = &[
     // Appearance
     Entry {
@@ -480,7 +470,7 @@ static ENTRIES: &[Entry] = &[
         category: Category::Appearance,
         label: "Colour scheme",
         hint: None,
-        kind: Kind::Choice(SCHEMES),
+        kind: Kind::Choice(schemes::SCHEME_CHOICES),
         applies: Applies::Now,
         previews: true,
         read: |s| SettingValue::Str(s.colors.name().to_owned()),

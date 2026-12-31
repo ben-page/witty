@@ -231,7 +231,7 @@ Font Bigger, Font Smaller and Font Reset change one window only. Edit > Save Fon
 
 | Setting | Default | Range |
 |---|---|---|
-| `scheme` | `"crisp-dark"` | `crisp-dark`, `crisp-light`, `witty-dark`, `solarized-dark`, `solarized-light`, `gruvbox-dark` |
+| `scheme` | `"crisp-dark"` | a name from [Color schemes](#color-schemes) |
 | `minimum_contrast` | `1.0` | 1.0 to 21.0; the least contrast ratio between text and its background. 1.0 is off |
 
 `minimum_contrast` lightens or darkens text that is too close to its background, only as far as needed. It uses the
@@ -245,6 +245,27 @@ The settings file rejects individual `foreground`, `background`, `cursor`, `sele
 Programs can change the palette, text, background and cursor colors in their own terminal.
 A reset restores the current scheme. Witty also displays single, double, curly, dotted
 and dashed underlines in the color the program requests.
+
+### Color schemes
+
+| Family | Dark | Light |
+|---|---|---|
+| Crisp | `crisp-dark` | `crisp-light` |
+| Witty | `witty-dark` | |
+| [Ayu](https://github.com/ayu-theme/vscode-ayu) | `ayu-dark`, `ayu-mirage` | `ayu-light` |
+| [Catppuccin](https://github.com/catppuccin/catppuccin) | `catppuccin-frappe`, `catppuccin-macchiato`, `catppuccin-mocha` | `catppuccin-latte` |
+| [Dracula](https://draculatheme.com) | `dracula` | |
+| [Everforest](https://github.com/sainnhe/everforest) | `everforest-dark` | `everforest-light` |
+| [GitHub](https://github.com/projekt0n/github-nvim-theme) | `github-dark` | `github-light` |
+| [Gruvbox](https://github.com/morhetz/gruvbox) | `gruvbox-dark` | `gruvbox-light` |
+| [Kanagawa](https://github.com/rebelot/kanagawa.nvim) | `kanagawa-wave` | `kanagawa-lotus` |
+| [Monokai](https://github.com/microsoft/vscode) | `monokai` | |
+| [Night Owl](https://github.com/sdras/night-owl-vscode-theme) | `night-owl` | |
+| [Nord](https://www.nordtheme.com) | `nord` | |
+| One, [dark](https://github.com/joshdick/onedark.vim) and [light](https://github.com/atom/one-light-syntax) | `one-dark` | `one-light` |
+| [Rosé Pine](https://rosepinetheme.com) | `rose-pine`, `rose-pine-moon` | `rose-pine-dawn` |
+| [Solarized](https://ethanschoonover.com/solarized/) | `solarized-dark` | `solarized-light` |
+| [Tokyo Night](https://github.com/folke/tokyonight.nvim) | `tokyo-night`, `tokyo-night-storm`, `tokyo-night-moon` | `tokyo-night-day` |
 
 ## `[tabs]`
 

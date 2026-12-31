@@ -1,0 +1,85 @@
+//! Ayu, by Ike Kurghinyan (<https://github.com/ayu-theme/vscode-ayu>, MIT). Colours it draws translucent are
+//! blended over its terminal background.
+
+use super::{Bundled, rgb};
+
+pub(super) const AYU_DARK: Bundled = Bundled {
+    name: "ayu-dark",
+    label: "Ayu Dark",
+    foreground: rgb(0xbebcb5),
+    background: rgb(0x0d1017),
+    cursor: rgb(0xe6b450),
+    selection: rgb(0x172e51),
+    palette: [
+        rgb(0x1b1f29),
+        rgb(0xf06b73),
+        rgb(0x70bf56),
+        rgb(0xfdb04c),
+        rgb(0x4fbfff),
+        rgb(0xd0a1ff),
+        rgb(0x93e2c8),
+        rgb(0xc7c7c7),
+        rgb(0x686868),
+        rgb(0xf07178),
+        rgb(0xaad94c),
+        rgb(0xffb454),
+        rgb(0x59c2ff),
+        rgb(0xd2a6ff),
+        rgb(0x95e6cb),
+        rgb(0xffffff),
+    ],
+};
+
+pub(super) const AYU_MIRAGE: Bundled = Bundled {
+    name: "ayu-mirage",
+    label: "Ayu Mirage",
+    foreground: rgb(0xcac8c1),
+    background: rgb(0x1f2430),
+    cursor: rgb(0xffcc66),
+    selection: rgb(0x274364),
+    palette: [
+        rgb(0x171b24),
+        rgb(0xf28273),
+        rgb(0x87d96c),
+        rgb(0xfcca60),
+        rgb(0x6acdff),
+        rgb(0xddbbff),
+        rgb(0x93e2c8),
+        rgb(0xc7c7c7),
+        rgb(0x686868),
+        rgb(0xf28779),
+        rgb(0xd5ff80),
+        rgb(0xffcd66),
+        rgb(0x73d0ff),
+        rgb(0xdfbfff),
+        rgb(0x95e6cb),
+        rgb(0xffffff),
+    ],
+};
+
+pub(super) const AYU_LIGHT: Bundled = Bundled {
+    name: "ayu-light",
+    label: "Ayu Light",
+    foreground: rgb(0x5b6066),
+    background: rgb(0xf8f9fa),
+    cursor: rgb(0xf29718),
+    selection: rgb(0xd3e1f5),
+    palette: [
+        rgb(0x000000),
+        rgb(0xf06b6c),
+        rgb(0x6cbf43),
+        rgb(0xe7a100),
+        rgb(0x21a1e2),
+        rgb(0xa176cb),
+        rgb(0x4abc96),
+        rgb(0xc7c7c7),
+        rgb(0x686868),
+        rgb(0xf07171),
+        rgb(0x86b300),
+        rgb(0xeba400),
+        rgb(0x22a4e6),
+        rgb(0xa37acc),
+        rgb(0x4cbf99),
+        rgb(0xd1d1d1),
+    ],
+};

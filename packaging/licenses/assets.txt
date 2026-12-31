@@ -1,3 +1,18 @@
 # Asset glob and licence, relative to the checkout root.
 assets/fonts/Inter-*.ttf assets/fonts/OFL.txt
 assets/fonts/MonaspaceNeonNF-*.otf assets/fonts/Monaspace-LICENSE.txt
+crates/witty-config/src/schema/schemes/ayu.rs packaging/licenses/schemes/ayu.txt
+crates/witty-config/src/schema/schemes/catppuccin.rs packaging/licenses/schemes/catppuccin.txt
+crates/witty-config/src/schema/schemes/dracula.rs packaging/licenses/schemes/dracula.txt
+crates/witty-config/src/schema/schemes/everforest.rs packaging/licenses/schemes/everforest.txt
+crates/witty-config/src/schema/schemes/github.rs packaging/licenses/schemes/github.txt
+crates/witty-config/src/schema/schemes/gruvbox.rs packaging/licenses/schemes/gruvbox.txt
+crates/witty-config/src/schema/schemes/kanagawa.rs packaging/licenses/schemes/kanagawa.txt
+crates/witty-config/src/schema/schemes/monokai.rs packaging/licenses/schemes/monokai.txt
+crates/witty-config/src/schema/schemes/night_owl.rs packaging/licenses/schemes/night_owl.txt
+crates/witty-config/src/schema/schemes/nord.rs packaging/licenses/schemes/nord.txt
+crates/witty-config/src/schema/schemes/one_dark.rs packaging/licenses/schemes/one_dark.txt
+crates/witty-config/src/schema/schemes/one_light.rs packaging/licenses/schemes/one_light.txt
+crates/witty-config/src/schema/schemes/rose_pine.rs packaging/licenses/schemes/rose_pine.txt
+crates/witty-config/src/schema/schemes/solarized.rs packaging/licenses/schemes/solarized.txt
+crates/witty-config/src/schema/schemes/tokyo_night.rs packaging/licenses/schemes/tokyo_night.txt

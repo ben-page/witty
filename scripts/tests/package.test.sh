@@ -228,12 +228,14 @@ STUB
   cp "$HERE/assets/fonts/OFL.txt" assets/fonts/
   cp "$HERE/assets/fonts/Monaspace-LICENSE.txt" assets/fonts/
   touch assets/fonts/Inter-Regular.ttf assets/fonts/MonaspaceNeonNF-Regular.otf
+  mkdir -p crates/witty-config/src/schema
+  cp -r "$HERE/crates/witty-config/src/schema/schemes" crates/witty-config/src/schema/
   local folder pkg
   while read -r folder pkg; do
     mkdir -p "apps/$folder"
     cp "$HERE/apps/$folder/Cargo.toml" "apps/$folder/"
   done < <(apps)
-  git add -- .gitignore Cargo.toml rust-toolchain.toml LICENSE-* client.json apps assets scripts packaging
+  git add -- .gitignore Cargo.toml rust-toolchain.toml LICENSE-* client.json apps assets crates scripts packaging
   git -c user.name=Tester -c user.email=test@example.org commit -qm fixture
 }
 

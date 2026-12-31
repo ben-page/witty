@@ -157,6 +157,19 @@ for font in Path("assets/fonts").iterdir():
 PY
 }
 
+t_every_bundled_scheme_has_its_own_licence() {
+  cd "$HERE"
+  python3 -I - <<'PY'
+from pathlib import Path
+rows = dict(line.split() for line in Path("packaging/licenses/assets.txt").read_text().splitlines()
+            if line.strip() and not line.startswith("#"))
+schemes = sorted(Path("crates/witty-config/src/schema/schemes").glob("*.rs"))
+assert schemes
+for scheme in schemes:
+    assert rows.get(str(scheme)) == f"packaging/licenses/schemes/{scheme.stem}.txt", scheme
+PY
+}
+
 t_egui_default_fonts_include_all_their_notices() {
   cd "$HERE/packaging/licenses"
   local folder file

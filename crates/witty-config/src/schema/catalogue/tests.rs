@@ -271,6 +271,17 @@ fn the_scheme_choice_offers_every_scheme() {
 }
 
 #[test]
+fn the_guide_lists_every_scheme() {
+    let (_, section) = SETTINGS_DOC
+        .split_once("### Color schemes")
+        .expect("the guide's section");
+    let section = section.split("\n## ").next().unwrap_or_default();
+    let listed: BTreeSet<&str> = section.split('`').skip(1).step_by(2).collect();
+    let bundled: BTreeSet<&str> = crate::SCHEME_NAMES.iter().copied().collect();
+    assert_eq!(listed, bundled);
+}
+
+#[test]
 fn writing_a_scheme_sets_its_colours() {
     let e = entry("colors.scheme").unwrap();
     let mut s = Settings::default();
