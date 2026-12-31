@@ -12,6 +12,8 @@ use witty_core::{
 };
 
 use super::*;
+use crate::host::SetupDone;
+use crate::host::messaging_setup::Ended;
 use crate::service::LastSave;
 use crate::{ClaudeCodeAdapter, ClaudeConfig, CodexAdapter};
 
@@ -579,4 +581,27 @@ fn every_order_of_steps_ends_well() {
     let some = failed.iter().take(12).cloned().collect::<Vec<_>>();
     assert!(failed.is_empty(), "{} of {orders}: {some:#?}", failed.len());
     assert!(orders > 10_000, "{orders}");
+}
+
+/// An end that names another job changes nothing.
+#[test]
+fn an_end_counts_for_its_own_job_only() {
+    for kind in KINDS {
+        let world = World::new(kind);
+        let mut run = begin(&world, Before::On, Commands::Work);
+        run.take(Step::Off);
+        run.take(Step::Works);
+        let first = run.host.messages.done().try_recv().unwrap();
+        let other = SetupDone {
+            id: first.id.clone(),
+            number: first.number + 1,
+            ended: Ended::Off(Ok(())),
+        };
+        run.host.on_setup_done(other);
+        assert!(!run.host.messages.gate.hold(), "the job still runs");
+        assert!(world.stored().unwrap().changing);
+        run.host.on_setup_done(first);
+        assert!(run.host.messages.gate.hold());
+        assert!(!world.stored().unwrap().changing);
+    }
 }

@@ -78,6 +78,25 @@ fn a_no_beside_a_removal_is_the_answer() {
     }
 }
 
+/// The yes took the removal's place, and nothing came of it.
+#[test]
+fn a_yes_that_fails_leaves_the_removal_to_go_on() {
+    for (kind, program, [add, check, _]) in KINDS {
+        let (mut r, q, held) = asked_beside_a_removal(kind, program, check);
+        r.vendors().entries.remove(program);
+        r.breaks(add, "it cannot");
+        r.answer(&q, ConsentChoiceCore::Add);
+        let_go(&r, held);
+        r.until("the removal", |r| !r.stored(kind).unwrap().changing);
+        r.rest();
+        let seen = r.host.barrier();
+        let told = notices(&seen);
+        assert!(told[0].starts_with("Could not turn on"), "{told:?}");
+        assert!(told[1].starts_with("Witty removed"), "{told:?}");
+        assert_eq!(told.len(), 2);
+    }
+}
+
 /// No answer: the removal goes on, and the user is told.
 #[test]
 fn a_removal_waits_for_the_end_of_the_question() {

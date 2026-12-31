@@ -28,9 +28,9 @@ pub(super) fn threads() -> Threads {
 
 /// A thread's work that ended.
 pub(super) struct SetupDone {
-    id: AdapterId,
-    number: u64,
-    ended: Ended,
+    pub(super) id: AdapterId,
+    pub(super) number: u64,
+    pub(super) ended: Ended,
 }
 
 impl Messages {
