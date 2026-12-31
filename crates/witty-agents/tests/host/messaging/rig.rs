@@ -9,7 +9,7 @@ use witty_agents::{
     AgentCmd, AgentService, ClaudeCodeAdapter, ClaudeConfig, CodexAdapter, HostMessaging,
 };
 use witty_core::{
-    AdapterId, AgentAdapter, AgentEvent, AskedIn, ConsentChoiceCore, ConsentState,
+    AdapterId, AgentAdapter, AgentEvent, AskedAgain, AskedIn, ConsentChoiceCore, ConsentState,
     ForegroundProcess, GlobalIntegration, MessagingAnswer, WindowId,
 };
 
@@ -120,6 +120,7 @@ pub(super) fn started(
 pub(super) struct Asked {
     pub(super) ask: AskedIn,
     pub(super) adapter: String,
+    pub(super) again: Option<AskedAgain>,
     pub(super) number: u64,
     pub(super) command: String,
     pub(super) settings: Option<GlobalIntegration>,
@@ -133,6 +134,7 @@ pub(super) fn asked(ev: AgentEvent) -> Asked {
     let AgentEvent::MessagesConsentNeeded {
         ask,
         adapter,
+        again,
         question,
         command,
         settings,
@@ -144,6 +146,7 @@ pub(super) fn asked(ev: AgentEvent) -> Asked {
     Asked {
         ask,
         adapter: adapter.to_string(),
+        again,
         number: question,
         command,
         settings,

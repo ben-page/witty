@@ -3,7 +3,9 @@
 use std::fs;
 
 use witty_agents::AgentCmd;
-use witty_core::{AskedIn, ConsentChoiceCore, ConsentState, MessagingAnswer, ServerEntry};
+use witty_core::{
+    AskedAgain, AskedIn, ConsentChoiceCore, ConsentState, MessagingAnswer, ServerEntry,
+};
 
 use super::rig::*;
 use super::vendors::*;
@@ -27,6 +29,11 @@ const DIFFERS: [(&str, Differs); 3] = [
 /// The agent of `kind` is off, and its first agent brings the question, once.
 fn is_asked_again(r: &mut Rig, kind: &str, program: &str) -> Asked {
     let mut expected = r.stored(kind).unwrap();
+    let again = if expected.set_up.is_some() {
+        AskedAgain::Changed
+    } else {
+        AskedAgain::Earlier
+    };
     expected.set_up = None;
     r.start_again(false);
     let seen = r.host.barrier();
@@ -35,6 +42,7 @@ fn is_asked_again(r: &mut Rig, kind: &str, program: &str) -> Asked {
     r.agent(1, program, 2000);
     let q = asked(r.host.expect("a question", is_asked));
     assert_eq!(q.adapter, kind);
+    assert_eq!(q.again, Some(again));
     r.answer(&q, ConsentChoiceCore::NotNow);
     r.agent(2, program, 2000);
     let seen = r.host.barrier();
@@ -154,7 +162,10 @@ fn a_yes_that_no_longer_fits_counts_as_little_after_a_failure() {
         r.rest();
         assert_eq!(r.answers.state(kind), Some(ConsentState::Added));
         assert!(!r.host.barrier().iter().any(is_on));
-        r.ask(kind);
+        assert_eq!(r.ask(kind).again, Some(AskedAgain::Earlier));
+        r.turn_off(kind);
+        r.rest();
+        assert_eq!(r.ask(kind).again, None, "they said no since");
     }
 }
 
@@ -170,7 +181,7 @@ fn a_yes_that_is_read_late_does_not_count_at_the_next_start_either() {
     r.until("both answers", |r| r.answers.items().len() == 2);
     assert_eq!(r.answers.state("codex"), Some(ConsentState::Added));
     assert!(!r.host.barrier().iter().any(is_on));
-    r.ask("codex");
+    assert_eq!(r.ask("codex").again, Some(AskedAgain::Earlier));
     r.start_again(false);
     assert!(!r.host.barrier().iter().any(is_on));
 }

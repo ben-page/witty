@@ -7,7 +7,9 @@
 //! activity hook of the same kind, so that a window never shows two about one kind.
 
 use witty_agents::AgentCmd;
-use witty_core::{AdapterId, AgentEvent, AskedIn, GlobalIntegration, TerminalId, WindowId};
+use witty_core::{
+    AdapterId, AgentEvent, AskedAgain, AskedIn, GlobalIntegration, TerminalId, WindowId,
+};
 use witty_protocol::{
     ConsentAbout, ConsentKindView, ConsentView, MAX_COMMAND, MAX_CONSENT_TEXT, ServerMsg, WireName,
     WireText,
@@ -43,6 +45,20 @@ impl AskedKinds {
         let i = self.shown.iter().position(|a| a.adapter == *adapter)?;
         Some(self.shown.swap_remove(i))
     }
+}
+
+/// Why the user is asked again about the agents called `name`, as a paragraph before the others.
+fn asked_again(name: &str, why: AskedAgain) -> String {
+    let off = match why {
+        AskedAgain::Changed => {
+            "What Witty set up no longer matches, so they are off until you answer."
+        }
+        AskedAgain::MaybeOff => {
+            "If you turned them off since, that may not be saved, so they are off until you answer."
+        }
+        AskedAgain::Earlier => "They are off until you answer.",
+    };
+    format!("Messages were on for {name}. {off}\n")
 }
 
 /// What the user should know before they turn messages on for the agents called `name`, as paragraphs.
@@ -96,6 +112,7 @@ impl Router {
             ask,
             adapter,
             agent_name,
+            again,
             question,
             command,
             settings,
@@ -113,7 +130,9 @@ impl Router {
                 .holder_of(t)
                 .filter(|_| self.terminals.contains(t)),
         };
-        let summary = what_it_means(&agent_name, self.messages.pause_after, settings.as_ref());
+        let mut summary = again.map_or_else(String::new, |why| asked_again(&agent_name, why));
+        let pause_after = self.messages.pause_after;
+        summary.push_str(&what_it_means(&agent_name, pause_after, settings.as_ref()));
         let view = changes(command, settings).map(|v| ConsentView {
             adapter: WireText::cut(adapter.as_str()),
             agent_name: WireName::cut(agent_name),

@@ -29,6 +29,7 @@ fn add_runs_the_command_checks_it_then_writes_the_settings() {
     let r = rig();
     let q = r.ask("claude-code");
     assert_eq!(q.ask, AskedIn::Window(window()));
+    assert_eq!(q.again, None);
     let folder = r.dir.path().to_str().unwrap();
     assert_eq!(
         q.command,

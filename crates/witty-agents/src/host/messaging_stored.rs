@@ -4,8 +4,8 @@
 use std::path::Path;
 use std::time::Instant;
 
-use witty_core::AdapterId;
 use witty_core::messaging::AgentProcess;
+use witty_core::{AdapterId, AskedAgain};
 
 use super::consent::read_settings;
 use super::{HostThread, Registered};
@@ -27,11 +27,19 @@ impl HostThread {
         let adapters = self.adapters.clone();
         let mut doubted = false;
         for a in &adapters {
-            if self.messages.on(&a.id) && !(is_last && self.still_fits(a)) {
-                tracing::info!(adapter = %a.id, is_last, "messages are off until the user says yes again");
-                self.messages.answers.doubt(&a.id);
-                doubted = true;
+            if !self.messages.on(&a.id) {
+                continue;
             }
+            let why = if !is_last {
+                AskedAgain::MaybeOff
+            } else if !self.still_fits(a) {
+                AskedAgain::Changed
+            } else {
+                continue;
+            };
+            tracing::info!(adapter = %a.id, ?why, "messages are off until the user says yes again");
+            self.messages.answers.doubt_for(&a.id, why);
+            doubted = true;
         }
         let missed = self.messages.answers.take_missed();
         // The next server must not count them either. If nothing could be read, that is tried again with the save.

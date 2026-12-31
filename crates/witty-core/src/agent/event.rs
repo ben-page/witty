@@ -22,6 +22,17 @@ pub enum AskedIn {
     Terminal(TerminalId),
 }
 
+/// Why the user is asked about messages again, though they said yes to them: that yes does not count any more.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AskedAgain {
+    /// What Witty set up is not what it would set up now.
+    Changed,
+    /// They may have turned messages off since, in a server that could not save that.
+    MaybeOff,
+    /// It stopped counting in an earlier run, or could not be read at the start.
+    Earlier,
+}
+
 /// What the agent host tells the server, through an [`AgentSink`](crate::AgentSink).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AgentEvent {
@@ -135,6 +146,8 @@ pub enum AgentEvent {
         adapter: AdapterId,
         /// The agent's name for the user.
         agent_name: String,
+        /// Why they are asked again; `None` for the first time, and after a no.
+        again: Option<AskedAgain>,
         /// Which question this is. The answer names it, so that it allows nothing but what was shown.
         question: u64,
         /// The exact command that would run.

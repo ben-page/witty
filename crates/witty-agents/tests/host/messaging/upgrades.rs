@@ -2,7 +2,7 @@
 
 use witty_agents::{AgentService, LastSave};
 use witty_core::messaging::AgentProcess;
-use witty_core::{AgentEvent, ConsentChoiceCore, ConsentState, MessagingAnswers};
+use witty_core::{AgentEvent, AskedAgain, ConsentChoiceCore, ConsentState, MessagingAnswers};
 
 use super::rig::*;
 use super::vendors::*;
@@ -200,6 +200,7 @@ fn without_the_older_servers_last_save_no_yes_counts() {
         r.agent(2, "codex", 2000);
         let q = asked(r.host.expect("a question", is_asked));
         assert_eq!(q.adapter, "codex");
+        assert_eq!(q.again, Some(AskedAgain::MaybeOff));
     }
 }
 
@@ -259,7 +260,8 @@ fn a_yes_that_did_not_count_after_an_upgrade_does_not_count_after_a_restart() {
             assert!(!r.host.barrier().iter().any(is_on), "{kind}");
             // It is asked about again, and what it set up is still known.
             r.agent(2, program, 2000);
-            r.host.expect("a question", is_asked);
+            let q = asked(r.host.expect("a question", is_asked));
+            assert_eq!(q.again, Some(AskedAgain::Earlier));
             r.turn_off(kind);
             r.until("the removal", |r| r.entry(program).is_none());
             r.until("all is gone", |r| !r.stored(kind).unwrap().changing);

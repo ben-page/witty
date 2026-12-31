@@ -3,7 +3,8 @@
 use super::rig::*;
 use witty_agents::AgentCmd;
 use witty_core::{
-    AdapterId, AgentEvent, AskedIn, ConsentChoiceCore, GlobalIntegration, TerminalId, WindowId,
+    AdapterId, AgentEvent, AskedAgain, AskedIn, ConsentChoiceCore, GlobalIntegration, TerminalId,
+    WindowId,
 };
 use witty_protocol::{
     AttachTo, ClientMsg, ConsentAbout, ConsentChoice, ConsentKindView, ConsentView, MAX_COMMAND,
@@ -32,6 +33,7 @@ fn asks(ask: AskedIn, adapter: &str, question: u64) -> AgentEvent {
         ask,
         adapter: id(adapter),
         agent_name: "Claude Code".into(),
+        again: None,
         question,
         command: COMMAND.into(),
         settings: Some(settings("A hook and four rules.")),
@@ -135,6 +137,35 @@ fn the_window_that_wants_messages_is_asked_and_shown_everything() {
     assert!(!rig.cmds.take().contains(&dropped(4)));
 }
 
+/// It would look like the first question otherwise.
+#[test]
+fn a_question_asked_again_says_why_first() {
+    let (mut rig, ..) = two_windows();
+    let first = |rig: &mut Rig, why| {
+        let mut ev = asks(in_window(1), CLAUDE, 1);
+        if let AgentEvent::MessagesConsentNeeded { again, .. } = &mut ev {
+            *again = why;
+        }
+        rig.event(ev);
+        let says = told(rig, 1).0.remove(0).summary;
+        says.lines().next().expect("a line").to_owned()
+    };
+    assert_eq!(
+        first(&mut rig, Some(AskedAgain::Changed)),
+        "Messages were on for Claude Code. What Witty set up no longer matches, so they are off until you answer."
+    );
+    assert_eq!(
+        first(&mut rig, Some(AskedAgain::MaybeOff)),
+        "Messages were on for Claude Code. If you turned them off since, that may not be saved, so they are off until \
+         you answer."
+    );
+    assert_eq!(
+        first(&mut rig, Some(AskedAgain::Earlier)),
+        "Messages were on for Claude Code. They are off until you answer."
+    );
+    assert!(first(&mut rig, None).starts_with("Claude Code can then write"));
+}
+
 #[test]
 fn an_offer_goes_to_the_window_with_the_terminal() {
     let (mut rig, _, b) = two_windows();
@@ -156,6 +187,7 @@ fn a_question_that_no_window_can_show_is_dropped() {
         ask: in_window(1),
         adapter: id(CLAUDE),
         agent_name: "Claude Code".into(),
+        again: None,
         question: 3,
         command: "x".repeat(MAX_COMMAND + 1),
         settings: None,

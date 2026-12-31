@@ -1,12 +1,13 @@
 //! The user's answers about messages between agents, and saving them until it works: a "No" that is lost would be a "Yes"
 //! after a restart.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use witty_core::messaging::AgentProcess;
 use witty_core::{
-    AdapterId, ConsentState, MessagingAnswer, MessagingAnswers, MessagingStore, StoreError,
+    AdapterId, AskedAgain, ConsentState, MessagingAnswer, MessagingAnswers, MessagingStore,
+    StoreError,
 };
 
 /// The first pause before answers that could not be saved are saved again, by default. Each later one is twice as long.
@@ -31,6 +32,8 @@ pub(super) struct Answers {
     items: Vec<MessagingAnswer>,
     /// The kinds about which a yes came as an upgrade began, and of which the user was not told yet.
     missed: Vec<AdapterId>,
+    /// Why a yes stopped counting in this run.
+    doubts: HashMap<AdapterId, AskedAgain>,
     /// Whether the store was read. Until it was, what it holds must not be written over.
     loaded: bool,
     /// The kinds that are on by what the store holds, which a save that fails does not change.
@@ -48,6 +51,7 @@ impl Answers {
             used: Use::Later,
             items: Vec::new(),
             missed: Vec::new(),
+            doubts: HashMap::new(),
             loaded: false,
             stored_on: HashSet::new(),
             again: None,
@@ -109,6 +113,19 @@ impl Answers {
     pub(super) fn is_doubted(&self, id: &AdapterId) -> bool {
         let given = self.state(id) == Some(ConsentState::Added);
         given && !self.is_on(id) && self.of(id).is_some_and(|a| !a.changing)
+    }
+
+    /// Why the user is to be asked about `id` again, if there is a yes that does not count.
+    pub(super) fn again(&self, id: &AdapterId) -> Option<AskedAgain> {
+        let why = self.doubts.get(id).copied();
+        self.is_doubted(id)
+            .then(|| why.unwrap_or(AskedAgain::Earlier))
+    }
+
+    /// The yes for `id` does not count any more ([`doubt`](Self::doubt)), because of `why`.
+    pub(super) fn doubt_for(&mut self, id: &AdapterId, why: AskedAgain) {
+        self.doubts.insert(id.clone(), why);
+        self.doubt(id);
     }
 
     /// The yes for `id`, if there is one, does not count until the user gives it again, for the next servers too once it

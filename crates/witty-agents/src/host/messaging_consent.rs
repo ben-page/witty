@@ -231,6 +231,7 @@ impl HostThread {
             ask,
             adapter: a.id.clone(),
             agent_name: a.name.clone(),
+            again: self.messages.answers.again(&a.id),
             question: number,
             command,
             settings,
