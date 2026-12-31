@@ -345,6 +345,7 @@ fn record_cap_evicts_least_recently_updated() {
 }
 
 mod activity;
+mod prompt;
 
 #[test]
 fn progress_follows_busy_records_and_never_resurrects_old_legacy_progress() {

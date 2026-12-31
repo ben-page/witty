@@ -4,6 +4,13 @@
 use std::time::Duration;
 
 use crate::command::CommandEvent;
+use crate::program::Prompt;
+
+mod prompt;
+mod running;
+
+use prompt::AtPrompt;
+use running::RunningCommand;
 
 /// The most status records one terminal keeps.
 pub const MAX_RECORDS: usize = 64;
@@ -124,7 +131,10 @@ pub enum StatusInput {
     Notification(String),
     /// The bell rang.
     Bell,
-    /// A command mark. Only the variant and the exit status are read.
+    /// A command mark. Only the variant, the exit status and `CommandRun::trusted` are read.
+    ///
+    /// While an interactive prompt is in front, the marks can be those of a shell on its far side.
+    /// So a start then counts only when it is trusted, and a [`CommandEvent::Prompt`] is ignored.
     Command(CommandEvent),
     /// Output arrived.
     Output,
@@ -136,6 +146,11 @@ pub enum StatusInput {
     /// from its own start (so in `a && b`, a sample that sees the shell between the two drops
     /// Working until `b` has run `long_running`).
     ForegroundShell(bool),
+    /// Whether the program in front is an interactive prompt. Sent when that changes, after the
+    /// `ForegroundShell(false)` that reported the program; ignored while the shell is in front.
+    /// A prompt is Working only while it prints, and its end gives no Done or Failed, except for
+    /// its `failure_exit`. `None`, or the shell's return, ends it.
+    Prompt(Option<Prompt>),
     /// Whether the terminal is on screen.
     Visible(bool),
     /// The user looked at the terminal.
@@ -180,25 +195,11 @@ fn in_subtree(id: &str, prefix: &str) -> bool {
             .is_some_and(|rest| rest.starts_with('/'))
 }
 
-#[derive(Clone, Copy, Debug)]
-struct RunningCommand {
-    started: Duration,
-    /// When the current non-shell foreground spell's long-running count began: the command's
-    /// start for the first program it sees, the program's own start after the shell's return.
-    /// `None` while the shell is in the foreground.
-    counting_from: Option<Duration>,
-    /// The shell has had the foreground back since the command started.
-    shell_returned: bool,
-    /// It has run long enough, with a program in the foreground, to count as working.
-    working: bool,
-    /// It counted as working at some point, so its end gives Done or Failed.
-    worked: bool,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Foreground {
     Shell,
     Program,
+    Prompt(AtPrompt),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -214,10 +215,24 @@ struct Attention {
 }
 
 /// Burst of output: when it began and when it last flowed.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Burst {
     start: Duration,
     last: Duration,
+}
+
+impl Burst {
+    /// `burst` with output at `now`: a new one after a pause longer than `busy_min`.
+    fn extend(burst: Option<Self>, now: Duration, busy_min: Duration) -> Self {
+        let start = burst
+            .filter(|b| now <= b.last + busy_min)
+            .map_or(now, |b| b.start);
+        Self { start, last: now }
+    }
+
+    fn length(&self) -> Duration {
+        self.last.saturating_sub(self.start)
+    }
 }
 
 /// The status engine of one terminal.
@@ -232,7 +247,9 @@ pub struct StatusEngine {
     new_output: bool,
     command: Option<RunningCommand>,
     command_result: Option<Status>,
+    /// The output of a shell or an ordinary program; a prompt keeps its own ([`AtPrompt`]).
     burst: Option<Burst>,
+    /// An ordinary program has gone quiet.
     gone_quiet: bool,
     attention: Option<Attention>,
 }
@@ -286,9 +303,11 @@ impl StatusEngine {
                 .map(Record::status)
                 .chain(
                     self.command
-                        .is_some_and(|c| c.working)
+                        .as_ref()
+                        .is_some_and(RunningCommand::working)
                         .then_some(Status::Working),
                 )
+                .chain(self.at_prompt().map(AtPrompt::status))
                 .chain(self.command_result)
                 .chain(self.gone_quiet.then_some(Status::GoneQuiet))
                 .chain(self.attention.is_some().then_some(Status::NeedsYou))
@@ -341,19 +360,24 @@ impl StatusEngine {
 
     /// When [`tick`](Self::tick) next needs to run, if a timer is pending.
     pub fn next_deadline(&self) -> Option<Duration> {
-        let command = self
-            .command
-            .filter(|c| !c.working)
-            .and_then(|c| c.counting_from)
-            .map(|from| from + self.t.long_running);
-        let quiet = if self.foreground == Foreground::Shell || self.gone_quiet {
-            None
-        } else {
-            self.burst
-                .filter(|b| b.last.saturating_sub(b.start) >= self.t.busy_min)
-                .map(|b| b.last + self.t.quiet_after)
+        let command = self.command.as_ref().and_then(|c| c.next_deadline(&self.t));
+        let output = match &self.foreground {
+            Foreground::Program if !self.gone_quiet => self
+                .burst
+                .filter(|b| b.length() >= self.t.busy_min)
+                .map(|b| b.last + self.t.quiet_after),
+            Foreground::Shell | Foreground::Program => None,
+            Foreground::Prompt(at) => at.next_deadline(&self.t),
         };
-        command.into_iter().chain(quiet).min()
+        command.into_iter().chain(output).min()
+    }
+
+    /// The interactive prompt in front, if one is.
+    fn at_prompt(&self) -> Option<&AtPrompt> {
+        match &self.foreground {
+            Foreground::Prompt(at) => Some(at),
+            Foreground::Shell | Foreground::Program => None,
+        }
     }
 
     fn snapshot(&self) -> (Status, Option<String>, Option<String>, Option<Progress>) {
@@ -366,20 +390,21 @@ impl StatusEngine {
     }
 
     fn expire(&mut self, now: Duration) {
-        if let Some(c) = &mut self.command
-            && let Some(from) = c.counting_from
-            && now >= from + self.t.long_running
-        {
-            c.working = true;
-            c.worked = true;
+        if let Some(c) = &mut self.command {
+            c.expire(now, &self.t);
         }
-        if self.foreground == Foreground::Program
-            && let Some(b) = self.burst
-            && b.last.saturating_sub(b.start) >= self.t.busy_min
-            && now >= b.last + self.t.quiet_after
-        {
-            self.gone_quiet = true;
-            self.burst = None;
+        match &mut self.foreground {
+            Foreground::Shell => {}
+            Foreground::Program => {
+                if let Some(b) = self.burst
+                    && b.length() >= self.t.busy_min
+                    && now >= b.last + self.t.quiet_after
+                {
+                    self.gone_quiet = true;
+                    self.burst = None;
+                }
+            }
+            Foreground::Prompt(at) => at.expire(now, &self.t),
         }
     }
 
@@ -397,40 +422,14 @@ impl StatusEngine {
                     self.attention = Some(Attention { text: None });
                 }
             }
-            StatusInput::Command(CommandEvent::Prompt) => {
-                self.command = None;
-                self.shell_in_foreground();
-            }
-            StatusInput::Command(CommandEvent::Started(_)) => {
-                self.command = Some(RunningCommand {
-                    started: now,
-                    counting_from: None,
-                    shell_returned: false,
-                    working: false,
-                    worked: false,
-                });
-                self.command_result = None;
-            }
-            StatusInput::Command(CommandEvent::Finished(f)) => {
-                self.legacy_progress = None;
-                if let Some(c) = self.command.take()
-                    && c.worked
-                {
-                    self.command_result = Some(match f.exit {
-                        Some(code) if code != 0 => Status::Failed,
-                        _ => Status::Done,
-                    });
-                }
-            }
+            StatusInput::Command(event) => self.command_mark(&event, now),
             StatusInput::Output => {
-                self.gone_quiet = false;
-                self.burst = Some(match self.burst {
-                    Some(b) if now <= b.last + self.t.busy_min => Burst { last: now, ..b },
-                    _ => Burst {
-                        start: now,
-                        last: now,
-                    },
-                });
+                if let Foreground::Prompt(at) = &mut self.foreground {
+                    at.output(now, &self.t);
+                } else {
+                    self.gone_quiet = false;
+                    self.burst = Some(Burst::extend(self.burst, now, self.t.busy_min));
+                }
                 if self.visibility == Visibility::Hidden {
                     self.new_output = true;
                 }
@@ -439,26 +438,19 @@ impl StatusEngine {
                 self.attention = None;
                 self.gone_quiet = false;
                 self.burst = None;
+                if let Foreground::Prompt(at) = &mut self.foreground {
+                    at.rest();
+                }
             }
             StatusInput::ForegroundShell(true) => {
                 if let Some(c) = &mut self.command {
-                    c.working = false;
-                    c.counting_from = None;
-                    c.shell_returned = true;
+                    c.shell_returned();
                 }
                 self.shell_in_foreground();
             }
-            StatusInput::ForegroundShell(false) => {
-                if let Some(c) = &mut self.command {
-                    c.counting_from
-                        .get_or_insert(if c.shell_returned { now } else { c.started });
-                }
-                if self.foreground == Foreground::Shell {
-                    self.foreground = Foreground::Program;
-                    self.burst = None;
-                    self.gone_quiet = false;
-                }
-            }
+            StatusInput::ForegroundShell(false) => self.program_in_foreground(now),
+            StatusInput::Prompt(Some(prompt)) => self.prompt_in_foreground(prompt),
+            StatusInput::Prompt(None) => self.prompt_gone(now),
             StatusInput::Visible(v) => {
                 self.visibility = if v {
                     Visibility::Visible
@@ -485,10 +477,85 @@ impl StatusEngine {
         }
     }
 
+    fn command_mark(&mut self, event: &CommandEvent, now: Duration) {
+        let at_prompt = self.at_prompt().map(|at| at.prompt);
+        match event {
+            CommandEvent::Prompt => {
+                if at_prompt.is_none() {
+                    self.command = None;
+                    self.shell_in_foreground();
+                }
+            }
+            CommandEvent::Started(run) => {
+                if at_prompt.is_some() && !run.trusted {
+                    return;
+                }
+                let mut command = RunningCommand::new(now);
+                if let Some(prompt) = at_prompt {
+                    command.at_prompt(prompt);
+                }
+                self.command = Some(command);
+                self.command_result = None;
+            }
+            CommandEvent::Finished(f) => {
+                self.legacy_progress = None;
+                // At a prompt, a command unknown here ran on its far side: its end changes nothing.
+                let Some(c) = self.command.take() else {
+                    return;
+                };
+                if let Some(result) = c.result(f.exit, now, &self.t) {
+                    self.command_result = Some(result);
+                }
+                if let Foreground::Prompt(at) = &mut self.foreground {
+                    at.rest();
+                }
+            }
+        }
+    }
+
+    fn program_in_foreground(&mut self, now: Duration) {
+        if self.at_prompt().is_some() {
+            return;
+        }
+        if let Some(c) = &mut self.command {
+            c.program_in_front(now);
+        }
+        if self.foreground == Foreground::Shell {
+            self.foreground = Foreground::Program;
+            self.burst = None;
+            self.gone_quiet = false;
+        }
+    }
+
+    fn prompt_in_foreground(&mut self, prompt: Prompt) {
+        match &mut self.foreground {
+            Foreground::Shell => return,
+            Foreground::Program => {
+                self.foreground = Foreground::Prompt(AtPrompt::new(prompt, self.burst.take()));
+                self.gone_quiet = false;
+            }
+            Foreground::Prompt(at) => at.prompt = prompt,
+        }
+        if let Some(c) = &mut self.command {
+            c.at_prompt(prompt);
+        }
+    }
+
+    /// The program in front is no prompt. After one, it is another program with its own start.
+    fn prompt_gone(&mut self, now: Duration) {
+        if self.at_prompt().is_none() {
+            return;
+        }
+        self.foreground = Foreground::Program;
+        if let Some(c) = &mut self.command {
+            c.prompt_gone(now);
+        }
+    }
+
     /// A bell or notification counts only for a non-shell program with no status record; an
     /// unseen result belongs to a program that has ended.
     fn may_attract(&self) -> bool {
-        self.foreground == Foreground::Program && self.records.iter().all(|r| r.result)
+        self.foreground != Foreground::Shell && self.records.iter().all(|r| r.result)
     }
 
     fn shell_in_foreground(&mut self) {
