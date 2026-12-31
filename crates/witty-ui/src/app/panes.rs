@@ -38,6 +38,18 @@ pub(super) fn terminal_widget_id() -> Id {
     Id::unique("witty-terminal-focus")
 }
 
+/// Whether a widget drawn in this pass may find itself clicked: a pointer
+/// button went down or up, or assistive technology asked for something.
+fn clicking(ui: &Ui) -> bool {
+    ui.input(|i| {
+        i.pointer.any_pressed()
+            || i.pointer.any_released()
+            || i.events
+                .iter()
+                .any(|e| matches!(e, egui::Event::AccessKitActionRequest(_)))
+    })
+}
+
 impl ClientApp {
     /// The panes area.
     pub(super) fn central(&mut self, ui: &mut Ui, rs: Option<&egui_wgpu::RenderState>) {
@@ -86,8 +98,8 @@ impl ClientApp {
 
     /// Input and layout, which need no renderer: the widget focus hold,
     /// the geometry, the panels, the pane widgets, the
-    /// pointer, the selection, the highlights and the input method, in that
-    /// order. Returns what the later steps draw.
+    /// pointer, the selection, the highlights, a waiting dialog and the
+    /// input method, in that order. Returns what the later steps draw.
     fn pane_input(&mut self, ui: &mut Ui, area: egui::Rect) -> LaidOut {
         let layer = ui.layer_id();
         self.hold_widget_focus(ui, area);
@@ -110,6 +122,12 @@ impl ClientApp {
         self.sync_link_view();
         self.update_search_highlights();
         self.update_select_cursor();
+        // Before the input method's output, which a dialog changes. What the user picked or clicked this
+        // frame may open its own dialog while it is drawn below, and goes first: a waiting one opens in
+        // the next frame, which egui runs after any input.
+        if picked.is_none() && !clicking(ui) {
+            self.open_waiting_dialog();
+        }
         // After the geometry, the pointer and the cursor: they are this frame's.
         self.ime_output(ui, area, overview.as_ref().map(|(_, grid)| *grid));
         // Ending a preedit above put the program's cursor back over select mode's.

@@ -179,8 +179,9 @@ impl ClientApp {
         self.close_answered_dialog();
     }
 
-    /// Opens a dialog that waited for none to be open: a consent request, else a held command's question.
-    fn open_waiting_dialog(&mut self) {
+    /// Opens a dialog that waited for none to be open: a consent request, else a held command's question. Called
+    /// before the frame's input-method output, so the first frame with the dialog already ends a composition.
+    pub(super) fn open_waiting_dialog(&mut self) {
         self.open_waiting_consent();
         self.open_held_dialog();
     }
@@ -206,7 +207,6 @@ impl ClientApp {
 
     /// Shows the open dialog, if any.
     pub(super) fn dialogs(&mut self) {
-        self.open_waiting_dialog();
         // False only for a dialog the user did not open, inside its arming.
         let armed = self.arm_dialog();
         // The first Tab goes to the safe button.

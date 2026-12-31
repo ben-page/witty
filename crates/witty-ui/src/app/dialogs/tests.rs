@@ -2,15 +2,16 @@ use super::super::dialog::quit_all_dialog;
 use super::super::held_dialog::held_dialog;
 use super::super::test_support::FrameIn;
 use super::*;
-use crate::app::test_support::{AREA, button, split, term, text};
+use crate::app::test_support::{AREA, button, split, term, term_view, text};
 use crate::reopen::{Reopen, reopen_request, rerun_choice};
-use crate::test_events::{key_event, press, press_with, tap};
+use crate::test_events::{click_at, commit, key_event, preedit, press, press_with, tap};
 use crate::workspaces::rename_message;
-use egui::Key;
+use egui::{Event, Key};
 use std::collections::HashSet;
 use std::sync::Arc;
 use witty_protocol::{
-    ClientMsg, CloseTarget, LaunchSpec, SessionId, SessionView, TerminalId, WorkspaceView,
+    ClientMsg, CloseTarget, LaunchSpec, ServerMsg, SessionId, SessionView, TerminalId,
+    WorkspaceView,
 };
 use witty_protocol::{LayoutNode, SplitDir, TerminalView, WireName};
 
@@ -201,6 +202,100 @@ fn cancel_leaves_the_command_held_unanswered() {
             .iter()
             .any(|m| matches!(m, ClientMsg::AnswerHeld { .. }))
     );
+}
+
+/// Terminals 1 and 2 with screens, the keyboard in terminal 1, terminal 2 holding a command and still busy.
+fn holding_while_busy() -> ClientApp {
+    let mut app = ClientApp::for_test();
+    app.show(holding(
+        split(SplitDir::Right, term(1), term(2)),
+        &[(term(2), "make watch")],
+    ));
+    app.mirror.set_busy(term(2), true);
+    for t in [1, 2] {
+        app.add_term(term(t), term_view(80, 24, 0, 0));
+    }
+    app.mirror.focus(term(1));
+    app.settle();
+    assert!(!app.dialog.is_open(), "busy: not asked about");
+    app
+}
+
+/// The server's report that terminal 2's program ended.
+fn two_is_idle() -> ServerMsg {
+    ServerMsg::ForegroundBusy {
+        term: term(2),
+        busy: false,
+    }
+}
+
+#[test]
+fn a_held_prompt_ends_the_composition_in_its_first_frame() {
+    let mut app = holding_while_busy();
+    let out = app.frame(vec![preedit("ni")]);
+    assert!(out.platform_output.ime.is_some(), "composing");
+    assert!(app.mirror.term(term(1)).expect("a screen").has_preedit());
+    app.take_sent();
+    app.deliver(two_is_idle());
+    let out = app.frame(FrameIn::idle());
+    assert!(matches!(app.dialog.as_ref(), Some(Dialog::Held { .. })));
+    assert!(
+        out.platform_output.ime.is_none(),
+        "the terminal is advertised"
+    );
+    assert!(!app.ime.showing());
+    assert!(!app.mirror.term(term(1)).expect("a screen").has_preedit());
+    // What the input method still sends for it reaches no terminal.
+    app.frame(vec![preedit("nih"), preedit(""), commit("你")]);
+    let typed = |m: &ClientMsg| matches!(m, ClientMsg::Text { .. } | ClientMsg::Key { .. });
+    assert!(!app.take_sent().iter().any(typed));
+}
+
+#[test]
+fn a_dialog_picked_as_a_held_prompt_comes_due_opens_first() {
+    let mut app = holding_while_busy();
+    let at = app.pane_rects(term(1)).0.center();
+    app.frame(vec![Event::PointerMoved(at)]);
+    app.frame(
+        [true, false]
+            .map(|down| {
+                crate::test_events::button(
+                    at,
+                    egui::PointerButton::Secondary,
+                    down,
+                    egui::Modifiers::NONE,
+                )
+            })
+            .to_vec(),
+    );
+    let out = app.show_dialog(AREA, 3, Vec::new());
+    let stack = text(&out, "Stack with…").1.center();
+    app.frame(vec![Event::PointerMoved(stack)]);
+    app.deliver(two_is_idle());
+    app.frame(click_at(stack));
+    assert!(
+        matches!(app.dialog.as_ref(), Some(Dialog::Stack(..))),
+        "the user's own dialog"
+    );
+    app.close_dialog();
+    app.frame(FrameIn::idle());
+    assert!(matches!(app.dialog.as_ref(), Some(Dialog::Held { .. })));
+}
+
+#[test]
+fn a_waiting_consent_request_opens_before_a_held_prompt() {
+    let mut app = holding_while_busy();
+    assert!(app.open_dialog(Dialog::About));
+    app.deliver(consent_request("claude"));
+    app.deliver(two_is_idle());
+    app.frame(FrameIn::idle());
+    assert!(matches!(app.dialog.as_ref(), Some(Dialog::About)));
+    app.close_dialog();
+    app.frame(FrameIn::idle());
+    assert_eq!(asking(&app), Some("claude"));
+    app.close_dialog();
+    app.frame(FrameIn::idle());
+    assert!(matches!(app.dialog.as_ref(), Some(Dialog::Held { .. })));
 }
 
 fn closed(id: u64, last_command: Option<&str>) -> SessionView {
