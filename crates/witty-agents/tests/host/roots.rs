@@ -33,6 +33,25 @@ pub(crate) fn watch_of(p: &Path) -> AgentOutput {
     }
 }
 
+/// A monitor that is slower than the poll interval still gets every input of its start before the host takes the next
+/// command, so a test's barrier comes after all it says (#838).
+#[test]
+fn a_barrier_comes_after_a_slow_monitors_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let names = ["a", "b", "c"].map(|n| dir.path().join(n));
+    let scripted = Scripted::new("s1")
+        .rooted(&[dir.path()])
+        .taking(3 * SHORT.poll_interval)
+        .asking(names.iter().map(|p| read_of(p)).collect());
+    let mut h = scripted_host(vec![scripted]);
+    h.claude_in(1);
+    let seen = h.barrier();
+    for path in &names {
+        let want = format!("missing {}", path.display());
+        assert!(seen.iter().any(|e| titled(e, &want)), "{want}: {seen:?}");
+    }
+}
+
 #[test]
 fn a_read_outside_the_roots_is_missing() {
     let dir = tempfile::tempdir().unwrap();

@@ -718,7 +718,7 @@ fn messages_that_arrived_run_before_a_waiting_terminals_next_slice() {
     );
 }
 
-/// The budget's slice follows the poll interval, raised to the host's shortest interval.
+/// The budget's slice is the poll interval by default, raised to the host's shortest interval.
 #[test]
 fn the_slice_is_the_poll_interval() {
     let cfg = AgentHostConfig::new(Duration::ZERO, MS, MS);

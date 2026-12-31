@@ -313,12 +313,18 @@ pub(crate) fn process(pid: u32, name: &str) -> ForegroundProcess {
     }
 }
 
-/// Short intervals for every host the tests start.
-pub(crate) const SHORT: AgentHostConfig = AgentHostConfig::new(
-    Duration::from_millis(10),
-    Duration::from_millis(20),
-    Duration::from_millis(300),
-);
+/// Short intervals for every host the tests start. The slice is not short: past it a monitor's remaining inputs wait
+/// behind the next command, so on a busy machine a [`Host::barrier`] could come before what a monitor still had to say
+/// (#838).
+pub(crate) const SHORT: AgentHostConfig = {
+    let mut cfg = AgentHostConfig::new(
+        Duration::from_millis(10),
+        Duration::from_millis(20),
+        Duration::from_millis(300),
+    );
+    cfg.slice = WAIT;
+    cfg
+};
 
 /// A Claude config folder: `sessions/<pid>.json` names session `s-1` in `/w/p`, whose transcript
 /// `projects/-w-p/s-1.jsonl` exists and is empty.
@@ -504,8 +510,8 @@ impl Host {
         }
     }
 
-    /// Every event before the host has handled all commands sent so far: a generic profile
-    /// terminal is started and the events up to its `Detected` are returned.
+    /// Every event before the host has handled all commands sent so far, and its monitors all that these brought them
+    /// (see [`SHORT`]): a generic profile terminal is started and the events up to its `Detected` are returned.
     pub(crate) fn barrier(&mut self) -> Vec<AgentEvent> {
         self.next_barrier += 1;
         let id = t(self.next_barrier);

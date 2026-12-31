@@ -64,7 +64,7 @@ use crate::paths::lexical;
 use crate::service::{AgentCmd, AgentService, LastSave};
 use crate::{TICK_INTERVAL, settings_write};
 
-/// How often watched files are checked. Also a drive's slice: one terminal's monitor holds the
+/// How often watched files are checked. Also a drive's default slice: one terminal's monitor holds the
 /// host thread about that long before its remaining inputs wait behind the other terminals' work.
 pub(crate) const POLL_INTERVAL: Duration = Duration::from_millis(250);
 /// A monitor step longer than this is reported at `warn` (#282). A reporting threshold, not a
@@ -84,9 +84,11 @@ const THREAD_NAME: &str = "witty-agents";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct AgentHostConfig {
-    /// How often watched files are checked. Also the slice one terminal's monitor may use in a
-    /// row: past it, that terminal's remaining inputs wait behind the other terminals' work.
+    /// How often watched files are checked.
     pub poll_interval: Duration,
+    /// How long one terminal's monitor may run in a row: past it, that terminal's remaining inputs
+    /// wait behind the other terminals' work.
+    pub slice: Duration,
     /// How often the host sends `AgentInput::Tick`.
     pub tick_interval: Duration,
     /// How long a hook peer has to send its whole line.
@@ -100,7 +102,8 @@ pub struct AgentHostConfig {
 impl AgentHostConfig {
     /// A configuration polling every `poll_interval`, ticking every `tick_interval`, and giving a
     /// hook peer `hook_line_timeout` for its line. A command that wakes an agent has 10 s, and
-    /// answers that could not be saved are saved again after 5 s.
+    /// answers that could not be saved are saved again after 5 s. One terminal's monitor may run for
+    /// `poll_interval` in a row.
     #[must_use]
     pub const fn new(
         poll_interval: Duration,
@@ -109,6 +112,7 @@ impl AgentHostConfig {
     ) -> Self {
         Self {
             poll_interval,
+            slice: poll_interval,
             tick_interval,
             hook_line_timeout,
             wake_limit: WAKE_LIMIT,
@@ -570,7 +574,7 @@ impl HostThread {
             deferred: VecDeque::new(),
             cfg,
             budget: Budget {
-                slice: cfg.poll_interval.max(MIN_INTERVAL),
+                slice: cfg.slice.max(MIN_INTERVAL),
                 slow_step: SLOW_STEP,
             },
             clock: Box::new(Instant::now),

@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::panic::panic_any;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use witty_agents::GenericAdapter;
 use witty_core::{
@@ -47,6 +48,8 @@ pub(crate) struct Scripted {
     pub(crate) roots: Vec<String>,
     /// What the monitor asks for as it starts.
     pub(crate) asks: Vec<AgentOutput>,
+    /// How long its monitor takes over each input.
+    pub(crate) step: Duration,
     /// The status app it claims a terminal by, when its process is not in the foreground.
     pub(crate) app: Option<String>,
     /// Run inside `apply_integration`, the moment between the host's read of the settings file
@@ -64,6 +67,7 @@ impl Scripted {
             calls: Mutex::default(),
             roots: Vec::new(),
             asks: Vec::new(),
+            step: Duration::ZERO,
             app: None,
             on_apply: None,
         }
@@ -98,6 +102,12 @@ impl Scripted {
     /// The monitor starts by asking for `asks`; it reports each answer as a title.
     pub(crate) fn asking(mut self, asks: Vec<AgentOutput>) -> Self {
         self.asks = asks;
+        self
+    }
+
+    /// The monitor takes `step` over each input, as on a machine too busy to run it.
+    pub(crate) fn taking(mut self, step: Duration) -> Self {
+        self.step = step;
         self
     }
 
@@ -146,10 +156,13 @@ impl Scripted {
 
 /// Reports every file answer as a title: `read <path>`, `missing <path>`, `appended <path>`,
 /// `found <root> <file_name> <paths joined by ,>`.
-pub(crate) struct EchoMonitor;
+pub(crate) struct EchoMonitor {
+    step: Duration,
+}
 
 impl AgentMonitor for EchoMonitor {
     fn handle(&mut self, input: AgentInput) -> Vec<AgentOutput> {
+        std::thread::sleep(self.step);
         let title = match input {
             AgentInput::FileRead { path, .. } => format!("read {path}"),
             AgentInput::FileMissing { path } => format!("missing {path}"),
@@ -191,7 +204,7 @@ impl AgentAdapter for Scripted {
     }
     fn monitor(&self, _cx: MonitorContext) -> (Box<dyn AgentMonitor>, Vec<AgentOutput>) {
         self.enter(Call::Monitor);
-        (Box::new(EchoMonitor), self.asks.clone())
+        (Box::new(EchoMonitor { step: self.step }), self.asks.clone())
     }
     fn file_roots(&self) -> Vec<String> {
         self.enter(Call::FileRoots);
