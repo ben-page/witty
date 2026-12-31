@@ -92,7 +92,7 @@ pub use host::{
     Talk,
 };
 pub use processes::{SystemProcesses, system_ancestors};
-pub use service::{AgentCmd, AgentService};
+pub use service::{AgentCmd, AgentService, LastSave};
 
 /// How often the host sends [`AgentInput::Tick`](witty_core::AgentInput::Tick) by default
 /// ([`AgentHostConfig`]). The Claude Code monitor re-reads its pidfile on every tick.

@@ -1,0 +1,100 @@
+//! The stored answers about messages, from one server to the next: what a yes is still worth, and changes that were never
+//! finished (ADR-0022, ADR-0037).
+
+use std::path::Path;
+
+use witty_core::AdapterId;
+use witty_core::messaging::AgentProcess;
+
+use super::consent::read_settings;
+use super::messaging_jobs::Removal;
+use super::{HostThread, Registered};
+use crate::service::LastSave;
+
+impl HostThread {
+    /// The stored answers are this server's from now on. A yes counts only if it still fits, and nothing of Witty's is
+    /// there if it does not. Nothing is asked before the server knows which agents there are.
+    pub(super) fn take_answers(&mut self, last: LastSave) {
+        if self.messages.answers.are_used() {
+            tracing::warn!("the answers about agent messages are taken already");
+            return;
+        }
+        let by = self.messages.answers.take();
+        let is_last = match last {
+            LastSave::Any => true,
+            LastSave::By(old) => old.is_some() && by == old,
+        };
+        let adapters = self.adapters.clone();
+        for a in &adapters {
+            if self.messages.on(&a.id) && !(is_last && self.still_fits(a)) {
+                tracing::info!(adapter = %a.id, is_last, "messages are off until the user says yes again");
+                self.messages.answers.doubt(&a.id);
+            }
+        }
+        self.announce_messaging();
+        for a in &adapters {
+            self.report_restarts(&a.id);
+        }
+        self.finish_changes(Removal::Found);
+        self.offer_messages(None);
+    }
+
+    /// Whether what was set up for `a` is what would be set up today, as far as Witty can tell without a command.
+    fn still_fits(&self, a: &Registered) -> bool {
+        let Some(setup) = self.setup_of(a, None) else {
+            return false;
+        };
+        let answer = self.messages.answer(&a.id);
+        let set_up = answer.and_then(|a| a.set_up.as_ref());
+        set_up == Some(&setup.plan.entry)
+            && setup.plan.settings.as_ref().is_none_or(|s| {
+                read_settings(Path::new(&s.path))
+                    .is_ok_and(|(current, _)| setup.is_in_settings(current.as_deref()))
+            })
+    }
+
+    /// Takes away what the changes that were not finished may have left.
+    pub(super) fn finish_changes(&mut self, removal: Removal) {
+        for a in self.adapters.clone() {
+            if self.is_unfinished(&a.id) {
+                self.start_removal(&a, removal);
+            }
+        }
+    }
+
+    fn is_unfinished(&self, id: &AdapterId) -> bool {
+        let changing = self.messages.answer(id).is_some_and(|a| a.changing);
+        changing && !self.messages.jobs.contains_key(id)
+    }
+
+    /// An agent of `id` was opened. Its `PATH` has its program, which the server's need not have: a change that could not
+    /// be finished is tried once more.
+    pub(super) fn finish_change_with(&mut self, id: &AdapterId) {
+        if self.is_unfinished(id)
+            && self.newest_process(id).is_some()
+            && self.messages.tried.insert(id.clone())
+            && let Some(a) = self.adapters.iter().find(|a| a.id == *id).cloned()
+        {
+            self.start_removal(&a, Removal::Again);
+        }
+    }
+
+    /// Changes were held up for an upgrade that did not happen.
+    pub(super) fn go_on_with_setups(&mut self) {
+        if self.messages.gate.release() {
+            self.finish_changes(Removal::Asked);
+        }
+    }
+
+    /// Saves the answers for the server that takes over from this process, `own`, and never again. Whether that worked.
+    pub(super) fn leave_answers(&mut self, own: Option<AgentProcess>) -> bool {
+        if !self.messages.answers.are_used() {
+            return false;
+        }
+        let saved = self.messages.answers.leave(own);
+        if let Err(e) = &saved {
+            tracing::warn!(error = %e, "the last answers about agent messages are not saved");
+        }
+        saved.is_ok()
+    }
+}

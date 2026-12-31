@@ -1,6 +1,8 @@
 //! Messages between agents through an upgrade (ADR-0022, ADR-0055): the older server and the new one both run here, on
 //! one state folder and one control socket, and nothing that an agent sent or its user decided is lost between them.
 
+mod setups;
+
 use super::*;
 use std::sync::Mutex;
 
@@ -12,6 +14,8 @@ use witty_core::messaging::{AgentProcess, SavedMailbox};
 use witty_core::{AdapterId, AgentEvent, AgentSessionId, AgentSink, CallerId, MailboxStore};
 use witty_persist::JsonMailboxStore;
 use witty_server::{AgentEvents, Orphan, TakeIncomplete, Upgrade};
+
+use self::setups::{Noted, Steps};
 
 const CLAUDE: &str = "claude-code";
 
@@ -47,6 +51,8 @@ struct Control {
     dir: tempfile::TempDir,
     peers: Sender<AgentProcess>,
     next: Receiver<AgentProcess>,
+    /// What the servers ask of their agent hosts.
+    steps: Arc<Steps>,
 }
 
 impl Control {
@@ -56,6 +62,7 @@ impl Control {
             dir: tempfile::tempdir().expect("control folder"),
             peers,
             next,
+            steps: Arc::default(),
         }
     }
 
@@ -76,7 +83,8 @@ impl Control {
     fn serve(&self, cfg: &mut ServerConfig, state: &Path, hooks: Option<PathBuf>) -> AgentEvents {
         // Lets go of the hook socket of the host before it.
         cfg.agents = Arc::new(NoAgents);
-        cfg.agents = AgentHost::start(
+        let who = if hooks.is_some() { "old" } else { "new" };
+        let host = AgentHost::start(
             Vec::new(),
             Box::new(JsonConsentStore::new(state)),
             hooks,
@@ -89,6 +97,8 @@ impl Control {
             },
         )
         .expect("the agent host");
+        let steps = self.steps.clone();
+        cfg.agents = Arc::new(Noted { who, host, steps });
         cfg.control_socket = Some(self.path());
         let events = cfg.inbox.agent_events();
         events.event(AgentEvent::Messaging {
@@ -263,7 +273,7 @@ struct Pair {
     b: Who,
     /// What happens to the older server's saves of the messages.
     saves: Arc<Mutex<Saves>>,
-    _windows: [TestClient; 2],
+    windows: [TestClient; 2],
 }
 
 fn pair() -> Pair {
@@ -291,7 +301,7 @@ fn pair() -> Pair {
         a,
         b,
         saves,
-        _windows: [first, second],
+        windows: [first, second],
     }
 }
 

@@ -6,8 +6,8 @@ mod tests;
 
 use witty_core::{
     AfterSetup, AgentMessaging, AgentSessionId, CallerId, CommandOutput, ForegroundProcess,
-    GlobalIntegration, MCP_SERVER_NAME, MessagingSettings, MessagingSetup, SetupCommands,
-    SetupEntry,
+    GlobalIntegration, MCP_SERVER_NAME, MessagingSettings, MessagingSetup, ServerEntry,
+    SetupCommands, SetupEntry,
 };
 
 use super::{CLAUDE_CODE_ID, ClaudeCodeAdapter, is_safe_session_id};
@@ -50,13 +50,18 @@ impl AgentMessaging for ClaudeCodeAdapter {
                 .collect()
         };
         let mut add = words(&["add", "--scope", "user", MCP_SERVER_NAME, "--"]);
-        add.extend(mcp_argv(exe, CLAUDE_CODE_ID));
+        let entry = ServerEntry {
+            command: mcp_argv(exe, CLAUDE_CODE_ID).to_vec(),
+            runtime_dir: None,
+        };
+        add.extend_from_slice(&entry.command);
         Some(MessagingSetup {
             commands: SetupCommands {
                 add,
                 check: words(&["get", MCP_SERVER_NAME]),
                 remove: words(&["remove", "--scope", "user", MCP_SERVER_NAME]),
             },
+            entry,
             settings: Some(GlobalIntegration {
                 path: path.to_str()?.to_owned(),
                 addition: settings::addition(&self.hook_argv)?,

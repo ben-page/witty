@@ -145,6 +145,7 @@ impl Router {
             speaks,
             keeper: self.terminals.keeper(),
             loader: self.persist.loader(),
+            agents: self.agents.service(),
             bind_own,
             install_integration,
             ready: ready_rx,

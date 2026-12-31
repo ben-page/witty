@@ -4,7 +4,10 @@
 use std::os::fd::OwnedFd;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
+use crossbeam_channel::Receiver;
+use witty_core::messaging::AgentProcess;
 use witty_core::{AdapterId, AgentSessionId, ConsentChoiceCore, LaunchPlan, LaunchRequest};
 use witty_core::{TerminalId, WakeId, WindowId};
 use witty_platform::Listener;
@@ -109,6 +112,16 @@ pub enum AgentCmd {
     },
 }
 
+/// Whose last save the user's stored answers about messages are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LastSave {
+    /// Any server's that ended: they are all there is.
+    Any,
+    /// They have to be the ones that this process saved as it handed over (ADR-0037). If they are not, a "no" can be
+    /// missing, so no "yes" counts. `None` if the process is not known.
+    By(Option<AgentProcess>),
+}
+
 /// The agent host as the server sees it.
 pub trait AgentService: Send + Sync {
     /// Queues a command for the host thread. Never blocks.
@@ -170,4 +183,27 @@ pub trait AgentService: Send + Sync {
     ///
     /// Can wait more than a second for peers that do not read, so never call it on the router thread.
     fn release_control(&self) {}
+    /// An upgrade begins (ADR-0037): no agent's configuration is changed for messages from now on, until
+    /// [`go_on_with_setups`](Self::go_on_with_setups). `false`, with nothing held, if one is being changed right now:
+    /// this process has to finish that. The default changes none. Callable on the router thread.
+    fn hold_setups(&self) -> bool {
+        true
+    }
+    /// The upgrade did not happen: agents' configurations may be changed again, and what was held up goes on. Does
+    /// nothing if nothing is held.
+    fn go_on_with_setups(&self) {}
+    /// The upgrade is done: saves the user's answers about messages for the new server, after all commands sent before,
+    /// as the last save of this process, `own`, and never again. The receiver gets whether that worked; `None` without
+    /// such answers. Callable on the router thread.
+    fn leave_answers(&self, own: Option<AgentProcess>) -> Option<Receiver<bool>> {
+        let _ = own;
+        None
+    }
+    /// Reads the user's answers about messages, for a host started with
+    /// [`consent_later`](crate::HostMessaging::consent_later): no other server uses them any more. `last` says whose
+    /// last save they have to be. The sink knows which agents can exchange messages once this returns, which it does
+    /// within `wait`. Can wait for the disk, so never call it on the router thread.
+    fn take_answers(&self, last: LastSave, wait: Duration) {
+        let _ = (last, wait);
+    }
 }

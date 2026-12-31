@@ -16,7 +16,8 @@ use witty_core::{
     ProcessLookup,
 };
 use witty_core::{
-    AgentEvent, AgentSink, ConsentState, ConsentStore, MessagingAnswer, MessagingStore, StoreError,
+    AgentEvent, AgentSink, ConsentState, ConsentStore, MessagingAnswer, MessagingAnswers,
+    MessagingStore, ServerEntry, StoreError,
 };
 
 /// Generous: the machine running the suite is often heavily loaded.
@@ -48,25 +49,32 @@ impl MemStore {
 /// The answers about messages in memory. The first `fails` saves fail.
 #[derive(Clone, Default)]
 pub(crate) struct MemAnswers {
-    items: Arc<Mutex<Vec<MessagingAnswer>>>,
+    kept: Arc<Mutex<MessagingAnswers>>,
     fails: Arc<Mutex<u32>>,
 }
 
-/// An answer about messages for `adapter`, with nothing else known.
+/// The hook command of a server at `/opt/witty`.
+pub(crate) fn hook_command() -> Vec<String> {
+    vec!["/opt/witty/witty-server".into(), "hook".into()]
+}
+
+/// An answer about messages for `adapter`, which was set up by `/opt/witty/witty-server` if it is a yes.
 pub(crate) fn answer(adapter: &str, state: ConsentState) -> MessagingAnswer {
+    let command = ["/opt/witty/witty-server", "mcp", adapter].map(str::to_owned);
     MessagingAnswer {
-        adapter: AdapterId::new(adapter).unwrap(),
-        state,
-        since: None,
-        reloaded: false,
-        users_rules: Vec::new(),
+        state: Some(state),
+        set_up: (state == ConsentState::Added).then(|| ServerEntry {
+            command: command.to_vec(),
+            runtime_dir: None,
+        }),
+        ..MessagingAnswer::new(AdapterId::new(adapter).unwrap())
     }
 }
 
 impl MemAnswers {
     pub(crate) fn with(items: &[(&str, ConsentState)]) -> Self {
         let new = Self::default();
-        *new.items.lock().unwrap() = items.iter().map(|(id, s)| answer(id, *s)).collect();
+        new.kept.lock().unwrap().items = items.iter().map(|(id, s)| answer(id, *s)).collect();
         new
     }
 
@@ -75,27 +83,36 @@ impl MemAnswers {
     }
 
     pub(crate) fn items(&self) -> Vec<MessagingAnswer> {
-        self.items.lock().unwrap().clone()
+        self.kept().items
+    }
+
+    /// What is stored.
+    pub(crate) fn kept(&self) -> MessagingAnswers {
+        self.kept.lock().unwrap().clone()
+    }
+
+    pub(crate) fn put(&self, answers: MessagingAnswers) {
+        *self.kept.lock().unwrap() = answers;
     }
 
     pub(crate) fn state(&self, adapter: &str) -> Option<ConsentState> {
         let items = self.items();
         let found = items.iter().find(|a| a.adapter.as_str() == adapter);
-        found.map(|a| a.state)
+        found.and_then(|a| a.state)
     }
 }
 
 impl MessagingStore for MemAnswers {
-    fn load(&self) -> Result<Vec<MessagingAnswer>, StoreError> {
-        Ok(self.items())
+    fn load(&self) -> Result<MessagingAnswers, StoreError> {
+        Ok(self.kept())
     }
-    fn save(&self, answers: &[MessagingAnswer]) -> Result<(), StoreError> {
+    fn save(&self, answers: &MessagingAnswers) -> Result<(), StoreError> {
         let mut fails = self.fails.lock().unwrap();
         if *fails > 0 {
             *fails -= 1;
             return Err(StoreError::Corrupt("the disk is full".into()));
         }
-        *self.items.lock().unwrap() = answers.to_vec();
+        self.put(answers.clone());
         Ok(())
     }
 }

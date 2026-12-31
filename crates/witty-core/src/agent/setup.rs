@@ -12,10 +12,22 @@ pub const MCP_SERVER_NAME: &str = "witty";
 pub struct MessagingSetup {
     /// The agent's own commands for its entry of Witty's MCP server.
     pub commands: SetupCommands,
+    /// The entry that they add.
+    pub entry: ServerEntry,
     /// The change to the agent's settings file, if there is one. [`AgentMessaging::settings`] makes it.
     pub settings: Option<GlobalIntegration>,
     /// What follows once all of it is done.
     pub after: AfterSetup,
+}
+
+/// Witty's MCP server as an agent's configuration names it. An answer of the user's stands only while this is what would
+/// be set up.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServerEntry {
+    /// The command that runs it, program first.
+    pub command: Vec<String>,
+    /// The runtime folder it is told, if it has to be.
+    pub runtime_dir: Option<String>,
 }
 
 /// The commands for the entry [`MCP_SERVER_NAME`], each program first: a path, or a name to look up on `PATH`.

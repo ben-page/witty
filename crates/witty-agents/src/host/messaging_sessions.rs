@@ -40,11 +40,12 @@ impl HostThread {
         self.offer_messages(None);
     }
 
-    /// Asks about messages by itself, once there are two agents that could exchange them: about the kind of the agent
-    /// in `newest` first, if that is given. Each kind is asked about once in a run, and never after a "Never".
+    /// Asks about messages by itself, once there are two agents that could exchange them, or one of a kind that the user
+    /// said yes to and has to be asked about again: about the kind of the agent in `newest` first, if that is given. Each
+    /// kind is asked about once in a run, and never after a "Never".
     pub(super) fn offer_messages(&mut self, newest: Option<TerminalId>) {
         let messages = &self.messages;
-        if messages.is_busy() || self.consent.is_asking(None) {
+        if !messages.answers.are_used() || messages.is_busy() || self.consent.is_asking(None) {
             return;
         }
         // One of a kind that the user refused has no part in it.
@@ -58,7 +59,7 @@ impl HostThread {
             })
             .collect();
         if open.len() < 2 {
-            return;
+            open.retain(|(_, i)| messages.answers.is_doubted(&self.adapters[*i].id));
         }
         open.sort_unstable_by_key(|(id, _)| (Some(*id) != newest, std::cmp::Reverse(*id)));
         for (terminal, adapter) in open {
@@ -108,7 +109,7 @@ impl HostThread {
     /// it what it needs since.
     fn is_too_old(&self, a: &Registered, pid: u32, start_ticks: u64) -> bool {
         let answer = self.messages.answer(&a.id);
-        let Some(answer) = answer.filter(|a| a.state == ConsentState::Added) else {
+        let Some(answer) = answer.filter(|_| self.messages.on(&a.id)) else {
             return false;
         };
         let (Some(since), Some(now)) = (&answer.since, self.processes.now()) else {

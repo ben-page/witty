@@ -36,6 +36,8 @@ note() {
 }
 if [ $# = 0 ] || [ "$1" = resume ]; then read -r line; exit; fi
 note "$@"
+# Holds a command once it did its work, if the test says so.
+held() { [ ! -p "$HOME/hold-$1" ] || { : > "$HOME/held"; read -r line < "$HOME/hold-$1"; }; }
 "#;
 
 /// Keeps the one entry in a file, as `claude mcp` keeps it in its configuration, and prints the words of claude 2.1.358.
@@ -46,7 +48,8 @@ shift
 case "$1" in
 add) [ -s "$entry" ] && { echo 'MCP server witty already exists in user config' >&2; exit 1; }
     printf '%s\n' "$6" > "$entry"
-    printf 'Added stdio MCP server witty with command: %s %s %s to user config\n%s\n' "$6" "$7" "$8" "$modified" ;;
+    printf 'Added stdio MCP server witty with command: %s %s %s to user config\n%s\n' "$6" "$7" "$8" "$modified"
+    held add ;;
 get) [ -s "$entry" ] || { echo 'No MCP server named "witty". Run `claude mcp add` to add one.' >&2; exit 1; }
     read -r exe < "$entry"
     echo 'witty:'
@@ -131,7 +134,7 @@ struct Rig {
     states: HashMap<TerminalId, MessagesStateView>,
     questions: Vec<ConsentView>,
     notices: Vec<String>,
-    _server: Started,
+    server: Started,
 }
 
 /// The server's command: nothing from this process's environment, and no way to an agent that is not a fake.
@@ -204,6 +207,11 @@ impl Rig {
         fake(&fakes, "claude", FAKE_CLAUDE);
         fake(&fakes, "codex", FAKE_CODEX);
         std::fs::write(tmp.join("claude/settings.json"), USERS_SETTINGS).expect("settings");
+        Self::serve(tmp, runtime, fakes)
+    }
+
+    /// Starts a server on the sandbox as it is, with a window.
+    fn serve(tmp: &Path, runtime: PathBuf, fakes: PathBuf) -> (Self, TerminalId) {
         let mut cmd = sandboxed(tmp, &runtime, &fakes);
         let server = cmd.arg("--foreground").stderr(Stdio::null()).spawn();
         let server = Started(server.expect("start witty-server"));
@@ -221,7 +229,7 @@ impl Rig {
             states: HashMap::new(),
             questions: Vec::new(),
             notices: Vec::new(),
-            _server: server,
+            server,
         };
         (rig, first)
     }
@@ -420,6 +428,47 @@ fn claude_code_is_turned_on_and_off_again() {
         rig.fakes.display()
     );
     assert!(rig.read("places").lines().all(|l| l == place));
+}
+
+/// The server is killed right after the agent's command added the entry. The next one takes that away, and says so to the
+/// first window.
+#[test]
+fn a_change_that_a_kill_cut_short_is_undone_at_the_next_start() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (mut rig, _) = Rig::start(tmp.path());
+    let hold = rig.tmp.join("hold-add");
+    let made = Command::new("mkfifo").arg(&hold).status();
+    assert!(made.expect("mkfifo").success());
+    let question = rig.asked(CLAUDE);
+    rig.answer(&question, ConsentChoice::Add);
+    poll("the entry is added", || {
+        rig.tmp.join("held").exists().then_some(())
+    });
+    assert_eq!(rig.read("claude/entry"), format!("{SERVER}\n"));
+    rig.server.0.kill().expect("kill the server");
+    rig.server.0.wait().expect("reap the server");
+    // The command ends when the test lets it.
+    std::fs::write(&hold, "go on\n").expect("let the command go");
+    std::fs::remove_file(&hold).expect("remove the pipe");
+    rig.commands();
+
+    let (tmp, runtime, fakes) = (rig.tmp.clone(), rig.runtime.clone(), rig.fakes.clone());
+    drop(rig);
+    let (mut rig, _) = Rig::serve(&tmp, runtime, fakes);
+    let told = rig.until("a notice", |rig| {
+        let of = |n: &&String| n.contains("Claude Code's configuration");
+        rig.notices.iter().find(of).cloned()
+    });
+    assert!(told.contains("did not finish"), "{told}");
+    assert!(told.contains("is removed now"), "{told}");
+    let ran = [
+        "claude mcp get witty",
+        "claude mcp remove --scope user witty",
+    ];
+    assert_eq!(rig.commands(), ran);
+    assert_eq!(rig.read("claude/entry"), "");
+    assert_eq!(rig.read("claude/settings.json"), USERS_SETTINGS);
+    rig.until_kind(CLAUDE, false);
 }
 
 /// Codex has no settings to change, and its entry names the runtime folder, for this server's is not the usual one.

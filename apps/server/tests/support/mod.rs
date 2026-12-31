@@ -28,6 +28,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, SystemTime};
 
+use witty_agents::{ClaudeCodeAdapter, ClaudeConfig};
+use witty_core::{AgentAdapter, ConsentState, MessagingAnswer, MessagingAnswers, MessagingStore};
+use witty_persist::JsonMessagingStore;
 use witty_platform::{ProcessHandle, Signal};
 
 /// A private runtime directory `<tmp>/<name>`.
@@ -66,6 +69,38 @@ pub fn server_command_at(exe: &Path, tmp: &Path, runtime: &Path) -> Command {
         .stdin(Stdio::null())
         .stdout(Stdio::null());
     cmd
+}
+
+/// Messages between agents are on for Claude Code in the sandbox `tmp`, set up by the server under test: the user's answer,
+/// and what turning them on writes into Claude Code's settings. No command is run.
+#[allow(
+    dead_code,
+    reason = "not every test crate that shares this module needs messages"
+)]
+pub fn turn_messages_on(tmp: &Path) {
+    let server = std::fs::canonicalize(env!("CARGO_BIN_EXE_witty-server")).expect("the server");
+    let config_dir = tmp.join(".claude");
+    std::fs::create_dir_all(&config_dir).expect("Claude Code's folder");
+    let adapter = ClaudeCodeAdapter::new(ClaudeConfig {
+        config_dir: config_dir.clone(),
+        hook_command: vec![server.to_str().expect("UTF-8").to_owned(), "hook".into()],
+    });
+    let claude = adapter.messaging().expect("messages");
+    let settings = claude.settings().expect("settings").add(None);
+    std::fs::write(config_dir.join("settings.json"), settings.expect("added")).expect("settings");
+    let state = tmp.join("state").join("witty");
+    std::fs::create_dir_all(&state).expect("the state folder");
+    let answer = MessagingAnswer {
+        state: Some(ConsentState::Added),
+        set_up: claude.setup(None).map(|s| s.entry),
+        ..MessagingAnswer::new(adapter.id())
+    };
+    JsonMessagingStore::new(&state)
+        .save(&MessagingAnswers {
+            items: vec![answer],
+            handed_over_by: None,
+        })
+        .expect("the user's answer");
 }
 
 /// The commands that build the keeper and the client, for failure messages.

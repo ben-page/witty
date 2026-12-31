@@ -4,11 +4,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::agent::{AdapterId, AgentEvent, ForegroundProcess};
+use crate::agent::{AdapterId, AgentEvent, ForegroundProcess, ServerEntry};
 use crate::client_state::ClientState;
 use crate::context::{ContextAnswer, ContextFact, ContextFolder, ContextKey};
 use crate::ids::TerminalId;
-use crate::messaging::SavedMailbox;
+use crate::messaging::{AgentProcess, SavedMailbox};
 use crate::saved::SavedLayout;
 use crate::session::SessionRecord;
 
@@ -369,13 +369,19 @@ pub trait ConsentStore: Send {
     fn save(&self, items: &[(AdapterId, ConsentState)]) -> Result<(), StoreError>;
 }
 
-/// The user's stored answer about messages between agents, for one kind of agent (ADR-0022).
+/// The user's stored answer about messages between agents, for one kind of agent (ADR-0022), and how far the agent's
+/// configuration follows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MessagingAnswer {
     /// The kind's adapter.
     pub adapter: AdapterId,
-    /// Messages are on for the kind with [`ConsentState::Added`] alone.
-    pub state: ConsentState,
+    /// What the user said; `None` while no answer of theirs stands. See [`is_on`](Self::is_on).
+    pub state: Option<ConsentState>,
+    /// The agent's configuration is being changed. It is stored before the first change and until the last one is done,
+    /// so whoever finds it in a store knows that a server stopped in between and that anything of Witty's can be left.
+    pub changing: bool,
+    /// The entry that was set up when they were turned on.
+    pub set_up: Option<ServerEntry>,
     /// When they were turned on, if that is known: a session that started earlier does not have them.
     pub since: Option<ProcessClock>,
     /// Whether the agent's shared server was told of them, which reaches the sessions that it runs.
@@ -385,20 +391,52 @@ pub struct MessagingAnswer {
     pub users_rules: Vec<String>,
 }
 
+impl MessagingAnswer {
+    /// Nothing is known about `adapter`.
+    #[must_use]
+    pub fn new(adapter: AdapterId) -> Self {
+        Self {
+            adapter,
+            state: None,
+            changing: false,
+            set_up: None,
+            since: None,
+            reloaded: false,
+            users_rules: Vec::new(),
+        }
+    }
+
+    /// Whether messages are on by this answer: the user said yes, and all that takes is done.
+    #[must_use]
+    pub fn is_on(&self) -> bool {
+        self.state == Some(ConsentState::Added) && !self.changing
+    }
+}
+
+/// All the answers about messages, as they are stored.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MessagingAnswers {
+    /// At most one for each kind.
+    pub items: Vec<MessagingAnswer>,
+    /// The server process whose last save this is, made for the newer server that takes over from it (ADR-0037). That one
+    /// can so tell it from an older copy, which may lack a "no". Any other save removes it.
+    pub handed_over_by: Option<AgentProcess>,
+}
+
 /// Persistence of the answers about messages between agents. A missing store loads empty. The contract is
-/// [`ConsentStore`]'s.
+/// [`ConsentStore`]'s, but `load` too runs on the agent host's thread, once no other server uses the store.
 pub trait MessagingStore: Send {
     /// Loads the stored answers.
     ///
     /// # Errors
     /// Returns [`StoreError`] if the store cannot be read, is corrupt, or cannot be kept apart from a newer file.
-    fn load(&self) -> Result<Vec<MessagingAnswer>, StoreError>;
+    fn load(&self) -> Result<MessagingAnswers, StoreError>;
 
     /// Replaces the stored answers with `answers`.
     ///
     /// # Errors
     /// Returns [`StoreError`] if the store cannot be written, or only over a newer file.
-    fn save(&self, answers: &[MessagingAnswer]) -> Result<(), StoreError>;
+    fn save(&self, answers: &MessagingAnswers) -> Result<(), StoreError>;
 }
 
 /// Persistence of the messages between agents (ADR-0022). A missing store loads empty.

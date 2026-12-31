@@ -5,10 +5,12 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
-use witty_agents::{AgentCmd, ClaudeCodeAdapter, ClaudeConfig, CodexAdapter, HostMessaging};
+use witty_agents::{
+    AgentCmd, AgentService, ClaudeCodeAdapter, ClaudeConfig, CodexAdapter, HostMessaging,
+};
 use witty_core::{
     AdapterId, AgentAdapter, AgentEvent, AskedIn, ConsentChoiceCore, ConsentState,
-    ForegroundProcess, GlobalIntegration, WindowId,
+    ForegroundProcess, GlobalIntegration, MessagingAnswer, WindowId,
 };
 
 use super::slow_settings::SlowSettings;
@@ -24,6 +26,7 @@ pub(super) struct Rig {
     pub(super) answers: MemAnswers,
     pub(super) hooks: MemStore,
     pub(super) dir: tempfile::TempDir,
+    save_retry: Duration,
 }
 
 /// The activity hook was refused, so that no question about it comes between.
@@ -41,6 +44,15 @@ pub(super) fn rig() -> Rig {
 
 /// `answers` about messages and `hooks` about the activity hooks are stored.
 pub(super) fn rig_with(answers: &[(&str, ConsentState)], hooks: MemStore) -> Rig {
+    rig_saving(answers, hooks, Duration::from_millis(20))
+}
+
+/// What could not be saved is saved again in an hour.
+pub(super) fn rig_slow_to_save() -> Rig {
+    rig_saving(&[], no_hooks(), Duration::from_secs(3600))
+}
+
+fn rig_saving(answers: &[(&str, ConsentState)], hooks: MemStore, save_retry: Duration) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let procs = procs("bash");
     procs.set_clock("boot", 1000);
@@ -51,7 +63,8 @@ pub(super) fn rig_with(answers: &[(&str, ConsentState)], hooks: MemStore) -> Rig
         write: Arc::default(),
     };
     let answers = MemAnswers::with(answers);
-    let host = started(&dir, &procs, &fakes, &answers, &hooks);
+    let mut host = started(&dir, &procs, &fakes, &answers, &hooks, (false, save_retry));
+    host.barrier();
     Rig {
         host,
         procs,
@@ -59,6 +72,7 @@ pub(super) fn rig_with(answers: &[(&str, ConsentState)], hooks: MemStore) -> Rig
         answers,
         hooks,
         dir,
+        save_retry,
     }
 }
 
@@ -68,8 +82,9 @@ pub(super) fn started(
     fakes: &Fakes,
     answers: &MemAnswers,
     hooks: &MemStore,
+    (later, save_retry): (bool, Duration),
 ) -> Host {
-    let hook: Vec<String> = vec![EXE.into(), "hook".into()];
+    let hook = hook_command();
     let claude = ClaudeCodeAdapter::new(ClaudeConfig {
         config_dir: dir.path().into(),
         hook_command: hook.clone(),
@@ -88,15 +103,14 @@ pub(super) fn started(
     ];
     let messaging = HostMessaging {
         consent: Box::new(answers.clone()),
+        consent_later: later,
         runner: Arc::new(fakes.clone()),
         env: env.map(|(k, v)| (k.to_owned(), v.to_owned())).to_vec(),
         ..HostMessaging::off()
     };
     let mut cfg = SHORT;
-    cfg.save_retry = Duration::from_millis(20);
-    let mut host = start_messaging(adapters, messaging, procs.clone(), cfg, hooks);
-    host.barrier();
-    host
+    cfg.save_retry = save_retry;
+    start_messaging(adapters, messaging, procs.clone(), cfg, hooks)
 }
 
 /// A question as the host put it.
@@ -195,6 +209,18 @@ impl Rig {
         let q = self.ask(adapter);
         self.answer(&q, ConsentChoiceCore::Add);
         self.host.collect_until("messages on", is_on)
+    }
+
+    /// The same, until nothing of it runs any more.
+    pub(super) fn turn_on_whole(&self, adapter: &str) {
+        self.turn_on(adapter);
+        self.rest();
+    }
+
+    /// Waits until no agent's configuration is being changed.
+    pub(super) fn rest(&self) {
+        self.until("the end of it", |r| r.host.service.hold_setups());
+        self.host.service.go_on_with_setups();
     }
 
     /// Agent `name` runs in front of terminal `n` since `ticks`.
@@ -308,13 +334,38 @@ impl Rig {
     /// The host ends, and another one starts with what is stored.
     pub(super) fn restart(&mut self) {
         self.host.barrier();
-        let next = started(
+        self.start_again(false);
+        self.host.barrier();
+    }
+
+    /// Another host starts with what is stored; the events that come of it wait. `later`: as an upgrade's new server.
+    pub(super) fn start_again(&mut self, later: bool) {
+        self.host = started(
             &self.dir,
             &self.procs,
             &self.fakes,
             &self.answers,
             &self.hooks,
+            (later, self.save_retry),
         );
-        self.host = next;
+    }
+
+    /// The answer stored about `adapter`.
+    pub(super) fn stored(&self, adapter: &str) -> Option<MessagingAnswer> {
+        let mut items = self.answers.items().into_iter();
+        items.find(|a| a.adapter.as_str() == adapter)
+    }
+
+    /// Changes the answer stored about `adapter`.
+    pub(super) fn change_stored(&self, adapter: &str, change: impl FnOnce(&mut MessagingAnswer)) {
+        let mut kept = self.answers.kept();
+        let found = kept.items.iter_mut();
+        change(
+            found
+                .into_iter()
+                .find(|a| a.adapter.as_str() == adapter)
+                .unwrap(),
+        );
+        self.answers.put(kept);
     }
 }

@@ -17,7 +17,7 @@ pub use event::{AgentEvent, AskedIn, CallerId};
 pub use messages::{ActivityEvent, AgentInput, AgentOutput, CommandOutcome};
 pub use setup::{
     AfterSetup, AgentMessaging, CommandOutput, MCP_SERVER_NAME, MessagingSettings, MessagingSetup,
-    SetupCommands, SetupEntry,
+    ServerEntry, SetupCommands, SetupEntry,
 };
 
 /// What an agent is told when messages wait for it, whatever they are: no name and nothing an agent wrote is ever part

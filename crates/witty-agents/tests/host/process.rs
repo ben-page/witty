@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use witty_agents::{AgentCmd, CLAUDE_CODE_ID, GenericAdapter, HostMessaging};
 use witty_core::messaging::AgentProcess;
-use witty_core::{AdapterId, AgentEvent, ConsentState, ForegroundProcess};
+use witty_core::{
+    AdapterId, AgentAdapter, AgentEvent, ConsentState, ForegroundProcess, MessagingAnswers,
+};
 
 use crate::support::*;
 
@@ -163,8 +165,19 @@ fn a_status_app_names_no_process() {
 #[test]
 fn an_agent_with_no_way_to_be_woken_fails_a_wake() {
     let fx = fixture();
+    let adapter = fx.adapter();
+    let claude = adapter.messaging().unwrap();
+    let settings = claude.settings().unwrap().add(None).unwrap();
+    std::fs::write(fx.settings(), settings).unwrap();
+    let mut yes = answer(CLAUDE_CODE_ID, ConsentState::Added);
+    yes.set_up = Some(claude.setup(None).unwrap().entry);
+    let answers = MemAnswers::default();
+    answers.put(MessagingAnswers {
+        items: vec![yes],
+        handed_over_by: None,
+    });
     let messaging = HostMessaging {
-        consent: Box::new(MemAnswers::with(&[(CLAUDE_CODE_ID, ConsentState::Added)])),
+        consent: Box::new(answers),
         ..HostMessaging::off()
     };
     let (_p, h) = running_with(&fx, messaging);

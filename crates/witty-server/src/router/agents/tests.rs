@@ -340,6 +340,32 @@ fn a_window_dropped_mid_loop_loses_no_held_question() {
     assert_eq!(sent[0].path.as_str(), PATH);
 }
 
+/// The notices in `sent`.
+fn notices(sent: &[ServerMsg]) -> Vec<String> {
+    let text = |m: &ServerMsg| match m {
+        ServerMsg::Notice { text } => Some(text.to_string()),
+        _ => None,
+    };
+    sent.iter().filter_map(text).collect()
+}
+
+/// The host can have something to say as the server starts, before there is a window. One that attaches reads it, once.
+#[test]
+fn what_the_host_says_to_no_window_waits_for_one() {
+    let mut h = harness();
+    let say = |text: &str| RouterMsg::Agent(AgentEvent::Notice(text.to_owned()));
+    for text in ["0", "1", "2", "3", "4"] {
+        h.msg(say(text), at(0));
+    }
+    h.attach(1, AttachTo::Default);
+    assert_eq!(notices(&h.sent(1)), ["1\n2\n3\n4"], "the last ones");
+
+    h.msg(say("now"), at(0));
+    assert_eq!(notices(&h.sent(1)), ["now"]);
+    h.attach(2, AttachTo::Overview);
+    assert_eq!(notices(&h.sent(2)), Vec::<String>::new());
+}
+
 /// A held question taken for a window the router no longer has is held again, never noted as asked of nobody.
 #[test]
 fn a_question_taken_for_a_window_already_gone_is_held_again() {

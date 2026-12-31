@@ -16,11 +16,12 @@ use std::time::Duration;
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use witty_core::messaging::AgentProcess;
 use witty_core::{
-    AdapterId, AgentEvent, AgentSessionId, MESSAGE_NOTICE, MessagingAnswer, MessagingStore,
-    StoreError, TerminalId, WakeId,
+    AdapterId, AgentEvent, AgentSessionId, CommandOutput, MESSAGE_NOTICE, MessagingAnswers,
+    MessagingStore, StoreError, TerminalId, WakeId,
 };
 
-use super::command::{CommandRunner, SystemRunner};
+use super::command::CommandRunner;
+use super::talk::Talk;
 use super::{HostThread, Registered};
 use crate::control::Ancestors;
 use crate::guard::guarded;
@@ -39,9 +40,12 @@ const OWN_PREFIX: &str = "WITTY_";
 
 /// What the host needs for messages between agents.
 pub struct HostMessaging {
-    /// The user's answers: messages are on for an adapter with a stored [`Added`](witty_core::ConsentState::Added) and off for every other
-    /// one.
+    /// The user's answers: messages are on for an adapter with a stored yes that still fits what would be set up now, and
+    /// off for every other one.
     pub consent: Box<dyn MessagingStore>,
+    /// Another server uses the store until [`AgentService::take_answers`](crate::AgentService::take_answers) is called:
+    /// until then it is not touched, and nothing is said or asked about messages.
+    pub consent_later: bool,
     /// Runs the commands that wake agents and that change their configuration.
     pub runner: Arc<dyn CommandRunner>,
     /// The server's environment. A command gets it without Witty's own variables, and with the agent process's values
@@ -57,10 +61,35 @@ impl HostMessaging {
     pub fn off() -> Self {
         Self {
             consent: Box::new(NoAnswers),
-            runner: Arc::new(SystemRunner),
+            consent_later: false,
+            runner: Arc::new(NoCommands),
             env: Vec::new(),
             ancestors: Arc::new(|_| Vec::new()),
         }
+    }
+}
+
+/// No program is started.
+struct NoCommands;
+
+impl CommandRunner for NoCommands {
+    fn ask(
+        &self,
+        _: &[String],
+        _: &[(String, String)],
+        _: Duration,
+    ) -> Result<CommandOutput, String> {
+        Err("this server runs no commands".to_owned())
+    }
+
+    fn talk(
+        &self,
+        _: &[String],
+        _: &[(String, String)],
+        _: Duration,
+        _: &mut dyn Talk,
+    ) -> Result<(), String> {
+        Err("this server runs no commands".to_owned())
     }
 }
 
@@ -68,11 +97,11 @@ impl HostMessaging {
 struct NoAnswers;
 
 impl MessagingStore for NoAnswers {
-    fn load(&self) -> Result<Vec<MessagingAnswer>, StoreError> {
-        Ok(Vec::new())
+    fn load(&self) -> Result<MessagingAnswers, StoreError> {
+        Ok(MessagingAnswers::default())
     }
 
-    fn save(&self, _: &[MessagingAnswer]) -> Result<(), StoreError> {
+    fn save(&self, _: &MessagingAnswers) -> Result<(), StoreError> {
         Ok(())
     }
 }

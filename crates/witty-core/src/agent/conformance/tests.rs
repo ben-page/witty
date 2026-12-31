@@ -5,7 +5,7 @@ use super::*;
 use crate::agent::{
     AdapterId, AfterSetup, AgentMessaging, AgentSessionId, CallerId, CommandOutput,
     ForegroundProcess, GlobalIntegration, IntegrationError, MessagingSettings, MessagingSetup,
-    SetupCommands, SetupEntry,
+    ServerEntry, SetupCommands, SetupEntry,
 };
 
 struct Quiet;
@@ -236,6 +236,10 @@ impl AgentMessaging for Flawed {
                 add: command("add"),
                 check: command("get"),
                 remove: command("remove"),
+            },
+            entry: ServerEntry {
+                command: vec!["witty".into()],
+                runtime_dir: None,
             },
             settings: Some(GlobalIntegration {
                 path: "/no/such/settings".into(),

@@ -272,7 +272,7 @@ impl Router {
                 integration,
             } => self.consent_needed(terminal, adapter, agent_name, integration),
             ev @ AgentEvent::MessagesConsentNeeded { .. } => self.ask_about_messages(ev),
-            AgentEvent::Notice(text) => self.connections.broadcast(&ServerMsg::notice(text)),
+            AgentEvent::Notice(text) => self.connections.tell_of_agents(text),
             // Only about messages (see `messages`).
             AgentEvent::Process { .. }
             | AgentEvent::NeedsRestart { .. }

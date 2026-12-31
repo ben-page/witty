@@ -13,9 +13,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 
 use support::keeper::{LIVENESS, Window, leaves, poll, poll_within, use_sh};
-use support::{Stray, runtime_dir, server_command};
-use witty_core::{AdapterId, ConsentState, MESSAGE_NOTICE, MessagingAnswer, MessagingStore};
-use witty_persist::JsonMessagingStore;
+use support::{Stray, runtime_dir, server_command, turn_messages_on};
+use witty_core::MESSAGE_NOTICE;
 use witty_platform::{accept, connect_at, listen_at, peer_pid};
 use witty_protocol::{ClientMsg, TerminalId};
 
@@ -142,18 +141,7 @@ fn two_agents_exchange_messages() {
     let tmp = tmp.path();
     let runtime = runtime_dir(tmp, "run");
     use_sh(tmp);
-    let state = tmp.join("state").join("witty");
-    std::fs::create_dir_all(&state).expect("state folder");
-    let claude = AdapterId::new("claude-code").expect("adapter id");
-    JsonMessagingStore::new(&state)
-        .save(&[MessagingAnswer {
-            adapter: claude,
-            state: ConsentState::Added,
-            since: None,
-            reloaded: false,
-            users_rules: Vec::new(),
-        }])
-        .expect("turn messages on");
+    turn_messages_on(tmp);
     let program = script(
         tmp,
         "claude",

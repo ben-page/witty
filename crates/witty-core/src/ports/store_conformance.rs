@@ -25,9 +25,9 @@ use std::fmt::Debug;
 
 use super::{
     ClientStateStore, ConsentState, ConsentStore, LayoutStore, MailboxStore, MessagingAnswer,
-    MessagingStore, ProcessClock, SessionStore, StoreError,
+    MessagingAnswers, MessagingStore, ProcessClock, SessionStore, StoreError,
 };
-use crate::agent::{AdapterId, AgentSessionId};
+use crate::agent::{AdapterId, AgentSessionId, ServerEntry};
 use crate::client_state::{
     ClientState, DEFAULT_SCRATCH_HEIGHT, MAX_SCRATCH_HEIGHT, MIN_SCRATCH_HEIGHT,
 };
@@ -219,32 +219,59 @@ pub fn messaging_store_conformance<S: MessagingStore>(
 ) {
     let store = new();
     let answer = |id: &str, state| MessagingAnswer {
-        adapter: AdapterId::new(id).expect("valid adapter id"),
         state,
-        since: None,
-        reloaded: false,
-        users_rules: Vec::new(),
+        ..MessagingAnswer::new(AdapterId::new(id).expect("valid adapter id"))
     };
-    let samples = vec![
+    let (added, never) = (Some(ConsentState::Added), Some(ConsentState::Never));
+    let samples = [
         vec![
-            answer("zeta", ConsentState::Never),
+            answer("zeta", never),
             MessagingAnswer {
+                set_up: Some(ServerEntry {
+                    command: vec!["/a b/witty-server".to_owned(), "mcp".to_owned()],
+                    runtime_dir: Some("/run/\u{e9}".to_owned()),
+                }),
                 since: Some(ProcessClock {
                     boot: "a \"boot\"".to_owned(),
                     ticks: u64::MAX,
                 }),
                 reloaded: true,
                 users_rules: vec!["mcp__witty__list_agents".to_owned(), "\u{e9}\\".to_owned()],
-                ..answer("codex", ConsentState::Added)
+                ..answer("codex", added)
             },
         ],
-        vec![answer("codex", ConsentState::Added)],
-        vec![answer("codex", ConsentState::Never)],
+        vec![
+            MessagingAnswer {
+                changing: true,
+                ..answer("codex", None)
+            },
+            MessagingAnswer {
+                changing: true,
+                ..answer("zeta", never)
+            },
+        ],
+        vec![answer("codex", added)],
+        vec![answer("codex", never)],
     ];
+    let mut samples = samples
+        .map(|items| MessagingAnswers {
+            items,
+            handed_over_by: None,
+        })
+        .to_vec();
+    // A last save, and the next one, which is none.
+    let last = MessagingAnswers {
+        handed_over_by: Some(AgentProcess {
+            pid: 77,
+            start_ticks: u64::MAX,
+        }),
+        ..samples[0].clone()
+    };
+    samples.insert(1, last);
     check(
         &|| store.load(),
         &|v| store.save(v),
-        &Vec::new(),
+        &MessagingAnswers::default(),
         &samples,
         retention,
     );
@@ -665,16 +692,16 @@ mod tests {
     }
 
     /// A store of the answers about messages that keeps the answer alone.
-    struct ForgetfulMessaging(Mutex<Vec<MessagingAnswer>>);
+    struct ForgetfulMessaging(Mutex<MessagingAnswers>);
 
     impl MessagingStore for ForgetfulMessaging {
-        fn load(&self) -> Result<Vec<MessagingAnswer>, StoreError> {
+        fn load(&self) -> Result<MessagingAnswers, StoreError> {
             Ok(self.0.lock().unwrap().clone())
         }
-        fn save(&self, answers: &[MessagingAnswer]) -> Result<(), StoreError> {
-            let mut kept = answers.to_vec();
-            for a in &mut kept {
-                a.since = None;
+        fn save(&self, answers: &MessagingAnswers) -> Result<(), StoreError> {
+            let mut kept = answers.clone();
+            for a in &mut kept.items {
+                a.changing = false;
             }
             *self.0.lock().unwrap() = kept;
             Ok(())
@@ -683,11 +710,8 @@ mod tests {
 
     #[test]
     #[should_panic(expected = "must load exactly what was saved, in order")]
-    fn a_messaging_store_that_forgets_a_time_is_caught() {
-        messaging_store_conformance(
-            || ForgetfulMessaging(Mutex::new(Vec::new())),
-            Retention::Keeps,
-        );
+    fn a_messaging_store_that_forgets_a_change_is_caught() {
+        messaging_store_conformance(|| ForgetfulMessaging(Mutex::default()), Retention::Keeps);
     }
 
     /// A client state store that cannot load when new.

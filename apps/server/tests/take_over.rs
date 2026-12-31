@@ -16,10 +16,8 @@ use support::upgrade::window::Window;
 use support::upgrade::{
     Cleanup, LIVENESS, cmdline, logs, old_server, server_at, server_log, starter, stdout,
 };
-use support::{Stray, keeper_log, require_client, require_keeper, runtime_dir};
+use support::{Stray, keeper_log, require_client, require_keeper, runtime_dir, turn_messages_on};
 use witty_agents::{Caller, ControlClient, ControlReply, ControlRequest};
-use witty_core::{AdapterId, ConsentState, MessagingAnswer, MessagingStore};
-use witty_persist::JsonMessagingStore;
 use witty_protocol::ServerMsg;
 
 /// A `--take-over` server with nothing to take over from (no server runs, as when the keeper restarts a crashed
@@ -32,6 +30,7 @@ fn a_take_over_with_nothing_to_take_over_from_starts_a_plain_server() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let runtime = runtime_dir(tmp.path(), "run");
     let mut sandbox = Cleanup::new(tmp.path());
+    turn_messages_on(tmp.path());
     let out = starter(tmp.path(), &runtime, &[]);
     let keeper = sandbox.keeper();
     assert_eq!(
@@ -53,7 +52,10 @@ fn a_take_over_with_nothing_to_take_over_from_starts_a_plain_server() {
         "{}",
         logs(tmp.path())
     );
-    let _window = Window::attach(&runtime);
+    let window = Window::attach(&runtime);
+    // It took the user's answers too.
+    let shell = window.first.0;
+    assert_eq!(refused(&runtime, "claude-code", shell), "not_seen");
     assert!(server.stop(LIVENESS), "the server kept running");
     assert!(keeper.exits_within(LIVENESS), "{}", keeper_log(tmp.path()));
 }
@@ -136,18 +138,7 @@ fn the_control_socket_is_served_before_and_after_an_upgrade() {
     require_client();
     let tmp = tempfile::tempdir().expect("tempdir");
     let runtime = runtime_dir(tmp.path(), "run");
-    let state = tmp.path().join("state").join("witty");
-    std::fs::create_dir_all(&state).expect("the state folder");
-    let claude = AdapterId::new("claude-code").expect("adapter id");
-    JsonMessagingStore::new(&state)
-        .save(&[MessagingAnswer {
-            adapter: claude,
-            state: ConsentState::Added,
-            since: None,
-            reloaded: false,
-            users_rules: Vec::new(),
-        }])
-        .expect("the user's answer");
+    turn_messages_on(tmp.path());
     let (mut sandbox, old_pid, _old, window) = old_server(tmp.path(), &runtime);
     let keeper = sandbox.keeper();
     let shell = window.first.0;

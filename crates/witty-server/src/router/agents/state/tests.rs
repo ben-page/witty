@@ -99,9 +99,8 @@ fn an_asked_request_is_held_again_when_its_window_goes() {
 /// #386: an event the agent host sends once its sink exists, before the
 /// router's first turn, waits in the inbox and the router handles it.
 /// The harness handles the attach before it drains the inbox, so the
-/// notice's broadcast has a window to show it; in production a notice
-/// queued before any window attaches reaches no window. What this proves
-/// is the delivery to the router, not the notice's audience.
+/// notice's broadcast has a window to show it. What this proves is the
+/// delivery to the router, not the notice's audience.
 #[test]
 fn an_event_sent_before_the_routers_first_turn_is_delivered() {
     use witty_protocol::{AttachTo, ServerMsg};

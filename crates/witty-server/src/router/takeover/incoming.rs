@@ -3,8 +3,8 @@
 //! it says `Hello`, receives the state part (or the older server's refusal of it, and then reads the layouts from
 //! disk), takes the terminals from the keeper and reports them; on the router's word it says `Ready`, waits for
 //! `Released`, then for the listeners (those handed over, or its own, bound once the older server has exited), and,
-//! holding them, installs this build's shell integration scripts and reads the messages between agents, reporting each
-//! step ([`TakeoverMsg::Incoming`]). The older server's `Abort` ends the takeover wherever it comes; a channel it
+//! holding them, installs this build's shell integration scripts and reads the messages between agents and the user's
+//! answers about them, reporting each step ([`TakeoverMsg::Incoming`]). The older server's `Abort` ends the takeover wherever it comes; a channel it
 //! closed without one, its process gone after `Ready`, counts as `Released`. Its reads block: the router bounds each
 //! stage and shuts the channel down when a bound passes or it gives up, which ends a read here at once.
 
@@ -16,6 +16,7 @@ use std::thread;
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, Sender};
+use witty_agents::{AgentService, LastSave};
 use witty_core::messaging::{AgentProcess, SavedMailbox};
 use witty_core::{SavedLayout, TerminalId};
 use witty_platform::{ProcessHandle, SeqStream, listener_from_fd, recv_with_fds};
@@ -124,6 +125,8 @@ pub(super) struct Context {
     pub(super) speaks: u32,
     pub(super) keeper: Arc<dyn TerminalKeeper>,
     pub(super) loader: Loader,
+    /// Takes the user's answers about messages, once the older server left them.
+    pub(super) agents: Arc<dyn AgentService>,
     pub(super) bind_own: BindOwn,
     /// Installs the shell integration scripts, once the listeners are this server's.
     pub(super) install_integration: InstallIntegration,
@@ -261,6 +264,11 @@ fn converse(
         Ok(_) => (cx.install_integration)(),
         Err(_) => None,
     };
+    if bound.is_ok() {
+        // Before an agent can call: they say which may.
+        cx.agents
+            .take_answers(LastSave::By(old_process), STORE_WAIT);
+    }
     // The older server took messages for as long as it served, long after this one first read them.
     let mailbox = LastMessages::of(cx.loader.mailbox(STORE_WAIT), old_process);
     report(IncomingEvent::Bound {

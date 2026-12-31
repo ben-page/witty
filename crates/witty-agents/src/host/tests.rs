@@ -263,6 +263,7 @@ fn presence_host(dirs: &[&str]) -> HostThread {
         Box::new(Presence),
         AgentHostConfig::default(),
         HostMessaging::off(),
+        Arc::default(),
     )
 }
 
@@ -377,6 +378,7 @@ fn host_with(
         Box::new(Scripted),
         cfg,
         HostMessaging::off(),
+        Arc::default(),
     );
     let c = clock.clone();
     h.clock = Box::new(move || c.now());
@@ -724,6 +726,7 @@ fn the_slice_is_the_poll_interval() {
         Box::new(Scripted),
         cfg,
         HostMessaging::off(),
+        Arc::default(),
     );
     assert_eq!(h.budget.slice, MS);
 }
@@ -895,6 +898,7 @@ fn a_matched_process_can_open_and_change_its_lock_after_detection() {
         Box::new(LateLock(turn.clone())),
         AgentHostConfig::default(),
         HostMessaging::off(),
+        Arc::default(),
     );
     start(&mut h, 1);
     assert!(has_monitor(&h, 1));

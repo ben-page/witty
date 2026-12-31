@@ -18,13 +18,14 @@ use witty_protocol::{
 use witty_pty::PAUSE_WAIT;
 
 use super::peer;
-use super::{Handoff, RELEASED_WAIT, TakeoverState};
+use super::{Handoff, RELEASED_WAIT, TakeoverState, server_process};
 use crate::listener::Listening;
 use crate::persist::STORE_WAIT;
 use crate::router::messages::log_last_save;
 use crate::router::{Connection, Router};
 
-/// How long the new server's `Released` waits for the messages between agents to be saved. With the rest of what that
+/// How long the new server's `Released` waits for the messages between agents, and the user's answers about them, to be
+/// saved. With the rest of what that
 /// waits for it stays well inside the time that server gives this one.
 const MESSAGES_WAIT: Duration = Duration::from_secs(3);
 
@@ -33,7 +34,7 @@ const WRITER_POLL: Duration = Duration::from_millis(10);
 
 impl Router {
     /// The keeper asks this server to hand itself over on `channel`, its windows relaunching as `client`: checks it can
-    /// and that no re-run waits to be typed, tells every window `Upgrading` (so each shows the overlay while this turn
+    /// and that no re-run waits to be typed and no agent's configuration is being changed, tells every window `Upgrading` (so each shows the overlay while this turn
     /// blocks), writes the mouse releases owed, waits for every writer to have written its input, pauses every terminal
     /// and holds the scrolls and resizes still waiting for one, waits for the writers again (a reply queued while a
     /// reader parked), holds the layout saver after one save and starts the takeover thread. Both writer waits share
@@ -74,6 +75,12 @@ impl Router {
                 t.get()
             );
             return self.tell_aborted(&why);
+        }
+        // The last check: from here on none begins, until `tell_aborted`.
+        if !self.agents.hold_setups() {
+            return self.tell_aborted(
+                "Witty is changing the configuration of an agent for messages; try again in a moment",
+            );
         }
         self.connections.tell_windows(&ServerMsg::Upgrading);
         // Written now, before the writers are waited for; from the next turn on, none is (see `router::input`).
@@ -241,7 +248,7 @@ impl Router {
         }
     }
 
-    /// `Ready` came: stops the listeners with their socket files kept, saves the messages between agents, then sends
+    /// `Ready` came: stops the listeners with their socket files kept, saves the messages between agents and the answers about them, then sends
     /// every window, and every window that waited to attach, its last message
     /// ([`relaunch_windows`](Self::relaunch_windows)), gives them `RELAUNCH_FLUSH` to read it and that save
     /// `MESSAGES_WAIT` in all, and has the thread send `Released` (bounded). The router ends after this turn.
@@ -263,12 +270,19 @@ impl Router {
         drop(self.agents.release_hooks());
         // The control socket is closed already (see `peer`), so nothing changes the messages after this.
         let saved = self.leave_messages();
+        let answers = self
+            .agents
+            .leave_answers(server_process(std::process::id()));
         let saved_by = Instant::now() + MESSAGES_WAIT;
         self.relaunch_windows(&handoff.exe, kept_layout);
         self.flush_relaunches();
         // The new server reads them after `Released`.
         if let Some(saved) = saved {
             log_last_save(saved.recv_deadline(saved_by));
+        }
+        // Without them it takes no yes of the user's for granted.
+        if let Some(Err(e)) = answers.map(|saved| saved.recv_deadline(saved_by)) {
+            tracing::warn!(error = %e, "the answers about agent messages were not saved in time");
         }
         let _ = handoff.thread.release.send(());
         match handoff.thread.released.recv_timeout(RELEASED_WAIT) {

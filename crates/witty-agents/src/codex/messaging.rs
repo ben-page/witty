@@ -6,7 +6,7 @@ use std::path::Path;
 use serde_json::Value;
 use witty_core::{
     AfterSetup, AgentMessaging, AgentSessionId, CallerId, CommandOutput, ForegroundProcess,
-    MCP_SERVER_NAME, MessagingSetup, SetupCommands, SetupEntry,
+    MCP_SERVER_NAME, MessagingSetup, ServerEntry, SetupCommands, SetupEntry,
 };
 
 use super::process::local_cli;
@@ -67,13 +67,18 @@ impl AgentMessaging for CodexAdapter {
             add.extend(["--env".to_owned(), format!("{RUNTIME_VAR}={dir}")]);
         }
         add.push("--".to_owned());
-        add.extend(mcp_argv(exe, ADAPTER_ID));
+        let entry = ServerEntry {
+            command: mcp_argv(exe, ADAPTER_ID).to_vec(),
+            runtime_dir: self.runtime_dir.clone(),
+        };
+        add.extend_from_slice(&entry.command);
         Some(MessagingSetup {
             commands: SetupCommands {
                 add,
                 check: words(&["get", MCP_SERVER_NAME, "--json"]),
                 remove: words(&["remove", MCP_SERVER_NAME]),
             },
+            entry,
             settings: None,
             after: AfterSetup::ReloadCodex,
         })

@@ -13,7 +13,7 @@ use witty_agents::{
 };
 use witty_core::{
     AdapterId, AgentAdapter, AgentEvent, AgentSessionId, CallerId, CommandOutput, ConsentState,
-    ForegroundProcess, MESSAGE_NOTICE, MessagingAnswer, MessagingStore, StoreError, WakeId,
+    ForegroundProcess, MESSAGE_NOTICE, MessagingAnswers, MessagingStore, StoreError, WakeId,
 };
 
 use crate::support::*;
@@ -114,7 +114,7 @@ fn rig_with(env: &[(&str, &str)]) -> Rig {
     codex_home(dir.path());
     let procs = procs("bash");
     let (tx, runs) = unbounded();
-    let codex = CodexAdapter::new(Some(dir.path().into()));
+    let codex = CodexAdapter::new(Some(dir.path().into())).with_hook_command(hook_command());
     let messaging = HostMessaging {
         consent: Box::new(MemAnswers::with(&[("codex", ConsentState::Added)])),
         runner: Arc::new(Asks(tx)),
@@ -511,10 +511,10 @@ fn announced(consent: Box<dyn MessagingStore>) -> Vec<(String, bool, CallerId, b
     };
     let claude = ClaudeCodeAdapter::new(ClaudeConfig {
         config_dir: "/no/such/.claude".into(),
-        hook_command: Vec::new(),
+        hook_command: hook_command(),
     });
-    let adapters: Vec<Arc<dyn AgentAdapter>> =
-        vec![Arc::new(claude), Arc::new(CodexAdapter::new(None))];
+    let codex = CodexAdapter::new(None).with_hook_command(hook_command());
+    let adapters: Vec<Arc<dyn AgentAdapter>> = vec![Arc::new(claude), Arc::new(codex)];
     let mut h = start_messaging(
         adapters,
         messaging,
@@ -546,10 +546,10 @@ fn announced(consent: Box<dyn MessagingStore>) -> Vec<(String, bool, CallerId, b
 struct Broken;
 
 impl MessagingStore for Broken {
-    fn load(&self) -> Result<Vec<MessagingAnswer>, StoreError> {
+    fn load(&self) -> Result<MessagingAnswers, StoreError> {
         Err(StoreError::Corrupt("moved aside".into()))
     }
-    fn save(&self, _: &[MessagingAnswer]) -> Result<(), StoreError> {
+    fn save(&self, _: &MessagingAnswers) -> Result<(), StoreError> {
         panic!("no answer was given")
     }
 }

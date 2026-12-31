@@ -15,6 +15,7 @@ mod messaging_consent;
 mod messaging_jobs;
 mod messaging_sessions;
 mod messaging_setup;
+mod messaging_stored;
 mod talk;
 mod terminal;
 #[cfg(test)]
@@ -32,6 +33,7 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, bounded, never, select, tick, unbounded};
 use witty_core::TerminalId;
+use witty_core::messaging::AgentProcess;
 use witty_core::{
     AdapterId, AgentAdapter, AgentInput, AgentSessionId, CallerId, ConsentChoiceCore,
     DetectContext, Detection, LaunchPlan, LaunchRequest, MonitorContext,
@@ -45,7 +47,7 @@ use self::consent::Consent;
 use self::foreground::Groups;
 use self::messaging_answers::SAVE_RETRY;
 use self::messaging_consent::Messages;
-use self::messaging_jobs::SetupDone;
+use self::messaging_jobs::{Gate, SetupDone};
 pub use self::talk::{Heard, Talk};
 use self::terminal::{Agent, Driven, HookSource, Pace, Terminal, drive, resume, start};
 pub use self::wake::HostMessaging;
@@ -56,7 +58,7 @@ use crate::guard::guarded;
 use crate::hook_listener::HOOK_LINE_TIMEOUT;
 use crate::hook_listener::HookListener;
 use crate::paths::lexical;
-use crate::service::{AgentCmd, AgentService};
+use crate::service::{AgentCmd, AgentService, LastSave};
 use crate::{TICK_INTERVAL, settings_write};
 
 /// How often watched files are checked. Also a drive's slice: one terminal's monitor holds the
@@ -239,6 +241,18 @@ pub(crate) enum HostMsg {
         adapter: Option<AdapterId>,
         json: Vec<u8>,
     },
+    /// The stored answers about messages are this server's, if they are such a last save.
+    TakeAnswers {
+        last: LastSave,
+        taken: Sender<()>,
+    },
+    /// This server, `own`, saves them for the last time.
+    LeaveAnswers {
+        own: Option<AgentProcess>,
+        saved: Sender<bool>,
+    },
+    /// An upgrade did not happen.
+    GoOnWithSetups,
     Stop,
 }
 
@@ -253,6 +267,8 @@ pub struct AgentHost {
     ancestors: Ancestors,
     /// `None` until `listen_control`, and again once an upgrade released it.
     control: Mutex<Option<ControlListener>>,
+    /// Whether an agent's configuration may be changed.
+    gate: Arc<Gate>,
     /// Closed once the host thread has ended.
     ended: Receiver<()>,
 }
@@ -282,6 +298,7 @@ impl AgentHost {
             .transpose()?;
         let ancestors = Arc::clone(&messaging.ancestors);
         let adapters: Vec<Registered> = adapters.into_iter().filter_map(Registered::read).collect();
+        let gate = Arc::new(Gate::default());
         let host = HostThread::new(
             adapters.clone(),
             consent,
@@ -289,6 +306,7 @@ impl AgentHost {
             processes,
             cfg,
             messaging,
+            Arc::clone(&gate),
         );
         let (alive, ended) = bounded(0);
         thread::Builder::new()
@@ -308,6 +326,7 @@ impl AgentHost {
             hooks: Mutex::new(hooks),
             ancestors,
             control: Mutex::new(None),
+            gate,
             ended,
         }))
     }
@@ -438,6 +457,31 @@ impl AgentService for AgentHost {
             control.release();
         }
     }
+
+    fn hold_setups(&self) -> bool {
+        self.gate.hold()
+    }
+
+    fn go_on_with_setups(&self) {
+        let _ = self.tx.send(HostMsg::GoOnWithSetups);
+    }
+
+    fn leave_answers(&self, own: Option<AgentProcess>) -> Option<Receiver<bool>> {
+        let (saved, whether) = bounded(1);
+        let _ = self.tx.send(HostMsg::LeaveAnswers { own, saved });
+        Some(whether)
+    }
+
+    fn take_answers(&self, last: LastSave, wait: Duration) {
+        let (taken, done) = bounded(1);
+        let _ = self.tx.send(HostMsg::TakeAnswers { last, taken });
+        if done.recv_timeout(wait).is_err() {
+            tracing::warn!(
+                ?wait,
+                "the answers about agent messages are not read in time"
+            );
+        }
+    }
 }
 
 /// The host thread's clock: read before and after each monitor step.
@@ -461,6 +505,8 @@ struct HostThread {
     clock: Clock,
     /// The user's answers about messages, and what follows from them.
     messages: Messages,
+    /// Another server uses the stored ones still.
+    answers_later: bool,
     wakes: Wakes,
 }
 
@@ -495,6 +541,7 @@ impl HostThread {
         processes: Box<dyn ProcessLookup>,
         cfg: AgentHostConfig,
         messaging: HostMessaging,
+        gate: Arc<Gate>,
     ) -> Self {
         let open_file_dirs = adapters
             .iter()
@@ -514,7 +561,8 @@ impl HostThread {
                 slow_step: SLOW_STEP,
             },
             clock: Box::new(Instant::now),
-            messages: Messages::new(messaging.consent, cfg.save_retry.max(MIN_INTERVAL)),
+            messages: Messages::new(messaging.consent, cfg.save_retry.max(MIN_INTERVAL), gate),
+            answers_later: messaging.consent_later,
             wakes: Wakes::new(messaging.runner, messaging.env, cfg.wake_limit),
         }
     }
@@ -542,7 +590,9 @@ impl HostThread {
             never(),
         );
         let (woken, set_up) = (self.wakes.done(), self.messages.done());
-        self.announce_messaging();
+        if !self.answers_later {
+            self.take_answers(LastSave::Any);
+        }
         loop {
             // Polls run for monitors and for programs in their recheck window; ticks for monitors,
             // for unrecognised programs (looking for an `exec`), for shells in front (looking
@@ -625,6 +675,14 @@ impl HostThread {
                 adapter,
                 json,
             } => self.on_hook(terminal, adapter.as_ref(), json),
+            HostMsg::TakeAnswers { last, taken } => {
+                self.take_answers(last);
+                let _ = taken.send(());
+            }
+            HostMsg::LeaveAnswers { own, saved } => {
+                let _ = saved.send(self.leave_answers(own));
+            }
+            HostMsg::GoOnWithSetups => self.go_on_with_setups(),
             HostMsg::Stop => return false,
         }
         true
@@ -865,6 +923,7 @@ impl HostThread {
         if detection == Detection::ByProcess {
             self.offer_consent(terminal, adapter);
         }
+        self.finish_change_with(&a.id);
         self.offer_messages(Some(terminal));
     }
 

@@ -5,6 +5,8 @@ mod check;
 mod rig;
 mod slow_settings;
 mod stops;
+mod stored;
+mod upgrades;
 mod vendors;
 
 use std::fs;
@@ -289,15 +291,19 @@ fn an_answer_that_cannot_be_stored_undoes_everything() {
     let r = rig();
     let users = "{\n  \"model\": \"opus\"\n}\n";
     fs::write(&r.fakes.settings, users).unwrap();
-    r.answers.fail(1);
     let q = r.ask("claude-code");
+    let (written, go) = r.hold_write();
     r.answer(&q, ConsentChoiceCore::Add);
+    written.recv_timeout(WAIT).unwrap();
+    // That it began is stored.
+    r.answers.fail(1);
+    go.send(()).unwrap();
     let seen = r.host.collect_until("a notice", is_notice);
     assert!(!seen.iter().any(is_on));
     assert!(notices(&seen)[0].contains("the disk is full"), "{seen:?}");
     assert_eq!(r.entry("claude"), None);
     assert_eq!(r.settings().unwrap(), users);
-    assert_ne!(r.answers.state("claude-code"), Some(ConsentState::Added));
+    r.until("nothing stored", |r| r.answers.items().is_empty());
 }
 
 #[test]

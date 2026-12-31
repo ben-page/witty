@@ -2,10 +2,11 @@
 //! every window was given, the Overview last published, the subscribers that
 //! asked for a fresh one, what the tray helper reported (the desktop, and a
 //! hint held for the next window), what a restore at start has to tell the
-//! first window, a crash protection notice no window was open for, and what
-//! starting terminals had to say while a window attached or none was open.
+//! first window, a crash protection notice and what the agent host said while
+//! no window was open, and what starting terminals had to say while a window
+//! attached or none was open.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 use witty_core::{WindowId, WorkspaceId};
 use witty_protocol::{
@@ -18,6 +19,8 @@ use crate::client::ClientLink;
 
 /// Each waiting lookup keeps a socket and a reader/session pair until the scan completes.
 const MAX_PROFILE_LOOKUPS: usize = 32;
+/// Most notices of the agent host that wait for a window.
+const MAX_HELD_AGENTS: usize = 4;
 
 #[derive(Default)]
 pub(super) struct Published {
@@ -50,6 +53,9 @@ pub(super) struct Published {
     held_unstarted: Option<String>,
     /// The notice that crash protection is off, held until a window attaches.
     held_crash_protection: Option<String>,
+    /// What the agent host had to say while no window was open, held until one attaches: the last
+    /// [`MAX_HELD_AGENTS`], oldest first.
+    held_agents: VecDeque<String>,
     /// Witty mode as a window last set it; `None` until one has since the server started.
     witty_mode: Option<bool>,
 }
@@ -304,9 +310,23 @@ impl Connections {
         self.published.held_crash_protection = Some(text);
     }
 
+    /// The agent host says `text`: every window with a workspace is told, or the first that attaches if none is open. The
+    /// host can finish a change that the server before it did not, as the server starts.
+    pub(in crate::router) fn tell_of_agents(&mut self, text: String) {
+        self.broadcast(&ServerMsg::notice(text.as_str()));
+        // Asked after the sends: a window whose queue refused the notice no longer counts as open.
+        if !self.has_windows() {
+            let held = &mut self.published.held_agents;
+            if held.len() == MAX_HELD_AGENTS {
+                held.pop_front();
+            }
+            held.push_back(text);
+        }
+    }
+
     /// Window `w` (with a workspace or empty) attached, with `own` to say about that: it gets `own` and what is held
     /// for it (on a shell that fell back, a failed start, the terminals a restore could not start, the desktop hint,
-    /// then on crash protection). They are lines of one notice, since a window shows only its newest. Once the notice
+    /// on crash protection, then what the agent host said). They are lines of one notice, since a window shows only its newest. Once the notice
     /// is queued, what was held is dropped. A window that is gone (closed with the workspace whose terminal could not
     /// start) or overflowed (its queue refused what it was sent on attach, or this notice) leaves what is held for the
     /// next, but for what the other windows open were told at once; `own` is not held.
@@ -319,7 +339,8 @@ impl Connections {
             .chain(&p.held_failed_start)
             .chain(&p.held_unstarted)
             .chain(&p.held_hint)
-            .chain(&p.held_crash_protection);
+            .chain(&p.held_crash_protection)
+            .chain(&p.held_agents);
         let lines: Vec<String> = own.into_iter().chain(held.cloned()).collect();
         if !lines.is_empty() {
             self.send(w, ServerMsg::notice(lines.join("\n")));
@@ -329,6 +350,7 @@ impl Connections {
             self.published.held_unstarted = None;
             self.published.held_hint = None;
             self.published.held_crash_protection = None;
+            self.published.held_agents.clear();
         }
         if self.last_focused_window().is_some() {
             self.forget_starts();

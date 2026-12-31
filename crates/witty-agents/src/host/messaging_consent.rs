@@ -1,8 +1,8 @@
 //! The user's answers about messages between agents (ADR-0022): asking, and turning them on and off.
 //!
-//! Messages are on for a kind only with a stored [`ConsentState::Added`], which is stored only once everything in the
-//! agent's configuration is done. They are off as soon as the user says so, whatever becomes of the rest: see
-//! `messaging_jobs` for that.
+//! Messages are on for a kind only with a stored yes ([`MessagingAnswer::is_on`]), which is stored only once everything in
+//! the agent's configuration is done, and counts at a later start only while it fits (see `messaging_stored`). They are
+//! off as soon as the user says so, whatever becomes of the rest: see `messaging_jobs` for that.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -19,8 +19,8 @@ use witty_platform::FileStamp;
 
 use super::consent::read_settings;
 use super::messaging_answers::Answers;
-use super::messaging_jobs::{Job, Running, SetupDone};
-use super::messaging_setup::{Setup, Work};
+use super::messaging_jobs::{Gate, Job, Removal, Running, SetupDone};
+use super::messaging_setup::Setup;
 use super::wake::use_what_is_there;
 use super::{HostThread, Registered};
 use crate::guard::guarded;
@@ -35,6 +35,8 @@ struct Question {
     setup: Setup,
     /// The settings file as it was, if one changes.
     shown: Option<FileStamp>,
+    /// The rules in it that are the user's own.
+    users_rules: Vec<String>,
 }
 
 /// All that the host knows about the user's answers.
@@ -46,10 +48,17 @@ pub(super) struct Messages {
     offered: HashSet<AdapterId>,
     pub(super) jobs: HashMap<AdapterId, Job>,
     pub(super) done: (Sender<SetupDone>, Receiver<SetupDone>),
+    pub(super) gate: Arc<Gate>,
+    /// The kinds of which an agent that was opened gave another chance to finish an earlier change.
+    pub(super) tried: HashSet<AdapterId>,
 }
 
 impl Messages {
-    pub(super) fn new(store: Box<dyn MessagingStore>, save_retry: Duration) -> Self {
+    pub(super) fn new(
+        store: Box<dyn MessagingStore>,
+        save_retry: Duration,
+        gate: Arc<Gate>,
+    ) -> Self {
         Self {
             answers: Answers::new(store, save_retry),
             questions: HashMap::new(),
@@ -57,12 +66,14 @@ impl Messages {
             offered: HashSet::new(),
             jobs: HashMap::new(),
             done: unbounded(),
+            gate,
+            tried: HashSet::new(),
         }
     }
 
     /// Whether agents of `id` may exchange messages.
     pub(super) fn on(&self, id: &AdapterId) -> bool {
-        self.answers.state(id) == Some(ConsentState::Added)
+        self.answers.is_on(id)
     }
 
     pub(super) fn state(&self, id: &AdapterId) -> Option<ConsentState> {
@@ -162,8 +173,12 @@ impl HostThread {
         self.announce_messaging_of(&a);
     }
 
-    /// The registered agent `id`, if it can exchange messages.
+    /// The registered agent `id`, if it can exchange messages and the answers are this server's.
     fn with_messages(&self, id: &AdapterId) -> Option<Registered> {
+        if !self.messages.answers.are_used() {
+            tracing::warn!(adapter = %id, "another server has the answers about messages; ignored");
+            return None;
+        }
         let found = self.adapters.iter().find(|a| a.id == *id);
         let a = found.filter(|a| a.messaging.is_some()).cloned();
         if a.is_none() {
@@ -183,20 +198,24 @@ impl HostThread {
             .setup_of(a, process.as_ref())
             .ok_or(NoQuestion::CannotNow)?;
         let settings = setup.plan.settings.clone();
+        let known = self.users_rules(&a.id);
         let shown = settings.as_ref().map(|s| {
             let (current, stamp) = read_settings(Path::new(&s.path))
                 .map_err(|e| format!("cannot read {}: {e}", s.path))?;
             // What would be refused later is not worth a question.
             let fits = guarded("messages settings", || {
-                Some(a.adapter.messaging()?.settings()?.add(current.as_deref()))
+                let settings = a.adapter.messaging()?.settings()?;
+                let added = settings.add(current.as_deref());
+                Some(added.map(|_| settings.users_rules(current.as_deref(), &known)))
             });
             match fits.flatten() {
-                Some(Ok(_)) => Ok(stamp),
+                Some(Ok(rules)) => Ok((stamp, rules)),
                 Some(Err(e)) => Err(format!("{}: {e}", s.path)),
                 None => Err("the adapter failed".to_owned()),
             }
         });
         let shown = shown.transpose().map_err(NoQuestion::Settings)?;
+        let (shown, users_rules) = shown.map_or((None, known), |(s, rules)| (Some(s), rules));
         let command = setup.shown(&setup.plan.commands.add);
         self.messages.last_number += 1;
         let number = self.messages.last_number;
@@ -206,6 +225,7 @@ impl HostThread {
                 number,
                 setup,
                 shown,
+                users_rules,
             },
         );
         // The two never stand side by side. That one is asked again when its agent is next found.
@@ -274,12 +294,7 @@ impl HostThread {
         match choice {
             ConsentChoiceCore::Add => {
                 if let Some(q) = question {
-                    let known = self.users_rules(id);
-                    let work = Work::On {
-                        shown: q.shown,
-                        known,
-                    };
-                    self.messages.start(Running::On, q.setup, work, None, None);
+                    self.start_turning_on(q.setup, q.shown, q.users_rules);
                 } else {
                     tracing::warn!(adapter = %id, "Add for another question about messages ignored");
                 }
@@ -291,11 +306,15 @@ impl HostThread {
             ConsentChoiceCore::Never
                 if self.messages.on(id) || self.messages.jobs.contains_key(id) => {}
             ConsentChoiceCore::Never => {
-                if let Err(e) = self.remember_never(id) {
+                let left = self.messages.answers.may_have_left(id);
+                if let Err(e) = self.remember_never(id, left) {
                     self.notice(format!(
                         "Could not save your answer for {}; Witty may ask again after the server restarts: {e}",
                         a.name
                     ));
+                }
+                if left {
+                    self.start_removal(&a, Removal::Asked);
                 }
             }
         }
@@ -320,16 +339,16 @@ impl HostThread {
         answer.map_or_else(Vec::new, |a| a.users_rules.clone())
     }
 
-    fn remember_never(&mut self, id: &AdapterId) -> Result<(), StoreError> {
+    /// `changing`: something of Witty's can still be in the agent's configuration.
+    fn remember_never(&mut self, id: &AdapterId, changing: bool) -> Result<(), StoreError> {
         let answers = &mut self.messages.answers;
         let answer = MessagingAnswer {
-            adapter: id.clone(),
-            state: ConsentState::Never,
-            since: None,
-            reloaded: false,
+            state: Some(ConsentState::Never),
+            changing,
             users_rules: answers
                 .of(id)
                 .map_or_else(Vec::new, |a| a.users_rules.clone()),
+            ..MessagingAnswer::new(id.clone())
         };
         answers.set(answer);
         answers.save(Instant::now()).inspect_err(|e| {
@@ -344,7 +363,6 @@ impl HostThread {
             return;
         };
         self.messages.questions.remove(id);
-        let was_on = self.messages.on(id);
         let running = self.messages.jobs.get_mut(id).map(|job| {
             job.then_ask = None;
             if job.running != Running::Off {
@@ -353,9 +371,10 @@ impl HostThread {
             }
             job.running
         });
-        if was_on || running == Some(Running::On) {
+        let left = self.messages.answers.may_have_left(id) && running != Some(Running::Off);
+        if left {
             self.drop_wakes(id);
-            if let Err(e) = self.remember_never(id) {
+            if let Err(e) = self.remember_never(id, true) {
                 self.notice(format!(
                     "Could not save that messages are off for {}; they may be on again after the server restarts: {e}",
                     a.name
@@ -365,8 +384,8 @@ impl HostThread {
             // The last save may have failed.
             self.messages.save_again();
         }
-        if was_on && running.is_none() {
-            self.start_removal(&a);
+        if left && running.is_none() {
+            self.start_removal(&a, Removal::Asked);
         }
         self.announce_messaging_of(&a);
         self.report_restarts(id);

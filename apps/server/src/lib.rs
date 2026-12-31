@@ -58,7 +58,7 @@ pub enum HookSocket {
     Bind,
     /// The caller gives it later (`AgentService::listen_hooks`): an upgrade's new server, which takes over the
     /// older server's socket or binds its own once that one let go (ADR-0037). [`Services::hook_socket`] names
-    /// its path all the same.
+    /// its path all the same. The user's answers about messages wait for the caller too (`AgentService::take_answers`).
     Later,
 }
 
@@ -242,7 +242,7 @@ fn start_agents(
             Arc::new(events.clone()),
             Box::new(SystemProcesses::default()),
             AgentHostConfig::default(),
-            messaging(&c.state),
+            messaging(&c.state, c.hook_socket == HookSocket::Later),
         )
     };
     if c.hook_socket == HookSocket::Later {
@@ -279,11 +279,13 @@ fn runtime_dir_to_name(runtime: &Path) -> Option<String> {
 }
 
 /// What the agent host needs for messages between agents: the user's answers in `state`, and this server's environment
-/// for the commands that wake agents. A variable that is not UTF-8 is left out.
-fn messaging(state: &Path) -> HostMessaging {
+/// for the commands that wake agents. A variable that is not UTF-8 is left out. `later`: an older server may still use the
+/// answers.
+fn messaging(state: &Path, later: bool) -> HostMessaging {
     let utf8 = |(k, v): (OsString, OsString)| Some((k.into_string().ok()?, v.into_string().ok()?));
     HostMessaging {
         consent: Box::new(JsonMessagingStore::new(state)),
+        consent_later: later,
         runner: Arc::new(SystemRunner),
         env: std::env::vars_os().filter_map(utf8).collect(),
         ancestors: system_ancestors(),

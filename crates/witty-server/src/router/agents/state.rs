@@ -7,8 +7,9 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use crossbeam_channel::Sender;
+use crossbeam_channel::{Receiver, Sender};
 use witty_agents::{AgentCmd, AgentService};
+use witty_core::messaging::AgentProcess;
 use witty_core::{ActivityEntryId, ActivityLimits, ActivityLog, TerminalId, WindowId};
 use witty_core::{
     ActivityEvent, AdapterId, AgentEvent, AgentSessionId, AgentSink, LaunchPlan, LaunchRequest,
@@ -153,6 +154,26 @@ impl Agents {
     /// Takes hook connections on `listener` from now on (see `AgentService::listen_hooks`).
     pub(crate) fn listen_hooks(&self, listener: witty_platform::Listener) -> bool {
         self.service.listen_hooks(listener)
+    }
+
+    /// Lets no agent's configuration be changed for an upgrade (see `AgentService::hold_setups`).
+    pub(crate) fn hold_setups(&self) -> bool {
+        self.service.hold_setups()
+    }
+
+    /// The upgrade did not happen (see `AgentService::go_on_with_setups`).
+    pub(crate) fn go_on_with_setups(&self) {
+        self.service.go_on_with_setups();
+    }
+
+    /// Saves the user's answers for the new server (see `AgentService::leave_answers`).
+    pub(crate) fn leave_answers(&self, own: Option<AgentProcess>) -> Option<Receiver<bool>> {
+        self.service.leave_answers(own)
+    }
+
+    /// The host itself, for the takeover thread.
+    pub(crate) fn service(&self) -> Arc<dyn AgentService> {
+        Arc::clone(&self.service)
     }
 
     /// `adapter`'s command that resumes `session`, if it has one.

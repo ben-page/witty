@@ -298,6 +298,14 @@ impl Setup {
         )
     }
 
+    /// Whether the settings file, which is `current`, has all that turning messages on writes.
+    pub(super) fn is_in_settings(&self, current: Option<&[u8]>) -> bool {
+        let added = guarded("messages settings", || {
+            self.settings(|s| s.is_added(current))
+        });
+        matches!(added, Some(Ok(true)))
+    }
+
     /// `ask` of the adapter's part for the settings file.
     fn settings<R>(
         &self,

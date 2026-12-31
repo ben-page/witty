@@ -24,6 +24,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::Context;
+use witty_agents::LastSave;
 use witty_platform::{SeqStream, launch, listen_at, lock_server, lock_state};
 use witty_server::{BindOwn, Listeners, Upgrade};
 use witty_server_app::{
@@ -33,6 +34,9 @@ use witty_server_app::{
 use crate::keeper::{self, KeeperLink, TAKE_OVER_WAIT, TakeOverAnswer};
 use crate::state_lock::{LOCK_WAIT, pause_until, state_lock_or_without, while_held};
 use crate::{Base, composition, handover_locks, run_server, serve_held, take_locks};
+
+/// How long a plain start waits for the user's answers about messages: they are read all the same.
+const ANSWERS_WAIT: Duration = Duration::from_secs(5);
 
 /// Serves as an upgrade's new server (see the module docs).
 ///
@@ -148,6 +152,8 @@ fn serve_plain(
         return Ok(());
     };
     services.integration_dir = install_integration(&base.dir);
+    // No other server has them, now that the locks are this one's.
+    services.agents.take_answers(LastSave::Any, ANSWERS_WAIT);
     match listen_at(&base.dir.join(HOOK_SOCKET)) {
         Ok(hooks) => {
             if !services.agents.listen_hooks(hooks) {

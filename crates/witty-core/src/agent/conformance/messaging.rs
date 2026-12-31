@@ -130,6 +130,11 @@ fn setup_conformance(m: &dyn AgentMessaging) {
                 "a setup command must have nothing of an agent's but its program"
             );
         }
+        assert!(
+            !setup.entry.command.is_empty() && setup.commands.add.ends_with(&setup.entry.command),
+            "the command that adds the entry must end with the entry's: {setup:?}"
+        );
+        assert_eq!(setup.entry, other.entry);
         assert_eq!(setup.settings, other.settings);
         assert_eq!(setup.after, other.after);
         assert_eq!(

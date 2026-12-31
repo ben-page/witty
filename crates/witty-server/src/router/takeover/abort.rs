@@ -144,6 +144,7 @@ impl Router {
         // An early refusal (including thread creation failure) takes no
         // handoff through end_handoff. Waiting windows attach after this.
         self.connections.protect_old_windows();
+        self.agents.go_on_with_setups();
         tracing::warn!(why, "the upgrade did not happen; serving on");
         let text = format!(
             "The upgrade to the new build did not finish ({why}). This window and its terminals stay with the \
