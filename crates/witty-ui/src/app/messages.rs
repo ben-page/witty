@@ -4,8 +4,8 @@
 //! The window is subscribed only while something on screen shows messages ([`ClientApp::needs_message_feed`]), and holds
 //! none otherwise. How many an agent has comes with its terminal, so a count needs no subscription.
 //!
-//! `rows` draws a list of messages, `panel` the Messages page of an activity panel with its controls, and `tests` holds
-//! both to their behaviour through whole frames.
+//! `rows` draws a list of messages, `panel` the Messages page of an activity panel, `foot` that page's controls, and
+//! `tests` holds them to their behaviour through whole frames.
 
 use std::collections::HashMap;
 
@@ -18,6 +18,7 @@ use crate::messages::{MessageFeed, PanelPage};
 use crate::raise::Bring;
 use crate::selection::CopyTarget;
 
+mod foot;
 pub(super) mod panel;
 pub(super) mod rows;
 
