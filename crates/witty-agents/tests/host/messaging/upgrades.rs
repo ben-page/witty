@@ -340,7 +340,7 @@ fn a_yes_during_an_upgrade_waits_for_its_end() {
 /// One kind is done, the other is not.
 #[test]
 fn an_upgrade_waits_for_the_setups_of_every_kind() {
-    let r = rig();
+    let mut r = rig();
     let q = r.ask("claude-code");
     let (written, go) = r.hold_write();
     r.answer(&q, ConsentChoiceCore::Add);
@@ -350,6 +350,8 @@ fn an_upgrade_waits_for_the_setups_of_every_kind() {
     r.until("all is gone", |r| {
         r.stored("codex").is_some_and(|a| !a.changing)
     });
+    // Its end is stored just before it is over.
+    r.host.barrier();
     assert!(!r.host.service.hold_setups());
     go.send(()).unwrap();
     r.host.expect("messages on", is_on);
