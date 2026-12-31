@@ -153,13 +153,28 @@ impl Place {
     }
 }
 
-/// `title` without a leading `host`, `user@host` or `host:`, as shells write their titles. A host name
+/// The most characters of a machine's name in fish's title.
+const FISH_NAME_CHARS: usize = 10;
+
+/// `title` without a leading `host`, `user@host`, `host:` or `[host]`, as shells write their titles. A host name
 /// with a domain also matches its first part, which is what a prompt's `\h` gives.
 fn without_host<'a>(title: &'a str, host: &str) -> &'a str {
     let short = host
         .split_once('.')
         .filter(|_| host.parse::<IpAddr>().is_err())
         .map(|(first, _)| first);
+    if let Some((shown, rest)) = title.strip_prefix('[').and_then(|t| t.split_once(']')) {
+        let named = [Some(host), short].into_iter().flatten().any(|name| {
+            let cut = name
+                .char_indices()
+                .nth(FISH_NAME_CHARS)
+                .map_or(name, |(end, _)| &name[..end]);
+            shown.eq_ignore_ascii_case(name) || shown.eq_ignore_ascii_case(cut)
+        });
+        if named {
+            return rest.strip_prefix(' ').unwrap_or(rest);
+        }
+    }
     let after_user = title
         .split_once('@')
         .filter(|(user, _)| !user.contains([' ', ':']))
@@ -233,6 +248,52 @@ mod tests {
         );
         assert_eq!(ssh("10.0.1.5").title(Some("10: ten")), "10.0.1.5 · 10: ten");
         assert_eq!(ssh("::1").title(Some("me@::1: ~")), "::1 · ~");
+    }
+
+    /// fish starts its title over ssh with the machine's name in brackets, cut to 10 characters.
+    #[test]
+    fn a_host_in_brackets_is_not_repeated() {
+        for (host, theirs, title) in [
+            ("build-box", "[build-box] ~/app", "build-box · ~/app"),
+            ("build-box", "[Build-Box] ~", "build-box · ~"),
+            ("build-box", "[build-box]", "build-box"),
+            ("build-box", "[build-box] ", "build-box"),
+            (
+                "build-box.example.com",
+                "[build-box] make ~/app",
+                "build-box.example.com · make ~/app",
+            ),
+            ("staging-build-1", "[staging-bu] ~", "staging-build-1 · ~"),
+            (
+                "staging-build-1.example.com",
+                "[staging-bu] ~",
+                "staging-build-1.example.com · ~",
+            ),
+            ("db-1.example.com", "[db-1.examp] ~", "db-1.example.com · ~"),
+            ("büro-rechner", "[büro-rechn] ~", "büro-rechner · ~"),
+            ("::1", "[::1] ~", "::1 · ~"),
+            ("192.168.100.7", "[192] ~", "192.168.100.7 · [192] ~"),
+            ("build-box", "[build] ~", "build-box · [build] ~"),
+            (
+                "build-box",
+                "[build-boxes] ~",
+                "build-box · [build-boxes] ~",
+            ),
+            (
+                "staging-build-1",
+                "[staging-b] ~",
+                "staging-build-1 · [staging-b] ~",
+            ),
+            ("build-box", "[2/5] make", "build-box · [2/5] make"),
+            ("build-box", "[build-box ~", "build-box · [build-box ~"),
+            (
+                "build-box",
+                "make [build-box]",
+                "build-box · make [build-box]",
+            ),
+        ] {
+            assert_eq!(ssh(host).title(Some(theirs)), title);
+        }
     }
 
     #[test]
