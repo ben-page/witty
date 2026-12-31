@@ -347,6 +347,7 @@ fn an_upgrade_waits_for_the_setups_of_every_kind() {
     written.recv_timeout(WAIT).unwrap();
     r.turn_on("codex");
     r.turn_off("codex");
+    r.host.barrier();
     r.until("all is gone", |r| {
         r.stored("codex").is_some_and(|a| !a.changing)
     });
