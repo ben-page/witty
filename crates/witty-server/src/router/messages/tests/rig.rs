@@ -91,6 +91,12 @@ pub(super) struct Rig {
 pub(super) fn messaging(adapter: &str, on: bool) -> AgentEvent {
     AgentEvent::Messaging {
         adapter: AdapterId::new(adapter).expect("adapter id"),
+        name: if adapter == CODEX {
+            "Codex"
+        } else {
+            "Claude Code"
+        }
+        .to_owned(),
         on,
         caller: if adapter == CODEX {
             CallerId::Session

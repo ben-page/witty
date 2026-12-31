@@ -97,6 +97,8 @@ pub enum AgentEvent {
     Messaging {
         /// The kind's adapter.
         adapter: AdapterId,
+        /// The agent's name for the user.
+        name: String,
         /// Whether messages are on for it.
         on: bool,
         /// How one that calls is identified.

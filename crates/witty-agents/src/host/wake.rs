@@ -199,19 +199,54 @@ pub(super) fn allowed(store: &dyn ConsentStore) -> Vec<AdapterId> {
         .collect()
 }
 
+/// Keeps in `store` that the user turned messages off for `id`.
+fn remember_off(store: &dyn ConsentStore, id: &AdapterId) -> Result<(), StoreError> {
+    let mut answers = store.load()?;
+    match answers.iter_mut().find(|(a, _)| a == id) {
+        Some((_, state)) => *state = ConsentState::Never,
+        None => answers.push((id.clone(), ConsentState::Never)),
+    }
+    store.save(&answers)
+}
+
 impl HostThread {
     /// Tells the server which agents can exchange messages, and which may.
     pub(super) fn announce_messaging(&self) {
         for a in &self.adapters {
-            if let Some((caller, waits)) = a.messaging {
-                self.sink.event(AgentEvent::Messaging {
-                    adapter: a.id.clone(),
-                    on: self.messaging_on.contains(&a.id),
-                    caller,
-                    waits,
-                });
+            self.announce_messaging_of(a);
+        }
+    }
+
+    fn announce_messaging_of(&self, a: &Registered) {
+        if let Some((caller, waits)) = a.messaging {
+            self.sink.event(AgentEvent::Messaging {
+                adapter: a.id.clone(),
+                name: a.name.clone(),
+                on: self.messaging_on.contains(&a.id),
+                caller,
+                waits,
+            });
+        }
+    }
+
+    /// The user turned messages on or off for the agents of `id`. Nothing here can turn them on: that changes the
+    /// agent's settings, which the user has to see and allow first.
+    pub(super) fn set_messaging(&mut self, id: &AdapterId, on: bool) {
+        let Some(a) = self.adapters.iter().find(|a| a.id == *id) else {
+            tracing::warn!(adapter = %id, "messages for an unknown adapter ignored");
+            return;
+        };
+        if !on && self.messaging_on.contains(id) {
+            self.messaging_on.retain(|other| other != id);
+            if let Err(e) = remember_off(&*self.messaging_consent, id) {
+                tracing::warn!(adapter = %id, error = %e, "messages turned off, but not saved");
+                self.sink.event(AgentEvent::Notice(format!(
+                    "Could not save that messages are off for {}; they may be on again after the server restarts: {e}",
+                    a.name
+                )));
             }
         }
+        self.announce_messaging_of(a);
     }
 
     /// Messages wait for `session` in `terminal`, says `wake`.

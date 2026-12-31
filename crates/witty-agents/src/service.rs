@@ -66,6 +66,15 @@ pub enum AgentCmd {
         /// The adapter asked about.
         adapter: AdapterId,
     },
+    /// The user turned messages between agents on or off for one kind. The host says what they are after it
+    /// ([`AgentEvent::Messaging`](witty_core::AgentEvent::Messaging)). Off is remembered. On alone changes nothing: it
+    /// takes the user's yes to the agent's settings, which this command does not carry.
+    SetMessaging {
+        /// The kind's adapter.
+        adapter: AdapterId,
+        /// Whether its agents may exchange messages.
+        on: bool,
+    },
     /// Messages wait for the terminal's agent: tell it. Sent once however many wait, and only for an agent that has no
     /// waiter of its own ([`AgentEvent::Messaging`](witty_core::AgentEvent::Messaging)).
     Wake {

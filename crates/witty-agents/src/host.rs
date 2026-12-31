@@ -424,6 +424,8 @@ struct HostThread {
     clock: Clock,
     /// The adapters whose agents may exchange messages.
     messaging_on: Vec<AdapterId>,
+    /// Where the user's answers about messages are kept.
+    messaging_consent: Box<dyn ConsentStore>,
     wakes: Wakes,
 }
 
@@ -474,6 +476,7 @@ impl HostThread {
             },
             clock: Box::new(Instant::now),
             messaging_on: allowed(&*messaging.consent),
+            messaging_consent: messaging.consent,
             wakes: Wakes::new(messaging.runner, messaging.env, cfg.wake_limit),
         }
     }
@@ -651,6 +654,7 @@ impl HostThread {
             }
             AgentCmd::Consent { adapter, choice } => self.on_consent(&adapter, choice),
             AgentCmd::ConsentDropped { adapter } => self.consent.dropped(&adapter),
+            AgentCmd::SetMessaging { adapter, on } => self.set_messaging(&adapter, on),
             AgentCmd::Wake {
                 terminal,
                 session,

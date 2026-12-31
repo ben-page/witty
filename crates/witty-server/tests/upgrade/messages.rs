@@ -93,6 +93,7 @@ impl Control {
         let events = cfg.inbox.agent_events();
         events.event(AgentEvent::Messaging {
             adapter: AdapterId::new(CLAUDE).expect("adapter id"),
+            name: "Claude Code".to_owned(),
             on: true,
             caller: CallerId::Terminal,
             waits: true,

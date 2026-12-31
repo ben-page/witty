@@ -492,10 +492,18 @@ fn announced(consent: Box<dyn ConsentStore>) -> Vec<(String, bool, CallerId, boo
     let told = h.barrier().into_iter().map(|e| match e {
         AgentEvent::Messaging {
             adapter,
+            name,
             on,
             caller,
             waits,
-        } => (adapter.to_string(), on, caller, waits),
+        } => {
+            let named = match adapter.as_str() {
+                "codex" => "Codex",
+                _ => "Claude Code",
+            };
+            assert_eq!(name, named);
+            (adapter.to_string(), on, caller, waits)
+        }
         other => panic!("{other:?}"),
     });
     told.collect()
@@ -531,6 +539,79 @@ fn messages_are_on_only_with_a_stored_yes() {
     assert_eq!(announced(store(answers)), said(false, true));
 
     assert_eq!(announced(Box::new(Broken)), said(false, false));
+}
+
+/// What the host says of messages after `cmd`: each kind it names, and whether they are on for it.
+fn says(h: &mut Host, cmd: AgentCmd) -> Vec<(String, bool)> {
+    h.send(cmd);
+    let told = h.barrier().into_iter().filter_map(|e| match e {
+        AgentEvent::Messaging { adapter, on, .. } => Some((adapter.to_string(), on)),
+        _ => None,
+    });
+    told.collect()
+}
+
+fn wish(id: &str, on: bool) -> AgentCmd {
+    AgentCmd::SetMessaging {
+        adapter: AdapterId::new(id).unwrap(),
+        on,
+    }
+}
+
+/// What a store of the tests holds.
+type Answers = Arc<Mutex<Vec<(AdapterId, ConsentState)>>>;
+
+/// A host for both kinds with the answers `items`, which it can change.
+fn wished(items: Vec<(AdapterId, ConsentState)>) -> (Host, Answers) {
+    let answers = Arc::new(Mutex::new(items));
+    let messaging = HostMessaging {
+        consent: Box::new(MemStore(answers.clone())),
+        ..HostMessaging::off()
+    };
+    let claude = ClaudeCodeAdapter::new(ClaudeConfig {
+        config_dir: "/no/such/.claude".into(),
+        hook_command: Vec::new(),
+    });
+    let adapters: Vec<Arc<dyn AgentAdapter>> =
+        vec![Arc::new(claude), Arc::new(CodexAdapter::new(None))];
+    let mut h = start_messaging(adapters, messaging, procs("bash"), SHORT);
+    h.barrier();
+    (h, answers)
+}
+
+#[test]
+fn messages_turned_off_stay_off() {
+    let id = |id| AdapterId::new(id).unwrap();
+    let (codex, claude) = (id("codex"), id("claude-code"));
+    let (mut h, answers) = wished(vec![
+        (codex.clone(), ConsentState::Added),
+        (claude.clone(), ConsentState::Added),
+    ]);
+    assert_eq!(
+        says(&mut h, wish("codex", false)),
+        [("codex".into(), false)]
+    );
+    assert_eq!(
+        *answers.lock().unwrap(),
+        [(codex, ConsentState::Never), (claude, ConsentState::Added)]
+    );
+    // Off already: nothing is asked of the store, and it says so again.
+    answers.lock().unwrap().clear();
+    assert_eq!(
+        says(&mut h, wish("codex", false)),
+        [("codex".into(), false)]
+    );
+    assert!(answers.lock().unwrap().is_empty());
+}
+
+/// Turning them on takes the user's yes to a change of the agent's settings, which a wish is not.
+#[test]
+fn a_wish_does_not_turn_messages_on() {
+    let (mut h, answers) = wished(Vec::new());
+    assert_eq!(says(&mut h, wish("codex", true)), [("codex".into(), false)]);
+    assert!(answers.lock().unwrap().is_empty());
+    // An agent of a kind that cannot exchange messages, or of none.
+    assert_eq!(says(&mut h, wish("no-such-agent", true)), []);
 }
 
 /// Runs `script` in a shell, with `env`.

@@ -99,6 +99,7 @@ impl Router {
             }
             AgentEvent::Messaging {
                 adapter,
+                name: _,
                 on,
                 caller,
                 waits,

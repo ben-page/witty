@@ -63,6 +63,7 @@ struct Rig {
 fn event_of(adapter: &str, on: bool) -> AgentEvent {
     AgentEvent::Messaging {
         adapter: AdapterId::new(adapter).expect("adapter id"),
+        name: adapter.to_owned(),
         on,
         caller: if adapter == CODEX {
             CallerId::Session

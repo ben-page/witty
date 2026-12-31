@@ -96,6 +96,10 @@ pub fn agent_service_conformance(
         AgentCmd::ConsentDropped {
             adapter: adapter.clone(),
         },
+        AgentCmd::SetMessaging {
+            adapter: adapter.clone(),
+            on: false,
+        },
         AgentCmd::Wake {
             terminal,
             session: AgentSessionId::new("s-1").expect("session id"),
