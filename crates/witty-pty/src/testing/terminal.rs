@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, unbounded};
 use parking_lot::Mutex;
-use witty_core::TerminalId;
+use witty_core::{ForegroundCommand, TerminalId};
 use witty_term::ports::{AdoptSpec, PtyError, SharedTerm, SpawnSpec, TerminalIo, TerminalSink};
 use witty_term::{EventBatch, TermState};
 
@@ -58,6 +58,10 @@ struct Inner {
     replaced: AtomicBool,
     /// How many times [`TerminalIo::shell_replaced`] was called.
     replaced_reads: AtomicUsize,
+    /// What [`TerminalIo::foreground_command`] says until the end ([`TerminalScript::set_foreground_command`]).
+    command: Mutex<Option<ForegroundCommand>>,
+    /// How many times [`TerminalIo::foreground_command`] was called.
+    command_reads: AtomicUsize,
     /// The pause's calls, in order, each with the name of the thread it ran on ([`TerminalScript::pause_calls`]).
     pause_calls: Mutex<Vec<(&'static str, Option<String>)>>,
 }
@@ -137,6 +141,8 @@ impl TerminalScript {
             foreground: Mutex::new(Some(shell_pid)),
             replaced: AtomicBool::new(false),
             replaced_reads: AtomicUsize::new(0),
+            command: Mutex::new(None),
+            command_reads: AtomicUsize::new(0),
             pause_calls: Mutex::new(Vec::new()),
         }))
     }
@@ -340,6 +346,17 @@ impl TerminalScript {
         self.0.replaced_reads.load(Ordering::SeqCst)
     }
 
+    /// The front program [`TerminalIo::foreground_command`] reports from now on (at first, none), until the terminal
+    /// ends. The foreground process stays the one the script set.
+    pub fn set_foreground_command(&self, command: Option<ForegroundCommand>) {
+        *self.0.command.lock() = command;
+    }
+
+    /// How many times [`TerminalIo::foreground_command`] was called (a PTY terminal's call reads `/proc`).
+    pub fn command_reads(&self) -> usize {
+        self.0.command_reads.load(Ordering::SeqCst)
+    }
+
     /// The terminal's emulator state.
     pub fn shared(&self) -> SharedTerm {
         self.0.feeder.state.clone()
@@ -445,6 +462,14 @@ impl TerminalIo for ScriptedTerminal {
     fn shell_replaced(&self) -> bool {
         self.0.0.replaced_reads.fetch_add(1, Ordering::SeqCst);
         !self.0.0.ended.load(Ordering::Acquire) && self.0.0.replaced.load(Ordering::Acquire)
+    }
+
+    fn foreground_command(&self) -> Option<ForegroundCommand> {
+        self.0.0.command_reads.fetch_add(1, Ordering::SeqCst);
+        if self.0.0.ended.load(Ordering::Acquire) {
+            return None;
+        }
+        self.0.0.command.lock().clone()
     }
 
     fn cwd(&self) -> Option<String> {

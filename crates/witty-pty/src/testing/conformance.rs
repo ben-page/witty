@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
-use witty_core::TerminalId;
+use witty_core::{ForegroundCommand, TerminalId};
 use witty_platform::{ProcessHandle, pty_size};
 use witty_term::TermEvent;
 use witty_term::ports::{
@@ -54,7 +54,7 @@ fn sink(id: TerminalId) -> (Arc<dyn TerminalSink>, Receiver<Call>) {
     (Arc::new(Sink(id, tx)), rx)
 }
 
-/// Checks a live shell's identity, resize under the caller's lock and a pause cycle.
+/// Checks a live shell's identity, its command, resize under the caller's lock and a pause cycle.
 /// Supply its script for a terminal without a real PTY.
 ///
 /// # Panics
@@ -73,6 +73,16 @@ pub fn terminal_io<T: TerminalIo + ?Sized>(
     assert_ne!(pid, 0);
     assert_eq!(io.foreground_pid(), Some(pid));
     assert!(io.foreground_is_shell());
+    if let Some(script) = script {
+        script.set_foreground_command(Some(ForegroundCommand {
+            name: "sh".into(),
+            argv: vec!["sh".into()],
+            stdin_is_terminal: true,
+        }));
+    }
+    let front = io.foreground_command().expect("a program in front");
+    assert!(!front.name.is_empty() && !front.argv.is_empty());
+    assert!(front.stdin_is_terminal);
     if let Some(script) = script {
         assert!(pid > 1 << 22, "a scripted pid could name a Linux process");
         assert_eq!(
@@ -274,6 +284,9 @@ pub fn spawner<T: TerminalSpawner + ?Sized>(spawner: &T, scripts: Option<&Script
         assert!(child.wait_exit(WAIT).expect("wait for child"));
     }
     assert!(!screen(&*new).contains(&second), "read before resume");
+    if let Some(script) = &after {
+        script.set_foreground_command(Some(ForegroundCommand::default()));
+    }
     code.send(Some(7)).expect("keeper exit receiver");
     new.resume();
     exited(&calls);
@@ -292,5 +305,6 @@ pub fn spawner<T: TerminalSpawner + ?Sized>(spawner: &T, scripts: Option<&Script
     }
     assert_eq!(new.foreground_pid(), None);
     assert!(!new.foreground_is_shell());
+    assert_eq!(new.foreground_command(), None);
     refusals(spawner, scripts);
 }

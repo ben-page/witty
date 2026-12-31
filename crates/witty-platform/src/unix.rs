@@ -17,6 +17,9 @@ pub(crate) mod fds;
 pub(crate) mod files;
 /// Finding a file in a folder's child folders.
 pub(crate) mod find;
+/// The program in front of a terminal: its name, arguments and input (Linux).
+#[cfg(target_os = "linux")]
+pub(crate) mod foreground;
 /// The per-user server socket and peer checks.
 pub(crate) mod ipc;
 /// Binding the server and keeper sockets after a crash.

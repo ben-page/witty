@@ -190,6 +190,34 @@ fn shell_replaced_sees_a_program_the_shell_execed() {
     assert!(!h.io.shell_replaced(), "the process has ended");
 }
 
+/// A stand-in program: `/proc` has the name and the arguments of the one in front, and it reads the terminal or it
+/// does not.
+#[test]
+fn the_front_command_is_read_with_its_arguments() {
+    let dir = tempfile::tempdir().expect("test directory");
+    let ssh = dir.path().join("ssh");
+    // `wait` leaves its input alone, so both looks find it as it was started.
+    std::fs::write(&ssh, "#!/bin/sh\necho ready\nsleep 60 &\nwait\n").expect("write the script");
+    std::fs::set_permissions(&ssh, std::os::unix::fs::PermissionsExt::from_mode(0o700))
+        .expect("make it executable");
+    for (input, stdin_is_terminal) in [("", true), ("</dev/null", false)] {
+        let line = format!("exec '{}' build-box {input}", ssh.display());
+        let h = start(&["sh", "-c", &line]);
+        wait_until("the program to run", Duration::from_secs(5), || {
+            screen(&*h.io).contains("ready")
+        });
+        let command = h.io.foreground_command().expect("a program in front");
+        assert_eq!(command.name, "ssh");
+        assert_eq!(command.args_of("ssh"), ["build-box"]);
+        assert_eq!(command.stdin_is_terminal, stdin_is_terminal, "{input:?}");
+        h.io.kill();
+        h.exited
+            .recv_timeout(Duration::from_secs(5))
+            .expect("exited");
+        assert_eq!(h.io.foreground_command(), None, "the process has ended");
+    }
+}
+
 #[test]
 fn foreground_pid_follows_child() {
     // `exec` keeps the pid, so the printed `$$` is the shell's real pid.

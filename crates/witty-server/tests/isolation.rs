@@ -75,6 +75,9 @@ impl TerminalIo for PanickingIo {
     fn foreground_pid(&self) -> Option<u32> {
         self.inner.foreground_pid()
     }
+    fn foreground_command(&self) -> Option<witty_core::ForegroundCommand> {
+        self.inner.foreground_command()
+    }
     fn shell_pid(&self) -> u32 {
         self.inner.shell_pid()
     }

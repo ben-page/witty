@@ -46,11 +46,11 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use parking_lot::Mutex;
 use portable_pty::{Child, PtySize, native_pty_system};
-use witty_core::TerminalId;
+use witty_core::{ForegroundCommand, TerminalId};
 use witty_platform::{
     ProcessHandle, ProcessScopes, ScopeLabel, Signal, Waker, Writable, dup_master_fd,
-    poll_writable_or_woken, proc_cwd, process_name, pty_foreground_group, set_nonblocking,
-    set_pty_size, shares_mounts, spawn_placed,
+    foreground_command, poll_writable_or_woken, proc_cwd, process_name, pty_foreground_group,
+    set_nonblocking, set_pty_size, shares_mounts, spawn_placed,
 };
 use witty_term::TermState;
 use witty_term::ports::{
@@ -543,6 +543,10 @@ impl TerminalIo for TerminalHandle {
         !self.pidfd.has_exited()
             && process_name(self.child_pid)
                 .is_some_and(|name| !shell_name::is_shell(&name, self.started_as.as_deref()))
+    }
+
+    fn foreground_command(&self) -> Option<ForegroundCommand> {
+        self.foreground_pid().and_then(foreground_command)
     }
 
     fn cwd(&self) -> Option<String> {

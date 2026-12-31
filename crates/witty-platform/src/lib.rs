@@ -160,6 +160,8 @@ pub use unix::files::{
 #[cfg(unix)]
 pub use unix::find::{ChildFolders, child_folders_holding, nested_files};
 #[cfg(all(unix, target_os = "linux"))]
+pub use unix::foreground::foreground_command;
+#[cfg(all(unix, target_os = "linux"))]
 pub use unix::ipc::listener_from_fd;
 #[cfg(unix)]
 pub use unix::ipc::{

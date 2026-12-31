@@ -7,7 +7,7 @@ use std::time::Instant;
 
 #[cfg(unix)]
 use crossbeam_channel::Receiver;
-use witty_core::TerminalId;
+use witty_core::{ForegroundCommand, TerminalId};
 
 use super::SharedTerm;
 use crate::{TermEvent, TermState};
@@ -205,6 +205,18 @@ pub trait TerminalIo: Send + Sync {
     /// `/proc` read; does not block. The default is `false`.
     fn shell_replaced(&self) -> bool {
         false
+    }
+    /// The name and arguments of the process [`foreground_pid`](Self::foreground_pid) names, asked for now, and
+    /// whether its standard input is this terminal. `None` once the process this terminal started has exited, or when
+    /// the OS does not say. A shell starts a program in two steps, so just after the start this can still be the
+    /// shell's.
+    ///
+    /// Costs a [`foreground_pid`](Self::foreground_pid), three small `/proc` reads of that one process and one look at
+    /// its standard input, and copies the arguments: ask when the foreground changed, not on every poll. Does not
+    /// block. An argument can hold a password: never log one. The default is `None`. A wrapper must forward this call,
+    /// or its terminal is never named after an ssh host.
+    fn foreground_command(&self) -> Option<ForegroundCommand> {
+        None
     }
     /// The shell's current working folder as the OS reports it, for when the
     /// shell does not report it itself (OSC 7). `None` if unknown: the
