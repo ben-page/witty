@@ -522,6 +522,11 @@ reason = "reads SGR 21 as bold off, so the cell has no double underline"
 
 [[failure]]
 engine = "alacritty"
+case = "sgr_color_with_an_omitted_component_is_ignored"
+reason = "reads an omitted component of a color written with ; as 0, so 48;2;;; sets black instead of changing nothing"
+
+[[failure]]
+engine = "alacritty"
 case = "sgr_mixed_separator_forms"
 reason = "does not accept the mixed 38;5:n and 38;2:r:g:b forms: the foreground stays default"
 
@@ -1036,6 +1041,11 @@ reason = "reads SGR 21 as bold off, so the cell has no double underline"
 engine = "rio"
 case = "sgr24_ends_every_underline_kind"
 reason = "reads SGR 21 as bold off, so the cell has no double underline"
+
+[[failure]]
+engine = "rio"
+case = "sgr_color_with_an_omitted_component_is_ignored"
+reason = "reads an omitted component of a color written with ; as 0, so 48;2;;; sets black instead of changing nothing"
 
 [[failure]]
 engine = "rio"

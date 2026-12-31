@@ -3,9 +3,25 @@ use crate::ops::sgr::SgrChange::{
     AddAttrs, Background, Blink as SetBlink, Foreground, RemoveAttrs, Reset,
     Underline as SetUnderline, UnderlineColor,
 };
+use crate::parser::Params;
 
+/// The changes of `groups`, each of which was written.
 fn changes(groups: &[&[u16]]) -> Vec<SgrChange> {
-    sgr_changes(groups.iter().copied()).collect()
+    sgr_changes(groups.iter().map(|values| Param::written(values))).collect()
+}
+
+/// The changes of `CSI text m`.
+fn changes_of(text: &str) -> Vec<SgrChange> {
+    let mut params = Params::new();
+    for byte in text.bytes() {
+        match byte {
+            b';' => params.separator(),
+            b':' => params.sub_separator(),
+            digit => params.digit(digit - b'0'),
+        }
+    }
+    params.finish();
+    sgr_changes(params.iter()).collect()
 }
 
 #[test]
@@ -201,4 +217,39 @@ fn truncated_colors_are_ignored() {
     assert_eq!(changes(&[&[38], &[5]]), []);
     assert_eq!(changes(&[&[38, 2, 1, 2]]), []);
     assert_eq!(changes(&[&[38], &[2], &[1], &[2]]), []);
+}
+
+#[test]
+fn an_omitted_component_ignores_a_color_written_with_semicolons() {
+    let rgb = |r, g, b| Color::Rgb(r, g, b);
+    for ignored in [
+        "48;2;;;",
+        "48;2;255;;0",
+        "38;2;;1;1",
+        "38;2;1;1;",
+        "38;5;",
+        "58;5;",
+        "58;2;;;",
+    ] {
+        assert_eq!(changes_of(ignored), [], "{ignored}");
+        // Its own parameters are consumed, and no more.
+        let bold = format!("{ignored};1");
+        assert_eq!(changes_of(&bold), [AddAttrs(Attrs::BOLD)], "{bold}");
+        let reset = format!("{ignored};");
+        assert_eq!(changes_of(&reset), [Reset], "{reset}");
+    }
+    // A written zero is a component.
+    assert_eq!(changes_of("48;2;0;0;0"), [Background(rgb(0, 0, 0))]);
+    assert_eq!(changes_of("38;5;0"), [Foreground(Color::Indexed(0))]);
+    // So is an omitted sub-parameter, and the color space may be empty.
+    assert_eq!(changes_of("48:2::1:2:3"), [Background(rgb(1, 2, 3))]);
+    assert_eq!(changes_of("48:2::1::3"), [Background(rgb(1, 0, 3))]);
+    assert_eq!(changes_of("38:5:"), [Foreground(Color::Indexed(0))]);
+    assert_eq!(changes_of("38;5:"), [Foreground(Color::Indexed(0))]);
+    // Elsewhere an omitted parameter is still a reset.
+    assert_eq!(changes_of(""), [Reset]);
+    assert_eq!(
+        changes_of("1;;3"),
+        [AddAttrs(Attrs::BOLD), Reset, AddAttrs(Attrs::ITALIC)]
+    );
 }

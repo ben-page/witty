@@ -29,9 +29,7 @@ pub(super) fn set_keypad(ctx: &mut Ctx<'_>, keypad: Keypad) {
 }
 
 fn numbers<'a>(seq: &'a Sequence<'_>) -> impl Iterator<Item = u16> + 'a {
-    seq.params
-        .iter()
-        .map(|group| group.first().copied().unwrap_or(0))
+    seq.params.iter().map(|param| param.given().unwrap_or(0))
 }
 
 /// Runs the hook of `mode`, which stores the flag or declines to; a mode that is only a flag has no hook, and its

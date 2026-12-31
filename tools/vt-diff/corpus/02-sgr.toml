@@ -258,6 +258,49 @@ cells = [
 ]
 
 [[case]]
+name = "sgr_color_with_an_omitted_component_is_ignored"
+covers = ["`SGR 38;5;n`", "`SGR 38;2;r;g;b`", "`SGR 48;2;r;g;b`", "`SGR 48;5;n`"]
+size = [10, 1]
+steps = [
+  { bytes = '\e[31;44m\e[48;2;;;mA\e[48;2;255;;0mB\e[38;5;mC\e[38;2;1;2;mD\e[48;5;;3mE' },
+  { bytes = '\e[38;2;0;0;0mF\e[48;5;0mG\e[48;2;;;;mH' },
+]
+principle = 1
+sources = [
+  "xterm charproc.c, case CASE_ESC_SEMI (line 3915): 'parms.is_sub[nparam] = 0; SetParam(nparam++, DEFAULT);', with '#define DEFAULT -1' (line 176)",
+  "xterm charproc.c, parse_extended_colors() (line 2180): 'next = item + need; for (n = 0; n < need && n < 3; ++n) { values[n] = GetParam(item + 1 + n); }'",
+  "xterm charproc.c, parse_extended_colors(), direct color (line 2198): 'if ((values[0] >= 0 && values[0] < 256) && (values[1] >= 0 && values[1] < 256) && (values[2] >= 0 && values[2] < 256)) {'",
+  "xterm ptyx.h, okIndexedColor (line 1579): '#define okIndexedColor(n) ((n) >= 0 && (n) < NUM_ANSI_COLORS)'",
+]
+[case.expect]
+cells = [
+  { row = 0, col = 0, fg = "1", bg = "4" },
+  { row = 0, col = 1, fg = "1", bg = "4" },
+  { row = 0, col = 2, fg = "1", bg = "4" },
+  { row = 0, col = 3, fg = "1", bg = "4" },
+  { row = 0, col = 4, attrs = ["italic"], fg = "1", bg = "4" },
+  { row = 0, col = 5, attrs = ["italic"], fg = "#000000", bg = "4" },
+  { row = 0, col = 6, attrs = ["italic"], fg = "#000000", bg = "0" },
+  { row = 0, col = 7, attrs = [], fg = "default", bg = "default" },
+]
+
+[[case]]
+name = "sgr_color_with_an_omitted_sub_parameter_reads_zero"
+covers = ["`SGR 48:2::r:g:b`", "`SGR 38:5:n`"]
+size = [10, 1]
+steps = [ { bytes = '\e[31;44m\e[48:2::1::3mA\e[38:5:mB' } ]
+principle = 1
+sources = [
+  "xterm charproc.c, case CASE_ESC_COLON (line 3930): 'parms.is_sub[nparam] = 1 + parms.is_sub[nparam - 1]; parms.params[nparam] = 0; ++nparam;'",
+  "xterm charproc.c, parse_extended_colors(), colorspace id (line 2168): 'values[n] = get_subparam(base, 2 + n + (have > 4));'",
+]
+[case.expect]
+cells = [
+  { row = 0, col = 0, fg = "1", bg = "#010003" },
+  { row = 0, col = 1, fg = "0", bg = "#010003" },
+]
+
+[[case]]
 name = "sgr_truecolor_all_forms"
 covers = [
   "`SGR 38;2;r;g;b`", "`SGR 38:2:cs:r:g:b`", "`SGR 38:2::r:g:b`", "`SGR 38:2:r:g:b`",

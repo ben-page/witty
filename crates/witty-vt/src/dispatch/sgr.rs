@@ -4,6 +4,7 @@ use std::iter::FusedIterator;
 
 use crate::grid::{Attrs, Blink, Color, Underline};
 use crate::ops::sgr::SgrChange;
+use crate::parser::Param;
 
 /// Decodes SGR parameter `groups`, each a parameter with its sub-parameters (`38:2::1:2:3` is one group), into the
 /// changes they make to the pen, lazily and without allocating. No groups are one [`SgrChange::Reset`].
@@ -12,7 +13,7 @@ use crate::ops::sgr::SgrChange;
 /// which is only correct for an iterator that keeps returning `None`.
 pub(super) fn sgr_changes<'p, I>(groups: I) -> SgrChanges<I::IntoIter>
 where
-    I: IntoIterator<Item = &'p [u16]>,
+    I: IntoIterator<Item = Param<'p>>,
     I::IntoIter: FusedIterator,
 {
     SgrChanges {
@@ -31,7 +32,7 @@ pub(super) struct SgrChanges<I: FusedIterator> {
 
 impl<'p, I> Iterator for SgrChanges<I>
 where
-    I: FusedIterator<Item = &'p [u16]>,
+    I: FusedIterator<Item = Param<'p>>,
 {
     type Item = SgrChange;
 
@@ -51,7 +52,8 @@ where
 }
 
 /// Decodes one `group`; 38, 48 and 58 in the `;` form take their color from `rest`. An empty group reads as 0.
-fn decode<'p>(group: &[u16], rest: &mut impl Iterator<Item = &'p [u16]>) -> Option<SgrChange> {
+fn decode<'p>(group: Param<'p>, rest: &mut impl Iterator<Item = Param<'p>>) -> Option<SgrChange> {
+    let group = group.values();
     let code = group.first().copied().unwrap_or(0);
     let has_sub_parameters = group.len() > 1;
     if has_sub_parameters && !matches!(code, 4 | 38 | 48 | 58) {
@@ -115,20 +117,24 @@ fn underline_kind(kind: u16) -> Option<Underline> {
 
 /// Reads the color after SGR 38, 48 or 58. `group` is the group holding that code; `rest` supplies the following
 /// groups when the color is written with `;` instead of `:`. `None` ignores the color; its groups stay consumed.
-fn extended_color<'p>(group: &[u16], rest: &mut impl Iterator<Item = &'p [u16]>) -> Option<Color> {
+///
+/// An omitted component makes a color written with `;` invalid (`48;2;;;`). As a sub-parameter it is 0 (`48:2::1::3`).
+/// Both are xterm's.
+fn extended_color<'p>(group: &[u16], rest: &mut impl Iterator<Item = Param<'p>>) -> Option<Color> {
     if let [_, spec @ ..] = group
         && !spec.is_empty()
     {
         return color_from_values(spec);
     }
-    let next = rest.next()?;
+    let next = rest.next()?.values();
     if next.len() > 1 {
         return color_from_values(next);
     }
     match next.first().copied().unwrap_or(0) {
-        5 => indexed(rest.next()?.first().copied().unwrap_or(0)),
+        5 => indexed(rest.next()?.given()?),
         2 => {
-            let mut component = || rest.next().map(|g| g.first().copied().unwrap_or(0));
+            // All three are taken before any is judged.
+            let mut component = || rest.next().and_then(Param::given);
             let (r, g, b) = (component(), component(), component());
             rgb(r?, g?, b?)
         }

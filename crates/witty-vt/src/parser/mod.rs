@@ -5,7 +5,7 @@ mod params;
 mod table;
 mod utf8;
 
-pub(crate) use params::Params;
+pub(crate) use params::{Param, Params};
 
 use utf8::{Utf8, Utf8Step};
 

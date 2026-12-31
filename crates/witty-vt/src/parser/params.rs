@@ -31,6 +31,8 @@ pub(crate) struct Params {
     values: [u16; MAX_PARAMS],
     /// Bit `i` is set when value `i` begins a parameter (not a sub-parameter).
     starts: u32,
+    /// Bit `i` is set when value `i` was written, if only as `0`; an omitted one is stored as 0.
+    given: u32,
     len: u8,
     open: Open,
     /// Whether the next value begins a parameter.
@@ -45,6 +47,7 @@ impl Params {
         Self {
             values: [0; MAX_PARAMS],
             starts: 0,
+            given: 0,
             len: 0,
             open: Open::Closed,
             next_starts: true,
@@ -63,6 +66,7 @@ impl Params {
             self.open_value();
         }
         if self.open == Open::Stored {
+            self.given |= 1 << (self.len - 1);
             let slot = &mut self.values[usize::from(self.len) - 1];
             let next = u32::from(*slot) * 10 + u32::from(digit);
             *slot = u16::try_from(next).unwrap_or(MAX_VALUE);
@@ -102,6 +106,11 @@ impl Params {
     /// Parameter `i` with its sub-parameters: `38:2::1:2:3` is `[38, 2, 0, 1, 2, 3]`.
     #[must_use]
     pub(crate) fn get(&self, i: usize) -> Option<&[u16]> {
+        self.param(i).map(|param| param.values)
+    }
+
+    /// Parameter `i` with its sub-parameters, and whether it was written.
+    fn param(&self, i: usize) -> Option<Param<'_>> {
         if i >= self.len() {
             return None;
         }
@@ -111,7 +120,10 @@ impl Params {
         } else {
             usize::from(self.len)
         };
-        Some(&self.values[begin..end])
+        Some(Param {
+            values: &self.values[begin..end],
+            given: self.given & (1 << begin) != 0,
+        })
     }
 
     /// The first value of parameter `i`; 0 if it is missing or empty.
@@ -130,20 +142,23 @@ impl Params {
     }
 
     /// Every parameter with its sub-parameters.
-    pub(crate) fn iter(&self) -> impl FusedIterator<Item = &[u16]> {
-        (0..self.len()).filter_map(|i| self.get(i))
+    pub(crate) fn iter(&self) -> impl FusedIterator<Item = Param<'_>> {
+        (0..self.len()).filter_map(|i| self.param(i))
     }
 
     /// Appends the parameter bytes that, read into fresh parameters, leave them in this state: each value in decimal
-    /// (a saturated one as 65535, which saturates the same), `;` before a parameter and `:` before a sub-parameter;
-    /// then the separator that ended the input if no value has started since, or that separator and a digit if the
-    /// value started since did not fit. Finished parameters write their values alone, which finish the same.
+    /// (a saturated one as 65535, which saturates the same; an omitted one as nothing), `;` before a parameter and
+    /// `:` before a sub-parameter; then the separator that ended the input if no value has started since, or that
+    /// separator and a digit if the value started since did not fit. Finished parameters write their values alone,
+    /// which finish the same.
     pub(crate) fn pending_bytes(&self, out: &mut Vec<u8>) {
         for (i, &value) in self.values[..usize::from(self.len)].iter().enumerate() {
             if i > 0 {
                 out.push(separator_byte(self.starts & (1 << i) != 0));
             }
-            push_decimal(out, u32::from(value));
+            if self.given & (1 << i) != 0 {
+                push_decimal(out, u32::from(value));
+            }
         }
         match self.open {
             Open::Closed if self.dangling => out.push(separator_byte(self.next_starts)),
@@ -179,6 +194,36 @@ impl Params {
 impl Default for Params {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// One parameter with its sub-parameters.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Param<'p> {
+    values: &'p [u16],
+    given: bool,
+}
+
+impl<'p> Param<'p> {
+    /// A parameter that was written, with these sub-parameters.
+    #[cfg(test)]
+    pub(crate) const fn written(values: &'p [u16]) -> Self {
+        Self {
+            values,
+            given: true,
+        }
+    }
+
+    /// The parameter and its sub-parameters, an omitted one as 0.
+    #[must_use]
+    pub(crate) const fn values(self) -> &'p [u16] {
+        self.values
+    }
+
+    /// The parameter without its sub-parameters; `None` when it is omitted, as the second one of `5;;1` is.
+    #[must_use]
+    pub(crate) fn given(self) -> Option<u16> {
+        self.values.first().copied().filter(|_| self.given)
     }
 }
 
@@ -248,6 +293,16 @@ mod tests {
     }
 
     #[test]
+    fn an_omitted_value_is_told_from_a_written_zero() {
+        let given = |text: &str| parse(text).iter().map(Param::given).collect::<Vec<_>>();
+        assert_eq!(given("48;2;;0;"), [Some(48), Some(2), None, Some(0), None]);
+        assert_eq!(given(";1:2;:3;4:"), [None, Some(1), None, Some(4)]);
+        // The last values that are kept.
+        let last = given(&format!("{}7;8", ";".repeat(31)));
+        assert_eq!((last.len(), last[30], last[31]), (32, None, Some(7)));
+    }
+
+    #[test]
     fn values_saturate_at_65535() {
         let params = parse(&"9".repeat(38));
         assert_eq!(params.value(0), 65535);
@@ -287,6 +342,8 @@ mod tests {
             ";;".into(),
             "38:2::1:2".into(),
             "38:2::1:".into(),
+            "38;2;;0;".into(),
+            "48;5;".into(),
             "4:".into(),
             "1;2:3;".into(),
             "99999".into(),
@@ -297,6 +354,8 @@ mod tests {
             format!("{full};;"),
             format!("{full}5:"),
             "1:".repeat(MAX_PARAMS + 3),
+            ";".repeat(MAX_PARAMS - 1),
+            ";".repeat(MAX_PARAMS + 3),
         ];
         for text in inputs {
             let mut params = read(text.as_bytes());
@@ -314,7 +373,12 @@ mod tests {
             // (which separator came last is not kept: finished parameters read no more).
             let mut rewritten = read(&pending(&params));
             rewritten.finish();
-            assert!(rewritten.iter().eq(params.iter()), "{text}, rewritten");
+            let read_back = |p: &Params| format!("{:?}", p.iter().collect::<Vec<_>>());
+            assert_eq!(
+                read_back(&rewritten),
+                read_back(&params),
+                "{text}, rewritten"
+            );
         }
     }
 

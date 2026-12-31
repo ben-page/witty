@@ -27,7 +27,7 @@ impl Header {
     fn of(seq: &Sequence<'_>) -> Self {
         Self {
             marker: seq.marker.map(char::from),
-            params: seq.params.iter().map(<[u16]>::to_vec).collect(),
+            params: seq.params.iter().map(|p| p.values().to_vec()).collect(),
             intermediates: seq.intermediates.iter().copied().map(char::from).collect(),
             final_byte: char::from(seq.final_byte),
         }
