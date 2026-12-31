@@ -1,401 +1,23 @@
 //! Turning messages between agents on and off: the question, the agent's own commands, its settings file, and what the
 //! host remembers.
 
-use std::collections::HashMap;
+mod check;
+mod rig;
+mod slow_settings;
+mod stops;
+mod vendors;
+
 use std::fs;
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
-use crossbeam_channel::{Receiver, Sender, unbounded};
-use witty_agents::{
-    AgentCmd, ClaudeCodeAdapter, ClaudeConfig, CodexAdapter, CommandRunner, HostMessaging, Talk,
-};
-use witty_core::{
-    AdapterId, AgentAdapter, AgentEvent, AskedIn, ConsentChoiceCore, ConsentState,
-    ForegroundProcess, GlobalIntegration, TerminalId, WindowId, shell_line,
-};
+use witty_agents::{AgentCmd, CodexAdapter, HostMessaging};
+use witty_core::{AgentEvent, AskedIn, ConsentChoiceCore, ConsentState, TerminalId};
 
+use self::rig::*;
+use self::vendors::*;
 use crate::support::*;
 use crate::wake::start_messaging;
-
-const EXE: &str = "/opt/witty/witty-server";
-const CLAUDE_ADD: &str =
-    "claude mcp add --scope user witty -- /opt/witty/witty-server mcp claude-code";
-const CLAUDE_CHECK: &str = "claude mcp get witty";
-const CLAUDE_REMOVE: &str = "claude mcp remove --scope user witty";
-const CODEX_ADD: &str = "codex mcp add witty -- /opt/witty/witty-server mcp codex";
-const CODEX_CHECK: &str = "codex mcp get witty --json";
-const CODEX_REMOVE: &str = "codex mcp remove witty";
-const CODEX_RELOAD: &str = "codex app-server proxy";
-
-/// A program of the user's own under Witty's name.
-const USERS_OWN: &str = "npx witty-mcp";
-
-/// Both agents' commands, as far as Witty uses them: each has one entry named `witty`, or none.
-#[derive(Default)]
-struct Vendors {
-    /// The entry's command line, by the program that has it.
-    entries: HashMap<String, String>,
-    /// What ran, in order, with whether Claude's settings had the waiting hook just then.
-    ran: Vec<(String, bool)>,
-    /// The environment of the last command.
-    env: Vec<(String, String)>,
-    /// The commands that fail, with why. They do nothing.
-    broken: HashMap<String, String>,
-}
-
-/// Where each command is told, and where the word comes from.
-type Gate = (Sender<String>, Receiver<()>);
-
-/// Runs the commands of [`Vendors`]. No real program is ever run.
-#[derive(Clone)]
-struct Fakes {
-    vendors: Arc<Mutex<Vendors>>,
-    settings: PathBuf,
-    /// Tells each command, and waits for a word before it goes on, once there is someone to give it.
-    gate: Arc<Mutex<Option<Gate>>>,
-}
-
-impl Fakes {
-    fn note(&self, argv: &[String], env: &[(String, String)]) -> Result<String, String> {
-        let line = shell_line(argv);
-        let gate = self.gate.lock().unwrap().clone();
-        if let Some((started, go)) = gate {
-            let _ = started.send(line.clone());
-            let _ = go.recv();
-        }
-        let hooked = fs::read_to_string(&self.settings).is_ok_and(|s| s.contains("--wait;"));
-        let mut v = self.vendors.lock().unwrap();
-        v.ran.push((line.clone(), hooked));
-        v.env = env.to_vec();
-        v.broken.get(&line).cloned().map_or(Ok(line), Err)
-    }
-}
-
-impl CommandRunner for Fakes {
-    fn run(
-        &self,
-        argv: &[String],
-        env: &[(String, String)],
-        _: Duration,
-    ) -> Result<String, String> {
-        self.note(argv, env)?;
-        let mut v = self.vendors.lock().unwrap();
-        let words: Vec<&str> = argv.iter().map(String::as_str).collect();
-        match words.as_slice() {
-            [program, "mcp", "add", .., "--", exe, mcp, id] => {
-                v.entries
-                    .insert((*program).into(), format!("{exe} {mcp} {id}"));
-            }
-            [program, "mcp", "remove", .., "witty"] => {
-                v.entries.remove(*program).ok_or("no such server")?;
-            }
-            _ => return Err(format!("not a command of Witty's: {argv:?}")),
-        }
-        Ok(String::new())
-    }
-
-    fn ask(
-        &self,
-        argv: &[String],
-        env: &[(String, String)],
-        _: Duration,
-    ) -> Result<Option<String>, String> {
-        let line = self.note(argv, env)?;
-        let v = self.vendors.lock().unwrap();
-        let entry = |program: &str| {
-            let (command, words) = v.entries.get(program)?.split_once(' ')?;
-            Some((command.to_owned(), words.to_owned()))
-        };
-        Ok(match line.as_str() {
-            CLAUDE_CHECK => entry("claude").map(|(command, words)| {
-                format!("witty:\n  Scope: User config\n  Type: stdio\n  Command: {command}\n  Args: {words}\n")
-            }),
-            CODEX_CHECK => entry("codex").map(|(command, words)| {
-                let words: Vec<&str> = words.split(' ').collect();
-                let transport = serde_json::json!({"type": "stdio", "command": command, "args": words, "env": null});
-                serde_json::json!({"name": "witty", "transport": transport}).to_string()
-            }),
-            _ => return Err(format!("not a question of Witty's: {argv:?}")),
-        })
-    }
-
-    fn talk(
-        &self,
-        argv: &[String],
-        env: &[(String, String)],
-        _: Duration,
-        talk: &mut dyn Talk,
-    ) -> Result<(), String> {
-        assert_eq!(self.note(argv, env)?, CODEX_RELOAD);
-        assert!(talk.start().starts_with(b"GET / HTTP/1.1\r\n"));
-        Ok(())
-    }
-}
-
-/// A host that knows both kinds, with their configuration in a folder of its own.
-struct Rig {
-    host: Host,
-    procs: FakeProcs,
-    fakes: Fakes,
-    answers: MemAnswers,
-    hooks: MemStore,
-    dir: tempfile::TempDir,
-}
-
-/// The activity hook was refused, so that no question about it comes between.
-fn no_hooks() -> MemStore {
-    let never = |id| (AdapterId::new(id).unwrap(), ConsentState::Never);
-    MemStore(Arc::new(Mutex::new(vec![
-        never("claude-code"),
-        never("codex"),
-    ])))
-}
-
-fn rig() -> Rig {
-    rig_with(&[], no_hooks())
-}
-
-/// `answers` about messages and `hooks` about the activity hooks are stored.
-fn rig_with(answers: &[(&str, ConsentState)], hooks: MemStore) -> Rig {
-    let dir = tempfile::tempdir().unwrap();
-    let procs = procs("bash");
-    procs.set_clock("boot", 1000);
-    let fakes = Fakes {
-        vendors: Arc::default(),
-        settings: dir.path().join("settings.json"),
-        gate: Arc::default(),
-    };
-    let answers = MemAnswers::with(answers);
-    let host = started(&dir, &procs, &fakes, &answers, &hooks);
-    Rig {
-        host,
-        procs,
-        fakes,
-        answers,
-        hooks,
-        dir,
-    }
-}
-
-fn started(
-    dir: &tempfile::TempDir,
-    procs: &FakeProcs,
-    fakes: &Fakes,
-    answers: &MemAnswers,
-    hooks: &MemStore,
-) -> Host {
-    let hook: Vec<String> = vec![EXE.into(), "hook".into()];
-    let claude = ClaudeCodeAdapter::new(ClaudeConfig {
-        config_dir: dir.path().into(),
-        hook_command: hook.clone(),
-    });
-    let codex = CodexAdapter::new(Some(dir.path().into())).with_hook_command(hook);
-    let adapters: Vec<Arc<dyn AgentAdapter>> = vec![Arc::new(claude), Arc::new(codex)];
-    let env = [
-        ("PATH", "/server/bin"),
-        ("CLAUDE_CONFIG_DIR", dir.path().to_str().unwrap()),
-        ("CODEX_HOME", ""),
-        ("WITTY_TERMINAL_ID", "7"),
-    ];
-    let messaging = HostMessaging {
-        consent: Box::new(answers.clone()),
-        runner: Arc::new(fakes.clone()),
-        env: env.map(|(k, v)| (k.to_owned(), v.to_owned())).to_vec(),
-        ..HostMessaging::off()
-    };
-    let mut cfg = SHORT;
-    cfg.save_retry = Duration::from_millis(20);
-    let mut host = start_messaging(adapters, messaging, procs.clone(), cfg, hooks);
-    host.barrier();
-    host
-}
-
-/// A question as the host put it.
-#[derive(Debug)]
-struct Asked {
-    ask: AskedIn,
-    adapter: String,
-    number: u64,
-    command: String,
-    settings: Option<GlobalIntegration>,
-}
-
-fn is_asked(ev: &AgentEvent) -> bool {
-    matches!(ev, AgentEvent::MessagesConsentNeeded { .. })
-}
-
-fn asked(ev: AgentEvent) -> Asked {
-    let AgentEvent::MessagesConsentNeeded {
-        ask,
-        adapter,
-        question,
-        command,
-        settings,
-        ..
-    } = ev
-    else {
-        panic!("not a question: {ev:?}")
-    };
-    Asked {
-        ask,
-        adapter: adapter.to_string(),
-        number: question,
-        command,
-        settings,
-    }
-}
-
-fn window() -> WindowId {
-    WindowId::from(3)
-}
-
-fn id(adapter: &str) -> AdapterId {
-    AdapterId::new(adapter).unwrap()
-}
-
-fn is_on(ev: &AgentEvent) -> bool {
-    matches!(ev, AgentEvent::Messaging { on: true, .. })
-}
-
-fn notices(seen: &[AgentEvent]) -> Vec<&str> {
-    let text = seen.iter().filter_map(|e| match e {
-        AgentEvent::Notice(text) => Some(text.as_str()),
-        _ => None,
-    });
-    text.collect()
-}
-
-fn restarts(seen: &[AgentEvent]) -> Vec<(u64, bool)> {
-    let told = seen.iter().filter_map(|e| match e {
-        AgentEvent::NeedsRestart { terminal, needed } => Some((terminal.get(), *needed)),
-        _ => None,
-    });
-    told.collect()
-}
-
-impl Rig {
-    /// Clicks the switch of `adapter`, and gives the question that comes.
-    fn ask(&self, adapter: &str) -> Asked {
-        self.click(adapter);
-        asked(self.host.expect("a question about messages", is_asked))
-    }
-
-    fn click(&self, adapter: &str) {
-        self.host.send(AgentCmd::AskMessages {
-            adapter: id(adapter),
-            window: window(),
-        });
-    }
-
-    fn answer(&self, q: &Asked, choice: ConsentChoiceCore) {
-        self.host.send(AgentCmd::MessagesConsent {
-            adapter: id(&q.adapter),
-            question: q.number,
-            choice,
-        });
-    }
-
-    fn turn_off(&self, adapter: &str) {
-        self.host.send(AgentCmd::TurnMessagesOff {
-            adapter: id(adapter),
-        });
-    }
-
-    /// Turns messages on for `adapter`, and gives what the host told until they were.
-    fn turn_on(&self, adapter: &str) -> Vec<AgentEvent> {
-        let q = self.ask(adapter);
-        self.answer(&q, ConsentChoiceCore::Add);
-        self.host.collect_until("messages on", is_on)
-    }
-
-    /// Agent `name` runs in front of terminal `n` since `ticks`.
-    fn agent(&self, n: u64, name: &str, ticks: u64) {
-        let pid = 9000 + u32::try_from(n).unwrap();
-        self.agent_is(
-            n,
-            ForegroundProcess {
-                start_ticks: ticks,
-                ..process(pid, name)
-            },
-        );
-    }
-
-    fn agent_is(&self, n: u64, p: ForegroundProcess) {
-        let pid = Some(p.pid);
-        self.procs.put(p);
-        self.host.send(AgentCmd::TerminalStarted {
-            terminal: t(n),
-            cwd: None,
-            profile_adapter: None,
-        });
-        self.host.send(AgentCmd::Foreground {
-            terminal: t(n),
-            pid,
-            shell: false,
-        });
-    }
-
-    fn vendors(&self) -> std::sync::MutexGuard<'_, Vendors> {
-        self.fakes.vendors.lock().unwrap()
-    }
-
-    /// `program`'s entry named `witty` runs `command`.
-    fn has_entry(&self, program: &str, command: &str) {
-        self.vendors()
-            .entries
-            .insert(program.into(), command.into());
-    }
-
-    fn entry(&self, program: &str) -> Option<String> {
-        self.vendors().entries.get(program).cloned()
-    }
-
-    fn breaks(&self, command: &str, why: &str) {
-        self.vendors().broken.insert(command.into(), why.into());
-    }
-
-    /// The commands that ran since the last call.
-    fn ran(&self) -> Vec<String> {
-        let ran = std::mem::take(&mut self.vendors().ran);
-        ran.into_iter().map(|(line, _)| line).collect()
-    }
-
-    fn settings(&self) -> Option<String> {
-        fs::read_to_string(&self.fakes.settings).ok()
-    }
-
-    /// Waits until `is` holds of what the threads change.
-    fn until(&self, what: &str, is: impl Fn(&Self) -> bool) {
-        let deadline = std::time::Instant::now() + WAIT;
-        while !is(self) {
-            assert!(std::time::Instant::now() < deadline, "not in time: {what}");
-            std::thread::sleep(Duration::from_millis(2));
-        }
-    }
-
-    /// Holds up every command from now on: each is told, and goes on with a word.
-    fn hold(&self) -> (Receiver<String>, Sender<()>) {
-        let (started, told) = unbounded();
-        let (go, wait) = unbounded();
-        *self.fakes.gate.lock().unwrap() = Some((started, wait));
-        (told, go)
-    }
-
-    /// The host ends, and another one starts with what is stored.
-    fn restart(&mut self) {
-        self.host.barrier();
-        let next = started(
-            &self.dir,
-            &self.procs,
-            &self.fakes,
-            &self.answers,
-            &self.hooks,
-        );
-        self.host = next;
-    }
-}
 
 #[test]
 fn add_runs_the_command_checks_it_then_writes_the_settings() {
@@ -575,6 +197,68 @@ fn a_stale_entry_of_wittys_is_replaced() {
     assert_eq!(r.ran(), [CODEX_CHECK, CODEX_RELOAD]);
 }
 
+/// The older entry was removed for the new one, and does not come back.
+#[test]
+fn a_failed_replacement_says_that_the_older_entry_is_gone() {
+    let r = rig();
+    r.has_entry("codex", "/old/witty-server mcp codex");
+    r.breaks_after(CODEX_ADD, 0, Ok(said(1, "", "Error: the disk is full\n")));
+    let told = r.turn_on_in_vain("codex");
+    assert!(told.contains("codex: the disk is full"), "{told}");
+    assert!(told.contains("Witty's own older entry is gone"), "{told}");
+    assert_eq!(r.entry("codex"), None);
+    // Not where there was none.
+    let r = rig();
+    r.breaks_after(CODEX_ADD, 0, Ok(said(1, "", "Error: the disk is full\n")));
+    let told = r.turn_on_in_vain("codex");
+    assert!(!told.contains("older entry"), "{told}");
+}
+
+/// Nobody knows how far it came.
+#[test]
+fn an_internal_error_says_what_may_be_left() {
+    for (kind, _, [add, check, remove]) in KINDS {
+        let r = rig();
+        r.breaks(add, PANICS);
+        let told = r.turn_on_in_vain(kind);
+        assert!(told.contains("internal error"), "{told}");
+        assert!(told.contains(&format!("{remove}` removes it")), "{told}");
+        let settings = told.contains("settings.json may still have Witty's hook");
+        assert_eq!(settings, kind == "claude-code", "{told}");
+
+        let r = rig();
+        r.turn_on(kind);
+        r.breaks(check, PANICS);
+        let told = r.turn_off_in_part(kind);
+        assert!(told.contains("internal error"), "{told}");
+        assert!(told.contains(&format!("{remove}` removes it")), "{told}");
+    }
+}
+
+/// This Witty has no program to name, so it has no commands to run either.
+#[test]
+fn turning_off_without_a_setup_says_what_is_left() {
+    let answers = MemAnswers::with(&[("codex", ConsentState::Added)]);
+    let messaging = HostMessaging {
+        consent: Box::new(answers.clone()),
+        ..HostMessaging::off()
+    };
+    let host = start_messaging(
+        vec![Arc::new(CodexAdapter::new(None))],
+        messaging,
+        procs("bash"),
+        SHORT,
+        &no_hooks(),
+    );
+    host.send(AgentCmd::TurnMessagesOff {
+        adapter: id("codex"),
+    });
+    let told = format!("{:?}", host.expect("a notice", is_notice));
+    assert!(told.contains("Messages are off for Codex, but"), "{told}");
+    assert!(told.contains("MCP server named witty"), "{told}");
+    assert_eq!(answers.state("codex"), Some(ConsentState::Never));
+}
+
 /// A check that did not come to its end says nothing about the entry.
 #[test]
 fn nothing_is_added_when_the_check_does_not_end() {
@@ -583,7 +267,7 @@ fn nothing_is_added_when_the_check_does_not_end() {
     let q = r.ask("codex");
     r.answer(&q, ConsentChoiceCore::Add);
     let told = format!("{:?}", r.host.expect("a notice", is_notice));
-    assert!(told.contains("did not finish"), "{told}");
+    assert!(told.contains("did not finish within 30 s"), "{told}");
     assert_eq!(r.ran(), [CODEX_CHECK]);
 }
 
@@ -649,10 +333,10 @@ fn what_is_left_after_off_is_said_with_the_command_that_removes_it() {
         told.contains("Messages are off for Claude Code, but"),
         "{told}"
     );
-    assert!(
-        told.contains(&format!("`{CLAUDE_REMOVE}` removes it")),
-        "{told}"
-    );
+    // As the user has to type it.
+    let folder = r.dir.path().to_str().unwrap();
+    let command = format!("`CLAUDE_CONFIG_DIR={folder} {CLAUDE_REMOVE}` removes it");
+    assert!(told.contains(&command), "{told}");
     assert!(
         !r.settings().unwrap().contains("--wait;"),
         "the rest is gone"

@@ -5,18 +5,20 @@ use std::path::Path;
 
 use serde_json::Value;
 use witty_core::{
-    AfterSetup, AgentMessaging, AgentSessionId, CallerId, ForegroundProcess, MCP_SERVER_NAME,
-    MessagingSetup, SetupCommands, SetupEntry,
+    AfterSetup, AgentMessaging, AgentSessionId, CallerId, CommandOutput, ForegroundProcess,
+    MCP_SERVER_NAME, MessagingSetup, SetupCommands, SetupEntry,
 };
 
 use super::process::local_cli;
 use super::{ADAPTER_ID, CodexAdapter, uuid};
-use crate::mcp_entry::{McpEntry, mcp_argv};
+use crate::mcp_entry::{McpEntry, mcp_argv, says_none};
 
 /// Starts a session with a server of its own.
 const NO_DAEMON: &str = "--no-daemon";
 /// The CLI's name on `PATH`.
 const PROGRAM: &str = "codex";
+/// What its check says without an entry.
+const NO_ENTRY: &str = "No MCP server named 'witty' found";
 /// The variable that tells Witty's MCP server where Witty runs. Codex gives its MCP servers none of its own environment,
 /// so a runtime folder that is not the usual one has to be in the entry.
 const RUNTIME_VAR: &str = "XDG_RUNTIME_DIR";
@@ -77,12 +79,23 @@ impl AgentMessaging for CodexAdapter {
         })
     }
 
-    fn setup_entry(&self, output: &str) -> SetupEntry {
-        let entry: Option<Value> = serde_json::from_str(output).ok();
-        let transport = entry.as_ref().and_then(|e| e.get("transport"));
-        let text = |name: &str| transport?.get(name)?.as_str();
+    fn setup_entry(&self, output: &CommandOutput) -> SetupEntry {
+        if output.code != 0 {
+            return if says_none(output, NO_ENTRY) {
+                SetupEntry::Absent
+            } else {
+                SetupEntry::Unclear
+            };
+        }
+        let Ok(entry) = serde_json::from_str::<Value>(&output.stdout) else {
+            return SetupEntry::Unclear;
+        };
+        let Some(transport) = entry.get("transport") else {
+            return SetupEntry::Unclear;
+        };
+        let text = |name: &str| transport.get(name)?.as_str();
         let args = || -> Option<Vec<&str>> {
-            let args = transport?.get("args")?.as_array()?;
+            let args = transport.get("args")?.as_array()?;
             args.iter().map(Value::as_str).collect()
         };
         let (Some(command), Some(args), Some(exe)) =
@@ -91,6 +104,11 @@ impl AgentMessaging for CodexAdapter {
             return SetupEntry::Other;
         };
         match (McpEntry { command, args }).whose(exe, ADAPTER_ID) {
+            SetupEntry::Current | SetupEntry::Stale
+                if entry.get("enabled").and_then(Value::as_bool) == Some(false) =>
+            {
+                SetupEntry::SwitchedOff
+            }
             SetupEntry::Current if !self.has_our_env(transport) => SetupEntry::Stale,
             whose => whose,
         }
@@ -115,9 +133,8 @@ impl AgentMessaging for CodexAdapter {
 
 impl CodexAdapter {
     /// Whether an entry's environment is the one that `setup` gives it. A value that Codex hides counts as it.
-    fn has_our_env(&self, transport: Option<&Value>) -> bool {
-        let env = transport.and_then(|t| t.get("env"));
-        let env = env.and_then(Value::as_object);
+    fn has_our_env(&self, transport: &Value) -> bool {
+        let env = transport.get("env").and_then(Value::as_object);
         let hidden = |v: &str| !v.is_empty() && v.chars().all(|c| c == '*');
         match &self.runtime_dir {
             None => env.is_none_or(serde_json::Map::is_empty),
@@ -193,7 +210,7 @@ mod tests {
             ("null", SetupEntry::Stale),
         ] {
             let shown = entry(EXE, r#"["mcp","codex"]"#, env);
-            assert_eq!(adapter.setup_entry(&shown), whose, "{env}");
+            assert_eq!(adapter.setup_entry(&found(&shown)), whose, "{env}");
         }
     }
 
@@ -203,6 +220,13 @@ mod tests {
             r#"{{"name":"witty","enabled":true,"disabled_reason":null,"transport":{{"type":"stdio","command":"{command}",
             "args":{args},"env":{env},"env_vars":[],"cwd":null}},"startup_timeout_sec":null}}"#
         )
+    }
+
+    fn found(stdout: &str) -> CommandOutput {
+        CommandOutput {
+            stdout: stdout.to_owned(),
+            ..CommandOutput::default()
+        }
     }
 
     #[test]
@@ -220,10 +244,51 @@ mod tests {
             ("npx", ours, "null", SetupEntry::Other),
         ] {
             let shown = entry(command, args, env);
-            assert_eq!(adapter().setup_entry(&shown), whose, "{shown}");
+            assert_eq!(adapter().setup_entry(&found(&shown)), whose, "{shown}");
+            // Who switched it off did so for a reason.
+            let off = shown.replace(r#""enabled":true"#, r#""enabled":false"#);
+            let ours = matches!(whose, SetupEntry::Current | SetupEntry::Stale);
+            let whose = if ours { SetupEntry::SwitchedOff } else { whose };
+            assert_eq!(adapter().setup_entry(&found(&off)), whose, "{off}");
         }
         let http = r#"{"name":"witty","transport":{"type":"streamable_http","url":"https://example.com"}}"#;
-        assert_eq!(adapter().setup_entry(http), SetupEntry::Other);
+        assert_eq!(adapter().setup_entry(&found(http)), SetupEntry::Other);
+        assert_eq!(
+            adapter().setup_entry(&found("not json")),
+            SetupEntry::Unclear
+        );
+    }
+
+    /// A warning on standard error is no part of the answer.
+    #[test]
+    fn a_warning_beside_the_entry_does_not_matter() {
+        let mut shown = found(&entry(EXE, r#"["mcp","codex"]"#, "null"));
+        shown.stderr = "WARNING: an old key in config.toml\n".to_owned();
+        assert_eq!(adapter().setup_entry(&shown), SetupEntry::Current);
+    }
+
+    /// A broken configuration fails with the same code as a missing entry, and `add` would write over what it hides.
+    #[test]
+    fn only_codexs_own_words_say_that_there_is_no_entry() {
+        let none = "Error: No MCP server named 'witty' found.\n";
+        let broken = "Error: failed to load bootstrap configuration\n\nCaused by:\n    \
+            0: /p/config.toml:1:11: unclosed array, expected `]`\n";
+        let usage = "error: unexpected argument '--json' found\n";
+        for (code, stderr, entry) in [
+            (1, none, SetupEntry::Absent),
+            (2, none, SetupEntry::Unclear),
+            (1, broken, SetupEntry::Unclear),
+            (2, usage, SetupEntry::Unclear),
+            (1, "", SetupEntry::Unclear),
+            (1, "Error: witty is not configured\n", SetupEntry::Unclear),
+        ] {
+            let said = CommandOutput {
+                code,
+                stdout: String::new(),
+                stderr: stderr.to_owned(),
+            };
+            assert_eq!(adapter().setup_entry(&said), entry, "{said:?}");
+        }
     }
 
     #[test]

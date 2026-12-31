@@ -3,7 +3,7 @@
 use std::ffi::OsStr;
 use std::path::Path;
 
-use witty_core::SetupEntry;
+use witty_core::{CommandOutput, SetupEntry};
 
 /// The subcommand of `witty-server` that is the MCP server.
 const MCP: &str = "mcp";
@@ -13,6 +13,16 @@ const PROGRAM: &str = "witty-server";
 /// The command of the MCP server for `adapter`, run by the server executable `exe`.
 pub(crate) fn mcp_argv(exe: &str, adapter: &str) -> [String; 3] {
     [exe.to_owned(), MCP.to_owned(), adapter.to_owned()]
+}
+
+/// Whether a check that ended with `output` said that there is no entry, with an error that begins with `words`. A
+/// configuration that cannot be read fails with the same code, so nothing but the words tells.
+pub(crate) fn says_none(output: &CommandOutput, words: &str) -> bool {
+    let line = |l: &str| {
+        let l = l.trim_start();
+        l.strip_prefix("Error: ").unwrap_or(l).starts_with(words)
+    };
+    output.code == 1 && output.stderr.lines().any(line)
 }
 
 /// An entry of an agent's configuration, as the agent prints it.

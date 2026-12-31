@@ -5,15 +5,20 @@ mod settings;
 mod tests;
 
 use witty_core::{
-    AfterSetup, AgentMessaging, AgentSessionId, CallerId, ForegroundProcess, GlobalIntegration,
-    MCP_SERVER_NAME, MessagingSettings, MessagingSetup, SetupCommands, SetupEntry,
+    AfterSetup, AgentMessaging, AgentSessionId, CallerId, CommandOutput, ForegroundProcess,
+    GlobalIntegration, MCP_SERVER_NAME, MessagingSettings, MessagingSetup, SetupCommands,
+    SetupEntry,
 };
 
 use super::{CLAUDE_CODE_ID, ClaudeCodeAdapter, is_safe_session_id};
-use crate::mcp_entry::{McpEntry, mcp_argv};
+use crate::mcp_entry::{McpEntry, mcp_argv, says_none};
 
 /// The CLI's name on `PATH`. A running one can be a single version's file, which an update removes.
 const PROGRAM: &str = "claude";
+/// What its check says without an entry.
+const NO_ENTRY: &str = "No MCP server named \"witty\"";
+/// The scope of an entry for all of the user's projects, as its check names it.
+const USER_SCOPE: &str = "User config";
 
 /// Every Claude Code is one process in one terminal, and its hooks can wait: one that ends with a notice wakes it.
 impl AgentMessaging for ClaudeCodeAdapter {
@@ -63,15 +68,30 @@ impl AgentMessaging for ClaudeCodeAdapter {
         })
     }
 
-    /// `claude mcp get` prints a list for people to read, with a line for the command and one for its arguments.
-    fn setup_entry(&self, output: &str) -> SetupEntry {
+    /// `claude mcp get` prints a list for people to read, with a line for the scope, one for the command and one for its
+    /// arguments. It answers for the folder it runs in: an entry there hides the one for all of the user's projects,
+    /// which is the one that the commands change.
+    fn setup_entry(&self, output: &CommandOutput) -> SetupEntry {
+        if output.code != 0 {
+            return if says_none(output, NO_ENTRY) {
+                SetupEntry::Absent
+            } else {
+                SetupEntry::Unclear
+            };
+        }
         let one = |label: &str| {
             let mut found = output
+                .stdout
                 .lines()
                 .filter_map(|l| l.trim().strip_prefix(label)?.strip_prefix(':'));
             let value = found.next()?.trim();
             found.next().is_none().then_some(value)
         };
+        match one("Scope") {
+            None => return SetupEntry::Unclear,
+            Some(scope) if !scope.starts_with(USER_SCOPE) => return SetupEntry::Hidden,
+            Some(_) => {}
+        }
         let (Some(command), Some(args), Some(exe)) =
             (one("Command"), one("Args"), self.hook_argv.first())
         else {

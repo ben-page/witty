@@ -12,8 +12,8 @@ use witty_agents::{
     CommandRunner, GenericAdapter, Heard, HostMessaging, SystemRunner, Talk,
 };
 use witty_core::{
-    AdapterId, AgentAdapter, AgentEvent, AgentSessionId, CallerId, ConsentState, ForegroundProcess,
-    MESSAGE_NOTICE, MessagingAnswer, MessagingStore, StoreError, WakeId,
+    AdapterId, AgentAdapter, AgentEvent, AgentSessionId, CallerId, CommandOutput, ConsentState,
+    ForegroundProcess, MESSAGE_NOTICE, MessagingAnswer, MessagingStore, StoreError, WakeId,
 };
 
 use crate::support::*;
@@ -75,7 +75,7 @@ impl CommandRunner for Asks {
         argv: &[String],
         _: &[(String, String)],
         _: Duration,
-    ) -> Result<Option<String>, String> {
+    ) -> Result<CommandOutput, String> {
         Err(format!("a wake asks nothing: {argv:?}"))
     }
 
@@ -746,15 +746,34 @@ fn a_failure_says_in_one_short_line_why() {
     assert_eq!(missing, "codex was not found");
 }
 
-/// No answer is not a "no": who asks whether something is there must not take a command that hung for one.
+/// No answer is not a "no": who asks whether something is there must not take a command that hung for one. The two
+/// outputs stay apart, and the reason is on the second.
 #[test]
 fn a_question_tells_a_no_from_no_answer() {
     let ask = |script: &str| {
         let argv = ["/bin/sh", "-c", script].map(str::to_owned);
         SystemRunner.ask(&argv, &[], Duration::from_millis(500))
     };
-    assert_eq!(ask("echo here"), Ok(Some("here\n".to_owned())));
-    assert_eq!(ask("echo not here; exit 1"), Ok(None));
+    let said = |code, stdout: &str, stderr: &str| {
+        let (stdout, stderr) = (stdout.to_owned(), stderr.to_owned());
+        Ok(CommandOutput {
+            code,
+            stdout,
+            stderr,
+        })
+    };
+    assert_eq!(
+        ask("echo old key >&2; echo here"),
+        said(0, "here\n", "old key\n")
+    );
+    assert_eq!(
+        ask("echo so far; echo none >&2; exit 1"),
+        said(1, "so far\n", "none\n")
+    );
+    assert_eq!(
+        sh("echo so far; echo none >&2; exit 1", &[], WAIT),
+        Err("sh: none".to_owned())
+    );
     assert!(ask("kill -9 $$").is_err());
     assert!(
         ask("while :; do :; done")
@@ -764,6 +783,12 @@ fn a_question_tells_a_no_from_no_answer() {
     let missing = ["/no/such/program".to_owned()];
     let gone = SystemRunner.ask(&missing, &[], Duration::from_secs(1));
     assert_eq!(gone, Err("program was not found".to_owned()));
+}
+
+/// An agent's command can answer for the folder that it runs in, and the server can have been started in any.
+#[test]
+fn a_command_runs_in_the_root_folder() {
+    assert_eq!(sh("pwd -P", &[], WAIT), Ok("/\n".to_owned()));
 }
 
 /// Says "one", and "two" once it hears "a"; it is over with "b".

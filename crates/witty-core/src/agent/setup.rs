@@ -23,7 +23,7 @@ pub struct MessagingSetup {
 pub struct SetupCommands {
     /// Adds it.
     pub add: Vec<String>,
-    /// Prints it, or fails if there is none.
+    /// Prints it, or says that there is none. [`AgentMessaging::setup_entry`] reads the answer.
     pub check: Vec<String>,
     /// Removes it.
     pub remove: Vec<String>,
@@ -38,15 +38,35 @@ pub enum AfterSetup {
     ReloadCodex,
 }
 
-/// Whose entry [`SetupCommands::check`] printed. Witty's own runs a `witty-server` as this adapter's MCP server.
+/// What a command printed, and the code it ended with.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CommandOutput {
+    /// 0 if it succeeded.
+    pub code: i32,
+    /// Its standard output.
+    pub stdout: String,
+    /// Its standard error.
+    pub stderr: String,
+}
+
+/// What [`SetupCommands::check`] says about the entry. Witty's own runs a `witty-server` as this adapter's MCP server.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SetupEntry {
+    /// The agent said in so many words that there is none. A check that failed in any other way is
+    /// [`Unclear`](Self::Unclear).
+    Absent,
     /// The one [`SetupCommands::add`] makes.
     Current,
     /// Witty's own from another time: another path, or another environment.
     Stale,
-    /// Another's, or one that cannot be read. It is never changed.
+    /// Witty's own, and the user switched it off in the agent.
+    SwitchedOff,
+    /// Another's. It is never changed.
     Other,
+    /// One of another scope, which hides the one that the commands change.
+    Hidden,
+    /// Nothing that can be told: the check failed, or its answer cannot be read.
+    Unclear,
 }
 
 /// How agents of one kind are told that a message waits, and how they are set up for messages. Called on the agent host
@@ -73,8 +93,9 @@ pub trait AgentMessaging {
     /// What turning messages on changes. `process` is an agent of this kind that runs, if one does: only the program to
     /// run may come from it. `None` if they cannot be turned on now.
     fn setup(&self, process: Option<&ForegroundProcess>) -> Option<MessagingSetup>;
-    /// Whose entry it is that [`SetupCommands::check`] printed as `output`.
-    fn setup_entry(&self, output: &str) -> SetupEntry;
+    /// What [`SetupCommands::check`] said with `output`, whether it failed or not. Only words that are known to say that
+    /// there is no entry are [`SetupEntry::Absent`]: an entry that is overlooked could be written over.
+    fn setup_entry(&self, output: &CommandOutput) -> SetupEntry;
     /// Makes the change that [`MessagingSetup::settings`] describes. `None` for an adapter without one.
     fn settings(&self) -> Option<&dyn MessagingSettings> {
         None

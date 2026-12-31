@@ -3,9 +3,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::*;
 use crate::agent::{
-    AdapterId, AfterSetup, AgentMessaging, AgentSessionId, CallerId, ForegroundProcess,
-    GlobalIntegration, IntegrationError, MessagingSettings, MessagingSetup, SetupCommands,
-    SetupEntry,
+    AdapterId, AfterSetup, AgentMessaging, AgentSessionId, CallerId, CommandOutput,
+    ForegroundProcess, GlobalIntegration, IntegrationError, MessagingSettings, MessagingSetup,
+    SetupCommands, SetupEntry,
 };
 
 struct Quiet;
@@ -91,6 +91,8 @@ enum Flaw {
     SetupNamesTheAgent,
     /// `setup_entry` takes every entry for Witty's.
     TakesEveryEntry,
+    /// Any check that fails says that there is no entry.
+    TakesAFailureForNone,
     /// `restart` puts any session id on the command line.
     RestartTakesAnyId,
     /// What `settings` removes leaves a part behind.
@@ -243,11 +245,12 @@ impl AgentMessaging for Flawed {
             after: AfterSetup::Nothing,
         })
     }
-    fn setup_entry(&self, _: &str) -> SetupEntry {
-        if self.flaw == Flaw::TakesEveryEntry {
-            SetupEntry::Stale
-        } else {
-            SetupEntry::Other
+    fn setup_entry(&self, output: &CommandOutput) -> SetupEntry {
+        match self.flaw {
+            Flaw::TakesEveryEntry => SetupEntry::Stale,
+            Flaw::TakesAFailureForNone if output.code != 0 => SetupEntry::Absent,
+            _ if output.code != 0 => SetupEntry::Unclear,
+            _ => SetupEntry::Other,
         }
     }
     fn settings(&self) -> Option<&dyn MessagingSettings> {
@@ -488,6 +491,12 @@ fn a_setup_with_a_name_fails_conformance() {
 #[should_panic(expected = "must be left alone")]
 fn a_setup_that_takes_every_entry_fails_conformance() {
     adapter_conformance(&flawed(Flaw::TakesEveryEntry), &[]);
+}
+
+#[test]
+#[should_panic(expected = "must be left alone")]
+fn a_setup_that_takes_a_failed_check_for_none_fails_conformance() {
+    adapter_conformance(&flawed(Flaw::TakesAFailureForNone), &[]);
 }
 
 #[test]

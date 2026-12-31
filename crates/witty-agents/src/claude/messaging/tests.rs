@@ -2,7 +2,8 @@
 
 use serde_json::Value;
 use witty_core::{
-    AgentIntegration, AgentMessaging, IntegrationError, MessagingSettings, SetupEntry,
+    AgentIntegration, AgentMessaging, CommandOutput, IntegrationError, MessagingSettings,
+    SetupEntry,
 };
 
 use crate::claude::{ClaudeCodeAdapter, ClaudeConfig};
@@ -290,32 +291,43 @@ fn the_commands_are_claudes_own() {
     assert_eq!(none.setup(None), None);
 }
 
+/// What `claude mcp get witty` printed (2.1.358), for an entry of `scope` whose lines from its type on are `rest`.
+fn shown(scope: &str, rest: &str) -> CommandOutput {
+    CommandOutput {
+        stdout: format!(
+            "witty:\n  Scope: {scope}\n  Status: - Not checked (folder not trusted; run `claude` here)\n{rest}\nTo \
+             remove this server, run: claude mcp remove witty -s user\n"
+        ),
+        ..CommandOutput::default()
+    }
+}
+
+fn stdio(command: &str, args: &str) -> String {
+    format!("  Type: stdio\n  Command: {command}\n  Args: {args}\n")
+}
+
+fn failed(code: i32, stderr: &str) -> CommandOutput {
+    CommandOutput {
+        code,
+        stdout: String::new(),
+        stderr: stderr.to_owned(),
+    }
+}
+
+const USER_SCOPE: &str = "User config (available in all your projects)";
+
 #[test]
 fn only_a_witty_server_for_claude_is_wittys_entry() {
-    let shown = |command: &str, args: &str| {
-        adapter().setup_entry(&format!(
-            "witty:\n  Scope: User config (available in all your projects)\n  Status: ✓ Connected\n  \
-             Type: stdio\n  Command: {command}\n  Args: {args}\n  Environment:\n\nTo remove this server, run: \
-             claude mcp remove \"witty\" -s user\n"
-        ))
-    };
+    let exe = "/opt/witty/witty-server";
     for (command, args, whose) in [
-        (
-            "/opt/witty/witty-server",
-            "mcp claude-code",
-            SetupEntry::Current,
-        ),
+        (exe, "mcp claude-code", SetupEntry::Current),
         (
             "/old place/witty-server",
             "mcp claude-code",
             SetupEntry::Stale,
         ),
-        ("/opt/witty/witty-server", "mcp codex", SetupEntry::Other),
-        (
-            "/opt/witty/witty-server",
-            "mcp claude-code --debug",
-            SetupEntry::Other,
-        ),
+        (exe, "mcp codex", SetupEntry::Other),
+        (exe, "mcp claude-code --debug", SetupEntry::Other),
         (
             "/opt/witty/witty-server-tool",
             "mcp claude-code",
@@ -324,11 +336,58 @@ fn only_a_witty_server_for_claude_is_wittys_entry() {
         ("npx", "mcp claude-code", SetupEntry::Other),
         ("npx", "witty-server mcp claude-code", SetupEntry::Other),
     ] {
-        assert_eq!(shown(command, args), whose, "{command} {args}");
+        let entry = adapter().setup_entry(&shown(USER_SCOPE, &stdio(command, args)));
+        assert_eq!(entry, whose, "{command} {args}");
     }
-    let http =
-        "witty:\n  Scope: User config\n  Type: http\n  URL: https://example.com/witty-server\n";
-    assert_eq!(adapter().setup_entry(http), SetupEntry::Other);
+    let http = "  Type: http\n  URL: https://example.com/witty-server\n";
     let twice = "  Command: npx\n  Command: /opt/witty/witty-server\n  Args: mcp claude-code\n";
-    assert_eq!(adapter().setup_entry(twice), SetupEntry::Other);
+    for rest in [http, twice] {
+        let entry = adapter().setup_entry(&shown(USER_SCOPE, rest));
+        assert_eq!(entry, SetupEntry::Other, "{rest}");
+    }
+}
+
+/// `claude mcp get` answers for the folder it runs in, and shows an entry of the user's there in the place of the one
+/// that Witty's commands change.
+#[test]
+fn an_entry_of_another_scope_is_never_wittys() {
+    let ours = stdio("/opt/witty/witty-server", "mcp claude-code");
+    for scope in [
+        "Local config (private to you in this project)",
+        "Project config (shared via .mcp.json)",
+        "Something new",
+    ] {
+        for rest in [&ours, &stdio("/usr/bin/other", "local")] {
+            let entry = adapter().setup_entry(&shown(scope, rest));
+            assert_eq!(entry, SetupEntry::Hidden, "{scope}: {rest}");
+        }
+    }
+    let mut none = shown("", &ours);
+    none.stdout = none.stdout.replace("  Scope: \n", "");
+    assert_eq!(adapter().setup_entry(&none), SetupEntry::Unclear);
+}
+
+/// A broken configuration fails with the same code as a missing entry.
+#[test]
+fn only_claudes_own_words_say_that_there_is_no_entry() {
+    let none = "No MCP server named \"witty\". Run `claude mcp add` to add one.\n";
+    let corrupted = "\nClaude configuration file at /p/.claude.json is corrupted: JSON Parse error: Expected '}'\n\n\
+        Configuration error in /p/.claude.json: JSON Parse error: Expected '}'\n";
+    for (output, entry) in [
+        (failed(1, none), SetupEntry::Absent),
+        (
+            failed(1, &format!("(node) a warning\n{none}")),
+            SetupEntry::Absent,
+        ),
+        (failed(2, none), SetupEntry::Unclear),
+        (failed(1, corrupted), SetupEntry::Unclear),
+        (failed(1, ""), SetupEntry::Unclear),
+        (failed(1, "witty is not configured"), SetupEntry::Unclear),
+        (
+            failed(1, "No MCP server named \"witty-2\"."),
+            SetupEntry::Unclear,
+        ),
+    ] {
+        assert_eq!(adapter().setup_entry(&output), entry, "{output:?}");
+    }
 }

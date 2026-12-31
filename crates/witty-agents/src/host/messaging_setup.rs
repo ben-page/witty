@@ -1,8 +1,8 @@
 //! Turning messages on and off in an agent's configuration (ADR-0022): the agent's own commands for Witty's MCP server,
 //! and the change to its settings file. One [`Setup`] is carried out from its start to its end on a thread of its own.
 //!
-//! Only an entry of Witty's own is ever removed or replaced ([`SetupEntry`]), and a step that fails undoes the ones
-//! before it.
+//! Only an entry of Witty's own is ever removed or replaced ([`SetupEntry`]). A step that fails undoes the ones before
+//! it, and what may be left all the same is told to the user with the command that removes it.
 
 use std::cell::RefCell;
 use std::path::Path;
@@ -17,7 +17,7 @@ use witty_core::{
 use witty_platform::FileStamp;
 
 use super::Registered;
-use super::command::CommandRunner;
+use super::command::{CommandRunner, why_failed};
 use crate::codex::reload::Reload;
 use crate::guard::guarded;
 use crate::settings_write::{self, Change};
@@ -32,6 +32,8 @@ pub(super) struct Setup {
     pub(super) plan: MessagingSetup,
     /// The environment of the commands.
     pub(super) env: Vec<(String, String)>,
+    /// Those of its variables that say whose configuration the commands change.
+    pub(super) named: &'static [&'static str],
     pub(super) runner: Arc<dyn CommandRunner>,
     /// How long each command may take.
     pub(super) limit: Duration,
@@ -53,13 +55,41 @@ pub(super) enum Work {
     After,
 }
 
-/// How it ended. An error is one line for the user.
+/// How it ended. An error is for the user to read.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Ended {
     /// With the rules that are the user's own.
-    On(Result<Vec<String>, String>),
+    On(Result<Vec<String>, Failure>),
+    /// With what may be left.
     Off(Result<(), String>),
     After(Result<(), String>),
+}
+
+/// Why messages were not turned on.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Failure {
+    pub(super) why: String,
+    /// What may be left in the agent's configuration, if it is not all as it was.
+    pub(super) left: Option<String>,
+}
+
+impl Failure {
+    /// Nothing is left.
+    pub(super) fn clean(why: impl Into<String>) -> Self {
+        Self {
+            why: why.into(),
+            left: None,
+        }
+    }
+}
+
+/// What turning messages on did to the agent's entry so far.
+#[derive(Clone, Copy, Default)]
+struct Did {
+    /// It ran the command that adds it, whatever came of that.
+    added: bool,
+    /// It began to remove an older one of Witty's.
+    replaced: bool,
 }
 
 impl Setup {
@@ -71,52 +101,66 @@ impl Setup {
         }
     }
 
-    fn turn_on(&self, shown: Option<FileStamp>, known: &[String]) -> Result<Vec<String>, String> {
+    fn turn_on(&self, shown: Option<FileStamp>, known: &[String]) -> Result<Vec<String>, Failure> {
         // Before anything is changed: what the user was shown has to be what they would get.
         if let (Some(settings), Some(shown)) = (&self.plan.settings, shown) {
-            settings_write::check(Path::new(&settings.path), shown).map_err(|e| e.to_string())?;
+            settings_write::check(Path::new(&settings.path), shown)
+                .map_err(|e| Failure::clean(e.to_string()))?;
         }
-        let commands = &self.plan.commands;
-        match self.entry()? {
-            Some(SetupEntry::Current) => {}
-            Some(SetupEntry::Other) => return Err(self.not_ours()),
-            Some(SetupEntry::Stale) => {
-                self.run(&commands.remove)?;
-                self.add()?;
+        let mut did = Did::default();
+        match self.entry() {
+            Ok(SetupEntry::Current) => {}
+            Ok(SetupEntry::Absent) => self.add(&mut did)?,
+            Ok(SetupEntry::Stale) => {
+                did.replaced = true;
+                self.run(&self.plan.commands.remove)
+                    .map_err(|e| self.undone(e, did))?;
+                self.add(&mut did)?;
             }
-            None => self.add()?,
+            Ok(SetupEntry::SwitchedOff) => return Err(Failure::clean(self.switched_off())),
+            Ok(_) => return Err(Failure::clean(self.not_ours())),
+            Err(e) => {
+                return Err(Failure::clean(format!(
+                    "Witty cannot tell whether {} already has an MCP server named {MCP_SERVER_NAME} ({e})",
+                    self.agent.name
+                )));
+            }
         }
-        self.go_on().map_err(|e| self.undone(e))?;
+        self.go_on().map_err(|e| self.undone(e, did))?;
         let Some(settings) = &self.plan.settings else {
             return Ok(Vec::new());
         };
         let change = Added::new(self, known);
         settings_write::change(Path::new(&settings.path), &change, shown)
-            .map_err(|e| self.undone(e.to_string()))?;
+            .map_err(|e| self.undone(e.to_string(), did))?;
         Ok(change.users.into_inner())
     }
 
     /// Adds the entry and looks whether it is there. A command that failed can have added it all the same.
-    fn add(&self) -> Result<(), String> {
-        self.go_on()?;
+    fn add(&self, did: &mut Did) -> Result<(), Failure> {
+        self.go_on().map_err(|e| self.undone(e, *did))?;
+        did.added = true;
         self.run(&self.plan.commands.add)
             .and_then(|()| match self.entry()? {
-                Some(SetupEntry::Current) => Ok(()),
+                SetupEntry::Current => Ok(()),
                 _ => Err(format!(
                     "{} has no working entry after `{}`",
                     self.agent.name,
-                    shell_line(&self.plan.commands.add)
+                    self.shown(&self.plan.commands.add)
                 )),
             })
-            .map_err(|e| self.undone(e))
+            .map_err(|e| self.undone(e, *did))
     }
 
     /// `why` it failed, once the entry is gone again; and what is left if it is not.
-    fn undone(&self, why: String) -> String {
-        match self.remove_entry() {
-            Ok(()) => why,
-            Err(left) => format!("{why}. {left}"),
-        }
+    fn undone(&self, why: String, did: Did) -> Failure {
+        let left = self.remove_entry(did).err();
+        let why = if did.replaced && left.is_none() {
+            format!("{why}. Witty's own older entry is gone")
+        } else {
+            why
+        };
+        Failure { why, left }
     }
 
     fn turn_off(&self, keep: &[String]) -> Result<(), String> {
@@ -126,7 +170,7 @@ impl Setup {
             .as_ref()
             .map_or(Ok(()), |settings| self.clean(settings, keep));
         // Whatever became of the first: the more is gone, the better.
-        match (settings, self.remove_entry()) {
+        match (settings, self.remove_entry(Did::default())) {
             (Ok(()), done) | (done, Ok(())) => done,
             (Err(a), Err(b)) => Err(format!("{a}. {b}")),
         }
@@ -146,18 +190,55 @@ impl Setup {
         })
     }
 
-    /// Removes the entry if it is Witty's.
-    fn remove_entry(&self) -> Result<(), String> {
-        let gone = self.entry().and_then(|entry| match entry {
-            None | Some(SetupEntry::Other) => Ok(()),
-            Some(SetupEntry::Current | SetupEntry::Stale) => self.run(&self.plan.commands.remove),
-        });
-        gone.map_err(|e| {
-            format!(
-                "Witty's MCP server may still be set up ({e}); `{}` removes it",
-                shell_line(&self.plan.commands.remove)
-            )
-        })
+    /// Removes the entry if it is Witty's. An error says what may be left.
+    fn remove_entry(&self, did: Did) -> Result<(), String> {
+        match self.entry() {
+            // After Witty's own command, one that is not its own need not be another's.
+            Ok(SetupEntry::Other) if did.added => Err(format!(
+                "{} has an MCP server named {MCP_SERVER_NAME} now that Witty does not recognise. If it is not yours, {}",
+                self.agent.name,
+                self.removes_it()
+            )),
+            Ok(SetupEntry::Absent | SetupEntry::Other) => Ok(()),
+            Ok(_) => self
+                .run(&self.plan.commands.remove)
+                .map_err(|e| self.entry_left(&e)),
+            Err(e) => Err(self.entry_left(&e)),
+        }
+    }
+
+    fn entry_left(&self, why: &str) -> String {
+        format!(
+            "Witty's MCP server may still be set up ({why}); {}",
+            self.removes_it()
+        )
+    }
+
+    fn removes_it(&self) -> String {
+        format!("`{}` removes it", self.shown(&self.plan.commands.remove))
+    }
+
+    /// All that can be left when nothing is known of how far it came, `why`.
+    pub(super) fn all_left(&self, why: &str) -> String {
+        let entry = self.entry_left(why);
+        match &self.plan.settings {
+            Some(s) => format!(
+                "{entry}. {} may still have Witty's hook and permissions",
+                s.path
+            ),
+            None => entry,
+        }
+    }
+
+    /// The command as the user reads it and can run it: with the variables that say whose configuration it changes, where
+    /// they are set.
+    pub(super) fn shown(&self, argv: &[String]) -> String {
+        let set = self
+            .env
+            .iter()
+            .filter(|(k, _)| self.named.contains(&k.as_str()));
+        let set = set.map(|(k, v)| format!("{k}={} ", shell_line(std::slice::from_ref(v))));
+        set.collect::<String>() + &shell_line(argv)
     }
 
     fn after(&self) -> Result<(), String> {
@@ -175,20 +256,21 @@ impl Setup {
         }
     }
 
-    /// Whose the entry is that the agent has now; `None` if it has none.
-    fn entry(&self) -> Result<Option<SetupEntry>, String> {
-        let shown = self
-            .runner
-            .ask(&self.plan.commands.check, &self.env, self.limit)?;
-        // One that cannot be read is another's.
-        let whose = |shown: String| {
-            guarded("setup entry", || {
-                Some(self.agent.adapter.messaging()?.setup_entry(&shown))
-            })
-            .flatten()
-            .unwrap_or(SetupEntry::Other)
-        };
-        Ok(shown.map(whose))
+    /// What the agent has under Witty's name now. An error says why that cannot be told: it never stands for "nothing".
+    fn entry(&self) -> Result<SetupEntry, String> {
+        let check = &self.plan.commands.check;
+        let output = self.runner.ask(check, &self.env, self.limit)?;
+        let entry = guarded("setup entry", || {
+            Some(self.agent.adapter.messaging()?.setup_entry(&output))
+        });
+        match entry.flatten().unwrap_or(SetupEntry::Unclear) {
+            SetupEntry::Hidden => Err(format!(
+                "an MCP server named {MCP_SERVER_NAME} in another scope hides it"
+            )),
+            SetupEntry::Unclear if output.code != 0 => Err(why_failed(check, &output)),
+            SetupEntry::Unclear => Err("Witty cannot read the answer".to_owned()),
+            entry => Ok(entry),
+        }
     }
 
     fn run(&self, argv: &[String]) -> Result<(), String> {
@@ -205,6 +287,13 @@ impl Setup {
     fn not_ours(&self) -> String {
         format!(
             "{} already has an MCP server named {MCP_SERVER_NAME} that is not Witty's, and Witty leaves it alone",
+            self.agent.name
+        )
+    }
+
+    fn switched_off(&self) -> String {
+        format!(
+            "Witty's MCP server is switched off in {}. Switch it on there, or remove it, and try again",
             self.agent.name
         )
     }

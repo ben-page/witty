@@ -37,10 +37,10 @@ pub use activity::{
 pub use agent::{
     ActivityEvent, ActivityKey, AdapterId, AfterSetup, AgentAdapter, AgentError, AgentEvent,
     AgentIcon, AgentInput, AgentIntegration, AgentMessaging, AgentMonitor, AgentOutput,
-    AgentSessionId, AskedIn, CallerId, CommandOutcome, ConsentChoiceCore, DetectContext, Detection,
-    ForegroundProcess, GlobalIntegration, IntegrationError, LaunchPlan, LaunchRequest,
-    MAX_ADAPTER_ID, MAX_FIND_DEPTH, MAX_HOOK_PAYLOAD, MAX_KEY_LEN, MCP_SERVER_NAME, MESSAGE_NOTICE,
-    MessagingSettings, MessagingSetup, MonitorContext, SetupCommands, SetupEntry,
+    AgentSessionId, AskedIn, CallerId, CommandOutcome, CommandOutput, ConsentChoiceCore,
+    DetectContext, Detection, ForegroundProcess, GlobalIntegration, IntegrationError, LaunchPlan,
+    LaunchRequest, MAX_ADAPTER_ID, MAX_FIND_DEPTH, MAX_HOOK_PAYLOAD, MAX_KEY_LEN, MCP_SERVER_NAME,
+    MESSAGE_NOTICE, MessagingSettings, MessagingSetup, MonitorContext, SetupCommands, SetupEntry,
 };
 pub use catalog::{
     CatalogPort, CatalogRequest, TemplateNode, WorkspaceCatalog, valid_template_shape,

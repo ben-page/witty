@@ -1,8 +1,8 @@
 //! What an adapter's part in messages between agents must meet.
 
 use crate::agent::{
-    AgentMessaging, AgentSessionId, CallerId, ForegroundProcess, MCP_SERVER_NAME, MESSAGE_NOTICE,
-    MessagingSettings, SetupEntry,
+    AgentMessaging, AgentSessionId, CallerId, CommandOutput, ForegroundProcess, MCP_SERVER_NAME,
+    MESSAGE_NOTICE, MessagingSettings, SetupEntry,
 };
 
 /// Session ids that a program would take for an option.
@@ -100,7 +100,7 @@ fn wake_conformance(m: &dyn AgentMessaging) {
 }
 
 /// Asserts that what turns messages on names only the agent's program and Witty's own words, that no output but Witty's
-/// own entry passes for one, and that a session that reads as an option never gets into the command that starts the
+/// own entry passes for one nor a failed check for the word that there is none, and that a session that reads as an option never gets into the command that starts the
 /// agent again.
 fn setup_conformance(m: &dyn AgentMessaging) {
     let named = agent();
@@ -150,11 +150,27 @@ fn setup_conformance(m: &dyn AgentMessaging) {
         "\u{1b}[1mwitty:\n  Command: x\n  Args:",
         "{\"a\":",
     ] {
-        assert_eq!(
-            m.setup_entry(output),
-            SetupEntry::Other,
-            "an entry that does not read as Witty's must be left alone: {output:?}"
-        );
+        for code in [0, 1, 2] {
+            for (stdout, stderr) in [(output, ""), ("", output)] {
+                let said = CommandOutput {
+                    code,
+                    stdout: stdout.to_owned(),
+                    stderr: stderr.to_owned(),
+                };
+                let entry = m.setup_entry(&said);
+                assert!(
+                    matches!(
+                        entry,
+                        SetupEntry::Other | SetupEntry::Hidden | SetupEntry::Unclear
+                    ),
+                    "what does not read as an entry of Witty's or as none must be left alone: {said:?} is {entry:?}"
+                );
+                assert!(
+                    code == 0 || entry == SetupEntry::Unclear,
+                    "a failed check tells nothing: {said:?} is {entry:?}"
+                );
+            }
+        }
     }
     for id in OPTION_IDS {
         let restart = m.restart(AgentSessionId::new(id).ok().as_ref());

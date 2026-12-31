@@ -32,35 +32,55 @@ const CODEX: &str = "codex";
 const NOTE: &str = r#"
 note() {
     { printf '%s' "${0##*/}"; for a; do printf ' %s' "$a"; done; echo; } >> "$HOME/commands"
-    echo "$HOME $CLAUDE_CONFIG_DIR $CODEX_HOME $PATH" >> "$HOME/places"
+    echo "$HOME $CLAUDE_CONFIG_DIR $CODEX_HOME $PATH $PWD" >> "$HOME/places"
 }
 if [ $# = 0 ] || [ "$1" = resume ]; then read -r line; exit; fi
 note "$@"
 "#;
 
-/// Keeps the one entry in a file, as `claude mcp` keeps it in its configuration.
+/// Keeps the one entry in a file, as `claude mcp` keeps it in its configuration, and prints the words of claude 2.1.358.
 const FAKE_CLAUDE: &str = r#"
 entry="$CLAUDE_CONFIG_DIR/entry"
-case "$1 $2" in
-"mcp add") [ -s "$entry" ] && exit 1; printf '%s\n' "$7" > "$entry" ;;
-"mcp get") [ -s "$entry" ] || exit 1
+modified="File modified: $CLAUDE_CONFIG_DIR/.claude.json"
+shift
+case "$1" in
+add) [ -s "$entry" ] && { echo 'MCP server witty already exists in user config' >&2; exit 1; }
+    printf '%s\n' "$6" > "$entry"
+    printf 'Added stdio MCP server witty with command: %s %s %s to user config\n%s\n' "$6" "$7" "$8" "$modified" ;;
+get) [ -s "$entry" ] || { echo 'No MCP server named "witty". Run `claude mcp add` to add one.' >&2; exit 1; }
     read -r exe < "$entry"
-    printf 'witty:\n  Scope: User config\n  Type: stdio\n  Command: %s\n  Args: mcp claude-code\n' "$exe" ;;
-"mcp remove") : > "$entry" ;;
+    echo 'witty:'
+    echo '  Scope: User config (available in all your projects)'
+    echo '  Status: - Not checked (folder not trusted; run `claude` here)'
+    echo '  Type: stdio'
+    echo "  Command: $exe"
+    echo '  Args: mcp claude-code'
+    echo
+    echo 'To remove this server, run: claude mcp remove witty -s user' ;;
+remove) [ -s "$entry" ] || { echo 'No MCP server named "witty" in user scope' >&2; exit 1; }
+    : > "$entry"
+    printf 'Removed MCP server witty from user config\n%s\n' "$modified" ;;
 *) exit 2 ;;
 esac
 "#;
 
-/// Its shared server does not run, so nothing tells it to read its configuration again.
+/// The same for `codex mcp` (0.180.0), whose entry has the runtime folder too. Its shared server does not run, so nothing
+/// tells it to read its configuration again.
 const FAKE_CODEX: &str = r#"
 entry="$CODEX_HOME/entry"
 case "$1 $2" in
-"mcp add") printf '%s\n%s\n' "$7" "${5#*=}" > "$entry" ;;
-"mcp get") [ -s "$entry" ] || exit 1
+"mcp add") printf '%s\n%s\n' "$7" "${5#*=}" > "$entry"
+    echo "Added global MCP server 'witty'." ;;
+"mcp get") [ -s "$entry" ] || { echo "Error: No MCP server named 'witty' found." >&2; exit 1; }
     { read -r exe; read -r dir; } < "$entry"
-    printf '{"name":"witty","transport":{"type":"stdio","command":"%s","args":["mcp","codex"],"env":{"XDG_RUNTIME_DIR":"%s"}}}\n' "$exe" "$dir" ;;
-"mcp remove") : > "$entry" ;;
-*) exit 2 ;;
+    echo 'WARNING: a warning of the test' >&2
+    printf '{\n  "name": "witty",\n  "enabled": true,\n  "disabled_reason": null,\n'
+    printf '  "transport": {\n    "type": "stdio",\n    "command": "%s",\n    "args": ["mcp", "codex"],\n' "$exe"
+    printf '    "env": {"XDG_RUNTIME_DIR": "%s"},\n    "env_vars": [],\n    "cwd": null\n  },\n' "$dir"
+    printf '  "enabled_tools": null,\n  "startup_timeout_sec": null\n}\n' ;;
+"mcp remove") [ -s "$entry" ] && echo "Removed global MCP server 'witty'." || echo "No MCP server named 'witty' found."
+    : > "$entry" ;;
+*) echo "error: unrecognized subcommand '$1'" >&2; exit 2 ;;
 esac
 "#;
 
@@ -393,7 +413,7 @@ fn claude_code_is_turned_on_and_off_again() {
     });
     assert_eq!(rig.read("claude/entry"), "");
     let place = format!(
-        "{} {} {} {}",
+        "{} {} {} {} /",
         rig.tmp.display(),
         rig.tmp.join("claude").display(),
         rig.tmp.join("codex").display(),

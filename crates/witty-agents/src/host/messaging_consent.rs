@@ -14,13 +14,13 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, Sender, at, never, unbounded};
 use witty_core::{
     AdapterId, AfterSetup, AgentEvent, AskedIn, ConsentChoiceCore, ConsentState, ForegroundProcess,
-    MessagingAnswer, MessagingStore, StoreError, WindowId, shell_line,
+    MCP_SERVER_NAME, MessagingAnswer, MessagingStore, StoreError, WindowId,
 };
 use witty_platform::FileStamp;
 
 use super::consent::read_settings;
 use super::messaging_answers::Answers;
-use super::messaging_setup::{Ended, Setup, Work};
+use super::messaging_setup::{Ended, Failure, Setup, Work};
 use super::wake::{THREAD_NAME, use_what_is_there};
 use super::{HostThread, Registered};
 use crate::guard::guarded;
@@ -168,12 +168,14 @@ impl Messages {
     ) {
         let id = setup.agent.id.clone();
         let (thread_id, done, on_thread) = (id.clone(), self.done.0.clone(), setup.clone());
-        let failed = |why: &str| match running {
-            Running::On => Ended::On(Err(why.to_owned())),
-            Running::Off => Ended::Off(Err(why.to_owned())),
-            Running::After => Ended::After(Err(why.to_owned())),
+        let panicked = match running {
+            Running::On => Ended::On(Err(Failure {
+                why: "an internal error".to_owned(),
+                left: Some(setup.all_left("Witty did not finish")),
+            })),
+            Running::Off => Ended::Off(Err(setup.all_left("an internal error"))),
+            Running::After => Ended::After(Err("an internal error".to_owned())),
         };
-        let panicked = failed("an internal error");
         let spawned = thread::Builder::new()
             .name(THREAD_NAME.to_owned())
             .spawn(move || {
@@ -186,7 +188,12 @@ impl Messages {
             });
         if let Err(e) = spawned {
             tracing::warn!(error = %e, "no thread to set up an agent for messages");
-            let ended = failed("Witty could not start a thread for it");
+            let why = "Witty could not start a thread for it";
+            let ended = match running {
+                Running::On => Ended::On(Err(Failure::clean(why))),
+                Running::Off => Ended::Off(Err(setup.all_left(why))),
+                Running::After => Ended::After(Err(why.to_owned())),
+            };
             let _ = self.done.0.send(SetupDone {
                 id: id.clone(),
                 ended,
@@ -203,13 +210,6 @@ impl Messages {
             },
         );
     }
-}
-
-/// The command as the user reads it: with the variables that say whose configuration it changes, where they are set.
-fn shown_command(argv: &[String], env: &[(String, String)], named: &[&str]) -> String {
-    let set = env.iter().filter(|(k, _)| named.contains(&k.as_str()));
-    let set = set.map(|(k, v)| format!("{k}={} ", shell_line(std::slice::from_ref(v))));
-    set.collect::<String>() + &shell_line(argv)
 }
 
 /// Why no question can be put.
@@ -277,8 +277,7 @@ impl HostThread {
             }
         });
         let shown = shown.transpose().map_err(NoQuestion::Settings)?;
-        let named = guarded("process_env", || a.adapter.process_env()).unwrap_or_default();
-        let command = shown_command(&setup.plan.commands.add, &setup.env, named);
+        let command = setup.shown(&setup.plan.commands.add);
         self.messages.last_number += 1;
         let number = self.messages.last_number;
         self.messages.questions.insert(
@@ -322,6 +321,7 @@ impl HostThread {
             agent: a.clone(),
             plan,
             env,
+            named,
             runner: self.wakes.runner(),
             limit: SETUP_LIMIT,
             cancelled: Arc::new(AtomicBool::new(false)),
@@ -453,6 +453,11 @@ impl HostThread {
         let process = self.newest_process(&a.id);
         let Some(setup) = self.setup_of(a, process.as_ref()) else {
             tracing::warn!(adapter = %a.id, "nothing to undo the setup for messages with");
+            self.notice(format!(
+                "Messages are off for {}, but Witty cannot work out how to remove what it added to its configuration: \
+                 its MCP server named {MCP_SERVER_NAME}, and any hook and permissions of its own",
+                a.name
+            ));
             return;
         };
         let keep = self.users_rules(&a.id);
@@ -468,8 +473,12 @@ impl HostThread {
         };
         let name = job.setup.agent.name.clone();
         if job.off && job.running != Running::Off {
-            // Whatever it did goes again.
-            let (setup, keep) = (job.setup, self.users_rules(&id));
+            // Whatever it did goes again. It saw the user's own rules if it came as far as the settings.
+            let keep = match ended {
+                Ended::On(Ok(users_rules)) => users_rules,
+                _ => self.users_rules(&id),
+            };
+            let setup = job.setup;
             let work = Work::Off { keep };
             self.messages
                 .start(Running::Off, setup, work, job.then_ask, None);
@@ -477,9 +486,9 @@ impl HostThread {
         }
         match ended {
             Ended::On(Ok(users_rules)) => self.turned_on(job.setup, users_rules),
-            Ended::On(Err(why)) => {
-                tracing::warn!(adapter = %id, %why, "messages are not turned on");
-                self.notice(format!("Could not turn on messages for {name}: {why}"));
+            Ended::On(Err(Failure { why, left })) => {
+                tracing::warn!(adapter = %id, %why, ?left, "messages are not turned on");
+                self.not_turned_on(&name, &why, left.as_deref());
                 self.announce_messaging_of(&job.setup.agent);
             }
             Ended::Off(result) => {
@@ -488,14 +497,7 @@ impl HostThread {
                     tracing::warn!(adapter = %id, %left, "messages are off, but not all of it is undone");
                 }
                 match (job.failure, left) {
-                    (Some(why), None) => {
-                        self.notice(format!("Could not turn on messages for {name}: {why}"));
-                    }
-                    (Some(why), Some(left)) => {
-                        self.notice(format!(
-                            "Could not turn on messages for {name}: {why}. {left}"
-                        ));
-                    }
+                    (Some(why), left) => self.not_turned_on(&name, &why, left.as_deref()),
                     (None, Some(left)) => {
                         self.notice(format!("Messages are off for {name}, but {left}"));
                     }
@@ -515,6 +517,13 @@ impl HostThread {
                 self.finish_turning_on(&job.setup.agent);
             }
         }
+    }
+
+    fn not_turned_on(&self, name: &str, why: &str, left: Option<&str>) {
+        let left = left.map_or_default(|left| format!(". {left}"));
+        self.notice(format!(
+            "Could not turn on messages for {name}: {why}{left}"
+        ));
     }
 
     /// Everything is done: from now on messages are on, if that can be stored.
