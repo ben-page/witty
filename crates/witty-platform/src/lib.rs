@@ -1,7 +1,7 @@
 //! OS integration for Witty, grouped by capability. The root names what callers use; each name is implemented in a
 //! file of `src/unix/` (Linux first; a Windows or macOS port adds a sibling module), so no other crate reaches
-//! for the OS directly. It depends on `witty-core` only, and on `witty-dbus` with feature `desktop-settings`; it must
-//! not depend on any other Witty crate. A capability, a trait or a module, and why:
+//! for the OS directly. It depends on `witty-core` only, and on `witty-dbus` with feature `desktop-settings` or
+//! `systemd-scopes`; it must not depend on any other Witty crate. A capability, a trait or a module, and why:
 //!
 //! - Child processes (`unix/child.rs`): [`ProcessHandle`] (a pidfd, so a recycled pid is never signalled),
 //!   [`wait_readable`] and [`wait_readable_or_exit`]. The sealed trait [`Pollable`] takes the reader, so callers
@@ -22,6 +22,9 @@
 //!   [`FileStamp`] check) each caller names; [`remove_stale_temps`] sweeps the temp files of crashed saves.
 //! - Dying with the parent (`unix/parent_death.rs`, Linux): [`die_with_parent`], which makes a spawned child get
 //!   `SIGKILL` when the thread that started it ends.
+//! - A program in a control group of its own (`unix/scope.rs`, Linux): the port [`ProcessScopes`], and
+//!   [`spawn_placed`], which holds the program back until it is there. `SystemdScopes` (feature `systemd-scopes`,
+//!   which only `apps/server` enables) asks the user's systemd for a transient scope.
 //! - The process (`unix/process.rs`): its priority, standard streams, user database entry, host name and a new
 //!   session ([`new_session`]).
 //! - `/proc` (`unix/procfs.rs`, Linux): [`ProcFs`], a process's identity, parent, working directory and group, and
@@ -78,6 +81,7 @@
 //! `wl_display` and the window's `wl_surface`) and the libxkbcommon calls of
 //! the key tap's xkb wrapper. Tests also borrow display and window handles for the private
 //! Wayland and X11 servers and use the counting allocator (`alloc_count`, feature `conformance`).
+//! The held child of [`spawn_placed`] makes its system calls through `nix::libc`, in a `pre_exec` hook.
 //! Each unsafe use is documented at its definition.
 //! `WaylandSession` is the window's Wayland connection, a `WindowSession`
 //! with both capabilities: activation (a `TokenSource` for tokens, an `Activator` for raising) and
@@ -198,6 +202,10 @@ pub use unix::reaper::{ChildExit, become_subreaper, reap_any};
 pub use unix::replace::{
     FileMode, FileStamp, OnSymlink, ReplaceError, ReplaceOptions, remove_stale_temps, replace_file,
 };
+#[cfg(all(unix, target_os = "linux", feature = "systemd-scopes"))]
+pub use unix::scope::SystemdScopes;
+#[cfg(all(unix, target_os = "linux"))]
+pub use unix::scope::{PLACE_LIMIT, ProcessScopes, ScopeError, ScopeLabel, spawn_placed};
 #[cfg(unix)]
 pub use unix::time::{monotonic_ns, next_local_midnight};
 #[cfg(feature = "wayland")]

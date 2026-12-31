@@ -7,7 +7,8 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-# The filesystem prober's worker queue and its end signal (`probe`).
+# The filesystem prober's worker queue and its end signal (`probe`), and the requests to the scopes thread
+# (`unix/scope/systemd.rs`).
 crossbeam-channel.workspace = true
 witty-core.workspace = true
 # Feature `pty` (the PTY master helpers): only witty-pty enables it, so the client and tray apps never link it.
@@ -24,12 +25,14 @@ wayland-protocols = { workspace = true, optional = true, features = ["client", "
 x11rb = { workspace = true, optional = true, features = ["xkb"] }
 # Feature `window-session` (the window handles the window session traits take).
 raw-window-handle = { workspace = true, optional = true }
-# Feature `desktop-settings` (the desktop's settings, read through the XDG settings portal on the session bus).
+# Feature `desktop-settings` (the desktop's settings, read through the XDG settings portal on the session bus) and
+# feature `systemd-scopes` (asking the user's systemd for a scope).
 witty-dbus = { workspace = true, optional = true }
 # The key tap's keymap and modifier state: libxkbcommon loaded at run time (`dlopen`), as winit does (ADR-0033).
 xkbcommon-dl = { workspace = true, optional = true }
 # The key tap's one warning (a keymap it cannot use), `launch::spawn_reaped`'s (a child it cannot wait for), and the
-# opener reaper's `debug` lines (a failure too late to report).
+# opener reaper's `debug` lines (a failure too late to report). Also why a program starts without a scope of its own
+# (`unix/scope.rs`), which no caller is told.
 tracing.workspace = true
 
 # The Unix implementation (`src/unix/`): system calls through `rustix`, peer credentials through `interprocess`
@@ -72,10 +75,14 @@ wayland = [
 ## only for Unix targets other than macOS. Unix only (the server time's bounded wait polls the socket).
 x11 = ["window-session", "dep:x11rb"]
 ## The desktop's settings through the XDG settings portal (`witty-dbus`): the desktop's monospace font for
-## `MonospaceFamilies`. Only witty-ui enables it; the server never links D-Bus (ADR-0021). The desktop and Pango
+## `MonospaceFamilies`. Only witty-ui enables it. The desktop and Pango
 ## tests run only with it: `cargo test -p witty-platform` alone skips them, and the gate's `cargo test --workspace`
 ## runs them because witty-ui turns it on (else `cargo test -p witty-platform --features desktop-settings`).
 desktop-settings = ["dep:witty-dbus"]
+## `SystemdScopes`: a transient scope for each program, from the user's systemd (`witty-dbus`). Only `apps/server`
+## enables it; the `witty-server` crate and the keeper link no D-Bus (ADR-0021). Without it the port and the held spawn
+## (`unix/scope.rs`) still build. Its tests run only with it: `cargo test -p witty-platform --features systemd-scopes`.
+systemd-scopes = ["dep:witty-dbus"]
 
 [dev-dependencies]
 tempfile.workspace = true

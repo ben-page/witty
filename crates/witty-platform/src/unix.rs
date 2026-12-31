@@ -49,5 +49,8 @@ pub(crate) mod random;
 pub(crate) mod reaper;
 /// Replacing a file through a temp file and a rename, and sweeping the temp files of crashed saves.
 pub(crate) mod replace;
+/// A control group of its own for a program, and the spawn that waits for it (Linux).
+#[cfg(target_os = "linux")]
+pub(crate) mod scope;
 /// The monotonic clock and the next local midnight.
 pub(crate) mod time;

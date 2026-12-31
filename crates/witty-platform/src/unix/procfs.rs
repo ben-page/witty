@@ -182,6 +182,8 @@ const MAX_OPEN_FILES: usize = 16;
 
 /// Most bytes of `/proc/<pid>/environ` read.
 const ENVIRON_MAX_BYTES: u64 = 256 * 1024;
+/// Most bytes of `/proc/<pid>/cgroup` read: a line for each hierarchy, each at most a path long.
+const CGROUP_MAX_BYTES: u64 = 64 * 1024;
 /// Most members of a process group, and most children of a process, returned; a pipeline, a launcher chain or a shell's
 /// jobs are a handful.
 pub const MAX_GROUP_MEMBERS: usize = 64;
@@ -293,6 +295,18 @@ impl ProcFs {
     #[must_use]
     pub fn parent(&self, pid: u32) -> Option<u32> {
         self.stat_field(pid, 4)
+    }
+
+    /// The cgroup of process `pid` in the unified hierarchy (cgroup v2): the path of the `0::` line of
+    /// `/proc/<pid>/cgroup`, from the hierarchy's root. `None` once the process is gone, and where
+    /// only cgroup v1 is mounted.
+    #[must_use]
+    pub fn cgroup(&self, pid: u32) -> Option<String> {
+        let dir = open_proc_dir_in(&self.root, pid)?;
+        let raw = String::from_utf8(read_proc_file(&dir, "cgroup", CGROUP_MAX_BYTES)?).ok()?;
+        raw.lines()
+            .find_map(|line| line.strip_prefix("0::"))
+            .map(str::to_owned)
     }
 
     /// At most 16 open regular files directly in `dirs`, from the first 1024 descriptors.
@@ -498,6 +512,22 @@ mod tests {
             ProcFs::system().parent(std::process::id()),
             Some(std::os::unix::process::parent_id())
         );
+    }
+
+    #[test]
+    fn cgroup_is_the_path_of_the_unified_line() {
+        let (dir, fs) = tree();
+        let file = dir.path().join("52/cgroup");
+        let path = "/user.slice/user@1000.service/app.slice/a b:c.scope";
+        std::fs::write(
+            &file,
+            format!("4:memory:/old\n1:name=systemd:/x\n0::{path}\n"),
+        )
+        .unwrap();
+        assert_eq!(fs.cgroup(52).as_deref(), Some(path));
+        std::fs::write(&file, "4:memory:/old\n10::/x\n").unwrap();
+        assert_eq!(fs.cgroup(52), None, "cgroup v1 only");
+        assert_eq!(fs.cgroup(7), None, "no such process");
     }
 
     #[test]
