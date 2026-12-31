@@ -127,6 +127,9 @@ the panes, ends the selection; a press on the menu bar or the tab bar keeps it.
 
 ## Messages between agents
 
+Claude Code and Codex agents in different terminals can write to each other and answer. Ask one to message another by its
+tab name. This is off until you [turn it on](#turning-messages-on-and-off) for each kind of agent.
+
 The Overview's **Messages** page lists every conversation between agents in different terminals, the one with the newest
 message first. Open it with the **Messages** tab in the [Overview](notifications-and-tray.md#the-overview), with **Agent
 Messages** in the command palette, or with a shortcut of your own (`agent_messages`, see [Keyboard](keyboard.md)).
@@ -142,6 +145,40 @@ Messages** in the command palette, or with a shortcut of your own (`agent_messag
 - **The buttons at the bottom** show whether messages are on for each kind of agent. Click one to turn them on or off.
 - An agent that can't receive messages yet is listed under the conversations, with the reason. **Show how** says how to
   start it again.
+
+### Turning messages on and off
+
+Click **Claude Code: Off** or **Codex: Off** at the bottom of the Messages page. Witty also offers it by itself, once for
+each kind, when two of these agents are open. A dialog shows the exact command Witty runs and the exact text it adds to a
+settings file. Nothing changes until you choose **Add**.
+
+| | Claude Code | Codex |
+|---|---|---|
+| Command | `claude mcp add --scope user witty …` | `codex mcp add witty …` |
+| Settings | A hook that waits for messages, on `SessionStart` and `Stop`, and permission for the four tools `list_agents`, `send_message`, `reply_to_message` and `read_messages`, in `~/.claude/settings.json` | None |
+
+- **Not now** stops the offers until the Witty server restarts, and **Never** stops them for good. The buttons on the
+  Messages page still work after both. These answers have nothing to do with the ones about activity updates.
+- If a step fails, Witty undoes the ones before it and says what failed. Your own MCP server named `witty` is never
+  replaced: rename it first.
+- A session that was open before needs to start again to get the tools; the Messages page shows the command. Codex
+  sessions get them at once if Codex's shared server is running.
+- **Turning them off** stops all messages of that kind of agent at once. Then Witty removes what it added. A permission
+  you already had for one of the tools stays. If something can't be removed, a notice says what is left.
+
+**Before you turn them on:** an agent may do what another one asks. An agent that may run commands without asking you
+can then be led to by one that may not, or by a text that one has read. Every message says that it comes from an agent
+and not from you, and it answers no permission prompt. Give each agent only the permissions you would give all of them.
+
+To remove everything by hand, run the command of the agent, and for Claude Code also delete the hook entries whose
+command contains `--wait` and the four `mcp__witty__` rules from `~/.claude/settings.json`:
+
+```sh
+claude mcp remove --scope user witty
+codex mcp remove witty
+```
+
+Your answers are kept in `~/.local/state/witty/agent-messaging-consent.json` (or under `$XDG_STATE_HOME/witty`).
 
 ## Codex
 

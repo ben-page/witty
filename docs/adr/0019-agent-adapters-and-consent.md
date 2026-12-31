@@ -1,6 +1,6 @@
 # 0019. Agent adapters, status and consent
 
-- Status: Accepted (2026-12-07); superseded in part by 0042 (live config); revised 2026-12-10 (#209, #211); revised 2026-12-13 (#490); revised 2026-12-14 (#283); revised 2026-12-15 (#107); revised 2026-12-16 (#173); revised 2026-12-19; revised 2026-12-20 (#709); revised 2026-12-20 (#748); revised 2026-12-20 (#709, #743); revised 2026-12-27; revised 2026-12-28 (Codex graphics)
+- Status: Accepted (2026-12-07); superseded in part by 0042 (live config); revised 2026-12-10 (#209, #211); revised 2026-12-13 (#490); revised 2026-12-14 (#283); revised 2026-12-15 (#107); revised 2026-12-16 (#173); revised 2026-12-19; revised 2026-12-20 (#709); revised 2026-12-20 (#748); revised 2026-12-20 (#709, #743); revised 2026-12-27; revised 2026-12-28 (Codex graphics); revised 2026-12-31 (#136)
 - Date: 2026-12-07
 - Deciders: owner, Claude session
 
@@ -32,7 +32,7 @@ Spec §7.4 wants a per-terminal status (working, needs you, done, failed, gone q
 - **Antigravity CLI uses native hooks for command activity.** Version 1.6.1 excludes hooks from its settings override. Only Add installs the guarded command in `~/.gemini/config/hooks.json`. Witty pairs root `run_command` events by conversation and tool ID. It never reads the conversation database or decodes protobuf.
   - The OSC app and adapter ID are `antigravity`. Status supplies the tab title, never a resume ID. A local session needs one open `presence/<uuid>.lock` or a root SessionStart hook. Multiple locks or conflicting IDs clear the stored ID. Only a hyphenated hexadecimal UUID can follow `agy --conversation`.
   - The host resamples recognised foreground processes for adapters with accepted open-file folders on each tick and before delivering hooks. A process can open a lock after startup or switch conversations without changing PID.
-- **Global writes only after Add, with a backup and an atomic write.** The dialog appears only for an agent detected by process. "Not now" lasts until the server restarts; "Add" and "Never" persist in `agent-consent.json`. A "Never" the store cannot save lasts for the run, and a notice says Witty may ask again after a restart; a failed save of "Added" is only logged.
+- **Global writes only after Add, with a backup and an atomic write.** The dialog appears only for an agent detected by process. "Not now" lasts until the server restarts; "Add" and "Never" persist in `agent-consent.json`. A "Never" the store cannot save lasts for the run, and a notice says Witty may ask again after a restart; a failed save of "Added" is only logged. Messages between agents have a question and a store of their own, which can also run an agent's own command: ADR-0022.
   - Add never writes a settings file another user owns or one without its owner's write bit: it refuses after opening the file and before reading or backing it up, and says which.
   - Each adapter proposes a fixed addition. At Add, the server checks the opened settings file against the file stamp from the offer before recomputing the merge. A changed file needs a fresh offer. The writer checks again before replacing the file.
   - Witty's global hook entries are matched by their exact command and stale ones are replaced; the user's entries are kept (R14).
@@ -159,3 +159,5 @@ Spec §7.4 wants a per-terminal status (working, needs you, done, failed, gone q
 - 2026-12-27. In Decision, opening Claude Code activity could shrink Codex below its native preview threshold in another pane. Each supported agent now has a separate preference. The previous text was
 
   > - **The panel and the markers never reflow terminals needlessly.** A terminal's activity panel opens by default only once it has a detected agent, at least one activity entry, and `open_for_agents` set (R24): an agent detected by its status app alone (any program printing OSC 7501 `app=`, or a `claude` over ssh) has no activity source, and an empty panel would only take width from the terminal. Every tab reserves the status marker's width whether one shows or not (R25), so a marker appearing never moves a wrapped tab row.
+
+- 2026-12-31 (#136). In Decision, "Global writes only after Add", a pointer to ADR-0022 was added, which amends this consent for messages between agents. No text was replaced.

@@ -547,7 +547,7 @@ fn an_agent_that_started_too_early_needs_a_restart() {
     assert_eq!(state(&mut rig, b), restart("again s-102", true));
 }
 
-/// Nothing turns messages on for a user yet: then no window hears of any of this.
+/// A user who never turned them on sees none of this.
 #[test]
 fn with_messages_off_no_window_is_told_anything() {
     let mut rig = Rig::new();
