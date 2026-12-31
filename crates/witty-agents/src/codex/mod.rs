@@ -4,14 +4,15 @@
 use std::path::{Path, PathBuf};
 
 use witty_core::{
-    AdapterId, AgentAdapter, AgentInput, AgentIntegration, AgentMonitor, AgentOutput,
-    AgentSessionId, DetectContext, Detection, ForegroundProcess, MonitorContext,
+    AdapterId, AgentAdapter, AgentInput, AgentIntegration, AgentMessaging, AgentMonitor,
+    AgentOutput, AgentSessionId, DetectContext, Detection, ForegroundProcess, MonitorContext,
 };
 
 mod follow;
 mod hooks;
 mod index;
 mod interrupt;
+mod messaging;
 mod process;
 mod rollout;
 
@@ -137,6 +138,10 @@ impl AgentAdapter for CodexAdapter {
     }
 
     fn integration(&self) -> Option<&dyn AgentIntegration> {
+        Some(self)
+    }
+
+    fn messaging(&self) -> Option<&dyn AgentMessaging> {
         Some(self)
     }
 

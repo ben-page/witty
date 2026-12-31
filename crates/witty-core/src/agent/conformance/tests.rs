@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::*;
-use crate::agent::{AdapterId, AgentMonitor, GlobalIntegration, IntegrationError};
+use crate::agent::{AdapterId, GlobalIntegration, IntegrationError};
 
 struct Quiet;
 struct QuietMonitor;
@@ -75,6 +75,14 @@ enum Flaw {
     ChattyStart,
     /// The monitor starts by asking for a Find whose file name is two components.
     BadFind,
+    /// The command to wake an agent has the agent's name in it.
+    WakeNamesTheAgent,
+    /// The notice is only a part of an argument.
+    WakeWrapsTheNotice,
+    /// Any session id goes into the command.
+    WakeTakesAnyId,
+    /// It says that it waits, and has a command all the same.
+    WakesAWaiter,
 }
 
 struct Flawed {
@@ -148,6 +156,9 @@ impl AgentAdapter for Flawed {
     fn integration(&self) -> Option<&dyn AgentIntegration> {
         Some(self)
     }
+    fn messaging(&self) -> Option<&dyn AgentMessaging> {
+        Some(self)
+    }
     fn launch_command(&self) -> Option<Vec<String>> {
         match self.flaw {
             Flaw::EmptyLaunchCommand => Some(Vec::new()),
@@ -163,6 +174,38 @@ impl AgentAdapter for Flawed {
             "/state/projects"
         };
         vec![root.into()]
+    }
+}
+
+impl AgentMessaging for Flawed {
+    fn caller(&self) -> CallerId {
+        CallerId::Session
+    }
+    fn waits(&self) -> bool {
+        self.flaw == Flaw::WakesAWaiter
+    }
+    fn wake(
+        &self,
+        session: &AgentSessionId,
+        process: Option<&ForegroundProcess>,
+        notice: &str,
+    ) -> Option<Vec<String>> {
+        let safe = !session.as_str().starts_with('-') && !session.as_str().contains(' ');
+        if !safe && self.flaw != Flaw::WakeTakesAnyId {
+            return None;
+        }
+        let mut argv = vec!["agent".to_owned(), "tell".into(), session.to_string()];
+        if self.flaw == Flaw::WakeWrapsTheNotice {
+            argv.push(format!("--text={notice}"));
+        } else {
+            argv.push(notice.to_owned());
+        }
+        if let Some(p) = process
+            && self.flaw == Flaw::WakeNamesTheAgent
+        {
+            argv.push(p.name.clone());
+        }
+        Some(argv)
     }
 }
 
@@ -309,6 +352,30 @@ fn activity_at_monitor_start_fails_conformance() {
 #[should_panic(expected = "a Find must name one file in an absolute folder")]
 fn a_find_without_one_file_name_fails_conformance() {
     adapter_conformance(&flawed(Flaw::BadFind), &[]);
+}
+
+#[test]
+#[should_panic(expected = "nothing of the agent's")]
+fn a_wake_with_a_name_fails_conformance() {
+    adapter_conformance(&flawed(Flaw::WakeNamesTheAgent), &[]);
+}
+
+#[test]
+#[should_panic(expected = "one whole argument")]
+fn a_wake_that_wraps_the_notice_fails_conformance() {
+    adapter_conformance(&flawed(Flaw::WakeWrapsTheNotice), &[]);
+}
+
+#[test]
+#[should_panic(expected = "not safe")]
+fn a_wake_with_any_id_fails_conformance() {
+    adapter_conformance(&flawed(Flaw::WakeTakesAnyId), &[]);
+}
+
+#[test]
+#[should_panic(expected = "waits has no command")]
+fn a_wake_of_an_agent_that_waits_fails_conformance() {
+    adapter_conformance(&flawed(Flaw::WakesAWaiter), &[]);
 }
 
 /// Asks to read [`AskAgain::PATH`] as it starts and again on every answer to that read,

@@ -8,6 +8,7 @@ use witty_core::AdapterId;
 use witty_core::{ConsentState, ConsentStore, StoreError};
 
 const FILE_NAME: &str = "agent-consent.json";
+const MESSAGING_FILE_NAME: &str = "agent-messaging-consent.json";
 
 /// Stores the user's answers about agents' global integrations in `<dir>/agent-consent.json`
 /// (`{"version":1,"items":[{"adapter":"claude-code","state":"never"}]}`). A missing file loads
@@ -23,6 +24,15 @@ impl JsonConsentStore {
     pub fn new(dir: &Path) -> Self {
         Self {
             file: VersionedJsonFile::new(dir.join(FILE_NAME)),
+        }
+    }
+
+    /// A store of the user's answers about messages between agents, in `<dir>/agent-messaging-consent.json`: the same
+    /// shape and rules. Messages are on for an agent only with a stored [`ConsentState::Added`].
+    #[must_use]
+    pub fn messaging(dir: &Path) -> Self {
+        Self {
+            file: VersionedJsonFile::new(dir.join(MESSAGING_FILE_NAME)),
         }
     }
 }

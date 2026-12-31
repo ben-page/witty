@@ -1,12 +1,14 @@
-//! Both adapters meet the `AgentAdapter` contract.
+//! The adapters meet the `AgentAdapter` contract.
 #![allow(clippy::expect_used)]
 
 use std::path::PathBuf;
 
-use witty_agents::{ClaudeCodeAdapter, ClaudeConfig, GenericAdapter};
+use witty_agents::{
+    AntigravityAdapter, ClaudeCodeAdapter, ClaudeConfig, CodexAdapter, GenericAdapter,
+};
 use witty_core::conformance::{adapter_conformance, monitor_conformance};
 use witty_core::{
-    AdapterId, AgentInput, AgentOutput, AgentSessionId, DetectContext, Detection,
+    AdapterId, AgentAdapter, AgentInput, AgentOutput, AgentSessionId, DetectContext, Detection,
     ForegroundProcess, MonitorContext, TerminalId,
 };
 
@@ -170,4 +172,32 @@ fn claude_conformance(adapter: &ClaudeCodeAdapter) {
             AgentOutput::ActivityReset,
         ]
     );
+}
+
+/// A wake can appear where the user's own prompts do. The suite holds every adapter that has one to a command with the
+/// notice alone in it; an adapter is never given a message, nor a name.
+#[test]
+fn no_wake_text_contains_the_message_or_a_name() {
+    let claude = ClaudeCodeAdapter::new(ClaudeConfig {
+        config_dir: PathBuf::from("/no/such/.claude"),
+        hook_command: Vec::new(),
+    });
+    let adapters: [&dyn AgentAdapter; 4] = [
+        &claude,
+        &CodexAdapter::new(None),
+        &AntigravityAdapter::new(None, Vec::new()),
+        &GenericAdapter::new(),
+    ];
+    let mut messaging = Vec::new();
+    for a in adapters {
+        adapter_conformance(a, &[]);
+        if let Some(m) = a.messaging() {
+            messaging.push((a.display_name(), m.waits()));
+        }
+    }
+    let expected = [
+        ("Claude Code".to_owned(), true),
+        ("Codex".to_owned(), false),
+    ];
+    assert_eq!(messaging, expected);
 }

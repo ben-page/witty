@@ -266,7 +266,7 @@ pub type AgentIcon = [[u8; 4]; 8];
 ///
 /// Profile discovery may read the id, display name and launch command off the agent host thread.
 /// Other calls run on the agent host thread. Implementations must not block, do I/O, or panic on any
-/// input (standards §1.3). Launching and the global integration are optional capabilities: their
+/// input (standards §1.3). Launching, messaging and the global integration are optional capabilities: their
 /// default bodies mean the adapter has none.
 pub trait AgentAdapter: Send + Sync {
     /// The adapter's id.
@@ -326,12 +326,39 @@ pub trait AgentAdapter: Send + Sync {
     fn integration(&self) -> Option<&dyn AgentIntegration> {
         None
     }
+    /// How this kind of agent takes part in messages between agents, if it can. Default: it cannot.
+    fn messaging(&self) -> Option<&dyn AgentMessaging> {
+        None
+    }
     /// The absolute folders the adapter's monitors may read, watch and search, including their
     /// contents. The host reads them once at start. Outside them a read answers `FileMissing`,
     /// no watch starts and both kinds of find return no paths (ADR-0019). The default grants none.
     fn file_roots(&self) -> Vec<String> {
         Vec::new()
     }
+}
+
+/// How agents of one kind are told that a message waits (ADR-0022). Called on the agent host thread; implementations
+/// must not block, do I/O, or panic on any input. The answers of [`caller`](Self::caller) and [`waits`](Self::waits)
+/// never change.
+pub trait AgentMessaging {
+    /// How one that calls is told apart from the others.
+    fn caller(&self) -> CallerId;
+    /// Whether an agent keeps a waiter of its own, which takes the notice. Otherwise the host wakes it, with
+    /// [`wake`](Self::wake).
+    fn waits(&self) -> bool;
+    /// The command that gives `session` the text `notice`, program first: a path, or a name to look up on `PATH`.
+    /// `process` is the agent's process, if it is known. `None` for a session id that is not safe on a command line, and
+    /// for an adapter that waits.
+    ///
+    /// `notice` is one whole argument, and nothing else in the command comes from the agent but its program and its
+    /// session: the text can appear where the user's own prompts do.
+    fn wake(
+        &self,
+        session: &AgentSessionId,
+        process: Option<&ForegroundProcess>,
+        notice: &str,
+    ) -> Option<Vec<String>>;
 }
 
 /// An adapter's global integration: a change to the agent's own settings file, made only with

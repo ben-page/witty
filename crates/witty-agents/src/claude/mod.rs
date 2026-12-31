@@ -1,6 +1,7 @@
 //! The Claude Code adapter.
 
 pub(crate) mod hooks;
+mod messaging;
 mod monitor;
 mod pidfile;
 pub(crate) mod transcript;
@@ -9,9 +10,9 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use witty_core::{
-    AdapterId, AgentAdapter, AgentIntegration, AgentMonitor, AgentOutput, AgentSessionId,
-    DetectContext, Detection, ForegroundProcess, GlobalIntegration, IntegrationError, LaunchPlan,
-    LaunchRequest, MonitorContext,
+    AdapterId, AgentAdapter, AgentIntegration, AgentMessaging, AgentMonitor, AgentOutput,
+    AgentSessionId, DetectContext, Detection, ForegroundProcess, GlobalIntegration,
+    IntegrationError, LaunchPlan, LaunchRequest, MonitorContext,
 };
 
 /// The id of the Claude Code adapter, which is also the `app` it reports in OSC 7501 status.
@@ -261,6 +262,10 @@ impl AgentAdapter for ClaudeCodeAdapter {
     }
 
     fn integration(&self) -> Option<&dyn AgentIntegration> {
+        Some(self)
+    }
+
+    fn messaging(&self) -> Option<&dyn AgentMessaging> {
         Some(self)
     }
 }
