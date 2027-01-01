@@ -116,6 +116,64 @@ fn a_session_that_turns_out_to_be_another_terminals_is_that_ones() {
     }
 }
 
+/// After `/new` and Ctrl+Z a Codex is behind its shell, and its earlier session goes on in another terminal. One that
+/// was stopped while it showed that session still has it.
+#[test]
+fn a_stopped_codex_keeps_only_the_session_it_showed() {
+    for after_new in [true, false] {
+        let mut rig = Rig::new();
+        let a = rig.agent(CODEX, 1, "Dashboards");
+        let c = rig.agent(CLAUDE, 3, "Gallery");
+        rig.sent(c, "Dashboards", at(0));
+        if after_new {
+            rig.event(AgentEvent::SessionCleared {
+                terminal: a.terminal,
+            });
+        }
+        rig.event(AgentEvent::Ended {
+            terminal: a.terminal,
+        });
+        let b = rig.open(CODEX, 2);
+        rig.detect(b, "Price API");
+        rig.event(AgentEvent::Session {
+            terminal: b.terminal,
+            session: a.session(),
+        });
+
+        let caller = a.caller();
+        let read = ControlRequest::Read { caller };
+        let reply = rig.ask(b, &read, at(0));
+        if !after_new {
+            assert_eq!(code(reply), "repeated_session");
+            continue;
+        }
+        // What was sent to the stopped agent stays its own.
+        assert_eq!(reply, ControlReply::messages([]));
+        rig.sent(c, "Price API", at(0));
+        let ControlReply::Messages { messages, .. } = rig.ask(b, &read, at(0)) else {
+            panic!("no messages")
+        };
+        assert_eq!(messages.len(), 1);
+
+        // Back in front, it reads its mail in the session it shows then. If that is the one of the other terminal, neither
+        // reads any.
+        rig.detect(a, "Dashboards");
+        assert_eq!(code(rig.ask(a, &read, at(0))), "repeated_session");
+        let own = Who { pid: 700, ..a };
+        rig.event(AgentEvent::Session {
+            terminal: a.terminal,
+            session: own.session(),
+        });
+        let read = ControlRequest::Read {
+            caller: own.caller(),
+        };
+        let ControlReply::Messages { messages, .. } = rig.ask(a, &read, at(0)) else {
+            panic!("no messages")
+        };
+        assert_eq!(messages.len(), 1);
+    }
+}
+
 /// The terminals that end for a restart come back, so what waits for their agents is kept.
 #[test]
 fn a_restart_keeps_what_waits() {

@@ -556,12 +556,10 @@ impl Messages {
     }
 
     /// An agent keeps the last session it was seen with while it shows none, as for a moment in a rename. It does not
-    /// when another terminal's agent has that session now, or a message for one would reach the other.
+    /// when another terminal's agent has that session now, or a message for one would reach the other. One stopped behind
+    /// its shell is no different: it has the session it showed last, if any.
     fn forget_sessions_shown_elsewhere(&mut self) {
-        let shows_none = self
-            .agents
-            .iter()
-            .filter(|(_, a)| a.detected && a.session.is_none());
+        let shows_none = self.agents.iter().filter(|(_, a)| a.session.is_none());
         let taken: Vec<PartyId> = shows_none
             .filter_map(|(t, a)| {
                 let p = self.mailbox.party_at(*t)?;
