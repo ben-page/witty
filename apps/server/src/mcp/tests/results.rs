@@ -61,7 +61,7 @@ fn read_messages_starts_with_who_they_are_from() {
     witty
         .next()
         .reply
-        .send(ControlReply::Messages { messages })
+        .send(ControlReply::messages(messages))
         .unwrap();
     let (text, is_error) = client.result(1);
     assert!(!is_error);
@@ -76,12 +76,40 @@ fn read_messages_starts_with_who_they_are_from() {
     witty
         .next()
         .reply
-        .send(ControlReply::Messages { messages })
+        .send(ControlReply::messages(messages))
         .unwrap();
     assert_eq!(
         client.result(2),
         ("No messages are waiting for you.".to_owned(), false)
     );
+}
+
+/// Witty says so before the messages: what comes after them could be one's own words, or be cut off.
+#[test]
+fn read_messages_says_when_more_are_waiting() {
+    let witty = Witty::start();
+    let mut client = Client::new(witty.claude());
+    client.call(1, "read_messages", &json!({}));
+    let row = MessageRow {
+        id: "m9".to_owned(),
+        from: "Price API".to_owned(),
+        agent: "Codex".to_owned(),
+        from_user: false,
+        sent_at: "2026-12-30T09:05:07Z".to_owned(),
+        text: "hello".to_owned(),
+    };
+    let reply = ControlReply::Messages {
+        messages: vec![row],
+        more: true,
+    };
+    witty.next().reply.send(reply).unwrap();
+    let (text, is_error) = client.result(1);
+    assert!(!is_error);
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 4, "{text}");
+    assert!(lines[1].contains("call read_messages again"), "{text}");
+    assert_eq!(lines[2], "");
+    assert!(lines[3].starts_with(r#"{"id":"m9""#), "{text}");
 }
 
 /// What a message could use to show words of its own on a line of their own, or in another order than they are in.
@@ -113,7 +141,7 @@ fn line_breaks_and_direction_marks_are_escaped_in_every_field() {
         sent_at: tricks(),
         text: tricks(),
     }];
-    let reply = ControlReply::Messages { messages };
+    let reply = ControlReply::messages(messages);
     witty.next().reply.send(reply).unwrap();
     let row = json!({"id": TRICKS, "from": TRICKS, "agent": TRICKS, "from_user": false, "sent_at": TRICKS, "text": TRICKS});
     assert_eq!(rows_of(&client.result(1).0), [row]);

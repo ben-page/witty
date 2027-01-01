@@ -12,8 +12,8 @@ use witty_platform::{Stream, set_read_timeout, set_write_timeout};
 
 /// Longest request line, newline excluded: 16 KiB of message text can grow six times when escaped.
 pub(super) const REQUEST_LINE_MAX: usize = 128 * 1024;
-/// Longest reply line, newline excluded: an agent holds up to 20 unread messages, each of up to 16 KiB, which can
-/// grow six times when escaped.
+/// Longest reply line, newline excluded: an agent is sent up to 20 unread messages, each of up to 16 KiB, which can
+/// grow six times when escaped. It can hold more once replies to it were lost: see [`ControlReply::messages`].
 pub(super) const REPLY_LINE_MAX: usize = 4 * 1024 * 1024;
 
 /// Who sends a request, as its agent's adapter identifies it.
@@ -91,10 +91,13 @@ pub enum ControlReply {
         /// How far it has come.
         state: String,
     },
-    /// The caller's unread messages, oldest first.
+    /// The caller's unread messages, oldest first ([`ControlReply::messages`]).
     Messages {
         /// One row each.
         messages: Vec<MessageRow>,
+        /// More are unread, which did not fit.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        more: bool,
     },
     /// The user must answer this first, with a [`ControlRequest::Answer`] on the same connection.
     Ask {
@@ -260,7 +263,54 @@ pub const NOT_SHOWN: &str = "The user has to allow more messages between you and
 /// The errors of requests that were not taken.
 const NOT_TAKEN: [&str; 4] = ["restarting", "busy", "not_seen", "unknown_session"];
 
+/// Counts what is written to it.
+struct Count(usize);
+
+impl Write for Count {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0 += bytes.len();
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// How many bytes `value` takes as JSON.
+fn json_len(value: &impl Serialize) -> usize {
+    let mut count = Count(0);
+    // Nothing here fails to be written.
+    let _ = serde_json::to_writer(&mut count, value);
+    count.0
+}
+
 impl ControlReply {
+    /// The reply with as many of `rows`, from the first on, as fit one line. The first is always among them: the longest
+    /// message the server takes fits by far, and one that did not would otherwise keep those behind it back for good.
+    pub fn messages(rows: impl IntoIterator<Item = MessageRow>) -> Self {
+        Self::messages_within(rows, REPLY_LINE_MAX)
+    }
+
+    fn messages_within(rows: impl IntoIterator<Item = MessageRow>, max: usize) -> Self {
+        let mut messages = Vec::new();
+        let mut more = false;
+        let mut len = json_len(&Self::Messages {
+            messages: Vec::new(),
+            more: true,
+        });
+        for row in rows {
+            // With its comma.
+            len += json_len(&row) + 1;
+            if len > max && !messages.is_empty() {
+                more = true;
+                break;
+            }
+            messages.push(row);
+        }
+        Self::Messages { messages, more }
+    }
+
     /// Whether this refuses a request before anything of it was done, for a reason that can pass by itself: the request
     /// can be sent again after a moment.
     #[must_use]
@@ -516,8 +566,16 @@ mod tests {
             (
                 ControlReply::Messages {
                     messages: vec![message(text("hi"))],
+                    more: false,
                 },
                 r#"{"op":"messages","messages":[{"id":"m3","from":"Dashboards","agent":"Claude Code","from_user":false,"sent_at":"2026-12-30T10:00:00Z","text":"hi"}]}"#,
+            ),
+            (
+                ControlReply::Messages {
+                    messages: vec![],
+                    more: true,
+                },
+                r#"{"op":"messages","messages":[],"more":true}"#,
             ),
             (
                 ControlReply::Ask {
@@ -622,7 +680,8 @@ mod tests {
         let shown = format!(
             "{:?}",
             ControlReply::Messages {
-                messages: vec![message(SECRET.to_owned())]
+                messages: vec![message(SECRET.to_owned())],
+                more: false,
             }
         );
         assert!(shown.contains("m3") && !shown.contains("launch"), "{shown}");
@@ -638,9 +697,41 @@ mod tests {
             text: text.clone(),
         };
         assert!(to_line(&send, REQUEST_LINE_MAX).is_ok());
-        let read = ControlReply::Messages {
-            messages: vec![message(text); witty_core::messaging::MAX_UNREAD],
-        };
+        let rows = || std::iter::repeat_with(|| message(text.clone()));
+        let read = ControlReply::messages(rows().take(witty_core::messaging::MAX_UNREAD));
+        assert!(matches!(read, ControlReply::Messages { more: false, .. }));
         assert!(to_line(&read, REPLY_LINE_MAX).is_ok());
+
+        let read = ControlReply::messages(rows());
+        let ControlReply::Messages { messages, more } = &read else {
+            panic!("{read:?}");
+        };
+        assert!(*more && messages.len() > witty_core::messaging::MAX_UNREAD);
+        let line = to_line(&read, REPLY_LINE_MAX).unwrap();
+        assert!(line.len() + json_len(&messages[0]) > REPLY_LINE_MAX, "full");
+    }
+
+    #[test]
+    fn a_reply_takes_the_rows_that_fit_to_the_byte() {
+        let rows = || ["a", "\n\u{1}é", "ccc"].map(|t| message(t.to_owned()));
+        let whole = to_line(&ControlReply::messages(rows()), REPLY_LINE_MAX).unwrap();
+        // The newline is no part of it, and the last comma and `more` are counted though they are not there.
+        let max = whole.len() - 1 + 1 + r#","more":true"#.len();
+        for (max, count) in [(max, 3), (max - 1, 2), (1, 1)] {
+            let ControlReply::Messages { messages, more } =
+                ControlReply::messages_within(rows(), max)
+            else {
+                panic!("other reply");
+            };
+            assert_eq!(messages[..], rows()[..count]);
+            assert_eq!(more, count < 3, "{max}");
+        }
+        assert_eq!(
+            ControlReply::messages([]),
+            ControlReply::Messages {
+                messages: vec![],
+                more: false
+            }
+        );
     }
 }

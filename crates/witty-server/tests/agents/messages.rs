@@ -200,7 +200,7 @@ impl Rig {
     fn read(&self, who: Who) -> Vec<MessageRow> {
         let caller = who.caller();
         match self.ask(who, &ControlRequest::Read { caller }) {
-            ControlReply::Messages { messages } => messages,
+            ControlReply::Messages { messages, .. } => messages,
             other => panic!("no messages: {other:?}"),
         }
     }
@@ -385,7 +385,7 @@ fn messages_survive_a_restart_of_the_server() {
     let mut c = ControlClient::connect(&path, LIVENESS).expect("connect");
     let caller = back.caller();
     c.send(&ControlRequest::Read { caller }).expect("send");
-    let ControlReply::Messages { messages } = c.recv().expect("a reply") else {
+    let ControlReply::Messages { messages, .. } = c.recv().expect("a reply") else {
         panic!("no messages")
     };
     assert_eq!(messages.len(), 1);

@@ -2,8 +2,9 @@
 
 use super::rig::*;
 use crate::router::RouterMsg;
-use witty_agents::{Caller, ControlRequest, ControlSink as _};
+use witty_agents::{Caller, ControlRequest, ControlSink as _, MessageRow};
 use witty_core::AgentEvent;
+use witty_core::messaging::{Delivery, MAX_MESSAGE_TEXT, MAX_UNREAD, MessageId, SendOutcome};
 
 #[test]
 fn a_claude_process_that_is_not_the_agent_is_refused() {
@@ -74,6 +75,56 @@ fn messages_whose_reply_was_lost_are_unread_again() {
     rig.sink.undelivered(connection);
     rig.arrives(at(0));
     assert_eq!(rig.read(b), []);
+}
+
+/// Gives `to` `rounds` times 20 unread messages of the largest size from `from`, as after as many readings whose replies
+/// were lost. Their text has `c` all through.
+fn fill(rig: &mut Rig, from: Who, to: Who, rounds: u64, c: char) {
+    let mailbox = &mut rig.h.r.messages.mailbox;
+    let a = from.terminal;
+    let [from, to] = [from, to].map(|w| mailbox.party_at(w.terminal).expect("an agent").id);
+    let now = at(0).unix_ms;
+    let text = c.to_string().repeat(MAX_MESSAGE_TEXT / c.len_utf8());
+    let mut readings: Vec<MessageId> = Vec::new();
+    for _ in 0..rounds {
+        for _ in 0..MAX_UNREAD {
+            mailbox.user_typed(a, true, now);
+            let sent = mailbox.send(from, to, text.clone(), now).expect("sent");
+            assert!(matches!(sent, SendOutcome::Sent(_)), "{sent:?}");
+        }
+        readings.extend(mailbox.read(to).iter().map(|m| m.id));
+    }
+    mailbox.read_lost(&readings, now);
+}
+
+/// A control character takes six bytes in a reply, so these are more than one reply holds.
+#[test]
+fn a_reading_too_large_for_one_reply_comes_in_parts() {
+    let mut rig = Rig::new();
+    let (a, b) = rig.pair();
+    fill(&mut rig, a, b, 4, '\u{1}');
+    let unread: Vec<String> = {
+        let messages = rig.h.r.messages.mailbox.messages().iter();
+        messages.map(|m| m.id.to_string()).collect()
+    };
+    assert_eq!(unread.len(), 80);
+
+    let ids = |rows: &[MessageRow]| -> Vec<String> { rows.iter().map(|m| m.id.clone()).collect() };
+    let (first, more) = rig.read_part(b);
+    assert!(more && first.len() > MAX_UNREAD, "{}", first.len());
+    let left = || {
+        let mailbox = &rig.h.r.messages.mailbox;
+        let left = mailbox
+            .messages()
+            .iter()
+            .filter(|m| m.state != Delivery::Read);
+        left.count()
+    };
+    assert_eq!(left(), 80 - first.len(), "only what was sent is read");
+    let (second, more) = rig.read_part(b);
+    assert!(!more);
+    assert_eq!([ids(&first), ids(&second)].concat(), unread);
+    assert_eq!(rig.read_part(b), (Vec::new(), false));
 }
 
 /// Each wake is a turn of the agent that nobody asked for, so replies that are always lost must not go on causing them.

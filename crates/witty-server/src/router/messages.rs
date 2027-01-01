@@ -415,7 +415,8 @@ impl Router {
         })
     }
 
-    /// Replies with the unread messages of `me`. Where the reply never reaches its peer, they are unread again.
+    /// Replies with the unread messages of `me`, as many as fit a reply: the rest stays unread, and the reply says so.
+    /// Where the reply never reaches its peer, its messages are unread again.
     fn read_messages(
         &mut self,
         me: PartyId,
@@ -423,11 +424,14 @@ impl Router {
         reply: &ReplySender,
         gone: crossbeam_channel::Receiver<()>,
     ) {
-        let read = self.messages.mailbox.read(me);
-        let ids: Vec<MessageId> = read.iter().map(|m| m.id).collect();
         let mailbox = &self.messages.mailbox;
-        let messages = read.into_iter().map(|m| message_row(m, mailbox)).collect();
-        if reply.send(ControlReply::Messages { messages }).is_ok() {
+        let mut ids: Vec<MessageId> = mailbox.unread(me).map(|m| m.id).collect();
+        let answer = ControlReply::messages(mailbox.unread(me).map(|m| message_row(m, mailbox)));
+        if let ControlReply::Messages { messages, .. } = &answer {
+            ids.truncate(messages.len());
+        }
+        self.messages.mailbox.mark_read(&ids);
+        if reply.send(answer).is_ok() {
             self.messages.keep_reading(connection, ids, gone);
         } else {
             self.messages.reading_lost(&ids, self.now.unix_ms);

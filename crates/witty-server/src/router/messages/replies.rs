@@ -226,7 +226,7 @@ pub(super) fn state_word(s: &Delivery) -> &'static str {
 }
 
 /// `m` for its receiver.
-pub(super) fn message_row(m: AgentMessage, mailbox: &Mailbox) -> MessageRow {
+pub(super) fn message_row(m: &AgentMessage, mailbox: &Mailbox) -> MessageRow {
     let (from, agent) = match m.from {
         Sender::Witty => ("Witty".to_owned(), "Witty".to_owned()),
         Sender::Agent(id) => mailbox.party(id).map_or_else(
@@ -240,7 +240,7 @@ pub(super) fn message_row(m: AgentMessage, mailbox: &Mailbox) -> MessageRow {
         agent,
         from_user: false,
         sent_at: utc(m.at),
-        text: m.text,
+        text: m.text.clone(),
     }
 }
 

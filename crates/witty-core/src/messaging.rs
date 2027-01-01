@@ -354,17 +354,28 @@ impl Mailbox {
         answer
     }
 
+    /// The unread messages for `p`, oldest first.
+    pub fn unread(&self, p: PartyId) -> impl Iterator<Item = &AgentMessage> {
+        let messages = self.messages.iter();
+        messages.filter(move |m| m.to == p && m.state.is_unread())
+    }
+
     /// The unread messages for `p`, oldest first, now marked read.
     pub fn read(&mut self, p: PartyId) -> Vec<AgentMessage> {
-        let mut out = Vec::new();
-        for m in &mut self.messages {
-            if m.to == p && m.state.is_unread() {
-                m.state = Delivery::Read;
-                self.changed.insert(m.id);
-                out.push(m.clone());
+        let ids: Vec<MessageId> = self.unread(p).map(|m| m.id).collect();
+        self.mark_read(&ids);
+        ids.iter()
+            .filter_map(|id| self.message(*id).cloned())
+            .collect()
+    }
+
+    /// Marks the messages `ids` read, of those that are unread.
+    pub fn mark_read(&mut self, ids: &[MessageId]) {
+        for &id in ids {
+            if self.message(id).is_some_and(|m| m.state.is_unread()) {
+                self.set_state(id, Delivery::Read);
             }
         }
-        out
     }
 
     /// The reply that carried the messages `ids`, read just now, never reached their reader: they are unread again.

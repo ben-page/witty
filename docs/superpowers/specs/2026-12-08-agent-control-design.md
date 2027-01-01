@@ -108,7 +108,8 @@ Codex's own `send_message_to_thread`: Witty can neither see nor limit what is se
 - `send_message { to, text }` → the message's id and whether it was sent or is waiting. `to` is an id or an exact name.
   A name that fits more than one agent is refused, with the candidates.
 - `reply_to_message { message_id, text }` → the same, to that message's sender.
-- `read_messages {}` → the messages waiting for the caller, oldest first, and marks them read.
+- `read_messages {}` → the messages waiting for the caller, oldest first, and marks them read. Where they are more than
+  one reply of 4 MiB holds, as after many lost replies, it gives the first ones and says that more are waiting.
 
 Sending never waits for an answer. The sender ends its turn, and a reply wakes it like any other message. Nothing is
 held open across an agent's tool time limit, and two agents cannot block each other.

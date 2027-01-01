@@ -141,7 +141,7 @@ impl Control {
     fn read(&self, who: Who) -> Vec<MessageRow> {
         let caller = who.caller();
         match self.ask(who, &ControlRequest::Read { caller }) {
-            ControlReply::Messages { messages } => messages,
+            ControlReply::Messages { messages, .. } => messages,
             other => panic!("no messages: {other:?}"),
         }
     }

@@ -339,10 +339,17 @@ impl Rig {
     }
 
     pub(super) fn read(&mut self, who: Who) -> Vec<MessageRow> {
+        let (messages, more) = self.read_part(who);
+        assert!(!more, "they fit one reply");
+        messages
+    }
+
+    /// What one reply brings, and whether it says that more are waiting.
+    pub(super) fn read_part(&mut self, who: Who) -> (Vec<MessageRow>, bool) {
         let now = self.h.r.now;
         let caller = who.caller();
         match self.ask(who, &ControlRequest::Read { caller }, now) {
-            ControlReply::Messages { messages } => messages,
+            ControlReply::Messages { messages, more } => (messages, more),
             other => panic!("no messages: {other:?}"),
         }
     }

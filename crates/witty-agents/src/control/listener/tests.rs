@@ -212,6 +212,7 @@ fn a_call_reaches_the_sink_and_its_reply_the_peer() {
     let (mut client, first) = server.asked(&list());
     assert_eq!(first.request, list());
     let sent = ControlReply::Messages {
+        more: false,
         messages: vec![MessageRow {
             id: "m1".to_owned(),
             from: "Dashboards".to_owned(),

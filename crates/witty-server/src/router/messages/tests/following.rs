@@ -93,7 +93,7 @@ fn a_session_that_turns_out_to_be_another_terminals_is_that_ones() {
         let sent = recv(&mut sent);
         assert!(matches!(sent, ControlReply::Sent { .. }), "{sent:?}");
         // The other one reads its mail once its own session is known.
-        let ControlReply::Messages { messages } =
+        let ControlReply::Messages { messages, .. } =
             rig.ask(b, &ControlRequest::Read { caller }, at(0))
         else {
             panic!("no messages")
@@ -107,7 +107,7 @@ fn a_session_that_turns_out_to_be_another_terminals_is_that_ones() {
             session: own.session(),
         });
         let caller = own.caller();
-        let ControlReply::Messages { messages } =
+        let ControlReply::Messages { messages, .. } =
             rig.ask(a, &ControlRequest::Read { caller }, at(60_000))
         else {
             panic!("no messages")

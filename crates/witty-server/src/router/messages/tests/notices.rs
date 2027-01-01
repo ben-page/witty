@@ -256,7 +256,7 @@ fn a_message_announced_to_the_old_session_is_announced_to_the_new_one() {
         assert_eq!(woken(&rig), [] as [String; 0]);
         let old = read_as(&mut rig, b, &b.session());
         assert!(matches!(old, ControlReply::Error { .. }), "{old:?}");
-        let ControlReply::Messages { messages } = read_as(&mut rig, b, &new) else {
+        let ControlReply::Messages { messages, .. } = read_as(&mut rig, b, &new) else {
             panic!("no messages")
         };
         assert_eq!(messages.len(), 1);
