@@ -5,6 +5,7 @@ use witty_protocol::{PlaceView, WireName};
 
 use super::repo::{headings, listed, one_tab, repo_lines, searched};
 use super::*;
+use crate::overview::list_state::ListState;
 
 /// `t` on the place called `label`, listed under `heading`.
 fn on(mut t: OverviewTerminal, label: &str, heading: &str) -> OverviewTerminal {
@@ -201,4 +202,40 @@ fn a_place_heading_offers_no_git() {
             ("staging (psql)", None),
         ]
     );
+}
+
+/// The selected terminal and the heading it is listed under.
+fn selected_under(s: &ListState) -> (u64, &str) {
+    let rows: Vec<&Row> = s.rows().collect();
+    let i = s.selected().expect("a selection");
+    let Row::Terminal { id, .. } = rows[i] else {
+        panic!("a selected terminal, not {:?}", rows[i])
+    };
+    let heading = rows[..i].iter().rev().find_map(|row| match row {
+        Row::Group { label, .. } => Some(label.as_str()),
+        _ => None,
+    });
+    (id.0, heading.expect("a heading"))
+}
+
+#[test]
+fn the_selection_follows_a_terminal_to_its_new_place() {
+    let with_second = |second| {
+        let last = on_host(idle(4), "db-1");
+        let terms = vec![in_app(idle(1)), second, in_app(idle(3)), last];
+        view(vec![one_tab(1, "ops", terms)])
+    };
+    let before = with_second(in_app(idle(2)));
+    let after = with_second(on_host(in_app(idle(2)), "db-1"));
+    let mut s = ListState::new(by_workspace(), Some(t(2)));
+    let show = |s: &mut ListState, v: &OverviewView| {
+        s.set_view(v.clone());
+        s.refresh(&[], None);
+    };
+    show(&mut s, &before);
+    assert_eq!(selected_under(&s), (2, "app"));
+    show(&mut s, &after);
+    assert_eq!(selected_under(&s), (2, "db-1"), "the place comes");
+    show(&mut s, &before);
+    assert_eq!(selected_under(&s), (2, "app"), "the place goes");
 }
