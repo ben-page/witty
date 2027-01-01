@@ -58,8 +58,8 @@ pub(super) enum Change {
     Moved,
     /// The same text.
     None,
-    /// New output.
-    Output,
+    /// New output. `at_caret`: the text inserted for it ends at the caret.
+    Output { at_caret: bool },
 }
 
 #[derive(Default)]
@@ -119,10 +119,11 @@ impl Document {
         };
         if last.alternate != place.alternate {
             // A program opened or closed its own screen: all of it is news.
+            let at_caret = inserts_at_caret(&self.shown, &screen);
             self.live = None;
             self.flood = 0.0;
             self.show(screen, now, SETTLE);
-            return Change::Output;
+            return Change::Output { at_caret };
         }
         if place.history {
             if !last.history {
@@ -182,13 +183,15 @@ impl Document {
             scrolled_within(&self.shown, &screen)
         };
         let Some(kept) = kept.filter(|kept| !same_rows(kept, &screen)) else {
+            let at_caret = inserts_at_caret(&self.shown, &screen);
             let stay = self.stay;
             self.show(screen, now, stay);
-            return Change::Output;
+            return Change::Output { at_caret };
         };
+        let at_caret = inserts_at_caret(&kept, &screen);
         self.shown = kept;
         self.next = Some(screen);
-        Change::Output
+        Change::Output { at_caret }
     }
 
     fn show(&mut self, screen: Screen, now: f64, stay: f64) {
@@ -290,4 +293,42 @@ fn scrolled_within(old: &Screen, new: &Screen) -> Option<Screen> {
         rows,
         caret,
     })
+}
+
+/// Whether the text the adapter reports as inserted from `old` to `new` ends at `new`'s caret.
+fn inserts_at_caret(old: &Screen, new: &Screen) -> bool {
+    let (Some(caret), false) = (new.caret, old.rows.is_empty()) else {
+        return false;
+    };
+    let ((a, _), (b, Some(row))) = (old.text(), new.text()) else {
+        return false;
+    };
+    let caret = row + caret.bytes;
+    let common = |x: &mut dyn Iterator<Item = (char, char)>| {
+        x.take_while(|(a, b)| a == b)
+            .map(|(c, _)| c.len_utf8())
+            .sum::<usize>()
+    };
+    let start = common(&mut a.chars().zip(b.chars()));
+    let end = common(&mut a[start..].chars().rev().zip(b[start..].chars().rev()));
+    let end = b.len() - end;
+    start < end && end == caret
+}
+
+impl Screen {
+    /// The text as the adapter joins it, and where the caret's row starts in it.
+    fn text(&self) -> (String, Option<usize>) {
+        let mut text = String::new();
+        let mut at = None;
+        for (i, row) in self.rows.iter().enumerate() {
+            if i > 0 && !row.goes_on_from(&self.rows[i - 1]) {
+                text.push('\n');
+            }
+            if self.caret.is_some_and(|c| c.row == row.pos) {
+                at = Some(text.len());
+            }
+            text.push_str(&row.text);
+        }
+        (text, at)
+    }
 }

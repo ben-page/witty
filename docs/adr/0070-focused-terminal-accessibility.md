@@ -1,6 +1,6 @@
 # 0070. Expose the focused terminal through AccessKit
 
-- Status: Accepted; revised 2026-12-28 (#776), 2027-01-01 (#868, #870)
+- Status: Accepted; revised 2026-12-28 (#776), 2027-01-01 (#868, #869, #870)
 - Date: 2026-12-21
 - Decider: owner
 
@@ -26,7 +26,10 @@ change, and up to 0.5 seconds while each screen replaces the whole of the last. 
 only when a change is due. Leave out the blank rows below the last text and the caret.
 
 Announce changes at the bottom of the terminal, skipping unchanged redraws, initial focus
-and history navigation. Limit announcements to 256 characters every half second. Bound the
+and history navigation. On Linux, skip a change whose inserted text ends at the caret: the
+reader says that text itself. Elsewhere on the screen, and after a paste, it may not, so
+announce it. On other platforms announce every change. Limit announcements to 256 characters
+every half second. Bound the
 accessible viewport to the last 1,024 visible rows and 131,072 cells. The shell navigation
 actions let a user move to marked prompts without announcing the scroll as new output.
 
@@ -62,5 +65,9 @@ Remove all five exceptions when the adapter upgrades and the dependency trees co
   The previous rule was
 
   > Allow duplicate zbus and zbus_macros only at 5.19.2.
-- 2027-01-01 (#868, #870). In Decision, a scroll reaches a reader as the rows that left and the
-  rows that came. Nothing was replaced.
+- 2027-01-01 (#868, #869, #870). In Decision, a scroll reaches a reader as the rows that left
+  and the rows that came and an announcement covers what the reader does not say itself. The
+  previous rule was
+
+  > Announce changes at the bottom of the terminal, skipping unchanged redraws, initial focus
+  > and history navigation. Limit announcements to 256 characters every half second.

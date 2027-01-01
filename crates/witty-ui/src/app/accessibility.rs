@@ -2,7 +2,7 @@
 //! glyphs directly, so egui can't infer the text or the insertion point.
 //!
 //! `rows` reads the screen's rows and makes nodes of them, `document` decides what a reader is given of them
-//! and when, and `announcements` coalesces changed output.
+//! and when, and `announcements` coalesces changed output for readers that don't follow the text.
 //! `reading_tests` plays a reader over many frames.
 //!
 //! A frame builds nodes only while a reader is connected (`has_accesskit_node`). The adapter gets a full tree each
@@ -36,8 +36,11 @@ const MAX_ROWS: u16 = 1024;
 const MAX_CELLS: usize = 128 * 1024;
 
 /// What the window tells a screen reader of the terminal with the keyboard.
-#[derive(Default)]
 pub(super) struct Reading {
+    /// The reader says text that is inserted at a terminal's caret by itself.
+    reads_terminals: bool,
+    /// The frame of the last paste, until a key is pressed after it: Orca says nothing of what a paste brings.
+    pasted: Option<u64>,
     document: Document,
     announcer: Announcer,
     /// The frame `document` last moved in. egui may run a frame's passes again, and only the last one's tree is
@@ -45,6 +48,19 @@ pub(super) struct Reading {
     frame: Option<u64>,
     /// What that frame announces.
     message: Option<String>,
+}
+
+impl Default for Reading {
+    fn default() -> Self {
+        Self {
+            reads_terminals: witty_platform::READERS_FOLLOW_TERMINALS,
+            pasted: None,
+            document: Document::default(),
+            announcer: Announcer::default(),
+            frame: None,
+            message: None,
+        }
+    }
 }
 
 /// The part of a terminal's view that a reader can get.
@@ -69,7 +85,21 @@ impl Readable {
 
 impl ClientApp {
     pub(super) fn reset_announcements(&mut self) {
-        self.reading = Reading::default();
+        self.reading = Reading {
+            reads_terminals: self.reading.reads_terminals,
+            ..Reading::default()
+        };
+    }
+
+    /// Text is pasted into a terminal.
+    pub(super) fn note_paste(&mut self) {
+        self.reading.pasted = Some(self.ctx.cumulative_frame_nr());
+    }
+
+    /// Whether the reader follows terminals by itself, in place of what the platform says.
+    #[cfg(test)]
+    fn reader_reads_terminals(&mut self, reads: bool) {
+        self.reading.reads_terminals = reads;
     }
 
     pub(super) fn accessible_terminal(&mut self, ui: &Ui) {
@@ -82,6 +112,9 @@ impl ClientApp {
         if self.reading.frame != Some(frame) {
             self.reading.frame = Some(frame);
             self.reading.message = None;
+            if self.reading.pasted.is_some_and(|at| at < frame) && presses_key(ctx) {
+                self.reading.pasted = None;
+            }
             let now = ctx.input(|i| i.time);
             match self.reading.document.due(at.place, now) {
                 Due::Read => {
@@ -102,12 +135,19 @@ impl ClientApp {
     fn take_screen(&mut self, ctx: &egui::Context, place: Place, screen: Screen, now: f64) {
         let reading = &mut self.reading;
         let rows = screen.rows.clone();
-        if reading.document.take(place, screen, now) == Change::Moved {
-            // A history view is readable, but isn't new output.
-            reading.announcer = Announcer::default();
-        }
+        let told = match reading.document.take(place, screen, now) {
+            Change::Moved => {
+                // A history view is readable, but isn't new output.
+                reading.announcer = Announcer::default();
+                false
+            }
+            Change::None => false,
+            Change::Output { at_caret } => {
+                at_caret && reading.reads_terminals && reading.pasted.is_none()
+            }
+        };
         if !place.history {
-            reading.message = reading.announcer.update(ctx, &rows);
+            reading.message = reading.announcer.update(ctx, &rows, told);
         }
         if reading.document.has_next() {
             ctx.request_repaint();
@@ -251,6 +291,11 @@ impl Screen {
                 }
             });
     }
+}
+
+fn presses_key(ctx: &egui::Context) -> bool {
+    let press = |e: &egui::Event| matches!(e, egui::Event::Key { pressed: true, .. });
+    ctx.input(|i| i.events.iter().any(press))
 }
 
 /// Where `row`'s first cell is in the text. By the row alone until the server has said.

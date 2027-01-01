@@ -9,6 +9,7 @@ use witty_protocol::{CursorView, Pos, ScreenView};
 
 use super::super::ClientApp;
 use super::super::test_support::{FrameIn, tabs, term, term_view};
+use crate::paste_check::PasteKind;
 use crate::test_frame::{isolated, settled_costs};
 
 const COLS: u16 = 20;
@@ -439,6 +440,93 @@ fn rows_below_the_last_text_and_the_caret_are_not_read() {
     desk.rest();
     assert_eq!(desk.reader.text.as_deref(), Some("$ x\nred\n"));
     assert_eq!(desk.reader.at_caret, [true]);
+}
+
+#[test]
+fn an_announcement_joins_wrapped_rows() {
+    let mut desk = Desk::new(&[(1, 0, "$ "), (2, 0, ""), (2, 20, ""), (3, 0, "")], None);
+    desk.app.reader_reads_terminals(false);
+    desk.put(
+        &[
+            (1, 0, "$ "),
+            (2, 0, "item1 item2 and item"),
+            (2, 20, "24"),
+            (3, 0, "end"),
+        ],
+        None,
+    );
+    desk.rest();
+    assert_eq!(desk.reader.announced, ["item1 item2 and item24\nend"]);
+}
+
+#[test]
+fn output_that_ends_at_the_caret_is_announced_only_where_the_reader_needs_it() {
+    for (reads, announced) in [(true, 0), (false, 1)] {
+        let mut desk = Desk::new(&[(1, 0, "$ "), (2, 0, ""), (3, 0, "")], Some((0, 2)));
+        desk.app.reader_reads_terminals(reads);
+        desk.put(
+            &[(1, 0, "$ x"), (2, 0, "ready"), (3, 0, "$ ")],
+            Some((2, 2)),
+        );
+        desk.rest();
+        assert_eq!(desk.reader.inserted, ["x\nready\n$ "]);
+        assert_eq!(desk.reader.announced.len(), announced, "{reads}");
+    }
+}
+
+#[test]
+fn output_after_a_paste_is_announced_until_a_key_is_pressed() {
+    let mut desk = Desk::new(&[(1, 0, "$ "), (2, 0, ""), (3, 0, "")], Some((0, 2)));
+    desk.app.reader_reads_terminals(true);
+    desk.app.paste_to(term(1), "date", PasteKind::Plain);
+    desk.put(
+        &[(1, 0, "$ date"), (2, 0, "noon"), (3, 0, "$ ")],
+        Some((2, 2)),
+    );
+    desk.rest();
+    assert_eq!(desk.reader.announced, ["date\nnoon\n$"]);
+    let key = FrameIn::new(vec![crate::test_events::press(egui::Key::A)]);
+    desk.app.frame(key.after(TICK));
+    desk.put(
+        &[(1, 0, "$ date"), (2, 0, "noon"), (3, 0, "$ a")],
+        Some((2, 3)),
+    );
+    desk.rest();
+    assert_eq!(desk.reader.announced.len(), 1);
+}
+
+#[test]
+fn output_away_from_the_caret_is_always_announced() {
+    let mut desk = Desk::new(&[(1, 0, ""), (2, 0, "> "), (3, 0, "keys")], Some((1, 2)));
+    desk.app.reader_reads_terminals(true);
+    desk.put(
+        &[(1, 0, "thinking"), (2, 0, "> "), (3, 0, "keys")],
+        Some((1, 2)),
+    );
+    desk.frame();
+    // Output at the caret within the pause doesn't drop what was still to be said.
+    desk.put(
+        &[(1, 0, "thinking"), (2, 0, "> yes"), (3, 0, "keys")],
+        Some((1, 5)),
+    );
+    desk.rest();
+    assert_eq!(desk.reader.announced, ["thinking"]);
+    desk.put(
+        &[(1, 0, "almost"), (2, 0, "> yes"), (3, 0, "keys")],
+        Some((1, 5)),
+    );
+    desk.frame();
+    desk.put(
+        &[(1, 0, "finished"), (2, 0, "> yes"), (3, 0, "keys")],
+        Some((1, 5)),
+    );
+    desk.frame();
+    desk.put(
+        &[(1, 0, "finished"), (2, 0, "> yes!"), (3, 0, "keys")],
+        Some((1, 6)),
+    );
+    desk.rest();
+    assert_eq!(desk.reader.announced, ["thinking", "almost", "finished\n!"]);
 }
 
 #[test]

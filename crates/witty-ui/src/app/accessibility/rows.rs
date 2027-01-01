@@ -27,6 +27,8 @@ pub(super) struct Caret {
     pub row: Pos,
     run: usize,
     character: usize,
+    /// Bytes of the row's text before it.
+    pub bytes: usize,
 }
 
 /// A row's cells and what the rows around it say of them.
@@ -107,6 +109,7 @@ impl Row {
                 row: row.pos,
                 run: before,
                 character: run.lengths.len(),
+                bytes: out.text.len() + run.text.len(),
             };
             while col < end && run.lengths.len() < RUN_COLS {
                 let (width, shown) = glyph(col);

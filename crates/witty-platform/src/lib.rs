@@ -54,6 +54,7 @@
 //!   the X11 session with feature `x11` (`X11Session`, on pure-Rust `x11rb` connections of its own: one raises the
 //!   window and also serves the tray's `server_time` and `click_token`; the key tap's reads core key events and
 //!   XKB's keymap, set up on a helper thread), none elsewhere.
+//! - `accessibility` says what the platform's screen readers do by themselves.
 //! - `appearance` follows the optional portal color preference.
 //! - Desktop modules (the font, opening files and URLs, the XDG settings portal, the Wayland session and its key
 //!   tap, the X11 session) name the desktop's interfaces and may use `std::os::unix` for what they speak.
@@ -91,6 +92,7 @@
 //! own tables resolved in Rust, with no library and no `unsafe`.
 #![deny(unsafe_code)]
 
+mod accessibility;
 #[cfg(any(test, feature = "conformance"))]
 mod alloc_count;
 mod appearance;
@@ -119,6 +121,7 @@ mod x11;
 #[cfg(feature = "wayland")]
 mod xkb;
 
+pub use accessibility::READERS_FOLLOW_TERMINALS;
 pub use appearance::{DesktopAppearance, DesktopPreference};
 pub use clipboard::{ClipboardOffer, clipboard_holds, offer_if_empty};
 pub use editors::{EditorEnv, EditorSetting, OpenPlan, plan_open};

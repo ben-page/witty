@@ -74,6 +74,7 @@ impl ClientApp {
         text: WireText<MAX_PASTE>,
         from: PasteFrom,
     ) {
+        self.note_paste();
         if from == PasteFrom::Window && self.broadcast.is_some() {
             self.send_broadcast(
                 term,

@@ -15,8 +15,9 @@ have no default shortcuts. You can [assign keys](keyboard.md#settings) in Settin
 As output scrolls, your reader gets the new lines, not the whole screen again. When output comes
 too fast to follow, it gets the latest screen about twice a second.
 
-While you're at the bottom of the terminal, Witty sends polite announcements of changed output.
-It skips the initial screen, unchanged redraws and history you scroll through. During a burst it
+On Linux, a reader such as Orca says text that appears at the caret itself. Witty sends polite
+announcements of output elsewhere on the screen, and of output after a paste, while you're at the
+bottom of the terminal. On other systems it announces all changed output. It skips the initial screen, unchanged redraws and history you scroll through. During a burst it
 combines updates and sends at most 256 characters every half second. An announcement can miss
 output that scrolled away or changed again. Use the terminal text to review what remains.
 

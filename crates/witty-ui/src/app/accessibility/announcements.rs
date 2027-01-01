@@ -5,6 +5,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use egui::accesskit::{Live, Role};
+use witty_protocol::Pos;
 
 use super::rows::Row;
 
@@ -16,19 +17,28 @@ pub(super) struct Announcer {
     /// The rows when something was last announced, or nothing was left to.
     last: Option<Vec<Rc<Row>>>,
     next: f64,
+    /// A change since `last` waits for the pause to end.
+    owed: bool,
 }
 
 impl Announcer {
-    /// Takes the live screen's rows and returns what to announce.
-    pub(super) fn update(&mut self, ctx: &egui::Context, rows: &[Rc<Row>]) -> Option<String> {
+    /// Takes the live screen's rows and returns what to announce. `told`: the reader says what changed in them
+    /// without an announcement.
+    pub(super) fn update(
+        &mut self,
+        ctx: &egui::Context,
+        rows: &[Rc<Row>],
+        told: bool,
+    ) -> Option<String> {
         let now = ctx.input(|input| input.time);
         let mut message = None;
         if let Some(previous) = &self.last {
             let moved = previous.len() != rows.len()
                 || previous.iter().zip(rows).any(|(a, b)| !a.reads_as(b));
-            if moved {
+            if moved && (self.owed || !told) {
                 if now < self.next {
                     // Compare against the last announced screen again when the burst settles.
+                    self.owed = true;
                     ctx.request_repaint_after(Duration::from_secs_f64(self.next - now));
                     return None;
                 }
@@ -39,6 +49,7 @@ impl Announcer {
                 }
             }
         }
+        self.owed = false;
         self.last = Some(rows.to_vec());
         message
     }
@@ -54,15 +65,14 @@ pub(super) fn announce(ctx: &egui::Context, message: &str) {
     });
 }
 
-/// What `new` has that `old` has not, its end when it is long.
+/// What `new` has that `old` has not, its end when it is long. Rows of one line are one line.
 fn changes(old: &[Rc<Row>], new: &[Rc<Row>]) -> String {
-    // Match cells by logical position so scrolling doesn't read back the retained rows.
     let mut latest = Vec::new();
-    for row in new.iter().rev() {
-        let previous = old
-            .binary_search_by_key(&row.pos, |r| r.pos)
-            .map_or("", |i| old[i].text.as_str());
-        let added = changed_part(previous, &row.text).trim();
+    for line in new.chunk_by(|above, row| row.goes_on_from(above)).rev() {
+        let text: String = line.iter().map(|row| row.text.as_str()).collect();
+        // Match cells by logical position so scrolling doesn't read back the retained rows.
+        let previous = from(old, line[0].pos);
+        let added = changed_part(&previous, &text).trim();
         if added.is_empty() {
             continue;
         }
@@ -75,6 +85,16 @@ fn changes(old: &[Rc<Row>], new: &[Rc<Row>]) -> String {
         }
     }
     latest.into_iter().rev().collect()
+}
+
+/// The text of `rows` from `start` to the end of its line.
+fn from(rows: &[Rc<Row>], start: Pos) -> String {
+    let at = rows.partition_point(|row| row.pos < start);
+    rows[at..]
+        .iter()
+        .take_while(|row| (row.pos.screen, row.pos.line) == (start.screen, start.line))
+        .map(|row| row.text.as_str())
+        .collect()
 }
 
 fn changed_part<'a>(old: &str, new: &'a str) -> &'a str {
