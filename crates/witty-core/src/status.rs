@@ -499,7 +499,7 @@ impl StatusEngine {
                 }
                 let mut command = RunningCommand::new(now);
                 if let Some(prompt) = at_prompt {
-                    command.at_prompt(prompt);
+                    command.prompt_in_front(prompt);
                 }
                 self.command = Some(command);
                 self.command_result = None;
@@ -546,7 +546,7 @@ impl StatusEngine {
             Foreground::Prompt(at) => at.prompt = prompt,
         }
         if let Some(c) = &mut self.command {
-            c.at_prompt(prompt);
+            c.prompt_in_front(prompt);
         }
     }
 

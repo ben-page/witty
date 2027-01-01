@@ -81,7 +81,7 @@ impl RunningCommand {
     }
 
     /// The program in front is `prompt`: its running time is not work.
-    pub(super) fn at_prompt(&mut self, prompt: Prompt) {
+    pub(super) fn prompt_in_front(&mut self, prompt: Prompt) {
         let since = match self.ending {
             Ending::Prompt { since, .. } => since,
             Ending::Nothing | Ending::Result => self.counting_from.unwrap_or(self.started),
