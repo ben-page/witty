@@ -117,4 +117,5 @@ pub mod conformance {
         layout_store_conformance, mailbox_store_conformance, messaging_store_conformance,
         session_store_conformance,
     };
+    pub use crate::program::conformance::program_provider_conformance;
 }

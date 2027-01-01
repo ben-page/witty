@@ -1,5 +1,7 @@
 //! What the program in front of a terminal says about where the terminal is working, and how that is named.
 
+#[cfg(any(test, feature = "conformance"))]
+pub mod conformance;
 mod database;
 mod ssh;
 
@@ -55,7 +57,7 @@ pub trait ProgramProvider: Send + Sync {
     /// that use little memory.
     fn answers_for(&self, name: &str) -> bool;
     /// What `command` says, or `None` when it isn't this provider's or says nothing: always for a name it
-    /// doesn't [answer for](Self::answers_for).
+    /// doesn't [answer for](Self::answers_for), and without arguments. Input that isn't the terminal has no prompt.
     fn recognise(&self, command: &ForegroundCommand) -> Option<ProgramFact>;
 }
 
