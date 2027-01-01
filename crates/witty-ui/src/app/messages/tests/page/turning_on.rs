@@ -1,5 +1,5 @@
-//! The question whether to turn messages on, called up with a switch in the page's footer: it takes the page's place and
-//! gives way to it again.
+//! Turning messages on and off with the switches in the page's footer, and the question that one calls up: it takes the
+//! page's place and gives way to it again.
 
 use witty_protocol::{ConsentAbout, ConsentChoice, ConsentKindView, ConsentView};
 
@@ -195,4 +195,69 @@ fn the_buttons_are_in_view_in_a_small_window() {
             );
         }
     }
+}
+
+#[test]
+fn turning_a_kind_on_sends_set_agent_messages() {
+    let mut app = open(talks(), Vec::new());
+    for (label, adapter, on) in [
+        ("Codex: Off", "codex", true),
+        ("Claude Code: On", "claude-code", false),
+    ] {
+        click_on(&mut app, WIDE, label);
+        let adapter = WireText::cut(adapter);
+        assert_eq!(changes(&app), [ClientMsg::SetAgentMessages { adapter, on }]);
+        assert!(has(&mut app, WIDE, label), "it says what the server says");
+    }
+    let now = [
+        kind("claude-code", "Claude Code", false),
+        kind("codex", "Codex", true),
+    ];
+    app.deliver(told(false, Vec::new(), Vec::new(), &now));
+    assert!(has(&mut app, WIDE, "Codex: On") && has(&mut app, WIDE, "Claude Code: Off"));
+}
+
+/// It takes seconds. A second click meanwhile would be another wish.
+#[test]
+fn a_kind_that_is_being_changed_says_so_and_takes_no_click() {
+    let mut app = open(talks(), Vec::new());
+    for (change, label) in [
+        (KindChangeView::TurningOn, "Codex: Turning on…"),
+        (KindChangeView::TurningOff, "Codex: Turning off…"),
+    ] {
+        let mut codex = kind("codex", "Codex", false);
+        codex.change = Some(change);
+        app.deliver(told(false, Vec::new(), Vec::new(), &[codex]));
+        for size in [WIDE, NARROW] {
+            click_on(&mut app, size, label);
+            assert_eq!(changes(&app), [], "{label}");
+            assert!(has(&mut app, size, label));
+        }
+    }
+    let codex = kind("codex", "Codex", true);
+    app.deliver(told(false, Vec::new(), Vec::new(), &[codex]));
+    click_on(&mut app, WIDE, "Codex: On");
+    assert_eq!(changes(&app).len(), 1);
+}
+
+/// The scroll bar under the switches leaves them their whole height.
+#[test]
+fn a_switch_is_not_cut_by_the_scroll_bar_under_it() {
+    let mut app = open(talks(), Vec::new());
+    let size = (240.0, 700.0);
+    let label = place(&mut app, size, "Claude Code: On");
+    let out = look(&mut app, size);
+    let mut buttons = 0;
+    for s in &out.shapes {
+        let Shape::Rect(b) = &s.shape else { continue };
+        if b.fill != app.chrome.accent || !b.rect.contains(label.center()) {
+            continue;
+        }
+        let at = b.visual_bounding_rect();
+        let clip = s.clip_rect.y_range();
+        assert!(clip.contains(at.top()), "{at:?} in {clip:?}");
+        assert!(clip.contains(at.bottom()), "{at:?} in {clip:?}");
+        buttons += 1;
+    }
+    assert_eq!(buttons, 1, "the switch is drawn");
 }
