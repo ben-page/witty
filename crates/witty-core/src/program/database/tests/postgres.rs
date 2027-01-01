@@ -24,6 +24,33 @@ fn psql_options() {
         ("psql -- -x staging", "", PROMPT),
         ("psql -h db-1,db-2 staging", "staging@db-1,db-2", PROMPT),
         ("psql -h db-1,-x staging", "", PROMPT),
+        (
+            "psql -h db-1,db-2 -p 5432,5433 staging",
+            "staging@db-1,db-2",
+            PROMPT,
+        ),
+        (
+            "psql -h db-1,db-2 -p 5432, staging",
+            "staging@db-1,db-2",
+            PROMPT,
+        ),
+        ("psql -p 5432,5433-W staging", "", PROMPT),
+        ("psql -U '' staging", "staging", PROMPT),
+        ("psql -p '' staging", "staging", PROMPT),
+        (
+            r"psql -U 'EXAMPLE\bob' -h db-1 staging",
+            "staging@db-1",
+            PROMPT,
+        ),
+        (r"psql -U 'EXAMPLE\-W' staging", "", PROMPT),
+        ("psql -w staging", "staging", PROMPT),
+        ("psql -wAt staging", "staging", PROMPT),
+        ("psql -w staging bob", "", PROMPT),
+        ("psql -v ON_ERROR_STOP staging", "staging", PROMPT),
+        ("psql -v a=1 staging bob", "staging", PROMPT),
+        ("psql -F - -P null=- -L log staging", "staging", PROMPT),
+        ("psql -f - staging", "staging", None),
+        ("psql -c '-- nothing' staging", "staging", None),
         ("psql -W staging", "staging", PROMPT),
         ("psql -U me@work staging", "staging", PROMPT),
         // An option glued to the value before it.
@@ -166,6 +193,12 @@ fn pgcli_options() {
         ("pgcli -l -h db-1", "db-1", None),
         ("pgcli --ping -h db-1", "db-1", None),
         ("pgcli -n staging", "", PROMPT),
+        (
+            "pgcli -h db-1,db-2 -p 5432,5433 staging",
+            "staging@db-1,db-2",
+            PROMPT,
+        ),
+        ("pgcli -u '' -p '' staging", "staging", PROMPT),
     ]);
     check_silent(&[
         "pgcli -v",

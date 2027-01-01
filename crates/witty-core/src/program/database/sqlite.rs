@@ -1,6 +1,6 @@
 //! sqlite3 (3.55). Its options have one dash or two, a whole name, and their values in the next arguments.
 
-use super::{Session, is_path};
+use super::{Session, is_option, is_path};
 
 /// The options without a value (`src/shell.c.in`), but for those that change what [`session`] answers.
 const FLAGS: [&str; 43] = [
@@ -50,7 +50,8 @@ const FLAGS: [&str; 43] = [
 ];
 
 /// The options with one value.
-const VALUES: [&str; 14] = [
+const VALUES: [&str; 15] = [
+    "cmd",
     "cmdline-edit",
     "escape",
     "heap",
@@ -74,16 +75,23 @@ const PAIRS: [&str; 2] = ["lookaside", "pagecache"];
 pub(super) fn session(args: &[String]) -> Option<Session> {
     let mut session = Session::default();
     let mut args = args.iter();
-    let (mut only_words, mut unknown, mut commands) = (false, false, false);
+    let (mut only_words, mut unknown) = (false, false);
+    // A `-cmd`, and a command of one word in front of the database.
+    let (mut commands, mut bare) = (false, false);
     let (mut words, mut found) = (0, false);
     while let Some(arg) = args.next() {
         let Some(name) = arg.strip_prefix('-').filter(|_| !only_words) else {
             // The first argument that can be a database is it. The others are commands to run.
-            words += 1;
+            let command = !found && arg.starts_with('.') && runs(arg) && !arg.contains(' ');
+            bare |= command;
+            words += usize::from(!command);
             if !found && !runs(arg) {
                 found = true;
                 session.database = file_name(arg).map(str::to_owned);
             } else {
+                // Another database is a word too many: then the one before it can be the rest of something.
+                let database = !runs(arg) && ends_in(arg, &ENDINGS) && !arg.contains(' ');
+                session.unclear |= database;
                 // After an unknown option it can be that one's value, or the database.
                 session.one_shot |= !unknown;
             }
@@ -102,21 +110,23 @@ pub(super) fn session(args: &[String]) -> Option<Session> {
                 break;
             }
             _ if FLAGS.contains(&name) => {}
-            "cmd" => {
-                args.next();
-                commands = true;
-            }
             _ if VALUES.contains(&name) => {
-                args.next();
+                commands |= name == "cmd";
+                session.unclear |= args.next().is_some_and(|value| is_option(value));
             }
             _ if PAIRS.contains(&name) => {
-                args.nth(1);
+                session.unclear |= args.by_ref().take(2).any(|value| is_option(value));
             }
             _ => unknown = true,
         }
     }
-    // Beside a `-cmd`, more words can be the rest of its command, which then lacks its quotes.
-    session.unclear |= unknown || commands && words > 1;
+    // Beside a command, more words can be the rest of it, which then lacks its quotes. So can a part of a file's name,
+    // after one of a single word.
+    let spaced = session
+        .database
+        .as_ref()
+        .is_some_and(|name| name.contains(' '));
+    session.unclear |= unknown || (commands || bare) && words > 1 || bare && spaced;
     Some(session)
 }
 
@@ -129,13 +139,17 @@ fn runs(arg: &str) -> bool {
         name.starts_with(|c: char| c.is_ascii_lowercase())
             && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
     });
-    let script = [".sql", ".txt", ".clitest"].iter().any(|end| {
+    command || ends_in(arg, &[".sql", ".txt", ".clitest"])
+}
+
+/// Whether `arg` has one of the `endings`, in any letter case.
+fn ends_in(arg: &str, endings: &[&str]) -> bool {
+    endings.iter().any(|ending| {
         arg.len()
-            .checked_sub(end.len())
+            .checked_sub(ending.len())
             .and_then(|at| arg.get(at..))
-            .is_some_and(|last| last.eq_ignore_ascii_case(end))
-    });
-    command || script
+            .is_some_and(|last| last.eq_ignore_ascii_case(ending))
+    })
 }
 
 /// How a database's file is usually called.
@@ -148,8 +162,7 @@ fn file_name(arg: &str) -> Option<&str> {
         Some(url) => url.split(['?', '#']).next().unwrap_or_default(),
         None => arg,
     };
-    let ends_so = || ENDINGS.iter().any(|ending| path.ends_with(ending));
-    let plain = is_path(path) && (!path.contains(' ') || ends_so());
+    let plain = is_path(path) && (!path.contains(' ') || ends_in(path, &ENDINGS));
     path.rsplit('/')
         .next()
         .filter(|name| plain && !name.is_empty())

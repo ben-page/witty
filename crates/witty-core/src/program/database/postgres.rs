@@ -1,7 +1,7 @@
 //! psql (PostgreSQL 18) and pgcli (4.8), which take the same names and connection texts.
 
 use super::options::{Arg, Args, Opt, Takes, by_name};
-use super::{Session, is_host, is_name, is_path, is_port, is_user};
+use super::{Session, is_host, is_name, is_option, is_path, is_port, is_user};
 
 /// psql's options (`src/bin/psql/startup.c`), and `--cluster` of Debian's wrapper.
 const PSQL: &[Opt] = &[
@@ -91,9 +91,14 @@ pub(super) fn pgcli(args: &[String]) -> Option<Session> {
 fn session(table: &'static [Opt], args: &[String]) -> Option<Session> {
     let mut session = Session::default();
     let (mut host, mut dbname) = (None, None);
-    let (mut user, mut password) = (false, false);
+    // Whether an option is there after which a word is easily a password: then one word is all that can be a name.
+    let mut wary = false;
+    let mut user = false;
     let mut words = Vec::new();
     for arg in Args::new(table, by_name, args) {
+        if let Arg::Option(_, Some(value)) = arg {
+            session.unclear |= is_option(value);
+        }
         match arg {
             Arg::Option("help" | "version" | "list-dsn", _) => return None,
             Arg::Option("command" | "file" | "list" | "ping", _) => session.one_shot = true,
@@ -103,11 +108,19 @@ fn session(table: &'static [Opt], args: &[String]) -> Option<Session> {
                 user = true;
                 session.unclear |= !is_user(value.unwrap_or_default());
             }
-            Arg::Option("port", value) => session.unclear |= !is_port(value.unwrap_or_default()),
+            // It can be a list, with one for each host.
+            Arg::Option("port", Some(ports)) => session.unclear |= !ports.split(',').all(is_port),
             // It only asks for the password. Anything attached is one.
             Arg::Option("password", attached) => {
-                password = true;
+                wary = true;
                 session.unclear |= attached.is_some();
+            }
+            // It is easily typed for `-W`.
+            Arg::Option("no-password", _) => wary = true,
+            // `-v name value` or `-v name= value`, with a space too many.
+            Arg::Option("set" | "variable", Some(text)) => {
+                let (_, value) = text.rsplit_once('=').unwrap_or_default();
+                wary |= !value.contains(char::is_alphanumeric);
             }
             // It names a connection in pgcli's configuration.
             Arg::Option("dsn", _) | Arg::Unknown => session.unclear = true,
@@ -118,7 +131,7 @@ fn session(table: &'static [Opt], args: &[String]) -> Option<Session> {
     // The words are the database and the user that no option gives. One too many is a mistake: it can be a password
     // after `-W`, which takes none, and then the word before or after it isn't the database either.
     session.unclear |= words.len() + usize::from(dbname.is_some()) + usize::from(user) > 2;
-    session.unclear |= password && words.len() > 1;
+    session.unclear |= wary && words.len() > 1;
     set_host(&mut session, host.unwrap_or_default());
     let Some(text) = dbname.or(words.first().copied()) else {
         return Some(session);
@@ -309,7 +322,7 @@ fn without_port(text: &str) -> Option<&str> {
         },
     };
     let port = port?;
-    (port.is_empty() || is_port(port)).then_some(host)
+    is_port(port).then_some(host)
 }
 
 /// `text` with its `%XX` read, or `None` when one is broken or the result isn't text.

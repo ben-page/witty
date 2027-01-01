@@ -143,7 +143,7 @@ fn server(text: &str) -> Option<&str> {
     let (host, names) = if let Some(path) = address.strip_prefix(r"\\") {
         path.split_once('\\')?
     } else {
-        let (name, port) = address.split_once(',').unwrap_or((address, "0"));
+        let (name, port) = address.split_once(',').unwrap_or((address, ""));
         if !is_port(port.trim()) {
             return None;
         }

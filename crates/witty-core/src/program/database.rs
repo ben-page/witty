@@ -125,18 +125,28 @@ fn is_host(text: &str) -> bool {
     text.parse::<IpAddr>().is_ok() || is_name(text)
 }
 
-/// Whether `text` is plainly a path. Its folders and its file can have spaces between the words of their names.
+/// Whether `text` is plainly a path. Its folders and its file can have spaces between the words of their names, and a `-`
+/// that stands alone there.
 fn is_path(text: &str) -> bool {
     text.split('/')
-        .all(|part| part.is_empty() || part.split(' ').all(is_name))
+        .all(|part| part.is_empty() || part.replace(" - ", " ").split(' ').all(is_name))
 }
 
-/// Whether `text` is the number of a port.
+/// Whether `text` reads like an option, also with a dash that a web page or an editor puts in place of `-`. As the value
+/// of another option it is a mistake: that one's own value is missing, and what follows, which can be a password, is then
+/// no name. A `-` alone and the `-- ` of SQL are values.
+fn is_option(text: &str) -> bool {
+    let dashed = text.trim_start();
+    let name = dashed.trim_start_matches(['-', '\u{2013}', '\u{2014}', '\u{2212}', '\u{30fc}']);
+    name.len() < dashed.len() && name.starts_with(char::is_alphanumeric)
+}
+
+/// Whether `text` is the number of a port, or empty for the usual one.
 fn is_port(text: &str) -> bool {
-    text.parse::<u16>().is_ok()
+    text.is_empty() || text.parse::<u16>().is_ok()
 }
 
-/// Whether `text` is plainly a user, which can have a domain after an `@`.
+/// Whether `text` is plainly a user, which can have a domain before a `\` or after an `@`, or empty for the usual one.
 fn is_user(text: &str) -> bool {
-    text.split('@').all(is_name)
+    text.is_empty() || text.split(['\\', '@']).all(is_name)
 }
