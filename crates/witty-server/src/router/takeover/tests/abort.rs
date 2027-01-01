@@ -60,6 +60,24 @@ fn a_stop_says_abort_before_the_channel_closes() {
     );
 }
 
+/// The second request hears that it was refused, and the upgrade under way goes on.
+#[test]
+fn an_upgrade_asked_for_while_one_runs_is_told_so() {
+    let (mut h, theirs) = handing_over();
+    h.sent(1);
+    let (ours, second) = witty_platform::seq_pair().expect("a channel");
+    h.r.begin_takeover(b"/opt/witty/witty".to_vec(), ours);
+
+    let heard = heard(&second);
+    assert!(
+        matches!(&heard[..], [Said::Abort { reason }] if reason.as_str().contains("another upgrade")),
+        "{heard:?}"
+    );
+    assert!(h.sent(1).is_empty(), "the windows are told nothing");
+    assert!(h.r.takeover.current.is_some());
+    drop(theirs);
+}
+
 /// The router never waits for the new server to read: with the channel full, as while the state part goes to a server
 /// that stopped reading, the stop goes on without its `Abort`. Such a server has not said `Ready`, so the closed
 /// channel is a failure to it.

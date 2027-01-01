@@ -164,7 +164,7 @@ fn an_upgrade_is_refused_while_an_agent_is_set_up() {
             .contains("changing the configuration of an agent"),
         "{text}"
     );
-    assert!(peer.closed(), "the channel stays open");
+    refused(&mut peer, text.as_str());
     assert_eq!(steps.said()[1..], ["old holds: false", "old goes on"]);
 
     steps.busy.store(false, Ordering::SeqCst);

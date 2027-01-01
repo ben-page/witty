@@ -64,7 +64,9 @@ what is saved each workspace's, tab's and terminal's id, which every restore kee
 - **A server that cannot hand over everything says so, and refuses at once.** A server without its hook socket,
   the state lock or a layout codec, the checks it makes before an upgrade, says takeover version 0 in `ServerInfo`,
   so a newer window offers Restart Now… for it, and the keeper never pairs it with a new server. One whose
-  descriptor copies fail when asked tells its windows `UpgradeAborted` and drops the channel: the new server aborts
+  descriptor copies fail when asked tells its windows `UpgradeAborted`, sends the new server `Abort` with the reason
+  and drops the channel, as for every refusal before the takeover thread runs. It can do so before the new server sends
+  `Hello`, which then fails: the new server reads the `Abort` all the same and prints the reason (#820). It aborts
   (step 4), and the new window offers End Old Terminals… (Restart Now…'s stop and start, after a confirmation listing
   the terminals) and Keep Old Build.
 - **Input typed or pasted that a terminal took before the upgrade began is never cut off; what reaches the old server
@@ -607,3 +609,6 @@ A new build keeps reading what an older build writes; each item changes only by 
   written over.
 - 2026-12-31 (#816). Decision, the same item: added what happens when the control socket does not open. Why: after one
   failure no agent could list, read or send until the server restarted, and only the log said so.
+- 2026-12-31 (#820). Decision, the item on a server that cannot hand over everything: "drops the channel: the new server
+  aborts" became an `Abort` with the reason before that. Why: the program that asked for the upgrade printed "could not
+  send Hello: Broken pipe". `Abort` is in the frozen part, and either side could always send it, so no version changed.

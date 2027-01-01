@@ -167,6 +167,20 @@ pub(super) fn spawn(
         .map(drop)
 }
 
+/// Says `Hello` and reads the answer. An older server that refuses says `Abort` and closes the channel at once: it can
+/// be gone before `Hello` is sent, and what it said is there to read all the same.
+fn greet(
+    channel: &SeqStream,
+    speaks: u32,
+    buf: &mut [u8],
+) -> Result<Option<(Takeover, Vec<OwnedFd>)>, String> {
+    let sent = send(channel, &Takeover::Hello { proto: speaks }, &[]);
+    match (sent, recv(channel, buf)) {
+        (Err(why), Ok(None) | Err(_)) => Err(why),
+        (_, answer) => answer,
+    }
+}
+
 /// The conversation, from `Hello` to the listeners. `Err` says why it cannot go on.
 fn converse(
     channel: &SeqStream,
@@ -180,9 +194,8 @@ fn converse(
         )
         .ok();
     let old_process = server_process(cx.old);
-    send(channel, &Takeover::Hello { proto: cx.speaks }, &[])?;
     let mut buf = vec![0u8; TAKEOVER_MAX_PACKET];
-    let (layout, screens, handed) = match recv(channel, &mut buf)? {
+    let (layout, screens, handed) = match greet(channel, cx.speaks, &mut buf)? {
         Some((Takeover::Welcome { proto, build }, _)) if proto == cx.speaks => {
             tracing::info!(old_build = %build, "the old server hands its state over");
             let state = receive_state(channel, &mut buf)?;
@@ -441,6 +454,45 @@ mod tests {
             LastMessages::of(Err(why.clone()), Some(old)),
             LastMessages::Unread(why)
         );
+    }
+
+    /// It says why and closes the channel at once, before or after it was sent `Hello`.
+    #[test]
+    fn the_reason_of_an_old_server_that_refuses_is_read() {
+        for refused_first in [true, false] {
+            let (old, new) = seq_pair().expect("pair");
+            let refuse = || super::super::peer::say_abort(&old, "Git is still running");
+            let (said, hello) = if refused_first {
+                refuse();
+                drop(old);
+                (greet(&new, 1, &mut vec![0u8; TAKEOVER_MAX_PACKET]), None)
+            } else {
+                thread::scope(|s| {
+                    let new = &new;
+                    let greeting =
+                        s.spawn(move || greet(new, 1, &mut vec![0u8; TAKEOVER_MAX_PACKET]));
+                    let mut buf = vec![0u8; TAKEOVER_MAX_PACKET];
+                    let hello = recv(&old, &mut buf).expect("read").expect("Hello").0;
+                    refuse();
+                    (greeting.join().expect("the thread"), Some(hello))
+                })
+            };
+            let (said, _) = said.expect("an answer").expect("a message");
+            assert_eq!(
+                unexpected(&said, "in answer to Hello"),
+                "the old server ended the upgrade: Git is still running"
+            );
+            assert_eq!(
+                hello,
+                (!refused_first).then_some(Takeover::Hello { proto: 1 })
+            );
+        }
+        // An older build's server closes it without a word.
+        let (old, new) = seq_pair().expect("pair");
+        drop(old);
+        let why =
+            greet(&new, 1, &mut vec![0u8; TAKEOVER_MAX_PACKET]).expect_err("nothing was said");
+        assert!(why.starts_with("could not send Hello"), "{why}");
     }
 
     /// An older server that exits with `Ready` unread resets the connection, ahead of the `Abort` it said: the `Abort`

@@ -395,6 +395,12 @@ fn aborted(c: &mut TestClient) -> String {
     }
 }
 
+/// The old server told the new one why it refused, which its window was told in `text`, and closed the channel.
+fn refused(peer: &mut Peer, text: &str) {
+    let reason = peer.aborted();
+    assert!(text.contains(&format!("({reason})")), "{reason}: {text}");
+}
+
 /// How long a test watches for an answer that must not come. Only the failing direction depends on it: a server that
 /// holds what it gets answers nothing however long it is watched, while one that does not answers well within it.
 const QUIET: Duration = Duration::from_millis(300);
@@ -746,7 +752,7 @@ fn a_terminal_that_does_not_pause_aborts_and_resumes_the_rest() {
         !script(&older.spawner, t1).is_paused(),
         "terminal {t1} stays paused"
     );
-    assert!(peer.closed(), "the channel stays open");
+    refused(&mut peer, &text);
 }
 
 /// Input a terminal's program has not read yet, waiting in its writer, would be cut off when the old server exits:
@@ -775,7 +781,7 @@ fn input_a_program_has_not_read_aborts_the_upgrade_and_is_kept() {
         text.contains(&format!("terminal {t2} has input it has not read")),
         "{text}"
     );
-    assert!(peer.closed(), "the channel stays open");
+    refused(&mut peer, &text);
     for (t, term) in [(t1, &idle), (t2, &busy)] {
         assert!(!term.is_paused(), "terminal {t} stays paused");
     }
@@ -822,7 +828,7 @@ fn a_window_hears_upgrading_before_a_terminal_fails_to_pause() {
         text.contains(&format!("terminal {t2} did not pause")),
         "{text}"
     );
-    assert!(peer.closed(), "the channel stays open");
+    refused(&mut peer, &text);
 }
 
 /// The writers drain before the readers pause: a program that reads its input only while its terminal's reader runs
@@ -876,7 +882,7 @@ fn input_never_read_still_aborts_within_one_writer_bound() {
         took < 2 * PAUSE_WAIT + Duration::from_millis(500),
         "the upgrade's start took {took:?}"
     );
-    assert!(peer.closed(), "the channel stays open");
+    refused(&mut peer, &text);
     assert!(!busy.is_paused(), "terminal {t} stays paused");
 }
 
@@ -932,7 +938,7 @@ fn a_pending_rerun_refuses_the_upgrade() {
         text.contains(&format!("terminal {t2} has a command still to type")),
         "{text}"
     );
-    assert!(peer.closed(), "the channel stays open");
+    refused(&mut peer, &text);
     for t in [t1, t2] {
         assert!(
             !script(&older.spawner, t).is_paused(),

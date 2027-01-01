@@ -299,10 +299,10 @@ fn a_writer_still_waiting_after_the_pause_lets_the_ops_run() {
 
     assert_eq!(paused, Ok(()), "no writer waited after the pause");
     assert_eq!(resumes, Ok(()), "nothing was resumed");
-    for text in told {
+    for text in &told {
         assert!(text.contains("has input it has not read"), "{text}");
     }
-    assert!(peer.closed(), "the channel stays open");
+    refused(&mut peer, &told[0]);
     assert_eq!((size(&w.t1.1), offset(&w.t2.1)), ((101, 31), 5));
 }
 
@@ -342,7 +342,7 @@ fn a_takeover_thread_that_cannot_start_resumes_before_telling_the_windows() {
         let text = aborted(c);
         assert!(text.contains("the takeover thread did not start"), "{text}");
     }
-    assert!(peer.closed(), "the channel stays open");
+    assert!(peer.aborted().contains("the takeover thread did not start"));
     w.c.wait_until("Synced 1", |c| c.synced == [1]);
     assert_eq!((size(&w.t1.1), offset(&w.t2.1)), ((101, 31), 5));
     for t in [w.t1.0, w.t2.0] {

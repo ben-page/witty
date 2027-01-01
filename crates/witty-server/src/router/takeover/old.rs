@@ -57,22 +57,36 @@ impl Router {
     /// saver after one save, saves the messages between agents and starts the takeover thread. Both writer waits share
     /// one `PAUSE_WAIT` deadline, the second taking one last look a `WRITER_POLL` past it, and the pause ends by
     /// `PAUSE_WAIT` after it, so the turn blocks at most twice `PAUSE_WAIT` and one `WRITER_POLL`. Anything that fails
-    /// before the thread runs is an abort.
+    /// before the thread runs is an abort, which the new server is told too.
     pub(in crate::router) fn begin_takeover(&mut self, client: Vec<u8>, channel: SeqStream) {
+        let channel = Arc::new(channel);
         if self.takeover.state != TakeoverState::Idle || self.ending {
-            // The keeper runs one upgrade at a time; dropping the channel tells the new server.
+            // The keeper runs one upgrade at a time.
             tracing::warn!(
                 "an upgrade was asked while one runs, or while the server ends; refused"
             );
+            peer::say_abort(&channel, "another upgrade runs, or the server is ending");
             return;
         }
+        if let Err(why) = self.start_takeover(client, &channel) {
+            // Said before the channel closes, which tells the new server nothing of why.
+            peer::say_abort(&channel, &why);
+            drop(channel);
+            self.tell_aborted(&why);
+        }
+    }
+
+    /// [`begin_takeover`](Self::begin_takeover) for a server that is neither handing itself over nor ending. `Err` says
+    /// why it refuses, every terminal running again.
+    fn start_takeover(&mut self, client: Vec<u8>, channel: &Arc<SeqStream>) -> Result<(), String> {
         if self.git.busy() {
-            return self.tell_aborted(
-                "Git is still running or waiting for review. Finish or cancel it and try again.",
+            return Err(
+                "Git is still running or waiting for review. Finish or cancel it and try again."
+                    .to_owned(),
             );
         }
         if !self.starts.pending.is_empty() {
-            return self.tell_aborted("terminals are still being restored; try again in a moment");
+            return Err("terminals are still being restored; try again in a moment".to_owned());
         }
         tracing::info!("the keeper asks this server to hand itself to a newer build");
         let codec = self
@@ -80,45 +94,38 @@ impl Router {
             .codec
             .clone()
             .ok_or("this server cannot write its layouts as bytes");
-        let ready = exe_of(client).and_then(|exe| Ok((exe, codec?, self.handover_fds()?)));
-        let (exe, codec, fds) = match ready {
-            Ok(ready) => ready,
-            Err(why) => return self.tell_aborted(&why),
-        };
+        let exe = exe_of(client)?;
+        let codec = codec?;
+        let fds = self.handover_fds()?;
         // A re-run is typed only once the upgrade ended, and this server exits on success without carrying it.
         if let Some(t) = self.terminals.first_rerun() {
-            let why = format!(
+            return Err(format!(
                 "terminal {} has a command still to type; try again in a moment",
                 t.get()
-            );
-            return self.tell_aborted(&why);
+            ));
         }
         // The last check: from here on none begins, until `tell_aborted`.
         if !self.agents.hold_setups() {
-            return self.tell_aborted(
-                "Witty is changing the configuration of an agent for messages; try again in a moment",
+            return Err(
+                "Witty is changing the configuration of an agent for messages; try again in a moment"
+                    .to_owned(),
             );
         }
         self.connections.tell_windows(&ServerMsg::Upgrading);
         // Written now, before the writers are waited for; from the next turn on, none is (see `router::input`).
         self.release_lost_presses();
         let deadline = self.now.at + PAUSE_WAIT;
-        if let Err(why) = self.wait_for_writers(deadline, false) {
-            return self.tell_aborted(&why);
-        }
+        self.wait_for_writers(deadline, false)?;
         // The readers have `PAUSE_WAIT` past the writers' deadline: at least `PAUSE_WAIT` each, the writers' wait
         // having ended before it, with no clock read of their own.
-        let paused = match self.pause_all(deadline + PAUSE_WAIT) {
-            Ok(paused) => paused,
-            Err(why) => return self.tell_aborted(&why),
-        };
+        let paused = self.pause_all(deadline + PAUSE_WAIT)?;
         // Before the thread below reads a screen. Every way back is `resume`, with a message to every window after it.
         self.terminals.pause_ops();
         // The first wait or the pause may have used the deadline up: a reply queued as a reader parked still gets one
         // look after its writer had a poll's time to write it.
         if let Err(why) = self.wait_for_writers(deadline, true) {
             self.resume(&paused);
-            return self.tell_aborted(&why);
+            return Err(why);
         }
         let layout = self.model.saved_layout();
         self.layouts.hold(&layout);
@@ -141,10 +148,9 @@ impl Router {
         };
         self.takeover.last_id += 1;
         let id = self.takeover.last_id;
-        let channel = Arc::new(channel);
         let thread = match peer::spawn(
             id,
-            Arc::clone(&channel),
+            Arc::clone(channel),
             out,
             self.takeover.tx.clone(),
             #[cfg(feature = "testing")]
@@ -154,18 +160,19 @@ impl Router {
             Err(e) => {
                 self.resume(&paused);
                 self.layouts.unhold(self.now.at);
-                return self.tell_aborted(&format!("the takeover thread did not start: {e}"));
+                return Err(format!("the takeover thread did not start: {e}"));
             }
         };
         self.takeover.current = Some(Handoff {
             id,
             exe,
-            channel,
+            channel: Arc::clone(channel),
             deadline: self.now.at + self.intervals.takeover_wait,
             paused,
             thread,
         });
         self.takeover.state = TakeoverState::Paused;
+        Ok(())
     }
 
     /// Whether this server could hand itself over now: what [`begin_takeover`](Self::begin_takeover) checks before
