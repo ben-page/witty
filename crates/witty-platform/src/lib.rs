@@ -29,7 +29,8 @@
 //!   session ([`new_session`]).
 //! - `/proc` (`unix/procfs.rs`, Linux): [`ProcFs`], a process's identity, parent, working directory and group, and
 //!   whether it shares this process's mounts. The PTY reader and link query use [`process_is_elsewhere`]
-//!   (`unix/elsewhere.rs`) for the foreground group leader.
+//!   (`unix/elsewhere.rs`) for the foreground group leader, and [`foreground_command`] (`unix/foreground.rs`) for its
+//!   name and, of the few programs asked for, its arguments.
 //! - The mount table (`mounts.rs`, the trait; `unix/mounts.rs`, Linux): [`MountTable`], the mount points the process
 //!   sees, read from `/proc/self/mountinfo` by [`ProcMountTable`] (`mount_table`); [`NoMountTable`] knows none.
 //! - Filesystem calls with a deadline (`probe.rs`, portable): [`probe::Prober`] runs each call on a kept worker thread
