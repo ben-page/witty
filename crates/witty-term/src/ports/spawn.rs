@@ -218,7 +218,7 @@ pub trait TerminalIo: Send + Sync {
     /// when the foreground changed, not on every poll.
     ///
     /// An argument can hold a password: never log one. The default is `None`. A wrapper must forward this call, or its
-    /// terminal is never named after an ssh host.
+    /// terminal is never named after an ssh host or a database, and a prompt there counts as work while it waits.
     fn foreground_command(
         &self,
         _pid: u32,
