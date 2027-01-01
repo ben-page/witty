@@ -118,6 +118,8 @@ pub struct Drawn {
     /// The widgets the frame named for assistive technology, and where they
     /// were (empty unless the context has accesskit on).
     pub labels: Vec<(String, Rect)>,
+    /// What the frame told assistive technology (empty as `labels`).
+    pub nodes: Vec<egui::accesskit::Node>,
 }
 
 impl HeadlessUi {
@@ -166,12 +168,10 @@ impl HeadlessUi {
         );
         out.textures_delta.clear();
         let mut labels = Vec::new();
-        for (_, node) in out
-            .platform_output
-            .accesskit_update
-            .iter()
-            .flat_map(|u| &u.nodes)
-        {
+        let update = out.platform_output.accesskit_update;
+        let nodes = update.into_iter().flat_map(|u| u.nodes);
+        let nodes: Vec<_> = nodes.map(|(_, node)| node).collect();
+        for node in &nodes {
             if let (Some(label), Some(b)) = (node.label(), node.bounds()) {
                 #[allow(clippy::cast_possible_truncation)] // test: points fit an f32
                 let rect = Rect::from_min_max(
@@ -185,6 +185,7 @@ impl HeadlessUi {
             shapes: out.shapes,
             events: out.platform_output.events,
             labels,
+            nodes,
         }
     }
 }

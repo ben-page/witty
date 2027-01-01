@@ -132,6 +132,7 @@ impl ClientApp {
         self.ime_output(ui, area, overview.as_ref().map(|(_, grid)| *grid));
         // Ending a preedit above put the program's cursor back over select mode's.
         self.update_select_cursor();
+        self.name_window(ui.ctx());
         self.accessible_terminal(ui);
         LaidOut { overview, picked }
     }

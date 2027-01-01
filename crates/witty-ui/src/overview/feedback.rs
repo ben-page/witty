@@ -70,6 +70,8 @@ pub(crate) struct ListFeedback {
     /// Where the selected row was drawn; `None` when it was not (scrolled
     /// away).
     pub(super) selected_rect: Option<Rect>,
+    /// The selected row's widget, when it was drawn and the keys are on it.
+    pub(super) focused_row: Option<egui::Id>,
     /// The row a primary press landed on, and when (egui seconds).
     pub(super) press: Option<(usize, f64)>,
     /// A primary press landed anywhere but on a row.
@@ -111,6 +113,11 @@ pub(crate) struct Feedback {
 }
 
 impl Feedback {
+    /// The row that the keys are on, for a screen reader to take as focused.
+    pub(crate) fn focused_row(&self) -> Option<egui::Id> {
+        self.list.focused_row
+    }
+
     /// Where the search box and its caret were drawn, while the keys are in
     /// it.
     pub(crate) fn search_caret(&self) -> Option<(Rect, Rect)> {

@@ -100,7 +100,7 @@
 //! `key_tag_tests`, `key_text_tests`, `keypad_tests`, `twin_tests` (a main
 //! key and its keypad twin held together), `overview_tests`,
 //! `overview_look_tests`, `overview_toolbar_tests`, `overview_room_tests`
-//! (the Overview's texts stay in their room), `overview_resize_tests`
+//! (the Overview's texts stay in their room), `overview_reader_tests` (what a screen reader gets of it), `overview_resize_tests`
 //! (typing in the preview resizes its terminal), `preview_typing_tests`,
 //! `hints_tests`, `hover_tests` (a tooltip goes when a dialog or a menu opens), `grid_limit_tests` (what size a pane asks for),
 //! `resize_tests` (a returning pane), `pane_size_tests` (when a pane takes
@@ -190,6 +190,8 @@ mod options;
 mod overview;
 #[cfg(test)]
 mod overview_look_tests;
+#[cfg(test)]
+mod overview_reader_tests;
 #[cfg(test)]
 mod overview_resize_tests;
 #[cfg(test)]

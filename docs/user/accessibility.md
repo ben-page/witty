@@ -16,10 +16,18 @@ As output scrolls, your reader gets the new lines, not the whole screen again. W
 too fast to follow, it gets the latest screen about twice a second.
 
 On Linux, a reader such as Orca says text that appears at the caret itself. Witty sends polite
-announcements of output elsewhere on the screen, and of output after a paste, while you're at the
-bottom of the terminal. On other systems it announces all changed output. It skips the initial screen, unchanged redraws and history you scroll through. During a burst it
-combines updates and sends at most 256 characters every half second. An announcement can miss
-output that scrolled away or changed again. Use the terminal text to review what remains.
+announcements of output elsewhere on the screen, and of output after a paste, while you're at
+the bottom of the terminal. On other systems it announces all changed output. It skips the
+initial screen, unchanged redraws and history you scroll through. During a burst it combines
+updates and sends at most 256 characters every half second. An announcement can miss output
+that scrolled away or changed again. Use the terminal text to review what remains.
+
+## The Overview and the workspace list
+
+Each row of the [Overview](notifications-and-tray.md#the-overview) has a name that says what it
+shows, its status included, such as "build, Needs you, garden". The reader's focus follows the
+row you select with the arrow keys. The workspace list names its workspaces and says how many
+terminals need you.
 
 ## Limits
 

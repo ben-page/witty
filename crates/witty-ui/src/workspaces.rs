@@ -276,7 +276,7 @@ pub fn workspace_switcher(
     let button = ui.interact(rect, id, Sense::click());
     paint_picker(ui, rect, current, button.hovered() || open, colors);
     button.widget_info(|| {
-        let mut info = WidgetInfo::new(Role::ComboBox);
+        let mut info = WidgetInfo::labeled(Role::ComboBox, true, "Workspace");
         info.enabled = ui.is_enabled();
         info.current_text_value = Some(current.to_owned());
         info
@@ -319,7 +319,8 @@ pub fn workspace_switcher(
         });
     if shown.is_some() {
         ui.ctx().accesskit_node_builder(list_id, |node| {
-            node.set_role(egui::accesskit::Role::ListBox);
+            node.set_role(Role::ListBox);
+            node.set_label("Workspaces");
         });
     }
     picked
@@ -435,12 +436,17 @@ fn list_row(ui: &mut Ui, selected: bool, text: &str, needs_you: u32) -> Response
         }
     });
     let row = ui.add(Button::selectable(selected, (slot, text)));
-    if let Some(words) = needs_you_words(needs_you) {
-        row.widget_info(|| {
-            let label = format!("{text}, {words}");
-            WidgetInfo::selected(Role::Button, ui.is_enabled(), selected, label)
-        });
-    }
+    row.widget_info(|| {
+        let label = match needs_you_words(needs_you) {
+            Some(words) => format!("{text}, {words}"),
+            None => text.to_owned(),
+        };
+        WidgetInfo::labeled(Role::ListBoxOption, ui.is_enabled(), label)
+    });
+    ui.ctx().accesskit_node_builder(row.id, |node| {
+        node.clear_toggled();
+        node.set_selected(selected);
+    });
     row
 }
 
@@ -1290,6 +1296,42 @@ mod tests {
             .map(|(_, n)| n.value().map(str::to_owned))
             .collect();
         assert_eq!(combos, [Some("witty".to_owned())]);
+    }
+
+    #[test]
+    fn the_switcher_and_its_rows_have_names_and_roles_for_assistive_technology() {
+        use egui::accesskit::{Node, Role};
+        let mut h = HeadlessUi::new(egui::vec2(800.0, 600.0));
+        h.ctx.enable_accesskit();
+        let mut nodes = Vec::new();
+        let (drawn, _) = switcher_frame(&mut h, Vec::new());
+        let at = drawn.text_rect("witty").center();
+        let over = vec![egui::Event::PointerMoved(at)];
+        for events in [
+            over,
+            crate::test_events::click_at(at),
+            Vec::new(),
+            Vec::new(),
+        ] {
+            nodes = switcher_frame(&mut h, events).0.nodes;
+        }
+        let named = |role: Role| -> Vec<(&str, Option<bool>)> {
+            let of_role = nodes.iter().filter(|n: &&Node| n.role() == role);
+            of_role
+                .map(|n| (n.label().unwrap_or_default(), n.is_selected()))
+                .collect()
+        };
+        assert_eq!(named(Role::ComboBox), [("Workspace", None)]);
+        assert_eq!(named(Role::ListBox), [("Workspaces", None)]);
+        let rows = named(Role::ListBoxOption);
+        for row in [
+            ("witty", Some(true)),
+            ("notes (in another window)", Some(false)),
+            ("scratch", Some(false)),
+            ("Git Client", Some(false)),
+        ] {
+            assert!(rows.contains(&row), "{row:?} of {rows:?}");
+        }
     }
 
     /// A headless frame drawing the switcher over [`three`] with `events`:

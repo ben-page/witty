@@ -5,6 +5,7 @@ use egui::Rect;
 use witty_render::{GridView, RenderResources};
 
 use super::super::ClientApp;
+use super::super::panes::terminal_widget_id;
 use crate::chrome::color32;
 use crate::ime::ImeTarget;
 use crate::overview::frame::{self, Look, OverlayRects};
@@ -123,6 +124,13 @@ impl ClientApp {
                 );
             },
         );
+        // egui's focus stays on the pane area, which takes the Overview's keys.
+        if let Some(row) = f.focused_row() {
+            self.ctx
+                .accesskit_node_builder(terminal_widget_id(), |node| {
+                    node.set_active_descendant(row.accesskit_id());
+                });
+        }
         if held {
             return;
         }

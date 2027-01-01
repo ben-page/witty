@@ -34,6 +34,12 @@ impl WindowTitle {
         self.shown_for = name.map(str::to_owned);
         Some(window_title(name))
     }
+
+    /// The window's title now.
+    #[must_use]
+    pub fn shown(&self) -> String {
+        window_title(self.shown_for.as_deref())
+    }
 }
 
 #[cfg(test)]

@@ -6,6 +6,7 @@ use egui::{Rect, Sense, Ui, UiBuilder, pos2, vec2};
 use super::card::CARD_GAP;
 use super::feedback::ListFeedback;
 use super::overlay::{KeyboardAt, OverviewState};
+use super::row_name;
 use super::row_text::rows_in_view;
 use super::row_types::Row;
 use crate::chrome::ChromeColors;
@@ -61,6 +62,10 @@ pub(super) fn rows(ui: &mut Ui, rect: Rect, s: &OverviewState, c: &ChromeColors)
             let shown =
                 Rect::from_x_y_ranges(ui.max_rect().x_range(), origin + first..=origin + height);
             ui.scope_builder(UiBuilder::new().max_rect(shown), |ui| {
+                ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+                    node.set_role(egui::accesskit::Role::List);
+                    node.set_label("Terminals");
+                });
                 // The same ids for a row however far it is scrolled.
                 ui.skip_ahead_auto_ids(range.start);
                 for i in range {
@@ -75,9 +80,14 @@ pub(super) fn rows(ui: &mut Ui, rect: Rect, s: &OverviewState, c: &ChromeColors)
                     let (r, resp) =
                         ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
                     paint_row(ui, r, s, i, list_has_keyboard, resp.hovered(), c);
+                    let selected = list.selected() == Some(i);
+                    row_name::describe(&resp, &entries[i].row, &entries[i].text, selected);
                     row_clicks(s, i, r, &resp, &mut clicks);
-                    if list.selected() == Some(i) {
+                    if selected {
                         clicks.selected_rect = Some(r);
+                        // The keys are on the row while no menu takes them.
+                        let on_row = list_has_keyboard && s.menu().is_none();
+                        clicks.focused_row = on_row.then_some(resp.id);
                     }
                 }
             });

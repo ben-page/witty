@@ -1,6 +1,6 @@
 # 0070. Expose the focused terminal through AccessKit
 
-- Status: Accepted; revised 2026-12-28 (#776), 2027-01-01 (#868, #869, #870)
+- Status: Accepted; revised 2026-12-28 (#776), 2027-01-01 (#868, #869, #870, #874)
 - Date: 2026-12-21
 - Decider: owner
 
@@ -29,9 +29,14 @@ Announce changes at the bottom of the terminal, skipping unchanged redraws, init
 and history navigation. On Linux, skip a change whose inserted text ends at the caret: the
 reader says that text itself. Elsewhere on the screen, and after a paste, it may not, so
 announce it. On other platforms announce every change. Limit announcements to 256 characters
-every half second. Bound the
-accessible viewport to the last 1,024 visible rows and 131,072 cells. The shell navigation
-actions let a user move to marked prompts without announcing the scroll as new output.
+every half second.
+
+The Overview keeps egui's focus on the pane area, which takes its keys. Name the selected row
+as that node's active descendant, so a reader's focus follows the selection.
+
+Bound the accessible viewport to the last 1,024 visible rows and 131,072 cells. The shell
+navigation actions let a user move to marked prompts without announcing the scroll as new
+output.
 
 ## Consequences
 
@@ -65,9 +70,9 @@ Remove all five exceptions when the adapter upgrades and the dependency trees co
   The previous rule was
 
   > Allow duplicate zbus and zbus_macros only at 5.19.2.
-- 2027-01-01 (#868, #869, #870). In Decision, a scroll reaches a reader as the rows that left
-  and the rows that came and an announcement covers what the reader does not say itself. The
-  previous rule was
+- 2027-01-01 (#868, #869, #870, #874). In Decision, a scroll reaches a reader as the rows that
+  left and the rows that came, an announcement covers what the reader does not say itself, and
+  the Overview's selected row has the reader's focus. The previous rule was
 
   > Announce changes at the bottom of the terminal, skipping unchanged redraws, initial focus
   > and history navigation. Limit announcements to 256 characters every half second.

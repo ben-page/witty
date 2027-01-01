@@ -102,6 +102,13 @@ impl ClientApp {
         self.reading.reads_terminals = reads;
     }
 
+    /// Names the window for a reader. Windows reads the title from the window itself; AT-SPI has only the tree.
+    pub(super) fn name_window(&self, ctx: &egui::Context) {
+        ctx.accesskit_node_builder(egui::accesskit_root_id(), |node| {
+            node.set_label(self.title.shown());
+        });
+    }
+
     pub(super) fn accessible_terminal(&mut self, ui: &Ui) {
         let Some(at) = self.readable(ui) else {
             self.reset_announcements();
