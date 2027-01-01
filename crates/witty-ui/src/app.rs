@@ -102,7 +102,7 @@
 //! `overview_look_tests`, `overview_toolbar_tests`, `overview_room_tests`
 //! (the Overview's texts stay in their room), `overview_resize_tests`
 //! (typing in the preview resizes its terminal), `preview_typing_tests`,
-//! `hints_tests`, `grid_limit_tests` (what size a pane asks for),
+//! `hints_tests`, `hover_tests` (a tooltip goes when a dialog or a menu opens), `grid_limit_tests` (what size a pane asks for),
 //! `resize_tests` (a returning pane), `pane_size_tests` (when a pane takes
 //! its terminal's size back from a preview),
 //! `cut_search_tests` (what a search cut at its cap says, in the search bar
@@ -153,6 +153,8 @@ mod held_dialog;
 mod help;
 #[cfg(test)]
 mod hints_tests;
+#[cfg(test)]
+mod hover_tests;
 mod icons;
 mod image_click;
 mod ime;

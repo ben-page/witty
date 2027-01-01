@@ -114,9 +114,11 @@ pub(super) fn row(
             ),
         )
     });
-    egui::Tooltip::for_enabled(r).width(416.).show(|ui| {
-        tooltip(ui, commit, input.data, color, c, default);
-    });
+    if let Some(card) = crate::hover::tooltip(r) {
+        card.width(416.).show(|ui| {
+            tooltip(ui, commit, input.data, color, c, default);
+        });
+    }
 }
 
 fn tooltip(

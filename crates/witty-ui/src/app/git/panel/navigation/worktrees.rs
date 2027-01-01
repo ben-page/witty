@@ -1,6 +1,7 @@
 //! Don't switch away under the second click. Bind a gesture to its path, even across refreshes.
 
 use super::{Action, Navigation, Ui, row};
+use crate::hover::Hover as _;
 use crate::pointer::MULTI_CLICK_SECS;
 use egui::{PointerButton, Response};
 use std::time::Duration;
@@ -105,9 +106,9 @@ impl Navigation<'_> {
         let id = ui.scope_id().with(("worktree", wt.path.as_str()));
         let r = self.single_line(ui, id, &title, &wt.branch, active || armed);
         if wt.prunable {
-            return r.on_hover_text(wt.path.as_str());
+            return r.hover_text(wt.path.as_str());
         }
-        r.on_hover_text(format!(
+        r.hover_text(format!(
             "{}\n{}\nDouble-click to open in the next tab.",
             wt.path, wt.branch
         ))

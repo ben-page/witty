@@ -3,6 +3,7 @@
 //! `page` bounds text layout. `tests` exercises recovery and both layouts.
 
 use super::write::{Context, Intent};
+use crate::hover::Hover as _;
 use egui::Ui;
 use witty_protocol::review::{Oid, PathKey};
 use witty_protocol::write::integration::{Action, Details, Kind, Request, Resolution};
@@ -71,7 +72,7 @@ impl State {
                 );
             }
             if let Some(id) = &state.target {
-                ui.monospace(short(id)).on_hover_text(id.as_str());
+                ui.monospace(short(id)).hover_text(id.as_str());
             }
             if state.kind == Kind::Stash {
                 ui.label("These changes match a saved stash.");

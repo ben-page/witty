@@ -61,7 +61,7 @@
 //! cell (`cell`), chord display text (`chords`), the command table with what
 //! the window tells it (`command`), the consent dialog's copy and queue
 //! (`consent`), text cut to a width (`elide`, `line_text`) and shown whole under the mouse
-//! (`uncut`), long text laid out once and kept while it is drawn
+//! (`uncut`), when a tooltip may show (`hover`), long text laid out once and kept while it is drawn
 //! (`galley_cache`, and for the chrome's own texts `kept_text`),
 //! End Workspace's question (`end_workspace`), the Help menu's content (`help`), the tab bar's New
 //! button (`new_button`), the command palette (`palette`), what raising a
@@ -120,6 +120,7 @@ mod gpu;
 mod handoff;
 mod help;
 mod home_path;
+mod hover;
 mod icon;
 mod ime;
 mod input;

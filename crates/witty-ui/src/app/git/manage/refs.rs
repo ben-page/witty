@@ -6,6 +6,7 @@ use super::{
     Context, GitRefKind, Intent, Oid, Page, Request, State, field, short_name, stashes::can_restore,
 };
 use crate::chrome;
+use crate::hover::Hover as _;
 use egui::{Button, TextEdit, Ui};
 use witty_protocol::{
     GitReference,
@@ -106,7 +107,7 @@ impl State {
             ui.horizontal_wrapped(|ui| {
                 if ui
                     .link(at.get(..8).unwrap_or(&at))
-                    .on_hover_text(format!("Copy commit ID\n{at}"))
+                    .hover_text(format!("Copy commit ID\n{at}"))
                     .clicked()
                 {
                     ui.ctx().copy_text(at.to_string());
@@ -232,7 +233,7 @@ impl State {
         if let Some(w) = occupied {
             ui.weak("Checked out in");
             ui.label(crate::home_path::shorten(&w.path, cx.home).as_ref())
-                .on_hover_text(w.path.as_str());
+                .hover_text(w.path.as_str());
             if w.path != cx.data.root && ui.button("Open checkout").clicked() {
                 return Some(Intent::Open(w.path.clone()));
             }

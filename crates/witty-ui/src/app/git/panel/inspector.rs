@@ -5,6 +5,7 @@ use super::super::{
     review::{Detail, Inspector},
 };
 use super::{Action, ChromeColors, Intent, View, commit, detail, write};
+use crate::hover::Hover as _;
 use egui::{Label, Panel, RichText, Stroke, Ui};
 use witty_protocol::{
     GitQuery, TabId,
@@ -70,18 +71,14 @@ fn tabs(ui: &mut Ui, view: &View, at: &Oid, c: &ChromeColors) -> Option<Action> 
                         },
                     )
                     .response
-                    .on_hover_text(at.as_str());
+                    .hover_text(at.as_str());
                 }
             });
         });
     if let Some((from, to)) = view.review.pair() {
         ui.horizontal(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui
-                    .button("Swap")
-                    .on_hover_text("Reverse comparison")
-                    .clicked()
-                {
+                if ui.button("Swap").hover_text("Reverse comparison").clicked() {
                     action = Some(Action::Review(Intent::Files(Comparison {
                         from: Some(to.clone()),
                         to: from.clone(),
@@ -187,7 +184,7 @@ fn revision(
         if side.is_some()
             && ui
                 .link(RichText::new(detail::short(at)).monospace())
-                .on_hover_text(format!("Copy commit ID\n{at}"))
+                .hover_text(format!("Copy commit ID\n{at}"))
                 .clicked()
         {
             ui.ctx().copy_text(at.to_string());
@@ -199,7 +196,7 @@ fn revision(
                 .collect::<Vec<_>>()
                 .join("   ·   ");
             ui.add(Label::new(RichText::new(&summary).color(c.strong)).truncate())
-                .on_hover_text(summary);
+                .hover_text(summary);
         }
     });
 }

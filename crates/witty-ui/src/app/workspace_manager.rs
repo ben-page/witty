@@ -21,6 +21,7 @@ use super::name_dialog::FolderPicker;
 use super::{ClientApp, Dialog};
 use crate::chrome::ChromeColors;
 use crate::command::Command;
+use crate::hover::Hover as _;
 use crate::overview::toolbar::{Picked, Tab};
 use crate::overview::{GroupBy, frame};
 use crate::shortcuts::shortcut_pressed;
@@ -223,7 +224,7 @@ fn footer(ui: &mut Ui, c: &ChromeColors, adding: Option<Add>, busy: bool, proble
             [space, ui.spacing().interact_size.y],
             egui::Label::new(egui::RichText::new(problem).color(c.error_text)).truncate(),
         )
-        .on_hover_text(problem);
+        .hover_text(problem);
     } else if ui.available_width() > 540. {
         ui.weak(if adding.is_some() {
             "Browse… lists the folders at the entered path."
@@ -296,7 +297,7 @@ fn root(ui: &mut Ui, c: &ChromeColors, path: &str, home: Option<&str>, pick: &mu
         }
         if ui
             .button("Remove scan root")
-            .on_hover_text("Forget this scan. Direct entries and other roots stay.")
+            .hover_text("Forget this scan. Direct entries and other roots stay.")
             .clicked()
         {
             *pick = Pick::Edit(CatalogRequest::RemoveRoot(path.to_owned()));

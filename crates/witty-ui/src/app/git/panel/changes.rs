@@ -11,6 +11,7 @@ use super::super::{
     state::{Board, Change, Group},
 };
 use super::{Action, detail, write};
+use crate::hover::Hover as _;
 use egui::{Align, Layout, Panel, Ui};
 use selection::{Pane, Selection};
 pub(in crate::app::git) use tree::Tree;
@@ -270,7 +271,7 @@ impl List<'_, '_> {
                 ui.close();
             }
         });
-        let response = response.on_hover_ui(|ui| {
+        let response = response.hover_ui(|ui| {
             ui.label(name);
             file_shortcuts(ui, file, staged);
         });
@@ -366,7 +367,7 @@ pub(super) fn footer(
                         egui::Button::new(egui::RichText::new(label).color(cx.c.accent_text))
                             .fill(cx.c.accent),
                     )
-                    .on_disabled_hover_text("Resolve conflicts before committing.")
+                    .disabled_hover_text("Resolve conflicts before committing.")
                     .clicked()
                 {
                     picked = state.stage.compose().map(Action::from);

@@ -1,6 +1,7 @@
 //! Per-row commands, bulk staging and a board-scoped picker for mixed working files.
 
 use super::{Context, Intent, Request, State};
+use crate::hover::Hover as _;
 use egui::{Button, Label, ScrollArea, Ui};
 use std::collections::BTreeSet;
 use witty_core::git::stage::Action as Operation;
@@ -105,7 +106,7 @@ impl Picker {
                         };
                         let label = ui
                             .add(Label::new(&path).truncate().sense(egui::Sense::click()))
-                            .on_hover_text(path);
+                            .hover_text(path);
                         if label.clicked() {
                             on = !on;
                         }
@@ -173,8 +174,8 @@ impl State {
                 !cx.data.incomplete && count(cx.data, action) > 0,
                 Button::new(label),
             )
-            .on_hover_text("Includes all eligible files, even those hidden by the filter.")
-            .on_disabled_hover_text("Requires a complete list of eligible files.")
+            .hover_text("Includes all eligible files, even those hidden by the filter.")
+            .disabled_hover_text("Requires a complete list of eligible files.")
             .clicked()
         {
             return Self::all(cx, staged);
@@ -301,7 +302,7 @@ impl State {
             let hint = "Review moving the repository, including its history and ignored files.";
             return ui
                 .add(Button::new("Move repository to Trash…").shortcut_text("Delete"))
-                .on_hover_text(hint)
+                .hover_text(hint)
                 .clicked()
                 .then(|| Self::trash_repository(cx, row));
         }

@@ -20,6 +20,7 @@ use super::toolbar_layout::{self, SHOW_W};
 use crate::chrome::ChromeColors;
 use crate::chrome::segmented::segmented;
 use crate::field_text;
+use crate::hover::Hover as _;
 use crate::ime::Preedit;
 use crate::status::marker;
 
@@ -221,7 +222,7 @@ pub(crate) fn tabs(
         Layout::right_to_left(Align::Center),
         |ui| {
             ui.button("Close")
-                .on_hover_text("Close the Overview")
+                .hover_text("Close the Overview")
                 .clicked()
         },
     );
@@ -409,7 +410,7 @@ pub(super) fn footer(ui: &mut Ui, rect: Rect, s: &OverviewState) -> bool {
     ui.scope_builder(builder, |ui| {
         clear = ui
             .button("Clear all")
-            .on_hover_text("Mark every Done, Failed and New output terminal seen")
+            .hover_text("Mark every Done, Failed and New output terminal seen")
             .clicked();
     });
     clear

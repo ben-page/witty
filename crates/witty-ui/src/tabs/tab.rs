@@ -5,8 +5,7 @@
 use std::ops::RangeInclusive;
 
 use egui::{
-    Align2, Color32, CornerRadius, FontId, Painter, Pos2, Rect, Sense, Stroke, StrokeKind, Tooltip,
-    Ui,
+    Align2, Color32, CornerRadius, FontId, Painter, Pos2, Rect, Sense, Stroke, StrokeKind, Ui,
 };
 use egui::{pos2, vec2};
 use witty_config::RepoMarker;
@@ -123,7 +122,9 @@ fn describe_tab(resp: &egui::Response, tab: &TabInput<'_>) {
         }
         egui::WidgetInfo::labeled(egui::Role::Button, true, label)
     });
-    Tooltip::for_enabled(resp).show(|ui| super::tooltip::show(ui, tab, resp.rect));
+    if let Some(card) = crate::hover::tooltip(resp) {
+        card.show(|ui| super::tooltip::show(ui, tab, resp.rect));
+    }
 }
 
 /// The font of a tab's title, and of the `×` of its close button, so the

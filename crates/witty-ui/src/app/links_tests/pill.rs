@@ -15,6 +15,29 @@ fn the_pill_shows_only_while_armed() {
     assert_eq!(drawn, None, "plain hover only underlines");
 }
 
+#[test]
+fn the_pill_goes_while_a_menu_is_open() {
+    let mut app = app();
+    crate::chrome::install_fonts(&app.ctx);
+    hovering_url(&mut app, 3, 2, 2, 10);
+    let here = at(&app, 3, 2);
+    app.hover_with(next(&app), here, Modifiers::CTRL);
+    let pill = |app: &ClientApp| {
+        app.ctx.memory(|m| {
+            let pill =
+                egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("witty-link-pill"));
+            m.areas().visible_last_frame(&pill)
+        })
+    };
+    assert!(pill(&app), "the pill shows");
+    app.toggle_menu_mode();
+    let press = crate::test_events::key_event(egui::Key::E, true, false, Modifiers::NONE);
+    let soon = next(&app);
+    app.frame(FrameIn::new(vec![press]).at(soon));
+    assert!(app.links.hover().is_some_and(|h| h.armed), "still armed");
+    assert!(!pill(&app), "the pill stays by a menu");
+}
+
 /// The pill's rect and the cell's for a hover held with Ctrl at terminal 1's cell (`col`, `row`),
 /// its grid its pane's size (as a window sizes it); `row` is given the grid's height.
 fn armed_pill(col: u16, row: impl FnOnce(u16) -> u16) -> (Rect, Rect) {

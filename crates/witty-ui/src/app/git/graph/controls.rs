@@ -3,6 +3,7 @@
 
 use super::{ChromeColors, History, Input, Intent, history};
 use crate::chrome;
+use crate::hover::Hover as _;
 use egui::{Button, Key, Label, Popup, PopupCloseBehavior, ScrollArea, TextEdit, Ui};
 use witty_core::git::{
     MAX_COMMITS, MAX_PATH,
@@ -56,7 +57,7 @@ pub(super) fn draw(
                     .description
                     .get_or_insert_with(|| description(&p.request, &input.data.references));
                 ui.add(Label::new(label.as_str()).truncate())
-                    .on_hover_text(label.as_str());
+                    .hover_text(label.as_str());
             });
         }
         if p.incomplete {
@@ -248,7 +249,7 @@ impl Draft {
                 .horizontal(|ui| {
                     let remove = ui.small_button("Remove path").clicked();
                     ui.add(Label::new(path.label.as_str()).truncate())
-                        .on_hover_text(path.label.as_str());
+                        .hover_text(path.label.as_str());
                     remove
                 })
                 .inner;

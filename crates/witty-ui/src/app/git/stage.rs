@@ -3,6 +3,7 @@
 
 use super::write::{Context, Footer, Intent, modal};
 use crate::chrome;
+use crate::hover::Hover as _;
 use egui::{Button, Ui};
 use witty_protocol::write::stage::{Action, Details, Request};
 
@@ -127,7 +128,7 @@ impl State {
             if let Some(path) = &info.template
                 && ui
                     .add_enabled(!self.loading, Button::new("Load template"))
-                    .on_hover_text(path.as_str())
+                    .hover_text(path.as_str())
                     .clicked()
             {
                 self.loading = true;

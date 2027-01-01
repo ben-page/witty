@@ -1,6 +1,7 @@
 //! Parent navigation and actions for the selected line's introducing revision.
 
 use super::{ChromeColors, Intent};
+use crate::hover::Hover as _;
 use egui::{Button, Ui};
 use witty_protocol::review::explore::{Anchor, Content, Origin, Request};
 
@@ -12,28 +13,24 @@ pub(super) fn mapping(ui: &mut Ui, anchor: Anchor, c: &ChromeColors) {
         }
         Anchor::Nearest => {
             ui.colored_label(c.warn_text, "Nearest parent line")
-                .on_hover_text("An insertion or replacement has no exact match in the parent.");
+                .hover_text("An insertion or replacement has no exact match in the parent.");
         }
         Anchor::Limited => {
             ui.colored_label(c.warn_text, "Approximate parent line")
-                .on_hover_text("The file or comparison exceeded the preview limit.");
+                .hover_text("The file or comparison exceeded the preview limit.");
         }
     }
 }
 
 pub(super) fn provenance(ui: &mut Ui, file: &Content, origin: &Origin) -> Option<Intent> {
     let mut action = None;
-    if ui
-        .button("Commit")
-        .on_hover_text(origin.at.as_str())
-        .clicked()
-    {
+    if ui.button("Commit").hover_text(origin.at.as_str()).clicked() {
         action = Some(Intent::Inspect(origin.at.clone()));
     }
     if let Some(previous) = &origin.previous {
         if ui
             .button("Parent")
-            .on_hover_ui(|ui| {
+            .hover_ui(|ui| {
                 ui.monospace(previous.at.as_str());
                 ui.label(previous.path.label.as_str());
                 ui.label(format!(
@@ -54,7 +51,7 @@ pub(super) fn provenance(ui: &mut Ui, file: &Content, origin: &Origin) -> Option
         }
     } else {
         ui.add_enabled(false, Button::new("Parent"))
-            .on_disabled_hover_text("New file or history boundary");
+            .disabled_hover_text("New file or history boundary");
     }
     ui.menu_button("Origin", |ui| {
         describe(ui, origin);

@@ -4,6 +4,7 @@
 
 use super::{Action, context, review::Intent, write};
 use crate::chrome::ChromeColors;
+use crate::hover::Hover as _;
 use egui::{ScrollArea, Sense, Ui, vec2};
 use witty_protocol::{
     GitCommit, GitSnapshot,
@@ -243,7 +244,7 @@ pub(super) fn parent_comparison(ui: &mut Ui, commit: &GitCommit) -> Option<Compa
         for (i, parent) in commit.parents.iter().enumerate() {
             if ui
                 .button(format!("Compare with parent {}", i + 1))
-                .on_hover_text(parent.as_str())
+                .hover_text(parent.as_str())
                 .clicked()
             {
                 selected = Some(Comparison {

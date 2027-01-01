@@ -2,6 +2,7 @@
 
 use super::{ChromeColors, Input, history};
 use crate::chrome;
+use crate::hover::Hover as _;
 use egui::{Button, Popup, PopupCloseBehavior, ScrollArea, TextEdit, Ui, vec2};
 use witty_protocol::{GitRefKind, GitReference};
 
@@ -33,7 +34,7 @@ impl Picker {
             })
             .inner;
         if response
-            .on_disabled_hover_text("Unpin a ref to add another.")
+            .disabled_hover_text("Unpin a ref to add another.")
             .clicked()
         {
             self.toggle(r);
@@ -86,7 +87,7 @@ impl Picker {
     ) -> Option<history::Request> {
         let button = ui
             .button("Refs")
-            .on_hover_text("Filter by a branch, tag or stash and pin frequent choices");
+            .hover_text("Filter by a branch, tag or stash and pin frequent choices");
         let mut action = None;
         Popup::from_toggle_button_response(&button)
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
@@ -179,7 +180,7 @@ impl Picker {
                             Button::selectable(current == Some(id), r.name.as_str()).truncate();
                         if ui
                             .add_sized(vec2(ui.available_width(), 28.0), button)
-                            .on_hover_text(format!("{}\n{id}", r.name))
+                            .hover_text(format!("{}\n{id}", r.name))
                             .clicked()
                         {
                             let mut q = input.request();

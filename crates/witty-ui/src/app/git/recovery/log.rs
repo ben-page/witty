@@ -2,6 +2,7 @@
 //! and submit the immutable object ID of the selected entry, never its selector.
 use super::super::row;
 use super::{Context, Details, Intent, Request, State, short, write::Footer};
+use crate::hover::Hover as _;
 use crate::{chrome, line_text};
 use egui::{FontId, Sense, TextEdit, Ui, vec2};
 use witty_protocol::write::{manage::Name, recovery::Entry};
@@ -76,7 +77,7 @@ impl State {
         ui.horizontal_wrapped(|ui| {
             ui.label("New branch name");
             if let Some(e) = target {
-                ui.monospace(short(&e.oid)).on_hover_text(e.oid.as_str());
+                ui.monospace(short(&e.oid)).hover_text(e.oid.as_str());
             }
         });
         ui.add_enabled_ui(target.is_some(), |ui| {
@@ -150,7 +151,7 @@ fn entry_row(ui: &mut Ui, cx: &Context<'_>, entry: &Entry, selected: bool) -> bo
         y + 10.,
         (&font, cx.c.dim),
     );
-    r.on_hover_ui(|ui| {
+    r.hover_ui(|ui| {
         ui.monospace(entry.oid.as_str());
         ui.label(entry.label.as_str());
     })

@@ -2,6 +2,7 @@
 //! envelope stays with the raw viewer, including the original copy action.
 use super::super::{diff::Patch, icons::Icon};
 use super::{Action, ChromeColors, Intent, View, detail, graph};
+use crate::hover::Hover as _;
 use egui::{Frame, Label, RichText, Ui};
 use witty_protocol::{GitRefKind, GitSnapshot, review::Comparison};
 
@@ -153,7 +154,7 @@ impl<'a> Summary<'a> {
                         for parent in &m.parents {
                             if ui
                                 .link(detail::short(parent))
-                                .on_hover_text(parent.as_str())
+                                .hover_text(parent.as_str())
                                 .clicked()
                             {
                                 action = Some(Action::Review(Intent::Inspect(parent.clone())));
@@ -177,7 +178,7 @@ impl<'a> Summary<'a> {
         } else {
             format!("{count} files changed")
         };
-        let mut clicked = ui.button(title).on_hover_text("Inspect changes").clicked();
+        let mut clicked = ui.button(title).hover_text("Inspect changes").clicked();
         for part in self
             .stat
             .lines()
@@ -199,7 +200,7 @@ impl<'a> Summary<'a> {
                         Label::new(RichText::new(format!("{sign}{n}")).color(ink))
                             .sense(egui::Sense::click()),
                     )
-                    .on_hover_text(part)
+                    .hover_text(part)
                     .clicked();
             }
         }
@@ -216,12 +217,12 @@ fn person(ui: &mut Ui, role: &str, (name, date): (&str, &str), c: &ChromeColors)
             ui.add(Label::new(date).selectable(true));
         })
         .response
-        .on_hover_text(name);
+        .hover_text(name);
         let day = date
             .get(..16)
             .filter(|_| date.as_bytes().get(10) == Some(&b'T'));
         let label = day.map_or_else(|| date.to_owned(), |s| s.replace('T', " "));
-        ui.colored_label(c.dim, label).on_hover_text(date);
+        ui.colored_label(c.dim, label).hover_text(date);
     });
 }
 
@@ -277,7 +278,7 @@ pub(in crate::app::git) fn refs(
                 ink,
             );
             if ui.layer_id().order != egui::Order::Tooltip {
-                r.on_hover_ui(|ui| {
+                r.hover_ui(|ui| {
                     if matches!(icon, Some(Icon::Star)) {
                         ui.weak("Default branch");
                     }

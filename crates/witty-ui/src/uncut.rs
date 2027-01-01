@@ -71,7 +71,7 @@ pub(crate) fn whole_tooltip<'a>(
         return;
     }
     let own = with_own_id(row, names);
-    if Tooltip::should_show_tooltip(&own, true)
+    if crate::hover::may_show(&own)
         && let Some(text) = text()
     {
         Tooltip::for_widget(&own).show(|ui| {

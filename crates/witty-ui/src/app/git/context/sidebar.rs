@@ -1,6 +1,7 @@
 //! Context menus for sidebar groups, remote names, worktrees and submodules.
 use super::super::remote::Page as Remote;
 use super::{Action, Context, Intent, Menu, Page, Request, State, clicked, copy};
+use crate::hover::Hover as _;
 use egui::Ui;
 use witty_protocol::{
     GitOpen, GitRefKind,
@@ -164,7 +165,7 @@ pub(in crate::app::git) fn worktree(
     };
     if let Some(reason) = reason {
         ui.add_enabled(false, egui::Button::new("Remove worktree…"))
-            .on_disabled_hover_text(reason);
+            .disabled_hover_text(reason);
         if here && row != 0 && !w.locked && clicked(ui, "Switch to main worktree") {
             return Some(Action::Open(
                 GitOpen::Worktree {

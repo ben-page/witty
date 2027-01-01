@@ -1,9 +1,14 @@
 //! Where the menu bar's drop-downs and their submenus open: downward from a
 //! bar at the window's top, upward from one in its lower half. The context
 //! menus open as from a top bar ([`Opening::DOWN`]). [`popup_wanted`] says
-//! whether a popup need be built this frame.
+//! whether a popup need be built this frame, and [`any_open`] whether any menu
+//! is open in the window.
 
-use egui::{Popup, PopupAnchor, Rect, RectAlign, Response, Ui};
+use egui::{Context, LayerId, Order, Popup, PopupAnchor, Rect, RectAlign, Response, Ui};
+
+use super::bar::menu_popup_id;
+use super::tree::TOP_MENUS;
+use crate::overview::row_menu_id;
 
 /// Whether the popup `id` of `response` is open, or this frame's click or
 /// secondary click (a long touch too) may open it. A closed popup costs egui
@@ -11,6 +16,17 @@ use egui::{Popup, PopupAnchor, Rect, RectAlign, Response, Ui};
 /// An open one must be built every frame, or egui closes it.
 pub(crate) fn popup_wanted(response: &Response, id: egui::Id) -> bool {
     Popup::is_id_open(&response.ctx, id) || response.clicked() || response.secondary_clicked()
+}
+
+/// Whether a menu is open in the window, however it was opened: one of egui's
+/// popups (the bar's menus, the context menus, the drop-down lists), menu
+/// mode's drop-down or the Overview's row menu.
+pub(crate) fn any_open(ctx: &Context) -> bool {
+    // The last two are no popups of egui's memory: they are open while drawn.
+    let drawn = |id| ctx.memory(|m| m.areas().is_visible(&LayerId::new(Order::Foreground, id)));
+    Popup::is_any_open(ctx)
+        || (0..TOP_MENUS.len()).any(|i| drawn(menu_popup_id(&[i])))
+        || drawn(row_menu_id())
 }
 
 /// Whether a bar at `bar` in `window` opens its menus upward: when its

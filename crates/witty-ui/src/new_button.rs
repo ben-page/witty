@@ -16,6 +16,7 @@ use witty_config::{Action, Chord};
 use crate::chords::chord_label;
 use crate::chrome::{ChromeColors, EDGE_W};
 use crate::command::{Command, CommandId, WindowFacts};
+use crate::hover::Hover as _;
 use crate::kept_text;
 use crate::menus::popup_wanted;
 use crate::profiles::ProfileLabel;
@@ -197,12 +198,12 @@ pub fn new_tab_control(
     let id = ui.scope_id().with("witty-new-tab-control");
     let main = ui
         .interact(main_rect, id.with("main"), Sense::click())
-        .on_hover_ui(|ui| {
+        .hover_ui(|ui| {
             ui.label(MAIN_NAME);
         });
     let list = ui
         .interact(list_rect, id.with("list"), Sense::click())
-        .on_hover_ui(|ui| {
+        .hover_ui(|ui| {
             ui.label(LIST_NAME);
         });
     // Painted by hand, so named for assistive technology here. The tooltips

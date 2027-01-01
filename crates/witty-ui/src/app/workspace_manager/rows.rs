@@ -11,6 +11,7 @@ use witty_protocol::{WorkspaceId, WorkspaceSummary};
 use super::Pick;
 use super::view::{self, HEIGHT, Status};
 use crate::chrome::{ChromeColors, text_field};
+use crate::hover::Hover as _;
 
 #[derive(Debug, Hash)]
 enum Target {
@@ -103,7 +104,7 @@ impl Row {
             };
             if ui
                 .button(action)
-                .on_hover_text(if self.hidden {
+                .hover_text(if self.hidden {
                     "Show in the manager"
                 } else {
                     "Hide this entry. Files and running terminals stay in place."

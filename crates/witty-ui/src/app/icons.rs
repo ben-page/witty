@@ -1,4 +1,5 @@
 //! List glyphs share a 16 point box so text never depends on font coverage.
+use crate::hover::Hover as _;
 use egui::{Color32, Pos2, Stroke, Ui, vec2};
 
 #[derive(Clone, Copy)]
@@ -29,7 +30,7 @@ impl Icon {
         if r.clicked() {
             ui.close();
         }
-        r.on_hover_text(label)
+        r.hover_text(label)
     }
 
     pub(super) fn paint(self, ui: &Ui, mid: Pos2, ink: Color32) {

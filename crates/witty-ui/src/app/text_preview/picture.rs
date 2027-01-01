@@ -1,5 +1,6 @@
 //! A single image per side pane. Convert the pixels on the preview worker.
 //! A new fit follows the panel size. Manual zoom is in physical pixels.
+use crate::hover::Hover as _;
 use crate::kept_text;
 use egui::{Color32, Context, Frame, Rect, ScrollArea, TextStyle, TextureHandle, Ui, Vec2, vec2};
 
@@ -53,14 +54,14 @@ impl Picture {
                 {
                     self.zoom = None;
                 }
-                if ui.button(label("−")).on_hover_text("Zoom out").clicked() {
+                if ui.button(label("−")).hover_text("Zoom out").clicked() {
                     step = Some(0.8);
                 }
                 // Reserve a stable button width. The fit percentage depends on the
                 // height left after the controls wrap, so draw it after layout.
                 let size = label("800%").size() + 2. * ui.spacing().button_padding;
                 let (_, rect) = ui.allocate_space(size.max(ui.spacing().interact_size));
-                if ui.button(label("+")).on_hover_text("Zoom in").clicked() {
+                if ui.button(label("+")).hover_text("Zoom in").clicked() {
                     step = Some(1.25);
                 }
                 ui.label(label(&self.dimensions));
@@ -100,7 +101,7 @@ impl Picture {
                 );
                 if ui
                     .place(position, egui::Button::new(label))
-                    .on_hover_text("Actual size")
+                    .hover_text("Actual size")
                     .clicked()
                 {
                     self.zoom = Some(1.);

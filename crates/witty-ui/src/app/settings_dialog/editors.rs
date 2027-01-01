@@ -20,6 +20,7 @@ use super::draw::RADIUS;
 use super::drop_down::pick_name;
 use super::page::SMALL_PT;
 use crate::chrome::{ChromeColors, EDGE_W, field_look};
+use crate::hover::Hover as _;
 use crate::settings_dialog::field_text::FieldText;
 use crate::settings_dialog::list_op::ListOp;
 
@@ -121,7 +122,7 @@ pub(super) fn field_message(ui: &mut Ui, problem: Option<&str>, chrome: &ChromeC
     let cut = galley.elided;
     ui.painter().galley(rect.min, galley, colour);
     if cut {
-        resp.on_hover_text(problem);
+        resp.hover_text(problem);
     }
 }
 
@@ -205,8 +206,8 @@ pub(super) fn list_button(
         .min_size(vec2(LIST_BUTTON_W, 0.0));
     let resp = ui
         .add_enabled(enabled, button)
-        .on_hover_text(says)
-        .on_disabled_hover_text(disabled_says);
+        .hover_text(says)
+        .disabled_hover_text(disabled_says);
     // The glyph alone names nothing to a screen reader. On a click egui's
     // Button has already sent its own `Clicked` ("×"); this one follows,
     // and the accessibility node keeps the last label.
@@ -242,7 +243,7 @@ pub(super) fn font_list(
         .filter(|n| n.len() <= MAX_FONT_FALLBACK_BYTES && !now.iter().any(|m| m == n));
     let full = now.len() >= max;
     let add = ui.add_enabled_ui(!full, |ui| pick_name(ui, e.key, ADD_FONT, offered, chrome));
-    add.response.on_disabled_hover_ui(|ui| {
+    add.response.disabled_hover_ui(|ui| {
         ui.label(format!("At most {max} fonts"));
     });
     let added = add.inner.map(|name| {

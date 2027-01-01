@@ -8,6 +8,7 @@ use witty_protocol::{GitOpen, GitQuery, TabId, WirePath, WorkspaceView};
 
 use super::{Action, ChromeColors, View};
 use crate::home_path::{expand, shorten};
+use crate::hover::Hover as _;
 
 pub(super) fn draw(
     ui: &mut Ui,
@@ -40,7 +41,7 @@ pub(super) fn draw(
                 if let Some(path) = view.previous()
                     && ui
                         .button("Back to Previous Worktree")
-                        .on_hover_text(path.as_str())
+                        .hover_text(path.as_str())
                         .clicked()
                 {
                     action = Some(Action::Open(GitOpen::Worktree { tab, path }, false));
@@ -51,7 +52,7 @@ pub(super) fn draw(
                     for path in &view.repositories {
                         if ui
                             .add(egui::Button::new(shorten(path, home).as_ref()).truncate())
-                            .on_hover_text(path.as_str())
+                            .hover_text(path.as_str())
                             .clicked()
                         {
                             action = Some(Action::Open(GitOpen::Folder(path.clone()), false));
@@ -138,7 +139,7 @@ fn worktrees(ui: &mut Ui, ws: &WorkspaceView, view: &View, home: Option<&str>) -
             Button::new(format!("{}   ·   {}", ctx.repo_name, shorten(path, home))).truncate();
         if ui
             .add_sized([ui.available_width(), 28.0], button)
-            .on_hover_text(path.as_str())
+            .hover_text(path.as_str())
             .clicked()
         {
             action = Some(Action::Open(GitOpen::Terminal(term.id), false));

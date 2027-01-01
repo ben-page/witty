@@ -24,6 +24,7 @@ use crate::activity::{ActivityPanel, RowView, row_text, running_duration};
 use crate::app::messages::panel::{low_page_ui, page_ui};
 use crate::chrome::segmented::segmented;
 use crate::chrome::{ChromeColors, EDGE_W};
+use crate::hover::Hover as _;
 use crate::kept_text;
 use crate::messages::PanelPage;
 use crate::status::colours;
@@ -131,7 +132,7 @@ fn header(ui: &mut Ui, page: Option<PanelPage>, colors: &ChromeColors, out: &mut
             }
             if ui
                 .small_button("×")
-                .on_hover_text("Hide the activity panel")
+                .hover_text("Hide the activity panel")
                 .clicked()
             {
                 out.close = true;
@@ -272,7 +273,7 @@ fn row_ui(
         WidgetInfo::labeled(Role::Button, true, label)
     });
     // Built only while hovered: the whole command and how it ended.
-    resp.on_hover_ui(|ui| {
+    resp.hover_ui(|ui| {
         ui.label(RichText::new(row.entry.command.as_str()).monospace());
         if let EntryStateView::Failed { exit: Some(code) } = row.entry.state {
             ui.label(format!("Exit status {code}"));

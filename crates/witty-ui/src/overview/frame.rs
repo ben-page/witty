@@ -6,7 +6,7 @@
 //! the rows on the left with the footer under them, the preview on the
 //! right. Space and fill separate the parts, never lines.
 
-use egui::{Color32, CornerRadius, Id, Order, Rect, Sense, Shadow, Vec2, pos2, vec2};
+use egui::{Color32, CornerRadius, Id, LayerId, Order, Rect, Sense, Shadow, Vec2, pos2, vec2};
 
 use super::feedback::{Backdrop, Feedback};
 use super::overlay::{KeyboardAt, OverviewState};
@@ -214,6 +214,11 @@ pub(crate) fn sheet_page<R>(
     )
 }
 
+/// The layer [`draw`] draws the overlay in, over the whole window.
+pub(crate) fn layer() -> LayerId {
+    LayerId::new(Order::Middle, Id::unique("witty-overview"))
+}
+
 /// How the overlay looks: the window's colours.
 pub(crate) struct Look {
     /// The chrome's colours (the sheet's fill, text).
@@ -239,8 +244,8 @@ pub(crate) fn draw(
 ) -> Feedback {
     let mut f = Feedback::default();
     let whole = r.scrim.unwrap_or(r.sheet);
-    egui::Area::new(Id::unique("witty-overview"))
-        .order(Order::Middle)
+    egui::Area::new(layer().id)
+        .order(layer().order)
         .fixed_pos(whole.min)
         .constrain(false)
         .show(ctx, |ui| {

@@ -14,6 +14,7 @@ use super::super::super::icons::Icon;
 use super::super::Action;
 use super::{TerminalEntry, TerminalsState, launch_dir, status_badge_style, status_label};
 use crate::chrome::ChromeColors;
+use crate::hover::Hover as _;
 use crate::mirror::Mirror;
 
 const MAX_RECENT_COMMANDS: usize = 12;
@@ -131,7 +132,7 @@ fn draw_detail_actions(
             "Switch to this terminal pane"
         };
         if widgets::accent_button(ui, "Focus Terminal", c)
-            .on_hover_text(go_tip)
+            .hover_text(go_tip)
             .clicked()
         {
             action = Some(Action::Focus(entry.term.id));
@@ -141,11 +142,7 @@ fn draw_detail_actions(
             "Open a new terminal in {}",
             crate::home_path::shorten(target_dir.as_str(), home)
         );
-        if ui
-            .button("New Terminal Here")
-            .on_hover_text(dir_tip)
-            .clicked()
-        {
+        if ui.button("New Terminal Here").hover_text(dir_tip).clicked() {
             action = Some(Action::Shell(target_dir));
         }
         widgets::overflow_menu(ui, "More session actions", c, |ui| {

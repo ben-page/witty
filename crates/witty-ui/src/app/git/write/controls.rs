@@ -3,6 +3,7 @@
 use super::super::{Action, View, remote::Page};
 use super::{Context, Intent, Prompt, State, modal};
 use crate::chrome::ChromeColors;
+use crate::hover::Hover as _;
 use egui::{Button, Label, RichText, TextEdit, Ui};
 use witty_protocol::{
     GitSnapshot, TabId, WireText,
@@ -17,7 +18,7 @@ impl<'a> Context<'a> {
 
     pub(in crate::app::git) fn show_root(&self, ui: &mut Ui) {
         ui.weak(crate::home_path::shorten(&self.data.root, self.home))
-            .on_hover_text(self.data.root.as_str());
+            .hover_text(self.data.root.as_str());
     }
 
     pub(in crate::app::git) fn new(
@@ -315,7 +316,7 @@ fn decision(
             }),
         );
         ui.weak(crate::home_path::shorten(&review.folder, home))
-            .on_hover_text(review.folder.as_str());
+            .hover_text(review.folder.as_str());
         crate::app::dialog_frame::inset(ui).show(ui, |ui| paged(ui, &review.description, page));
         if let Some(launch) = checkout {
             launch.review(ui);

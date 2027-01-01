@@ -6,6 +6,7 @@
 use std::ops::Range;
 
 use crate::chrome::{self, ChromeColors, segmented::segmented};
+use crate::hover::Hover as _;
 use egui::{Button, Ui};
 use witty_core::git::DiffOptions;
 
@@ -311,7 +312,7 @@ impl Viewer {
                 if !self.options.expanded
                     && ui
                         .add(Button::new("Show more"))
-                        .on_hover_text("Request a larger preview for this selection")
+                        .hover_text("Request a larger preview for this selection")
                         .clicked()
                 {
                     self.options.expanded = true;

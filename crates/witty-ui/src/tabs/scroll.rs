@@ -6,6 +6,7 @@ use egui::{Color32, Direction, Popup, Rect, Sense, Shape, Stroke, Ui, vec2};
 use super::{GAP, TAB_H, TabBarModel, paint_pill};
 use crate::chrome::ChromeColors;
 use crate::command::Command;
+use crate::hover::Hover as _;
 use crate::menus::{menu_row_height, opens_at_row, opens_upward, popup_wanted};
 
 pub(super) const PICKER_WIDTH: f32 = TAB_H + GAP;
@@ -145,7 +146,7 @@ pub(super) fn picker(ui: &mut Ui, model: &TabBarModel<'_>) -> Option<Command> {
         model.colors.tab_text,
     );
     button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "All tabs"));
-    let button = button.on_hover_ui(|ui| {
+    let button = button.hover_ui(|ui| {
         ui.label("All tabs");
     });
     if !popup_wanted(&button, id) {

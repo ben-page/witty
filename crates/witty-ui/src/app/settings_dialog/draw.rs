@@ -20,6 +20,7 @@ use super::shortcuts_page::on_press;
 use super::{SettingsDialog, prompt};
 use crate::app::dialog_frame;
 use crate::chrome::{ChromeColors, EDGE_W, text_field};
+use crate::hover::Hover as _;
 use crate::settings_state::SettingsFileError;
 
 /// What the user did in the settings dialog this frame.
@@ -142,7 +143,7 @@ pub(in crate::app) fn show_settings(
                 })
                 .inner;
             let save = match problem {
-                Some(why) => save.on_disabled_hover_text(why),
+                Some(why) => save.disabled_hover_text(why),
                 None => save,
             };
             (cancel, save.clicked())

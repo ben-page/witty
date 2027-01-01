@@ -11,6 +11,7 @@ use crate::activity::pill_text;
 use crate::chords::chord_label;
 use crate::chrome::ChromeColors;
 use crate::command::{Command, PanelItem, WindowFacts};
+use crate::hover::Hover as _;
 use crate::kept_text;
 
 /// The pill's text.
@@ -80,7 +81,7 @@ pub(super) fn witty_pill(
     let font = egui::TextStyle::Button.resolve(ui.style());
     let centre = egui::Align2::CENTER_CENTER;
     kept_text::paint(painter, rect.center(), centre, LABEL, &font, ink);
-    response.clone().on_hover_ui(|ui| {
+    response.clone().hover_ui(|ui| {
         ui.label(tooltip());
     });
     response.clicked()
@@ -122,7 +123,7 @@ fn activity_pill(ui: &mut Ui, colors: &ChromeColors, panel: PanelItem) -> bool {
     });
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_ui(|ui| {
+        .hover_ui(|ui| {
             ui.label(tip);
         })
         .clicked()

@@ -4,6 +4,7 @@ use egui::{Align2, Button, Color32, FontId, Frame, Popup, Rect, Response, Sense,
 
 use super::super::icons::Icon;
 use crate::chrome::ChromeColors;
+use crate::hover::Hover as _;
 use crate::kept_text::{cut, paint, paint_galley};
 
 pub(super) const HEIGHT: f32 = 34.;
@@ -120,7 +121,7 @@ pub(super) fn actions(
 ) {
     let button = ui
         .add(Button::new("…").frame_when_inactive(false))
-        .on_hover_text(label);
+        .hover_text(label);
     let trigger = if let Some(row) = root {
         button.union(row)
     } else {
@@ -144,7 +145,7 @@ pub(super) fn folder(ui: &mut Ui, c: &ChromeColors, name: &str, root: bool) -> R
         rect.max.x -= 24.;
     }
     if cell(ui, rect, name, c.strong) {
-        row.on_hover_text(name)
+        row.hover_text(name)
     } else {
         row
     }
@@ -189,7 +190,7 @@ impl Status {
         let short_name = cell(ui, cols.name, name, foreground(c.strong));
         let short_path = cell(ui, cols.path, path, foreground(c.text));
         if short_name || short_path {
-            row.clone().on_hover_ui(|ui| {
+            row.clone().hover_ui(|ui| {
                 ui.strong(name);
                 if !path.is_empty() {
                     ui.label(path);

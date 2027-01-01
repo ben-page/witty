@@ -25,6 +25,7 @@ use crate::app::activity::{OutputCache, OutputInput, unix_ms_now};
 use crate::app::{ClientApp, Dialog, dialog_frame};
 use crate::chrome::{ChromeColors, text_field};
 use crate::galley_cache::AtlasState;
+use crate::hover::Hover as _;
 use crate::kept_text;
 use crate::messages::MessageFeed;
 use crate::overview::frame;
@@ -412,5 +413,5 @@ fn kind_ui(ui: &mut Ui, kind: &KindView) -> bool {
     let tip = |ui: &mut Ui| {
         ui.label(format!("Turn {turn} messages for {name}"));
     };
-    ui.add(button).on_hover_ui(tip).clicked()
+    ui.add(button).hover_ui(tip).clicked()
 }

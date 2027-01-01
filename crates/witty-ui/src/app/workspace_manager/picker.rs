@@ -6,6 +6,7 @@ use std::sync::Arc;
 use witty_preview::FileReader;
 
 use super::{Add, ChromeColors, FolderPicker, view};
+use crate::hover::Hover as _;
 
 impl Add {
     pub(super) fn submit(self) -> &'static str {
@@ -64,7 +65,7 @@ impl Add {
                             Label::new(egui::RichText::new(location.as_ref()).color(c.strong))
                                 .truncate(),
                         )
-                        .on_hover_text(location.as_ref());
+                        .hover_text(location.as_ref());
                     });
                 });
             view::well(ui, c, |ui| {

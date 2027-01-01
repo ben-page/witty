@@ -13,6 +13,11 @@ fn beside(row: Rect) -> Pos2 {
     row.left_bottom() + vec2(INDENT, 0.0)
 }
 
+/// The id of the row menu's area.
+pub(crate) fn row_menu_id() -> Id {
+    Id::unique("witty-overview-row-menu")
+}
+
 /// The row menu, if open: beside the selected row, drawn at `selected` (the
 /// rect the list drew it at this frame; the list scrolls it into view when
 /// the menu opens), else where it was last drawn, or where it was
@@ -40,7 +45,7 @@ pub(super) fn menu(
             .map_or_else(|| window.center(), beside)
     });
     let mut picked = None;
-    let resp = egui::Area::new(Id::unique("witty-overview-row-menu"))
+    let resp = egui::Area::new(row_menu_id())
         .order(Order::Foreground)
         .layout(egui::Layout::top_down_justified(egui::Align::Min))
         .fixed_pos(at)

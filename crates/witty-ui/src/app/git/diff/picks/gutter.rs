@@ -3,6 +3,7 @@
 
 use super::{Kind, Patch, Picks, Side};
 use crate::chrome::ChromeColors;
+use crate::hover::Hover as _;
 use egui::{Rect, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 
 const WIDTH: f32 = 20.0;
@@ -95,7 +96,7 @@ impl Picks {
             };
             WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), checked, label)
         });
-        r.on_hover_text(if row.kind == Kind::Hunk {
+        r.hover_text(if row.kind == Kind::Hunk {
             "Select all changes in this hunk"
         } else {
             "Select a line · Shift selects a range"

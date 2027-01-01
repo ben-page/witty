@@ -11,6 +11,7 @@ use witty_protocol::review::explore::{Change, Files, Page, Request, Tree};
 use witty_protocol::review::{NamedPath, Oid};
 
 use super::{review::Intent, row};
+use crate::hover::Hover as _;
 use crate::{chrome::ChromeColors, line_text};
 
 mod branches;
@@ -61,9 +62,9 @@ fn kind(mode: u32) -> &'static str {
 
 fn title(ui: &mut Ui, at: &Oid, text: &str, c: &ChromeColors) {
     ui.colored_label(c.link_text, RichText::new(short(at)).monospace())
-        .on_hover_text(at.as_str());
+        .hover_text(at.as_str());
     ui.add(Label::new(RichText::new(text).strong().color(c.strong)).truncate())
-        .on_hover_text(text);
+        .hover_text(text);
 }
 
 fn tree(
@@ -136,7 +137,7 @@ fn comparison_header(ui: &mut Ui, f: &Files, c: &ChromeColors) -> Option<Intent>
             },
         );
         if let Some(base) = &f.base {
-            if ui.link(short(base)).on_hover_text(base.as_str()).clicked() {
+            if ui.link(short(base)).hover_text(base.as_str()).clicked() {
                 action = Some(Intent::Inspect(base.clone()));
             }
         } else {
@@ -146,7 +147,7 @@ fn comparison_header(ui: &mut Ui, f: &Files, c: &ChromeColors) -> Option<Intent>
             ui.label("to");
             if ui
                 .link(short(&f.range.to))
-                .on_hover_text(f.range.to.as_str())
+                .hover_text(f.range.to.as_str())
                 .clicked()
             {
                 action = Some(Intent::Inspect(f.range.to.clone()));
@@ -228,7 +229,7 @@ fn files(
                 color,
                 c,
             );
-            let r = r.on_hover_ui(|ui| {
+            let r = r.hover_ui(|ui| {
                 ui.label(label.as_deref().unwrap_or(&change.path.label));
                 ui.monospace(format!("{kind}  {}", mode_change(change)));
             });

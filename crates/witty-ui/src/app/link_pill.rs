@@ -131,7 +131,8 @@ impl ClientApp {
     /// Draws an interactive media card, or the ordinary link pill below its
     /// first visible cell (above near the bottom). Returns its rect when drawn.
     pub(super) fn draw_link_pill(&mut self, ui: &Ui) -> Option<Rect> {
-        if self.dialog.is_open() || self.overview.is_some() {
+        // Nor beside a menu, as no tooltip shows there (`crate::hover`).
+        if self.dialog.is_open() || self.overview.is_some() || crate::menus::any_open(&self.ctx) {
             return None;
         }
         if let Some(rect) = self.draw_media_card(ui) {

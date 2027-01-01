@@ -2,6 +2,7 @@
 //! On narrow windows the More popup also contains the navigation lists.
 use super::super::review::Review;
 use super::{Action, ChromeColors, Intent, Navigation, Sidebar};
+use crate::hover::Hover as _;
 use egui::{Align, Id, Label, Layout, Response, RichText, Sense, Stroke, Ui, vec2};
 use witty_protocol::{GitOpen, GitSnapshot, TabId};
 
@@ -20,7 +21,7 @@ pub(super) fn more_actions(ui: &mut Ui, data: &GitSnapshot, action: &mut Option<
     }
     if ui
         .button("Forget Repository")
-        .on_hover_text("Ask for trust again for this repository and its linked worktrees")
+        .hover_text("Ask for trust again for this repository and its linked worktrees")
         .clicked()
     {
         *action = Some(Action::Read(witty_protocol::GitQuery::Forget));
@@ -36,7 +37,7 @@ fn summary(ui: &mut Ui, data: &GitSnapshot, c: &ChromeColors) {
     ui.spacing_mut().item_spacing.x = 8.;
     let folder = data.root.rsplit('/').next().unwrap_or(&data.root);
     ui.add(Label::new(RichText::new(format!("Viewing {folder}")).weak()).truncate())
-        .on_hover_text(format!(
+        .hover_text(format!(
             "{}\nSelecting a worktree changes this view only.",
             data.root
         ));
@@ -48,16 +49,16 @@ fn summary(ui: &mut Ui, data: &GitSnapshot, c: &ChromeColors) {
         )
         .truncate(),
     )
-    .on_hover_text(format!("{}\n{}", data.branch, data.root));
+    .hover_text(format!("{}\n{}", data.branch, data.root));
     if let Some(ongoing) = &data.ongoing {
         ui.colored_label(c.warn_text, ongoing.label());
     }
     if let Some(name) = &data.gone {
-        ui.colored_label(c.warn_text,"Upstream gone").on_hover_text(format!("{name} no longer exists. Push to recreate it or choose another upstream in Manage → Branches."));
+        ui.colored_label(c.warn_text,"Upstream gone").hover_text(format!("{name} no longer exists. Push to recreate it or choose another upstream in Manage → Branches."));
     }
     if let Some((upstream, ahead, behind)) = &data.upstream {
         let status = format!("{upstream}   ·   {ahead} ahead   {behind} behind");
-        ui.add(Label::new(&status).truncate()).on_hover_text(status);
+        ui.add(Label::new(&status).truncate()).hover_text(status);
     }
 }
 
@@ -100,7 +101,7 @@ impl Controls<'_> {
     fn refresh(&self, ui: &mut Ui, nav: &Navigation<'_>) -> bool {
         let mut clicked = false;
         let data = nav.data;
-        let refresh = icon(ui, nav.tab, Icon::Refresh, nav.c).on_hover_ui(|ui| {
+        let refresh = icon(ui, nav.tab, Icon::Refresh, nav.c).hover_ui(|ui| {
             ui.label(fetch_status(data));
         });
         if refresh.clicked() {
@@ -118,7 +119,7 @@ impl Controls<'_> {
             text.push_str("\nClick to refresh.");
             if ui
                 .button(RichText::new("!").strong().color(nav.c.warn_text))
-                .on_hover_text(text)
+                .hover_text(text)
                 .clicked()
             {
                 clicked = true;
@@ -293,5 +294,5 @@ fn icon(ui: &mut Ui, tab: TabId, symbol: Icon, c: &ChromeColors) -> Response {
             ));
         }
     }
-    button.on_hover_text(label)
+    button.hover_text(label)
 }

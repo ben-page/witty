@@ -1,6 +1,7 @@
 //! Bounded selection of references or commits, in the user's explicit replay order.
 
 use super::{Context, short};
+use crate::hover::Hover as _;
 use egui::{Button, Label, ScrollArea, TextEdit, Ui};
 use witty_protocol::write::integration::{MAX_SEQUENCE, Mode, Request};
 use witty_protocol::{GitRefKind, WireVec, review::Oid};
@@ -160,7 +161,7 @@ impl Picker {
                     let text = format!("{}   {kind} {label}", short(id));
                     if ui
                         .add_enabled(allowed, Button::selectable(selected, text).truncate())
-                        .on_hover_text(id.as_str())
+                        .hover_text(id.as_str())
                         .clicked()
                     {
                         self.choose(id);
@@ -205,7 +206,7 @@ impl Picker {
                                 .find(|c| c.oid == *id)
                                 .map_or("", |c| c.subject.as_str());
                             ui.add(Label::new(format!("{}  {subject}", short(id))).truncate())
-                                .on_hover_text(id.as_str());
+                                .hover_text(id.as_str());
                         })
                     });
                 }

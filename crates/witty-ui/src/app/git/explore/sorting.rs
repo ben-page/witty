@@ -1,6 +1,7 @@
 //! File Tree preferences stay visible below the scrolling rows.
 use super::{Branches, ChromeColors};
 use crate::app::icons::Icon;
+use crate::hover::Hover as _;
 use egui::{Align2, Color32, Id, Pos2, Sense, Stroke, StrokeKind, Ui, vec2};
 
 pub(super) fn draw(ui: &mut Ui, branches: &mut Branches, c: &ChromeColors) {
@@ -74,7 +75,7 @@ fn toggle(
     };
     ui.painter()
         .rect(rect, 5., fill, Stroke::new(1., edge), StrokeKind::Inside);
-    response.on_hover_text(label);
+    response.hover_text(label);
     (rect.center(), ink)
 }
 

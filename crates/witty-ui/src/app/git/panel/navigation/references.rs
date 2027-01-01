@@ -6,6 +6,7 @@ use witty_protocol::{GitOpen, GitRefKind, GitSnapshot};
 
 use super::{Action, Icon, Navigation, matches_filter, row};
 use super::{Group, context};
+use crate::hover::Hover as _;
 use crate::line_text;
 
 #[derive(Default)]
@@ -144,7 +145,7 @@ impl Navigation<'_> {
                     action =
                         context::submodule(ui, self.state, self.commands, index).or(action.take());
                 });
-                if r.on_hover_text(format!("Open submodule\n{path}")).clicked() {
+                if r.hover_text(format!("Open submodule\n{path}")).clicked() {
                     action = Some(Action::Open(GitOpen::Folder(path.clone()), false));
                 }
             }
@@ -267,13 +268,13 @@ impl Navigation<'_> {
             });
             if let Some(oid) = r.oid.as_ref() {
                 if response
-                    .on_hover_text(format!("{}\n{oid}\nShow in History", r.name))
+                    .hover_text(format!("{}\n{oid}\nShow in History", r.name))
                     .clicked()
                 {
                     action = Some(Action::Inspect(index));
                 }
             } else {
-                response.on_hover_text(format!("{}\nNo commit to show", r.name));
+                response.hover_text(format!("{}\nNo commit to show", r.name));
             }
         }
         action

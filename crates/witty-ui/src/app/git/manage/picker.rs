@@ -2,6 +2,7 @@
 
 use super::{Context, GitRefKind, Page};
 use crate::chrome;
+use crate::hover::Hover as _;
 use egui::{Button, ScrollArea, TextEdit, Ui, vec2};
 
 #[derive(Default)]
@@ -91,7 +92,7 @@ impl Picker {
                 let button = Button::selectable(self.selected == Some(row), &text).truncate();
                 if ui
                     .add_sized(vec2(ui.available_width(), 24.0), button)
-                    .on_hover_text(text)
+                    .hover_text(text)
                     .clicked()
                 {
                     self.selected = Some(row);

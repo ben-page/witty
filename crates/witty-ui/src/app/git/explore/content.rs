@@ -14,6 +14,7 @@ use witty_protocol::review::explore::{Content, Format, Line, Request};
 
 use super::origin::{describe, mapping, provenance};
 use super::{ChromeColors, Intent, kind, line_text, row, short, title};
+use crate::hover::Hover as _;
 
 #[derive(Clone)]
 struct Cursor {
@@ -128,7 +129,7 @@ fn toolbar(ui: &mut Ui, file: &Content, c: &ChromeColors, bare: bool, line: u32)
             && file.mode != SYMLINK
             && ui
                 .button("Edit working file")
-                .on_hover_text("Open the checked-out file at the selected line")
+                .hover_text("Open the checked-out file at the selected line")
                 .clicked()
         {
             action = Some(Intent::Editor {
@@ -315,7 +316,7 @@ fn gutter(
         if size.x > 132.0 {
             paint(&origin.author, 132.0, size.x - 4.0, c.text);
         }
-        response.clone().on_hover_ui(|ui| describe(ui, origin));
+        response.clone().hover_ui(|ui| describe(ui, origin));
     }
     response.widget_info(|| {
         let name = line.origin.as_ref().map_or_else(

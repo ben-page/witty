@@ -4,6 +4,7 @@ mod preferences;
 #[cfg(test)]
 mod tests;
 use super::write::{self, Context, Intent};
+use crate::hover::Hover as _;
 use egui::{Button, TextEdit, Ui};
 use witty_core::git::local::{EDGE, MAX_TEXT, Scope, Settings};
 use witty_protocol::{
@@ -92,7 +93,7 @@ impl State {
         let selected = target(cx, Scope::Diff);
         if ui
             .add_enabled(selected.is_some(), Button::new("Compare images…"))
-            .on_disabled_hover_text("Select a changed file in Working Copy or History.")
+            .disabled_hover_text("Select a changed file in Working Copy or History.")
             .clicked()
         {
             ui.close();

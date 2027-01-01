@@ -2,6 +2,7 @@
 
 use super::super::write::Footer;
 use super::{Context, GitRefKind, Intent, Page, Request, State, field, short_name};
+use crate::hover::Hover as _;
 use egui::Ui;
 use witty_protocol::{
     WirePath,
@@ -47,7 +48,7 @@ impl State {
         if let Some(w) = occupied {
             ui.weak("Already checked out in");
             ui.label(crate::home_path::shorten(&w.path, cx.home).as_ref())
-                .on_hover_text(w.path.as_str());
+                .hover_text(w.path.as_str());
             if ui.button("Open checkout").clicked() {
                 return Some(Intent::Open(w.path.clone()));
             }
@@ -90,7 +91,7 @@ impl State {
         let w = cx.data.worktrees.get(row as usize)?;
         ui.add_space(8.);
         ui.strong(crate::home_path::shorten(&w.path, cx.home))
-            .on_hover_text(w.path.as_str());
+            .hover_text(w.path.as_str());
         ui.label(w.branch.as_str());
         if w.prunable {
             ui.colored_label(

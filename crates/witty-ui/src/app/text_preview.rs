@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 use super::link_worker::{Job, OPEN_TIMEOUT, Open, Origin};
 use crate::chrome::ChromeColors;
 use crate::galley_cache::{AtlasState, LayoutCache, LayoutKey};
+use crate::hover::Hover as _;
 use crossbeam_channel::{Receiver, Sender, TryRecvError, bounded};
 use egui::text::{LayoutJob, TextWrapping};
 use egui::{Color32, Frame, Galley, Panel, TextStyle, Ui};
@@ -431,7 +432,7 @@ impl Side {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
                     .button(self.label(ui, Label::Close))
-                    .on_hover_text("Close preview")
+                    .hover_text("Close preview")
                     .clicked()
                 {
                     action = Action::Close;
@@ -442,7 +443,7 @@ impl Side {
                             self.enabled,
                             egui::Button::new(self.label(ui, Label::Editor)),
                         )
-                        .on_disabled_hover_text(if image {
+                        .disabled_hover_text(if image {
                             "Desktop opening unavailable."
                         } else {
                             "Desktop opening unavailable. Set an editor in Terminal settings."

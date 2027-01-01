@@ -4,6 +4,7 @@
 use super::super::write::Footer;
 use super::super::{diff, prepare};
 use super::{Context, GitSnapshot, Intent, Oid, Page, Request, State, field, short_name};
+use crate::hover::Hover as _;
 use egui::{ScrollArea, Ui, vec2};
 use std::collections::BTreeSet;
 use witty_protocol::{
@@ -104,8 +105,7 @@ impl Save {
                                 self.rows.remove(&i);
                             }
                         }
-                        ui.add(egui::Label::new(&text).truncate())
-                            .on_hover_text(text);
+                        ui.add(egui::Label::new(&text).truncate()).hover_text(text);
                     });
                 });
             }

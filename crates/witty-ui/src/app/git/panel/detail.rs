@@ -6,6 +6,7 @@ use super::super::{
     review::{Detail, Intent},
 };
 use super::{Action, ChromeColors, View};
+use crate::hover::Hover as _;
 use egui::{Button, Label, RichText, Ui};
 use witty_protocol::{
     GitCommit, GitFile, GitQuery, GitSnapshot,
@@ -43,7 +44,7 @@ pub(super) fn working(
         && file.xy[1] != b'D'
         && ui
             .button("Open in Editor")
-            .on_hover_text("Open the current working file")
+            .hover_text("Open the current working file")
             .clicked()
     {
         return Some(Action::Review(Intent::Editor {
@@ -68,7 +69,7 @@ pub(super) fn working(
     }
     if ui
         .button("Blame")
-        .on_hover_text("Blame the committed file at HEAD")
+        .hover_text("Blame the committed file at HEAD")
         .clicked()
     {
         return Some(Action::Review(Intent::Blame {
@@ -185,7 +186,7 @@ pub(super) fn history_actions(
         && !data.bare
         && ui
             .button("Open in Editor")
-            .on_hover_text("Open the current working file")
+            .hover_text("Open the current working file")
             .clicked()
     {
         action = Some(Intent::Editor {
@@ -207,7 +208,7 @@ fn header_actions(
     let mut action = None;
     let caption = |ui: &mut Ui| {
         ui.add(Label::new(RichText::new(header).strong()).truncate())
-            .on_hover_text(header);
+            .hover_text(header);
     };
     let width = ui.available_width();
     let narrow = width < 460.0;
@@ -218,7 +219,7 @@ fn header_actions(
     ui.allocate_ui_with_layout(egui::vec2(width, 26.), layout, |ui| {
         if ui
             .add_enabled(view.preview.is_some(), Button::new("Copy"))
-            .on_hover_text("Copy the received patch")
+            .hover_text("Copy the received patch")
             .clicked()
             && let Some(patch) = &view.preview
         {
@@ -427,7 +428,7 @@ fn conflict(ui: &mut Ui, cx: &super::write::Context<'_>, row: u32) {
                     ui.label(egui::RichText::new(title).strong().color(c.strong));
                     ui.horizontal_wrapped(|ui| {
                         if let Some(oid) = id {
-                            ui.monospace(short(oid)).on_hover_text(oid.as_str());
+                            ui.monospace(short(oid)).hover_text(oid.as_str());
                         }
                         ui.label(match file.xy[i] {
                             b'A' => "Added",
@@ -472,7 +473,7 @@ fn file_menu(
                 }
             });
             ui.add(Label::new(RichText::new(header).strong()).truncate())
-                .on_hover_text(header);
+                .hover_text(header);
         },
     );
     picked

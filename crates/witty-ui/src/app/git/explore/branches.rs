@@ -7,6 +7,7 @@ use super::{
     ChromeColors, DIRECTORY, Intent, Item, PathKey, Request, Tree, Ui, list, listing, pager, row,
     short,
 };
+use crate::hover::Hover as _;
 use witty_core::git::explore::TreeSort;
 use witty_protocol::{GitQuery, review::explore::Entry};
 
@@ -279,7 +280,7 @@ fn entry_menu(
     bare: bool,
 ) -> Option<Intent> {
     let mut action = None;
-    r.clone().on_hover_ui(|ui| {
+    r.clone().hover_ui(|ui| {
         ui.label(entry.path.label.as_str());
         if entry.mode == DIRECTORY {
             ui.label("Click to expand or collapse. Double-click to open.");

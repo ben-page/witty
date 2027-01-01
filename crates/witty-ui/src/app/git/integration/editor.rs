@@ -7,6 +7,7 @@ use super::{
     short,
 };
 use crate::chrome::ChromeColors;
+use crate::hover::Hover as _;
 use egui::{Button, Ui};
 use witty_protocol::WireText;
 use witty_protocol::write::integration::{
@@ -172,11 +173,11 @@ impl Editor {
         let (role, rev) = roles(&self.data)[i];
         ui.strong(role);
         if let Some(oid) = rev {
-            ui.monospace(short(oid)).on_hover_text(oid.as_str());
+            ui.monospace(short(oid)).hover_text(oid.as_str());
         }
         if let Some(entry) = &self.data.stages[i] {
             ui.monospace(format!("{:06o}  {}", entry.mode, short(&entry.oid)))
-                .on_hover_text(entry.oid.as_str());
+                .hover_text(entry.oid.as_str());
             match &entry.body {
                 Body::Text(text) => {
                     ui.push_id((self.ticket, i), |ui| self.sources[i].display(ui, &text.0));

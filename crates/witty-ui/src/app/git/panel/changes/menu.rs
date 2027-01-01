@@ -1,5 +1,6 @@
 //! Context commands take fresh status handles in snapshot order, including both panes.
 use super::{Action, List, Ui, detail, stage, write};
+use crate::hover::Hover as _;
 use witty_core::git::MAX_FILES;
 use witty_protocol::{
     WireVec,
@@ -53,7 +54,7 @@ impl List<'_, '_> {
         if !self.state.active()
             && ui
                 .button("Show in file manager")
-                .on_hover_text("Open the clicked file’s containing folder")
+                .hover_text("Open the clicked file’s containing folder")
                 .clicked()
         {
             return Some(write::Intent::Local(Request::Folder(row)).into());
@@ -151,7 +152,7 @@ impl List<'_, '_> {
                 cx.data.ongoing.is_none() && cx.data.head.is_some(),
                 egui::Button::new(format!("Stash {count} {noun}…")),
             )
-            .on_disabled_hover_text(
+            .disabled_hover_text(
                 "Finish the current operation and create a first commit before stashing.",
             )
             .clicked()

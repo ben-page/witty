@@ -3,6 +3,7 @@
 
 use super::{Context, Details};
 use crate::chrome;
+use crate::hover::Hover as _;
 use egui::{ScrollArea, TextEdit, Ui};
 use witty_core::git::{
     label_control,
@@ -134,9 +135,9 @@ impl Draft {
         ui.horizontal_wrapped(|ui| {
             self.amend(ui, cx, Some(info));
             ui.checkbox(&mut self.sign_off, "Sign off")
-                .on_hover_text("Add a Signed-off-by trailer.");
+                .hover_text("Add a Signed-off-by trailer.");
             ui.checkbox(self.sign.get_or_insert(info.sign), "Sign commit")
-                .on_hover_text("Sign using Git’s configured signing key.");
+                .hover_text("Sign using Git’s configured signing key.");
         });
         if info.protected {
             ui.colored_label(

@@ -32,6 +32,7 @@ use super::editors::{LIST_BUTTON_W, list_button, text_input};
 use super::page::{ROW_PAD, SCROLL_GUTTER};
 use super::recorder::ChordRecorder;
 use crate::chrome::ChromeColors;
+use crate::hover::Hover as _;
 use crate::settings_dialog::profile_fields::{ProfileFields, ProfileText};
 use crate::settings_dialog::profiles::RowId;
 use did::{Did, carry_out};
@@ -337,7 +338,7 @@ impl Page<'_> {
                 let entry = Button::selectable(now == Some(id), name);
                 let resp = ui
                     .add_enabled(!same, entry)
-                    .on_disabled_hover_text(AGENT_WITH_SAME);
+                    .disabled_hover_text(AGENT_WITH_SAME);
                 if resp.clicked() {
                     picked = Some(Some(id));
                 }

@@ -6,6 +6,7 @@ mod tests;
 
 use super::write::{self, Context, Intent};
 use crate::chrome;
+use crate::hover::Hover as _;
 use draft::{Draft, Row};
 use egui::{Button, ComboBox, TextEdit, Ui};
 use witty_protocol::{
@@ -240,7 +241,7 @@ impl State {
         let change = ui.horizontal_wrapped(|ui| {
             ui.strong(format!("{} commits   ·   oldest first", draft.rows.len()));
             if !draft.merges && ui.button("Autosquash")
-                .on_hover_text("Move matching fixup!, squash! and amend! commits beside their targets.")
+                .hover_text("Move matching fixup!, squash! and amend! commits beside their targets.")
                 .clicked() {
                 self.suggested = Some(draft.autosquash());
             }
@@ -316,14 +317,14 @@ fn rows(ui: &mut Ui, cx: &Context<'_>, draft: &mut Draft) {
                 if !draft.merges {
                     if ui
                         .add_enabled(i > 0, Button::new("↑"))
-                        .on_hover_text("Move earlier")
+                        .hover_text("Move earlier")
                         .clicked()
                     {
                         shift = Some((i, i - 1));
                     }
                     if ui
                         .add_enabled(i + 1 < n, Button::new("↓"))
-                        .on_hover_text("Move later")
+                        .hover_text("Move later")
                         .clicked()
                     {
                         shift = Some((i, i + 1));
@@ -339,7 +340,7 @@ fn rows(ui: &mut Ui, cx: &Context<'_>, draft: &mut Draft) {
                     ui.label(egui::RichText::new(row.subject()).strikethrough());
                 } else {
                     ui.label(row.subject())
-                        .on_hover_text(row.commit.message.as_str());
+                        .hover_text(row.commit.message.as_str());
                 }
             });
             if row.action == Action::Reword {

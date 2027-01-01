@@ -1,6 +1,7 @@
 //! Cache only indices into this pane's rows. Folding never changes the row sent to Git.
 use super::row;
 use crate::chrome::ChromeColors;
+use crate::hover::Hover as _;
 use egui::{Rect, Ui, vec2};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -149,7 +150,7 @@ impl Tree {
                             egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), name)
                         });
                         folder(&response, prefix);
-                        if response.on_hover_text(prefix).clicked() {
+                        if response.hover_text(prefix).clicked() {
                             toggle = Some(prefix);
                         }
                     } else {

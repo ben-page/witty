@@ -23,6 +23,7 @@ use super::recorder::{REPLACE, chord_button, question_line};
 use super::row_look::{DOT_GAP, DOT_W, ROW_GAP, changed_dot, label_column, under_label};
 use crate::chords::chord_text;
 use crate::chrome::ChromeColors;
+use crate::hover::Hover as _;
 use crate::settings_dialog::draft::NoteRow;
 use crate::settings_dialog::locked::LockedBy;
 use crate::settings_dialog::recorder::RecordPress;
@@ -283,7 +284,7 @@ fn reset_slot(ui: &mut Ui, width: f32, shown: bool) -> bool {
             shown
                 && ui
                     .add(Button::new(RESET))
-                    .on_hover_text("Reset to default")
+                    .hover_text("Reset to default")
                     .clicked()
         })
         .inner;

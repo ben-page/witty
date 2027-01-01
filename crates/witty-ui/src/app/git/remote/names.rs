@@ -3,6 +3,7 @@
 
 use super::{ChromeColors, Name};
 use crate::chrome;
+use crate::hover::Hover as _;
 use egui::{Button, Popup, PopupCloseBehavior, ScrollArea, TextEdit, Ui, vec2};
 use std::collections::BTreeMap;
 use witty_core::git::manage::valid_name;
@@ -117,9 +118,7 @@ impl Picker {
         } else {
             format!("{title} · {current}")
         };
-        let response = ui
-            .add(Button::new(&caption).truncate())
-            .on_hover_text(caption);
+        let response = ui.add(Button::new(&caption).truncate()).hover_text(caption);
         let mut result = None;
         Popup::from_toggle_button_response(&response)
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
@@ -156,7 +155,7 @@ impl Picker {
                                 .truncate();
                             if ui
                                 .add_sized(vec2(ui.available_width(), 24.0), item)
-                                .on_hover_text(name.as_str())
+                                .hover_text(name.as_str())
                                 .clicked()
                             {
                                 result = Some(name.clone());

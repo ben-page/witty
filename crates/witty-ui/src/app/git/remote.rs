@@ -7,6 +7,7 @@ use super::{
     write::{self, Context, Intent},
 };
 use crate::chrome::{self, ChromeColors};
+use crate::hover::Hover as _;
 use egui::{Button, ScrollArea, TextEdit, Ui, vec2};
 use witty_protocol::{
     GitSnapshot, TabId,
@@ -371,7 +372,7 @@ impl State {
                 ui.checkbox(&mut options.on_open, "Fetch on open");
             });
             ui.checkbox(&mut options.prune, "Prune deleted remote branches")
-                .on_hover_text(
+                .hover_text(
                     "Remove obsolete remote-tracking branches. Keep local branches and tags.",
                 );
         });
@@ -460,7 +461,7 @@ fn changes(ui: &mut Ui, rows: &[Change]) -> Option<Intent> {
                 let button = Button::new(format!("{short}  {}", change.subject)).truncate();
                 if ui
                     .add_sized(vec2(ui.available_width(), 26.0), button)
-                    .on_hover_text(format!("{}\n{}", change.oid, change.subject))
+                    .hover_text(format!("{}\n{}", change.oid, change.subject))
                     .clicked()
                 {
                     action = Some(Intent::Review(Review::Inspect(change.oid.clone())));

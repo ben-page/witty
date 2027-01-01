@@ -11,6 +11,7 @@ use witty_protocol::hosting::ItemStateView;
 
 use super::super::row;
 use super::state_label;
+use crate::hover::Hover as _;
 use crate::{chrome::ChromeColors, line_text};
 
 /// Primary accent-filled button matching Witty's Commit / Trust actions.
@@ -44,7 +45,7 @@ pub(in crate::app::git) fn overflow_menu(
     let (resp, _) = MenuButton::from_button(button)
         .config(styles.config())
         .ui(ui, add_contents);
-    resp.on_hover_text(tooltip);
+    resp.hover_text(tooltip);
 }
 
 /// Draw a full-width section bar with a distinct surface fill and bottom divider line.
@@ -219,7 +220,7 @@ pub(in crate::app::git) fn context_pill(ui: &mut Ui, text: &str, tooltip: &str, 
             ui.label(RichText::new(text).size(12.0).color(c.tab_text));
         })
         .response
-        .on_hover_text(tooltip);
+        .hover_text(tooltip);
 }
 
 /// Two-line structured list row for PRs/MRs and Issues, with clear bottom hairline,
@@ -318,7 +319,7 @@ pub(super) fn item_list_row(
             format!("#{number} {title}, {badge_text}"),
         )
     });
-    response.on_hover_text(format!("#{number} {title}\n{meta}"))
+    response.hover_text(format!("#{number} {title}\n{meta}"))
 }
 
 /// Format an ISO-8601 timestamp compactly (date portion) for preview headers.

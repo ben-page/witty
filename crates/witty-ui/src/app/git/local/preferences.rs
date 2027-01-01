@@ -1,5 +1,6 @@
 //! Fields belong to the editor draft. Run actions only from saved definitions.
 use super::{Context, Intent, Request, Scope, State, field, target};
+use crate::hover::Hover as _;
 use egui::{Button, TextEdit, Ui};
 use witty_core::git::{local::Tool, stage::Author};
 
@@ -120,7 +121,7 @@ impl State {
                             saved.is_some() && selection.is_some(),
                             Button::new("Review and run"),
                         )
-                        .on_disabled_hover_text(
+                        .disabled_hover_text(
                             "Save the action, then select its required file or commit.",
                         )
                         .clicked()

@@ -1,5 +1,6 @@
 //! Named actions use snapshot rows. A local fast-forward must never merge into another branch.
 use super::{Intent, Menu, Page, Request, clicked, copy_button, shortcut};
+use crate::hover::Hover as _;
 use egui::{Key, Modifiers, Ui};
 use witty_protocol::{
     GitRefKind, GitReference, GitSnapshot,
@@ -205,7 +206,7 @@ impl Menu<'_, '_> {
             }
         } else if ui
             .add_enabled(tip.oid != branch.oid, egui::Button::new(label))
-            .on_disabled_hover_text("Already up to date")
+            .disabled_hover_text("Already up to date")
             .clicked()
         {
             ui.close();

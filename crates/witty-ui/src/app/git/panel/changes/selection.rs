@@ -1,6 +1,7 @@
 //! Range selection follows the displayed tree order. Keep paths across refreshes but
 //! resolve them to fresh status handles only when the user requests a file action.
 use super::{Change, Tree, stage, write};
+use crate::hover::Hover as _;
 use egui::{Modifiers, Ui};
 use std::collections::BTreeSet;
 use witty_core::git::stage::Action;
@@ -244,7 +245,7 @@ impl Selection {
         }
         if ui
             .add(button)
-            .on_hover_text(format!("{verb} selected files"))
+            .hover_text(format!("{verb} selected files"))
             .clicked()
         {
             return self.submit(cx, false);

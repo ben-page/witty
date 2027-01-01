@@ -1,2 +1,13 @@
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
+disallowed-methods = [
+    { path = "egui::Response::on_hover_text", reason = "use `crate::hover::Hover`, whose tooltips go when a dialog or a menu opens" },
+    { path = "egui::Response::on_hover_ui", reason = "use `crate::hover::Hover`, whose tooltips go when a dialog or a menu opens" },
+    { path = "egui::Response::on_hover_text_at_pointer", reason = "add it to `crate::hover::Hover`, whose tooltips go when a dialog or a menu opens" },
+    { path = "egui::Response::on_hover_ui_at_pointer", reason = "add it to `crate::hover::Hover`, whose tooltips go when a dialog or a menu opens" },
+    { path = "egui::Response::on_disabled_hover_text", reason = "use `crate::hover::Hover`, whose tooltips go when a dialog or a menu opens" },
+    { path = "egui::Response::on_disabled_hover_ui", reason = "use `crate::hover::Hover`, whose tooltips go when a dialog or a menu opens" },
+    { path = "egui::Tooltip::for_enabled", reason = "use `crate::hover::tooltip`, which shows none under a dialog or a menu" },
+    { path = "egui::Tooltip::for_disabled", reason = "use `crate::hover::Hover`, whose tooltips go when a dialog or a menu opens" },
+    { path = "egui::Tooltip::should_show_tooltip", reason = "use `crate::hover::may_show`, which says no under a dialog or a menu" },
+]

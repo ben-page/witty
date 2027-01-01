@@ -6,6 +6,7 @@ use egui::{
 };
 
 use super::{ChromeColors, EDGE_W};
+use crate::hover::Hover as _;
 
 /// The trough's corner radius, in points.
 const RADIUS: u8 = 6;
@@ -74,7 +75,7 @@ pub(crate) fn segmented(
                         focus_edge(ui, &resp, selected, colors);
                     }
                     let resp = match off {
-                        Some((_, why)) => resp.on_disabled_hover_text(why),
+                        Some((_, why)) => resp.disabled_hover_text(why),
                         None => resp,
                     };
                     if resp.clicked() {

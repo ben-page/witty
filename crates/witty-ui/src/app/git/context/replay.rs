@@ -1,5 +1,6 @@
 //! Commands on a pair of revisions. Never infer a range from neighboring graph rows.
 use super::{Action, Comparison, Context, GitCommit, Oid, Review, State, Ui, clicked};
+use crate::hover::Hover as _;
 use witty_protocol::write::{integration::MAX_SEQUENCE, recovery::Source};
 
 /// Walk the first-parent chain on the current page. Missing or filtered parents
@@ -49,7 +50,7 @@ pub(in crate::app::git) fn pair(
             if !state.integration.dirty() {
                 if ui
                     .button("Cherry-pick…")
-                    .on_hover_text("Review the two highlighted commits in comparison order.")
+                    .hover_text("Review the two highlighted commits in comparison order.")
                     .clicked()
                 {
                     state
@@ -59,8 +60,8 @@ pub(in crate::app::git) fn pair(
                 }
                 let targets = sequence(commits, from, to);
                 if ui.add_enabled(targets.is_some(),egui::Button::new("Cherry-pick range…"))
-                    .on_hover_text("First-parent commits after From through To, oldest first.")
-                    .on_disabled_hover_text("Choose up to 64 commits on a first-parent path in this page, with the older commit first.")
+                    .hover_text("First-parent commits after From through To, oldest first.")
+                    .disabled_hover_text("Choose up to 64 commits on a first-parent path in this page, with the older commit first.")
                     .clicked() {
                     state.integration.cherry_pick(targets?);
                     ui.close();
@@ -74,9 +75,7 @@ pub(in crate::app::git) fn pair(
                 && let Some(first) = first
                 && ui
                     .button("Drop…")
-                    .on_hover_text(
-                        "Review dropping only the two highlighted commits on this branch.",
-                    )
+                    .hover_text("Review dropping only the two highlighted commits on this branch.")
                     .clicked()
             {
                 action = Some(

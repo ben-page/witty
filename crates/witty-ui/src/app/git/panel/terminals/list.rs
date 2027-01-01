@@ -14,6 +14,7 @@ use super::super::super::icons::Icon;
 use super::super::super::row;
 use super::super::Action;
 use super::{TerminalEntry, TerminalsState, launch_dir, status_badge_style, status_label};
+use crate::hover::Hover as _;
 use crate::{chrome::ChromeColors, line_text};
 
 const ROW_H: f32 = 66.0;
@@ -91,7 +92,7 @@ pub(super) fn draw(
                                 )
                                 .truncate(),
                             )
-                            .on_hover_text(entry.root.as_str());
+                            .hover_text(entry.root.as_str());
                             ui.add_space(4.);
                         }
                         let selected = state.selected == Some(entry.term.id);
@@ -292,7 +293,7 @@ fn session_row(
         tip.push('\n');
         tip.push_str(&sub_text);
     }
-    response.on_hover_text(tip)
+    response.hover_text(tip)
 }
 
 fn paint_row_badge(
