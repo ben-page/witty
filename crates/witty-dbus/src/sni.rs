@@ -5,7 +5,8 @@
 //! `org.kde.StatusNotifierWatcher`: at start, and again whenever the watcher's name gets a new owner (the tray
 //! host restarted). [`StatusNotifier::set`] changes what the item shows and emits one change signal per changed
 //! part. A click on the icon (`Activate`) or on a menu action is a [`TrayEvent`]. The item's `Id`, `Title` and
-//! icon name are the caller's [`AppIdentity`]. [`tray_host_present`] asks the watcher whether a host shows items.
+//! icon name are the caller's [`AppIdentity`]. [`tray_host_present`] asks the watcher whether a host shows items, and
+//! [`tray_host_changes`] says when to ask again.
 //!
 //! Activation tokens: a host may call `ProvideXdgActivationToken` just before `Activate` or a menu `Event`
 //! (Plasma does before `Activate`). A token provided at most 100 ms before the event goes with it; otherwise the
@@ -337,10 +338,10 @@ fn release_without_reply(c: &Connection, name: &str) {
 mod objects;
 mod watcher;
 
-pub use self::watcher::tray_host_present;
 #[cfg(test)]
 use self::watcher::watcher_appeared;
 use self::watcher::{register, watch_the_watcher};
+pub use self::watcher::{tray_host_changes, tray_host_present};
 
 #[cfg(test)]
 mod tests;

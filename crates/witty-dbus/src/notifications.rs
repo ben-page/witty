@@ -20,10 +20,11 @@
 use std::thread;
 use std::time::Duration;
 
-use crossbeam_channel::{Sender, bounded, unbounded};
+use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
 
 use worker::{Incoming, pair_signals, read_signal};
 
+use crate::bus::changes;
 use crate::conn::Delivery;
 use crate::proxy::{Proxy, strings_of};
 use crate::rule::owner_rule;
@@ -374,6 +375,16 @@ pub fn notification_server_present(c: &Connection) -> Result<bool, DbusError> {
         Err(e) => tracing::debug!(error = %e, name = NAME, "NameHasOwner failed"),
     }
     Ok(list_activatable_names(c)?.iter().any(|n| n == NAME))
+}
+
+/// A channel that gets a `()` whenever the answer of [`notification_server_present`] may have changed because
+/// `org.freedesktop.Notifications` got or lost its owner. One `()` can stand for several changes. It closes when the
+/// connection ends. Blocks for its bus calls.
+///
+/// # Errors
+/// What [`Connection::signals`] returns.
+pub fn notification_server_changes(c: &Connection) -> Result<Receiver<()>, DbusError> {
+    changes(c, [owner_rule(NAME)])
 }
 
 /// Whether `name` is a unique bus name (`:1.42`), which names one connection for the bus's lifetime.

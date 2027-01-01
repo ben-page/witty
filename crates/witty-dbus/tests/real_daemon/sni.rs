@@ -137,3 +137,39 @@ fn real_sni_registration() {
         Some("RegisterStatusNotifierItem")
     );
 }
+
+#[test]
+#[ignore = "needs dbus-daemon; run with --ignored"]
+fn real_tray_host_changes() {
+    const WATCHER: &str = "org.kde.StatusNotifierWatcher";
+    const PATH: &str = "/StatusNotifierWatcher";
+    let daemon = Daemon::start();
+    let app = daemon.connect();
+    let woken = tray_host_changes(&app).unwrap();
+    let changed = || woken.recv_timeout(WAIT).unwrap();
+    assert!(!tray_host_present(&app).unwrap());
+    let watcher = daemon.connect();
+    watcher
+        .export(
+            PATH,
+            Box::new(|m: &Message| {
+                let mut props = Properties::new();
+                props.set(WATCHER, "IsStatusNotifierHostRegistered", Value::Bool(true));
+                props.answer(m).unwrap_or_else(|| Reply::unknown_method(m))
+            }),
+        )
+        .unwrap();
+    request_name(&watcher, WATCHER).unwrap();
+    changed();
+    assert!(tray_host_present(&app).unwrap());
+    for member in [
+        "StatusNotifierHostRegistered",
+        "StatusNotifierHostUnregistered",
+    ] {
+        watcher.emit(PATH, WATCHER, member, "", vec![]).unwrap();
+        changed();
+    }
+    release_name(&watcher, WATCHER).unwrap();
+    changed();
+    assert!(!tray_host_present(&app).unwrap());
+}

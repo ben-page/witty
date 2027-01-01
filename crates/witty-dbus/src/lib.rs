@@ -68,14 +68,17 @@ pub use dbusmenu::{MAX_MENU_ID, MenuItem};
 pub use message::{MAX_ARRAY, MAX_MESSAGE, MAX_VALUES, Message, MessageType};
 #[cfg(unix)]
 pub use notifications::{
-    Expiry, Notification, NotificationEvent, Notifications, Shown, notification_server_present,
+    Expiry, Notification, NotificationEvent, Notifications, Shown, notification_server_changes,
+    notification_server_present,
 };
 pub use object::{ObjectHandler, PROPERTIES_INTERFACE, Properties, Reply, error_name};
 pub use rule::MatchRule;
 #[cfg(unix)]
 pub use settings::read_setting;
 #[cfg(unix)]
-pub use sni::{MAX_PIXMAP_SIZE, StatusNotifier, TrayEvent, TrayModel, tray_host_present};
+pub use sni::{
+    MAX_PIXMAP_SIZE, StatusNotifier, TrayEvent, TrayModel, tray_host_changes, tray_host_present,
+};
 #[cfg(unix)]
 pub use systemd::{ScopeRequest, pid_on_bus, start_scope, unit_stops_with};
 pub use value::{Signature, Value};

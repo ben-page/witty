@@ -106,7 +106,8 @@ pub struct Inputs {
     /// `([notifications] enabled, [tray] enabled)` after each reload: the icon and the notification client are
     /// dropped or started to match (needs [`TrayService::with_starters`]).
     pub enabled: Receiver<(bool, bool)>,
-    /// The desktop-services check, sent once about 3 s after start.
+    /// The desktop-services check: the first about 3 s after start, then one whenever its result changes. Only the
+    /// first can give the user a hint.
     pub check: Receiver<ServiceCheck>,
     /// Disconnects when the desktop's bus connection ends; `never()` without a bus. The loop then ends at once,
     /// without a `Detach`.
@@ -265,6 +266,7 @@ where
             shown_record: self.shown_record,
             click_token: self.click_token,
             timer: self.timer,
+            checked: false,
             hidden: false,
             #[cfg(test)]
             after_select: self.after_select,
@@ -336,6 +338,8 @@ struct Loop<'a, L, W> {
     click_token: Box<dyn ClickToken>,
     /// [`TrayService::with_timer`]'s timer.
     timer: Timer,
+    /// The desktop services were checked before: a later check gives no hint.
+    checked: bool,
     /// The user hid the icon from its menu: it gets no models until `follow` drops or starts one.
     hidden: bool,
     /// [`TrayService::with_after_select`]'s hook.

@@ -17,7 +17,7 @@ use witty_dbus::{
     AppIdentity, BusAddress, Connection, Expiry, MatchRule, MenuItem, Message, Notification,
     NotificationEvent, Notifications, Properties, Reply, RequestNameReply, Signature,
     StatusNotifier, TrayEvent, TrayModel, Value, name_has_owner, name_owner_changes,
-    parse_addresses, release_name, request_name,
+    parse_addresses, release_name, request_name, tray_host_changes, tray_host_present,
 };
 
 const WAIT: Duration = Duration::from_secs(5);

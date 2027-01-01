@@ -116,7 +116,8 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
         }
     }
 
-    /// Reports the services to the server with a hint for what is missing, once ever per service. A service the
+    /// Reports the services to the server with a hint for what is missing, once ever per service and only at the first
+    /// check: a tray or notification service that goes away later was there, so there is nothing to install. A service the
     /// helper does not use (disabled, or failed to start) gets no hint and is reported as present: nothing is
     /// missing for what the user turned off, so the Overview shows no standing line for it.
     pub(super) fn desktop_services(&mut self, c: ServiceCheck) {
@@ -124,7 +125,8 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
             tray_host: c.tray_host || self.icon.is_none(),
             notification_service: c.notification_service || self.notes.is_none(),
         };
-        let hint = hint_for(wanted, self.hints);
+        let first = !std::mem::replace(&mut self.checked, true);
+        let hint = first.then(|| hint_for(wanted, self.hints)).flatten();
         // Recorded first, so a crash right after the message never repeats the hint.
         if hint.is_some() {
             self.hints.told_tray |= !wanted.tray_host;

@@ -172,7 +172,8 @@ notifications turned back on), the errors already in the file are announced. Not
 ## What to install
 
 Notifications need a notification service and the tray needs a StatusNotifierItem host. About three seconds after
-Witty starts it checks, and tells you once if something is missing (and the Overview shows a standing line).
+Witty starts it checks, and tells you once if something is missing (and the Overview shows a standing line). The line
+goes away when what is missing appears, and comes back if it goes.
 
 The tray and notifications come from `witty-tray`, which `scripts/install.sh` installs ([installing](install.md)).
 

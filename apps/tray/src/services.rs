@@ -10,7 +10,7 @@ use witty_dbus::{AppIdentity, Connection, Notifications};
 use witty_protocol::OverviewView;
 use witty_tray::{
     FileShown, MaybeRecording, MenuState, NotificationClient, ProcessKey, ServiceCheck,
-    ShownRecord, SniTray, Starter, TrayEvent, check_services, tray_model,
+    ShownRecord, SniTray, Starter, TrayEvent, follow_services, tray_model,
 };
 
 use crate::icons::icon_pixmaps;
@@ -118,13 +118,14 @@ impl Starter<SniTray> for TrayStarter {
     }
 }
 
-/// Sends the desktop-services check once, [`CHECK_DELAY`] after start, from its own thread.
+/// Sends the desktop-services check [`CHECK_DELAY`] after start, and again whenever its result changes, from its own
+/// thread.
 pub(crate) fn schedule_check(bus: Connection, check: Sender<ServiceCheck>) {
     let spawned = thread::Builder::new()
         .name("witty-tray-check".into())
         .spawn(move || {
             thread::sleep(CHECK_DELAY);
-            let _ = check.send(check_services(&bus));
+            follow_services(&bus, &check);
         });
     if let Err(e) = spawned {
         tracing::warn!(error = %e, "could not start the desktop-services check");

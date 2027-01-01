@@ -47,7 +47,7 @@ pub use ports::{
     ClickToken, ConfigWriter, HintStore, NoClickToken, NotificationClient, ShownStore, Starter,
 };
 pub use service::{Ended, Inputs, TrayService};
-pub use services_check::{ServiceCheck, check_services};
+pub use services_check::{ServiceCheck, follow_services};
 pub use settings_notice::SettingsError;
 pub use shown::{FileShown, MaybeRecording, ProcessKey, RecordingNotifier, ShownRecord};
 

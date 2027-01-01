@@ -5,7 +5,7 @@ use crossbeam_channel::{Receiver, TrySendError, bounded};
 use crate::conn::{BUS_CALL_TIMEOUT, Delivery, bus_method};
 use crate::proxy::strings_of;
 use crate::rule::owner_rule;
-use crate::{Connection, DbusError, Message, SIGNAL_QUEUE, Value};
+use crate::{Connection, DbusError, MatchRule, Message, SIGNAL_QUEUE, Value};
 
 /// `RequestName` flag: fail rather than wait in the queue when another connection owns the name.
 const DO_NOT_QUEUE: u32 = 0x4;
@@ -121,5 +121,29 @@ pub fn name_owner_changes(c: &Connection, name: &str) -> Result<Receiver<OwnerCh
             }
         }),
     )?;
+    Ok(rx)
+}
+
+/// A channel that gets a `()` after any signal that one of `rules` matches. It holds one: signals that come before it
+/// is taken are not counted, so whoever takes it reads the state once however many there were. It closes when the
+/// connection ends.
+///
+/// # Errors
+/// What [`Connection::signals`] returns.
+pub(crate) fn changes<const N: usize>(
+    c: &Connection,
+    rules: [MatchRule; N],
+) -> Result<Receiver<()>, DbusError> {
+    let (tx, rx) = bounded(1);
+    for rule in rules {
+        let tx = tx.clone();
+        let _id = c.subscribe(
+            rule,
+            Box::new(move |_: &Message| match tx.try_send(()) {
+                Ok(()) | Err(TrySendError::Full(())) => Delivery::Delivered,
+                Err(TrySendError::Disconnected(())) => Delivery::Closed,
+            }),
+        )?;
+    }
     Ok(rx)
 }

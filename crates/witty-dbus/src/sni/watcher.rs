@@ -5,10 +5,11 @@ use std::sync::Mutex;
 
 use crossbeam_channel::{Receiver, select};
 
-use super::{HOST_REGISTERED, WATCHER, WATCHER_NAME, WATCHER_PROPERTIES};
-use crate::bus::OwnerChange;
+use super::{HOST_REGISTERED, WATCHER, WATCHER_NAME, WATCHER_PATH, WATCHER_PROPERTIES};
+use crate::bus::{OwnerChange, changes};
+use crate::rule::owner_rule;
 use crate::sync::lock;
-use crate::{Connection, DbusError, Value, name_has_owner};
+use crate::{Connection, DbusError, MatchRule, Value, name_has_owner};
 
 /// Whether a tray host is present: a `StatusNotifierWatcher` owns its name and says a host (a panel that shows
 /// items) has registered with it (`IsStatusNotifierHostRegistered`). Blocks for its bus calls (up to 5 s each
@@ -39,6 +40,30 @@ pub fn tray_host_present(c: &Connection) -> Result<bool, DbusError> {
         },
         _ => Err(DbusError::Malformed("a property reply without its variant")),
     }
+}
+
+/// A channel that gets a `()` whenever the answer of [`tray_host_present`] may have changed: the watcher's name got
+/// or lost its owner, or the watcher says that a host came or went. One `()` can stand for several changes. It closes
+/// when the connection ends. Blocks for its bus calls.
+///
+/// # Errors
+/// What [`Connection::signals`] returns.
+pub fn tray_host_changes(c: &Connection) -> Result<Receiver<()>, DbusError> {
+    let from_watcher = |member: &str| {
+        MatchRule::new()
+            .sender(WATCHER_NAME)
+            .path(WATCHER_PATH)
+            .interface(WATCHER_NAME)
+            .member(member)
+    };
+    changes(
+        c,
+        [
+            owner_rule(WATCHER_NAME),
+            from_watcher("StatusNotifierHostRegistered"),
+            from_watcher("StatusNotifierHostUnregistered"),
+        ],
+    )
 }
 
 /// Registers the item `name` with the watcher. A failure is not an error: no tray host runs yet, and the item
