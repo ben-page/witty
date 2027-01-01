@@ -35,6 +35,36 @@ pub fn pos_at(row_starts: &[Pos], cols: u16, cell: Cell) -> Option<Pos> {
     Some(cell_pos(*row_starts.get(usize::from(cell.row))?, cell.col))
 }
 
+/// What an update says of the lines past the ends of the rows it shows.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct LiveLines {
+    /// The view shows the live screen before and after: no text is below its last row.
+    pub(super) at_bottom: bool,
+    /// No row entered history: a line that was on screen is not above its first row.
+    pub(super) history_same: bool,
+}
+
+/// Whether a line of `range` that rows starting at `old` showed is gone from the terminal, now that they
+/// start at `new`, or one that was not there opened inside it. A line keeps its number while it is held, and
+/// numbers rise down the screen, so a line missing between two rows is gone.
+pub(super) fn lines_changed(range: PosRange, old: &[Pos], new: &[Pos], live: LiveLines) -> bool {
+    let missing = |from: &[Pos], line: u64| from.binary_search_by_key(&line, |s| s.line).is_err();
+    let ends = |starts: &[Pos]| Some((starts.first()?.line, starts.last()?.line));
+    let (Some((old_first, old_last)), Some((first, last))) = (ends(old), ends(new)) else {
+        return false;
+    };
+    let gone = |line: u64| {
+        let not_above = first < line || (live.at_bottom && live.history_same);
+        let not_below = line < last || live.at_bottom;
+        not_above && not_below && missing(new, line)
+    };
+    let opened = |line: u64| old_first < line && line < old_last && missing(old, line);
+    let (from, to) = (range.start.line, range.end.line);
+    let inside = |s: &&Pos| (from..=to).contains(&s.line);
+    old.iter().filter(inside).any(|s| gone(s.line))
+        || new.iter().filter(inside).any(|s| opened(s.line))
+}
+
 /// The viewport cell showing `pos`, in a viewport `cols` wide
 /// whose rows start at `row_starts`; `None` when it is not on screen.
 ///

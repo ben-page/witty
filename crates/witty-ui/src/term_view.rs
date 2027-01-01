@@ -24,6 +24,7 @@ use crate::selection::Selection;
 use overlay::Overlay;
 
 pub(crate) use drawn::drawn_rect;
+use positions::{LiveLines, lines_changed};
 pub use positions::{cell_of, cell_pos, pos_at, range_cells, sel_range};
 
 /// One terminal as the client knows it.
@@ -261,7 +262,9 @@ impl TermView {
     ///    row in place). History rows are immutable, so they are never
     ///    compared. Under a preedit overlay the real (saved) cells are
     ///    compared, never the preedit;
-    /// 4. the size changed and its text did too, compared by position
+    /// 4. one of its lines left the screen without reaching history, or a
+    ///    line opened inside it (`lines_changed`);
+    /// 5. the size changed and its text did too, compared by position
     ///    (`resized`): a program redrew in the same update, or the alternate
     ///    screen cut the text off or moved its position.
     ///
@@ -281,6 +284,13 @@ impl TermView {
         }
         if (u.cols, u.rows) != (self.grid.cols(), self.grid.rows()) || !self.grid.is_consistent() {
             return self.text_survives_resize(range, u);
+        }
+        let live = LiveLines {
+            at_bottom: self.viewport_offset == 0 && u.viewport_offset == 0,
+            history_same: (self.history, self.oldest) == (u.history, u.oldest),
+        };
+        if lines_changed(range, &self.row_starts, starts, live) {
+            return false;
         }
         let cols = usize::from(u.cols);
         for r in &u.changed {

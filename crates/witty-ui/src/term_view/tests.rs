@@ -380,6 +380,49 @@ fn a_range_is_lost_when_a_live_row_changes_under_it() {
 }
 
 #[test]
+fn a_range_is_lost_when_one_of_its_lines_leaves_the_screen() {
+    let rows = ["abcde", "fghij", "klmno"];
+    let view = |lines: [u64; 3]| {
+        let mut v = view_with(&rows);
+        v.row_starts = lines.map(|line| p(line, 0)).to_vec();
+        v
+    };
+    let mut v = view([10, 20, 30]);
+    let range = |from, to| PosRange::new(p(from, 1), p(to, 2));
+    let moved = |lines: [u64; 3], offset| {
+        let mut u = next(&[]);
+        u.row_starts = Some(lines.map(|line| p(line, 0)).to_vec());
+        u.viewport_offset = offset;
+        u
+    };
+    // Line 20 scrolled out of a region between the others.
+    let out = moved([10, 30, 35], 0);
+    assert!(!v.range_survives(range(20, 20), &out));
+    assert!(!v.range_survives(range(10, 30), &out), "from inside it");
+    assert!(v.range_survives(range(10, 10), &out));
+    assert!(v.range_survives(range(30, 30), &out), "it moved");
+    // Line 15 opened inside the range; line 30 left at the bottom.
+    let opened = moved([10, 15, 20], 0);
+    assert!(!v.range_survives(range(10, 20), &opened));
+    assert!(v.range_survives(range(20, 20), &opened));
+    assert!(!v.range_survives(range(30, 30), &opened));
+    // Line 10 left at the top without reaching history.
+    let top = moved([20, 30, 40], 0);
+    assert!(!v.range_survives(range(10, 20), &top));
+    let mut kept = top.clone();
+    kept.history = 1;
+    assert!(v.range_survives(range(10, 20), &kept), "it is in history");
+    kept.history = 0;
+    kept.oldest = p(5, 0);
+    assert!(v.range_survives(range(10, 20), &kept), "a full history");
+    // The view scrolled back: line 30 is below it.
+    assert!(v.range_survives(range(20, 30), &moved([5, 10, 20], 1)));
+    // Rows between two that were never on screen together may have been there before.
+    v.viewport_offset = 9;
+    assert!(v.range_survives(range(20, 60), &moved([30, 40, 50], 0)));
+}
+
+#[test]
 fn history_rows_are_never_compared() {
     let mut v = view_with(&["abcde", "fghij", "klmno"]);
     let s = sel(p(7, 1), p(7, 3), SelKind::Cell);
