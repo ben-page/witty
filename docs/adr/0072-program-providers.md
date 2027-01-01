@@ -90,7 +90,9 @@ Smaller choices that may come up again:
     after a comma that isn't escaped, `postgres://u:12,SECRET/staging`).
 
   They stay because refusing them would take the name from correct command lines. The user guide says so.
-- **A shell that puts the command line in its title** shows what was typed when there is no place, as before.
+- **A shell that puts the command line in its title** shows what was typed when there is no place, as before, and
+  Recently Closed can keep that title also for a tab that had one. With shell integration, Witty also saves the whole
+  line of a running command for Re-run, passwords included. Both are older than this decision.
 - **Unusual names are lost:** server databases with a space, paths with `=`, `(` or `@`, URLs with a `=` or `#` in the
   password. Such a tab is named as any other.
 - **`pgcli` is recognised only until it has connected,** when it gives its process another name. After Ctrl+Z and `fg`,
@@ -99,7 +101,8 @@ Smaller choices that may come up again:
   `tmux` isn't recognised.
 - **Steady output that isn't work,** as from `htop` on a host, still shows Working. A query that prints nothing while it
   runs shows nothing.
-- **Recently Closed lists a tab by the last title set in it,** without the host or database, since the place isn't saved.
+- **Recently Closed lists a tab by the last title set in it,** without the host or database, since the place isn't
+  saved.
 - **Checked against the clients' manuals and sources** as of this date, with the versions in each reader's module
   comment. `sqlite3`, `psql`, MariaDB's client and the Go `sqlcmd` were also run in a real terminal and got their
   names. NOT MEASURED: `pgcli`, MySQL's own client, Microsoft's ODBC `sqlcmd`, and any prompt connected to a server.
