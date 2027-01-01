@@ -202,6 +202,18 @@ impl<'a> Task<'a> {
     }
 }
 
+/// Whether there is a Git that [`create`] can run, asked before it has a directory.
+pub(crate) fn recent(git: &Git, control: &dyn Control) -> Result<(), Problem> {
+    let cancelled = || control.cancelled();
+    let run = Run {
+        git,
+        folder: "/",
+        deadline: Instant::now() + DEADLINE,
+        cancelled: &cancelled,
+    };
+    Ok(run.recent()?)
+}
+
 /// Fresh, reserved directory only. Do not let startup discover a parent repository.
 pub(crate) fn create(
     git: &Git,

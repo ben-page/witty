@@ -145,7 +145,86 @@ fn cancellation_before_and_after_reservation_never_creates_a_git_directory() {
         )
         .is_err()
     );
-    assert!(!dest.join(".git").exists());
+    assert!(!dest.exists());
+}
+
+/// The environment of `dir` with `script` in Git's place.
+fn with_git(dir: &Path, script: &str) -> Git {
+    use std::os::unix::fs::PermissionsExt as _;
+    let bin = dir.join("bin");
+    fs::create_dir(&bin).unwrap();
+    let program = bin.join("git");
+    fs::write(&program, format!("#!/bin/sh\n{script}\n")).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+    let mut env = environment(dir);
+    env.retain(|(k, _)| k != "PATH");
+    env.push(("PATH".into(), bin.into()));
+    Git::new(env)
+}
+
+#[test]
+fn a_git_that_is_too_old_or_missing_is_found_out_before_anything_is_made() {
+    let (tmp, runner) = repo();
+    let source = tmp.path().join("repo");
+    let old = with_git(
+        tmp.path(),
+        "[ \"$1\" = version ] && { echo 'git version 2.43.0'; exit 0; }; echo 'unknown option' >&2; exit 129",
+    );
+    let missing = Git::new([("PATH".into(), "/nonexistent".into())]);
+    for source in [None, source.to_str()] {
+        let dest = tmp.path().join("new");
+        let req = new(&dest, source, "");
+        let p = plan(&runner, &req).unwrap();
+        for (git, says) in [(&old, "need Git 2.45"), (&missing, "Git")] {
+            for err in [
+                plan(git, &req).unwrap_err(),
+                // Git was replaced after the review.
+                execute(git, &req, &p, &()).unwrap_err(),
+            ] {
+                assert!(err.message.contains(says), "{}", err.message);
+                assert!(!err.message.contains("reserved"), "{}", err.message);
+            }
+            assert!(!dest.exists());
+        }
+    }
+}
+
+#[test]
+fn a_failed_clone_leaves_no_empty_folder_and_removes_no_files() {
+    let (tmp, _) = repo();
+    let dest = tmp.path().join("new");
+    let req = new(&dest, Some("/nonexistent/source"), "");
+    let runner = Git::new(environment(tmp.path()));
+    let p = plan(&runner, &req).unwrap();
+    let err = execute(&runner, &req, &p, &()).unwrap_err();
+    assert!(!err.uncertain && !err.message.contains("reserved"));
+    assert!(!dest.exists());
+    // A Git that fails and leaves something behind: kept, and the message says so.
+    let leaves = with_git(
+        tmp.path(),
+        "case \"$*\" in version) echo 'git version 2.98.0';; *--get-url*) echo /nonexistent/source;; *) cd \"${12}\" && echo partial > file; exit 128;; esac",
+    );
+    let err = execute(&leaves, &req, &p, &()).unwrap_err();
+    assert!(err.message.contains("reserved"), "{}", err.message);
+    assert_eq!(fs::read(dest.join("file")).unwrap(), b"partial\n");
+}
+
+#[test]
+fn a_folder_that_took_the_reserved_ones_place_is_kept() {
+    struct Swap(PathBuf);
+    impl Control for Swap {
+        fn progress(&self, _: &str) {
+            fs::rename(&self.0, self.0.with_extension("moved")).unwrap();
+            fs::create_dir(&self.0).unwrap();
+        }
+    }
+    let (tmp, runner) = repo();
+    let dest = tmp.path().join("new");
+    let req = new(&dest, None, "main");
+    let p = plan(&runner, &req).unwrap();
+    let err = execute(&runner, &req, &p, &Swap(dest.clone())).unwrap_err();
+    assert!(err.message.contains("reserved"), "{}", err.message);
+    assert!(dest.is_dir() && dest.with_extension("moved").is_dir());
 }
 
 #[test]
@@ -181,7 +260,7 @@ fn git_url_rewrites_and_disallowed_transports_are_checked_without_network_access
         let p = plan(&runner, &req).unwrap();
         let err = execute(&runner, &req, &p, &()).unwrap_err();
         assert!(!err.message.contains("file:///"));
-        assert!(!dest.join(".git").exists());
+        assert!(!dest.exists());
     }
 }
 

@@ -1,8 +1,13 @@
 //! Initializing or cloning has no parent repository authorization. Reserve a private,
 //! new directory atomically, then run Git inside it with discovery stopped at its parent.
-//! Never remove a destination or run setup in an existing directory.
+//! Never run setup in an existing directory. After a failure, remove only the directory
+//! reserved here, and only while it is empty.
 
-use crate::{Git, manage::destination, write::create as command};
+use crate::{
+    Git,
+    manage::destination,
+    write::{create as command, recent},
+};
 use std::{fs, os::unix::fs::DirBuilderExt as _, path::Path};
 use witty_core::git::{
     manage::valid_name,
@@ -126,6 +131,11 @@ impl<'a> Target<'a> {
         Ok(())
     }
 
+    /// Removes the reserved folder if it is still that one and empty. `remove_dir` itself refuses one with files.
+    fn release(&self, key: Key) -> bool {
+        self.empty(key).is_ok() && fs::remove_dir(self.folder).is_ok()
+    }
+
     fn setup(&self, git: &Git, c: &dyn Control, key: Key) -> Result<(), Problem> {
         if c.cancelled() {
             return Err(Problem::new("Cancelled before running Git."));
@@ -199,6 +209,7 @@ pub(super) fn create(
         ));
     }
     let target = Target::checked(r)?;
+    recent(git, c)?;
     let plan = target.plan()?;
     let Some(confirmed) = p else {
         return Ok((plan, None));
@@ -211,6 +222,10 @@ pub(super) fn create(
     }
     let key = target.reserve()?;
     if let Err(mut problem) = target.setup(git, c, key) {
+        // After an uncertain end a helper of Git's may still be writing there.
+        if !problem.uncertain && target.release(key) {
+            return Err(problem);
+        }
         problem.message.push_str(
             " A new destination was reserved. Inspect it for partial files before retrying.",
         );

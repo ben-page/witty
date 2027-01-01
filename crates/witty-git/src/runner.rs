@@ -112,15 +112,17 @@ impl Run<'_> {
 
     /// Why Git refused an option: it is too old, if it says so itself.
     pub(super) fn refused(&self) -> Failure {
+        self.recent().err().unwrap_or(Failure::Unavailable)
+    }
+
+    /// Fails for a Git that is missing or says it is too old. One that says no version is left to the next command.
+    pub(super) fn recent(&self) -> Result<(), Failure> {
         let mut command = self.git();
         command.arg("version");
-        match self.output(&mut command, 256) {
-            Ok((Some(0), output)) => Version::parse(&String::from_utf8_lossy(&output.bytes))
-                .filter(|found| *found < Version::REQUIRED)
-                .map_or(Failure::Unavailable, Failure::TooOld),
-            Err(e @ (Failure::Cancelled | Failure::Timeout)) => e,
-            _ => Failure::Unavailable,
-        }
+        let (code, output) = self.output(&mut command, 256)?;
+        let found = Version::parse(&String::from_utf8_lossy(&output.bytes))
+            .filter(|found| code == Some(0) && *found < Version::REQUIRED);
+        found.map_or(Ok(()), |found| Err(Failure::TooOld(found)))
     }
 
     /// Git without arguments, in an environment that lets it ask for nothing and reach no network.
