@@ -69,6 +69,7 @@ impl AtPrompt {
         }
     }
 
+    /// Between `set_thresholds` and the next tick, the moment can be past.
     pub(super) fn next_deadline(&self, t: &StatusThresholds) -> Option<Duration> {
         match self.activity {
             // Only output makes a burst longer, so one that is too short has no deadline. One that
