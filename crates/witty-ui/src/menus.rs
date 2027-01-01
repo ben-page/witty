@@ -17,8 +17,8 @@
 //! or upward from a bottom bar) and whether a popup need be built at all,
 //! `submenu` draws a bottom bar's submenus opened with the mouse, and
 //! `list_scroll` is the scroll a tall list submenu gets.
-//! `scroll_tests` tests that scroll, and `placement_tests` where a bottom
-//! bar's drop-downs open.
+//! `scroll_tests` tests that scroll, `list_opening_tests` how such a list
+//! opens, and `placement_tests` where a bottom bar's drop-downs open.
 
 mod badge;
 mod bar;
@@ -39,7 +39,7 @@ pub use bar::menu_entries;
 pub use bar::{MenuPick, menu_bar, menu_popup_id, path_entries};
 pub(crate) use context::show_context_menu;
 pub use context::{pane_menu, scratch_menu, tab_menu};
-pub(crate) use list_scroll::menu_row_height;
+pub(crate) use list_scroll::{menu_row_height, opens_at_row};
 pub use overview_button::OverviewButton;
 #[cfg(test)]
 pub use overview_button::badge_text;
@@ -49,6 +49,8 @@ pub(crate) use layout::placed_commands;
 pub(crate) use mode_view::keycap_format;
 pub(crate) use opening::{opens_upward, popup_wanted};
 
+#[cfg(test)]
+mod list_opening_tests;
 #[cfg(test)]
 mod placement_tests;
 #[cfg(test)]

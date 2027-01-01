@@ -10,7 +10,7 @@ use egui::{Align, Color32, CornerRadius, Layout, Margin, Popup, PopupAnchor, Str
 
 use super::badge::BadgeLook;
 use super::bar::{MenuPick, entry_button, menu_entries, menu_popup_id};
-use super::list_scroll::{keep_in_view, list_rows};
+use super::list_scroll::{StartRow, list_rows, to_bring_in_view};
 use super::opening::Opening;
 use crate::command::WindowFacts;
 use crate::menus::tree::{Entry, EntryKind, TOP_MENUS};
@@ -127,7 +127,7 @@ fn draw_open_path(
         // egui's.
         let mirror = [align.flipped_x()];
         let mut popup = Popup::new(
-            menu_popup_id(depth),
+            menu_popup_id(&path[..=depth]),
             ui.ctx().clone(),
             anchor,
             ui.layer_id(),
@@ -141,8 +141,8 @@ fn draw_open_path(
             .layout(Layout::top_down_justified(Align::Min))
             .show(|ui| {
                 ui.set_min_width(MIN_MENU_WIDTH);
-                list_rows(ui, list, opening, |ui| {
-                    draw_level(ui, cx, level, look, at, picked)
+                list_rows(ui, list, opening, |ui, start| {
+                    draw_level(ui, cx, level, look, at, picked, start)
                 })
             });
         let (Some(child), Some(Some((child_anchor, child_bottom)))) =
@@ -167,8 +167,9 @@ fn draw_open_path(
 /// in view when the level is a scrolling list). A click runs an entry or
 /// opens a submenu, as its letter does; a disabled entry or a note takes no
 /// click. An entry whose name was cut shows it whole, from `cx`, while the
-/// mouse rests on it. Returns where the entry whose submenu is open is, to
-/// anchor it, and its bottom.
+/// mouse rests on it. Leaves in `start` the marked entry, or with none the
+/// chosen radio entry, for a list to open at. Returns where the entry whose
+/// submenu is open is, to anchor it, and its bottom.
 fn draw_level(
     ui: &mut Ui,
     cx: &WindowFacts<'_>,
@@ -176,6 +177,7 @@ fn draw_level(
     look: &BadgeLook,
     at: Level,
     picked: &mut Option<MenuPick>,
+    start: &mut Option<StartRow>,
 ) -> Option<(PopupAnchor, f32)> {
     let Level {
         depth,
@@ -207,8 +209,11 @@ fn draw_level(
         if child == Some(i) {
             child_anchor = Some((PopupAnchor::from(&r), r.interact_rect.max.y));
         }
-        if list && selected {
-            keep_in_view(ui, depth, i, &r);
+        if selected || (marked.is_none() && e.chosen()) {
+            *start = Some(StartRow {
+                rect: r.rect,
+                follow: list && selected && to_bring_in_view(ui, depth, i, &r),
+            });
         }
     }
     child_anchor

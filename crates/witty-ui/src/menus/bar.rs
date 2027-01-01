@@ -10,6 +10,7 @@ use witty_protocol::SessionView;
 
 use super::badge::BadgeLook;
 use super::hints::{HintFacts, title_badge};
+use super::list_scroll::StartRow;
 use super::mode::MenuBarMode;
 use super::opening::{Opening, popup_wanted};
 use super::overview_button::OverviewButton;
@@ -165,11 +166,13 @@ pub fn path_entries(path: &[usize], cx: &WindowFacts<'_>) -> Vec<Entry> {
     level
 }
 
-/// The id of menu mode's drop-down at `depth` of the open path (0: the top
-/// menu), so a click can be told inside or outside.
+/// The id of menu mode's drop-down that the open path `path` leads to (its
+/// first index alone: the top menu's), so a click can be told inside or
+/// outside. Each menu and submenu has its own, so none takes on the size or
+/// the scroll of another.
 #[must_use]
-pub fn menu_popup_id(depth: usize) -> egui::Id {
-    egui::Id::unique(("witty-menu-mode", depth))
+pub fn menu_popup_id(path: &[usize]) -> egui::Id {
+    egui::Id::unique(("witty-menu-mode", path))
 }
 
 /// The entries of one top menu.
@@ -198,7 +201,7 @@ pub(super) fn draw_menu(
     picked: &mut Option<MenuPick>,
 ) {
     let mut run = None;
-    draw_entries(ui, cx, entries, look, opening, &mut run);
+    draw_entries(ui, cx, entries, look, opening, &mut run, &mut None);
     if let Some(command) = run {
         *picked = Some(MenuPick::Run(command));
     }
@@ -213,7 +216,8 @@ pub(super) fn draw_menu(
 /// its parent when the window has no room on either side) and upward,
 /// ending level with its entry's row, so it stays above the bar unless it
 /// is taller than the room above that entry. A hovered entry whose name was
-/// cut shows it whole, from `cx`.
+/// cut shows it whole, from `cx`. Leaves in `start` the chosen radio entry,
+/// if there is one, for a list to open at.
 fn draw_entries(
     ui: &mut Ui,
     cx: &WindowFacts<'_>,
@@ -221,6 +225,7 @@ fn draw_entries(
     look: &BadgeLook,
     opening: Opening,
     picked: &mut Option<Command>,
+    start: &mut Option<StartRow>,
 ) {
     for e in entries {
         match &e.kind {
@@ -230,14 +235,14 @@ fn draw_entries(
             EntryKind::Submenu(children) => {
                 if opening.is_upward() {
                     submenu::upward_submenu(ui, look.entry(e, false), opening, |ui, inner| {
-                        list_scroll::list_rows(ui, e.list, inner, |ui| {
-                            draw_entries(ui, cx, children, look, inner, picked);
+                        list_scroll::list_rows(ui, e.list, inner, |ui, at| {
+                            draw_entries(ui, cx, children, look, inner, picked, at);
                         });
                     });
                 } else {
                     ui.menu_button(look.entry(e, false), |ui| {
-                        list_scroll::list_rows(ui, e.list, opening, |ui| {
-                            draw_entries(ui, cx, children, look, opening, picked);
+                        list_scroll::list_rows(ui, e.list, opening, |ui, at| {
+                            draw_entries(ui, cx, children, look, opening, picked, at);
                         });
                     });
                 }
@@ -247,6 +252,12 @@ fn draw_entries(
             | EntryKind::Check { .. }
             | EntryKind::Note => {
                 let r = ui.add_enabled(e.enabled(), entry_button(e, look, false, false));
+                if e.chosen() {
+                    *start = Some(StartRow {
+                        rect: r.rect,
+                        follow: false,
+                    });
+                }
                 if let Some(uncut) = e.uncut {
                     uncut.tooltip(&r, cx);
                 }

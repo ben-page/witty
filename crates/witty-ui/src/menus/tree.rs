@@ -234,6 +234,13 @@ impl Entry {
         matches!(self.kind, EntryKind::Submenu(_)) || self.runs().is_some()
     }
 
+    /// Whether the entry is the chosen one of a radio group, as the current
+    /// tab in Go to Tab.
+    #[must_use]
+    pub fn chosen(&self) -> bool {
+        matches!(self.kind, EntryKind::Radio { selected: true, .. })
+    }
+
     /// Sets the direct shortcut text, if there is one.
     #[must_use]
     pub fn shortcut(mut self, shortcut: Option<String>) -> Self {

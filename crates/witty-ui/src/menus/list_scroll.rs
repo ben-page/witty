@@ -7,24 +7,42 @@
 //! count) scrolls inside the window's content height less one row; from a
 //! menu bar at the window's bottom, inside the room above the bar less one
 //! row. Fixed menus never scroll.
+//!
+//! Each time a list opens it starts afresh: at its top, or with the row it
+//! opens at in view ([`list_rows`]), with room for its scroll bar from the
+//! first frame, so no row moves after it. A row is one line: a name wider
+//! than its room ends in an ellipsis.
 
-use egui::style::ScrollAnimation;
-use egui::{Context, Id, Response, ScrollArea, TextStyle, Ui};
+use egui::containers::scroll_area::State;
+use egui::{Context, Id, IdSalt, Rangef, Rect, Response, ScrollArea, TextStyle, TextWrapMode, Ui};
 
 use super::opening::Opening;
+
+/// The row a list has in view when it opens: the highlighted one, or with
+/// none the current tab's or this workspace's.
+#[derive(Clone, Copy)]
+pub(super) struct StartRow {
+    /// Where the row was drawn.
+    pub rect: Rect,
+    /// The list, already open, scrolls to it too ([`to_bring_in_view`]).
+    pub follow: bool,
+}
 
 /// Draws a submenu's rows with `add_rows`: inside a vertical scroll area
 /// no taller than the room above `opening`'s floor when `list`, as they are
 /// otherwise. A list shorter than that draws as it would without the scroll
-/// area.
+/// area. `add_rows` may leave the row the list opens at: it is in view when
+/// the list opens, and after that scrolls as any other unless it says to
+/// follow it.
 pub(super) fn list_rows<R>(
     ui: &mut Ui,
     list: bool,
     opening: Opening,
-    add_rows: impl FnOnce(&mut Ui) -> R,
+    add_rows: impl FnOnce(&mut Ui, &mut Option<StartRow>) -> R,
 ) -> R {
+    let mut start = None;
     if !list {
-        return add_rows(ui);
+        return add_rows(ui, &mut start);
     }
     let max = max_list_height(ui, opening);
     // A drop-down's room is its size last frame (at first egui's default
@@ -34,31 +52,111 @@ pub(super) fn list_rows<R>(
     // The chrome's scroll style (`chrome::scroll_style_to`) keeps the bar
     // beside the rows, not over the shortcuts at their right, and shows it
     // only when they overflow.
-    ScrollArea::vertical()
-        .max_height(max)
-        .show(ui, add_rows)
-        .inner
+    let salt = "witty-menu-list";
+    let mut area = ScrollArea::vertical().id_salt(salt).max_height(max);
+    // The scroll area's own id, which it makes of the salt's hash.
+    let id = ui.make_persistent_id(IdSalt::new(salt));
+    let next = id.with("witty-menu-list-next");
+    // egui draws a drop-down's first pass unseen, to size it.
+    let opens = ui.is_sizing_pass();
+    if opens {
+        State::default().store(ui.ctx(), id);
+    } else if let Some(y) = ui.data_mut(|d| d.remove_temp::<f32>(next)) {
+        area = area.vertical_scroll_offset(y);
+    }
+    let mut top = 0.0;
+    let shown = area.show(ui, |ui| {
+        ui.style_mut().wrap_mode = Some(TextWrapMode::Truncate);
+        top = ui.max_rect().top();
+        add_rows(ui, &mut start)
+    });
+    debug_assert_eq!(id, shown.id, "the list's scroll area");
+    let (view, rows) = (shown.inner_rect, shown.content_size);
+    if opens {
+        let mut width = rows.x;
+        if view.height().ceil() < rows.y {
+            // The next pass draws the scroll bar beside the rows.
+            width += ui.spacing().scroll.allocated_width();
+        }
+        ui.set_min_width(width);
+    }
+    let y = start.and_then(|row| {
+        let place = Rangef::new(row.rect.top() - top, row.rect.bottom() - top);
+        let at = (place, view.height(), rows.y);
+        if opens {
+            Some(first_offset(at))
+        } else {
+            let gap = ui.spacing().item_spacing.y;
+            row.follow
+                .then(|| nearest_offset(at, view.top() - top, gap))
+        }
+    });
+    if opens || y.is_some() {
+        // For the next pass: this one is laid out.
+        ui.data_mut(|d| d.insert_temp(next, y.unwrap_or_default()));
+        ui.request_repaint();
+    }
+    shown.inner
 }
 
-/// Brings the highlighted `row`, at `index` of the list `ui` draws, into
-/// view once: the list scrolls at once, just enough to show it, until the
-/// row has been seen whole. Then the wheel may scroll away from it, until
-/// the highlight moves to another row. `depth` is the list's level of the
-/// open menu path. Call it inside [`list_rows`]'s `add_rows`, and
-/// [`forget_kept`] each frame for the levels not open.
-pub(super) fn keep_in_view(ui: &Ui, depth: usize, index: usize, row: &Response) {
+/// `area`, `view` tall, for a drop-down list of rows [`menu_row_height`]
+/// apart that another widget than a menu opens: as it opens, row `index` is
+/// in view, wherever the list was scrolled to when it closed.
+pub(crate) fn opens_at_row(ui: &Ui, area: ScrollArea, view: f32, index: usize) -> ScrollArea {
+    if !ui.is_sizing_pass() {
+        return area;
+    }
+    let row = menu_row_height(ui);
+    #[allow(clippy::cast_precision_loss)] // a list's few rows
+    let top = index as f32 * row;
+    // The scroll area itself stops at the end of its rows.
+    let place = (Rangef::new(top, top + row), view, f32::INFINITY);
+    area.vertical_scroll_offset(first_offset(place))
+}
+
+/// A row's place among its list's rows, the height of the view, and the
+/// height of all the rows.
+type Place = (Rangef, f32, f32);
+
+/// How far a list opens scrolled for a row: not at all when its top shows
+/// the row, else with the row in the middle, as far as the list goes.
+fn first_offset((row, view, rows): Place) -> f32 {
+    if row.max <= view {
+        0.0
+    } else {
+        (row.center() - view / 2.0).clamp(0.0, (rows - view).max(0.0))
+    }
+}
+
+/// The offset nearest to `now` that shows a row, and `gap` beyond it.
+fn nearest_offset((row, view, rows): Place, now: f32, gap: f32) -> f32 {
+    let (first, last) = (row.max + gap - view, row.min - gap);
+    now.max(first).min(last).clamp(0.0, (rows - view).max(0.0))
+}
+
+/// Whether the highlighted `row`, at `index` of the list `ui` draws, is yet
+/// to be brought into view: once, until the row has been seen whole. Then the
+/// wheel may scroll away from it, until the highlight moves to another row.
+/// `depth` is the list's level of the open menu path. Call it inside
+/// [`list_rows`]'s `add_rows`, and [`forget_kept`] each frame for the levels
+/// not open.
+pub(super) fn to_bring_in_view(ui: &Ui, depth: usize, index: usize, row: &Response) -> bool {
+    if ui.is_sizing_pass() {
+        // Nothing is seen in it, and the list opens at the row anyway.
+        return false;
+    }
     let id = kept_id();
     let seen = ui.data_mut(|d| {
         let levels = d.get_temp_mut_or_default::<Vec<Option<usize>>>(id);
         levels.get(depth).copied().flatten()
     });
-    if seen != Some(index) {
-        row.scroll_to_me_animation(None, ScrollAnimation::none());
+    if seen == Some(index) {
+        return false;
     }
-    // Recorded only once the row shows (the first, sizing pass of a
-    // drop-down draws nothing), give or take a point of rounding: scrolled
-    // to the bottom, the last row ends a fraction past the clip.
-    if ui.clip_rect().contains_rect(row.rect.shrink(1.0)) {
+    // Give or take a point of rounding: scrolled to the bottom, the last row
+    // ends a fraction past the clip.
+    let whole = ui.clip_rect().contains_rect(row.rect.shrink(1.0));
+    if whole {
         ui.data_mut(|d| {
             let levels = d.get_temp_mut_or_default::<Vec<Option<usize>>>(id);
             if levels.len() <= depth {
@@ -67,6 +165,7 @@ pub(super) fn keep_in_view(ui: &Ui, depth: usize, index: usize, row: &Response) 
             levels[depth] = Some(index);
         });
     }
+    !whole
 }
 
 /// Forgets the rows kept in view at `open` levels and deeper: a level that

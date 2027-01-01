@@ -37,7 +37,7 @@ fn list_submenu(ui: &mut Ui, label: &str, styles: &MenuStyles, add_contents: imp
     egui::containers::menu::SubMenuButton::new(label)
         .config(styles.config())
         .ui(ui, |ui| {
-            list_scroll::list_rows(ui, true, Opening::DOWN, add_contents);
+            list_scroll::list_rows(ui, true, Opening::DOWN, |ui, _| add_contents(ui));
         });
 }
 

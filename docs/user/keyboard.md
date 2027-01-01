@@ -281,7 +281,7 @@ The menus are by noun.
   [Zoom Pane, Focus Pane and Swap Pane](workspaces.md#zoom-and-swap-panes), Stack with, Float, Pin, Dock, Broadcast Input, Promote Pane to Tab
   (moves the pane into a new tab after its own), Move Pane to Workspace, Activity panel and Close Pane.
 - **Tab**: New Tab, New Tab with Profile, Rename Tab, Close Tab, Close Other Tabs, Move Tab Left, Move Tab Right, Move
-  Tab to New Window, Go to Tab (marks the active tab), Reopen Last Closed, Recently Closed, Tab Position.
+  Tab to New Window, Go to Tab (opens at the active tab and marks it), Reopen Last Closed, Recently Closed, Tab Position.
 - **Workspace**: New Workspace, Save Layout, Open Layout, Rename Workspace, End Workspace, Switch to Workspace, Workspace Manager,
   Open Overview, Move Tab to Workspace, Scratch Terminal, Promote Scratch to Tab.
 - **Help**: Keyboard Shortcuts (a dialog listing the shortcuts, with a row "Menu chords" for Ctrl or Alt plus a

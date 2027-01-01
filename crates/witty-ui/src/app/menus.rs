@@ -43,13 +43,13 @@ impl ClientApp {
         let (commands, consumed) = {
             let cx = self.window_facts();
             let open = |path: &[usize]| path_entries(path, &cx);
-            let depth = match &nav.mode {
-                MenuBarMode::Open(path) => path.len(),
-                _ => 0,
+            let drawn = match &nav.mode {
+                MenuBarMode::Open(path) => path.clone(),
+                _ => Vec::new(),
             };
             let inside = |pos| {
                 self.layer_at(pos)
-                    .is_some_and(|l| (0..depth).any(|d| l.id == menu_popup_id(d)))
+                    .is_some_and(|l| (0..drawn.len()).any(|d| l.id == menu_popup_id(&drawn[..=d])))
             };
             // A menu already open owns the keyboard until it ends as usual,
             // the `menu_mode` chord included: it is matched against the full

@@ -304,17 +304,18 @@ pub fn workspace_switcher(
             let height = opening.max_height(frame, crate::menus::menu_row_height(ui));
             // Let a previously short popup grow as the window or workspace list grows.
             ui.set_max_height(height);
-            ScrollArea::vertical()
+            let list = ScrollArea::vertical()
                 .max_height(height)
                 // egui would otherwise keep a scrolled list at least 64
                 // points tall, past the room beside the picker.
-                .min_scrolled_height(height)
-                .show(ui, |ui| {
-                    // A row is as wide as its text, as in egui's
-                    // ComboBox, so the list may be wider than the button.
-                    ui.style_mut().wrap_mode = Some(TextWrapMode::Extend);
-                    switcher_rows(ui, facts, &mut picked, moves);
-                });
+                .min_scrolled_height(height);
+            let here = entries.iter().position(|e| e.here).unwrap_or(0);
+            crate::menus::opens_at_row(ui, list, height, here).show(ui, |ui| {
+                // A row is as wide as its text, as in egui's
+                // ComboBox, so the list may be wider than the button.
+                ui.style_mut().wrap_mode = Some(TextWrapMode::Extend);
+                switcher_rows(ui, facts, &mut picked, moves);
+            });
         });
     if shown.is_some() {
         ui.ctx().accesskit_node_builder(list_id, |node| {
@@ -1104,6 +1105,55 @@ mod tests {
             "the click opened the picker's list"
         );
         [rest, hovered, open]
+    }
+
+    #[test]
+    fn a_long_list_opens_at_this_windows_workspace_wherever_it_was_scrolled_to() {
+        let colors = crate::chrome::chrome_colors(&witty_config::ColorScheme::default());
+        for (here, other_end) in [(1, -4000.0), (30, 4000.0)] {
+            let entries: Vec<_> = (1..=40)
+                .map(|n| entry(n, &format!("place {n}"), n == here, false))
+                .collect();
+            let name = format!("place {here}");
+            let mut h = HeadlessUi::new(egui::vec2(800.0, 300.0));
+            let mut frames = |events: Vec<egui::Event>| {
+                let mut events = Some(events);
+                let mut drawn = None;
+                for _ in 0..30 {
+                    drawn = Some(h.frame(events.take().unwrap_or_default(), |ui| {
+                        crate::chrome::apply_style_to(ui.style_mut(), &colors);
+                        let _ = picker_in_bar(ui, &entries, "main", &colors);
+                    }));
+                }
+                drawn.expect("a frame")
+            };
+            let in_list = |drawn: &crate::test_frame::Drawn| {
+                drawn.shapes.iter().any(|s| {
+                    matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == name
+                        && t.pos.y > 40.0
+                        && s.clip_rect.y_range().contains(t.pos.y + t.galley.size().y))
+                })
+            };
+            let picker = frames(Vec::new()).text_rect(&name).center();
+            for opening in 0..2 {
+                frames(vec![egui::Event::PointerMoved(picker)]);
+                let open = frames(crate::test_events::click_at(picker));
+                assert!(in_list(&open), "{name}, opening {opening}");
+                frames(vec![egui::Event::PointerMoved(
+                    picker + egui::vec2(0.0, 80.0),
+                )]);
+                let away = frames(vec![egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, other_end),
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Wheel,
+                    modifiers: egui::Modifiers::NONE,
+                }]);
+                assert!(!in_list(&away), "{name} is scrolled out of view");
+                frames(vec![egui::Event::PointerMoved(picker)]);
+                frames(crate::test_events::click_at(picker));
+            }
+        }
     }
 
     #[test]

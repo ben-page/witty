@@ -6,7 +6,7 @@ use egui::{Color32, Direction, Popup, Rect, Sense, Shape, Stroke, Ui, vec2};
 use super::{GAP, TAB_H, TabBarModel, paint_pill};
 use crate::chrome::ChromeColors;
 use crate::command::Command;
-use crate::menus::{menu_row_height, opens_upward, popup_wanted};
+use crate::menus::{menu_row_height, opens_at_row, opens_upward, popup_wanted};
 
 pub(super) const PICKER_WIDTH: f32 = TAB_H + GAP;
 
@@ -170,10 +170,14 @@ pub(super) fn picker(ui: &mut Ui, model: &TabBarModel<'_>) -> Option<Command> {
             ui.set_max_height(height);
             ui.set_min_width(ui.available_width());
             let row_height = row - ui.spacing().item_spacing.y;
-            egui::ScrollArea::vertical()
+            let list = egui::ScrollArea::vertical()
                 .max_height(height)
-                .min_scrolled_height(0.0)
-                .show_rows(ui, row_height, model.tabs.len(), |ui, rows| {
+                .min_scrolled_height(0.0);
+            opens_at_row(ui, list, height, model.active).show_rows(
+                ui,
+                row_height,
+                model.tabs.len(),
+                |ui, rows| {
                     for i in rows {
                         let tab = &model.tabs[i];
                         let title = if tab.title.is_empty() {
@@ -190,7 +194,8 @@ pub(super) fn picker(ui: &mut Ui, model: &TabBarModel<'_>) -> Option<Command> {
                             ui.close();
                         }
                     }
-                });
+                },
+            );
         });
     picked
 }

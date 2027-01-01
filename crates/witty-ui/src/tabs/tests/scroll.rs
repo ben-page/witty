@@ -160,3 +160,29 @@ fn picking_the_active_tab_again_reveals_it_after_scrolling_away() {
     settle(&mut bar, &list);
     assert!(wholly_shown(&bar, bar.active));
 }
+
+#[test]
+fn the_tab_list_opens_at_the_active_tab_wherever_it_was_scrolled_to() {
+    let list = numbered(48);
+    for (active, other_end) in [(0, -4000.0), (30, 4000.0), (47, 4000.0)] {
+        let mut bar = Bar::new(TabStyle::Scroll, &[]);
+        bar.active = active;
+        settle(&mut bar, &list);
+        let picker = bar.labeled("All tabs").unwrap();
+        let over_list = picker.right_bottom() + vec2(-75.0, 65.0);
+        let in_list = |bar: &Bar| {
+            let rows = bar.text_rects(&format!("tab {active}"));
+            rows.iter()
+                .any(|r| r.top() > picker.bottom() && r.bottom() <= bar.ui.screen.y)
+        };
+        for opening in 0..2 {
+            click(&mut bar, &list, picker.center());
+            settle(&mut bar, &list);
+            assert!(in_list(&bar), "tab {active}, opening {opening}");
+            wheel_at(&mut bar, &list, over_list, wheel(vec2(0.0, other_end)));
+            assert!(!in_list(&bar), "tab {active} is scrolled out of view");
+            click(&mut bar, &list, picker.center());
+            settle(&mut bar, &list);
+        }
+    }
+}
