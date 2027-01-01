@@ -157,11 +157,16 @@ the program. The Overview groups these terminals too:
 | `psql -h db-1` | `db-1 · psql` | `db-1 (psql)` |
 | `sqlite3 data/app.db` | `app.db · sqlite3` | `app.db (sqlite3)` |
 
-**Keep passwords off the command line.** Witty leaves out a password in an option (`mysql -psecret`) or in a URL. But in
-`mysql -p secret`, with a space, the client itself reads `secret` as the name of a database, so the tab shows it. The
-same can happen with a word after `-W` in `psql` and `pgcli`, with the rest of a password that has a space and no quotes
-or a plain comma in a URL, and with any other word that the client takes for a database or a host. Leave the password
-out, as in `mysql -p staging`, and type it when the client asks.
+**Keep passwords off the command line.** The tab's name leaves out a password in an option (`mysql -psecret`) or in a
+URL, but with shell integration Witty also saves the whole line of a running command for
+[Re-run](shell-integration.md#re-run), with the password in it. The name itself can show a password when the client
+reads it as a database or a host:
+
+- the word after `-p` and a space in `mysql`, or after `-W` in `psql` and `pgcli`;
+- the rest of a password with a space and no quotes, or with a plain comma in a URL;
+- any other word that stands where a database or a host belongs.
+
+Leave the password out, as in `mysql -p staging`, and type it when the client asks.
 
 - **The name is what the command line says.** Changing the database later, with `\c` or `use`, doesn't change it.
 - **Without a clear name, the tab is named as any other.** The usual reasons:
@@ -169,9 +174,9 @@ out, as in `mysql -p staging`, and type it when the client asks.
   - The database's name has a space, or anything but letters, digits and `_ - . $ +`. For `sqlite3` this goes for the
     folders in the path too, but spaces are fine when the file ends in `.db`, `.db3`, `.sqlite` or `.sqlite3`.
   - The command looks mistyped: it has a word too many, or an option that Witty doesn't know.
-  - A PostgreSQL URL has a `=`, a `#` or another special character in its password.
+  - A PostgreSQL URL has a `=`, also as `%3D`, a `#` or another special character in its password.
 - **Your shell may show what you typed.** If it puts the whole command line in the title, a tab without a clear name
-  still shows that, with any password in it.
+  still shows that, with any password in it. Recently Closed can keep that title also for a tab that had a clear name.
 - **`pgcli` can lose its name**, because Witty recognises it only until it has connected. This happens after Ctrl+Z and
   `fg`, or when Witty's server restarts. The tab then shows Working like any local program.
 - **Witty misses a client** started through `sudo`, in a container or inside `tmux`. That tab shows Working too.
