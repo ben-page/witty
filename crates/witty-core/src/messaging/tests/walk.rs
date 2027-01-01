@@ -5,6 +5,8 @@ use super::*;
 /// A dialog on screen: its question, its terminal and its process.
 type Shown = (QuestionId, TerminalId, AgentProcess);
 
+const NO_ANSWER: Answer = Answer::Withdrawn(Withdrawal::Unanswered);
+
 /// Every operation in a fixed pseudo-random order, with the clock jumping both ways.
 #[test]
 fn any_order_of_calls_keeps_the_mailbox_whole() {
@@ -78,8 +80,8 @@ fn any_order_of_calls_keeps_the_mailbox_whole() {
                 );
             }
             8 if !screen.is_empty() => {
-                let answer = [Answer::Continue, Answer::Stop, Answer::Withdrawn]
-                    [usize::try_from(pick(3)).unwrap()];
+                let answer =
+                    [Answer::Continue, Answer::Stop, NO_ANSWER][usize::try_from(pick(3)).unwrap()];
                 let i = usize::try_from(pick(u64::try_from(screen.len()).unwrap())).unwrap();
                 late_stops += u32::from(answer_dialog(&mut m, screen.remove(i).0, answer, now));
             }
@@ -204,7 +206,7 @@ fn check(m: &Mailbox) {
     });
     for message in &mut restored.messages {
         if message.state == Delivery::NotSent {
-            message.state = Delivery::Failed(Undelivered::UserStopped);
+            message.state = Delivery::Failed(Undelivered::Unanswered);
         }
     }
     assert_eq!(Mailbox::restore(saved, 3).saved(), restored);

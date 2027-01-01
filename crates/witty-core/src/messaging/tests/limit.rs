@@ -101,8 +101,11 @@ fn a_withdrawn_question_asks_again() {
     six(&mut m, a, b);
     let q = asked(&mut m, a, b);
     let held = newest(&m).id;
-    assert_eq!(m.answer(q.id, Answer::Withdrawn, NOW), Ok(None));
-    assert_eq!(state(&m, held), Delivery::Failed(Undelivered::UserStopped));
+    assert_eq!(
+        m.answer(q.id, Answer::Withdrawn(Withdrawal::Unanswered), NOW),
+        Ok(None)
+    );
+    assert_eq!(state(&m, held), Delivery::Failed(Undelivered::Unanswered));
     let again = asked(&mut m, a, b);
     assert_ne!(again.id, q.id);
     assert_eq!(
@@ -168,7 +171,8 @@ fn a_new_limit_applies_to_the_next_message() {
     m.answer(q.id, Answer::Continue, NOW).unwrap().unwrap();
     let q = asked(&mut m, a, b);
     m.set_pause_after(50);
-    m.answer(q.id, Answer::Withdrawn, NOW).unwrap();
+    m.answer(q.id, Answer::Withdrawn(Withdrawal::Unanswered), NOW)
+        .unwrap();
     sent(&mut m, a, b);
 }
 
@@ -178,7 +182,8 @@ fn a_pair_at_its_limit_goes_on_when_the_limit_is_raised() {
     six(&mut m, a, b);
     let q = asked(&mut m, a, b);
     assert!(!m.pairs().any(Pair::answer_may_be_lost));
-    m.answer(q.id, Answer::Withdrawn, NOW).unwrap();
+    m.answer(q.id, Answer::Withdrawn(Withdrawal::Unanswered), NOW)
+        .unwrap();
     m.set_pause_after(50);
     sent(&mut m, a, b);
 }
@@ -232,7 +237,7 @@ fn a_question_ends_when_its_sender_exits_or_is_replaced() {
         assert_eq!(m.questions().count(), 0, "{label}");
         assert_eq!(
             state(&m, held),
-            Delivery::Failed(Undelivered::UserStopped),
+            Delivery::Failed(Undelivered::AgentExited),
             "{label}"
         );
         // An agent that only left can still have its dialog on screen; the others can't.
@@ -287,7 +292,7 @@ fn a_join_leaves_one_question_for_a_pair() {
     let open: Vec<_> = m.questions().map(|q| (q.id, q.from, q.to)).collect();
     assert_eq!(open, [(first.id, a, b)]);
     assert_ne!(first.id, second.id);
-    assert_eq!(state(&m, held), Delivery::Failed(Undelivered::UserStopped));
+    assert_eq!(state(&m, held), Delivery::Failed(Undelivered::Unanswered));
 }
 
 #[test]
@@ -305,6 +310,24 @@ fn continue_does_not_lift_a_stop_from_the_view() {
     assert_eq!(send(&mut m, a, b), Err(SendError::PairStopped));
 }
 
+/// Only the user's own decision reads as one.
+#[test]
+fn a_withdrawn_question_says_why_its_message_failed() {
+    for (why, state_then) in [
+        (Withdrawal::AgentExited, Undelivered::AgentExited),
+        (Withdrawal::TurnedOff, Undelivered::UserStopped),
+        (Withdrawal::Unanswered, Undelivered::Unanswered),
+    ] {
+        let (mut m, a, b, _) = three();
+        six(&mut m, a, b);
+        let q = asked(&mut m, a, b);
+        let held = newest(&m).id;
+        assert_eq!(m.answer(q.id, Answer::Withdrawn(why), NOW), Ok(None));
+        assert_eq!(state(&m, held), Delivery::Failed(state_then));
+        asked(&mut m, a, b);
+    }
+}
+
 /// `Dashboards`, already stopped with `Tags`, has a dialog about `Price API` on screen. Its terminal
 /// stops being seen for a moment, so the held message fails.
 fn dialog_without_its_message() -> (Mailbox, [PartyId; 3], QuestionId) {
@@ -316,7 +339,7 @@ fn dialog_without_its_message() -> (Mailbox, [PartyId; 3], QuestionId) {
     let q = asked(&mut m, a, b);
     let held = newest(&m).id;
     m.agent_left(term(1));
-    assert_eq!(state(&m, held), Delivery::Failed(Undelivered::UserStopped));
+    assert_eq!(state(&m, held), Delivery::Failed(Undelivered::AgentExited));
     assert_eq!(m.agent_seen(seen(1, "Dashboards", 101, "s-a"), NOW), a);
     assert_eq!(m.questions().count(), 0);
     (m, [a, b, c], q.id)
@@ -364,7 +387,8 @@ fn no_in_a_dialog_that_a_join_made_redundant_stops_the_joined_pair() {
 
     m.user_typed(term(2), true, NOW);
     assert_eq!(m.answer(second.id, Answer::Stop, NOW), Ok(None));
-    m.answer(first.id, Answer::Withdrawn, NOW).unwrap();
+    m.answer(first.id, Answer::Withdrawn(Withdrawal::Unanswered), NOW)
+        .unwrap();
     assert_eq!(send(&mut m, b, a), Err(SendError::PairStopped));
     assert_eq!(send(&mut m, a, b), Err(SendError::PairStopped));
     assert_eq!(send(&mut m, b, c), Err(SendError::PairStopped));
@@ -385,13 +409,17 @@ fn a_late_yes_sends_nothing_and_the_next_send_asks() {
 #[test]
 fn a_late_withdrawal_clears_the_dialog() {
     let (mut m, [a, b, c], q) = dialog_without_its_message();
-    assert_eq!(m.answer(q, Answer::Withdrawn, NOW), Ok(None));
     assert_eq!(
-        m.answer(q, Answer::Withdrawn, NOW),
+        m.answer(q, Answer::Withdrawn(Withdrawal::Unanswered), NOW),
+        Ok(None)
+    );
+    assert_eq!(
+        m.answer(q, Answer::Withdrawn(Withdrawal::Unanswered), NOW),
         Err(SendError::UnknownMessage)
     );
     let again = asked(&mut m, a, b);
-    m.answer(again.id, Answer::Withdrawn, NOW).unwrap();
+    m.answer(again.id, Answer::Withdrawn(Withdrawal::Unanswered), NOW)
+        .unwrap();
     m.user_typed(term(1), true, NOW);
     sent(&mut m, a, b);
     sent(&mut m, a, c);
@@ -548,7 +576,8 @@ fn no_dialog_is_remembered_after_a_restore() {
         Err(SendError::UnknownMessage)
     );
     let again = asked(&mut m, a, b);
-    m.answer(again.id, Answer::Withdrawn, NOW).unwrap();
+    m.answer(again.id, Answer::Withdrawn(Withdrawal::Unanswered), NOW)
+        .unwrap();
     m.user_typed(term(1), true, NOW);
     sent(&mut m, a, b);
 }

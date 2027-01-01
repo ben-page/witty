@@ -240,6 +240,8 @@ pub(crate) fn state_words(state: &DeliveryView) -> (&'static str, &str) {
             UndeliveredView::NotAllowed => {
                 "Not delivered: the two agents were not allowed to go on"
             }
+            UndeliveredView::AgentExited => "Not delivered: one of the two agents exited",
+            UndeliveredView::Unanswered => "Not delivered: the question was not answered",
             UndeliveredView::NotWoken { why } => return ("Not delivered: ", why),
         },
     };

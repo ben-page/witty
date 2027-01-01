@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use witty_agents::AgentCmd;
-use witty_core::messaging::{MessageId, PartyId, QuestionId, SendError, Sender};
+use witty_core::messaging::{MessageId, PartyId, QuestionId, SendError, Sender, Withdrawal};
 use witty_core::{MessagingChange, Model, TerminalId, WindowId, shell_line};
 use witty_protocol::convert::{adapter_id, message_view, party_view};
 use witty_protocol::{
@@ -447,9 +447,13 @@ impl Router {
         if !on {
             let off = Refusal::from(SendError::TurnedOff);
             let now = self.now.unix_ms;
-            self.messages.withdraw(now, Some(&off), |q| q.terminal == t);
             self.messages
-                .withdraw_about(&[t], &Refusal::receiver_off(), now);
+                .withdraw(now, Withdrawal::TurnedOff, Some(&off), |q| q.terminal == t);
+            self.messages.withdraw_about(
+                &[t],
+                (Withdrawal::TurnedOff, &Refusal::receiver_off()),
+                now,
+            );
         }
         self.messages.touch();
     }

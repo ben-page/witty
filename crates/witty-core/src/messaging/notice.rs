@@ -157,6 +157,8 @@ fn failure_text(failed: &[MessageId], to: PartyId, why: &Undelivered) -> String 
         Undelivered::SessionChanged => "another session started in its terminal",
         Undelivered::Discarded => "the user discarded it",
         Undelivered::UserStopped => "the user stopped it",
+        Undelivered::AgentExited => "one of the two agents exited",
+        Undelivered::Unanswered => "nobody answered whether you may go on",
         Undelivered::Wake(_) => "Witty could not wake it",
     };
     format!(

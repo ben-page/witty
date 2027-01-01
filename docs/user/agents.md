@@ -210,7 +210,8 @@ command palette, or with a shortcut of your own (`agent_messages`, see [Keyboard
 
 **Waiting** beside a message means that the other agent has not been told about it yet, **Notified** that it has, and
 **Read** that it has read it. While a Codex session has yet to read a message it was told about, later ones stay at
-**Waiting**: it reads them all at once, without a turn for each. **Discard** takes back a message that is not read. **Not delivered** comes with the reason.
+**Waiting**: it reads them all at once, without a turn for each. **Discard** takes back a message that is not read.
+**Not delivered** comes with the reason.
 
 Claude Code and Codex also have tools of their own for messages between sessions: `SendMessage` in Claude Code and
 `send_message_to_thread` in Codex. Witty doesn't show, count or stop what is sent with those.

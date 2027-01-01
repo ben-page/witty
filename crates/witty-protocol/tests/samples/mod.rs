@@ -1201,6 +1201,8 @@ wire_enum!(
                 why: witty_protocol::WireName::cut("no such thread"),
             }
         ),
+        ("AgentExited", 5, UndeliveredView::AgentExited => UndeliveredView::AgentExited),
+        ("Unanswered", 6, UndeliveredView::Unanswered => UndeliveredView::Unanswered),
     ]
 );
 

@@ -32,11 +32,12 @@ impl JsonMailboxStore {
     }
 }
 
-/// `agent-messages.json`, at version 1.
+/// `agent-messages.json`, at version 2. Version 1 had no failures of its own for a question that ended without an
+/// answer.
 struct MailboxFormat;
 
 impl JsonFormat for MailboxFormat {
-    const VERSION: u32 = 1;
+    const VERSION: u32 = 2;
     /// Set before the first version bump, so that a build put back for a while still saves messages. No merge: each
     /// build issues its own ids, and joining two histories would confuse them and bring back what was since read,
     /// dropped or allowed. The latest mailbox wins whole.
@@ -44,9 +45,12 @@ impl JsonFormat for MailboxFormat {
     const PRIVATE_CONTENT: bool = true;
     type Body = BodyDto;
 
-    fn migrate(from: u32, _body: Value) -> Result<Value, serde_json::Error> {
-        // Version 1 is the first: no older version exists.
-        Err(no_older_version(from))
+    fn migrate(from: u32, body: Value) -> Result<Value, serde_json::Error> {
+        match from {
+            // Version 2 only added words for a failure.
+            1 => Ok(body),
+            _ => Err(no_older_version(from)),
+        }
     }
 }
 
@@ -116,6 +120,8 @@ enum UndeliveredDto {
     SessionChanged,
     Discarded,
     UserStopped,
+    AgentExited,
+    Unanswered,
     Wake(String),
 }
 
@@ -255,6 +261,8 @@ impl From<&AgentMessage> for MessageDto {
                     Undelivered::SessionChanged => UndeliveredDto::SessionChanged,
                     Undelivered::Discarded => UndeliveredDto::Discarded,
                     Undelivered::UserStopped => UndeliveredDto::UserStopped,
+                    Undelivered::AgentExited => UndeliveredDto::AgentExited,
+                    Undelivered::Unanswered => UndeliveredDto::Unanswered,
                     Undelivered::Wake(reason) => UndeliveredDto::Wake(reason.clone()),
                 }),
             },
@@ -284,6 +292,8 @@ impl From<MessageDto> for AgentMessage {
                     UndeliveredDto::SessionChanged => Undelivered::SessionChanged,
                     UndeliveredDto::Discarded => Undelivered::Discarded,
                     UndeliveredDto::UserStopped => Undelivered::UserStopped,
+                    UndeliveredDto::AgentExited => Undelivered::AgentExited,
+                    UndeliveredDto::Unanswered => Undelivered::Unanswered,
                     UndeliveredDto::Wake(reason) => Undelivered::Wake(reason),
                 }),
             },

@@ -72,8 +72,9 @@ impl From<&Undelivered> for UndeliveredView {
             Undelivered::Closed => Self::Closed,
             Undelivered::SessionChanged => Self::SessionChanged,
             Undelivered::Discarded => Self::Discarded,
-            // Core keeps one state for a No, a question nobody answered and a sender that left.
             Undelivered::UserStopped => Self::NotAllowed,
+            Undelivered::AgentExited => Self::AgentExited,
+            Undelivered::Unanswered => Self::Unanswered,
             Undelivered::Wake(why) => Self::NotWoken {
                 why: WireName::cut(why.as_str()),
             },

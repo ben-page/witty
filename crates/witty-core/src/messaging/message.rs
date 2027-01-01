@@ -119,9 +119,13 @@ pub enum Undelivered {
     SessionChanged,
     /// The user discarded it.
     Discarded,
-    /// It was held for a question, and the user did not let the pair continue, the question went away
-    /// unanswered, or the sender left before the answer.
+    /// It was held for a question, and the user decided against it: they said No, stopped the pair, or
+    /// turned messages off for one of the two.
     UserStopped,
+    /// It was held for a question, and one of the two agents exited before the user answered.
+    AgentExited,
+    /// It was held for a question that went away unanswered.
+    Unanswered,
     /// The receiver could not be woken; the reason is one line of at most [`MAX_WAKE_REASON`](super::MAX_WAKE_REASON)
     /// characters.
     Wake(String),
@@ -202,8 +206,29 @@ pub enum Answer {
     Continue,
     /// The user stops the pair.
     Stop,
-    /// No one answered, and the dialog has gone. The next send asks again.
-    Withdrawn,
+    /// No one answered, and the dialog has gone, for this reason. The next send asks again.
+    Withdrawn(Withdrawal),
+}
+
+/// Why a question ended without an answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Withdrawal {
+    /// One of the two agents exited, or its terminal closed.
+    AgentExited,
+    /// The user turned messages off for one of the two.
+    TurnedOff,
+    /// Anything else: its dialog was not shown or was cancelled, or the server stops.
+    Unanswered,
+}
+
+impl From<Withdrawal> for Undelivered {
+    fn from(why: Withdrawal) -> Self {
+        match why {
+            Withdrawal::AgentExited => Self::AgentExited,
+            Withdrawal::TurnedOff => Self::UserStopped,
+            Withdrawal::Unanswered => Self::Unanswered,
+        }
+    }
 }
 
 /// A refused send. The text is for the sending agent and says what to do next.

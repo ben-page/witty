@@ -121,8 +121,8 @@ fn a_yes_during_an_upgrade_is_refused_and_can_be_asked_for_again() {
     assert_eq!(code(reply), "restarting");
     rig.h.finish_handoff();
     assert_eq!(stop(&rig.kept), None);
-    let stopped = Delivery::Failed(Undelivered::UserStopped);
-    assert_eq!(states(&rig.kept).last(), Some(&stopped));
+    let unanswered = Delivery::Failed(Undelivered::Unanswered);
+    assert_eq!(states(&rig.kept).last(), Some(&unanswered));
 }
 
 /// The windows are told that the upgrade runs a moment after it began. What the user clicked until then counts if it
@@ -456,8 +456,8 @@ fn an_upgrade_ends_the_open_question() {
     let _peer = rig.h.handoff();
     rig.h.finish_handoff();
     assert_eq!(code(recv(&mut asks)), "restarting");
-    let stopped = Delivery::Failed(Undelivered::UserStopped);
-    assert_eq!(states(&rig.kept).last(), Some(&stopped));
+    let unanswered = Delivery::Failed(Undelivered::Unanswered);
+    assert_eq!(states(&rig.kept).last(), Some(&unanswered));
 }
 
 /// An agent host whose hook socket can be handed over.

@@ -78,14 +78,17 @@ pub enum UndeliveredView {
     SessionChanged,
     /// The user discarded it.
     Discarded,
-    /// The user was to be asked, and the two agents were not allowed to go on: the user said no, or nobody answered, or
-    /// the sender left first. It does not say which, so a view must not name the user.
+    /// The user was asked, and did not let the two agents go on.
     NotAllowed,
     /// The receiver could not be woken.
     NotWoken {
         /// Why, in one line (at most 256 chars).
         why: WireName,
     },
+    /// The user was asked, and one of the two agents exited before the answer.
+    AgentExited,
+    /// The user was to be asked, and the question ended without an answer.
+    Unanswered,
 }
 
 /// Two agents the user stopped or is asked about.

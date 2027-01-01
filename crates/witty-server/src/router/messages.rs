@@ -25,6 +25,7 @@ use witty_agents::{
 };
 use witty_core::messaging::{
     AgentProcess, Answer, MessageId, Pair, PartyId, Question, SavedMailbox, SendError, SendOutcome,
+    Withdrawal,
 };
 use witty_core::{AdapterId, AgentEvent, AgentSessionId, CallerId, Status, TerminalId};
 use witty_protocol::WireName;
@@ -465,7 +466,11 @@ impl Router {
                 // The mailbox takes a message only from an open agent, and those have a terminal.
                 let Some((t, process)) = asker.and_then(|p| Some((p.terminal?, p.process))) else {
                     let now = self.now.unix_ms;
-                    let _ = self.messages.mailbox.answer(q.id, Answer::Withdrawn, now);
+                    let _ = self.messages.mailbox.answer(
+                        q.id,
+                        Answer::Withdrawn(Withdrawal::Unanswered),
+                        now,
+                    );
                     return Err(Refusal::exited());
                 };
                 let taken = reply.send(ask).is_ok();
@@ -521,12 +526,18 @@ impl Router {
         // Not this turn's time: a router that is late would take a program's answer for a person's.
         let by_no_one = after.is_none_or(|after| after <= ANSWERED_BY_NO_ONE);
         let (answer, refusal) = if by_no_one {
-            (Answer::Withdrawn, Refusal::not_shown())
+            (
+                Answer::Withdrawn(Withdrawal::Unanswered),
+                Refusal::not_shown(),
+            )
         } else {
             match action {
                 "accept" => (Answer::Continue, Refusal::question_ended()),
                 a if is_no(a) => (Answer::Stop, Refusal::declined()),
-                _ => (Answer::Withdrawn, Refusal::bad_answer()),
+                _ => (
+                    Answer::Withdrawn(Withdrawal::Unanswered),
+                    Refusal::bad_answer(),
+                ),
             }
         };
         let now = self.now.unix_ms;
@@ -545,7 +556,10 @@ impl Router {
     fn withdraw_question(&mut self, connection: ConnectionId) {
         if let Some(q) = self.messages.take_question(connection) {
             let now = self.now.unix_ms;
-            let _ = self.messages.mailbox.answer(q.id, Answer::Withdrawn, now);
+            let _ =
+                self.messages
+                    .mailbox
+                    .answer(q.id, Answer::Withdrawn(Withdrawal::Unanswered), now);
             self.messages.touch();
         }
     }
@@ -614,8 +628,12 @@ impl Router {
     /// server, so that it can tell this save from an earlier one.
     pub(super) fn leave_messages(&mut self) -> Option<Receiver<bool>> {
         let now = self.now.unix_ms;
-        self.messages
-            .withdraw(now, Some(&Refusal::restarting()), |_| true);
+        self.messages.withdraw(
+            now,
+            Withdrawal::Unanswered,
+            Some(&Refusal::restarting()),
+            |_| true,
+        );
         self.messages.wakes_lost(|_| true);
         let saved = SavedMailbox {
             handed_over_by: server_process(std::process::id()),

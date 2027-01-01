@@ -116,7 +116,7 @@ fn messages_round_trip() {
         serde_json::from_slice(&fs::read(dir.path().join(FILE)).unwrap()).unwrap();
     assert_eq!(
         v,
-        serde_json::json!({"version": 1, "generation": 1,
+        serde_json::json!({"version": 2, "generation": 1,
             "parties": [
                 {"id": 1, "adapter": "claude-code", "agent_name": "Claude Code",
                  "name": "build the parser", "tab_name": "parser", "session": "0f3c-ab12",
@@ -138,6 +138,20 @@ fn messages_round_trip() {
             "handed_over_by": {"pid": 77, "start_ticks": 8000},
         })
     );
+}
+
+/// As the older server of an upgrade leaves it.
+#[test]
+fn a_file_of_version_1_loads() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join(FILE);
+    let store = JsonMailboxStore::new(dir.path());
+    store.save(&sample()).unwrap();
+    let text = fs::read_to_string(&file).unwrap();
+    let older = text.replace(r#""version": 2"#, r#""version": 1"#);
+    assert_ne!(older, text);
+    fs::write(&file, older).unwrap();
+    assert_eq!(JsonMailboxStore::new(dir.path()).load().unwrap(), sample());
 }
 
 /// Only an upgrade's last save says who made it: any other, and one of a build that knew nothing of it, does not.
@@ -177,7 +191,7 @@ fn the_file_is_readable_only_by_the_user() {
     assert!(matches!(store.load(), Err(StoreError::Corrupt(_))));
 
     // Beside a newer version's file.
-    fs::write(&file, r#"{"version": 2}"#).unwrap();
+    fs::write(&file, r#"{"version": 3}"#).unwrap();
     store.load().unwrap();
     store.save(&sample()).unwrap();
 
@@ -193,8 +207,8 @@ fn a_corrupt_file_is_moved_aside() {
     for content in [
         "{ not json",
         r#"{"version": 0}"#,
-        r#"{"version": 1, "parties": []}"#,
-        r#"{"version": 1, "parties": [], "messages": [], "pairs": [{"a": 1, "b": 2,
+        r#"{"version": 2, "parties": []}"#,
+        r#"{"version": 2, "parties": [], "messages": [], "pairs": [{"a": 1, "b": 2,
             "count": -1, "stopped": null}], "last_party": 2, "last_message": 0}"#,
     ] {
         let dir = tempfile::tempdir().unwrap();
@@ -280,7 +294,7 @@ fn a_file_that_cannot_be_moved_aside_is_not_written_over() {
     for damaged in [true, false] {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join(FILE);
-        let old = r#"{"version": 1, "parties": []}"#;
+        let old = r#"{"version": 2, "parties": []}"#;
         fs::write(&file, old).unwrap();
         if !damaged {
             chmod(&file, 0);
@@ -350,7 +364,7 @@ fn a_second_damaged_file_does_not_replace_the_first_kept() {
 /// A whole file with `message` and `pair` in place of a good one's.
 fn damaged(message: &str, pair: &str) -> String {
     format!(
-        r#"{{"version": 1, "parties": [], "messages": [{message}], "pairs": [{pair}],
+        r#"{{"version": 2, "parties": [], "messages": [{message}], "pairs": [{pair}],
             "last_party": 2, "last_message": 1}}"#
     )
 }
@@ -413,8 +427,8 @@ fn an_error_about_a_damaged_file_quotes_nothing_of_it() {
 fn the_log_of_a_damaged_file_beside_a_newer_one_quotes_nothing_of_it() {
     for content in files_with_a_misplaced_secret() {
         let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join(FILE), r#"{"version": 2}"#).unwrap();
-        fs::write(dir.path().join("agent-messages.v1.json"), &content).unwrap();
+        fs::write(dir.path().join(FILE), r#"{"version": 3}"#).unwrap();
+        fs::write(dir.path().join("agent-messages.v2.json"), &content).unwrap();
         let store = JsonMailboxStore::new(dir.path());
 
         let (loaded, log) = crate::test_logs::capture(|| store.load());
@@ -466,7 +480,7 @@ fn a_value_core_rejects_drops_only_what_holds_it() {
 fn a_newer_file_is_left_alone_and_messages_are_saved_beside_it() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join(FILE);
-    let newer = r#"{"version": 2, "generation": 5}"#;
+    let newer = r#"{"version": 3, "generation": 5}"#;
     fs::write(&file, newer).unwrap();
     let store = JsonMailboxStore::new(dir.path());
 

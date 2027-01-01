@@ -728,7 +728,7 @@ fn a_message_that_was_held_is_not_blamed_on_the_user() {
     subscribe(&mut rig, 2, true);
     rig.process(a, None);
     let last = feed(&mut rig, 2).pop().expect("a part");
-    let state = DeliveryView::Failed(UndeliveredView::NotAllowed);
+    let state = DeliveryView::Failed(UndeliveredView::AgentExited);
     assert_eq!(last.messages[0].state, state);
     let kept = rig
         .h

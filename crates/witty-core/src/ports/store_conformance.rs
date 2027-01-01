@@ -443,6 +443,8 @@ fn saved_messages() -> Vec<AgentMessage> {
         Delivery::Failed(Undelivered::SessionChanged),
         Delivery::Failed(Undelivered::Discarded),
         Delivery::Failed(Undelivered::UserStopped),
+        Delivery::Failed(Undelivered::AgentExited),
+        Delivery::Failed(Undelivered::Unanswered),
         Delivery::Failed(Undelivered::Wake("no \"socket\" \u{2713}".to_owned())),
     ];
     (0_u64..)

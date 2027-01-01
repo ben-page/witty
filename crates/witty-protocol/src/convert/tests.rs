@@ -545,6 +545,8 @@ fn every_delivery_state_reaches_the_wire() {
         (Undelivered::SessionChanged, UndeliveredView::SessionChanged),
         (Undelivered::Discarded, UndeliveredView::Discarded),
         (Undelivered::UserStopped, UndeliveredView::NotAllowed),
+        (Undelivered::AgentExited, UndeliveredView::AgentExited),
+        (Undelivered::Unanswered, UndeliveredView::Unanswered),
         (
             Undelivered::Wake("no such thread".into()),
             UndeliveredView::NotWoken {

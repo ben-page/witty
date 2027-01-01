@@ -25,7 +25,7 @@ mod upkeep;
 
 pub use message::{
     AgentMessage, Answer, Delivery, MessageId, Question, QuestionId, SendError, SendOutcome,
-    Sender, Undelivered, shown_text,
+    Sender, Undelivered, Withdrawal, shown_text,
 };
 pub use pair::{Pair, PairStop};
 pub use party::{AgentProcess, Party, PartyId, SeenAgent, clean_name};
@@ -316,11 +316,13 @@ impl Mailbox {
             message, from, to, ..
         } = dialog;
         let failed = |why| Delivery::Failed(why);
-        if held && a != Answer::Continue {
-            self.set_state(message, failed(Undelivered::UserStopped));
+        match a {
+            Answer::Stop if held => self.set_state(message, failed(Undelivered::UserStopped)),
+            Answer::Withdrawn(why) if held => self.set_state(message, failed(why.into())),
+            _ => {}
         }
         let answer = match a {
-            Answer::Withdrawn => Ok(None),
+            Answer::Withdrawn(_) => Ok(None),
             Answer::Stop => {
                 // They can have become one agent since.
                 if from != to {

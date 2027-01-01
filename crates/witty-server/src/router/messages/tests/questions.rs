@@ -74,6 +74,8 @@ fn wait_for_the_end(rig: &mut Rig) {
 }
 
 const STOPPED: Delivery = Delivery::Failed(Undelivered::UserStopped);
+const EXITED: Delivery = Delivery::Failed(Undelivered::AgentExited);
+const UNANSWERED: Delivery = Delivery::Failed(Undelivered::Unanswered);
 
 #[test]
 fn the_seventh_send_asks_on_its_connection() {
@@ -119,7 +121,7 @@ fn an_answer_faster_than_a_person_is_none() {
         let (code, text) = error(answer(&mut rig, &mut c, action, 100));
         assert_eq!(code, "not_shown", "{action}");
         assert!(text.contains("Enter"), "{text}");
-        assert_eq!(newest(&rig), STOPPED);
+        assert_eq!(newest(&rig), UNANSWERED);
         // The pair is not stopped: it asks again, until the user's Enter.
         let mut again = rig.message(a, "Price API", at(1000));
         assert!(matches!(recv(&mut again), ControlReply::Ask { .. }));
@@ -143,7 +145,7 @@ fn a_fast_answer_that_is_handled_late_is_none() {
     let mut c = seventh(&mut rig, a, b);
     let reply = answer_handled(&mut rig, &mut c, "accept", 13, 5000);
     assert_eq!(code(reply), "not_shown");
-    assert_eq!(newest(&rig), STOPPED);
+    assert_eq!(newest(&rig), UNANSWERED);
 }
 
 /// Enter held down on the No of the form goes on in the prompt under it.
@@ -166,7 +168,7 @@ fn an_unknown_answer_sends_nothing() {
     let (a, b) = rig.pair();
     let mut c = seventh(&mut rig, a, b);
     assert_eq!(code(answer(&mut rig, &mut c, "yes", 5000)), "bad_request");
-    assert_eq!((newest(&rig), open_questions(&rig)), (STOPPED, 0));
+    assert_eq!((newest(&rig), open_questions(&rig)), (UNANSWERED, 0));
 }
 
 /// The loop wakes for the end of a connection that a question is open on, and for its other events meanwhile.
@@ -178,7 +180,7 @@ fn a_dropped_connection_withdraws_the_question() {
     drop(c);
     wait_for_the_end(&mut rig);
     rig.h.tick(at(2000));
-    assert_eq!((newest(&rig), open_questions(&rig)), (STOPPED, 0));
+    assert_eq!((newest(&rig), open_questions(&rig)), (UNANSWERED, 0));
     let mut again = rig.message(a, "Price API", at(2000));
     assert!(matches!(recv(&mut again), ControlReply::Ask { .. }));
 
@@ -209,10 +211,7 @@ fn an_agent_that_exits_ends_its_question() {
         rig.h.msg(late, at(3000));
         assert_eq!(code(recv(&mut c)), "exited");
         assert_eq!(open_questions(&rig), 0);
-        assert!(!matches!(
-            newest(&rig),
-            Delivery::Waiting | Delivery::Notified
-        ));
+        assert_eq!(newest(&rig), EXITED, "closes: {closes}");
     }
 }
 
@@ -319,6 +318,7 @@ fn the_end_of_the_agent_that_a_question_is_about_ends_it() {
         };
         assert_eq!(code, "receiver_exited", "{how:?}");
         assert_eq!(text, "That agent has exited. The message was not sent.");
+        assert_eq!(newest(&rig), EXITED, "{how:?}");
         let stopped = |p: &Pair| p.stopped.is_some();
         assert!(!rig.h.r.messages.mailbox.pairs().any(stopped), "{how:?}");
         // The same session again: the two are still at the limit.
@@ -379,6 +379,7 @@ fn turning_messages_off_in_the_receivers_terminal_ends_the_question() {
         text,
         "Messages between agents are turned off for that agent. The user can turn them on in Witty."
     );
+    assert_eq!(newest(&rig), STOPPED, "the user did that");
     let stopped = |p: &Pair| p.stopped.is_some();
     assert!(!rig.h.r.messages.mailbox.pairs().any(stopped));
 }

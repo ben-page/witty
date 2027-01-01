@@ -122,7 +122,7 @@ impl Mailbox {
     /// it, and no one waits for its held message.
     fn process_ended(&mut self, p: PartyId) {
         self.announce_again(p);
-        self.fail_held(&Undelivered::UserStopped, |from, _| from == p);
+        self.fail_held(&Undelivered::AgentExited, |from, _| from == p);
     }
 
     /// The party that is certainly the agent seen: the one with its process, else the one open in its
@@ -344,7 +344,7 @@ impl Mailbox {
                 }
             }
         }
-        self.fail_held(&Undelivered::UserStopped, |from, to| from == to);
+        self.fail_held(&Undelivered::Unanswered, |from, to| from == to);
         self.fail_repeated();
         self.parties.remove(&old);
         if let Some(seen) = &mut self.asks_first

@@ -8,7 +8,7 @@ use crossbeam_channel::{Receiver, Sender, TryRecvError};
 use witty_agents::{ConnectionId, ControlCall, ControlSink, ReplySender};
 use witty_core::messaging::{
     AgentProcess, Answer, Mailbox, MessageId, Party, PartyId, QuestionId, SavedMailbox, SeenAgent,
-    clean_name,
+    Withdrawal, clean_name,
 };
 use witty_core::{
     AdapterId, AgentSessionId, CallerId, MailboxStore, MessagingChange, TerminalId, UnixMillis,
@@ -461,8 +461,17 @@ impl Messages {
 
     /// The agent in terminal `t` has gone, with its process if that was known.
     fn agent_left(&mut self, t: TerminalId, now: UnixMillis) {
-        self.withdraw(now, Some(&Refusal::exited()), |q| q.terminal == t);
-        self.withdraw_about(&[t], &Refusal::receiver_exited(), now);
+        self.withdraw(
+            now,
+            Withdrawal::AgentExited,
+            Some(&Refusal::exited()),
+            |q| q.terminal == t,
+        );
+        self.withdraw_about(
+            &[t],
+            (Withdrawal::AgentExited, &Refusal::receiver_exited()),
+            now,
+        );
         // Only its own waiter: one of another process can be the next agent's, which is not seen yet.
         if let Some(old) = self.agents.remove(&t).and_then(|a| a.process) {
             self.end_process(t, old, now);
@@ -473,10 +482,17 @@ impl Messages {
 
     /// Lets go of what the connections of terminal `t`'s agent process `old` wait for.
     fn end_process(&mut self, t: TerminalId, old: AgentProcess, now: UnixMillis) {
-        self.withdraw(now, Some(&Refusal::exited()), |q| {
-            q.terminal == t && q.process.is_none_or(|p| p == old)
-        });
-        self.withdraw_about(&[t], &Refusal::receiver_exited(), now);
+        self.withdraw(
+            now,
+            Withdrawal::AgentExited,
+            Some(&Refusal::exited()),
+            |q| q.terminal == t && q.process.is_none_or(|p| p == old),
+        );
+        self.withdraw_about(
+            &[t],
+            (Withdrawal::AgentExited, &Refusal::receiver_exited()),
+            now,
+        );
         self.waiters
             .dismiss(&Refusal::exited(), |w| w.terminal == t && w.process == old);
     }
@@ -596,8 +612,17 @@ impl Messages {
         self.agents.remove(&t);
         self.restarts.remove(&t);
         self.waiters.forget(t);
-        self.withdraw(now, Some(&Refusal::exited()), |q| q.terminal == t);
-        self.withdraw_about(&[t], &Refusal::receiver_exited(), now);
+        self.withdraw(
+            now,
+            Withdrawal::AgentExited,
+            Some(&Refusal::exited()),
+            |q| q.terminal == t,
+        );
+        self.withdraw_about(
+            &[t],
+            (Withdrawal::AgentExited, &Refusal::receiver_exited()),
+            now,
+        );
         self.waiters
             .dismiss(&Refusal::exited(), |w| w.terminal == t);
         // Before a restart nothing is told: the same sessions come back after it.
@@ -619,8 +644,14 @@ impl Messages {
                 .map(|(t, _)| *t)
                 .collect();
             let off = Refusal::kind_off();
-            self.withdraw(now, Some(&off), |q| terminals.contains(&q.terminal));
-            self.withdraw_about(&terminals, &Refusal::receiver_off(), now);
+            self.withdraw(now, Withdrawal::TurnedOff, Some(&off), |q| {
+                terminals.contains(&q.terminal)
+            });
+            self.withdraw_about(
+                &terminals,
+                (Withdrawal::TurnedOff, &Refusal::receiver_off()),
+                now,
+            );
             self.waiters
                 .dismiss(&off, |w| terminals.contains(&w.terminal));
             self.wakes_lost(|t| terminals.contains(&t));
@@ -642,11 +673,13 @@ impl Messages {
         self.questions.remove(&connection)
     }
 
-    /// Ends the questions `which` picks unanswered, telling each one's connection `why` unless that has ended.
+    /// Ends the questions `which` picks unanswered, for the reason `why`, and tells each one's connection `tell` unless
+    /// that has ended.
     pub(super) fn withdraw(
         &mut self,
         now: UnixMillis,
-        why: Option<&Refusal>,
+        why: Withdrawal,
+        tell: Option<&Refusal>,
         which: impl Fn(&OpenQuestion) -> bool,
     ) {
         let ended: Vec<OpenQuestion> = self
@@ -656,9 +689,9 @@ impl Messages {
             .collect();
         for q in ended {
             // Its message may have failed before, which is no error here: nothing is to be sent.
-            let _ = self.mailbox.answer(q.id, Answer::Withdrawn, now);
-            if let Some(why) = why {
-                let _ = q.reply.send(why.reply());
+            let _ = self.mailbox.answer(q.id, Answer::Withdrawn(why), now);
+            if let Some(tell) = tell {
+                let _ = q.reply.send(tell.reply());
             }
             self.touch();
         }
@@ -669,7 +702,7 @@ impl Messages {
     pub(super) fn withdraw_about(
         &mut self,
         terminals: &[TerminalId],
-        why: &Refusal,
+        (why, tell): (Withdrawal, &Refusal),
         now: UnixMillis,
     ) {
         if self.phase == Phase::Frozen {
@@ -684,13 +717,13 @@ impl Messages {
                 terminals.contains(&t).then_some(q.id)
             })
             .collect();
-        self.withdraw(now, Some(why), |q| about_them.contains(&q.id));
+        self.withdraw(now, why, Some(tell), |q| about_them.contains(&q.id));
     }
 
     /// Ends the questions whose connection has ended.
     pub(in crate::router) fn withdraw_gone(&mut self, now: UnixMillis) {
         if !self.questions.is_empty() {
-            self.withdraw(now, None, |q| is_gone(&q.gone));
+            self.withdraw(now, Withdrawal::Unanswered, None, |q| is_gone(&q.gone));
         }
     }
 

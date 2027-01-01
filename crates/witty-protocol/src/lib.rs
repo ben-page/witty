@@ -177,4 +177,5 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 ///   Consent for them: `ConsentView::kind`, `ConsentView::file_exists`, `Consent::about` and `ServerMsg::ConsentWithdrawn`.
 /// - 67: every terminal view carries its title, in place of the Overview terminal's own title and the tab's folder.
 /// - 68: a terminal view can carry the place its front program works in, an ssh host or a database (#806).
-pub const PROTO_VERSION: u32 = 68;
+/// - 69: `UndeliveredView::AgentExited` and `Unanswered`: why a message held for a question failed (#817).
+pub const PROTO_VERSION: u32 = 69;

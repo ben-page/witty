@@ -17,7 +17,7 @@ impl Mailbox {
     pub(super) fn tidy(&mut self) {
         // No one waits for the answer to a held message whose sender has gone.
         let open: HashSet<PartyId> = self.open_parties().map(|p| p.id).collect();
-        self.fail_held(&Undelivered::UserStopped, |from, _| !open.contains(&from));
+        self.fail_held(&Undelivered::AgentExited, |from, _| !open.contains(&from));
         self.join_twins();
         self.trim_dialogs();
         self.trim_messages();

@@ -42,8 +42,8 @@ fn assert_bytes<T: serde::Serialize>(msg: &T, want: &str) {
 }
 
 #[test]
-fn proto_version_is_68() {
-    assert_eq!(PROTO_VERSION, 68);
+fn proto_version_is_69() {
+    assert_eq!(PROTO_VERSION, 69);
     assert_bytes(
         &ClientMsg::ArrangePane {
             tab: TabId(2),
@@ -301,7 +301,7 @@ fn client_messages_are_pinned() {
             proto: PROTO_VERSION,
             client_version: "witty".into(),
         },
-        "08 00 00 00 00 44 05 77 69 74 74 79",
+        "08 00 00 00 00 45 05 77 69 74 74 79",
     );
     // Appended in PROTO_VERSION 3: Attach is ClientMsg variant 20 (0x14),
     // ClaimDroppedTab variant 23 (0x17).
@@ -1728,6 +1728,8 @@ fn messages_between_agents_are_pinned() {
         &feed,
         "28 00 00 00 2d 01 01 09 01 01 41 01 43 01 07 02 01 42 01 43 00 02 68 69 05 04 03 01 03 01 01 02 00 01 07 01 06 01 01 63 01 43 01 00",
     );
+    assert_bytes(&UndeliveredView::AgentExited, "01 00 00 00 05");
+    assert_bytes(&UndeliveredView::Unanswered, "01 00 00 00 06");
     for (change, bytes) in [
         (KindChangeView::TurningOn, "05 00 00 00 00 00 00 01 00"),
         (KindChangeView::TurningOff, "05 00 00 00 00 00 00 01 01"),

@@ -14,10 +14,10 @@ fn restore_keeps_messages_stops_and_counts() {
     let before = m.saved();
     let mut m = Mailbox::restore(before.clone(), 6);
     let mut want = before;
-    want.messages.last_mut().unwrap().state = Delivery::Failed(Undelivered::UserStopped);
+    want.messages.last_mut().unwrap().state = Delivery::Failed(Undelivered::Unanswered);
     assert_eq!(m.saved(), want);
     assert_eq!(Mailbox::restore(want.clone(), 6).saved(), want);
-    assert_eq!(state(&m, held), Delivery::Failed(Undelivered::UserStopped));
+    assert_eq!(state(&m, held), Delivery::Failed(Undelivered::Unanswered));
     assert!(m.answer(q.id, Answer::Continue, NOW).is_err());
     m.keep_terminals(|_| true);
     assert_eq!(m.saved(), want);
@@ -201,7 +201,10 @@ fn after_an_older_copy_every_pair_asks_first() {
     assert_eq!(send(&mut m, b, c), Err(SendError::PairStopped));
     for (from, to) in [(a, b), (c, a), (a, d), (d, b), (c, d)] {
         let q = asked(&mut m, from, to);
-        assert_eq!(m.answer(q.id, Answer::Withdrawn, NOW), Ok(None));
+        assert_eq!(
+            m.answer(q.id, Answer::Withdrawn(Withdrawal::Unanswered), NOW),
+            Ok(None)
+        );
     }
     // What is saved from here on says the same.
     let mut again = Mailbox::restore(m.saved(), 6);
@@ -240,7 +243,10 @@ fn a_raised_limit_does_not_lift_what_an_older_copy_asks() {
     // The first pair was restored, the others were seen only later.
     for (from, to) in [(a, b), (a, c), (c, b)] {
         let q = asked(&mut m, from, to);
-        assert_eq!(m.answer(q.id, Answer::Withdrawn, NOW), Ok(None));
+        assert_eq!(
+            m.answer(q.id, Answer::Withdrawn(Withdrawal::Unanswered), NOW),
+            Ok(None)
+        );
     }
 
     let mut again = Mailbox::restore(m.saved(), 50);
@@ -250,7 +256,10 @@ fn a_raised_limit_does_not_lift_what_an_older_copy_asks() {
     again.agent_seen(seen(3, "Tags", 103, "s-c"), NOW);
     for (from, to) in [(a, b), (a, c)] {
         let q = asked(&mut again, from, to);
-        assert_eq!(again.answer(q.id, Answer::Withdrawn, NOW), Ok(None));
+        assert_eq!(
+            again.answer(q.id, Answer::Withdrawn(Withdrawal::Unanswered), NOW),
+            Ok(None)
+        );
     }
 
     let q = asked(&mut m, a, b);

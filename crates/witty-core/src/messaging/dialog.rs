@@ -95,7 +95,7 @@ impl Mailbox {
             .map(|d| d.message)
             .collect();
         for message in repeated {
-            self.set_state(message, Delivery::Failed(Undelivered::UserStopped));
+            self.set_state(message, Delivery::Failed(Undelivered::Unanswered));
         }
     }
 
@@ -107,7 +107,7 @@ impl Mailbox {
         self.dialogs = open;
         for d in closed {
             if self.is_held(&d) {
-                self.set_state(d.message, Delivery::Failed(Undelivered::UserStopped));
+                self.set_state(d.message, Delivery::Failed(Undelivered::AgentExited));
             }
         }
     }

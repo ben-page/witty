@@ -95,6 +95,14 @@ fn state_texts() {
             "Not delivered: the two agents were not allowed to go on",
         ),
         (
+            failed(UndeliveredView::AgentExited),
+            "Not delivered: one of the two agents exited",
+        ),
+        (
+            failed(UndeliveredView::Unanswered),
+            "Not delivered: the question was not answered",
+        ),
+        (
             failed(UndeliveredView::NotWoken { why }),
             "Not delivered: its terminal shows a question",
         ),

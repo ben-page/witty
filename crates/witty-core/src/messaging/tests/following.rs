@@ -140,7 +140,8 @@ fn joining_keeps_the_higher_count_and_the_open_question() {
             assert_eq!(m.questions().count(), 0);
             assert_eq!(m.asked_about(q.id), Some((a, b)));
             m.agent_seen(seen(1, "Claude", 101, "s-a"), NOW);
-            m.answer(q.id, Answer::Withdrawn, NOW).unwrap();
+            m.answer(q.id, Answer::Withdrawn(Withdrawal::Unanswered), NOW)
+                .unwrap();
             assert_eq!(m.asked_about(q.id), None);
         }
         asked(&mut m, b, a);

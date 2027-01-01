@@ -143,7 +143,7 @@ impl Mailbox {
 fn repair(m: &mut AgentMessage) {
     truncate_bytes(&mut m.text, MAX_MESSAGE_TEXT);
     match &mut m.state {
-        Delivery::NotSent => m.state = Delivery::Failed(Undelivered::UserStopped),
+        Delivery::NotSent => m.state = Delivery::Failed(Undelivered::Unanswered),
         Delivery::Failed(Undelivered::Wake(why)) => *why = clean_line(why, MAX_WAKE_REASON),
         _ => {}
     }
