@@ -8,12 +8,12 @@ mod support;
 
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
+use std::sync::Arc;
 
 use support::keeper::{LIVENESS, Window, leaves, poll, poll_within, use_sh};
-use support::{Stray, runtime_dir, server_command, turn_messages_on};
+use support::{Stray, copy_program, runtime_dir, server_command, turn_messages_on, write_program};
 use witty_core::MESSAGE_NOTICE;
 use witty_platform::{accept, connect_at, listen_at, peer_pid};
 use witty_protocol::{ClientMsg, TerminalId};
@@ -44,9 +44,7 @@ fn clean(cmd: &mut Command) {
 /// Writes the script `<dir>/<name>`, which runs `body`.
 fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
     let path = dir.join(name);
-    std::fs::write(&path, format!("#!/bin/sh\n{body}")).expect("write the script");
-    let mode = std::fs::Permissions::from_mode(0o755);
-    std::fs::set_permissions(&path, mode).expect("chmod the script");
+    write_program(&path, &format!("#!/bin/sh\n{body}"));
     path
 }
 
@@ -214,6 +212,36 @@ fn two_agents_exchange_messages() {
             assert_eq!(got, content, "{file}");
         }
     }
+}
+
+/// A child that another test forks has this process's files open until it execs. Here that takes a while, for each looks
+/// for its program in many folders first.
+#[test]
+fn a_program_just_made_starts_while_other_tests_fork() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let long_path = "/n:".repeat(40_000) + "/usr/bin:/bin";
+    // Gone when the test ends, and the threads with it.
+    let running = Arc::new(());
+    for _ in 0..4 {
+        let (running, path) = (Arc::downgrade(&running), long_path.clone());
+        std::thread::spawn(move || {
+            while running.strong_count() > 0 {
+                let forked = Command::new("true").env("PATH", &path).status();
+                assert!(forked.expect("run true").success());
+            }
+        });
+    }
+    let mut refused = Vec::new();
+    for i in 0..50 {
+        let copy = tmp.path().join(format!("copy-{i}"));
+        copy_program(Path::new("/bin/sh"), &copy);
+        for program in [script(tmp.path(), &format!("script-{i}"), "exit 0\n"), copy] {
+            let started = Command::new(&program).args(["-c", "exit 0"]).status();
+            refused.extend(started.err().map(|e| format!("{}: {e}", program.display())));
+            std::fs::remove_file(&program).expect("remove the program");
+        }
+    }
+    assert_eq!(refused, Vec::<String>::new());
 }
 
 /// `witty-server` with `args` in a sandbox at `tmp`.

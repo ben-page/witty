@@ -9,14 +9,13 @@ mod support;
 
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
-use std::os::unix::fs::PermissionsExt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Instant;
 
 use support::keeper::{LIVENESS, Window, leaves, poll, use_sh};
-use support::{runtime_dir, server_command};
+use support::{copy_program, runtime_dir, server_command, write_program};
 use witty_platform::{connect_at, peer_pid};
 use witty_protocol::{
     ClientMsg, ConsentChoice, ConsentKindView, ConsentView, KindView, MessagesStateView, ServerMsg,
@@ -190,10 +189,7 @@ fn assert_only_fakes(cmd: &Command, tmp: &Path, fakes: &Path) {
 }
 
 fn fake(dir: &Path, name: &str, body: &str) {
-    let path = dir.join(name);
-    std::fs::write(&path, format!("#!/bin/sh\n{NOTE}{body}")).expect("write the fake");
-    let mode = std::fs::Permissions::from_mode(0o755);
-    std::fs::set_permissions(&path, mode).expect("chmod the fake");
+    write_program(&dir.join(name), &format!("#!/bin/sh\n{NOTE}{body}"));
 }
 
 impl Rig {
@@ -323,7 +319,7 @@ impl Rig {
         let node = self.tmp.join("node");
         let launcher = self.tmp.join("node_modules/@openai/codex/bin/codex.js");
         if !node.exists() {
-            std::fs::copy("/bin/sh", &node).expect("a copy of the shell");
+            copy_program(Path::new("/bin/sh"), &node);
             std::fs::create_dir_all(launcher.parent().expect("a folder")).expect("npm's folders");
             std::fs::write(&launcher, "read -r line\n").expect("the launcher");
         }

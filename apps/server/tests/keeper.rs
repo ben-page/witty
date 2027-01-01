@@ -12,7 +12,6 @@
 mod support;
 
 use std::ffi::OsStr;
-use std::io::ErrorKind;
 use std::path::Path;
 use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
@@ -140,13 +139,11 @@ fn start_without_a_keeper(tmp: &Path, runtime: &Path) -> (Unkept, Stream) {
     let exe = server_without_a_keeper(tmp);
     let bin = exe.parent().expect("the copy's folder");
     use_sh(tmp);
-    let out = poll("the copied witty-server runs", || {
-        let mut cmd = server_command_at(&exe, tmp, runtime);
-        match cmd.env("PATH", bin).stderr(Stdio::piped()).output() {
-            Err(e) if e.kind() == ErrorKind::ExecutableFileBusy => None,
-            out => Some(out.expect("run the copied witty-server")),
-        }
-    });
+    let out = server_command_at(&exe, tmp, runtime)
+        .env("PATH", bin)
+        .stderr(Stdio::piped())
+        .output()
+        .expect("run the copied witty-server");
     let said = String::from_utf8_lossy(&out.stderr).into_owned();
 
     // Found before any assertion, so a failing test still ends it. The starter also succeeds with the server still

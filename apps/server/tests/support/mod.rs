@@ -42,6 +42,37 @@ pub fn runtime_dir(tmp: &Path, name: &str) -> PathBuf {
     dir
 }
 
+/// Makes the script `text` the program at `path`. Another process writes it: a child that a test beside this one forks
+/// has every file open that this process has, until it execs, and a program that is open for writing cannot be started
+/// ("Text file busy").
+#[allow(
+    dead_code,
+    reason = "not every test crate that shares this module makes a program"
+)]
+pub fn write_program(path: &Path, text: &str) {
+    let made = Command::new("sh")
+        .args(["-c", r#"printf %s "$2" > "$1" && chmod 700 "$1""#, "sh"])
+        .args([path.as_os_str(), text.as_ref()])
+        .status()
+        .expect("run sh");
+    assert!(made.success(), "could not write {}", path.display());
+}
+
+/// Copies the program `from` to `to`, in another process as [`write_program`] does.
+#[allow(
+    dead_code,
+    reason = "not every test crate that shares this module copies a program"
+)]
+pub fn copy_program(from: &Path, to: &Path) {
+    let made = Command::new("cp").args([from, to]).status();
+    assert!(
+        made.expect("run cp").success(),
+        "could not copy {} to {}",
+        from.display(),
+        to.display()
+    );
+}
+
 /// `witty-server` with its own runtime directory and the state, config and
 /// home directories under `tmp`, stdin and stdout closed. It starts no tray
 /// helper: one built beside it would join the user's own session bus. A

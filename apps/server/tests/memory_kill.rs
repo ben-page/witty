@@ -10,15 +10,16 @@
 
 mod support;
 
-use std::fs::Permissions;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
 use support::keeper::*;
 use support::systemd::*;
-use support::{Stray, keeper_pid, require_keeper, require_tray, runtime_dir, server_command_at};
+use support::{
+    Stray, copy_program, keeper_pid, require_keeper, require_tray, runtime_dir, server_command_at,
+    write_program,
+};
 use witty_protocol::ClientMsg;
 
 #[test]
@@ -244,15 +245,14 @@ fn programs_with_a_stand_in_client(tmp: &Path, window_file: &Path) -> PathBuf {
     std::fs::create_dir(&bin).expect("bin dir");
     let built = Path::new(env!("CARGO_BIN_EXE_witty-server"));
     for name in ["witty-server", "witty-keeper", "witty-tray"] {
-        std::fs::copy(built.with_file_name(name), bin.join(name)).expect("copy a program");
+        copy_program(&built.with_file_name(name), &bin.join(name));
     }
     let client = bin.join("witty");
     let script = format!(
         "#!/bin/sh\necho $$ > '{}'\nexec sleep 600\n",
         window_file.display()
     );
-    std::fs::write(&client, script).expect("the stand-in client");
-    std::fs::set_permissions(&client, Permissions::from_mode(0o700)).expect("make it a program");
+    write_program(&client, &script);
     bin
 }
 

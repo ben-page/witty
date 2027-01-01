@@ -20,7 +20,7 @@ use witty_protocol::{
 };
 
 use super::systemd::{TestUnit, require_user_manager, unit_log};
-use super::{Stray, keeper_log, keeper_pid, server_command, server_command_at};
+use super::{Stray, copy_program, keeper_log, keeper_pid, server_command, server_command_at};
 
 pub const LIVENESS: Duration = Duration::from_secs(12);
 
@@ -191,13 +191,12 @@ pub fn start_with(
 }
 
 /// A copy of `witty-server`, alone in a folder of the sandbox `tmp`: with that folder as its `PATH` it finds no keeper
-/// to start. A child another test forked during the copy holds it open for writing until it execs, and until then it
-/// cannot be run.
+/// to start.
 pub fn server_without_a_keeper(tmp: &Path) -> PathBuf {
     let bin = tmp.join("bin");
     std::fs::create_dir(&bin).expect("bin dir");
     let exe = bin.join("witty-server");
-    std::fs::copy(env!("CARGO_BIN_EXE_witty-server"), &exe).expect("copy witty-server");
+    copy_program(Path::new(env!("CARGO_BIN_EXE_witty-server")), &exe);
     exe
 }
 

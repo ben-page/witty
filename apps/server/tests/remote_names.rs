@@ -7,12 +7,11 @@
 
 mod support;
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use support::upgrade::window::Window;
 use support::upgrade::{LIVENESS, logs, old_server_with, server_at, upgrade, wait_file};
-use support::{keeper_log, require_client, require_keeper, runtime_dir};
+use support::{keeper_log, require_client, require_keeper, runtime_dir, write_program};
 use witty_protocol::ServerMsg;
 
 /// The script that stands in for ssh. The test sees the host's name before it types a title: Witty takes a title that
@@ -28,9 +27,7 @@ fn stand_in(tmp: &Path) -> String {
     let bin = tmp.join("bin");
     std::fs::create_dir(&bin).expect("the stand-in's folder");
     let ssh = bin.join("ssh");
-    std::fs::write(&ssh, SSH).expect("write the stand-in");
-    std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o700))
-        .expect("make it executable");
+    write_program(&ssh, SSH);
     bin.to_str().expect("UTF-8").to_owned()
 }
 

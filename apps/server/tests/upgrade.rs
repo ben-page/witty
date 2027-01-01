@@ -23,7 +23,8 @@ use support::upgrade::{
     server_at, starter, stdout, upgrade, wait_file, wait_log,
 };
 use support::{
-    Stray, held, keeper_log, require_client, require_keeper, runtime_dir, server_command_at,
+    Stray, copy_program, held, keeper_log, require_client, require_keeper, runtime_dir,
+    server_command_at,
 };
 use witty_protocol::handoff::TAKEOVER_PROTO;
 use witty_protocol::keeper::SERVER_HANDED_OVER;
@@ -553,7 +554,7 @@ fn a_new_build_without_its_client_does_not_take_over() {
     for name in ["witty-server", "witty-keeper"] {
         let (from, to) = (built.with_file_name(name), bin.path().join(name));
         if std::fs::hard_link(&from, &to).is_err() {
-            std::fs::copy(&from, &to).expect("copy");
+            copy_program(&from, &to);
         }
     }
     let out = server_command_at(&bin.path().join("witty-server"), tmp.path(), &runtime)
