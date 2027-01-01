@@ -114,6 +114,17 @@ pub(crate) fn opens_at_row(ui: &Ui, area: ScrollArea, view: f32, index: usize) -
     area.vertical_scroll_offset(first_offset(place))
 }
 
+/// `area` for what fills a popup: as it opens, it is at its top, wherever it
+/// was scrolled to when it closed. egui keeps a closed popup's scroll, and
+/// draws a popup's first pass unseen, to size it.
+pub(crate) fn opens_at_top(ui: &Ui, area: ScrollArea) -> ScrollArea {
+    if ui.is_sizing_pass() {
+        area.vertical_scroll_offset(0.0)
+    } else {
+        area
+    }
+}
+
 /// A row's place among its list's rows, the height of the view, and the
 /// height of all the rows.
 type Place = (Rangef, f32, f32);

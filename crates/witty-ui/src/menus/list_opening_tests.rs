@@ -9,11 +9,11 @@ use witty_config::MenuPosition;
 use witty_protocol::{SessionId, SessionView, TabView, WireChars, WireName};
 
 use super::mode::MenuBarMode;
-use super::scroll_tests::{TAB_MENU, bar_frame_at, facts, page_down};
+use super::scroll_tests::{TAB_MENU, bar_frame_at, facts};
 use super::tree::TOP_MENUS;
 use super::*;
 use crate::command::WindowFacts;
-use crate::test_events::click_at;
+use crate::test_events::{click_at, page_down};
 use crate::test_frame::{Drawn, HeadlessUi};
 
 /// A window too short for the lists.

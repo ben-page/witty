@@ -9,6 +9,7 @@ use super::{
     review::Intent as Review,
     write::{Context, Intent, State},
 };
+use crate::menus::opens_at_top;
 use egui::{Key, Modifiers, Ui};
 use witty_protocol::{
     GitCommit, GitRefKind,
@@ -27,9 +28,11 @@ pub(super) use replay::sequence;
 pub(super) use replay::{copy_commits, pair};
 mod refs;
 mod sidebar;
+#[cfg(test)]
+mod tests;
 pub(super) use sidebar::{Group, folder, peer, submodule, worktree};
 
-/// Long Git command lists need room to scroll in short windows.
+/// Long Git command lists need room to scroll in short windows. Each opens at its top.
 pub(super) fn popup(
     response: &egui::Response,
     c: &crate::chrome::ChromeColors,
@@ -45,9 +48,8 @@ fn scroll(ui: &mut Ui, contents: impl FnOnce(&mut Ui)) {
     ui.set_max_width((bounds.width() - 40.).clamp(120., 288.));
     let height = (bounds.height() - 44.).max(100.);
     ui.set_max_height(height);
-    egui::ScrollArea::vertical()
-        .max_height(height)
-        .show(ui, contents);
+    let area = egui::ScrollArea::vertical().max_height(height);
+    opens_at_top(ui, area).show(ui, contents);
 }
 
 fn submenu(ui: &mut Ui, cx: &Context<'_>, label: &str, contents: impl FnOnce(&mut Ui)) {

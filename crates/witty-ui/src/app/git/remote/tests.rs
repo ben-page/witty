@@ -4,6 +4,7 @@ use super::*;
 use crate::{
     app::test_support::{text, window},
     test_events,
+    test_frame::{HeadlessUi, assert_reopens_at_its_top},
 };
 use witty_protocol::{
     GitRefKind, GitReference, GitSnapshot, WirePath, WireText,
@@ -399,4 +400,16 @@ fn source_and_destination_stack_only_on_narrow_windows() {
             }
         }
     }
+}
+
+#[test]
+fn a_long_list_of_names_reopens_at_its_top() {
+    let c = crate::chrome::chrome_colors(&witty_config::ColorScheme::default());
+    let names: Vec<_> = (0..60).map(|i| Name::cut(format!("name {i}"))).collect();
+    let mut picker = names::Picker::default();
+    let mut h = HeadlessUi::new(egui::vec2(430., 400.));
+    let opener = ("Remote", egui::PointerButton::Primary);
+    assert_reopens_at_its_top(&mut h, opener, "name 0", |ui| {
+        picker.select(ui, &c, "Remote", "", &names);
+    });
 }

@@ -8,10 +8,11 @@ use egui::epaint::{ClippedShape, FontsView, TextShape};
 use egui::output::OutputEvent;
 use egui::{
     Align, Color32, Context, Event, FallbackRequest, FontData, FontFamily, FontId, FontInsert,
-    FontProvider, FontTweak, Key, Layout, Pos2, Rect, Shape, Ui, Vec2, vec2,
+    FontProvider, FontTweak, Key, Layout, Modifiers, PointerButton, Pos2, Rect, Shape, Ui, Vec2,
+    vec2,
 };
 
-use crate::test_events::press;
+use crate::test_events::{button, page_down, press};
 
 /// Counts what a test allocates (`witty_platform::conformance::allocations`).
 #[global_allocator]
@@ -70,6 +71,41 @@ pub struct HeadlessUi {
     pub ctx: Context,
     /// The screen size of the next frame; change it between frames to resize.
     pub screen: Vec2,
+}
+
+/// Checks that a popup too tall for its room opens at its top after it was scrolled and closed: `opener` is the text
+/// of what opens it with `with`, and `first` a text at its top. `draw` draws both.
+pub(crate) fn assert_reopens_at_its_top(
+    h: &mut HeadlessUi,
+    (opener, with): (&str, PointerButton),
+    first: &str,
+    mut draw: impl FnMut(&mut Ui),
+) {
+    let mut settle = |h: &mut HeadlessUi, events| {
+        let mut frames = vec![h.frame(events, &mut draw)];
+        frames.extend((0..40).map(|_| h.frame(Vec::new(), &mut draw)));
+        frames
+    };
+    for opening in 0..2 {
+        let drawn = settle(h, Vec::new()).pop().expect("a frame");
+        assert!(!drawn.has_text(first), "the popup is closed");
+        let at = drawn.text_rect(opener).center();
+        let mut events = vec![Event::PointerMoved(at)];
+        events.extend([true, false].map(|down| button(at, with, down, Modifiers::NONE)));
+        let frames = settle(h, events);
+        // egui sizes the popup in its first frame and does not show it.
+        for (n, drawn) in frames.iter().enumerate().skip(1) {
+            assert!(
+                drawn.has_text(first),
+                "opening {opening}: {first:?} is out of view (frame {n})"
+            );
+        }
+        let at = frames[40].text_rect(first).center();
+        settle(h, page_down(at));
+        let down = settle(h, page_down(at)).pop().expect("a frame");
+        assert!(!down.has_text(first), "the wheel scrolled {first:?} away");
+        settle(h, vec![press(Key::Escape)]);
+    }
 }
 
 /// What one frame drew and reported.

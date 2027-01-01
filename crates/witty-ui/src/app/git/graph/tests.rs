@@ -3,6 +3,7 @@ use super::*;
 use crate::{
     app::test_support::{shapes, text, window},
     test_events,
+    test_frame::{HeadlessUi, assert_reopens_at_its_top},
 };
 use witty_protocol::review::history::Request;
 use witty_protocol::{GitRefKind, GitReference, WireText, WireVec};
@@ -423,4 +424,38 @@ fn history_default_branch_stands_out_before_overflow_and_keeps_its_lane_color() 
     screen.width = 360.;
     let narrow = screen.draw(Vec::new()).0;
     assert!(chip(&narrow, "trunk").0.right() < chip(&narrow, "+3").0.left());
+}
+
+#[test]
+fn the_refs_and_the_search_form_reopen_at_their_top() {
+    let c = crate::chrome::chrome_colors(&witty_config::ColorScheme::default());
+    let mut data = GitSnapshot::default();
+    data.references = WireVec::cut(
+        (0..60)
+            .map(|i| GitReference {
+                kind: GitRefKind::Branch,
+                name: WireText::cut(format!("branch {i}")),
+                oid: Some(commit(i).oid),
+            })
+            .collect(),
+    );
+    let first_hint = "Literal text · commit dates in UTC";
+    for (opener, first) in [("Refs", "branch 0"), ("Search history", first_hint)] {
+        let mut history = History::default();
+        let mut h = HeadlessUi::new(egui::vec2(840., 240.));
+        let opener = (opener, egui::PointerButton::Primary);
+        assert_reopens_at_its_top(&mut h, opener, first, |ui| {
+            let input = Input {
+                data: &data,
+                default_branch: None,
+                page: None,
+                selected: None,
+                marked: None,
+                pair: None,
+                reveal: false,
+                inspector: super::super::review::Inspector::Commit,
+            };
+            controls::draw(ui, &mut history, input, &c);
+        });
+    }
 }

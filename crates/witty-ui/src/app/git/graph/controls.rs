@@ -4,6 +4,7 @@
 use super::{ChromeColors, History, Input, Intent, history};
 use crate::chrome;
 use crate::hover::Hover as _;
+use crate::menus::opens_at_top;
 use egui::{Button, Key, Label, Popup, PopupCloseBehavior, ScrollArea, TextEdit, Ui};
 use witty_core::git::{
     MAX_COMMITS, MAX_PATH,
@@ -193,38 +194,38 @@ impl Draft {
             .show(|ui| {
                 let area = ui.ctx().content_rect();
                 ui.set_width((area.width() - 34.0).clamp(150.0, 335.0));
-                ScrollArea::vertical()
-                    .max_height((area.height() - 110.0).max(120.0))
-                    .show(ui, |ui| {
-                        ui.strong("Search history");
-                        ui.weak("Literal text · commit dates in UTC");
-                        let enter = self.fields(ui, c);
-                        let valid = self.validate();
-                        if let Err(message) = valid {
-                            ui.colored_label(c.error_text, message);
+                let height = (area.height() - 110.0).max(120.0);
+                let form = ScrollArea::vertical().max_height(height);
+                opens_at_top(ui, form).show(ui, |ui| {
+                    ui.strong("Search history");
+                    ui.weak("Literal text · commit dates in UTC");
+                    let enter = self.fields(ui, c);
+                    let valid = self.validate();
+                    if let Err(message) = valid {
+                        ui.colored_label(c.error_text, message);
+                    }
+                    ui.horizontal_wrapped(|ui| {
+                        let submit = ui
+                            .add_enabled(valid.is_ok(), Button::new("Search"))
+                            .clicked();
+                        if (submit || enter)
+                            && valid.is_ok()
+                            && let Some(filter) = self.filter()
+                        {
+                            let mut q = input.request();
+                            *q.filter = filter;
+                            q.offset = 0;
+                            action = Some(q);
+                            ui.close();
                         }
-                        ui.horizontal_wrapped(|ui| {
-                            let submit = ui
-                                .add_enabled(valid.is_ok(), Button::new("Search"))
-                                .clicked();
-                            if (submit || enter)
-                                && valid.is_ok()
-                                && let Some(filter) = self.filter()
-                            {
-                                let mut q = input.request();
-                                *q.filter = filter;
-                                q.offset = 0;
-                                action = Some(q);
-                                ui.close();
-                            }
-                            if ui.button("Clear").clicked() {
-                                *self = Self::default();
-                            }
-                            if ui.button("Cancel").clicked() {
-                                ui.close();
-                            }
-                        });
+                        if ui.button("Clear").clicked() {
+                            *self = Self::default();
+                        }
+                        if ui.button("Cancel").clicked() {
+                            ui.close();
+                        }
                     });
+                });
             });
         action
     }

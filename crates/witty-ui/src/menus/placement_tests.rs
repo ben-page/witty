@@ -6,11 +6,11 @@ use super::mode::MenuBarMode;
 use super::opening::opens_upward;
 use super::scroll_tests::{
     SCREEN, TAB_MENU, area_rects, assert_inside_the_window, bar_frame_at, bar_rect, drew, facts,
-    page_down, tabs,
+    tabs,
 };
 use super::*;
 use crate::command::WindowFacts;
-use crate::test_events::click_at;
+use crate::test_events::{click_at, page_down};
 use crate::test_frame::{Drawn, HeadlessUi};
 use egui::{Event, Pos2, Rect};
 use witty_config::MenuPosition;

@@ -270,6 +270,33 @@ fn history_toolbar_keeps_transport_visible_and_combines_commands_in_more() {
 }
 
 #[test]
+fn the_more_menu_reopens_at_its_top() {
+    let mut app = board();
+    let short = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200., 260.));
+    let first = "Open Folder…";
+    let mut settle = |events: Vec<egui::Event>| {
+        app.frame(FrameIn::new(events).after(0.05).screen(short));
+        let idle = || FrameIn::idle().after(0.05).screen(short);
+        let out = (0..40).map(|_| app.frame(idle())).last().expect("a frame");
+        (out, toolbar_center(&app, "More"))
+    };
+    let draws = |out: &egui::FullOutput| {
+        let has = |s: &&egui::Shape| matches!(s, egui::Shape::Text(t) if t.galley.text() == first);
+        shapes(out).iter().any(has)
+    };
+    for opening in 0..2 {
+        let more = settle(Vec::new()).1.expect("the More button");
+        let (out, _) = settle(crate::test_events::click_at(more));
+        assert!(draws(&out), "opening {opening}: {first:?} is out of view");
+        let at = text(&out, first).1.center();
+        settle(crate::test_events::page_down(at));
+        let (out, _) = settle(crate::test_events::page_down(at));
+        assert!(!draws(&out), "the wheel scrolled {first:?} away");
+        settle(crate::test_events::click_at(more));
+    }
+}
+
+#[test]
 fn inspector_keeps_the_graph_and_follows_the_selected_commit() {
     use witty_protocol::review::explore::Request as Read;
     let mut app = board();

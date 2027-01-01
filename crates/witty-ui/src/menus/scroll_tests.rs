@@ -7,9 +7,9 @@ use super::tree::{Entry, EntryKind, TOP_MENUS};
 use super::*;
 use crate::chrome::ChromeColors;
 use crate::command::{Command, SwitcherEntry, WindowFacts};
-use crate::test_events::click_at;
+use crate::test_events::{click_at, page_down};
 use crate::test_frame::{Drawn, HeadlessUi};
-use egui::{Event, Modifiers, MouseWheelSource, MouseWheelUnit, Pos2, Rect, Ui, Vec2};
+use egui::{Event, Pos2, Rect, Ui, Vec2};
 use witty_config::MenuPosition;
 use witty_protocol::{TabId, TabView, WorkspaceId};
 
@@ -152,20 +152,6 @@ pub(super) fn assert_inside_the_window(h: &HeadlessUi) {
     for r in area_rects(h) {
         assert!(screen.contains_rect(r), "{r:?} is outside {screen:?}");
     }
-}
-
-/// A wheel turn of one page down, over `at`.
-pub(super) fn page_down(at: Pos2) -> Vec<Event> {
-    vec![
-        Event::PointerMoved(at),
-        Event::MouseWheel {
-            unit: MouseWheelUnit::Page,
-            delta: egui::vec2(0.0, -1.0),
-            phase: egui::TouchPhase::Move,
-            source: MouseWheelSource::Unknown,
-            modifiers: Modifiers::NONE,
-        },
-    ]
 }
 
 #[test]

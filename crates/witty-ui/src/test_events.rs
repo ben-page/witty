@@ -1,7 +1,9 @@
 //! Input events for tests, built in one place: keys (with their physical
 //! key), text, the input method's, and the pointer's.
 
-use egui::{Event, ImeEvent, Key, Modifiers, PointerButton, Pos2};
+use egui::{
+    Event, ImeEvent, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2,
+};
 
 /// `key` pressed or released, a repeat or not, with `modifiers` held.
 pub(crate) fn key_event(key: Key, pressed: bool, repeat: bool, modifiers: Modifiers) -> Event {
@@ -80,5 +82,20 @@ pub(crate) fn click_at(pos: Pos2) -> Vec<Event> {
         Event::PointerMoved(pos),
         primary(pos, true),
         primary(pos, false),
+    ]
+}
+
+/// A wheel turn of one page down, over `at`.
+#[must_use]
+pub(crate) fn page_down(at: Pos2) -> Vec<Event> {
+    vec![
+        Event::PointerMoved(at),
+        Event::MouseWheel {
+            unit: MouseWheelUnit::Page,
+            delta: egui::vec2(0.0, -1.0),
+            phase: egui::TouchPhase::Move,
+            source: MouseWheelSource::Unknown,
+            modifiers: Modifiers::NONE,
+        },
     ]
 }

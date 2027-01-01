@@ -39,7 +39,7 @@ pub use bar::menu_entries;
 pub use bar::{MenuPick, menu_bar, menu_popup_id, path_entries};
 pub(crate) use context::show_context_menu;
 pub use context::{pane_menu, scratch_menu, tab_menu};
-pub(crate) use list_scroll::{menu_row_height, opens_at_row};
+pub(crate) use list_scroll::{menu_row_height, opens_at_row, opens_at_top};
 pub use overview_button::OverviewButton;
 #[cfg(test)]
 pub use overview_button::badge_text;

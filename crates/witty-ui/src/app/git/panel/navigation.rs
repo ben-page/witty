@@ -7,6 +7,7 @@ use witty_protocol::{GitPageView, GitSnapshot, TabContentView, TabId, TerminalId
 use super::super::context::{self, Group};
 use super::super::icons::Icon;
 use super::{Action, ChromeColors, row};
+use crate::menus::opens_at_top;
 use crate::mirror::Mirror;
 
 mod references;
@@ -114,51 +115,51 @@ impl Navigation<'_> {
             .show(|ui| {
                 ui.set_width(260.0_f32.min(ui.ctx().content_rect().width() - 24.0));
                 ui.set_max_height(height);
-                ScrollArea::vertical()
+                let menu = ScrollArea::vertical()
                     .id_salt("git-more")
-                    .max_height(height)
-                    .show(ui, |ui| {
-                        if self.page == GitPageView::Browser {
-                            super::toolbar::more_actions(ui, self.data, &mut action);
-                            return;
-                        }
-                        if wide {
-                            if ui
-                                .button(if state.visible {
-                                    "Hide Navigation"
-                                } else {
-                                    "Show Navigation"
-                                })
-                                .clicked()
-                            {
-                                state.visible = !state.visible;
-                                ui.close();
-                            }
-                        } else {
-                            let was = (state.terminals, state.hosting);
-                            // Leave space for commands even in a repository with many refs.
-                            action = ui
-                                .scope(|ui| {
-                                    ui.set_max_height((height * 0.45).clamp(248., 360.));
-                                    self.draw(ui, state)
-                                })
-                                .inner;
-                            if was != (state.terminals, state.hosting) {
-                                ui.close();
-                            }
-                            ui.separator();
-                        }
-                        if let Some(t) = self.source()
-                            && ui.button("Go to Terminal").clicked()
-                        {
-                            action = Some(Action::Focus(t));
-                        }
+                    .max_height(height);
+                opens_at_top(ui, menu).show(ui, |ui| {
+                    if self.page == GitPageView::Browser {
                         super::toolbar::more_actions(ui, self.data, &mut action);
-                        action = self
-                            .state
-                            .tools(ui, self.commands, blocked)
-                            .or(action.take());
-                    });
+                        return;
+                    }
+                    if wide {
+                        if ui
+                            .button(if state.visible {
+                                "Hide Navigation"
+                            } else {
+                                "Show Navigation"
+                            })
+                            .clicked()
+                        {
+                            state.visible = !state.visible;
+                            ui.close();
+                        }
+                    } else {
+                        let was = (state.terminals, state.hosting);
+                        // Leave space for commands even in a repository with many refs.
+                        action = ui
+                            .scope(|ui| {
+                                ui.set_max_height((height * 0.45).clamp(248., 360.));
+                                self.draw(ui, state)
+                            })
+                            .inner;
+                        if was != (state.terminals, state.hosting) {
+                            ui.close();
+                        }
+                        ui.separator();
+                    }
+                    if let Some(t) = self.source()
+                        && ui.button("Go to Terminal").clicked()
+                    {
+                        action = Some(Action::Focus(t));
+                    }
+                    super::toolbar::more_actions(ui, self.data, &mut action);
+                    action = self
+                        .state
+                        .tools(ui, self.commands, blocked)
+                        .or(action.take());
+                });
                 if action.is_some() {
                     ui.close();
                 }

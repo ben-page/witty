@@ -3,6 +3,7 @@
 use super::{ChromeColors, Input, history};
 use crate::chrome;
 use crate::hover::Hover as _;
+use crate::menus::opens_at_top;
 use egui::{Button, Popup, PopupCloseBehavior, ScrollArea, TextEdit, Ui, vec2};
 use witty_protocol::{GitRefKind, GitReference};
 
@@ -145,53 +146,49 @@ impl Picker {
         let mut action = None;
         let current = input.page.and_then(|p| p.request.at.as_ref());
         let height = (ui.ctx().content_rect().height() - 180.0).clamp(76.0, 300.0);
-        ScrollArea::vertical().max_height(height).show_rows(
-            ui,
-            28.0,
-            indices.len(),
-            |ui, range| {
-                for &i in &indices[range] {
-                    let Some(r) = refs.get(i) else {
-                        continue;
-                    };
-                    let Some(id) = r.oid.as_ref() else {
-                        continue;
-                    };
-                    let pinned = self.pinned(r).is_some();
-                    let kind = match r.kind {
-                        GitRefKind::Branch => "Branch",
-                        GitRefKind::Remote | GitRefKind::RemoteBranch => "Remote",
-                        GitRefKind::Tag => "Tag",
-                        GitRefKind::Stash => "Stash",
-                    };
-                    ui.horizontal(|ui| {
-                        let label = if pinned { "Unpin" } else { "Pin" };
-                        if ui
-                            .add_enabled(
-                                pinned || self.pins.len() < MAX_PINS,
-                                Button::new(label).small(),
-                            )
-                            .clicked()
-                        {
-                            pin = Some(r);
-                        }
-                        ui.colored_label(c.dim, kind);
-                        let button =
-                            Button::selectable(current == Some(id), r.name.as_str()).truncate();
-                        if ui
-                            .add_sized(vec2(ui.available_width(), 28.0), button)
-                            .hover_text(format!("{}\n{id}", r.name))
-                            .clicked()
-                        {
-                            let mut q = input.request();
-                            q.at = Some(id.clone());
-                            q.offset = 0;
-                            action = Some(q);
-                        }
-                    });
-                }
-            },
-        );
+        let area = ScrollArea::vertical().max_height(height);
+        opens_at_top(ui, area).show_rows(ui, 28.0, indices.len(), |ui, range| {
+            for &i in &indices[range] {
+                let Some(r) = refs.get(i) else {
+                    continue;
+                };
+                let Some(id) = r.oid.as_ref() else {
+                    continue;
+                };
+                let pinned = self.pinned(r).is_some();
+                let kind = match r.kind {
+                    GitRefKind::Branch => "Branch",
+                    GitRefKind::Remote | GitRefKind::RemoteBranch => "Remote",
+                    GitRefKind::Tag => "Tag",
+                    GitRefKind::Stash => "Stash",
+                };
+                ui.horizontal(|ui| {
+                    let label = if pinned { "Unpin" } else { "Pin" };
+                    if ui
+                        .add_enabled(
+                            pinned || self.pins.len() < MAX_PINS,
+                            Button::new(label).small(),
+                        )
+                        .clicked()
+                    {
+                        pin = Some(r);
+                    }
+                    ui.colored_label(c.dim, kind);
+                    let button =
+                        Button::selectable(current == Some(id), r.name.as_str()).truncate();
+                    if ui
+                        .add_sized(vec2(ui.available_width(), 28.0), button)
+                        .hover_text(format!("{}\n{id}", r.name))
+                        .clicked()
+                    {
+                        let mut q = input.request();
+                        q.at = Some(id.clone());
+                        q.offset = 0;
+                        action = Some(q);
+                    }
+                });
+            }
+        });
         if let Some(r) = pin {
             self.toggle(r);
         }

@@ -45,7 +45,11 @@ pub(super) fn menu(
             .map_or_else(|| window.center(), beside)
     });
     let mut picked = None;
+    // Every row's menu is this one area, which egui would keep at the size and the scroll of the last one: a new menu
+    // is sized unseen first, as egui does for a popup.
+    let opens = m.fresh() && ctx.current_pass_index() == 0;
     let resp = egui::Area::new(row_menu_id())
+        .sizing_pass(opens)
         .order(Order::Foreground)
         .layout(egui::Layout::top_down_justified(egui::Align::Min))
         .fixed_pos(at)
@@ -66,25 +70,26 @@ pub(super) fn menu(
                 // Keyboard selection should look like a hovered command.
                 ui.visuals_mut().selection.bg_fill = colors.menu_hover;
                 ui.visuals_mut().selection.stroke = ui.visuals().widgets.hovered.fg_stroke;
-                egui::ScrollArea::vertical()
+                let entries = egui::ScrollArea::vertical()
                     .id_salt("witty-overview-row-menu-entries")
                     .max_height(height)
                     .auto_shrink([true, true])
-                    .min_scrolled_height(0.0)
-                    .show(ui, |ui| {
-                        for (i, label) in m.labels().iter().enumerate() {
-                            let resp = ui.selectable_label(i == m.highlight(), label.as_str());
-                            if resp.clicked() {
-                                picked = Some(i);
-                            }
-                            if let Some(whole) = m.whole_label(i) {
-                                whole_tooltip(&resp, whole, || Some(whole.into()));
-                            }
-                            if m.follow() && i == m.highlight() {
-                                resp.scroll_to_me(None);
-                            }
+                    .min_scrolled_height(0.0);
+                // A new menu is on its first entry.
+                crate::menus::opens_at_top(ui, entries).show(ui, |ui| {
+                    for (i, label) in m.labels().iter().enumerate() {
+                        let resp = ui.selectable_label(i == m.highlight(), label.as_str());
+                        if resp.clicked() {
+                            picked = Some(i);
                         }
-                    });
+                        if let Some(whole) = m.whole_label(i) {
+                            whole_tooltip(&resp, whole, || Some(whole.into()));
+                        }
+                        if m.follow() && i == m.highlight() {
+                            resp.scroll_to_me(None);
+                        }
+                    }
+                });
             });
         });
     MenuFeedback {

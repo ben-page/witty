@@ -4,6 +4,7 @@
 use super::{ChromeColors, Name};
 use crate::chrome;
 use crate::hover::Hover as _;
+use crate::menus::opens_at_top;
 use egui::{Button, Popup, PopupCloseBehavior, ScrollArea, TextEdit, Ui, vec2};
 use std::collections::BTreeMap;
 use witty_core::git::manage::valid_name;
@@ -144,26 +145,22 @@ impl Picker {
                     ui.weak("No matching names");
                 }
                 let height = (ui.ctx().content_rect().height() * 0.4).clamp(72.0, 300.0);
-                ScrollArea::vertical().max_height(height).show_rows(
-                    ui,
-                    24.0,
-                    rows.len(),
-                    |ui, range| {
-                        for &i in &rows[range] {
-                            let Some(name) = values.get(i) else { continue };
-                            let item = Button::selectable(current == name.as_str(), name.as_str())
-                                .truncate();
-                            if ui
-                                .add_sized(vec2(ui.available_width(), 24.0), item)
-                                .hover_text(name.as_str())
-                                .clicked()
-                            {
-                                result = Some(name.clone());
-                                ui.close();
-                            }
+                let area = ScrollArea::vertical().max_height(height);
+                opens_at_top(ui, area).show_rows(ui, 24.0, rows.len(), |ui, range| {
+                    for &i in &rows[range] {
+                        let Some(name) = values.get(i) else { continue };
+                        let item =
+                            Button::selectable(current == name.as_str(), name.as_str()).truncate();
+                        if ui
+                            .add_sized(vec2(ui.available_width(), 24.0), item)
+                            .hover_text(name.as_str())
+                            .clicked()
+                        {
+                            result = Some(name.clone());
+                            ui.close();
                         }
-                    },
-                );
+                    }
+                });
             });
         if result.is_some() {
             *self = Self::default();
