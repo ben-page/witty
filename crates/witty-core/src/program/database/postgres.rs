@@ -1,7 +1,7 @@
 //! psql (PostgreSQL 18) and pgcli (4.8), which take the same names and connection texts.
 
-use super::Session;
 use super::options::{Arg, Args, Opt, Takes, by_name};
+use super::{Session, is_host, is_name, is_path, is_port, is_user};
 
 /// psql's options (`src/bin/psql/startup.c`), and `--cluster` of Debian's wrapper.
 const PSQL: &[Opt] = &[
@@ -39,7 +39,7 @@ const PSQL: &[Opt] = &[
     Opt(None, "variable", Takes::Value),
     Opt(Some('V'), "version", Takes::Nothing),
     Opt(Some('w'), "no-password", Takes::Nothing),
-    Opt(Some('W'), "password", Takes::Nothing),
+    Opt(Some('W'), "password", Takes::Alone),
     Opt(Some('x'), "expanded", Takes::Nothing),
     Opt(Some('X'), "no-psqlrc", Takes::Nothing),
 ];
@@ -60,7 +60,7 @@ const PGCLI: &[Opt] = &[
     Opt(None, "list-dsn", Takes::Nothing),
     Opt(None, "log-file", Takes::Value),
     Opt(Some('w'), "no-password", Takes::Nothing),
-    Opt(Some('W'), "password", Takes::Nothing),
+    Opt(Some('W'), "password", Takes::Alone),
     Opt(None, "pgclirc", Takes::Value),
     Opt(None, "ping", Takes::Nothing),
     Opt(Some('p'), "port", Takes::Value),
@@ -90,7 +90,8 @@ pub(super) fn pgcli(args: &[String]) -> Option<Session> {
 
 fn session(table: &'static [Opt], args: &[String]) -> Option<Session> {
     let mut session = Session::default();
-    let (mut host, mut dbname, mut user) = (None, None, false);
+    let (mut host, mut dbname) = (None, None);
+    let (mut user, mut password) = (false, false);
     let mut words = Vec::new();
     for arg in Args::new(table, by_name, args) {
         match arg {
@@ -98,7 +99,16 @@ fn session(table: &'static [Opt], args: &[String]) -> Option<Session> {
             Arg::Option("command" | "file" | "list" | "ping", _) => session.one_shot = true,
             Arg::Option("host", value) => host = value,
             Arg::Option("dbname", value) => dbname = value,
-            Arg::Option("user" | "username", _) => user = true,
+            Arg::Option("user" | "username", value) => {
+                user = true;
+                session.unclear |= !is_user(value.unwrap_or_default());
+            }
+            Arg::Option("port", value) => session.unclear |= !is_port(value.unwrap_or_default()),
+            // It only asks for the password. Anything attached is one.
+            Arg::Option("password", attached) => {
+                password = true;
+                session.unclear |= attached.is_some();
+            }
             // It names a connection in pgcli's configuration.
             Arg::Option("dsn", _) | Arg::Unknown => session.unclear = true,
             Arg::Option(..) => {}
@@ -108,14 +118,19 @@ fn session(table: &'static [Opt], args: &[String]) -> Option<Session> {
     // The words are the database and the user that no option gives. One too many is a mistake: it can be a password
     // after `-W`, which takes none, and then the word before or after it isn't the database either.
     session.unclear |= words.len() + usize::from(dbname.is_some()) + usize::from(user) > 2;
-    session.host = host.and_then(network_host);
+    session.unclear |= password && words.len() > 1;
+    set_host(&mut session, host.unwrap_or_default());
     let Some(text) = dbname.or(words.first().copied()) else {
         return Some(session);
     };
+    // The word beside the database is the user. Beside a URL or a connection text, which name their own, it is the rest
+    // of one that has a space in it.
+    let mut beside = words.iter().skip(usize::from(dbname.is_none()));
+    session.unclear |= !beside.all(|word| is_user(word) && is_name(text));
     if let Some(connection) = Connection::read(text) {
-        session.database = connection.database;
+        session.set_database(&connection.database.unwrap_or_default());
         if let Some(theirs) = connection.host {
-            session.host = network_host(&theirs);
+            set_host(&mut session, &theirs);
         }
     } else {
         session.unclear = true;
@@ -123,9 +138,17 @@ fn session(table: &'static [Opt], args: &[String]) -> Option<Session> {
     Some(session)
 }
 
-/// `host`, unless it is the folder of a socket on this machine.
-fn network_host(host: &str) -> Option<String> {
-    (!host.starts_with('/')).then(|| host.to_owned())
+/// Takes `text` for the host. It can be several with commas between them, or the folder of a socket on this machine.
+fn set_host(session: &mut Session, text: &str) {
+    let folder = text.starts_with('/');
+    let clear = text.is_empty()
+        || if folder {
+            is_path(text)
+        } else {
+            text.split(',').all(is_host)
+        };
+    session.unclear |= !clear;
+    session.host = (clear && !folder && !text.is_empty()).then(|| text.to_owned());
 }
 
 /// What a database argument names: a database, or a connection of its own.
@@ -153,31 +176,34 @@ impl Connection {
         })
     }
 
-    /// `[user[:password]@][host[:port],...][/database][?name=value&...]`.
+    /// `[user[:password]@][host[:port],...][/database][?name=value&...]`, and nothing that only resembles it: with a
+    /// wrong separator, or one in the password that isn't escaped, a part of the password stands where a name belongs.
     fn url(text: &str) -> Option<Self> {
-        let rest = match text.find(['@', '/']) {
-            Some(at) if text[at..].starts_with('@') => {
-                if has_parameters(&text[..at]) {
-                    return None;
-                }
-                &text[at + 1..]
-            }
-            _ => text,
-        };
-        // A password with an unescaped `@` or `/` ends too early, and its rest would be read as a host or a database.
-        // It still has the real `@` after it.
-        if rest.contains('@') || rest.contains(char::is_whitespace) {
+        if !text
+            .chars()
+            .all(|c| c.is_alphanumeric() || IN_URL.contains(c))
+        {
+            return None;
+        }
+        let (user, rest) = text.split_once('@').unwrap_or(("", text));
+        if rest.contains('@') || !is_login(user) {
             return None;
         }
         let (address, query) = rest.split_once('?').unwrap_or((rest, ""));
         let (hosts, database) = address.split_once('/').unwrap_or((address, ""));
         let hosts: Vec<&str> = hosts.split(',').map(without_port).collect::<Option<_>>()?;
         let mut names = Names::default();
-        names.set("host", decode(&hosts.join(","))?);
+        let hosts = hosts.join(",");
+        let host = decode(&hosts)?;
+        // Only the folder of a socket needs escapes here.
+        if host != hosts && !host.starts_with('/') {
+            return None;
+        }
+        names.set("host", host);
         names.set("dbname", decode(database)?);
         for pair in query.split('&').filter(|pair| !pair.is_empty()) {
             let (name, value) = pair.split_once('=')?;
-            if value.contains('=') {
+            if value.contains('=') || !is_parameter(name) {
                 return None;
             }
             names.set(name, decode(value)?);
@@ -192,7 +218,7 @@ impl Connection {
         while !rest.is_empty() {
             let (name, after) = rest.split_once('=')?;
             let name = name.trim_end_matches(is_space);
-            if name.is_empty() || !name.chars().all(|c| c.is_ascii_lowercase() || c == '_') {
+            if !is_parameter(name) {
                 return None;
             }
             let after = after.trim_start_matches(is_space);
@@ -216,21 +242,28 @@ impl Connection {
     }
 }
 
+/// Whether `name` is spelled like the name of a parameter. An address and most passwords aren't.
+fn is_parameter(name: &str) -> bool {
+    !name.is_empty() && name.chars().all(|c| c.is_ascii_lowercase() || c == '_')
+}
+
 /// What C's `isspace` takes for white space. With any other, libpq goes on reading the same value, which can be a
 /// password.
 fn is_space(c: char) -> bool {
     matches!(c, ' ' | '\t'..='\r')
 }
 
-/// Whether `text`, which stands before the first `@` of a URL, is an address with parameters after it rather than a
-/// user and a password. The `@` is then part of a parameter, such as a password, and what follows it is no host.
-fn has_parameters(text: &str) -> bool {
-    text.split_once(['?', '#', '&', ';'])
-        .is_some_and(|(address, after)| {
-            after.contains('=')
-                || address.starts_with('[')
-                || address.split(',').all(|host| without_port(host).is_some())
-        })
+/// What a URL can hold besides letters and digits. libpq gives `#` no meaning, so it isn't here.
+const IN_URL: &str = "-._~!$&'()*+,;=:@/?[]%";
+
+/// Whether `text`, which stands before the `@` of a URL, is `user[:password]`. When it can also be an address with
+/// parameters, the `@` belongs to one of them, such as a password, and no host follows it. Those have a `=`, so a
+/// password with one counts as such a parameter.
+fn is_login(text: &str) -> bool {
+    let (user, password) = text.split_once(':').unwrap_or((text, ""));
+    let user = decode(user).is_some_and(|user| user.is_empty() || is_name(&user));
+    let escaped = !password.contains([':', '/', '?', '[', ']']);
+    user && escaped && decode(password).is_some_and(|password| !password.contains('='))
 }
 
 /// The parameters of a connection that name its server or its database. Any other is dropped at once.
@@ -276,7 +309,7 @@ fn without_port(text: &str) -> Option<&str> {
         },
     };
     let port = port?;
-    (port.is_empty() || port.parse::<u16>().is_ok()).then_some(host)
+    (port.is_empty() || is_port(port)).then_some(host)
 }
 
 /// `text` with its `%XX` read, or `None` when one is broken or the result isn't text.

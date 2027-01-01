@@ -1,7 +1,7 @@
 //! sqlcmd for SQL Server: Microsoft's ODBC program and the one in Go (1.11), which takes nearly the same options.
 
-use super::Session;
 use super::options::{Arg, Args, Opt, Takes, by_name};
+use super::{Session, is_name, is_port};
 
 /// The options of both: the ODBC one has only the letters. Go's can take the next argument for a value that the ODBC
 /// one has attached.
@@ -85,28 +85,27 @@ pub(super) fn session(args: &[String]) -> Option<Session> {
         _ => {}
     }
     let mut session = Session::default();
-    let mut data_source = false;
+    let (mut address, mut data_source) = ("", false);
     for arg in Args::new(OPTIONS, by_name, args) {
         match arg {
             Arg::Option("help" | "version" | "list-servers", _) => return None,
             Arg::Option("query" | "input-file" | "change-password-exit", _) => {
                 session.one_shot = true;
             }
-            Arg::Option("server", value) => {
-                let host = value.map_or(Some(""), server);
-                session.unclear |= host.is_none();
-                session.host = host.map(str::to_owned);
-            }
-            Arg::Option("database-name", value) => session.database = value.map(str::to_owned),
+            Arg::Option("server", value) => address = value.unwrap_or_default(),
+            Arg::Option("database-name", value) => session.set_database(value.unwrap_or_default()),
             Arg::Option("data-source", _) => data_source = true,
             Arg::Option(..) => {}
             // It takes no words, so this is the rest of something.
             Arg::Word(_) | Arg::Unknown => session.unclear = true,
         }
     }
-    if data_source {
-        // The server is the name of an entry in the ODBC configuration.
-        session.host = None;
+    // With a data source, the server is the name of an entry in the ODBC configuration.
+    if !data_source {
+        match server(address) {
+            Some(host) => session.set_host(host),
+            None => session.unclear = true,
+        }
     }
     Some(session)
 }
@@ -120,7 +119,7 @@ fn query(args: &[String]) -> Option<Session> {
             Arg::Option("query" | "text", _) => session.one_shot = true,
             // After an unknown option it can be that one's value.
             Arg::Word(_) => session.one_shot |= !session.unclear,
-            Arg::Option("database", value) => session.database = value.map(str::to_owned),
+            Arg::Option("database", value) => session.set_database(value.unwrap_or_default()),
             Arg::Option(..) => {}
             Arg::Unknown => session.unclear = true,
         }
@@ -141,16 +140,16 @@ fn server(text: &str) -> Option<&str> {
         }
         _ => text,
     };
-    let (host, name) = if let Some(path) = address.strip_prefix(r"\\") {
+    let (host, names) = if let Some(path) = address.strip_prefix(r"\\") {
         path.split_once('\\')?
     } else {
         let (name, port) = address.split_once(',').unwrap_or((address, "0"));
-        port.trim().parse::<u16>().ok()?;
+        if !is_port(port.trim()) {
+            return None;
+        }
         name.split_once('\\').unwrap_or((name, ""))
     };
-    let named = name
-        .chars()
-        .all(|c| c.is_alphanumeric() || r"\$#_.-".contains(c));
+    let clear = names.is_empty() || names.split('\\').all(is_name);
     let local = matches!(host, "." | "(local)");
-    named.then_some(if local { "" } else { host })
+    clear.then_some(if local { "" } else { host })
 }

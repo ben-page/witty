@@ -1,6 +1,6 @@
 //! sqlite3 (3.55). Its options have one dash or two, a whole name, and their values in the next arguments.
 
-use super::{Session, starts_with_dash};
+use super::{Session, is_path};
 
 /// The options without a value (`src/shell.c.in`), but for those that change what [`session`] answers.
 const FLAGS: [&str; 43] = [
@@ -50,8 +50,7 @@ const FLAGS: [&str; 43] = [
 ];
 
 /// The options with one value.
-const VALUES: [&str; 15] = [
-    "cmd",
+const VALUES: [&str; 14] = [
     "cmdline-edit",
     "escape",
     "heap",
@@ -75,12 +74,15 @@ const PAIRS: [&str; 2] = ["lookaside", "pagecache"];
 pub(super) fn session(args: &[String]) -> Option<Session> {
     let mut session = Session::default();
     let mut args = args.iter();
-    let (mut only_words, mut unknown) = (false, false);
+    let (mut only_words, mut unknown, mut commands) = (false, false, false);
+    let (mut words, mut found) = (0, false);
     while let Some(arg) = args.next() {
         let Some(name) = arg.strip_prefix('-').filter(|_| !only_words) else {
             // The first argument that can be a database is it. The others are commands to run.
-            if session.database.is_none() && !runs(arg) {
-                session.database = Some(file_name(arg).to_owned());
+            words += 1;
+            if !found && !runs(arg) {
+                found = true;
+                session.database = file_name(arg).map(str::to_owned);
             } else {
                 // After an unknown option it can be that one's value, or the database.
                 session.one_shot |= !unknown;
@@ -100,6 +102,10 @@ pub(super) fn session(args: &[String]) -> Option<Session> {
                 break;
             }
             _ if FLAGS.contains(&name) => {}
+            "cmd" => {
+                args.next();
+                commands = true;
+            }
             _ if VALUES.contains(&name) => {
                 args.next();
             }
@@ -109,7 +115,8 @@ pub(super) fn session(args: &[String]) -> Option<Session> {
             _ => unknown = true,
         }
     }
-    session.unclear |= unknown;
+    // Beside a `-cmd`, more words can be the rest of its command, which then lacks its quotes.
+    session.unclear |= unknown || commands && words > 1;
     Some(session)
 }
 
@@ -131,48 +138,19 @@ fn runs(arg: &str) -> bool {
     command || script
 }
 
-/// Characters that SQL and URLs have, and hardly any path.
-const NOT_IN_A_PATH: [char; 11] = ['?', '#', '&', ';', ':', '%', '*', '\'', '"', '`', '\\'];
+/// How a database's file is usually called.
+const ENDINGS: [&str; 4] = [".db", ".db3", ".sqlite", ".sqlite3"];
 
-/// The words an SQL statement starts with.
-const STATEMENTS: [&str; 19] = [
-    "alter",
-    "analyze",
-    "attach",
-    "begin",
-    "create",
-    "delete",
-    "detach",
-    "drop",
-    "explain",
-    "insert",
-    "pragma",
-    "reindex",
-    "release",
-    "replace",
-    "savepoint",
-    "select",
-    "update",
-    "vacuum",
-    "with",
-];
-
-/// The file's own name in a path or a `file:` URL, whose parameters can hold a key. Empty when the whole of it can be
-/// something else, such as SQL or another URL: its last part can then be a key.
-fn file_name(arg: &str) -> &str {
+/// The file's own name in a path or a `file:` URL, whose parameters can hold a key. `None` when the path as a whole isn't
+/// plainly one: its last part can then be a key. SQL can look like a path with spaces, but doesn't end like one.
+fn file_name(arg: &str) -> Option<&str> {
     let path = match arg.strip_prefix("file:") {
         Some(url) => url.split(['?', '#']).next().unwrap_or_default(),
         None => arg,
     };
-    let statement = path
-        .split_once(char::is_whitespace)
-        .is_some_and(|(word, rest)| {
-            rest.contains('=')
-                || STATEMENTS
-                    .iter()
-                    .any(|known| word.eq_ignore_ascii_case(known))
-        });
-    let plain = !statement && !starts_with_dash(path) && !path.contains(NOT_IN_A_PATH);
-    let name = path.rsplit('/').next().unwrap_or_default();
-    if plain { name } else { "" }
+    let ends_so = || ENDINGS.iter().any(|ending| path.ends_with(ending));
+    let plain = is_path(path) && (!path.contains(' ') || ends_so());
+    path.rsplit('/')
+        .next()
+        .filter(|name| plain && !name.is_empty())
 }

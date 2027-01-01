@@ -1,13 +1,16 @@
 //! Database clients: the server and the database a command line names, and whether it leaves an interactive prompt.
 //!
-//! Command lines of these clients can hold a password. Each client's reader takes out the host and the database and
-//! nothing else, and a name with a character that only a misread address would have is no place at all.
+//! Command lines of these clients can hold a password, and one with a mistake in it can have the password where a name
+//! belongs. So each client's reader takes out the host and the database and nothing else, it takes them only from a text
+//! that has the expected form as a whole, and a name counts only when it is plainly one.
 
 use std::net::IpAddr;
+use std::sync::LazyLock;
+
+use regex_automata::hybrid::dfa::DFA;
+use regex_automata::{Anchored, Input};
 
 use super::{ForegroundCommand, Place, ProgramFact, ProgramProvider, Prompt};
-use crate::activation_token::is_format;
-use crate::git::label_control;
 
 mod mysql;
 mod options;
@@ -54,70 +57,86 @@ impl ProgramProvider for DatabaseProvider {
     }
 }
 
-/// What a command line names, as it stands there. It has no `Debug`, because nothing has checked the names yet.
+/// What a command line names. It holds only names that can be shown.
 #[derive(Default)]
 struct Session {
     host: Option<String>,
     database: Option<String>,
-    /// Something can't be read, so the names may be something else.
+    /// Something is no name, or can't be read, so the names may be something else.
     unclear: bool,
     /// It ends by itself, or reads no commands from a user.
     one_shot: bool,
 }
 
 impl Session {
-    /// The place, if all it names can be shown.
+    /// Takes `text` for the host. Empty for this machine.
+    fn set_host(&mut self, text: &str) {
+        self.unclear |= !text.is_empty() && !is_host(text);
+        self.host = (!self.unclear && !text.is_empty()).then(|| text.to_owned());
+    }
+
+    /// Takes `text` for the database. Empty for the client's own choice.
+    fn set_database(&mut self, text: &str) {
+        self.unclear |= !text.is_empty() && !is_name(text);
+        self.database = (!self.unclear && !text.is_empty()).then(|| text.to_owned());
+    }
+
+    /// The place, if anything is named and all of it is clear.
     fn place(self, program: &str) -> Option<Place> {
-        let named = |name: Option<String>| name.filter(|name| !name.is_empty());
-        let (host, database) = (named(self.host), named(self.database));
-        let shown = !self.unclear
-            && (host.is_some() || database.is_some())
-            && host.as_deref().is_none_or(is_host)
-            && database.as_deref().is_none_or(is_database);
-        shown.then(|| Place::Database {
+        let named = self.host.is_some() || self.database.is_some();
+        (named && !self.unclear).then(|| Place::Database {
             program: program.to_owned(),
-            host,
-            database,
+            host: self.host,
+            database: self.database,
         })
     }
 }
 
-/// Whether `text` is a host name, an address, or several names with commas between them, and so no part of a longer
-/// connection text.
-fn is_host(text: &str) -> bool {
-    text.parse::<IpAddr>().is_ok()
-        || !starts_with_dash(text)
-            && text
-                .chars()
-                .all(|c| !is_unseen(c) && (c.is_alphanumeric() || "-._,".contains(c)))
+/// Whether `text` is plainly a name: letters and digits of any script, and the punctuation that real names have and that
+/// separates nothing in a URL, a connection text or SQL. White space isn't among it: what follows it can be a password.
+/// Nor does it start with a dash, as `-pPASSWORD` does.
+fn is_name(text: &str) -> bool {
+    let ascii = |c: char| c.is_ascii_alphanumeric() || "_-.$+".contains(c);
+    text.starts_with(|c: char| c.is_alphanumeric() || "_.".contains(c))
+        && text.chars().all(|c| !c.is_ascii() || ascii(c))
+        && (text.is_ascii() || has_only_letters(text))
 }
 
-/// Whether `text` can be shown as the name of a database: no character that can't be seen, and none that separates the
-/// parts of a URL or a connection text, because a part next to it could be a password.
-fn is_database(text: &str) -> bool {
-    !starts_with_dash(text)
-        && !text
-            .chars()
-            .any(|c| is_unseen(c) || r"@:/\?&=;%".contains(c))
-}
+/// Letters, digits and the marks on them, beside anything in ASCII. Left out are those that can't be seen: what Unicode
+/// lets a font ignore, such as fillers and variation selectors, and the three blank ones that it doesn't. The long vowel
+/// mark is on the key of `-` on a Japanese keyboard, so after ASCII it is a mistyped dash.
+const LETTERS: &str = r"(?x)
+    (?: \p{ASCII}
+      | [\p{Alphabetic}\p{M}\p{N}--[\p{Default_Ignorable_Code_Point}\x{13441}\x{13442}\x{16FE4}\p{ASCII}ーｰ]] [ーｰ]*
+    )+ \z";
 
-/// Whether `text` starts like an option, also with a dash that a web page or an editor has put in place of `-`. It can
-/// then be `-pPASSWORD`.
-fn starts_with_dash(text: &str) -> bool {
-    text.starts_with(|c| {
-        matches!(
-            c,
-            '-' | '\u{2010}'..='\u{2015}' | '\u{2212}' | '\u{fe58}' | '\u{fe63}' | '\u{ff0d}'
-        )
+/// Whether all of `text` is [`LETTERS`]. `std` has no test for marks.
+fn has_only_letters(text: &str) -> bool {
+    static MATCHER: LazyLock<Option<DFA>> = LazyLock::new(|| DFA::new(LETTERS).ok());
+    MATCHER.as_ref().is_some_and(|letters| {
+        let input = Input::new(text).anchored(Anchored::Yes);
+        let end = letters.try_search_fwd(&mut letters.create_cache(), &input);
+        matches!(end, Ok(Some(_)))
     })
 }
 
-/// Whether `c` is a control or format character, or a letter without a shape, so that a name with it reads as another.
-fn is_unseen(c: char) -> bool {
-    label_control(c)
-        || is_format(c)
-        || matches!(
-            c,
-            '\u{34f}' | '\u{115f}' | '\u{1160}' | '\u{3164}' | '\u{ffa0}'
-        )
+/// Whether `text` is plainly a host: a name or an address.
+fn is_host(text: &str) -> bool {
+    text.parse::<IpAddr>().is_ok() || is_name(text)
+}
+
+/// Whether `text` is plainly a path. Its folders and its file can have spaces between the words of their names.
+fn is_path(text: &str) -> bool {
+    text.split('/')
+        .all(|part| part.is_empty() || part.split(' ').all(is_name))
+}
+
+/// Whether `text` is the number of a port.
+fn is_port(text: &str) -> bool {
+    text.parse::<u16>().is_ok()
+}
+
+/// Whether `text` is plainly a user, which can have a domain after an `@`.
+fn is_user(text: &str) -> bool {
+    text.split('@').all(is_name)
 }

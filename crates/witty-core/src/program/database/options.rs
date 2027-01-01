@@ -7,6 +7,9 @@ use std::slice::Iter;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Takes {
     Nothing,
+    /// No value either, but what is attached to it is handed over as well as read as more options: it can be one that the
+    /// user thought it takes.
+    Alone,
     /// A value, attached or as the next argument.
     Value,
     /// A value only when it is attached.
@@ -71,7 +74,7 @@ impl<'a> Args<'a> {
         let follows = |arg: &&String| !arg.starts_with('-');
         let next = match takes {
             Takes::Nothing => return None,
-            Takes::Attached => return attached,
+            Takes::Alone | Takes::Attached => return attached,
             _ if attached.is_some() => None,
             Takes::Value | Takes::Many => self.rest.next(),
             Takes::Maybe => self.rest.next_if(follows),
@@ -90,7 +93,7 @@ impl<'a> Args<'a> {
         let Some(Opt(_, name, takes)) = self.table.iter().find(|opt| opt.0 == Some(letter)) else {
             return Some(Arg::Unknown);
         };
-        if *takes == Takes::Nothing {
+        if matches!(takes, Takes::Nothing | Takes::Alone) {
             self.letters = after;
         }
         let attached = (!after.is_empty()).then_some(after);

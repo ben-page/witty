@@ -41,6 +41,13 @@ fn mysql_options() {
         // A value that is optional is never the next argument.
         ("mysql --password staging", "staging", PROMPT),
         ("mysql --pager staging", "staging", PROMPT),
+        ("mysql --password= -D staging", "staging", PROMPT),
+        ("mysql --password= staging", "", PROMPT),
+        ("mysql -u 'root\u{a0}-p' staging", "", PROMPT),
+        ("mysql -P 3306-p staging", "", PROMPT),
+        ("mysql -h db-1,db-2 staging", "", PROMPT),
+        ("mysql -S /run/x.sock\u{2013}p staging", "", PROMPT),
+        ("mysql -h fe80::1 büro_2.$x", "büro_2.$x@fe80::1", PROMPT),
         ("mysql --ssl staging", "staging", PROMPT),
         (
             "mysql --skip-ssl --disable-pager staging",

@@ -161,21 +161,31 @@ const WITH_PASSWORD: &[(&str, &str, Option<Prompt>)] = &[
     ("psql 'postgres://db-1:5432#password=12@secret'", "", PROMPT),
     ("psql 'postgres://db-1&password=12@secret'", "", PROMPT),
     ("psql 'postgres://db-1;password=12@secret'", "", PROMPT),
-    (
-        "psql 'postgres://u:secret?12@db-1/staging'",
-        "staging@db-1",
-        PROMPT,
-    ),
-    (
-        "psql 'postgres://u:secret#12@db-1/staging'",
-        "staging@db-1",
-        PROMPT,
-    ),
+    ("psql 'postgres://u:secret?12@db-1/staging'", "", PROMPT),
+    ("psql 'postgres://u:secret#12@db-1/staging'", "", PROMPT),
     (
         "psql 'postgres://u:secret&12@db-1/staging'",
         "staging@db-1",
         PROMPT,
     ),
+    // So does an address with a wrong separator before its parameters, or an escaped one.
+    ("psql 'postgres://db-1 password=12@secret'", "", PROMPT),
+    ("psql 'postgres://db-1:5432 password=12@secret'", "", PROMPT),
+    ("psql 'postgres://db-1\u{a0}password=12@secret'", "", PROMPT),
+    ("psql postgres://db-1,password=12@secret", "", PROMPT),
+    ("psql postgres://db-1:5432,password=12@secret", "", PROMPT),
+    ("psql postgres://password=12@secret", "", PROMPT),
+    ("psql postgres://db-1%3Fpassword=12@secret", "", PROMPT),
+    ("psql postgres://db-1%3Fpassword%3D12@secret", "", PROMPT),
+    (
+        "psql postgres://db-1:5432%3Fpassword%3D12@secret",
+        "",
+        PROMPT,
+    ),
+    ("psql postgres://u:12@secret @db-1/staging", "", PROMPT),
+    ("psql postgres://u/secret @db-1/staging", "", PROMPT),
+    ("psql postgres://db-1:5432:password:12@secret", "", PROMPT),
+    ("psql 'postgres://db-1/staging#secret'", "", PROMPT),
     ("psql postgres://u:x@db-1/12%40secret", "", PROMPT),
     ("psql postgres://u:x@db-1/12%secret", "", PROMPT),
     ("psql postgres://u:x@db-1%3Asecret/staging", "", PROMPT),
@@ -239,7 +249,12 @@ const WITH_PASSWORD: &[(&str, &str, Option<Prompt>)] = &[
     // `-W` takes no value, so this is one argument too many.
     ("psql -U bob -W secret staging", "", PROMPT),
     ("psql -d staging -U bob -W secret", "", PROMPT),
-    ("psql --pass=secret staging", "staging", PROMPT),
+    ("psql --pass=secret staging", "", PROMPT),
+    ("psql -h db-1 -U bob -Wdsecret", "", PROMPT),
+    ("psql -Whsecret", "", PROMPT),
+    ("pgcli -h db-1 -u bob -Wdsecret", "", PROMPT),
+    ("pgcli -Whsecret", "", PROMPT),
+    ("psql -W secret staging", "", PROMPT),
     ("psql -Z secret staging", "", PROMPT),
     (
         "pgcli postgres://u:secret@db-1/staging",
@@ -286,6 +301,15 @@ const WITH_PASSWORD: &[(&str, &str, Option<Prompt>)] = &[
     ("mysql -h db-1 -u root \u{2013}psecret", "", PROMPT),
     ("mysql -h db-1 -u root \u{2014}psecret", "", PROMPT),
     ("mysql -h db-1 -u root \u{2212}psecret", "", PROMPT),
+    ("mysql -h db-1 -u root \u{2e3a}psecret", "", PROMPT),
+    ("mysql -h db-1 -u root \u{30fc}psecret", "", PROMPT),
+    ("mysql -h db-1 staging\u{30fc}psecret", "", PROMPT),
+    ("mysql -h db-1 'staging\u{a0}-psecret'", "", PROMPT),
+    ("mysql -h db-1 '\u{a0}-psecret'", "", PROMPT),
+    ("mysql -h db-1 '\u{a0}secret'", "", PROMPT),
+    ("mysql -h db-1 'staging -psecret'", "", PROMPT),
+    ("mysql -h db-1 --password= secret", "", PROMPT),
+    ("mysql -h db-1 -p= secret", "", PROMPT),
     ("mysql -h -psecret", "", PROMPT),
     ("mysql -h db-1 -D -psecret", "", PROMPT),
     ("mysql mysql://u:secret@db-1/staging", "", PROMPT),
@@ -338,6 +362,14 @@ const WITH_PASSWORD: &[(&str, &str, Option<Prompt>)] = &[
     ("sqlite3 -nonce secret app.db", "app.db", PROMPT),
     ("sqlite3 -key secret app.db", "", PROMPT),
     ("sqlite3 'app.db?key=12/secret'", "", PROMPT),
+    ("sqlite3 key=12/secret", "", PROMPT),
+    ("sqlite3 app.db,key=12/secret", "", PROMPT),
+    ("sqlite3 'app.db|key=12/secret'", "", PROMPT),
+    ("sqlite3 'app.db -key secret'", "", PROMPT),
+    ("sqlite3 ' pragma key 12/secret'", "", PROMPT),
+    ("sqlite3 'pragma key 12/secret'", "", PROMPT),
+    ("sqlite3 'values (12/secret)'", "", PROMPT),
+    ("sqlite3 -cmd pragma key=12/secret app.db", "", None),
     ("sqlite3 'app.db&key=12/secret'", "", PROMPT),
     ("sqlite3 'app.db#key=12/secret'", "", PROMPT),
     ("sqlite3 'app.db key=12/secret'", "", PROMPT),
@@ -421,6 +453,15 @@ fn a_name_that_cannot_be_shown_is_no_place() {
         ["mysql", "sta\u{3164}ging"],
         ["mysql", "-hdb\u{3164}1"],
         ["psql", "dbname=sta\u{feff}ging"],
+        ["mysql", "staging\u{fe0f}"],
+        ["mysql", "staging\u{180b}"],
+        ["mysql", "staging\u{e0100}"],
+        ["mysql", "sta\u{2800}ging"],
+        ["mysql", "sta\u{17b4}ging"],
+        ["mysql", "sta\u{13441}ging"],
+        ["mysql", "sta\u{13442}ging"],
+        ["mysql", "sta\u{16fe4}ging"],
+        ["mysql", "\u{301}staging"],
     ] {
         let fact = DatabaseProvider.recognise(&command(&argv));
         let expected = ProgramFact {
@@ -432,6 +473,26 @@ fn a_name_that_cannot_be_shown_is_no_place() {
         }
     }
     assert_eq!(shown, [""; 0]);
+}
+
+/// Letters of any script are, with the marks on them, also those that stand alone in a name from macOS.
+#[test]
+fn a_name_in_any_script_is_shown() {
+    for name in [
+        "b\u{fc}ro",
+        "bu\u{308}ro",
+        "\u{65e5}\u{672c}\u{8a9e}",
+        "\u{30c7}\u{30fc}\u{30bf}",
+        "\u{30c6}\u{3099}\u{30fc}\u{30bf}",
+        "\u{ff83}\u{ff9e}\u{ff70}\u{ff80}",
+        "\u{939}\u{93f}\u{928}\u{94d}\u{926}\u{940}",
+        "\u{645}\u{631}\u{62d}\u{628}\u{627}_\u{661}",
+    ] {
+        let place = DatabaseProvider
+            .recognise(&command(&["mysql", name]))
+            .and_then(|fact| fact.place);
+        assert_eq!(place.map(|p| p.label()).as_deref(), Some(name));
+    }
 }
 
 /// Only the arguments of a program with such a name are read.

@@ -1,7 +1,7 @@
 //! The `mysql` client of MySQL (26.10) and the `mariadb` one (15.2), which is also called `mysql`.
 
-use super::Session;
 use super::options::{Arg, Args, Opt, Takes, by_name};
+use super::{Session, is_path, is_port, is_user};
 
 /// The options of both (`client/mysql.cc`), and those read before them (`mysys/my_default`).
 const OPTIONS: &[Opt] = &[
@@ -161,7 +161,7 @@ const SWITCHED: &str = "switched";
 /// What a command line says.
 pub(super) fn session(args: &[String]) -> Option<Session> {
     let mut session = Session::default();
-    let (mut words, mut by_option) = (0, false);
+    let (mut words, mut by_option, mut blank) = (0, false, false);
     // The argument before this one is a password that the client has overwritten.
     let mut erased = false;
     for arg in Args::new(OPTIONS, find, args) {
@@ -169,21 +169,25 @@ pub(super) fn session(args: &[String]) -> Option<Session> {
         match arg {
             Arg::Option("help" | "version" | "print-defaults", _) => return None,
             Arg::Option("execute" | "batch", _) => session.one_shot = true,
-            Arg::Option("host", value) => session.host = value.map(str::to_owned),
+            Arg::Option("host", value) => session.set_host(value.unwrap_or_default()),
+            Arg::Option("user", value) => session.unclear |= !is_user(value.unwrap_or_default()),
+            Arg::Option("port", value) => session.unclear |= !is_port(value.unwrap_or_default()),
+            Arg::Option("socket", value) => session.unclear |= !is_path(value.unwrap_or_default()),
             Arg::Option("database", value) => {
                 by_option = true;
-                session.database = value.map(str::to_owned);
+                session.set_database(value.unwrap_or_default());
             }
             // The client fills its password argument with `x` and ends it after the first one, so that the rest stands
             // there as an argument of its own.
             Arg::Option("password" | "password1" | "password2" | "password3", value) => {
                 erased = value == Some("x");
+                blank |= value.is_some_and(|value| !value.contains(char::is_alphanumeric));
             }
             Arg::Option(..) => {}
             Arg::Word(word) if after_erased && word.chars().all(|c| c == 'x') => {}
             Arg::Word(word) => {
                 words += 1;
-                session.database = Some(word.to_owned());
+                session.set_database(word);
             }
             Arg::Unknown => session.unclear = true,
         }
@@ -191,6 +195,8 @@ pub(super) fn session(args: &[String]) -> Option<Session> {
     // It takes the last of an option and one word for the database, and stops at more words. Who has named the database
     // and adds a word most likely meant a password, after a `-p` that takes none there.
     session.unclear |= words + usize::from(by_option) > 1;
+    // So did one who wrote `--password= PASSWORD`.
+    session.unclear |= blank && words > 0;
     Some(session)
 }
 

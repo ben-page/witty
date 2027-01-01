@@ -23,6 +23,8 @@ fn sqlcmd_options() {
         ("sqlcmd -S (local) -d staging", "staging", PROMPT),
         (r"sqlcmd -S '.\X' -d staging", "staging", PROMPT),
         ("sqlcmd -S db-1:1433 -d staging", "", PROMPT),
+        ("sqlcmd -d 'my app'", "", PROMPT),
+        ("sqlcmd -D -S 'my source' -d staging", "staging", PROMPT),
         // With `-D`, `-S` names a data source, not a host.
         ("sqlcmd -D -S prod -d staging", "staging", PROMPT),
         ("sqlcmd -S db-1 -q 'select 1'", "db-1", PROMPT),
