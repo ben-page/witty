@@ -46,6 +46,7 @@ if (release.placeholder) {
     const list = new Intl.ListFormat('en', { type: 'disjunction' }).format(systems.passed);
     assert.deepEqual(elements(main, 'li').map(text), [
       list + ' or newer', 'A Wayland or X11 session', 'A Vulkan or OpenGL driver',
+      'For Git tabs, Git 2.45 or newer (Ubuntu 24.04 comes with 2.43)',
     ]);
   });
 

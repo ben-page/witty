@@ -13,8 +13,10 @@ mod review;
 pub mod rewrite;
 pub mod stage;
 pub mod trust;
+mod version;
 pub mod write;
 pub use review::{Comparison, DiffOptions, MAX_EXPANDED_PATCH, display_path};
+pub use version::Version;
 
 /// Maximum number of entries sent per status snapshot.
 pub const MAX_FILES: usize = 1024;
@@ -295,8 +297,10 @@ pub enum Data {
 /// Failures safe to report to a window. Never include child output or environment.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failure {
-    /// Missing executable.
+    /// Missing executable, or one that refuses an option.
     Unavailable,
+    /// The Git found is older than [`Version::REQUIRED`].
+    TooOld(Version),
     /// Missing, unsafe or inaccessible repository.
     Repository,
     /// The worktree or its Git directory has changed since approval.

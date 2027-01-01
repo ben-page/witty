@@ -186,6 +186,7 @@ impl From<Failure> for Problem {
                 Self::new("Git took too long to check the repository. Refresh before retrying.")
             }
             Failure::Unavailable => Self::new("Git is unavailable or lacks a required option."),
+            Failure::TooOld(found) => Self::new(found.too_old()),
             Failure::Trust => Self::new("Check permissions on the Witty state directory."),
             Failure::Busy => Self::new("Git is busy. Wait for the current operation to finish."),
             Failure::Read => {

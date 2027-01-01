@@ -1082,7 +1082,7 @@ Most refreshes read the branch directly from `HEAD`. A failed lookup leaves the 
 for a while.
 
 [Git tabs](#git-tabs) use additional local commands after approval. They need Git 2.45 or newer, the
-first with `--no-lazy-fetch`; with an older one the tab says that Git lacks required read options.
+first with `--no-lazy-fetch`; with an older one the tab names the version it needs and the one it found.
 History and blame use the actual objects, ignoring replacement refs. Witty disables pagers, optional
 locks, prompts, lazy fetching, hooks, external diff programs and text conversion for these reads.
 Your repository's configuration and Git's ownership checks still apply.

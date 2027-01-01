@@ -30,7 +30,10 @@ impl Window {
             Err(e) => {
                 if matches!(
                     e,
-                    Failure::Replaced | Failure::Repository | Failure::Unavailable
+                    Failure::Replaced
+                        | Failure::Repository
+                        | Failure::Unavailable
+                        | Failure::TooOld(_)
                 ) {
                     if let Some(pins) = self.pins.get_mut(&tag.tab) {
                         pins.forget(folder);

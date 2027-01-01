@@ -64,3 +64,19 @@ fn raw_urls_secrets_and_input_stay_out_of_failures() {
         },
     );
 }
+
+/// A clone or a new repository is the first that Git is asked there.
+#[test]
+fn a_git_that_is_too_old_is_named_with_the_version_it_needs() {
+    with_child(
+        "[ \"$1\" = version ] && { echo 'git version 2.43.0'; exit 0; }; echo 'unknown option' >&2; exit 129",
+        |r| {
+            let problem = run(r, &(), &[], &[], &[], &[0], true).err().unwrap();
+            assert_eq!(
+                problem.message,
+                "Git tabs need Git 2.45 or newer, and the server found Git 2.43."
+            );
+            assert!(!problem.uncertain);
+        },
+    );
+}

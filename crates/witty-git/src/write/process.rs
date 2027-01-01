@@ -5,6 +5,7 @@ use std::io::{self, Read, Write};
 use std::os::fd::AsFd;
 use std::os::unix::process::CommandExt as _;
 use std::process::{Child, Command, Stdio};
+use witty_core::git::Failure;
 use witty_platform::{Signal, set_nonblocking, signal_group};
 
 use super::{Control, Duration, OsStr, OsString, Output, Problem, Run};
@@ -120,6 +121,12 @@ pub(super) fn run(
             },
         ));
     };
+    if out.code == 129
+        && !accepted.contains(&129)
+        && let old @ Failure::TooOld(_) = read.refused()
+    {
+        return Err(old.into());
+    }
     if !accepted.contains(&out.code) {
         return Err(failure(
             &out,

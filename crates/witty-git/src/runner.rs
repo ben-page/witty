@@ -7,7 +7,7 @@ use std::os::unix::process::CommandExt as _;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use witty_core::git::Failure;
+use witty_core::git::{Failure, Version};
 use witty_platform::{Signal, signal_group, wait_readable};
 
 use crate::Git;
@@ -79,6 +79,52 @@ impl Run<'_> {
         one_is_success: bool,
     ) -> Result<Output, Failure> {
         self.remaining()?;
+        let mut command = self.git();
+        command.args([
+            "--no-pager",
+            "--literal-pathspecs",
+            "--no-replace-objects",
+            "--no-optional-locks",
+            "--no-lazy-fetch",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "color.ui=false",
+            "-c",
+            "log.showSignature=false",
+            "-c",
+            "maintenance.auto=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-C",
+            self.folder,
+        ]);
+        self.limit_discovery(&mut command)?;
+        command.args(args).args(paths);
+        match self.output(&mut command, limit)? {
+            (Some(0) | None, output) => Ok(output),
+            (Some(1), output) if one_is_success => Ok(output),
+            // Git's usage error on an unsupported global option.
+            (Some(129), _) => Err(self.refused()),
+            (Some(_), _) => Err(Failure::Read),
+        }
+    }
+
+    /// Why Git refused an option: it is too old, if it says so itself.
+    pub(super) fn refused(&self) -> Failure {
+        let mut command = self.git();
+        command.arg("version");
+        match self.output(&mut command, 256) {
+            Ok((Some(0), output)) => Version::parse(&String::from_utf8_lossy(&output.bytes))
+                .filter(|found| *found < Version::REQUIRED)
+                .map_or(Failure::Unavailable, Failure::TooOld),
+            Err(e @ (Failure::Cancelled | Failure::Timeout)) => e,
+            _ => Failure::Unavailable,
+        }
+    }
+
+    /// Git without arguments, in an environment that lets it ask for nothing and reach no network.
+    fn git(&self) -> Command {
         let mut command = Command::new("git");
         command
             .env_clear()
@@ -90,28 +136,18 @@ impl Run<'_> {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
-            .process_group(0)
-            .args([
-                "--no-pager",
-                "--literal-pathspecs",
-                "--no-replace-objects",
-                "--no-optional-locks",
-                "--no-lazy-fetch",
-                "-c",
-                "core.fsmonitor=false",
-                "-c",
-                "color.ui=false",
-                "-c",
-                "log.showSignature=false",
-                "-c",
-                "maintenance.auto=false",
-                "-c",
-                "core.hooksPath=/dev/null",
-                "-C",
-                self.folder,
-            ]);
-        self.limit_discovery(&mut command)?;
-        let mut child = command.args(args).args(paths).spawn().map_err(|e| {
+            .process_group(0);
+        command
+    }
+
+    /// Runs `command` to its end, and gives its exit code; or `None` if it was stopped once it had printed `limit`
+    /// bytes.
+    fn output(
+        &self,
+        command: &mut Command,
+        limit: usize,
+    ) -> Result<(Option<i32>, Output), Failure> {
+        let mut child = command.spawn().map_err(|e| {
             if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::PermissionDenied) {
                 Failure::Unavailable
             } else {
@@ -120,21 +156,15 @@ impl Run<'_> {
         })?;
         let mut bytes = Vec::new();
         let result = self.collect(&mut child, &mut bytes, limit);
-        match result {
-            Ok(Some(0)) => Ok(Output { bytes, cut: false }),
-            Ok(Some(1)) if one_is_success => Ok(Output { bytes, cut: false }),
-            // Git's usage error on an unsupported global option.
-            Ok(Some(129)) => Err(Failure::Unavailable),
-            Ok(Some(_)) => Err(Failure::Read),
-            // Still unreaped, so the pid cannot have been reused. Include slow or orphaned helpers.
-            Ok(None) | Err(_) => {
-                let _ = signal_group(child.id(), Signal::Kill);
-                let _ = child.kill();
-                let _ = child.wait();
-                result?;
-                Ok(Output { bytes, cut: true })
-            }
+        if let Ok(Some(code)) = result {
+            return Ok((Some(code), Output { bytes, cut: false }));
         }
+        // Still unreaped, so the pid cannot have been reused. Include slow or orphaned helpers.
+        let _ = signal_group(child.id(), Signal::Kill);
+        let _ = child.kill();
+        let _ = child.wait();
+        result?;
+        Ok((None, Output { bytes, cut: true }))
     }
 
     /// None means the output filled up before EOF. All error paths leave reaping to the caller.

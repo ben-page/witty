@@ -147,8 +147,14 @@ impl From<Preview> for GitAnswer {
 impl From<Failure> for GitAnswer {
     fn from(error: Failure) -> Self {
         let (msg, reconnect) = match error {
+            Failure::TooOld(found) => {
+                return Self::Error {
+                    message: WireText::cut(found.too_old()),
+                    reconnect: true,
+                };
+            }
             Failure::Unavailable => (
-                "Git is missing or lacks required read options. Check git --version on the server.",
+                "Git is missing or refuses an option that Witty needs. Check git --version on the server.",
                 true,
             ),
             Failure::Repository => (
@@ -193,6 +199,22 @@ impl From<Failure> for GitAnswer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_git_that_is_too_old_is_named_with_the_version_it_needs() {
+        let found = witty_core::git::Version {
+            major: 2,
+            minor: 43,
+        };
+        let GitAnswer::Error { message, reconnect } = Failure::TooOld(found).into() else {
+            panic!("an error")
+        };
+        assert_eq!(
+            &*message,
+            "Git tabs need Git 2.45 or newer, and the server found Git 2.43."
+        );
+        assert!(reconnect);
+    }
 
     #[test]
     fn byte_paths_have_distinct_single_line_labels() {

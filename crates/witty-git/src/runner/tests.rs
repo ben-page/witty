@@ -61,3 +61,21 @@ fn a_relative_search_path_does_not_turn_into_a_search_of_the_current_directory()
         assert!(std::env::split_paths(path).all(|p| p.is_absolute()));
     }
 }
+
+/// Git 2.43 has no `--no-lazy-fetch`.
+#[test]
+fn an_option_that_git_refuses_is_blamed_on_its_age_only_if_it_is_old() {
+    let answers = |version: &str| {
+        let program = format!(
+            r#"[ "$1" = version ] && {{ echo '{version}'; exit 0; }}; echo "unknown option: $5" >&2; exit 129"#
+        );
+        fake(&program, 4096, Duration::from_secs(3)).err()
+    };
+    let found = Version {
+        major: 2,
+        minor: 43,
+    };
+    assert_eq!(answers("git version 2.43.0"), Some(Failure::TooOld(found)));
+    assert_eq!(answers("git version 2.45.0"), Some(Failure::Unavailable));
+    assert_eq!(answers("something else"), Some(Failure::Unavailable));
+}
