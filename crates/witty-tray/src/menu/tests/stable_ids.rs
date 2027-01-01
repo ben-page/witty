@@ -78,7 +78,7 @@ fn no_id_changes_kind_when_the_menu_changes() {
     )]);
     let beyond = view(vec![
         ws(
-            u64::from(ids::FIRST_WORKSPACE),
+            u64::from(ids::LAST_WORKSPACE - ids::FIRST_WORKSPACE + 1),
             "beyond",
             Some(1),
             vec![term(9, StatusView::Idle)],
@@ -87,7 +87,7 @@ fn no_id_changes_kind_when_the_menu_changes() {
     ]);
     let edge = view(vec![
         ws(
-            u64::from(ids::MAX - ids::FIRST_WORKSPACE),
+            u64::from(ids::LAST_WORKSPACE - ids::FIRST_WORKSPACE),
             "last workspace",
             Some(1),
             vec![term(
@@ -102,6 +102,17 @@ fn no_id_changes_kind_when_the_menu_changes() {
             vec![term(0, StatusView::Idle)],
         ),
     ]);
+    // The workspaces of `two_workspaces`, with only Git tabs left; and the largest id of such a workspace.
+    let git_only = view(vec![
+        ws(1, "api", Some(3), Vec::new()),
+        ws(2, "docs", None, Vec::new()),
+        ws(
+            u64::from(ids::LAST_WORKSPACE - ids::FIRST_WORKSPACE),
+            "last workspace",
+            None,
+            Vec::new(),
+        ),
+    ]);
     let views = [
         OverviewView::default(),
         two_workspaces(),
@@ -111,6 +122,7 @@ fn no_id_changes_kind_when_the_menu_changes() {
         same_number,
         beyond,
         edge,
+        git_only,
     ];
     let mut seen: BTreeMap<u32, &str> = BTreeMap::new();
     for v in &views {

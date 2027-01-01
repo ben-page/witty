@@ -4,12 +4,15 @@
 //! click carries only the id, not the layout revision the host showed, so a host may report an id from the menu
 //! before the last rebuild: the same id must still mean the same thing, or nothing. A host also keeps the
 //! properties of an item it already holds, so an id that was a separator and is now a submenu would be drawn as a
-//! separator. The id space ([`ids`]) is `1..=`[`ids::MAX`] (2^30 − 1, the tray item's menu cap), in three ranges
+//! separator. The id space ([`ids`]) is `1..=`[`ids::MAX`] (2^30 − 1, the tray item's menu cap), in four ranges
 //! that cannot meet:
 //!
 //! - `1..`[`ids::FIRST_TERMINAL`]: the fixed entries, actions, the two submenus and the three separators;
 //! - [`ids::FIRST_TERMINAL`]`..=`[`ids::LAST_TERMINAL`]: a terminal's entry, `FIRST_TERMINAL` plus its terminal id;
-//! - [`ids::FIRST_WORKSPACE`]`..=`[`ids::MAX`]: a workspace's submenu, `FIRST_WORKSPACE` plus its workspace id.
+//! - [`ids::FIRST_WORKSPACE`]`..=`[`ids::LAST_WORKSPACE`]: a workspace's submenu, `FIRST_WORKSPACE` plus its
+//!   workspace id;
+//! - [`ids::FIRST_GIT_WORKSPACE`]`..=`[`ids::MAX`]: the entry of a workspace with Git tabs only, which has no submenu,
+//!   `FIRST_GIT_WORKSPACE` plus its workspace id.
 //!
 //! A terminal or workspace whose id does not fit its range is left to the Overview. One that has gone leaves an id
 //! that does nothing.
@@ -61,12 +64,23 @@ pub mod ids {
     pub const FIRST_TERMINAL: u32 = 1000;
     /// The last id of the terminal range, so the largest terminal id listed is `LAST_TERMINAL - FIRST_TERMINAL`.
     pub const LAST_TERMINAL: u32 = FIRST_WORKSPACE - 1;
-    /// A workspace's submenu is this plus its workspace id: the first id of the workspace range, which runs to
-    /// [`MAX`]. It is 2^29, half the id space, so each range holds 2^29 − 1000 or more ids.
+    /// A workspace's submenu is this plus its workspace id: the first id of the workspace range. It is 2^29, so the
+    /// terminals have half the id space and the two workspace ranges a quarter each.
     pub const FIRST_WORKSPACE: u32 = 1 << 29;
+    /// The last id of the workspace range.
+    pub const LAST_WORKSPACE: u32 = FIRST_GIT_WORKSPACE - 1;
+    /// The entry of a workspace with Git tabs only is this plus its workspace id: the first id of its range, which
+    /// runs to [`MAX`]. It is an action and not a submenu, and an id never changes kind.
+    pub const FIRST_GIT_WORKSPACE: u32 = FIRST_WORKSPACE + (1 << 28);
     /// The largest id: the tray item's cap on a menu entry's id (a test in `dbus.rs` keeps them equal).
     pub const MAX: u32 = (1 << 30) - 1;
 }
+
+// One workspace id has an id in both workspace ranges, or in neither.
+const _: () = assert!(
+    ids::LAST_WORKSPACE - ids::FIRST_WORKSPACE == ids::MAX - ids::FIRST_GIT_WORKSPACE,
+    "the workspace ranges are equally long"
+);
 
 /// The most workspaces the menu lists.
 const MAX_WORKSPACES: usize = 20;
@@ -163,12 +177,13 @@ fn terminal_id(term: TerminalId) -> Option<u32> {
         .filter(|&id| id <= ids::LAST_TERMINAL)
 }
 
-/// The stable id of `workspace`'s submenu, if its workspace id fits the workspace range.
-fn workspace_id(workspace: WorkspaceId) -> Option<u32> {
-    u64::from(ids::FIRST_WORKSPACE)
-        .checked_add(workspace.0)
-        .and_then(|id| u32::try_from(id).ok())
-        .filter(|&id| id <= ids::MAX)
+/// The stable ids of `workspace`'s submenu and of its entry while it has Git tabs only, if its workspace id fits
+/// their ranges.
+fn workspace_ids(workspace: WorkspaceId) -> Option<(u32, u32)> {
+    let n = u32::try_from(workspace.0)
+        .ok()
+        .filter(|&n| n <= ids::LAST_WORKSPACE - ids::FIRST_WORKSPACE)?;
+    Some((ids::FIRST_WORKSPACE + n, ids::FIRST_GIT_WORKSPACE + n))
 }
 
 fn terminal_label(t: &OverviewTerminal, scratch: bool) -> String {
@@ -198,7 +213,7 @@ fn terminal_entries(view: &OverviewView, a: &mut MenuActions, menu: &mut Vec<Men
     let mut workspaces = 0;
     for w in &view.workspaces {
         // A workspace without an id in range cannot be listed; the Overview has it.
-        let Some(submenu_id) = workspace_id(w.id) else {
+        let Some((submenu_id, git_id)) = workspace_ids(w.id) else {
             more = true;
             continue;
         };
@@ -227,11 +242,7 @@ fn terminal_entries(view: &OverviewView, a: &mut MenuActions, menu: &mut Vec<Men
             None => format!("{} — detached", clean(&w.name, MAX_LABEL)),
         };
         if git_only {
-            menu.push(a.item(
-                submenu_id,
-                format!("{name} — Git"),
-                TrayAction::Workspace(w.id),
-            ));
+            menu.push(a.item(git_id, format!("{name} — Git"), TrayAction::Workspace(w.id)));
             continue;
         }
         let room = MAX_TERMINALS - listed;

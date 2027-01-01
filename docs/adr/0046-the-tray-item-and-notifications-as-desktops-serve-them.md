@@ -19,7 +19,8 @@ line's amendments.
 - **Every tray menu item has a stable id that the caller supplies**, submenus and separators included; `witty-dbus`
   generates none, and one id never changes kind. Fixed actions, the two fixed submenus and the three separators have
   reserved ids; a terminal's Reveal id derives from its `TerminalId` and a workspace's submenu id from its
-  `WorkspaceId`, in ranges that cannot meet. A terminal or workspace whose id does not fit is left to the Overview.
+  `WorkspaceId`, in ranges that cannot meet. A workspace with Git tabs only is an action, so that entry's id comes
+  from a range of its own. A terminal or workspace whose id does not fit is left to the Overview.
   Why: a dbusmenu `Event` carries no layout revision, so a sequential id could make a stale click run another action,
   and hosts keep the properties of an item they already hold.
 - **A changed entry and a changed layout are announced apart.** `ItemsPropertiesUpdated` names each entry that stays and
@@ -73,3 +74,6 @@ line's amendments.
 
 - 2027-01-01 (#865): added, in Decision, "A changed entry and a changed layout are announced apart". Why: every change
   was announced as a new layout, so on GNOME an entry kept the text it had when the menu was first opened.
+- 2027-01-01: added, in Decision, in "Every tray menu item has a stable id", the sentence "A workspace with Git tabs
+  only is an action, so that entry's id comes from a range of its own." Why: it had the id of the workspace's submenu,
+  so the id changed kind with the workspace's first or last terminal, and Plasma went on drawing what it was first.
