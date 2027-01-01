@@ -276,3 +276,98 @@ fn a_stuck_preview_needs_ctrl_and_never_delays_open_or_shutdown() {
     assert!(called.try_recv().is_err());
     finish.send(()).expect("worker hasn't timed out");
 }
+
+/// A window too short for a card with a full thumbnail under row 2.
+const SHORT: Rect = Rect::from_min_max(AREA.min, egui::pos2(AREA.max.x, 260.0));
+
+/// One frame of `events` in a window of `screen`.
+fn frame_in(app: &mut ClientApp, screen: Rect, events: Vec<Event>) -> egui::FullOutput {
+    app.frame(FrameIn::new(events).screen(screen).after(0.1))
+}
+
+/// Shows the card of `path`, with a thumbnail as tall as they get, in a window of `screen`; the frames once the
+/// thumbnail is there.
+fn show_card(app: &mut ClientApp, screen: Rect, path: &str) -> Vec<egui::FullOutput> {
+    let here = at(app, 3, 2);
+    frame_in(app, screen, vec![Event::PointerMoved(here)]);
+    let (id, _) = one_request(app);
+    answer(app, id, Some(link(2, 2, 10, file_target(path, None))));
+    app.flush_worker();
+    for mods in [Modifiers::CTRL, Modifiers::NONE] {
+        frame_in(app, screen, vec![Event::ModifiersChanged(mods)]);
+    }
+    // The card of the file alone, before the worker answers.
+    for _ in 0..3 {
+        frame_in(app, screen, Vec::new());
+    }
+    let mut info = witty_preview::MediaPreview::new(facts(FileKind::Image, "image/png"), 1, None);
+    info.thumbnail = Some(witty_preview::Thumbnail {
+        size: [240, 180],
+        rgba: vec![255; 240 * 180 * 4],
+    });
+    let version = app.links.generation();
+    let now = app.ctx.input(|i| i.time);
+    app.media
+        .receive(&app.ctx, version, Some(Arc::new(info)), now);
+    assert_eq!(app.media.thumbnail_size(), Some([240, 180]));
+    (0..20).map(|_| frame_in(app, screen, Vec::new())).collect()
+}
+
+/// The thumbnail `out` drew, and the part of it that shows; `None` when it is scrolled out of view.
+fn thumbnail(out: &egui::FullOutput) -> Option<(Rect, Rect)> {
+    out.shapes.iter().find_map(|cs| match &cs.shape {
+        egui::Shape::Rect(r) if r.brush.is_some() => Some((r.rect, r.rect.intersect(cs.clip_rect))),
+        _ => None,
+    })
+}
+
+#[test]
+fn a_card_opens_at_its_top_after_another_was_scrolled() {
+    // Names of several lines: the card overflows before its thumbnail comes, too.
+    let [first, other] =
+        ["screenshot", "drawing"].map(|name| format!("/tmp/{}.png", format!("{name} ").repeat(25)));
+    for next in [&first, &other] {
+        let image = || Some(facts(FileKind::Image, "image/png"));
+        let (mut app, files, desktop) = app_with(&[(&first, image()), (&other, image())]);
+        app.files = files;
+        file_type(&desktop, &first, "image/png");
+        file_type(&desktop, &other, "image/png");
+        frame_in(&mut app, SHORT, Vec::new());
+        app.take_sent();
+        let opened = show_card(&mut app, SHORT, &first).pop().expect("a frame");
+        let (top, seen) = thumbnail(&opened).expect("the first card is at its top");
+        for _ in 0..3 {
+            frame_in(
+                &mut app,
+                SHORT,
+                crate::test_events::page_down(seen.center()),
+            );
+        }
+        let out = (0..20)
+            .map(|_| frame_in(&mut app, SHORT, Vec::new()))
+            .last();
+        assert_ne!(
+            out.and_then(|o| thumbnail(&o)),
+            Some((top, seen)),
+            "the wheel scrolled it"
+        );
+        let away = at(&app, 60, 1);
+        frame_in(&mut app, SHORT, vec![Event::PointerMoved(away)]);
+        assert!(app.links.hover().is_none(), "the card is gone");
+        app.take_sent();
+        for (n, out) in show_card(&mut app, SHORT, next).iter().enumerate() {
+            assert_eq!(thumbnail(out), Some((top, seen)), "{next}: frame {n}");
+        }
+    }
+}
+
+#[test]
+fn a_card_has_room_for_its_thumbnail_as_soon_as_it_comes() {
+    let (mut app, files, desktop) = app_with(&[(PATH, Some(facts(FileKind::Image, "image/png")))]);
+    app.files = files;
+    file_type(&desktop, PATH, "image/png");
+    for (n, out) in show_card(&mut app, AREA, PATH).iter().enumerate() {
+        let (whole, seen) = thumbnail(out).expect("the card is at its top");
+        assert_eq!(whole, seen, "frame {n} cuts the thumbnail");
+    }
+}

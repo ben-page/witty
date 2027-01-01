@@ -124,7 +124,10 @@ impl Picker {
         Popup::from_toggle_button_response(&response)
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {
-                ui.set_width((ui.ctx().content_rect().width() - 56.0).clamp(132.0, 410.0));
+                let window = ui.ctx().content_rect();
+                ui.set_width((window.width() - 56.0).clamp(132.0, 410.0));
+                // Else its room is its size last frame, and what is in it cannot grow.
+                ui.set_max_height(window.height());
                 let field = TextEdit::singleline(&mut self.query)
                     .char_limit(256)
                     .hint_text("Filter names")
@@ -144,7 +147,7 @@ impl Picker {
                 if rows.is_empty() {
                     ui.weak("No matching names");
                 }
-                let height = (ui.ctx().content_rect().height() * 0.4).clamp(72.0, 300.0);
+                let height = (window.height() * 0.4).clamp(72.0, 300.0);
                 let area = ScrollArea::vertical().max_height(height);
                 opens_at_top(ui, area).show_rows(ui, 24.0, rows.len(), |ui, range| {
                     for &i in &rows[range] {

@@ -195,6 +195,8 @@ impl Draft {
                 let area = ui.ctx().content_rect();
                 ui.set_width((area.width() - 34.0).clamp(150.0, 335.0));
                 let height = (area.height() - 110.0).max(120.0);
+                // Else its room is its size last frame, and what is in it cannot grow.
+                ui.set_max_height(height);
                 let form = ScrollArea::vertical().max_height(height);
                 opens_at_top(ui, form).show(ui, |ui| {
                     ui.strong("Search history");

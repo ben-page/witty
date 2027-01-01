@@ -95,6 +95,8 @@ impl Picker {
             .show(|ui| {
                 let area = ui.ctx().content_rect();
                 ui.set_width((area.width() - 34.0).clamp(150.0, 355.0));
+                // Else its room is its size last frame, and what is in it cannot grow.
+                ui.set_max_height(area.height());
                 let field = TextEdit::singleline(&mut self.query)
                     .desired_width(ui.available_width())
                     .hint_text("Find a branch, tag or stash")

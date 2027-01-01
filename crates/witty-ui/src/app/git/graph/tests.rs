@@ -459,3 +459,64 @@ fn the_refs_and_the_search_form_reopen_at_their_top() {
         });
     }
 }
+
+/// Types `text` over what the field hinting `hint` holds.
+fn retype(screen: &mut Screen, field: egui::Pos2, text: &str) {
+    for event in test_events::click_at(field) {
+        screen.draw(vec![event]);
+    }
+    screen.draw(vec![test_events::press_with(
+        egui::Key::A,
+        egui::Modifiers::COMMAND,
+    )]);
+    screen.draw(vec![test_events::press(egui::Key::Backspace)]);
+    if !text.is_empty() {
+        screen.draw(vec![test_events::text(text)]);
+    }
+}
+
+#[test]
+fn the_list_of_refs_grows_back_when_its_filter_is_cleared() {
+    let mut screen = Screen::default();
+    screen.data.references = WireVec::cut(
+        (0..60)
+            .map(|i| GitReference {
+                kind: GitRefKind::Branch,
+                name: WireText::cut(format!("branch {i}")),
+                oid: Some(commit(i).oid),
+            })
+            .collect(),
+    );
+    let rows = |screen: &mut Screen| {
+        let out = (0..10).map(|_| screen.draw(Vec::new()).0).last().unwrap();
+        let row = |s: &egui::Shape| matches!(s, egui::Shape::Text(t) if t.galley.text().starts_with("branch "));
+        shapes(&out).into_iter().filter(|s| row(s)).count()
+    };
+    screen.click("Refs");
+    let all = rows(&mut screen);
+    assert!(all > 5, "{all}");
+    let hint = "Find a branch, tag or stash";
+    let field = text(&screen.draw(Vec::new()).0, hint).1.center();
+    retype(&mut screen, field, "branch 59");
+    assert_eq!(rows(&mut screen), 2, "the row and the filter");
+    retype(&mut screen, field, "");
+    assert_eq!(rows(&mut screen), all);
+}
+
+#[test]
+fn the_search_form_grows_with_its_message() {
+    let mut screen = Screen::default();
+    screen.click("Search history");
+    let field = text(&screen.draw(Vec::new()).0, "From YYYY-MM-DD")
+        .1
+        .center();
+    retype(&mut screen, field, "x");
+    let out = (0..10).map(|_| screen.draw(Vec::new()).0).last().unwrap();
+    text(&out, "Use dates from 1970 in YYYY-MM-DD format.");
+    let (_, cancel) = text(&out, "Cancel");
+    let clip = out.shapes.iter().find_map(|cs| match &cs.shape {
+        egui::Shape::Text(t) if t.galley.text() == "Cancel" => Some(cs.clip_rect),
+        _ => None,
+    });
+    assert!(clip.unwrap().contains_rect(cancel), "{clip:?} {cancel:?}");
+}

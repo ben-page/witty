@@ -13,8 +13,10 @@
 //! first frame, so no row moves after it. A row is one line: a name wider
 //! than its room ends in an ellipsis.
 
-use egui::containers::scroll_area::State;
-use egui::{Context, Id, IdSalt, Rangef, Rect, Response, ScrollArea, TextStyle, TextWrapMode, Ui};
+use egui::containers::scroll_area::{ScrollAreaOutput, State};
+use egui::{
+    Context, Id, IdSalt, Rangef, Rect, Response, ScrollArea, Style, TextStyle, TextWrapMode, Ui,
+};
 
 use super::opening::Opening;
 
@@ -72,14 +74,7 @@ pub(super) fn list_rows<R>(
     });
     debug_assert_eq!(id, shown.id, "the list's scroll area");
     let (view, rows) = (shown.inner_rect, shown.content_size);
-    if opens {
-        let mut width = rows.x;
-        if view.height().ceil() < rows.y {
-            // The next pass draws the scroll bar beside the rows.
-            width += ui.spacing().scroll.allocated_width();
-        }
-        ui.set_min_width(width);
-    }
+    keep_room_for_bar(ui, &shown);
     let y = start.and_then(|row| {
         let place = Rangef::new(row.rect.top() - top, row.rect.bottom() - top);
         let at = (place, view.height(), rows.y);
@@ -112,6 +107,21 @@ pub(crate) fn opens_at_row(ui: &Ui, area: ScrollArea, view: f32, index: usize) -
     // The scroll area itself stops at the end of its rows.
     let place = (Rangef::new(top, top + row), view, f32::INFINITY);
     area.vertical_scroll_offset(first_offset(place))
+}
+
+/// As a popup is sized, makes `ui` as wide as the rows its scroll area `shown`
+/// drew and, when they are too tall for it, the bar the next pass draws
+/// beside them: a narrower one would cut or wrap its rows then.
+pub(crate) fn keep_room_for_bar<R>(ui: &mut Ui, shown: &ScrollAreaOutput<R>) {
+    if !ui.is_sizing_pass() {
+        return;
+    }
+    let (view, rows) = (shown.inner_rect, shown.content_size);
+    let mut width = rows.x;
+    if view.height().ceil() < rows.y {
+        width += ui.spacing().scroll.allocated_width();
+    }
+    ui.set_min_width(width);
 }
 
 /// `area` for what fills a popup: as it opens, it is at its top, wherever it
@@ -201,8 +211,14 @@ fn kept_id() -> Id {
 
 /// The distance between consecutive single-line commands.
 pub(crate) fn menu_row_height(ui: &Ui) -> f32 {
-    let spacing = ui.spacing();
-    let button = ui.text_style_height(&TextStyle::Button) + 2.0 * spacing.button_padding.y;
+    styled_row_height(ui.ctx(), ui.style())
+}
+
+/// [`menu_row_height`] in a menu of `style`, before there is a [`Ui`] for it.
+pub(crate) fn styled_row_height(ctx: &Context, style: &Style) -> f32 {
+    let spacing = &style.spacing;
+    let text = ctx.fonts_mut(|f| f.row_height(&TextStyle::Button.resolve(style)));
+    let button = text + 2.0 * spacing.button_padding.y;
     button.max(spacing.interact_size.y) + spacing.item_spacing.y
 }
 

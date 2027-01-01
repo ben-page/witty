@@ -413,3 +413,37 @@ fn a_long_list_of_names_reopens_at_its_top() {
         picker.select(ui, &c, "Remote", "", &names);
     });
 }
+
+#[test]
+fn a_list_of_names_grows_back_when_its_filter_is_cleared() {
+    let c = crate::chrome::chrome_colors(&witty_config::ColorScheme::default());
+    let names: Vec<_> = (0..60).map(|i| Name::cut(format!("name {i}"))).collect();
+    let mut picker = names::Picker::default();
+    let mut h = HeadlessUi::new(egui::vec2(430., 400.));
+    let mut settle = |events: Vec<egui::Event>| {
+        let mut draw = |ui: &mut egui::Ui| {
+            picker.select(ui, &c, "Remote", "", &names);
+        };
+        for event in events {
+            h.frame(vec![event], &mut draw);
+        }
+        (0..10)
+            .map(|_| h.frame(Vec::new(), &mut draw))
+            .last()
+            .unwrap()
+    };
+    let rows = |drawn: &crate::test_frame::Drawn| {
+        (0..60)
+            .filter(|i| drawn.has_text(&format!("name {i}")))
+            .count()
+    };
+    let button = settle(Vec::new()).text_rect("Remote").center();
+    let opened = settle(test_events::click_at(button));
+    let all = rows(&opened);
+    assert!(all > 5, "{all}");
+    let field = opened.text_rect("Filter names").center();
+    settle(test_events::click_at(field));
+    assert_eq!(rows(&settle(vec![test_events::text("59")])), 1);
+    let back = [egui::Key::Backspace; 2].map(test_events::press);
+    assert_eq!(rows(&settle(back.to_vec())), all);
+}

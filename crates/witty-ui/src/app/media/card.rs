@@ -124,6 +124,8 @@ impl Card {
                 self.anchor.top() - bounds.top(),
             )
         };
+        // All cards are one area, whose scroll egui keeps.
+        let opens = self.rect == egui::Rect::NOTHING;
         let shown = egui::Area::new(egui::Id::unique("witty-media-card"))
             .order(egui::Order::Foreground)
             .movable(false)
@@ -135,9 +137,14 @@ impl Card {
                     .show(ui, |ui| {
                         ui.set_width(width);
                         let max = (height - 60.).max(24.);
-                        egui::ScrollArea::vertical().max_height(max).show(ui, |ui| {
-                            self.body(ui, width);
-                        });
+                        // Else its room is the card's height last frame, and it grows by a button a frame when the
+                        // thumbnail comes.
+                        ui.set_max_height(max);
+                        let mut area = egui::ScrollArea::vertical().max_height(max);
+                        if opens {
+                            area = area.vertical_scroll_offset(0.0);
+                        }
+                        area.show(ui, |ui| self.body(ui, width));
                         let button_width = (width - ui.spacing().button_padding.x * 2.).max(1.);
                         let label = self.line(ui, 2, button_width);
                         // A pointer press cannot carry over to a new target.
