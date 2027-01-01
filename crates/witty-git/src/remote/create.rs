@@ -3,7 +3,12 @@
 //! Never remove a destination or run setup in an existing directory.
 
 use crate::{Git, manage::destination, write::create as command};
-use std::{fs, os::unix::fs::DirBuilderExt as _, path::Path};
+use std::{
+    fs,
+    os::unix::fs::DirBuilderExt as _,
+    path::Path,
+    process::{Command, Stdio},
+};
 use witty_core::git::{
     manage::valid_name,
     remote::Request,
@@ -187,6 +192,48 @@ impl<'a> Target<'a> {
     }
 }
 
+const MIN_GIT: (u32, u32) = (2, 45);
+
+fn parse_git_version(output: &str) -> Option<(u32, u32)> {
+    let version = output.trim().strip_prefix("git version ")?;
+    let mut parts = version.split(|c: char| !c.is_ascii_digit());
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next()?.parse().ok()?;
+    Some((major, minor))
+}
+
+fn check_git_version(git: &Git) -> Result<(), Problem> {
+    let output = Command::new("git")
+        .env_clear()
+        .envs(git.env.iter().map(|(k, v)| (k, v)))
+        .env("LC_ALL", "C")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .arg("--version")
+        .output()
+        .map_err(|_| {
+            Problem::new("Could not start Git. Check that Git 2.45 or newer is installed.")
+        })?;
+    if !output.status.success() {
+        return Err(Problem::new(
+            "Could not check the Git version. Git 2.45 or newer is required.",
+        ));
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    match parse_git_version(&text) {
+        Some(v) if v >= MIN_GIT => Ok(()),
+        Some((major, minor)) => Err(Problem::new(format!(
+            "Git {}.{} or newer is required, but Git {major}.{minor} was found.",
+            MIN_GIT.0, MIN_GIT.1
+        ))),
+        None => Err(Problem::new(format!(
+            "Could not read the Git version. Git {}.{} or newer is required.",
+            MIN_GIT.0, MIN_GIT.1
+        ))),
+    }
+}
+
 pub(super) fn create(
     git: &Git,
     r: &write::Request,
@@ -209,6 +256,7 @@ pub(super) fn create(
     if c.cancelled() {
         return Err(Problem::new("Cancelled before creating the destination."));
     }
+    check_git_version(git)?;
     let key = target.reserve()?;
     if let Err(mut problem) = target.setup(git, c, key) {
         problem.message.push_str(

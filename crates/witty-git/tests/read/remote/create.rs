@@ -218,3 +218,47 @@ fn a_tag_checkout_never_passes_as_the_requested_branch() {
     assert!(err.uncertain && err.message.contains("branch"));
     assert!(dest.join(".git").is_dir());
 }
+
+#[test]
+fn old_git_fails_before_creating_a_destination_folder() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let (tmp, _) = repo();
+    let bin = tmp.path().join("bin");
+    fs::create_dir(&bin).unwrap();
+    let fake_git = bin.join("git");
+    fs::write(
+        &fake_git,
+        "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then\n  echo \"git version 2.43.0\"\n  exit 0\nfi\nexit 129\n",
+    )
+    .unwrap();
+    let mut perms = fs::metadata(&fake_git).unwrap().permissions();
+    perms.set_mode(0o755);
+    fs::set_permissions(&fake_git, perms).unwrap();
+
+    let mut env = environment(tmp.path());
+    for (k, v) in &mut env {
+        if k == "PATH" {
+            *v = bin.as_os_str().to_owned();
+        }
+    }
+    let runner = Git::new(env);
+    let source = tmp.path().join("repo");
+
+    for (name, src) in [("init-old", None), ("clone-old", source.to_str())] {
+        let dest = tmp.path().join(name);
+        let req = new(&dest, src, "main");
+        let p = plan(&runner, &req).unwrap();
+        let err = execute(&runner, &req, &p, &()).unwrap_err();
+        assert!(
+            err.message.contains("2.45") && err.message.contains("2.43"),
+            "unexpected message for {name}: {}",
+            err.message
+        );
+        assert!(
+            !dest.exists(),
+            "{name} left behind destination folder {}",
+            dest.display()
+        );
+    }
+}
