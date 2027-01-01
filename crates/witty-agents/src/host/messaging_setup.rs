@@ -43,8 +43,8 @@ pub(super) struct Setup {
 
 /// What a thread does with a [`Setup`].
 pub(super) enum Work {
-    /// Turns messages on. The settings file has to be the one of the stamp still; `known` are the user's own rules as
-    /// they were found last time.
+    /// Turns messages on. The settings file has to be the one of the stamp until the first command runs; `known` are
+    /// the user's own rules as they were found last time.
     On {
         shown: Option<FileStamp>,
         known: Vec<String>,
@@ -131,7 +131,9 @@ impl Setup {
             return Ok(Vec::new());
         };
         let change = Added::new(self, known);
-        settings_write::change(Path::new(&settings.path), &change, shown).map_err(|e| {
+        // The file as the agent's own commands left it: each start of an agent can move old settings of its own into
+        // it. Witty adds what the user was shown to whatever is there, so that is no reason to ask again.
+        settings_write::change(Path::new(&settings.path), &change, None).map_err(|e| {
             let mut failure = self.undone(e.to_string(), did);
             if e.may_have_left_it() {
                 let file = settings_left(settings);

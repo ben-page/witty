@@ -82,11 +82,11 @@ fn the_commands_get_the_servers_environment_and_the_agents_path() {
 fn a_failed_settings_write_removes_the_entry_and_says_so() {
     let r = rig();
     let q = r.ask("claude-code");
-    // Someone writes the file while the commands run.
+    // While the commands run, someone leaves the file half written.
     let (told, go) = r.hold();
     r.answer(&q, ConsentChoiceCore::Add);
     assert_eq!(told.recv_timeout(WAIT).unwrap(), CLAUDE_CHECK);
-    fs::write(&r.fakes.settings, "{\"model\":\"opus\"}").unwrap();
+    fs::write(&r.fakes.settings, "{\"model\":").unwrap();
     for _ in 0..5 {
         go.send(()).unwrap();
     }
@@ -94,10 +94,6 @@ fn a_failed_settings_write_removes_the_entry_and_says_so() {
     let told = format!("{ev:?}");
     assert!(
         told.contains("Could not turn on messages for Claude Code"),
-        "{told}"
-    );
-    assert!(
-        told.contains("changed while Witty prepared the change"),
         "{told}"
     );
     assert_eq!(r.entry("claude"), None);
@@ -109,8 +105,40 @@ fn a_failed_settings_write_removes_the_entry_and_says_so() {
         CLAUDE_REMOVE,
     ];
     assert_eq!(r.ran(), steps);
-    assert_eq!(r.settings().unwrap(), "{\"model\":\"opus\"}");
+    assert_eq!(r.settings().unwrap(), "{\"model\":");
     assert_eq!(r.answers.items(), []);
+}
+
+/// `claude mcp add` can move an old setting of its own into `settings.json`, and so can any other start of `claude`.
+#[test]
+fn what_the_agents_own_commands_change_in_the_settings_is_kept() {
+    for during in [CLAUDE_CHECK, CLAUDE_ADD] {
+        for before in [None, Some("{\"theme\":\"dark\"}")] {
+            let r = rig();
+            if let Some(text) = before {
+                fs::write(&r.fakes.settings, text).unwrap();
+            }
+            let q = r.ask("claude-code");
+            let (told, go) = r.hold();
+            r.answer(&q, ConsentChoiceCore::Add);
+            while told.recv_timeout(WAIT).unwrap() != during {
+                go.send(()).unwrap();
+            }
+            fs::write(&r.fakes.settings, "{\"model\":\"opus\"}").unwrap();
+            for _ in 0..5 {
+                go.send(()).unwrap();
+            }
+            let seen = r.host.collect_until("messages on", is_on);
+            assert_eq!(notices(&seen), Vec::<&str>::new());
+            let mut written: serde_json::Value =
+                serde_json::from_str(&r.settings().unwrap()).unwrap();
+            let moved = written.as_object_mut().unwrap().shift_remove("model");
+            assert_eq!(moved, Some("opus".into()));
+            let shown: serde_json::Value =
+                serde_json::from_str(&q.settings.unwrap().addition).unwrap();
+            assert_eq!(written, shown, "Witty adds what it showed, and no more");
+        }
+    }
 }
 
 /// A late Add allows only what was shown.

@@ -30,6 +30,8 @@ agent status and knows each agent's session (ADR-0019), so it is the natural own
   mechanisms are safe while an agent works or waits at a prompt.
 - **Messaging has its own consent, off until given.** It amends ADR-0019: the change can include a vendor's command
   (`claude mcp add`, `codex mcp add`), shown in full, checked by reading the entry back and undone if a later step fails.
+  The settings file is compared with the one the question was about before the first command and read again after the last
+  one, for the vendor's program can change it too. What Witty adds is the text that the user was shown.
   The waiting hook is a second hook client mode, which prints and exits 2.
 - **What cannot be told counts as "no".** Only the agent's own words for "no such entry" mean that there is none; any
   other failure stops the change. The store says that a change is under way before its first command and until its last,
