@@ -61,8 +61,8 @@ exceptions = [
 # remove a name when its group stops duplicating it.
 multiple-versions = "deny"
 skip = [
-    { crate = "zbus@5.19.2", reason = "AccessKit Unix 0.24.2 requires zbus 5 and the latency tool uses zbus 6. Remove when unified (ADR-0070)." },
-    { crate = "zbus_macros@5.19.2", reason = "AccessKit Unix 0.24.2 requires zbus 5 and the latency tool uses zbus 6. Remove when unified (ADR-0070)." },
+    { crate = "zbus@5.19.3", reason = "AccessKit Unix 0.24.2 requires zbus 5 and the latency tool uses zbus 6. Remove when unified (ADR-0070)." },
+    { crate = "zbus_macros@5.19.3", reason = "AccessKit Unix 0.24.2 requires zbus 5 and the latency tool uses zbus 6. Remove when unified (ADR-0070)." },
     # winit 0.30 (eframe) and smithay-clipboard/egui-winit pull two generations of the Wayland/Unix/Apple platform crates
     { crate = "calloop", reason = "winit 0.30 (eframe) and smithay-clipboard/egui-winit pull two generations of the Wayland/Unix/Apple platform crates" },
     { crate = "calloop-wayland-source", reason = "winit 0.30 (eframe) and smithay-clipboard/egui-winit pull two generations of the Wayland/Unix/Apple platform crates" },
