@@ -271,18 +271,34 @@ fn preedits_after_the_keyboard_moved_do_not_start_in_the_new_terminal() {
     );
 }
 
+/// On X11 off and on again makes the input method forget the language chosen in it.
+#[test]
+fn a_window_that_loses_the_focus_leaves_the_input_method_on() {
+    let mut app = app();
+    app.frame(vec![preedit("ni")]);
+    let mut ime = |focused| {
+        let out = app.frame(FrameIn::new(Vec::new()).focused(focused));
+        let ime = out.platform_output.ime.expect("the input method is on");
+        ime.should_interrupt_composition
+    };
+    assert!(ime(false), "the composition ends");
+    assert!(!ime(false));
+    assert!(!ime(true));
+
+    // What took the keys meanwhile still turns it off.
+    assert!(app.open_dialog(super::banner::restart_server_dialog()));
+    for focused in [false, true] {
+        let out = app.frame(FrameIn::new(Vec::new()).focused(focused));
+        assert_eq!(out.platform_output.ime, None, "{focused}");
+    }
+}
+
 #[test]
 fn window_focus_loss_ends_the_composition() {
     let mut app = app();
     app.frame(vec![preedit("ni")]);
     app.take_sent();
-    assert_eq!(
-        app.frame(FrameIn::new(vec![commit("你")]).focused(false))
-            .platform_output
-            .ime,
-        None,
-        "IME off"
-    );
+    app.frame(FrameIn::new(vec![commit("你")]).focused(false));
     assert_eq!(
         app.take_sent(),
         [

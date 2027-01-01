@@ -1,6 +1,6 @@
 # 0051. The input method serves what takes text, and nothing else
 
-- Status: Accepted
+- Status: Accepted; revised 2026-12-31 (#855)
 - Date: 2026-12-12
 - Deciders: owner, Claude session
 
@@ -23,6 +23,10 @@ predicate (`ime_allowed`)".
   mode, the rest of the Overview (its list and other toolbar items) and a window where nothing has the keyboard have
   none, and the input method is off. It runs only with a target, `[keyboard] ime` on and the window and the terminal
   area focused.
+- **A window that loses the focus does not turn the input method off.** A composition ends with the usual
+  interrupt, and what the input method still sends is dropped. On X11 winit turns it off and on by making a new input
+  context, and fcitx5 starts each one in Latin. A dialog and the other owners of the keys still turn it off,
+  since they need the letters it would take.
 - **In the search bar and the Overview's search box a commit is typed into the field** (the bar searches again) and
   never reaches a terminal. The field draws the preedit after its text in its own font, underlined, and tells the
   platform where its caret is. Keys during a preedit edit nothing.
@@ -49,7 +53,8 @@ predicate (`ime_allowed`)".
 - Code: `target_of`, `allowed` and `ImeTarget` (`crates/witty-ui/src/app/ime.rs`); the fields' text and preedit
   (`crates/witty-ui/src/field_text.rs`); the preview's copy and its column follow (`PreviewGrid`,
   `crates/witty-ui/src/overview/preview_state.rs`).
-- Tests: `the_input_method_runs_only_when_a_terminal_or_a_field_owns_the_keys` and
+- Tests: `the_input_method_runs_only_when_a_terminal_or_a_field_owns_the_keys`,
+  `a_window_that_loses_the_focus_leaves_the_input_method_on` and
   `the_input_method_is_off_with_no_terminal` (`crates/witty-ui/src/app/ime_tests.rs`);
   `ime_is_allowed_only_with_a_target` and `the_overview_serves_its_preview_while_the_preview_has_the_keys`
   (`ime.rs`);
@@ -66,3 +71,9 @@ predicate (`ime_allowed`)".
   `a_focused_preview_follows_a_preedits_caret_under_a_hidden_cursor`
   (`crates/witty-ui/src/overview/preview_state_tests.rs`).
 - Nothing here has been run against a real input method by a test.
+- Known limit: on X11 a dialog, menu mode or another owner of the keys still makes fcitx5 fall back to Latin (#855).
+  That needs a change in winit.
+
+## Revisions
+- 2026-12-31 (#855): added the item on a window that loses the focus, its test and the known limit. Nothing replaced.
+  Why: after each change to another window and back, the user had to switch the input method on again.

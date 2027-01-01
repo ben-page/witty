@@ -9,9 +9,9 @@
 //! terminal as the preview's typed text does. In a field the field draws the preedit after its
 //! text and a commit is typed into it. While a preedit shows no key press, repeat or text
 //! reaches the target. Once a frame the window tells egui where the caret is ([`IMEOutput`],
-//! purpose `Terminal` or `Normal`) while IME is allowed, and nothing otherwise, which turns the
-//! platform's IME off. The decisions are pure ([`ImeUi`](crate::ime::ImeUi),
-//! [`crate::ime::target_of`], [`crate::ime::allowed`], [`crate::ime::cursor_rect`]); the
+//! purpose `Terminal` or `Normal`) while IME is allowed, or would be if the window had the focus,
+//! and nothing otherwise, which turns the platform's IME off. The decisions are pure
+//! ([`ImeUi`](crate::ime::ImeUi), [`crate::ime::target_of`], [`crate::ime::allowed`], [`crate::ime::cursor_rect`]); the
 //! `ClientApp` methods apply them.
 
 use egui::Event;
@@ -88,8 +88,13 @@ impl ClientApp {
 
     /// Whether IME may run now ([`allowed`], for [`Self::ime_target`]).
     pub(super) fn ime_allowed(&self) -> bool {
+        self.ctx.input(|i| i.focused) && self.ime_allowed_with_the_focus()
+    }
+
+    /// Whether IME may run while the window has the focus.
+    fn ime_allowed_with_the_focus(&self) -> bool {
         let widget = super::panes::terminal_widget_id();
-        let focused = self.ctx.input(|i| i.focused) && self.ctx.memory(|m| m.has_focus(widget));
+        let focused = self.ctx.memory(|m| m.has_focus(widget));
         allowed(self.settings.get().keyboard.ime, focused, self.ime_target())
     }
 
@@ -117,12 +122,14 @@ impl ClientApp {
     /// Once a frame, after the pointer (the keyboard's target and the cursor are this
     /// frame's): ends a preedit IME may no longer show or whose target lost the keyboard,
     /// draws the preedit again into a terminal's view (or the preview's screen) that dropped it
-    /// (a new size) or had none, and sets `PlatformOutput::ime` while IME is allowed. Otherwise
-    /// `ime` stays as it is (`None`, or a dialog's text field's), and egui-winit turns the
-    /// platform's IME off. For a terminal the rect is its grid and the caret its cursor cell;
-    /// for the preview, the preview's grid rect (`preview`, the Overview's this frame) and the
-    /// caret in the copy it paints (the cursor less the crop's first row and column, so the
-    /// column follow keeps it inside). `area` (the panes area) stands in until it has a rect and
+    /// (a new size) or had none, and sets `PlatformOutput::ime` while IME is allowed or only the
+    /// window's focus is missing. Otherwise `ime` stays as it is (`None`, or a dialog's text
+    /// field's), and egui-winit turns the platform's IME off. A window without the focus gets no
+    /// keys, and on X11 off and on again makes the input method forget the language chosen in it.
+    /// For a terminal the rect is its grid and the caret its cursor cell; for the preview, the
+    /// preview's grid rect (`preview`, the Overview's this frame) and the caret in the copy it
+    /// paints (the cursor less the crop's first row and column, so the column follow keeps it
+    /// inside). `area` (the panes area) stands in until it has a rect and
     /// a screen, and for a field until the field is drawn later in the frame
     /// ([`Self::ime_field_drawn`]). Allocates only as the preview's copy does.
     pub(super) fn ime_output(
@@ -140,7 +147,7 @@ impl ClientApp {
         // frame that can ask for one reaches this call, so it goes out once, in the frame that asked.
         let interrupt = self.ime.take_interrupt();
         self.ime.clear_output_for();
-        let Some(target) = target.filter(|_| allowed) else {
+        let Some(target) = target.filter(|_| self.ime_allowed_with_the_focus()) else {
             return;
         };
         if self.ime.showing() && self.ime_screen(target).is_some_and(|v| !v.has_preedit()) {
