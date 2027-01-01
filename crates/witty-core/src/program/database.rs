@@ -48,10 +48,10 @@ impl ProgramProvider for DatabaseProvider {
 
     fn recognise(&self, command: &ForegroundCommand) -> Option<ProgramFact> {
         let (program, read) = CLIENTS.iter().find(|(name, _)| *name == command.name)?;
-        let session = read(command.args_of(program)?)?;
-        let prompt = command.stdin_is_terminal && !session.one_shot;
+        let session = read(command.args_of(program)?);
+        let prompt = command.stdin_is_terminal && session.as_ref().is_some_and(|s| !s.one_shot);
         Some(ProgramFact {
-            place: session.place(program),
+            place: Some(session.unwrap_or_default().place(program)),
             prompt: prompt.then_some(Prompt { failure_exit: None }),
         })
     }
@@ -81,14 +81,14 @@ impl Session {
         self.database = (!self.unclear && !text.is_empty()).then(|| text.to_owned());
     }
 
-    /// The place, if anything is named and all of it is clear.
-    fn place(self, program: &str) -> Option<Place> {
-        let named = self.host.is_some() || self.database.is_some();
-        (named && !self.unclear).then(|| Place::Database {
+    /// The place: what is named, or only the client when any of it is unclear.
+    fn place(self, program: &str) -> Place {
+        let clear = !self.unclear;
+        Place::Database {
             program: program.to_owned(),
-            host: self.host,
-            database: self.database,
-        })
+            host: self.host.filter(|_| clear),
+            database: self.database.filter(|_| clear),
+        }
     }
 }
 

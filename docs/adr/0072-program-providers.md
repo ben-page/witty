@@ -1,6 +1,6 @@
 # 0072. Program providers name the host or database a terminal is on
 
-- Status: Accepted
+- Status: Accepted; revised 2027-01-01 (#852)
 - Date: 2026-12-31
 - Deciders: owner, Claude session
 - Related: ADR-0004 (no rule language), ADR-0019 (statuses, the foreground poll), ADR-0028 (git context), ADR-0060 (what
@@ -44,9 +44,15 @@ Only the program's command line says where it went, and a database client's can 
   Witty's nonce, and a mark ends the place only once another process is in front.
 - **A database is named only when the whole command line has an allowed form.** A name has letters, digits and
   `_ - . $ +`, and doesn't start with a dash. Paths, URLs and connection texts must be well formed as a whole. Anything
-  else, such as an unknown option or a word too many, gives no place. A list of refused characters kept missing ways in
+  else, such as an unknown option or a word too many, names nothing. A list of refused characters kept missing ways in
   which a mistyped line shows a part of a password. A property test (`program/database/tests/mistakes.rs`) makes such
   mistakes in every form and names the ones that still show something.
+- **A client that names nothing clear is shown as the client alone** (`mysql`). Its title can't hold a password, which
+  the shell's can. Nothing says that it works elsewhere, so windows get no place for it, and the folder, the branch and
+  the Overview's group stay.
+- **With a database client in front, a title with its name as a word isn't kept.** It is most likely the shell's, with
+  the command line in it. It would be saved for Recently Closed and shown again when the client ends. Any other title
+  of the shell stays, so that one the user set survives. An ssh command line holds no password and stays too.
 - **Arguments are never logged, and `ForegroundCommand`'s `Debug` prints only how many there are.**
 
 ## Alternatives considered
@@ -68,7 +74,7 @@ Only the program's command line says where it went, and a database client's can 
 Smaller choices that may come up again:
 - The tooltip's `Connected to` replaces the local folder, worktree and branch, which say nothing about the far side.
 - A command that names only a database host is named after that host.
-- `sqlite3` shows the file's name without its folder, and a database in memory has no name.
+- `sqlite3` shows the file's name without its folder. A database in memory has no name, so the tab says `sqlite3`.
 - The Overview still offers to move the terminal to its repository's workspace: workspaces go by the local folder.
 - A scratch terminal keeps the title "scratch". Search finds it by its host or database.
 - `ssh -o` values that change whether there is a prompt (`RequestTTY`, `SessionType`) aren't read, as the same settings
@@ -90,11 +96,14 @@ Smaller choices that may come up again:
     after a comma that isn't escaped, `postgres://u:12,SECRET/staging`).
 
   They stay because refusing them would take the name from correct command lines. The user guide says so.
-- **A shell that puts the command line in its title** shows what was typed when there is no place, as before, and
-  Recently Closed can keep that title also for a tab that had one. With shell integration, Witty also saves the whole
-  line of a running command for Re-run, passwords included. Both are older than this decision.
+- **A shell that puts the command line in its title** shows what was typed until the next look at the front program,
+  at most half a second when the server isn't busy. A title with only an alias for the client (`db -pSECRET`) isn't
+  dropped: it is hidden while the client runs, but is saved and can show again until the shell sets another.
+- **A line that goes on after the client** (`mysql staging; make`) is no longer in the title then.
+- **With shell integration, Witty saves the whole line of a running command for Re-run,** passwords included. That is
+  older than this decision (#853).
 - **Unusual names are lost:** server databases with a space, paths with `=`, `(` or `@`, URLs with a `=` or `#` in the
-  password. Such a tab is named as any other.
+  password. Such a tab shows only the client.
 - **`pgcli` is recognised only until it has connected,** when it gives its process another name. After Ctrl+Z and `fg`,
   or a new server, it has no name and counts as an ordinary program.
 - **Only the leader of the foreground process group is read,** so a client behind `sudo`, in a container or inside
@@ -106,3 +115,24 @@ Smaller choices that may come up again:
 - **Checked against the clients' manuals and sources** as of this date, with the versions in each reader's module
   comment. `sqlite3`, `psql`, MariaDB's client and the Go `sqlcmd` were also run in a real terminal and got their
   names. NOT MEASURED: `pgcli`, MySQL's own client, Microsoft's ODBC `sqlcmd`, and any prompt connected to a server.
+
+## Revisions
+
+- 2027-01-01 (#852). Why: without a clear name the tab kept the shell's title, which can be the whole command line with
+  a password in it, although Witty knew the client. In Decision, two points were added: the client alone, and the titles
+  that aren't kept. The previous text was, in Decision, "A database is named only when the whole command line has an
+  allowed form",
+
+  > Anything else, such as an unknown option or a word too many, gives no place.
+
+  in "Smaller choices that may come up again",
+
+  > - `sqlite3` shows the file's name without its folder, and a database in memory has no name.
+
+  and in Consequences,
+
+  > - **A shell that puts the command line in its title** shows what was typed when there is no place, as before, and
+  >   Recently Closed can keep that title also for a tab that had one. With shell integration, Witty also saves the whole
+  >   line of a running command for Re-run, passwords included. Both are older than this decision.
+
+  > Such a tab is named as any other.

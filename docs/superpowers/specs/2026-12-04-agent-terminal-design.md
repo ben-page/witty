@@ -434,7 +434,7 @@ Built ([ADR-0034](../../adr/0034-saved-workspace-layouts-and-restore.md); user g
 ## 11. Version 3 — ssh, databases and finishing touches
 - **Names for remote and database terminals (built, #806, [ADR-0072](../../adr/0072-program-providers.md); user guide
   `docs/user/agents.md`).** A tab names its ssh host first (`build-box · htop`), or its database, the host if the
-  command names one, and the client (`staging@db-1 · psql`). The Overview groups by them inside a workspace. In-tree
+  command names one, and the client (`staging@db-1 · psql`), or the client alone when nothing is named. The Overview groups by them inside a workspace. In-tree
   program providers, beside the context providers, read the name from the front program's command line, so it stays
   where the command first connected. Passwords in options and URLs are left out; one typed where the client expects a
   database name can show. An idle remote or database prompt shows no status. Nothing is installed on the remote host.

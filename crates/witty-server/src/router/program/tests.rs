@@ -645,6 +645,30 @@ fn a_place_is_not_saved() {
     assert_eq!(saved(&rig), without);
 }
 
+/// A shell's title can have the client's whole command line, also where the tab has a clear name.
+#[test]
+fn a_database_clients_command_line_is_not_saved_as_a_title() {
+    for database in [None, Some("staging")] {
+        let mut rig = Rig::new();
+        rig.open_tab();
+        rig.prints("\x1b]2;mysql -phunter2\x07");
+        let argv: Vec<&str> = ["mysql", "-phunter2"].into_iter().chain(database).collect();
+        rig.runs(600, &argv);
+        rig.poll();
+        let saved = format!("{:?}", rig.h.r.model.saved_layout());
+        assert!(!saved.contains("hunter2"), "{database:?}: {saved}");
+        let now = rig.h.r.now;
+        rig.h
+            .from(1, ClientMsg::CloseTerminal { term: rig.t.into() }, now);
+        let closed = format!("{:?}", rig.h.r.model.recently_closed());
+        assert!(
+            closed.contains("title"),
+            "the closed terminal is listed: {closed}"
+        );
+        assert!(!closed.contains("hunter2"), "{database:?}: {closed}");
+    }
+}
+
 #[test]
 fn a_closed_terminal_is_forgotten() {
     let mut rig = Rig::in_ssh();

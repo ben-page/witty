@@ -71,7 +71,7 @@ pub struct TerminalInfo {
     pub id: TerminalId,
     /// Last title reported by the program.
     pub title: String,
-    /// Where its front program works, when that is not here. Never saved.
+    /// Where its front program works, when that is not here, or only which database client it is. Never saved.
     pub place: Option<Place>,
     /// Whether [`title`](Self::title) was set from there, not by the local shell.
     pub title_from_place: bool,

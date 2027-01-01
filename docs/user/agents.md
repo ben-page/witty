@@ -156,6 +156,7 @@ the program. The Overview groups these terminals too:
 | `psql -h db-1 staging` | `staging@db-1 · psql` | `staging@db-1 (psql)` |
 | `psql -h db-1` | `db-1 · psql` | `db-1 (psql)` |
 | `sqlite3 data/app.db` | `app.db · sqlite3` | `app.db (sqlite3)` |
+| `mysql -u root` | `mysql` | none: it stays with its worktree |
 
 **Keep passwords off the command line.** The tab's name leaves out a password in an option (`mysql -psecret`) or in a
 URL, but with shell integration Witty also saves the whole line of a running command for
@@ -169,14 +170,16 @@ reads it as a database or a host:
 Leave the password out, as in `mysql -p staging`, and type it when the client asks.
 
 - **The name is what the command line says.** Changing the database later, with `\c` or `use`, doesn't change it.
-- **Without a clear name, the tab is named as any other.** The usual reasons:
+- **Without a clear name, the tab says only the program,** and keeps its folder and branch. The usual reasons:
   - The command names no database and no host, for example because a configuration file or the environment chooses them.
   - The database's name has a space, or anything but letters, digits and `_ - . $ +`. For `sqlite3` this goes for the
     folders in the path too, but spaces are fine when the file ends in `.db`, `.db3`, `.sqlite` or `.sqlite3`.
   - The command looks mistyped: it has a word too many, or an option that Witty doesn't know.
   - A PostgreSQL URL has a `=`, also as `%3D`, a `#` or another special character in its password.
-- **Your shell may show what you typed.** If it puts the whole command line in the title, a tab without a clear name
-  still shows that, with any password in it. Recently Closed can keep that title also for a tab that had a clear name.
+- **Your shell may show what you typed for a moment.** If it puts the whole command line in the title, the tab shows
+  that, with any password in it, until Witty sees the client, usually within half a second. Witty then drops a title
+  with the client's name in it, so it doesn't come back when the client ends and Recently Closed doesn't keep it. A
+  title that has only your own alias for the client stays.
 - **`pgcli` can lose its name**, because Witty recognises it only until it has connected. This happens after Ctrl+Z and
   `fg`, or when Witty's server restarts. The tab then shows Working like any local program.
 - **Witty misses a client** started through `sudo`, in a container or inside `tmux`. That tab shows Working too.

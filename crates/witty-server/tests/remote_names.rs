@@ -258,3 +258,24 @@ fn a_database_tab_is_named_after_its_database() {
     w.leaves();
     w.c.wait_workspace(|v| v.terminals[0].place.is_none() && v.tabs[0].title != view.tabs[0].title);
 }
+
+/// Witty knows the client but not where it is, so the tab says the client and keeps its folder and branch.
+#[test]
+fn a_client_without_a_clear_name_shows_only_the_program() {
+    let mut w = Window::new();
+    w.shell_reports_folder();
+    w.c.wait_workspace(|v| v.terminals[0].context.is_some());
+    w.prints("\x1b]2;mysql -u root -psecret\x07");
+    w.wait_title("mysql -u root -psecret");
+    w.runs(&["mysql", "-u", "root", "-psecret"]);
+    let view = w.wait_title("mysql");
+    assert_eq!(view.terminals[0].place, None);
+    assert!(view.terminals[0].local_context().is_some());
+    assert!(!format!("{view:?}").contains("secret"));
+    let overview =
+        w.c.wait_overview(|o| o.workspaces[0].tabs[0].title == "mysql");
+    assert!(!format!("{overview:?}").contains("secret"));
+    w.leaves();
+    let view = w.wait_title("app");
+    assert!(!format!("{view:?}").contains("secret"));
+}

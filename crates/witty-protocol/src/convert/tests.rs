@@ -610,4 +610,10 @@ fn a_place_is_shown_by_its_label_and_heading() {
     let long = ssh("\u{e9}".repeat(300)).expect("a long name is cut");
     assert_eq!(long.label, "\u{e9}".repeat(MAX_TITLE));
     assert_eq!(ssh(String::new()), None, "nothing to show");
+    let client = Place::Database {
+        program: "psql".into(),
+        host: None,
+        database: None,
+    };
+    assert_eq!(place_view(&client), None, "a client says not where it is");
 }

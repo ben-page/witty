@@ -305,8 +305,9 @@ pub(crate) fn tab_title(
 /// (the adapter's title, never its display name, which is for the UI); the
 /// title of its root status record (OSC 7501); its title from the program
 /// (OSC 0/2); the last part of its folder ([`terminal_cwd`]); `terminal`. While
-/// its front program works elsewhere, the place's name, then the first of those
-/// titles that was set from there ([`Place::title`](witty_core::Place::title)).
+/// its front program works elsewhere or is a database client, the place's name,
+/// then the first of those titles that was set from there
+/// ([`Place::title`](witty_core::Place::title)).
 pub(crate) fn terminal_title(t: TerminalId, model: &Model, inputs: &ViewInputs<'_>) -> String {
     let info = model.terminal(t);
     let place = info.and_then(|i| i.place.as_ref());

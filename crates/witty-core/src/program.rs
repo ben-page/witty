@@ -85,7 +85,7 @@ pub enum Place {
         /// The host as typed.
         host: String,
     },
-    /// A database client.
+    /// A database client. Without a server and a database, all that is known is the client.
     Database {
         /// The client program.
         program: String,
@@ -110,6 +110,15 @@ impl Place {
     pub(crate) fn commands(&self) -> impl Iterator<Item = &str> {
         let mosh = matches!(self, Self::Ssh { .. }).then_some("mosh");
         std::iter::once(self.command()).chain(mosh)
+    }
+
+    /// Whether it says where the terminal is: a database client alone doesn't.
+    #[must_use]
+    pub fn is_named(&self) -> bool {
+        match self {
+            Self::Ssh { host } => !host.is_empty(),
+            Self::Database { host, database, .. } => host.is_some() || database.is_some(),
+        }
     }
 
     /// The short name of the place.
@@ -317,11 +326,24 @@ mod tests {
         // A database client's name has a fixed form: another title isn't added.
         assert_eq!(db.title(Some("htop")), "staging · psql");
         assert_eq!(database(Some("db-1"), None).title(None), "db-1 · psql");
-        assert_eq!(database(None, None).title(None), "psql");
+        assert_eq!(database(None, None).title(Some("psql -d x")), "psql");
         assert_eq!(db.command(), "psql");
         assert_eq!(ssh("build-box").command(), "ssh");
         assert_eq!(ssh("build-box").heading(), "build-box");
         assert_eq!(ssh("build-box").label(), "build-box");
+    }
+
+    #[test]
+    fn a_client_alone_is_no_named_place() {
+        assert!(!database(None, None).is_named());
+        assert!(!ssh("").is_named());
+        for named in [
+            ssh("build-box"),
+            database(Some("db-1"), None),
+            database(None, Some("staging")),
+        ] {
+            assert!(named.is_named(), "{named:?}");
+        }
     }
 
     #[test]

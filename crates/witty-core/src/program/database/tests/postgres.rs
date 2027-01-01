@@ -79,7 +79,7 @@ fn psql_options() {
         // A service names neither a host nor a database.
         ("psql service=prod", "", PROMPT),
     ]);
-    check_silent(&[
+    check_no_session(&[
         "psql --help",
         "psql -?",
         "psql --help=variables",
@@ -200,7 +200,7 @@ fn pgcli_options() {
         ),
         ("pgcli -u '' -p '' staging", "staging", PROMPT),
     ]);
-    check_silent(&[
+    check_no_session(&[
         "pgcli -v",
         "pgcli --version",
         "pgcli --help",

@@ -72,7 +72,7 @@ fn sqlite_options() {
         // It doesn't take a shortened name.
         ("sqlite3 -read app.db", "", PROMPT),
     ]);
-    check_silent(&[
+    check_no_session(&[
         "sqlite3 -version",
         "sqlite3 --help",
         "sqlite3 app.db -version",

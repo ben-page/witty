@@ -1,6 +1,6 @@
 //! The contract of [`ProgramProvider`], for each implementation's tests.
 
-use super::{ForegroundCommand, ProgramFact, ProgramProvider};
+use super::{ForegroundCommand, Place, ProgramFact, ProgramProvider};
 
 /// Programs that a terminal often has in front and that lead nowhere. Reading their arguments can take long.
 const ELSEWHERE: [&str; 12] = [
@@ -51,7 +51,7 @@ pub fn program_provider_conformance(
             "{name}: another answer the second time"
         );
         prompts += usize::from(fact.prompt.is_some());
-        places += usize::from(fact.place.is_some());
+        places += usize::from(fact.place.as_ref().is_some_and(Place::is_named));
         secrets += usize::from(command.argv.iter().any(|arg| arg.contains(secret)));
 
         let piped = provider.recognise(&ForegroundCommand {
@@ -98,7 +98,7 @@ pub fn program_provider_conformance(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{DatabaseProvider, Place, Prompt, SshProvider};
+    use crate::{DatabaseProvider, Prompt, SshProvider};
 
     /// Command lines split at their spaces, each run by the program of the given name.
     fn commands(lines: &[(&str, &str)]) -> Vec<ForegroundCommand> {

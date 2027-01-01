@@ -22,7 +22,8 @@ impl Model {
     }
 
     /// Sets terminal `t`'s title, the place's unless there is none or `is_shells` says that it is the shell's. At an
-    /// ssh host it goes without mosh's own prefix, which says nothing of the remote side and names a command.
+    /// ssh host it goes without mosh's own prefix, which says nothing of the remote side and names a command. One that
+    /// can hold a password isn't kept.
     fn retitle(&mut self, t: TerminalId, mut title: String, is_shells: fn(&str, &Place) -> bool) {
         checked!(self, {
             if let Some(info) = self.terminals.get_mut(&t) {
@@ -31,21 +32,28 @@ impl Model {
                 {
                     title.drain(..MOSH_TITLE_PREFIX.len());
                 }
-                info.title_from_place = info.place.as_ref().is_some_and(|p| !is_shells(&title, p));
+                let place = info.place.as_ref();
+                let drops = can_hold_password(&title, place);
+                info.title_from_place = !drops && place.is_some_and(|p| !is_shells(&title, p));
+                if drops {
+                    DEFAULT_TITLE.clone_into(&mut title);
+                }
                 info.title = title;
             }
         });
     }
 
     /// Sets where terminal `t`'s front program works, or `None` for here; whether that changed. A title set from the
-    /// old place goes with it. Unknown terminals are ignored.
+    /// old place goes with it, and so does one with the command of a database client that is there now: it can
+    /// hold a password. Unknown terminals are ignored.
     pub fn set_place(&mut self, t: TerminalId, place: Option<Place>) -> bool {
         checked!(self, {
             let Some(info) = self.terminals.get_mut(&t).filter(|i| i.place != place) else {
                 return false;
             };
             info.place = place;
-            if std::mem::take(&mut info.title_from_place) {
+            let drops = can_hold_password(&info.title, info.place.as_ref());
+            if std::mem::take(&mut info.title_from_place) || drops {
                 DEFAULT_TITLE.clone_into(&mut info.title);
             }
             true
@@ -71,6 +79,12 @@ fn names_command(title: &str, place: &Place) -> bool {
         .any(|word| place.commands().any(|command| command == word))
 }
 
+/// Whether `title` can hold a password for `place`: a shell may have put the command line of a database client in it.
+/// While the client runs, its title isn't shown, but it would be saved with the terminal and shown afterwards.
+fn can_hold_password(title: &str, place: Option<&Place>) -> bool {
+    place.is_some_and(|p| matches!(p, Place::Database { .. }) && names_command(title, p))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -78,6 +92,14 @@ mod tests {
 
     fn ssh(host: &str) -> Place {
         Place::Ssh { host: host.into() }
+    }
+
+    fn mysql(database: Option<&str>) -> Place {
+        Place::Database {
+            program: "mysql".into(),
+            host: None,
+            database: database.map(Into::into),
+        }
     }
 
     fn one_terminal() -> (Model, TerminalId) {
@@ -136,20 +158,53 @@ mod tests {
             m.set_title(t, text.into());
             assert_eq!(title(&m, t), (text, places));
         }
-        let program = "psql".to_owned();
-        let (host, database) = (None, Some("staging".to_owned()));
-        m.set_place(
-            t,
-            Some(Place::Database {
-                program,
-                host,
-                database,
-            }),
-        );
-        for (text, places) in [("psql staging", false), ("mosh build-box", true)] {
-            m.set_title(t, text.into());
-            assert_eq!(title(&m, t), (text, places));
+    }
+
+    /// A shell can put the whole command line in its title, and a database client's can hold a password.
+    #[test]
+    fn a_title_with_a_database_clients_command_is_not_kept() {
+        let named = [
+            "mysql -u root -psecret",
+            "app: mysql -psecret",
+            "MYSQL_PWD=secret mysql",
+            "/usr/bin/mysql -psecret",
+            "mysql",
+        ];
+        for database in [Some("staging"), None] {
+            for text in named {
+                let (mut m, t) = one_terminal();
+                m.set_title(t, text.into());
+                m.set_place(t, Some(mysql(database)));
+                assert_eq!(title(&m, t), (DEFAULT_TITLE, false), "before: {text}");
+                for set in [Model::set_title, Model::set_title_found_with_place] {
+                    set(&mut m, t, text.into());
+                    assert_eq!(title(&m, t), (DEFAULT_TITLE, false), "after: {text}");
+                }
+            }
         }
+    }
+
+    #[test]
+    fn another_title_outlives_a_database_client() {
+        for text in ["~/app", "mysqldump", "psql -d staging"] {
+            let (mut m, t) = one_terminal();
+            m.set_title(t, text.into());
+            m.set_place(t, Some(mysql(None)));
+            m.set_place(t, None);
+            assert_eq!(title(&m, t), (text, false));
+        }
+        let (mut m, t) = one_terminal();
+        m.set_place(t, Some(mysql(None)));
+        m.set_title(t, "orders".into());
+        assert_eq!(title(&m, t), ("orders", true), "the client's own");
+    }
+
+    #[test]
+    fn an_ssh_command_in_the_shells_title_is_kept() {
+        let (mut m, t) = one_terminal();
+        m.set_title(t, "ssh build-box".into());
+        m.set_place(t, Some(ssh("build-box")));
+        assert_eq!(title(&m, t), ("ssh build-box", false));
     }
 
     #[test]

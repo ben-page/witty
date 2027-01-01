@@ -801,6 +801,7 @@ Show Git branches on agent tabs** ([`tabs.show_agent_branches`](settings.md#tabs
 - **On another machine or in a database:** while Witty knows [the host](agents.md#on-another-machine) or
   [the database](agents.md#in-a-database), the tab shows no branch and no repo marker, because they describe the local
   folder. In the tooltip, **Connected to** and the host or database take the place of the folder, worktree and branch.
+  A database client that names no database or host keeps all of these.
   The terminal stays in its workspace, and new tabs and splits still open in the local folder.
 
 ## How repositories and worktrees are recognised

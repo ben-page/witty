@@ -37,7 +37,17 @@ fn fact(line: &str) -> Option<ProgramFact> {
     DatabaseProvider.recognise(&command(&split(line)))
 }
 
-/// Checks the label of the place (empty: no place) and the prompt of each command line. Names every wrong one.
+/// The place of a client whose command line has no clear name.
+fn nameless(program: &str) -> Place {
+    Place::Database {
+        program: program.to_owned(),
+        host: None,
+        database: None,
+    }
+}
+
+/// Checks the label of the place (empty: only the client is known) and the prompt of each command line. Names every
+/// wrong one.
 fn check(rows: &[(&str, &str, Option<Prompt>)]) {
     let wrong: Vec<String> = rows
         .iter()
@@ -45,10 +55,15 @@ fn check(rows: &[(&str, &str, Option<Prompt>)]) {
             let Some(fact) = fact(line) else {
                 return Some(format!("nothing said of {line}"));
             };
-            let place = fact.place.as_ref();
-            let shown = place.map_or_default(Place::label);
-            let named = place.is_none_or(|place| place.command() == split(line)[0]);
-            let right = named && (shown.as_str(), fact.prompt) == (label, prompt);
+            let program = split(line)[0];
+            let right = fact.prompt == prompt
+                && fact.place.as_ref().is_some_and(|place| match label {
+                    "" => *place == nameless(program),
+                    _ => {
+                        place.is_named()
+                            && (place.label(), place.command()) == (label.into(), program)
+                    }
+                });
             (!right).then(|| format!("{line}: {fact:?}"))
         })
         .collect();
@@ -60,10 +75,14 @@ fn check(rows: &[(&str, &str, Option<Prompt>)]) {
     );
 }
 
-/// Checks that each command line is no session at all.
-fn check_silent(lines: &[&str]) {
+/// Checks that each command line is no session: only its client is known, and it leaves no prompt.
+fn check_no_session(lines: &[&str]) {
     for line in lines {
-        assert_eq!(fact(line), None, "{line}");
+        let only_the_client = ProgramFact {
+            place: Some(nameless(split(line)[0])),
+            prompt: None,
+        };
+        assert_eq!(fact(line), Some(only_the_client), "{line}");
     }
 }
 
@@ -462,7 +481,7 @@ fn input_that_is_not_the_terminal_leaves_no_prompt() {
 }
 
 #[test]
-fn a_name_that_cannot_be_shown_is_no_place() {
+fn a_name_that_cannot_be_shown_is_left_out() {
     let mut shown = Vec::new();
     for argv in [
         ["psql", "sta\u{1b}ging"],
@@ -495,7 +514,7 @@ fn a_name_that_cannot_be_shown_is_no_place() {
     ] {
         let fact = DatabaseProvider.recognise(&command(&argv));
         let expected = ProgramFact {
-            place: None,
+            place: Some(nameless(argv[0])),
             prompt: PROMPT,
         };
         if fact != Some(expected) {

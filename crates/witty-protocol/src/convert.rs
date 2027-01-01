@@ -383,12 +383,11 @@ pub fn context_view(ctx: &TerminalContext) -> Option<ContextView> {
     })
 }
 
-/// Where a terminal's front program works, on the wire; `None` for a place with an empty label.
+/// Where a terminal's front program works, on the wire; `None` for a place [without a name](Place::is_named).
 #[must_use]
 pub fn place_view(place: &Place) -> Option<PlaceView> {
-    let label = place.label();
-    (!label.is_empty()).then(|| PlaceView {
-        label: WireName::cut(label),
+    place.is_named().then(|| PlaceView {
+        label: WireName::cut(place.label()),
         heading: WireName::cut(place.heading()),
     })
 }

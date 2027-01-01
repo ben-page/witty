@@ -74,7 +74,7 @@ fn mysql_options() {
         ("mysql -B staging", "staging", None),
         ("mysql web staging", "", PROMPT),
     ]);
-    check_silent(&[
+    check_no_session(&[
         "mysql --help",
         "mysql -?",
         "mysql -I",

@@ -53,7 +53,7 @@ fn sqlcmd_options() {
         ("sqlcmd query --verbosity 3", "", PROMPT),
         ("sqlcmd query -S db-1", "", PROMPT),
     ]);
-    check_silent(&[
+    check_no_session(&[
         "sqlcmd -?",
         "sqlcmd --help",
         "sqlcmd --version",
