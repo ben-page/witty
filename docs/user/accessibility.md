@@ -3,6 +3,7 @@
 On Linux, Witty uses AccessKit to expose a terminal through AT-SPI when desktop accessibility
 is active. Give the window focus and choose a terminal pane. Your reader can inspect the text
 on that pane's screen and the caret when it's visible. Wrapped rows continue the same line.
+Blank rows below the last text are left out.
 Other terminals stay out of the terminal text, including previews in Overview.
 
 Scroll up to read history. With [shell integration](shell-integration.md), use **Previous Prompt**
@@ -10,6 +11,9 @@ or **Next Prompt** in Edit or the command palette to move between marked prompts
 have no default shortcuts. You can [assign keys](keyboard.md#settings) in Settings.
 
 ## Announcements
+
+As output scrolls, your reader gets the new lines, not the whole screen again. When output comes
+too fast to follow, it gets the latest screen about twice a second.
 
 While you're at the bottom of the terminal, Witty sends polite announcements of changed output.
 It skips the initial screen, unchanged redraws and history you scroll through. During a burst it

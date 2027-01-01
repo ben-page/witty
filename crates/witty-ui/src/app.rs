@@ -439,7 +439,7 @@ pub struct ClientApp {
     system_fonts: crate::system_fonts::SystemFonts,
     /// What the focus reports last sent to the server said.
     reported_focus: ReportedFocus,
-    announcer: accessibility::Announcer,
+    reading: accessibility::Reading,
     /// The selection, the word span asked for, who asked for each copy, and
     /// the paste waiting for the clipboard.
     selection: SelectionState,

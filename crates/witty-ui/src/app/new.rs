@@ -234,7 +234,7 @@ impl ClientApp {
             system_fonts: crate::system_fonts::SystemFonts::start(),
             broadcast: None,
             reported_focus: ReportedFocus::default(),
-            announcer: super::accessibility::Announcer::default(),
+            reading: super::accessibility::Reading::default(),
             selection: SelectionState::default(),
             shell: super::shell::Navigation::default(),
             pointer: PointerState::default(),

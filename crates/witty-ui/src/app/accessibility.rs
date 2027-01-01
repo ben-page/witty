@@ -1,41 +1,121 @@
-//! `announcements` coalesces changed output for screen readers.
 //! AccessKit text for the terminal with the keyboard. The renderer draws
 //! glyphs directly, so egui can't infer the text or the insertion point.
+//!
+//! `rows` reads the screen's rows and makes nodes of them, `document` decides what a reader is given of them
+//! and when, and `announcements` coalesces changed output.
+//! `reading_tests` plays a reader over many frames.
+//!
+//! A frame builds nodes only while a reader is connected (`has_accesskit_node`). The adapter gets a full tree each
+//! frame, and one that starts in between may get any of them as its first, so every frame adds the nodes of what
+//! the reader has. The screen is read only when `document` is due for it.
 
 mod announcements;
+mod document;
+#[cfg(test)]
+mod reading_tests;
+mod rows;
 #[cfg(test)]
 mod tests;
 
-use egui::accesskit::{self, Role, TextDirection, TextPosition, TextSelection};
-use egui::{Id, Rect, Ui, UiBuilder, Vec2, vec2};
-use witty_protocol::{DecodedCell, Pos, ScreenView, flags};
+use std::rc::Rc;
+use std::time::Duration;
+
+use egui::accesskit::{self, Role, TextSelection};
+use egui::{Pos2, Rect, Ui, Vec2, vec2};
+use witty_protocol::{Pos, ScreenView, TerminalId};
 
 use super::{ClientApp, panes::terminal_widget_id, window_has_focus};
-use crate::term_view::continues;
-pub(super) use announcements::Announcer;
-use announcements::Screen;
+use crate::term_view::{TermView, continues};
+use announcements::{Announcer, announce};
+use document::{Change, Document, Due, Place, Screen};
+use rows::{Around, Row, Source};
 
-// The adapter receives a full tree each frame. Bound both the number of
-// runs and the cells described, including for grids sized by another window.
+// Bound both the number of runs and the cells described, including for grids
+// sized by another window.
 const MAX_ROWS: u16 = 1024;
 const MAX_CELLS: usize = 128 * 1024;
-// Word starts are u8 indices. Leave room for a hard newline.
-const RUN_COLS: usize = 254;
+
+/// What the window tells a screen reader of the terminal with the keyboard.
+#[derive(Default)]
+pub(super) struct Reading {
+    document: Document,
+    announcer: Announcer,
+    /// The frame `document` last moved in. egui may run a frame's passes again, and only the last one's tree is
+    /// sent.
+    frame: Option<u64>,
+    /// What that frame announces.
+    message: Option<String>,
+}
+
+/// The part of a terminal's view that a reader can get.
+struct Readable {
+    place: Place,
+    /// Rows of the view, from the first wholly uncovered one.
+    first: u16,
+    end: u16,
+    cols: u16,
+    /// The shown part, and where the view's first cell is.
+    shown: Rect,
+    origin: Pos2,
+    cell: Vec2,
+}
+
+impl Readable {
+    fn row_rect(&self, row: u16) -> Rect {
+        let at = self.origin + vec2(0.0, f32::from(row) * self.cell.y);
+        Rect::from_min_size(at, vec2(f32::from(self.cols) * self.cell.x, self.cell.y))
+    }
+}
 
 impl ClientApp {
     pub(super) fn reset_announcements(&mut self) {
-        self.announcer = Announcer::default();
+        self.reading = Reading::default();
     }
 
     pub(super) fn accessible_terminal(&mut self, ui: &Ui) {
-        let Some(screen) = self.terminal_text(ui) else {
+        let Some(at) = self.readable(ui) else {
             self.reset_announcements();
             return;
         };
-        self.announcer.update(ui.ctx(), screen);
+        let ctx = ui.ctx();
+        let frame = ctx.cumulative_frame_nr();
+        if self.reading.frame != Some(frame) {
+            self.reading.frame = Some(frame);
+            self.reading.message = None;
+            let now = ctx.input(|i| i.time);
+            match self.reading.document.due(at.place, now) {
+                Due::Read => {
+                    if let Some(screen) = self.screen_at(&at) {
+                        self.take_screen(ctx, at.place, screen, now);
+                    }
+                }
+                Due::Stepped => ctx.request_repaint(),
+                Due::Wait(left) => ctx.request_repaint_after(Duration::from_secs_f64(left)),
+            }
+        }
+        if let Some(message) = &self.reading.message {
+            announce(ctx, message);
+        }
+        self.reading.document.shown().add(ui, &at);
     }
 
-    fn terminal_text(&self, ui: &Ui) -> Option<Screen> {
+    fn take_screen(&mut self, ctx: &egui::Context, place: Place, screen: Screen, now: f64) {
+        let reading = &mut self.reading;
+        let rows = screen.rows.clone();
+        if reading.document.take(place, screen, now) == Change::Moved {
+            // A history view is readable, but isn't new output.
+            reading.announcer = Announcer::default();
+        }
+        if !place.history {
+            reading.message = reading.announcer.update(ctx, &rows);
+        }
+        if reading.document.has_next() {
+            ctx.request_repaint();
+        }
+    }
+
+    /// The terminal with the keyboard, while a reader is connected and its text may be read.
+    fn readable(&self, ui: &Ui) -> Option<Readable> {
         let id = terminal_widget_id();
         if !ui.ctx().has_accesskit_node(id)
             || !window_has_focus(ui.ctx())
@@ -77,51 +157,103 @@ impl ClientApp {
         let budget = u16::try_from(MAX_CELLS / usize::from(cols)).unwrap_or(u16::MAX);
         let end = first + rows;
         let first = end - rows.min(budget).min(MAX_ROWS);
-        let covers = self.pane_covers(term);
-        let mut screen = Screen {
-            term,
+        Some(Readable {
+            place: Place {
+                term,
+                alternate: row_start(view, first).screen == ScreenView::Alternate,
+                size: (cols, end - first),
+                history: view.viewport_offset != 0,
+            },
+            first,
+            end,
             cols,
-            rows: Vec::with_capacity(usize::from(end - first)),
+            shown,
+            origin,
+            cell,
+        })
+    }
+
+    /// Reads the rows of `at`, down to the last with text or the caret.
+    fn screen_at(&self, at: &Readable) -> Option<Screen> {
+        let term: TerminalId = at.place.term;
+        let view = self.mirror.term(term)?;
+        let covers = self.pane_covers(term);
+        let cursor = view.grid.cursor;
+        let mut screen = Screen {
+            first: at.first,
+            rows: Vec::with_capacity(usize::from(at.end - at.first)),
+            caret: None,
         };
-        let mut caret = None;
-        for row in first..end {
-            let at = origin + vec2(0.0, f32::from(row) * cell.y);
-            let line = Line {
-                id: id.with(row),
-                rect: Rect::from_min_size(at, vec2(f32::from(cols) * cell.x, cell.y)),
-                cell,
-                newline: row + 1 < end && !continues(&view.row_starts, row + 1),
+        let mut in_word = false;
+        let mut used = 1;
+        for row in at.first..at.end {
+            let rect = at.row_rect(row);
+            let goes_on = row > at.first && continues(&view.row_starts, row);
+            in_word &= goes_on;
+            let overlaps = covers.clone().any(|r| r.intersect(rect).is_positive());
+            let source = Source {
+                pos: row_start(view, row),
+                follows: goes_on.then(|| row_start(view, row - 1)),
+                cells: &view.grid.row(row)[..usize::from(at.cols)],
+                cursor: (cursor.visible && cursor.row == row && cursor.col < at.cols)
+                    .then_some(usize::from(cursor.col)),
+                rect,
+                cell_width: at.cell.x,
             };
-            let cursor = view.grid.cursor;
-            let col = (cursor.visible && cursor.row == row && cursor.col < cols)
-                .then_some(usize::from(cursor.col));
-            let overlaps = covers.clone().any(|r| r.intersect(line.rect).is_positive());
-            let (text, point) = line.add(ui, &view.grid.row(row)[..usize::from(cols)], col, |r| {
-                shown.contains_rect(r)
+            let (text, caret) = Row::read(&source, &mut in_word, |r| {
+                at.shown.contains_rect(r)
                     && (!overlaps || !covers.clone().any(|cover| cover.intersect(r).is_positive()))
             });
-            caret = caret.or(point);
-            let pos = view
-                .row_starts
-                .get(usize::from(row))
-                .copied()
-                .unwrap_or_else(|| Pos::new(ScreenView::Primary, u64::from(row), 0));
-            screen.rows.push((pos, text));
-        }
-        ui.ctx().accesskit_node_builder(id, |node| {
-            node.set_role(Role::Terminal);
-            node.set_label("Terminal");
-            node.set_bounds(bounds(shown));
-            if let Some(focus) = caret {
-                node.set_text_selection(TextSelection {
-                    anchor: focus,
-                    focus,
-                });
+            if caret.is_some() || !text.text.is_empty() {
+                used = screen.rows.len() + 1;
             }
-        });
-        // A history view is readable, but isn't new output.
-        (view.viewport_offset == 0).then_some(screen)
+            screen.caret = screen.caret.or(caret);
+            screen.rows.push(Rc::new(text));
+        }
+        // A terminal has no lines below its last: blank ones would be read, and would stand between new output
+        // and the caret.
+        screen.rows.truncate(used);
+        Some(screen)
     }
+}
+
+impl Screen {
+    /// Adds the terminal's node and its text to this frame's tree.
+    fn add(&self, ui: &Ui, at: &Readable) {
+        for (i, row) in self.rows.iter().enumerate() {
+            let place = self
+                .first
+                .saturating_add(u16::try_from(i).unwrap_or(u16::MAX));
+            let around = Around {
+                after: self.rows.get(i + 1).map(|row| &**row),
+            };
+            row.add(ui, at.row_rect(place), at.cell, &around);
+        }
+        let caret = self.caret.and_then(|caret| {
+            let row = self.rows.iter().find(|row| row.pos == caret.row)?;
+            Some(row.position(caret))
+        });
+        ui.ctx()
+            .accesskit_node_builder(terminal_widget_id(), |node| {
+                node.set_role(Role::Terminal);
+                node.set_label("Terminal");
+                node.set_bounds(bounds(at.shown));
+                if let Some(focus) = caret {
+                    node.set_text_selection(TextSelection {
+                        anchor: focus,
+                        focus,
+                    });
+                }
+            });
+    }
+}
+
+/// Where `row`'s first cell is in the text. By the row alone until the server has said.
+fn row_start(view: &TermView, row: u16) -> Pos {
+    view.row_starts
+        .get(usize::from(row))
+        .copied()
+        .unwrap_or_else(|| Pos::new(ScreenView::Primary, u64::from(row), 0))
 }
 
 fn bounds(rect: Rect) -> accesskit::Rect {
@@ -130,160 +262,5 @@ fn bounds(rect: Rect) -> accesskit::Rect {
         x1: rect.max.x.into(),
         y0: rect.min.y.into(),
         y1: rect.max.y.into(),
-    }
-}
-
-fn content(cell: &DecodedCell) -> &str {
-    if cell.style.flags & flags::HIDDEN != 0 || cell.text.is_empty() {
-        " "
-    } else if cell.text.len() > usize::from(u8::MAX) {
-        // An AccessKit character has a one-byte UTF-8 length field.
-        "�"
-    } else {
-        &cell.text
-    }
-}
-
-struct Line {
-    id: Id,
-    rect: Rect,
-    cell: Vec2,
-    newline: bool,
-}
-
-impl Line {
-    fn add(
-        &self,
-        ui: &Ui,
-        cells: &[DecodedCell],
-        cursor: Option<usize>,
-        visible: impl Fn(Rect) -> bool,
-    ) -> (String, Option<TextPosition>) {
-        // Treat both halves of a wide glyph as one. The same mask applies
-        // to text runs, their lengths, the cursor and polite announcements.
-        let glyph = |col: usize| {
-            let cell = &cells[col];
-            let wide = cells.get(col + 1).is_some_and(|c| c.wide_spacer);
-            let width = 1 + usize::from(wide);
-            let mut rect = self.rect;
-            rect.min.x += self.x(col);
-            rect.max.x = self.rect.min.x + self.x(col + width);
-            let shown = (wide || cell.style.flags & flags::WIDE == 0) && visible(rect);
-            (width, shown)
-        };
-        let cursor = cursor.filter(|&col| {
-            let left = col.saturating_sub(usize::from(cells[col].wide_spacer));
-            glyph(left).1
-        });
-        let end = cells
-            .iter()
-            .enumerate()
-            .rposition(|(i, cell)| !cell.wide_spacer && content(cell) != " " && glyph(i).1)
-            .map_or(0, |i| i + 1)
-            .max(cursor.unwrap_or(0));
-        let mut text = String::new();
-        let mut col = 0;
-        let mut index = 0usize;
-        let mut caret = None;
-        let mut in_word = false;
-        loop {
-            let id = self.id.with(index);
-            let first = col;
-            let mut run = Run::default();
-            while col < end && run.lengths.len() < RUN_COLS {
-                let cell = &cells[col];
-                let (width, shown) = glyph(col);
-                if cursor.is_some_and(|c| (col..col + width).contains(&c)) {
-                    caret = Some(run.point(id));
-                }
-                let value = if shown { content(cell) } else { " " };
-                let word = !value.trim().is_empty();
-                run.push(value, self.x(col - first), self.x(width), word && !in_word);
-                in_word = word;
-                col += width;
-            }
-            if col >= end {
-                if cursor == Some(col) {
-                    caret = Some(run.point(id));
-                }
-                if self.newline {
-                    run.push("\n", self.x(col - first), 0.0, false);
-                }
-            }
-            let mut rect = self.rect;
-            rect.min.x += self.x(first);
-            rect.max.x = rect.min.x + self.x((col - first).max(1));
-            text.push_str(&run.text);
-            // Attach each run directly to the terminal. An intermediate egui
-            // container would hide the text interface from the platform adapter.
-            Ui::new(
-                ui.ctx().clone(),
-                id,
-                UiBuilder::new()
-                    .layer_id(ui.layer_id())
-                    .max_rect(rect)
-                    .accessibility_parent(terminal_widget_id()),
-            )
-            .set_min_size(rect.size());
-            ui.ctx().accesskit_node_builder(id, |node| {
-                run.write(node, rect);
-                if index > 0 {
-                    node.set_previous_on_line(self.id.with(index - 1).accesskit_id());
-                }
-                if col < end {
-                    node.set_next_on_line(self.id.with(index + 1).accesskit_id());
-                }
-            });
-            if col >= end {
-                break;
-            }
-            index += 1;
-        }
-        (text, caret)
-    }
-
-    fn x(&self, cols: usize) -> f32 {
-        f32::from(u16::try_from(cols).unwrap_or(u16::MAX)) * self.cell.x
-    }
-}
-
-#[derive(Default)]
-struct Run {
-    text: String,
-    lengths: Vec<u8>,
-    positions: Vec<f32>,
-    widths: Vec<f32>,
-    words: Vec<u8>,
-}
-
-impl Run {
-    fn point(&self, id: Id) -> TextPosition {
-        TextPosition {
-            node: id.accesskit_id(),
-            character_index: self.lengths.len(),
-        }
-    }
-
-    fn push(&mut self, text: &str, x: f32, width: f32, starts_word: bool) {
-        if starts_word {
-            self.words
-                .push(u8::try_from(self.lengths.len()).unwrap_or(u8::MAX));
-        }
-        self.text.push_str(text);
-        self.lengths
-            .push(u8::try_from(text.len()).unwrap_or(u8::MAX));
-        self.positions.push(x);
-        self.widths.push(width);
-    }
-
-    fn write(self, node: &mut accesskit::Node, rect: Rect) {
-        node.set_role(Role::TextRun);
-        node.set_bounds(bounds(rect));
-        node.set_text_direction(TextDirection::LeftToRight);
-        node.set_value(self.text);
-        node.set_character_lengths(self.lengths);
-        node.set_character_positions(self.positions);
-        node.set_character_widths(self.widths);
-        node.set_word_starts(self.words);
     }
 }

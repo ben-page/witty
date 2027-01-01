@@ -24,6 +24,12 @@ fn frame(app: &mut ClientApp, input: FrameIn) -> TreeUpdate {
         .expect("enabled")
 }
 
+/// A frame, and one a second later: a change may take two trees.
+fn frames(app: &mut ClientApp, input: impl Fn() -> FrameIn) -> TreeUpdate {
+    frame(app, input());
+    frame(app, input().after(1.0))
+}
+
 fn terminal(tree: &TreeUpdate) -> Option<&Node> {
     tree.nodes
         .iter()
@@ -105,12 +111,12 @@ fn wide_combining_wrapped_text_and_caret() {
 fn only_the_focused_visible_pane_has_terminal_text() {
     let mut app = app();
     let tree = frame(&mut app, FrameIn::idle());
-    assert_eq!(text(&tree), "a\n");
+    assert_eq!(text(&tree), "a");
     assert_eq!(terminal(&tree).unwrap().text_selection(), None);
     assert_eq!(announcements(&tree), [] as [&str; 0]);
     app.mirror.focus(term(2));
     let tree = frame(&mut app, FrameIn::idle());
-    assert_eq!(text(&tree), "z\n");
+    assert_eq!(text(&tree), "z");
     assert_eq!(announcements(&tree), [] as [&str; 0]);
     let out = frame(&mut app, FrameIn::idle().focused(false));
     assert!(terminal(&out).is_none());
@@ -171,8 +177,8 @@ fn previous_prompt_moves_readable_text_without_announcing_history_as_output() {
     let mut history = term_view(4, 2, 10, 5);
     history.grid.row_mut(0)[0].text = "$".into();
     app.add_term(t, history);
-    let tree = frame(&mut app, FrameIn::idle());
-    assert_eq!(text(&tree), "$\n");
+    let tree = frames(&mut app, FrameIn::idle);
+    assert_eq!(text(&tree), "$");
     assert_eq!(announcements(&tree), Vec::<&str>::new());
 }
 
@@ -193,12 +199,13 @@ fn a_long_row_keeps_its_caret_and_limits_speech() {
             egui::vec2(6400.0, 400.0),
         ))
     };
-    frame(&mut app, wide());
+    frames(&mut app, wide);
+    frame(&mut app, wide().after(1.0));
     for c in app.mirror.term_mut(term(1)).unwrap().grid.row_mut(0) {
         c.text = "x".into();
     }
     let tree = frame(&mut app, wide());
-    assert_eq!(text(&tree), format!("{}\n", "x".repeat(360)));
+    assert_eq!(text(&tree), "x".repeat(360));
     let node = terminal(&tree).unwrap();
     let cursor = node.text_selection().unwrap().focus;
     assert_eq!(cursor.node, node.children()[1]);
@@ -230,7 +237,7 @@ fn output_while_hidden_is_not_replayed_on_focus() {
     app.frame(FrameIn::idle().focused(false).hidden());
     app.mirror.term_mut(term(1)).unwrap().grid.row_mut(0)[1].text = "x".into();
     let tree = frame(&mut app, FrameIn::idle());
-    assert_eq!(text(&tree), "ax\n");
+    assert_eq!(text(&tree), "ax");
     assert_eq!(announcements(&tree), [] as [&str; 0]);
 }
 
@@ -272,7 +279,7 @@ fn a_pinned_float_masks_wide_text_its_caret_and_header_in_the_tree_and_updates()
         visible: true,
         ..Default::default()
     };
-    let tree = frame(&mut app, FrameIn::idle());
+    let tree = frames(&mut app, FrameIn::idle);
     assert_eq!(
         text(&tree).split_whitespace().collect::<Vec<_>>(),
         ["v", "r"]

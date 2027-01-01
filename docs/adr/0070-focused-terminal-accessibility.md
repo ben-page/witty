@@ -1,6 +1,6 @@
 # 0070. Expose the focused terminal through AccessKit
 
-- Status: Accepted; revised 2026-12-28 (#776)
+- Status: Accepted; revised 2026-12-28 (#776), 2027-01-01 (#868)
 - Date: 2026-12-21
 - Decider: owner
 
@@ -17,6 +17,13 @@ accessible tree on AT-SPI. Use the keyboard target of the focused window for one
 terminal node. Derive its text and caret from the visible rows, join soft wraps and replace
 concealed text with blanks. Keep Overview previews and other panes out of that node.
 Keep egui’s existing visibility behavior for activity and font lists.
+
+The AT-SPI adapter compares a terminal's whole text before and after each tree and reports one
+removal and one insertion. Give a scroll in two trees: first without the rows that left, then
+with the rows that came. Give text that is not new (history, a resize) through a tree without
+text, which the adapter compares with nothing. Keep new lines for 0.1 seconds before the next
+change, and up to 0.5 seconds while each screen replaces the whole of the last. Read the grid
+only when a change is due. Leave out the blank rows below the last text and the caret.
 
 Announce changes at the bottom of the terminal, skipping unchanged redraws, initial focus
 and history navigation. Limit announcements to 256 characters every half second. Bound the
@@ -55,3 +62,5 @@ Remove all five exceptions when the adapter upgrades and the dependency trees co
   The previous rule was
 
   > Allow duplicate zbus and zbus_macros only at 5.19.2.
+- 2027-01-01 (#868). In Decision, a scroll reaches a reader as the rows that left and the rows
+  that came. Nothing was replaced.
