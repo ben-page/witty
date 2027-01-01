@@ -6,6 +6,8 @@
 use std::net::IpAddr;
 
 use super::{ForegroundCommand, Place, ProgramFact, ProgramProvider, Prompt};
+use crate::activation_token::is_format;
+use crate::git::label_control;
 
 mod mysql;
 mod options;
@@ -84,15 +86,38 @@ impl Session {
 /// connection text.
 fn is_host(text: &str) -> bool {
     text.parse::<IpAddr>().is_ok()
-        || text
-            .chars()
-            .all(|c| c.is_alphanumeric() || "-._,".contains(c))
+        || !starts_with_dash(text)
+            && text
+                .chars()
+                .all(|c| !is_unseen(c) && (c.is_alphanumeric() || "-._,".contains(c)))
 }
 
-/// Whether `text` can be shown as the name of a database: no control character, and none that separates the parts of a
-/// URL or a connection text, because a part next to it could be a password.
+/// Whether `text` can be shown as the name of a database: no character that can't be seen, and none that separates the
+/// parts of a URL or a connection text, because a part next to it could be a password.
 fn is_database(text: &str) -> bool {
-    !text
-        .chars()
-        .any(|c| c.is_control() || r"@:/\?&=;%".contains(c))
+    !starts_with_dash(text)
+        && !text
+            .chars()
+            .any(|c| is_unseen(c) || r"@:/\?&=;%".contains(c))
+}
+
+/// Whether `text` starts like an option, also with a dash that a web page or an editor has put in place of `-`. It can
+/// then be `-pPASSWORD`.
+fn starts_with_dash(text: &str) -> bool {
+    text.starts_with(|c| {
+        matches!(
+            c,
+            '-' | '\u{2010}'..='\u{2015}' | '\u{2212}' | '\u{fe58}' | '\u{fe63}' | '\u{ff0d}'
+        )
+    })
+}
+
+/// Whether `c` is a control or format character, or a letter without a shape, so that a name with it reads as another.
+fn is_unseen(c: char) -> bool {
+    label_control(c)
+        || is_format(c)
+        || matches!(
+            c,
+            '\u{34f}' | '\u{115f}' | '\u{1160}' | '\u{3164}' | '\u{ffa0}'
+        )
 }

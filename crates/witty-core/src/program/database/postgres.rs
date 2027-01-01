@@ -156,7 +156,12 @@ impl Connection {
     /// `[user[:password]@][host[:port],...][/database][?name=value&...]`.
     fn url(text: &str) -> Option<Self> {
         let rest = match text.find(['@', '/']) {
-            Some(at) if text[at..].starts_with('@') => &text[at + 1..],
+            Some(at) if text[at..].starts_with('@') => {
+                if has_parameters(&text[..at]) {
+                    return None;
+                }
+                &text[at + 1..]
+            }
             _ => text,
         };
         // A password with an unescaped `@` or `/` ends too early, and its rest would be read as a host or a database.
@@ -183,21 +188,21 @@ impl Connection {
     /// `name=value ...`, where a value with a space is in single quotes and `\` takes the next character as it is.
     fn pairs(text: &str) -> Option<Self> {
         let mut names = Names::default();
-        let mut rest = text.trim_start();
+        let mut rest = text.trim_start_matches(is_space);
         while !rest.is_empty() {
             let (name, after) = rest.split_once('=')?;
-            let name = name.trim_end();
+            let name = name.trim_end_matches(is_space);
             if name.is_empty() || !name.chars().all(|c| c.is_ascii_lowercase() || c == '_') {
                 return None;
             }
-            let after = after.trim_start();
+            let after = after.trim_start_matches(is_space);
             let quoted = after.strip_prefix('\'');
             let mut chars = quoted.unwrap_or(after).chars();
             let mut value = String::new();
             loop {
                 match chars.next() {
                     Some('\'') if quoted.is_some() => break,
-                    Some(c) if quoted.is_none() && c.is_whitespace() => break,
+                    Some(c) if quoted.is_none() && is_space(c) => break,
                     Some('\\') => value.extend(chars.next()),
                     Some(c) => value.push(c),
                     None if quoted.is_some() => return None,
@@ -205,10 +210,27 @@ impl Connection {
                 }
             }
             names.set(name, value);
-            rest = chars.as_str().trim_start();
+            rest = chars.as_str().trim_start_matches(is_space);
         }
         Some(names.connection())
     }
+}
+
+/// What C's `isspace` takes for white space. With any other, libpq goes on reading the same value, which can be a
+/// password.
+fn is_space(c: char) -> bool {
+    matches!(c, ' ' | '\t'..='\r')
+}
+
+/// Whether `text`, which stands before the first `@` of a URL, is an address with parameters after it rather than a
+/// user and a password. The `@` is then part of a parameter, such as a password, and what follows it is no host.
+fn has_parameters(text: &str) -> bool {
+    text.split_once(['?', '#', '&', ';'])
+        .is_some_and(|(address, after)| {
+            after.contains('=')
+                || address.starts_with('[')
+                || address.split(',').all(|host| without_port(host).is_some())
+        })
 }
 
 /// The parameters of a connection that name its server or its database. Any other is dropped at once.

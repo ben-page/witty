@@ -92,7 +92,11 @@ pub(super) fn session(args: &[String]) -> Option<Session> {
             Arg::Option("query" | "input-file" | "change-password-exit", _) => {
                 session.one_shot = true;
             }
-            Arg::Option("server", value) => session.host = value.map(|v| server(v).to_owned()),
+            Arg::Option("server", value) => {
+                let host = value.map_or(Some(""), server);
+                session.unclear |= host.is_none();
+                session.host = host.map(str::to_owned);
+            }
             Arg::Option("database-name", value) => session.database = value.map(str::to_owned),
             Arg::Option("data-source", _) => data_source = true,
             Arg::Option(..) => {}
@@ -124,8 +128,9 @@ fn query(args: &[String]) -> Option<Session> {
     Some(session)
 }
 
-/// The host in `[protocol:]host[\instance][,port]` or in the path of a named pipe. Empty for this machine.
-fn server(text: &str) -> &str {
+/// The host in `[protocol:]host[\instance][,port]` or in the path of a named pipe. Empty for this machine, and `None`
+/// when what follows the host is something else: then the host can be a part of it.
+fn server(text: &str) -> Option<&str> {
     let address = match text.split_once(':') {
         Some((protocol, rest))
             if ["tcp", "np", "lpc", "admin"]
@@ -136,11 +141,16 @@ fn server(text: &str) -> &str {
         }
         _ => text,
     };
-    let address = address.strip_prefix(r"\\").unwrap_or(address);
-    let host = address.split([',', '\\']).next().unwrap_or_default();
-    if matches!(host, "." | "(local)") {
-        ""
+    let (host, name) = if let Some(path) = address.strip_prefix(r"\\") {
+        path.split_once('\\')?
     } else {
-        host
-    }
+        let (name, port) = address.split_once(',').unwrap_or((address, "0"));
+        port.trim().parse::<u16>().ok()?;
+        name.split_once('\\').unwrap_or((name, ""))
+    };
+    let named = name
+        .chars()
+        .all(|c| c.is_alphanumeric() || r"\$#_.-".contains(c));
+    let local = matches!(host, "." | "(local)");
+    named.then_some(if local { "" } else { host })
 }

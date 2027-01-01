@@ -161,7 +161,7 @@ const SWITCHED: &str = "switched";
 /// What a command line says.
 pub(super) fn session(args: &[String]) -> Option<Session> {
     let mut session = Session::default();
-    let mut words = 0;
+    let (mut words, mut by_option) = (0, false);
     // The argument before this one is a password that the client has overwritten.
     let mut erased = false;
     for arg in Args::new(OPTIONS, find, args) {
@@ -170,8 +170,8 @@ pub(super) fn session(args: &[String]) -> Option<Session> {
             Arg::Option("help" | "version" | "print-defaults", _) => return None,
             Arg::Option("execute" | "batch", _) => session.one_shot = true,
             Arg::Option("host", value) => session.host = value.map(str::to_owned),
-            // A word outside the options wins over it.
-            Arg::Option("database", value) if words == 0 => {
+            Arg::Option("database", value) => {
+                by_option = true;
                 session.database = value.map(str::to_owned);
             }
             // The client fills its password argument with `x` and ends it after the first one, so that the rest stands
@@ -188,8 +188,9 @@ pub(super) fn session(args: &[String]) -> Option<Session> {
             Arg::Unknown => session.unclear = true,
         }
     }
-    // It takes one word. With more it stops, and one can be a password after a `-p` that takes none there.
-    session.unclear |= words > 1;
+    // It takes the last of an option and one word for the database, and stops at more words. Who has named the database
+    // and adds a word most likely meant a password, after a `-p` that takes none there.
+    session.unclear |= words + usize::from(by_option) > 1;
     Some(session)
 }
 

@@ -31,16 +31,27 @@ fn fact(line: &str) -> Option<ProgramFact> {
     DatabaseProvider.recognise(&command(&split(line)))
 }
 
-/// Checks the label of the place (empty: no place) and the prompt of each command line.
+/// Checks the label of the place (empty: no place) and the prompt of each command line. Names every wrong one.
 fn check(rows: &[(&str, &str, Option<Prompt>)]) {
-    for (line, label, prompt) in rows {
-        let fact = fact(line).unwrap_or_else(|| panic!("nothing said of {line}"));
-        let shown = fact.place.as_ref().map_or_default(Place::label);
-        assert_eq!((shown.as_str(), fact.prompt), (*label, *prompt), "{line}");
-        if let Some(place) = fact.place {
-            assert_eq!(place.command(), split(line)[0], "{line}");
-        }
-    }
+    let wrong: Vec<String> = rows
+        .iter()
+        .filter_map(|&(line, label, prompt)| {
+            let Some(fact) = fact(line) else {
+                return Some(format!("nothing said of {line}"));
+            };
+            let place = fact.place.as_ref();
+            let shown = place.map_or_default(Place::label);
+            let named = place.is_none_or(|place| place.command() == split(line)[0]);
+            let right = named && (shown.as_str(), fact.prompt) == (label, prompt);
+            (!right).then(|| format!("{line}: {fact:?}"))
+        })
+        .collect();
+    assert!(
+        wrong.is_empty(),
+        "{} wrong:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
 }
 
 /// Checks that each command line is no session at all.
@@ -122,6 +133,44 @@ const WITH_PASSWORD: &[(&str, &str, Option<Prompt>)] = &[
     ("psql 'postgres://u:x@db-1/12 secret'", "", PROMPT),
     ("psql -h db-1 postgres://u:secret@", "db-1", PROMPT),
     ("psql -h db-1 postgres://u:secret/staging", "", PROMPT),
+    // The `@` of a password in the parameters ends no user name.
+    ("psql 'postgres://db-1?password=12@secret'", "", PROMPT),
+    ("pgcli 'postgres://db-1?password=12@secret'", "", PROMPT),
+    ("psql 'postgres://db-1?12@secret'", "", PROMPT),
+    ("psql 'postgres://db-1:5432?password=12@secret'", "", PROMPT),
+    ("psql 'postgres://db-1:?password=12@secret'", "", PROMPT),
+    ("psql 'postgres://db-1:5432?12@secret'", "", PROMPT),
+    (
+        "psql 'postgres://db-1:5432,db-2:5433?password=12@secret'",
+        "",
+        PROMPT,
+    ),
+    (
+        "psql 'postgres://[::1]:5432?password=12@secret'",
+        "",
+        PROMPT,
+    ),
+    ("psql 'postgres://[::1?12@secret'", "", PROMPT),
+    ("psql 'postgres://db-1:54x?password=12@secret'", "", PROMPT),
+    ("psql 'postgres://db-1#password=12@secret'", "", PROMPT),
+    ("psql 'postgres://db-1:5432#password=12@secret'", "", PROMPT),
+    ("psql 'postgres://db-1&password=12@secret'", "", PROMPT),
+    ("psql 'postgres://db-1;password=12@secret'", "", PROMPT),
+    (
+        "psql 'postgres://u:secret?12@db-1/staging'",
+        "staging@db-1",
+        PROMPT,
+    ),
+    (
+        "psql 'postgres://u:secret#12@db-1/staging'",
+        "staging@db-1",
+        PROMPT,
+    ),
+    (
+        "psql 'postgres://u:secret&12@db-1/staging'",
+        "staging@db-1",
+        PROMPT,
+    ),
     ("psql postgres://u:x@db-1/12%40secret", "", PROMPT),
     ("psql postgres://u:x@db-1/12%secret", "", PROMPT),
     ("psql postgres://u:x@db-1%3Asecret/staging", "", PROMPT),
@@ -151,6 +200,7 @@ const WITH_PASSWORD: &[(&str, &str, Option<Prompt>)] = &[
     ),
     // PostgreSQL connection text.
     ("psql 'password=secret'", "", PROMPT),
+    ("psql 'password=secret  dbname=staging'", "staging", PROMPT),
     (
         "psql 'dbname = staging password = secret host = db-1'",
         "staging@db-1",
@@ -158,6 +208,14 @@ const WITH_PASSWORD: &[(&str, &str, Option<Prompt>)] = &[
     ),
     ("psql 'dbname=staging password=12 secret'", "", PROMPT),
     ("psql \"dbname=staging password='secret\"", "", PROMPT),
+    // libpq separates at ASCII white space only.
+    ("psql 'password=12\u{a0}dbname=secret'", "", PROMPT),
+    (
+        "psql 'host=db-1 password=12\u{2003}dbname=secret'",
+        "db-1",
+        PROMPT,
+    ),
+    ("psql 'password=12\u{85}dbname=secret'", "", PROMPT),
     ("psql 'staging;password=secret'", "", PROMPT),
     (
         "psql 'dbname=staging sslpassword=secret oauth_client_secret=secret'",
@@ -210,6 +268,21 @@ const WITH_PASSWORD: &[(&str, &str, Option<Prompt>)] = &[
         PROMPT,
     ),
     ("mysql -p secret staging", "", PROMPT),
+    // A word beside `-D` can be a password too.
+    ("mysql -h db-1 -D staging -u root -p secret", "", PROMPT),
+    ("mysql -h db-1 -u root -p secret -D staging", "", PROMPT),
+    (
+        "mysql -h db-1 --database=staging --password secret",
+        "",
+        PROMPT,
+    ),
+    ("mariadb --password secret --database staging", "", PROMPT),
+    // An option pasted with a dash that is none, and an option's value that is another option.
+    ("mysql -h db-1 -u root \u{2013}psecret", "", PROMPT),
+    ("mysql -h db-1 -u root \u{2014}psecret", "", PROMPT),
+    ("mysql -h db-1 -u root \u{2212}psecret", "", PROMPT),
+    ("mysql -h -psecret", "", PROMPT),
+    ("mysql -h db-1 -D -psecret", "", PROMPT),
     ("mysql mysql://u:secret@db-1/staging", "", PROMPT),
     ("mysql mysql://u:12/secret", "", PROMPT),
     ("mysql -h u:secret@db-1 staging", "", PROMPT),
@@ -242,6 +315,12 @@ const WITH_PASSWORD: &[(&str, &str, Option<Prompt>)] = &[
     ("sqlcmd -S sqlserver://sa:secret@db-1", "", PROMPT),
     ("sqlcmd -S 'db-1;Password=secret' -d staging", "", PROMPT),
     ("sqlcmd -S db-1 -d 'staging;Password=secret'", "", PROMPT),
+    ("sqlcmd -S 12,secret@db-1 -d staging", "", PROMPT),
+    (r"sqlcmd -S '12\secret@db-1'", "", PROMPT),
+    (r"sqlcmd -S 'tcp:12\x,secret@db-1'", "", PROMPT),
+    (r"sqlcmd -S '\\12\secret@db-1'", "", PROMPT),
+    ("sqlcmd -S 'db-1,1433;Password=secret'", "", PROMPT),
+    ("sqlcmd -S -Psecret", "", PROMPT),
     // SQLite with encryption.
     ("sqlite3 'file:data/app.db?key=secret'", "app.db", PROMPT),
     ("sqlite3 'file:data/app.db?key=12/secret'", "app.db", PROMPT),
@@ -253,6 +332,26 @@ const WITH_PASSWORD: &[(&str, &str, Option<Prompt>)] = &[
     ("sqlite3 app.db \"pragma key='secret'\"", "app.db", None),
     ("sqlite3 -nonce secret app.db", "app.db", PROMPT),
     ("sqlite3 -key secret app.db", "", PROMPT),
+    ("sqlite3 'app.db?key=12/secret'", "", PROMPT),
+    ("sqlite3 'app.db&key=12/secret'", "", PROMPT),
+    ("sqlite3 'app.db#key=12/secret'", "", PROMPT),
+    ("sqlite3 'app.db key=12/secret'", "", PROMPT),
+    ("sqlite3 'FILE:app.db?key=12/secret'", "", PROMPT),
+    ("sqlite3 'FILE:app.db&key=12/secret'", "", PROMPT),
+    ("sqlite3 'file:app.db&key=12/secret'", "", PROMPT),
+    ("sqlite3 file:app.db%3Fkey=12/secret", "", PROMPT),
+    ("sqlite3 \"pragma key='12/secret'\"", "", PROMPT),
+    ("sqlite3 'pragma key=\"12/secret\"'", "", PROMPT),
+    ("sqlite3 'PRAGMA key=12/secret'", "", PROMPT),
+    ("sqlite3 'PRAGMA key 12/secret'", "", PROMPT),
+    ("sqlite3 'select*from 12/secret'", "", PROMPT),
+    ("sqlite3 'app.db;key=12/secret'", "", PROMPT),
+    ("sqlite3 \"key'12/secret\"", "", PROMPT),
+    ("sqlite3 'key\"12/secret'", "", PROMPT),
+    ("sqlite3 'key`12/secret'", "", PROMPT),
+    (r"sqlite3 'key\12/secret'", "", PROMPT),
+    ("sqlite3 \"attach 'a.db' as a key 'secret'\"", "", PROMPT),
+    ("sqlite3 \u{2013}key=12/secret", "", PROMPT),
     ("sqlite3 postgres://u:12/secret", "", PROMPT),
     ("sqlite3 postgres://u:secret@db-1", "", PROMPT),
 ];
@@ -297,6 +396,7 @@ fn input_that_is_not_the_terminal_leaves_no_prompt() {
 
 #[test]
 fn a_name_that_cannot_be_shown_is_no_place() {
+    let mut shown = Vec::new();
     for argv in [
         ["psql", "sta\u{1b}ging"],
         ["psql", "--host=db\u{7}1"],
@@ -306,14 +406,27 @@ fn a_name_that_cannot_be_shown_is_no_place() {
         ["mysql", "sta\nging"],
         ["sqlcmd", "-Sdb\u{9b}1"],
         ["sqlite3", "data/a\u{1b}pp.db"],
+        ["sqlite3", "data/a\u{202e}pp.db"],
+        ["mysql", "sta\u{2066}ging"],
+        ["mysql", "sta\u{200b}ging"],
+        ["mysql", "sta\u{200d}ging"],
+        ["mysql", "sta\u{ad}ging"],
+        ["mysql", "sta\u{2028}ging"],
+        ["mysql", "sta\u{2060}ging"],
+        ["mysql", "sta\u{3164}ging"],
+        ["mysql", "-hdb\u{3164}1"],
+        ["psql", "dbname=sta\u{feff}ging"],
     ] {
         let fact = DatabaseProvider.recognise(&command(&argv));
         let expected = ProgramFact {
             place: None,
             prompt: PROMPT,
         };
-        assert_eq!(fact, Some(expected), "{argv:?}");
+        if fact != Some(expected) {
+            shown.push(format!("{argv:?}"));
+        }
     }
+    assert_eq!(shown, [""; 0]);
 }
 
 /// Only the arguments of a program with such a name are read.
@@ -404,7 +517,7 @@ fn psql_options() {
         ("psql --hos=db-1 staging", "staging@db-1", PROMPT),
         ("psql -d staging bob", "staging", PROMPT),
         ("psql -d web -d staging", "staging", PROMPT),
-        ("psql -- -staging", "-staging", PROMPT),
+        ("psql -- -x staging", "", PROMPT),
         ("psql --no staging", "", PROMPT),
         ("psql -h ::1 staging", "staging@::1", PROMPT),
         ("psql -h @socket staging", "", PROMPT),
@@ -534,8 +647,8 @@ fn mysql_options() {
         ("mysql staging -h db-1", "staging@db-1", PROMPT),
         ("mysql -h db-1", "db-1", PROMPT),
         ("mysql --database staging", "staging", PROMPT),
-        ("mysql -D web staging", "staging", PROMPT),
-        ("mysql staging -D web", "staging", PROMPT),
+        ("mysql -D web staging", "", PROMPT),
+        ("mysql staging -D web", "", PROMPT),
         (
             "mysql -S /run/mysqld/mysqld.sock staging",
             "staging",
@@ -639,6 +752,7 @@ fn sqlcmd_options() {
         (r"sqlcmd -S 'np:\\db-1\pipe\sql\query'", "db-1", PROMPT),
         (r"sqlcmd -S '\\db-1\pipe\sql\query'", "db-1", PROMPT),
         ("sqlcmd -S admin:db-1", "db-1", PROMPT),
+        (r"sqlcmd -S 'db-1\SQL_2$x, 1433'", "db-1", PROMPT),
         ("sqlcmd -S tcp:::1,1433", "::1", PROMPT),
         ("sqlcmd -S . -d staging", "staging", PROMPT),
         ("sqlcmd -S (local) -d staging", "staging", PROMPT),
@@ -694,10 +808,14 @@ fn sqlite_options() {
         ("sqlite3 -separator , -init x.sql app.db", "app.db", PROMPT),
         ("sqlite3 -lookaside 512 128 app.db", "app.db", PROMPT),
         ("sqlite3 --pagecache 4096 10 app.db", "app.db", PROMPT),
-        ("sqlite3 -- -app.db", "-app.db", PROMPT),
+        ("sqlite3 -- -box app.db", "", None),
+        ("sqlite3 /srv/a=b/app.db", "app.db", PROMPT),
+        ("sqlite3 '/srv/my data/app (1).db'", "app (1).db", PROMPT),
+        ("sqlite3 /srv/@work/app.db", "app.db", PROMPT),
         ("sqlite3 file:data/app.db?mode=ro", "app.db", PROMPT),
         ("sqlite3 file:///work/app.db#x", "app.db", PROMPT),
         ("sqlite3 file::memory:", "", PROMPT),
+        ("sqlite3 :memory: 'select 1'", "", None),
         ("sqlite3 file:my%20app.db", "", PROMPT),
         ("sqlite3 ''", "", PROMPT),
         ("sqlite3 -batch app.db", "app.db", None),

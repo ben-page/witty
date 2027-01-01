@@ -1,6 +1,6 @@
 //! sqlite3 (3.55). Its options have one dash or two, a whole name, and their values in the next arguments.
 
-use super::Session;
+use super::{Session, starts_with_dash};
 
 /// The options without a value (`src/shell.c.in`), but for those that change what [`session`] answers.
 const FLAGS: [&str; 43] = [
@@ -75,16 +75,15 @@ const PAIRS: [&str; 2] = ["lookaside", "pagecache"];
 pub(super) fn session(args: &[String]) -> Option<Session> {
     let mut session = Session::default();
     let mut args = args.iter();
-    let mut only_words = false;
+    let (mut only_words, mut unknown) = (false, false);
     while let Some(arg) = args.next() {
         let Some(name) = arg.strip_prefix('-').filter(|_| !only_words) else {
             // The first argument that can be a database is it. The others are commands to run.
             if session.database.is_none() && !runs(arg) {
-                session.unclear |= !arg.starts_with("file:") && arg.contains("://");
                 session.database = Some(file_name(arg).to_owned());
             } else {
                 // After an unknown option it can be that one's value, or the database.
-                session.one_shot |= !session.unclear;
+                session.one_shot |= !unknown;
             }
             continue;
         };
@@ -107,13 +106,16 @@ pub(super) fn session(args: &[String]) -> Option<Session> {
             _ if PAIRS.contains(&name) => {
                 args.nth(1);
             }
-            _ => session.unclear = true,
+            _ => unknown = true,
         }
     }
+    session.unclear |= unknown;
     Some(session)
 }
 
-/// Whether the shell runs `arg` also where a database is expected: a command such as `.tables`, or a script.
+/// Whether the shell may run `arg` also where a database is expected: a command such as `.tables`, or a script. It
+/// takes a file with one of these endings for a script only when that exists, holds something and is no database. That
+/// can't be seen from here, so a database called so goes without its name.
 fn runs(arg: &str) -> bool {
     let word = arg.split([' ', ';']).next().unwrap_or_default();
     let command = word.strip_prefix('.').is_some_and(|name| {
@@ -129,11 +131,48 @@ fn runs(arg: &str) -> bool {
     command || script
 }
 
-/// The file's own name in a path or a `file:` URL, whose parameters can hold a key.
+/// Characters that SQL and URLs have, and hardly any path.
+const NOT_IN_A_PATH: [char; 11] = ['?', '#', '&', ';', ':', '%', '*', '\'', '"', '`', '\\'];
+
+/// The words an SQL statement starts with.
+const STATEMENTS: [&str; 19] = [
+    "alter",
+    "analyze",
+    "attach",
+    "begin",
+    "create",
+    "delete",
+    "detach",
+    "drop",
+    "explain",
+    "insert",
+    "pragma",
+    "reindex",
+    "release",
+    "replace",
+    "savepoint",
+    "select",
+    "update",
+    "vacuum",
+    "with",
+];
+
+/// The file's own name in a path or a `file:` URL, whose parameters can hold a key. Empty when the whole of it can be
+/// something else, such as SQL or another URL: its last part can then be a key.
 fn file_name(arg: &str) -> &str {
     let path = match arg.strip_prefix("file:") {
         Some(url) => url.split(['?', '#']).next().unwrap_or_default(),
         None => arg,
     };
-    path.rsplit('/').next().unwrap_or_default()
+    let statement = path
+        .split_once(char::is_whitespace)
+        .is_some_and(|(word, rest)| {
+            rest.contains('=')
+                || STATEMENTS
+                    .iter()
+                    .any(|known| word.eq_ignore_ascii_case(known))
+        });
+    let plain = !statement && !starts_with_dash(path) && !path.contains(NOT_IN_A_PATH);
+    let name = path.rsplit('/').next().unwrap_or_default();
+    if plain { name } else { "" }
 }
