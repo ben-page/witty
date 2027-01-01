@@ -1,6 +1,6 @@
 # 0033. A key tap on the window's session: Wayland's with xkbcommon loaded at run time, X11's with XKB's own tables
 
-- Status: Accepted; superseded in part by 0049 (application keypad mode and keypad `*`); revised 2026-12-10 (#331); revised 2026-12-14 (#364, #365); revised 2026-12-16 (#361, #362, #363)
+- Status: Accepted; superseded in part by 0049 (application keypad mode and keypad `*`); revised 2026-12-10 (#331); revised 2026-12-14 (#364, #365); revised 2026-12-16 (#361, #362, #363); revised 2026-12-31 (#863)
 - Date: 2026-12-10
 - Deciders: owner, Claude session
 
@@ -141,9 +141,10 @@ egui's events alone cannot tell two held twins apart (#363).
     while Keypad `+` is held, egui calls it a repeat.
   - Main twins assume evdev keycodes: on X11, those of Xorg's evdev and libinput drivers and Xwayland. A server with
     the legacy `kbd` driver's keycodes would name the wrong twins; keypad keysyms are unaffected.
-- With Num Lock on, Shift cancels Num Lock in xkb's default keypad type, so Ctrl+Shift+keypad digit reports a
-  navigation key and fires that key's binding (Ctrl+Shift+Keypad 4 moves the tab left), not a profile. With Num Lock
-  off, Ctrl+Shift+keypad digit opens profiles.
+- What Shift does to a keypad digit is the keymap's choice. In the default keymap of xkeyboard-config 2.49 Num Lock
+  alone decides: with it on, Ctrl+Shift+keypad digit opens profiles; with it off, the chord reports a navigation key and
+  fires that key's binding (Ctrl+Shift+Keypad 4 moves the tab left). With the option `numpad:pc`, Shift cancels Num
+  Lock, and it is the other way round.
 - On Wayland the keymap is compiled on the UI thread at window start and when the compositor sends a new one.
   Measured 2026-12-15 on a Ryzen AI Max+ 395 at the `powersave` governor (context, compile, states and modifier map,
   per keymap event): real keymaps (64 to 84 KB) took a median of 0.52 to 0.72 ms and 1.6 ms at worst; invented
@@ -167,9 +168,10 @@ egui's events alone cannot tell two held twins apart (#363).
 - **Application keypad mode (DECKPAM).** "DECKPAM works with Num Lock off" (Consequences) holds for the keys whose
   keysym does not depend on Num Lock: the operators, Enter and `*` send their `SS3` codes. With Num Lock off, xkb's
   `KEYPAD` type turns the digit keys into `KP_Left`, `KP_Home`, `KP_Begin` and the rest, which the engine sends as the
-  navigation keys (`CSI D`, `CSI H`, `CSI E`). Shift with Num Lock off gives the digit keysyms back, and those send
-  their `SS3` codes with the Shift parameter. With Num Lock on, every keypad key types plain text. This is xterm's
-  behaviour with its default keyboard type, so the engine is not changed.
+  navigation keys (`CSI D`, `CSI H`, `CSI E`). With the option `numpad:pc`, Shift with Num Lock off gives the digit
+  keysyms back, and those send their `SS3` codes with the Shift parameter; in the default keymap of xkeyboard-config
+  2.49 Shift does not, and the digit keys never send `SS3` codes. With Num Lock on, every keypad key types plain text.
+  This is xterm's behaviour with its default keyboard type, so the engine is not changed.
 - **Keypad `*`'s modifiers.** egui reports keypad `*` as text only, with no modifiers and no release. Its Shift, Alt
   and Ctrl therefore come from its keypad record (or the tap's state at the frame for a repeat or release), not from
   egui; every other key keeps egui's three bits as decided above.
@@ -231,3 +233,14 @@ egui's events alone cannot tell two held twins apart (#363).
   Added, replacing no text: the Context paragraphs on X11's session and on egui's repeat flag; the Decision bullets
   "What a tap records" and "The X11 impl"; the Alternatives on keypad records only, records for autorepeats, and the
   four X11 options; and the Consequences bullet on the X11 tap's events waiting for a frame.
+
+- 2026-12-31 (#863): what Shift does to a keypad digit depends on the keymap. Why: the text took the classic `KEYPAD`
+  type for xkb's default; in xkeyboard-config 2.49 that type comes with the option `numpad:pc`. The decision
+  stands: records and shortcuts follow the keysym the keymap gives. Replaced:
+  - in Consequences:
+    > - With Num Lock on, Shift cancels Num Lock in xkb's default keypad type, so Ctrl+Shift+keypad digit reports a
+    >   navigation key and fires that key's binding (Ctrl+Shift+Keypad 4 moves the tab left), not a profile. With Num Lock
+    >   off, Ctrl+Shift+keypad digit opens profiles.
+  - in Amendment (application keypad mode):
+    > Shift with Num Lock off gives the digit keysyms back, and those send
+    >   their `SS3` codes with the Shift parameter.
