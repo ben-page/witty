@@ -54,6 +54,9 @@ const FORMS: &[Form] = &[
     ),
     (&["psql", "pgcli"], &["postgres<://>password<=>PW"], "\0"),
     (&["psql"], &["postgres://db-1<:>5432<?>password<=>PW"], "\0"),
+    // The password takes the place of the parameters.
+    (&["psql"], &["postgres://db-1<:>5432<?>PW"], "\0"),
+    (&["psql"], &["<P>ostgres://u<:>PW<@>db-1</>staging"], "\0"),
     (
         &["psql"],
         &["postgres://[::1]<:>5432<?>password<=>PW"],
@@ -113,6 +116,24 @@ const FORMS: &[Form] = &[
         &["-h<\0>db-1", "<->-password<=>PW", "staging"],
         "\0",
     ),
+    // `-w` for `-W`, and a long option with one dash.
+    (
+        &["psql", "pgcli"],
+        &["-h<\0>db-1", "<->w<\0>PW", "staging"],
+        "\0",
+    ),
+    (
+        &["psql", "pgcli"],
+        &["-h<\0>db-1", "<->password<\0>PW", "staging"],
+        "\0",
+    ),
+    // psql's variables.
+    (&["psql"], &["-h<\0>db-1", "-v<\0>pw<=>PW", "staging"], "\0"),
+    (
+        &["psql"],
+        &["-h<\0>db-1", "--set<=>pw<=>PW", "staging"],
+        "\0",
+    ),
     // MySQL.
     (
         &["mysql", "mariadb"],
@@ -143,6 +164,15 @@ const FORMS: &[Form] = &[
     ),
     (&["mysql"], &["--host<=>db-1", "--password<=>PW"], "\0"),
     (&["mysql"], &["mysql<://>u<:>PW<@>db-1</>staging"], "\0"),
+    (
+        &["mysql"],
+        &["-h<\0>db-1", "-u<\0>root", "<->password<\0>PW"],
+        "\0",
+    ),
+    (&["mysql"], &["-h<\0>db-1", "<->pass<=>PW", "staging"], "\0"),
+    (&["mysql"], &["-h<\0>db-1", "<->P<\0>PW", "staging"], "\0"),
+    (&["mysql"], &["-h<\0>db-1", "-PPW"], "\0"),
+    (&["mysql"], &["-h<\0>db-1", "--PASSWORD<=>PW"], "\0"),
     // SQL Server.
     (
         &["sqlcmd"],
@@ -179,6 +209,27 @@ const FORMS: &[Form] = &[
         &["-d<\0>staging<;>Password<=>PW", "-S<\0>db-1"],
         "\0",
     ),
+    (
+        &["sqlcmd"],
+        &["-S<\0>db-1", "-d<\0>staging", "<->p<\0>PW"],
+        "\0",
+    ),
+    (
+        &["sqlcmd"],
+        &["-S<\0>db-1", "-d<\0>staging", "<->password<\0>PW"],
+        "\0",
+    ),
+    (&["sqlcmd"], &["query<\0>-d<\0>staging", "<->P<\0>PW"], "\0"),
+    (
+        &["sqlcmd"],
+        &["query<\0>-d<\0>staging<;>Password<=>PW"],
+        "\0",
+    ),
+    (
+        &["sqlcmd"],
+        &["query<\0>--database<=>staging", "--password<=>PW"],
+        "\0",
+    ),
     // SQLite with encryption.
     (
         &["sqlite3"],
@@ -187,6 +238,10 @@ const FORMS: &[Form] = &[
     ),
     (&["sqlite3"], &["app.db<?>key<=>PW"], "\0"),
     (&["sqlite3"], &["app.db", "<->key<\0>PW"], "\0"),
+    (&["sqlite3"], &["app.db", "<->KEY<\0>PW"], "\0"),
+    (&["sqlite3"], &["app.db", "<.>key<\0>PW"], "\0"),
+    (&["sqlite3"], &["app.db", "-init<\0><->key<\0>PW"], "\0"),
+    (&["sqlite3"], &["app.db", "-cmd<\0>.key< >PW"], "\0"),
     (&["sqlite3"], &["app.db", "-cmd<\0>pragma< >key<=>PW"], "\0"),
     (
         &["sqlite3"],
@@ -199,50 +254,78 @@ const FORMS: &[Form] = &[
     (&["sqlite3"], &["values< ><(>PW<)>"], "\0"),
 ];
 
-/// Why a part of a password can be shown after all. In each of these the client itself reads the line as a correct one
-/// that has a name where the password stands, and nothing tells the two apart.
-fn reads_correctly(argv: &[&str]) -> Option<&'static str> {
+/// Why `place` can show a part of a password after all. In each of these the client itself reads the line as a correct
+/// one that has a name where the password stands, and nothing tells the two apart.
+fn reads_correctly(argv: &[&str], place: &Place) -> Option<&'static str> {
+    let Place::Database { host, database, .. } = place else {
+        return None;
+    };
+    let (host, database) = (host.as_deref(), database.as_deref());
     let plain = |text: &str| {
         text.chars()
             .all(|c| c.is_alphanumeric() || "-._".contains(c))
     };
-    let word = |at: usize| {
-        argv.get(at + 1)
-            .is_some_and(|word| word.split(' ').all(plain))
+    // Whether the word after such an argument is the one that is shown as the database.
+    let before = |is: &dyn Fn(&str) -> bool| {
+        argv.windows(2)
+            .any(|two| is(two[0]) && database == Some(two[1]))
     };
+    let mysql = ["mysql", "mariadb"].contains(&argv[0]);
+    let asks = if mysql { "-p" } else { "-W" };
     // A second word would tell.
-    let named = argv.contains(&"staging");
-    let after =
-        |option: fn(&&str) -> bool| !named && argv.iter().position(option).is_some_and(word);
+    let alone = !argv.contains(&"staging");
 
-    if after(|arg| ["-p", "-W", "--password"].contains(arg)) {
+    if alone && before(&|arg| arg == asks || arg == "--password") {
         return Some("one word alone after -p or -W");
+    }
+    if alone && before(&|arg| arg == "-w") {
+        return Some("one word alone after -w");
     }
     if let Some(url) = argv.iter().find_map(|arg| arg.strip_prefix("postgres://")) {
         let address = url.strip_suffix("?sslmode=require").unwrap_or(url);
         let address = address.strip_suffix('?').unwrap_or(address);
-        let once = |separator: char| address.matches(separator).count() < 2;
-        let right = once('@') && once('/') && address.split(['@', '/', ':', ',']).all(plain);
-        return right.then_some("a URL that libpq reads as a plain host and database");
+        let (login, rest) = address.split_once('@').unwrap_or(("", address));
+        let (user, password) = login.split_once(':').unwrap_or((login, ""));
+        // What a URL's password can hold as it is, and nothing that stands for parameters.
+        let allowed = |c: char| c.is_alphanumeric() || "-._%!$&'()*+,;".contains(c);
+        let right = plain(user)
+            && password.chars().all(allowed)
+            && !password.contains("password")
+            && rest.matches('/').count() < 2
+            && rest.split(['/', ':', ',']).all(plain);
+        let list = host.is_some_and(|host| host.contains(','));
+        return right.then_some(if list {
+            // `postgres://u:12,SECRET/staging`
+            "the rest of a password after a comma in a URL, which libpq reads as a list of hosts"
+        } else {
+            "a URL that libpq reads as a plain host and database"
+        });
     }
-    if after(|arg| arg.starts_with("-p") || arg.starts_with("--password=") || arg.contains("key="))
-    {
+    let halves = ["12", &WORD[..4]];
+    let begins = |arg: &str| arg.is_empty() || halves.iter().any(|half| arg.ends_with(half));
+    // It can begin with that space.
+    let empty = |arg: &str| arg.ends_with(['=', ' ']);
+    if before(&begins) || alone && before(&empty) {
         return Some("the rest of a password with a space in it and no quotes around it");
     }
-    let glued = |arg: &&str| {
+    let option = |text: &str| {
+        ["-p", "-P", "-W", "-w"]
+            .iter()
+            .any(|option| text.contains(option))
+    };
+    let glued = argv.iter().enumerate().skip(1).any(|(at, arg)| {
         let name = ["--host=", "-h"]
             .iter()
-            .find_map(|option| arg.strip_prefix(option));
-        let name = name.unwrap_or(arg);
-        let option = ["-p", "-P", "-W"]
-            .iter()
-            .any(|option| name.contains(option));
-        name.split(',').all(plain) && !name.starts_with('-') && (option || name.starts_with('p'))
-    };
-    argv[1..]
-        .iter()
-        .any(glued)
-        .then_some("no separator at all between a name and the password or its option")
+            .find_map(|option| arg.strip_prefix(option))
+            .unwrap_or(arg);
+        // The name of a file is shown without its folder.
+        let name = name.rsplit('/').next().unwrap_or_default();
+        let begun = option(name) || name.starts_with('p') || name.ends_with("app.db");
+        let shown = [host, database].contains(&Some(name)) && begun;
+        let next = option(name) && argv.get(at + 1).is_some_and(|next| database == Some(next));
+        name.split(',').all(plain) && !name.starts_with('-') && (shown || next)
+    });
+    glued.then_some("no separator at all between a name and the password or its option")
 }
 
 /// `parts` in every order.
@@ -293,24 +376,23 @@ fn lines(form: &str) -> Vec<String> {
     lines
 }
 
-/// Passwords with a separator in them that isn't escaped, or that is.
+/// A plain password, and some with a separator in them that isn't escaped, or that is.
 fn passwords() -> Vec<String> {
     let separators = SEPARATORS
         .iter()
         .chain(&MISTAKES)
         .chain(&ESCAPED)
         .filter(|s| !s.is_empty());
-    separators
-        .flat_map(|separator| {
-            let (start, end) = WORD.split_at(4);
-            [
-                format!("12{separator}{WORD}"),
-                format!("{separator}{WORD}"),
-                format!("{WORD}{separator}"),
-                format!("{start}{separator}{end}"),
-            ]
-        })
-        .collect()
+    let separated = separators.flat_map(|separator| {
+        let (start, end) = WORD.split_at(4);
+        [
+            format!("12{separator}{WORD}"),
+            format!("{separator}{WORD}"),
+            format!("{WORD}{separator}"),
+            format!("{start}{separator}{end}"),
+        ]
+    });
+    std::iter::once(WORD.to_owned()).chain(separated).collect()
 }
 
 /// How often each reason of [`reads_correctly`] let a part of a password be shown.
@@ -347,7 +429,7 @@ fn check_form(&(clients, parts, between): &Form, passwords: &[String]) -> Excuse
                     if !letters.windows(4).any(part) {
                         continue;
                     }
-                    match reads_correctly(&argv) {
+                    match reads_correctly(&argv, &place) {
                         Some(reason) => *excused.entry(reason).or_default() += 1,
                         None => shown.push(format!("{argv:?}: {}", place.label())),
                     }
@@ -377,5 +459,5 @@ fn no_mistake_shows_a_part_of_a_password() {
             }
         }
     });
-    assert_eq!(excused.len(), 4, "a reason that nothing needs: {excused:?}");
+    assert_eq!(excused.len(), 6, "a reason that nothing needs: {excused:?}");
 }
