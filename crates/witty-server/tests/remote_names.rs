@@ -65,14 +65,19 @@ impl Window {
             .wait_workspace(|v| v.terminals[0].cwd.as_deref() == Some(FOLDER));
     }
 
-    /// `ssh build-box` comes to the front.
-    fn runs_ssh(&self) {
+    /// The program `argv` comes to the front.
+    fn runs(&self, argv: &[&str]) {
         self.term.set_foreground_command(Some(ForegroundCommand {
-            name: "ssh".into(),
-            argv: vec!["ssh".into(), "build-box".into()],
+            name: argv[0].into(),
+            argv: argv.iter().map(|arg| (*arg).to_owned()).collect(),
             stdin_is_terminal: true,
         }));
         self.term.set_foreground(Some(PROGRAM));
+    }
+
+    /// `ssh build-box` comes to the front.
+    fn runs_ssh(&self) {
+        self.runs(&["ssh", "build-box"]);
     }
 
     /// The shell is in front again.
@@ -131,6 +136,17 @@ fn the_remote_title_follows_the_host() {
     w.wait_title("build-box · deploy");
     w.prints("\x1b]7501;state=clear\x07");
     w.wait_title("build-box · ~/app");
+}
+
+#[test]
+fn a_title_over_mosh_has_neither_its_prefix_nor_the_host_again() {
+    let mut w = Window::new();
+    w.runs(&["mosh-client", "-# build-box |", "192.0.2.1", "60001"]);
+    // Also when the title is what the program is found by.
+    w.prints("\x1b]2;[mosh] me@build-box: ~/app\x07");
+    w.wait_title("build-box · ~/app");
+    w.prints("\x1b]2;[mosh] htop\x07");
+    w.wait_title("build-box · htop");
 }
 
 #[test]

@@ -4,6 +4,9 @@ use super::{DEFAULT_TITLE, Model};
 use crate::ids::TerminalId;
 use crate::program::Place;
 
+/// What mosh-client puts before every title of the remote side, unless `MOSH_TITLE_NOPREFIX` is set.
+const MOSH_TITLE_PREFIX: &str = "[mosh] ";
+
 impl Model {
     /// Sets a terminal's title. It counts as the [place](Self::set_place)'s while there is one, unless it is the
     /// command line that leads there. Unknown terminals are ignored.
@@ -18,10 +21,16 @@ impl Model {
         self.retitle(t, title, names_command);
     }
 
-    /// Sets terminal `t`'s title, the place's unless there is none or `is_shells` says that it is the shell's.
-    fn retitle(&mut self, t: TerminalId, title: String, is_shells: fn(&str, &Place) -> bool) {
+    /// Sets terminal `t`'s title, the place's unless there is none or `is_shells` says that it is the shell's. At an
+    /// ssh host it goes without mosh's own prefix, which says nothing of the remote side and names a command.
+    fn retitle(&mut self, t: TerminalId, mut title: String, is_shells: fn(&str, &Place) -> bool) {
         checked!(self, {
             if let Some(info) = self.terminals.get_mut(&t) {
+                if matches!(info.place, Some(Place::Ssh { .. }))
+                    && title.starts_with(MOSH_TITLE_PREFIX)
+                {
+                    title.drain(..MOSH_TITLE_PREFIX.len());
+                }
                 info.title_from_place = info.place.as_ref().is_some_and(|p| !is_shells(&title, p));
                 info.title = title;
             }
@@ -163,6 +172,28 @@ mod tests {
         m.set_place(t, None);
         m.set_title_found_with_place(t, "~/app".into());
         assert_eq!(title(&m, t), ("~/app", false));
+    }
+
+    /// mosh-client starts every title of the remote side with its own name.
+    #[test]
+    fn the_mark_mosh_puts_before_a_title_is_dropped() {
+        for set in [Model::set_title, Model::set_title_found_with_place] {
+            let (mut m, t) = one_terminal();
+            m.set_place(t, Some(ssh("build-box")));
+            for (text, kept, places) in [
+                ("[mosh] me@build-box: ~/app", "me@build-box: ~/app", true),
+                ("[mosh] htop", "htop", true),
+                ("[mosh] ", "", true),
+                ("[mosh] ssh db-1", "ssh db-1", false),
+                ("[moshpit] htop", "[moshpit] htop", true),
+            ] {
+                set(&mut m, t, text.into());
+                assert_eq!(title(&m, t), (kept, places), "{text}");
+            }
+        }
+        let (mut m, t) = one_terminal();
+        m.set_title(t, "[mosh] htop".into());
+        assert_eq!(title(&m, t), ("[mosh] htop", false), "no place");
     }
 
     #[test]
