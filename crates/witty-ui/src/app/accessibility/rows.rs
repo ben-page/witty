@@ -1,6 +1,6 @@
 //! One screen row as a reader gets it: its text cut into AccessKit text runs, and the nodes made of them.
 
-use egui::accesskit::{self, Role, TextDirection, TextPosition};
+use egui::accesskit::{self, NodeId, Role, TextDirection, TextPosition};
 use egui::{Id, Rect, Ui, UiBuilder, Vec2};
 use witty_protocol::{DecodedCell, Pos, flags};
 
@@ -34,14 +34,17 @@ pub(super) struct Source<'a> {
     pub pos: Pos,
     pub follows: Option<Pos>,
     pub cells: &'a [DecodedCell],
+    /// The row below goes on with this one's line, and starts with this cell.
+    pub wraps_to: Option<&'a DecodedCell>,
     /// The program's cursor, when it is in this row.
     pub cursor: Option<usize>,
     pub rect: Rect,
     pub cell_width: f32,
 }
 
-/// What comes after a row in the document.
+/// What comes before and after a row in the document.
 pub(super) struct Around<'a> {
+    pub before: Option<&'a Row>,
     pub after: Option<&'a Row>,
 }
 
@@ -71,7 +74,15 @@ impl Row {
             let left = col.saturating_sub(usize::from(cells[col].wide_spacer));
             glyph(left).1
         });
-        let end = {
+        let end = if let Some(next) = row.wraps_to {
+            // The line goes on, so its blanks are text, except the one left
+            // where a wide glyph had no room.
+            let spare = next.style.flags & flags::WIDE != 0
+                && cells
+                    .last()
+                    .is_some_and(|c| !c.wide_spacer && content(c) == " ");
+            cells.len() - usize::from(spare)
+        } else {
             cells
                 .iter()
                 .enumerate()
@@ -136,8 +147,14 @@ impl Row {
         terminal_widget_id().with((self.pos, run))
     }
 
+    fn last_run(&self) -> NodeId {
+        self.run_id(self.runs.len().saturating_sub(1))
+            .accesskit_id()
+    }
+
     /// Adds the row's runs to this frame's tree, at `rect`.
     pub(super) fn add(&self, ui: &Ui, rect: Rect, cell: Vec2, around: &Around<'_>) {
+        let before = around.before.filter(|b| self.goes_on_from(b));
         let after = around.after.filter(|a| a.goes_on_from(self));
         let last = self.runs.len().saturating_sub(1);
         for (i, run) in self.runs.iter().enumerate() {
@@ -164,11 +181,19 @@ impl Row {
                 }
                 run.write(node, at);
                 // The adapters follow these without checking that the node is there.
-                let back = (i > 0).then(|| self.run_id(i - 1).accesskit_id());
+                let back = if i > 0 {
+                    Some(self.run_id(i - 1).accesskit_id())
+                } else {
+                    before.map(Self::last_run)
+                };
                 if let Some(back) = back {
                     node.set_previous_on_line(back);
                 }
-                let on = (i < last).then(|| self.run_id(i + 1).accesskit_id());
+                let on = if i < last {
+                    Some(self.run_id(i + 1).accesskit_id())
+                } else {
+                    after.map(|a| a.run_id(0).accesskit_id())
+                };
                 if let Some(on) = on {
                     node.set_next_on_line(on);
                 }

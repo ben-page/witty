@@ -191,10 +191,14 @@ impl ClientApp {
             let goes_on = row > at.first && continues(&view.row_starts, row);
             in_word &= goes_on;
             let overlaps = covers.clone().any(|r| r.intersect(rect).is_positive());
+            let below = row + 1;
             let source = Source {
                 pos: row_start(view, row),
                 follows: goes_on.then(|| row_start(view, row - 1)),
                 cells: &view.grid.row(row)[..usize::from(at.cols)],
+                wraps_to: (below < at.end && continues(&view.row_starts, below))
+                    .then(|| view.grid.row(below).first())
+                    .flatten(),
                 cursor: (cursor.visible && cursor.row == row && cursor.col < at.cols)
                     .then_some(usize::from(cursor.col)),
                 rect,
@@ -225,6 +229,7 @@ impl Screen {
                 .first
                 .saturating_add(u16::try_from(i).unwrap_or(u16::MAX));
             let around = Around {
+                before: i.checked_sub(1).map(|i| &*self.rows[i]),
                 after: self.rows.get(i + 1).map(|row| &**row),
             };
             row.add(ui, at.row_rect(place), at.cell, &around);

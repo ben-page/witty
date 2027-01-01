@@ -2,8 +2,8 @@
 
 On Linux, Witty uses AccessKit to expose a terminal through AT-SPI when desktop accessibility
 is active. Give the window focus and choose a terminal pane. Your reader can inspect the text
-on that pane's screen and the caret when it's visible. Wrapped rows continue the same line.
-Blank rows below the last text are left out.
+on that pane's screen and the caret when it's visible. Wrapped rows continue the same line,
+also when you read by line. Blank rows below the last text are left out.
 Other terminals stay out of the terminal text, including previews in Overview.
 
 Scroll up to read history. With [shell integration](shell-integration.md), use **Previous Prompt**

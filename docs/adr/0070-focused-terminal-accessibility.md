@@ -1,6 +1,6 @@
 # 0070. Expose the focused terminal through AccessKit
 
-- Status: Accepted; revised 2026-12-28 (#776), 2027-01-01 (#868)
+- Status: Accepted; revised 2026-12-28 (#776), 2027-01-01 (#868, #870)
 - Date: 2026-12-21
 - Decider: owner
 
@@ -62,5 +62,5 @@ Remove all five exceptions when the adapter upgrades and the dependency trees co
   The previous rule was
 
   > Allow duplicate zbus and zbus_macros only at 5.19.2.
-- 2027-01-01 (#868). In Decision, a scroll reaches a reader as the rows that left and the rows
-  that came. Nothing was replaced.
+- 2027-01-01 (#868, #870). In Decision, a scroll reaches a reader as the rows that left and the
+  rows that came. Nothing was replaced.

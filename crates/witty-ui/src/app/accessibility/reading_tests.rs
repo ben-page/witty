@@ -390,6 +390,42 @@ fn a_flood_changes_the_tree_a_few_times_a_second() {
 }
 
 #[test]
+fn a_wrapped_line_is_one_line_with_whole_words() {
+    let desk = Desk::new(
+        &[
+            (1, 0, "item1 item2 and item"),
+            (1, 20, "24 is the last one. "),
+            (1, 40, "Then more"),
+            (2, 0, "$ "),
+        ],
+        Some((3, 2)),
+    );
+    assert_eq!(
+        desk.reader.text.as_deref(),
+        Some("item1 item2 and item24 is the last one. Then more\n$ ")
+    );
+    let mut app = desk.app;
+    let out = app.frame(FrameIn::idle().after(TICK));
+    let tree = out.platform_output.accesskit_update.unwrap();
+    let nodes: HashMap<NodeId, &Node> = tree.nodes.iter().map(|(id, n)| (*id, n)).collect();
+    let (_, terminal) = tree
+        .nodes
+        .iter()
+        .find(|(_, n)| n.role() == Role::Terminal)
+        .unwrap();
+    let runs: Vec<_> = terminal.children().iter().map(|id| nodes[id]).collect();
+    assert_eq!(runs.len(), 4);
+    let linked = |n: &Node| (n.previous_on_line().is_some(), n.next_on_line().is_some());
+    assert_eq!(
+        runs.iter().map(|n| linked(n)).collect::<Vec<_>>(),
+        [(false, true), (true, true), (true, false), (false, false)]
+    );
+    // "24" goes on with the word above; "Then" starts one.
+    assert_eq!(runs[1].word_starts().first(), Some(&3));
+    assert_eq!(runs[2].word_starts().first(), Some(&0));
+}
+
+#[test]
 fn rows_below_the_last_text_and_the_caret_are_not_read() {
     let mut desk = Desk::new(
         &[(1, 0, "$ "), (2, 0, ""), (3, 0, ""), (4, 0, "")],
