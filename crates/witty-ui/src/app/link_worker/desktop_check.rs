@@ -132,7 +132,7 @@ impl WorkerCore {
                     .ok_or_else(|| OpenFailure::Failed("it is no longer there".to_owned()))?;
                 let deadline = type_app.deadline(reading.elapsed());
                 // A timeout must not hide a refusal the mode, head, name or type already decides.
-                let query = self.queries.file_type(Path::new(path), deadline);
+                let query = self.file_type(path, type_app, deadline);
                 let mime = query.as_ref().ok().and_then(|t| t.as_deref());
                 if kind == FileKind::Pdf {
                     let refusal = witty_preview::pdf_desktop_refusal(&head, &name, mime);
@@ -171,9 +171,7 @@ impl WorkerCore {
                 ))
             }
             FileKind::Image | FileKind::Audio | FileKind::Video => {
-                let query = self
-                    .queries
-                    .file_type(Path::new(path), type_app.deadline(Duration::ZERO));
+                let query = self.file_type(path, type_app, type_app.deadline(Duration::ZERO));
                 let mime = query.as_ref().ok().and_then(|t| t.as_deref());
                 let refusal = media_desktop_refusal(kind, &name, mime);
                 if refusal == Some(DesktopRefusal::UnknownType) {
@@ -208,18 +206,47 @@ impl WorkerCore {
         .map_err(OpenFailure::Failed)
     }
 
-    /// The desktop's app for a file with `facts`.
+    /// The desktop's type for the file at `path`. A hover asks once for each look at the file, a click always.
+    fn file_type(
+        &mut self,
+        path: &str,
+        type_app: TypeApp,
+        deadline: Instant,
+    ) -> std::io::Result<Option<String>> {
+        let hover = matches!(type_app, TypeApp::Cached(_));
+        if hover && let Some(kept) = self.facts.file_type(path) {
+            return Ok(kept.clone());
+        }
+        let file_type = self.queries.file_type(Path::new(path), deadline)?;
+        if hover {
+            self.facts.set_file_type(path, file_type.clone());
+        }
+        Ok(file_type)
+    }
+
+    /// The desktop's app for the file at `path` with `facts`. A PDF's and a media file's is the one for the desktop's
+    /// own type: the sniffed one can be wider (`audio/ogg` for `audio/x-vorbis+ogg`) and have another app. Asking for
+    /// the type reads the file, so with [`Unmade::Leave`] only a kept one counts; with none, no app is named.
     pub(super) fn app_for(
         &mut self,
+        path: &str,
         facts: &FileFacts,
+        unmade: Unmade,
         now: Instant,
         deadline: Instant,
     ) -> Option<DesktopApp> {
+        let file_type;
         let mime = match facts.kind {
             // The editor table keys on the default text app, whatever the file's own type.
             FileKind::Text => "text/plain",
             FileKind::Pdf | FileKind::Image | FileKind::Audio | FileKind::Video => {
-                facts.mime.as_deref()?
+                file_type = match unmade {
+                    Unmade::Make => self
+                        .file_type(path, TypeApp::Cached(deadline), deadline)
+                        .unwrap_or_default(),
+                    Unmade::Leave => self.facts.file_type(path).cloned().flatten(),
+                };
+                file_type.as_deref()?
             }
             FileKind::Folder | FileKind::Other => return None,
         };

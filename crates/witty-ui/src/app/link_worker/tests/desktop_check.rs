@@ -328,3 +328,45 @@ fn a_click_cannot_authorize_a_custom_type_with_a_previous_text_app() {
     ));
     assert_eq!(default_app_calls(&desktop, "text/plain"), 2);
 }
+
+/// An Ogg file as the reader sniffs it. The desktop may have a narrower type for it, by what is in it.
+fn ogg() -> FileFacts {
+    FileFacts {
+        kind: FileKind::Audio,
+        mime: Some("audio/ogg".into()),
+    }
+}
+
+/// The app that `core` names for a file at `path` at `now`, and what its desktop check says.
+fn named(core: &mut WorkerCore, path: &str, now: Instant) -> (Option<String>, DesktopCheck) {
+    let Reply::Facts { app, desktop, .. } = core.run(checking(path, false), now) else {
+        panic!("a facts reply");
+    };
+    (app.map(|a| a.name), desktop)
+}
+
+#[test]
+fn a_media_files_app_is_that_of_the_desktops_type() {
+    let files = FakeFiles::with(&[("/a.ogg", Some(ogg())), ("/b.ogg", Some(ogg()))]);
+    let desktop = FakeDesktop::default();
+    typed(&desktop, "/a.ogg", "audio/x-vorbis+ogg");
+    default_app(&desktop, "audio/ogg", app("other.desktop", "Other"));
+    let mut core = WorkerCore::new(files, Arc::new(desktop.clone()), false);
+    let now = Instant::now();
+    // No app has the desktop's type, and that of the sniffed type would be the wrong one.
+    assert_eq!(named(&mut core, "/a.ogg", now), (None, DesktopCheck::Opens));
+    default_app(&desktop, "audio/x-vorbis+ogg", app("p.desktop", "Player"));
+    let now = now + APPS_TTL;
+    let player = (Some("Player".to_owned()), DesktopCheck::Opens);
+    assert_eq!(named(&mut core, "/a.ogg", now), player);
+    // The type is asked once for each look at the file, and answers the check too.
+    assert_eq!(named(&mut core, "/a.ogg", now), player);
+    assert_eq!(file_type_calls(&desktop), 2);
+    assert_eq!(default_app_calls(&desktop, "audio/ogg"), 0);
+    // The desktop has no type for it: no app is named, and it does not open.
+    assert_eq!(
+        named(&mut core, "/b.ogg", now),
+        (None, DesktopCheck::Refused)
+    );
+    assert_eq!(file_type_calls(&desktop), 3);
+}

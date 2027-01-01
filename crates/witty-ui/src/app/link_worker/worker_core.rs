@@ -223,7 +223,7 @@ impl WorkerCore {
         let deadline = Instant::now() + METADATA_TIMEOUT;
         let app = found
             .as_ref()
-            .and_then(|f| self.app_for(&f.facts, now, deadline));
+            .and_then(|f| self.app_for(&path, &f.facts, unmade, now, deadline));
         // The window knows no editor of its own; the login shell's and the text app's decide here.
         let desktop_check = desktop_check && goes_to_desktop(&path, app.as_ref(), editor.as_ref());
         let desktop =

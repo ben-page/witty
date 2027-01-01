@@ -135,6 +135,50 @@ fn a_late_answer_outlives_a_prune() {
     assert!(!p.core.facts.holds("/hung/x"));
 }
 
+/// Asking for a file's type reads the file.
+#[test]
+fn a_cooling_file_has_the_app_of_the_type_kept() {
+    let desktop = FakeDesktop::default();
+    desktop
+        .file_types
+        .lock()
+        .expect("file types lock")
+        .push(("/hung/x".into(), "image/png".into()));
+    desktop
+        .apps
+        .lock()
+        .expect("apps lock")
+        .push(("image/png".into(), app("viewer.desktop", "Viewer")));
+    let named = |reply: Reply| match reply {
+        Reply::Facts { app, .. } => app.map(|a| a.name),
+        other => panic!("a facts reply, not {other:?}"),
+    };
+    for (waited, expected) in [(true, Some("Viewer".to_owned())), (false, None)] {
+        let files = files();
+        files.inner.set("/hung/x", Some(png()));
+        let mut p = Pooled::new(&files, Arc::new(desktop.clone()), MOUNTS);
+        if waited {
+            let late = p.answers_late(&files, "/hung/x", "/hung/x", 0);
+            assert_eq!(late.and_then(named), expected);
+        } else {
+            let stuck = files.hang("/hung/x");
+            p.hangs("/hung/x", 1, &stuck);
+            p.answers("/a.txt", 2);
+            drop(stuck.open);
+            assert_eq!(p.next_late(), None);
+            p.core.checks.as_mut().expect("checks").settle_to(0);
+        }
+        p.pass(FACTS_TTL);
+        let before = desktop.calls().len();
+        assert_eq!(named(p.answers("/hung/x", 3)), expected, "{waited}");
+        let asked = desktop.calls().split_off(before);
+        assert!(
+            !asked.iter().any(|c| matches!(c, DesktopCall::FileType(_))),
+            "{asked:?}"
+        );
+    }
+}
+
 #[test]
 fn a_cooling_files_desktop_check_is_the_one_kept() {
     let png_at = |files: &GatedFiles| files.inner.set("/hung/x", Some(png()));

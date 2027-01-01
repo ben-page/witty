@@ -30,6 +30,16 @@ struct CachedFile {
     found: Option<Found>,
     /// The desktop check a hover asked for, once made.
     desktop: DesktopCheck,
+    /// The desktop's type for it, once asked.
+    file_type: FileType,
+}
+
+/// What the desktop said of a file's type.
+enum FileType {
+    /// It was not asked.
+    Unasked,
+    /// Its answer; `None` when it has no type for the file.
+    Known(Option<String>),
 }
 
 /// Each file's facts, when they were read and their desktop check, by path: at most [`FACTS_CAP`] files.
@@ -80,6 +90,7 @@ impl FactsCache {
                 keep,
                 found,
                 desktop: DesktopCheck::NotAsked,
+                file_type: FileType::Unasked,
             },
         );
     }
@@ -109,6 +120,22 @@ impl FactsCache {
     pub(super) fn set_desktop(&mut self, path: &str, check: DesktopCheck) {
         if let Some(c) = self.0.get_mut(path) {
             c.desktop = check;
+        }
+    }
+
+    /// The desktop's type for `path`, if it was asked since the facts kept for it were read: `Some(None)` when it has
+    /// none.
+    pub(super) fn file_type(&self, path: &str) -> Option<&Option<String>> {
+        match &self.0.get(path)?.file_type {
+            FileType::Unasked => None,
+            FileType::Known(file_type) => Some(file_type),
+        }
+    }
+
+    /// Keeps the desktop's answer `file_type` with `path`'s facts, if those are kept.
+    pub(super) fn set_file_type(&mut self, path: &str, file_type: Option<String>) {
+        if let Some(c) = self.0.get_mut(path) {
+            c.file_type = FileType::Known(file_type);
         }
     }
 

@@ -123,6 +123,11 @@ fn the_text_app_is_asked_once_and_media_apps_once_per_type() {
             app("org.kde.gwenview.desktop", "Gwenview"),
         ),
     ]);
+    desktop
+        .file_types
+        .lock()
+        .expect("file types lock")
+        .push(("/c.png".into(), "image/png".into()));
     let mut core = WorkerCore::new(files, Arc::new(desktop.clone()), false);
     let now = Instant::now();
     let app_of = |r: Reply| match r {
@@ -279,12 +284,12 @@ fn a_file_is_checked_again_before_it_opens() {
         file: "/a.png".into(),
     };
     assert!(open_with(&mut core, editor).is_err(), "not a text file");
-    // The hover's desktop check asks for the type, and the click asks again.
+    // The hover asks for the type, for the app's name and its desktop check, and the click asks again.
     assert_eq!(
         desktop.calls(),
         [
-            DesktopCall::DefaultApp("image/png".into()),
             DesktopCall::FileType("/a.png".into()),
+            DesktopCall::DefaultApp("image/png".into()),
             DesktopCall::FileType("/a.png".into()),
             DesktopCall::Path("/a.png".into())
         ]

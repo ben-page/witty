@@ -88,8 +88,10 @@ The forces:
   name in regular desktop files up to 1 MiB. The initial login query has its own 3 s. A helper still running
   at expiry is killed with its process group. Its slot stays occupied through reaping, even on a dead mount.
   A timeout or busy worker never supplies a cached answer. When the app is unknown the pill can say “Open”
-  without naming an app. A text handoff requires a fresh match between the file type's app and the default
-  text app at click time. Both lookups count toward the same deadline.
+  without naming an app. The app named for a PDF or a media file is the one for the desktop's own type, never the
+  one for the type Witty read from its bytes: that one can be wider (`audio/ogg` for `audio/x-vorbis+ogg`) and
+  have another app. `xdg-mime` reads the file for it, so while a path cools only a type already known counts.
+  A text handoff requires a fresh match between the file type's app and the default text app at click time. Both lookups count toward the same deadline.
 - **What opens is decided by `plan_open` in `witty-platform`:** `[links] editor` (`auto` or a template); `auto` tries
   `$VISUAL`, `$EDITOR`, the desktop's text app when the editor table knows it, then the desktop opener. `$VISUAL` and
   `$EDITOR` come from the window's environment; when it has neither (a window started from the desktop, which never ran
@@ -279,3 +281,7 @@ The forces:
 - 2026-12-28. Added the browser action and narrowed the wording in Decision, “The desktop opener
   is guarded in layers”. The owner chose the button itself as consent for this separate request.
   > `text/html` and desktop types refuse even then.
+
+- 2027-01-01 (#873): the named app follows the desktop's type. Added, in Decision, in the "Desktop queries" bullet,
+  the sentences from "The app named for a PDF or a media file" to "counts". Why: the card named the app of the type
+  sniffed from the bytes, and another app opened.
