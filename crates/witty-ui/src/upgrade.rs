@@ -19,8 +19,8 @@
 //! the window sends under the overlay is lost, and sent after an abort. `Relaunch` follows: the window asks for an
 //! activation token as a launch does and reads the clipboard back, then its link worker replaces the process with the
 //! newer client ([`UpgradePort::relaunch`]), carrying the clipboard text it set only while the clipboard still holds it
-//! ([`CarriedText`]; the primary selection is not carried: egui cannot read it back); the overlay stays until the
-//! `exec`, or the failure the worker sends back. `UpgradeAborted` instead drops the overlay and leaves a warning: the
+//! ([`Copied`], [`CarriedText`]; the primary selection is not carried: egui cannot read it back); the overlay stays
+//! until the `exec`, or the failure the worker sends back. `UpgradeAborted` instead drops the overlay and leaves a warning: the
 //! terminals stay with this build, closing the window ends them (each close confirms with the list), and nothing
 //! leaves them unseen (no new window, workspace switch, move or tab dropped outside). A connection that ends under
 //! the overlay, or [`UPGRADING_WAIT`] without a word, takes the overlay away too (a relaunch with the worker waits
@@ -28,7 +28,7 @@
 //! a reconnect starts no server: the new one may be about to bind.
 //!
 //! A relaunched window sets the text it was handed on the clipboard and the primary selection in its first drawn
-//! frame.
+//! frame, unless the composition root put it on the clipboard before the window opened ([`Handed`]).
 //!
 //! This module holds the window's upgrade state, both sides ([`UpgradeUi`]); `new_window` holds the new build's
 //! window's part of it (the keeper's offer, the upgrade this window ran, and the banner an upgrade puts up), `port`
@@ -50,10 +50,12 @@ use crate::banner::{BannerAction, UpgradeOffer};
 use crate::conn::ServerStart;
 use crate::raise::Bring;
 pub(crate) use new_window::offer_for;
-pub use port::{CarriedText, NoUpgrade, Relaunch, ServerSeen, TakeOver, UpgradePort};
+pub use port::{
+    CarriedText, Copied, Handed, NoUpgrade, Relaunch, ServerSeen, TakeOver, UpgradePort,
+};
 #[cfg(test)]
 pub(crate) use relaunch::CLIPBOARD_READ_WAIT;
-pub(crate) use relaunch::{RelaunchTicket, RelaunchTo, Relaunching, carried};
+pub(crate) use relaunch::{RelaunchTicket, RelaunchTo, Relaunching, copied};
 pub(crate) use text::{
     ABORTED_CLOSE, NO_DETACH, NO_NEW_WINDOW, OVERLAY_TEXT, OVERLAY_TITLE, UPGRADE_QUESTION,
     UPGRADE_SILENT, close_list, end_old_question,
@@ -144,7 +146,7 @@ pub(crate) struct UpgradeUi {
     /// to tell whether this window still owns it).
     copied: Option<String>,
     /// Text handed over by the window this one replaced, set in the first drawn frame.
-    handed: Option<CarriedText>,
+    handed: Option<Handed>,
     /// Until this moment a reconnect starts no server: an upgrade this window was part of ended without a word,
     /// and the keeper may be handing the terminals to the new server, which binds the socket only once the older
     /// one let go of it ([`crate::AWAIT_SERVER`]).
@@ -159,7 +161,7 @@ pub(crate) struct UpgradeUi {
 
 impl UpgradeUi {
     /// A window that was handed `handed` by the window it replaced (`None`: not relaunched, or nothing carried).
-    pub(crate) fn new(handed: Option<CarriedText>) -> Self {
+    pub(crate) fn new(handed: Option<Handed>) -> Self {
         Self {
             ask: Ask::Unasked,
             run: Run::Idle,
@@ -342,7 +344,7 @@ impl UpgradeUi {
     }
 
     /// What the replaced window handed over, once.
-    pub(crate) fn take_handed(&mut self) -> Option<CarriedText> {
+    pub(crate) fn take_handed(&mut self) -> Option<Handed> {
         self.handed.take()
     }
 

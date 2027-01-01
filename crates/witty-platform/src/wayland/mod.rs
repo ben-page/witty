@@ -23,6 +23,7 @@
 //! The contract tests in `session_tests` use a private Wayland display.
 
 mod activation;
+pub(crate) mod clipboard;
 mod keys;
 mod seat;
 #[cfg(test)]

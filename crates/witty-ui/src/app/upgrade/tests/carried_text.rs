@@ -16,7 +16,10 @@ fn the_clipboard_fd_is_read_and_set_at_start() {
     )
     .expect("the bytes read back");
     let mut app = ClientApp::for_test();
-    app.upgrade = UpgradeUi::new(Some(handed));
+    app.upgrade = UpgradeUi::new(Some(Handed {
+        text: handed,
+        clipboard_set: false,
+    }));
     let out = app.frame(FrameIn::idle());
     let commands = &out.platform_output.commands;
     assert!(
@@ -32,6 +35,30 @@ fn the_clipboard_fd_is_read_and_set_at_start() {
     assert_eq!(out.platform_output.commands, []);
     // Set by this window now: a later relaunch carries it on while the clipboard still holds it.
     assert_eq!(app.upgrade.copied(), Some("copied"));
+}
+
+#[test]
+fn a_clipboard_set_before_the_window_opened_is_only_remembered() {
+    let mut app = ClientApp::for_test();
+    app.upgrade = UpgradeUi::new(Some(Handed {
+        text: CarriedText {
+            clipboard: Some("copied".into()),
+            primary: None,
+        },
+        clipboard_set: true,
+    }));
+    // Setting it again could replace what another program copied since.
+    let out = app.frame(FrameIn::idle());
+    assert_eq!(out.platform_output.commands, []);
+    assert_eq!(app.upgrade.copied(), Some("copied"));
+}
+
+#[test]
+fn a_text_copied_past_the_terminal_is_remembered_too() {
+    let mut app = showing();
+    app.ctx.copy_text("a branch name".into());
+    app.frame(FrameIn::idle());
+    assert_eq!(app.upgrade.copied(), Some("a branch name"));
 }
 
 #[test]
@@ -51,38 +78,41 @@ fn closing_a_pane_of_a_split_tab_names_its_tab() {
 }
 
 #[test]
-fn a_relaunch_carries_the_clipboard_only_while_this_window_owns_it() {
-    // Another program copied since: nothing is carried.
+fn a_relaunch_says_whether_the_clipboard_still_held_the_copied_text() {
+    // Another program copied since.
     let fake = FakeUpgrade::default();
     let mut app = showing();
     relaunching(&mut app, &fake, "ours");
     app.frame(vec![egui::Event::Paste("theirs".into())]);
     app.relaunch_for_test(None);
-    // No answer from the clipboard (empty, or the window hidden): nothing either.
+    // No answer from the clipboard (empty, or the window hidden): not known to hold it.
     let mut app = showing();
     relaunching(&mut app, &fake, "ours");
     app.relaunch_for_test(None);
-    // Still ours (egui hands a paste over with `\n` line ends): carried.
+    // Still ours (egui hands a paste over with `\n` line ends).
     let mut app = showing();
     relaunching(&mut app, &fake, "line one\r\nline two");
     app.frame(vec![egui::Event::Paste("line one\nline two".into())]);
     app.relaunch_for_test(None);
-    let carried: Vec<_> = fake
+    let copied: Vec<_> = fake
         .relaunched
         .lock()
         .unwrap()
         .iter()
-        .map(|r| r.carried.clone())
+        .map(|r| r.copied.clone())
         .collect();
+    let says = |text: &str, held| {
+        Some(Copied {
+            text: text.into(),
+            held,
+        })
+    };
     assert_eq!(
-        carried,
+        copied,
         [
-            CarriedText::default(),
-            CarriedText::default(),
-            CarriedText {
-                clipboard: Some("line one\r\nline two".into()),
-                primary: None,
-            },
+            says("ours", false),
+            says("ours", false),
+            says("line one\r\nline two", true),
         ]
     );
 }
@@ -116,7 +146,7 @@ fn a_relaunch_waits_for_the_clipboard_until_its_read_wait() {
     app.flush_worker();
     let sent = fake.relaunched.lock().unwrap();
     assert_eq!(sent.len(), 1, "the wait passed");
-    assert_eq!(sent[0].carried, CarriedText::default());
+    assert!(sent[0].copied.as_ref().is_some_and(|c| !c.held));
 }
 
 /// `app`'s relaunch gave up its read and failed; its terminal is back in use.

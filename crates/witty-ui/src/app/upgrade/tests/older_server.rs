@@ -164,10 +164,10 @@ fn a_relaunch_hands_the_new_client_its_target_token_and_clipboard() {
             args: vec!["--attach-workspace".into(), "5".into()],
             activation_token: Some(token),
             // The primary selection is never carried: egui cannot read it back to tell who owns it.
-            carried: CarriedText {
-                clipboard: Some("copied".into()),
-                primary: None,
-            },
+            copied: Some(Copied {
+                text: "copied".into(),
+                held: true,
+            }),
         }]
     );
     // The `exec` failed: the window says why, and takes input again.

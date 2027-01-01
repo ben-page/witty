@@ -205,7 +205,9 @@ pub use selection::{SelKind, Selection};
 pub use settings_port::{LoginReply, SettingsPort};
 pub use settings_state::SettingsFileError;
 pub use uncut::Uncut;
-pub use upgrade::{CarriedText, NoUpgrade, Relaunch, ServerSeen, TakeOver, UpgradePort};
+pub use upgrade::{
+    CarriedText, Copied, Handed, NoUpgrade, Relaunch, ServerSeen, TakeOver, UpgradePort,
+};
 pub use workspaces::WorkspaceSource;
 
 /// The contract suite for the settings port's implementations' tests: the

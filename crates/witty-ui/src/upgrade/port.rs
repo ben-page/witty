@@ -37,8 +37,28 @@ pub struct Relaunch {
     pub args: Vec<String>,
     /// The windowing system's activation token for the new window, if one arrived in time.
     pub activation_token: Option<ActivationToken>,
-    /// The clipboard and primary-selection text this window set last.
-    pub carried: CarriedText,
+    /// What this window last put on the clipboard, if anything.
+    pub copied: Option<Copied>,
+}
+
+/// The clipboard text a window set last, for the client that replaces it. It is carried only while the clipboard
+/// still holds it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Copied {
+    /// The text.
+    pub text: String,
+    /// The window read the clipboard back, and it held the text. `false` says less: a window that is not drawn gets
+    /// no answer, so the port asks the compositor where it can.
+    pub held: bool,
+}
+
+/// What the replaced window handed this one.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Handed {
+    /// The texts it carried.
+    pub text: CarriedText,
+    /// The clipboard holds [`CarriedText::clipboard`] already: the window only remembers it.
+    pub clipboard_set: bool,
 }
 
 /// The keeper, the starter and the `exec`, as the window reaches them for an upgrade; the composition root builds
@@ -52,8 +72,9 @@ pub trait UpgradePort: Send + Sync {
     /// The command lines of the terminals the keeper holds for server `pid`; empty when it holds none or does not
     /// answer.
     fn held_terminals(&self, pid: u32) -> Vec<String>;
-    /// Replaces this process with `relaunch`'s client (writing the carried text's memory file, then `exec`, which
-    /// replaces the whole process from any thread); returns only when that failed, with why.
+    /// Replaces this process with `relaunch`'s client (finding out whether the clipboard still holds the copied text,
+    /// writing its memory file, then `exec`, which replaces the whole process from any thread); returns only when
+    /// that failed, with why.
     fn relaunch(&self, relaunch: Relaunch) -> io::Error;
 }
 

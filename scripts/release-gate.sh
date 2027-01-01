@@ -116,6 +116,7 @@ BINARY_ENV_UNRECORDED=(
   'XDG_DATA_HOME|the session'"'"'s: where an opened file'"'"'s desktop app is named from'
   'XDG_DATA_DIRS|the session'"'"'s: where an opened file'"'"'s desktop app is named from, and passed on to a fish terminal'
   'WAYLAND_DISPLAY|the graphical session: the compositor the windows reach; not chosen per run'
+  'WAYLAND_SOCKET|handoff from a parent: the one Wayland connection it opened for the window, so no second one is made'
   'DISPLAY|the graphical session, not chosen per run'
   'DBUS_SESSION_BUS_ADDRESS|the session'"'"'s bus, passed on to the terminals; not chosen per run (the idle gate gives the binaries a private one: bench-common.sh'"'"'s private_bus_start)'
   'SSH_AUTH_SOCK|the session'"'"'s agent, passed on to the terminals (apps/client client_env)'

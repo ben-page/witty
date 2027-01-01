@@ -20,7 +20,7 @@ use crate::raise::Bring;
 use crate::token_wait::TOKEN_POLL;
 use crate::upgrade::{
     ABORTED_CLOSE, NO_DETACH, NO_NEW_WINDOW, OVERLAY_TEXT, OVERLAY_TITLE, RelaunchTicket,
-    RelaunchTo, Relaunching, UPGRADE_SILENT, UPGRADING_WAIT, carried, close_list,
+    RelaunchTo, Relaunching, UPGRADE_SILENT, UPGRADING_WAIT, close_list, copied,
 };
 
 /// The text of the last paste in `events` (the clipboard's answer to a relaunch's read).
@@ -221,7 +221,7 @@ impl ClientApp {
     /// back to [`Self::relaunch_failed`], and with none within [`UPGRADING_WAIT`] the window gives it up
     /// ([`Self::leave_silent_upgrade`]).
     fn relaunch(&mut self, to: RelaunchTo, token: Option<ActivationToken>, read: Option<&str>) {
-        let relaunch = to.relaunch(token, carried(self.upgrade.copied(), read));
+        let relaunch = to.relaunch(token, copied(self.upgrade.copied(), read));
         // First: a worker that is off answers at once, and its answer finds the relaunch in flight.
         let ticket = self.upgrade.relaunch_sent(Instant::now());
         self.link_worker.send(Job::Relaunch {

@@ -30,9 +30,9 @@ use crate::conn::{ConnState, ConnectRequest, Connection};
 use crate::selection::CopyTarget;
 use crate::test_events::{press, text};
 use crate::upgrade::{
-    ABORTED_CLOSE, ABORTED_TAIL, BUSY, CLIPBOARD_READ_WAIT, CarriedText, NO_DETACH, NO_NEW_WINDOW,
-    OVERLAY_TEXT, OVERLAY_TITLE, Relaunch, ServerSeen, TakeOver, UPGRADE_SILENT, UPGRADING,
-    UPGRADING_WAIT, UpgradePort, UpgradeUi, failed_text,
+    ABORTED_CLOSE, ABORTED_TAIL, BUSY, CLIPBOARD_READ_WAIT, CarriedText, Copied, Handed, NO_DETACH,
+    NO_NEW_WINDOW, OVERLAY_TEXT, OVERLAY_TITLE, Relaunch, ServerSeen, TakeOver, UPGRADE_SILENT,
+    UPGRADING, UPGRADING_WAIT, UpgradePort, UpgradeUi, failed_text,
 };
 
 const P: u32 = PROTO_VERSION;

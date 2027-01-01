@@ -39,7 +39,7 @@ pub(super) fn a_relaunch() -> Relaunch {
         exe: "/opt/witty-new/witty".into(),
         args: vec!["--overview".into()],
         activation_token: None,
-        carried: crate::upgrade::CarriedText::default(),
+        copied: None,
     }
 }
 

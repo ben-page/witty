@@ -1,6 +1,6 @@
 //! A relaunch on its way ([`Relaunching`]): where the window goes, its wait for an activation token (as a launch
-//! waits), the clipboard's text read back to tell whether this window still owns what it set, and what it carries
-//! ([`carried`]); then, with the link worker, its [`RelaunchTicket`].
+//! waits), the clipboard's text read back to tell whether this window still owns what it set, and what it says of it
+//! ([`copied`]); then, with the link worker, its [`RelaunchTicket`].
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use witty_platform::ActivationToken;
 
-use super::port::{CarriedText, Relaunch};
+use super::port::{Copied, Relaunch};
 use crate::token_wait::{Answer, TOKEN_WAIT, TokenWait, TokenWaiter};
 
 /// How long a relaunch waits for the clipboard's text, read back to tell whether this window still owns it (as
@@ -29,17 +29,17 @@ impl RelaunchTo {
         Self { exe, args }
     }
 
-    /// The relaunch to here, with `activation_token` and `carried`.
+    /// The relaunch to here, with `activation_token` and what was `copied`.
     pub(crate) fn relaunch(
         self,
         activation_token: Option<ActivationToken>,
-        carried: CarriedText,
+        copied: Option<Copied>,
     ) -> Relaunch {
         Relaunch {
             exe: self.exe,
             args: self.args,
             activation_token,
-            carried,
+            copied,
         }
     }
 }
@@ -193,13 +193,12 @@ impl PartialEq for RelaunchTicket {
 
 impl Eq for RelaunchTicket {}
 
-/// What a relaunch carries: the clipboard text this window set, only while the clipboard still holds it (`read`,
-/// as egui hands a paste over: line ends made `\n`). The primary selection is never carried: egui cannot read it
-/// back, so this window cannot tell whether it still owns it.
-pub(crate) fn carried(copied: Option<&str>, read: Option<&str>) -> CarriedText {
-    let owns = |text: &str| read == Some(text.replace("\r\n", "\n").as_str());
-    CarriedText {
-        clipboard: copied.filter(|t| owns(t)).map(str::to_owned),
-        primary: None,
-    }
+/// What a relaunch says of the clipboard: the text this window set, and whether the clipboard still held it when it
+/// was read back (`read`, as egui hands a paste over: line ends made `\n`). The primary selection is never carried:
+/// egui cannot read it back, so this window cannot tell whether it still owns it.
+pub(crate) fn copied(text: Option<&str>, read: Option<&str>) -> Option<Copied> {
+    text.map(|text| Copied {
+        text: text.to_owned(),
+        held: read == Some(text.replace("\r\n", "\n").as_str()),
+    })
 }

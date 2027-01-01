@@ -120,6 +120,7 @@ impl ClientApp {
         self.reveal_tokens(frame, now);
         // After everything is drawn: a kept text not drawn by now is dropped.
         crate::kept_text::end_frame(&self.ctx);
+        self.note_copies();
         self.frame_done(frame_start);
         self.maybe_screenshot();
         if self.frame_trace.on() {

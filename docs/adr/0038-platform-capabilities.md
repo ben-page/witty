@@ -1,6 +1,6 @@
 # 0038. Platform capabilities are cfg-selected modules, and the gate checks Windows and macOS builds
 
-- Status: Accepted (2026-12-11); revised 2026-12-13 (#448); revised 2026-12-13 (#477); revised 2026-12-13 (#475); revised 2026-12-14 (#525); revised 2026-12-15 (#611); revised 2026-12-15 (#656); revised 2026-12-15 (#283); revised 2026-12-16 (#651); revised 2026-12-16 (#173); revised 2026-12-16 (#361, #363); revised 2026-12-31 (#798); revised 2026-12-31 (#805); revised 2026-12-31 (#806)
+- Status: Accepted (2026-12-11); revised 2026-12-13 (#448); revised 2026-12-13 (#477); revised 2026-12-13 (#475); revised 2026-12-14 (#525); revised 2026-12-15 (#611); revised 2026-12-15 (#656); revised 2026-12-15 (#283); revised 2026-12-16 (#651); revised 2026-12-16 (#173); revised 2026-12-16 (#361, #363); revised 2026-12-31 (#798); revised 2026-12-31 (#805); revised 2026-12-31 (#806); revised 2026-12-31 (#854)
 - Date: 2026-12-11
 - Deciders: owner, Claude session
 - Related: ADR-0021
@@ -67,7 +67,8 @@ functions. The capabilities now live in `src/unix/`, one file each, and the root
   by nature; the gate's `cargo tree` check keeps `portable-pty` out of the client and the tray.
 - **Desktop modules** name the desktop's interfaces and may use `std::os::unix` for what they speak: `open.rs`
   (`Desktop`, `XdgDesktop`: `xdg-open` and `xdg-mime`), `desktop.rs` (the settings portal, Linux, feature
-  `desktop-settings`), `wayland/` and `xkb.rs` (feature `wayland`), and `font.rs` (`fc-match`; the portal's answer only
+  `desktop-settings`), `wayland/` (the window's session, and the clipboard without a window for `clipboard.rs`, on a
+  connection of its own) and `xkb.rs` (feature `wayland`), and `font.rs` (`fc-match`; the portal's answer only
   on Linux).
 - **Unix-only capabilities are absent on other targets, never stubbed.** The `mod` and its `pub use` are behind
   `cfg(unix)` (or `target_os = "linux"`), so a missing port is a compile error at the caller, never a weaker guarantee
@@ -256,3 +257,5 @@ library crates that depend on `witty-config` stop compiling for Windows through 
   scope for each window it opens (ADR-0071).
 - 2026-12-31 (#806): Added, replacing no text: `foreground_command` and what a port without it loses, in "What a port
   must supply". Why: a terminal is named after the host or database its front program is on (ADR-0072).
+- 2026-12-31 (#854): Added, replacing no text: what `wayland/` holds, in Decision. Why: an upgrade needs the clipboard
+  while it has no window with the focus (ADR-0055).

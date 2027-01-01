@@ -94,6 +94,7 @@
 #[cfg(any(test, feature = "conformance"))]
 mod alloc_count;
 mod appearance;
+mod clipboard;
 #[cfg(all(target_os = "linux", feature = "desktop-settings"))]
 mod desktop;
 mod editors;
@@ -119,6 +120,7 @@ mod x11;
 mod xkb;
 
 pub use appearance::{DesktopAppearance, DesktopPreference};
+pub use clipboard::{ClipboardOffer, clipboard_holds, offer_if_empty};
 pub use editors::{EditorEnv, EditorSetting, OpenPlan, plan_open};
 pub use error::PlatformError;
 pub use font::MonospaceFamilies;

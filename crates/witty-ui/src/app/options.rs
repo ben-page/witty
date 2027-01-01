@@ -18,7 +18,7 @@ use crate::device_loss::WindowFailure;
 use crate::gpu::GpuPower;
 use crate::palette::PaletteSource;
 use crate::settings_port::SettingsPort;
-use crate::upgrade::{CarriedText, UpgradePort};
+use crate::upgrade::{Handed, UpgradePort};
 use crate::window_target::WindowTarget;
 
 /// Opens a window as a new client process.
@@ -158,8 +158,8 @@ pub struct AppOptions {
     /// server and never starts one ([`crate::ServerStart::Never`]).
     pub relaunched: bool,
     /// The clipboard and primary-selection text the replaced window handed over (`--clipboard-fd`), set once the
-    /// window is drawn.
-    pub handed: Option<CarriedText>,
+    /// window is drawn if it is not set already.
+    pub handed: Option<Handed>,
 }
 
 /// The launch for a window's first workspace: the profile named

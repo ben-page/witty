@@ -1,6 +1,6 @@
 # 0055. The upgrade as built
 
-- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516, #520, #523); revised 2026-12-15 (#577, #580, #661, #646, #644, #660, #669, #604, #671, #674, #647, #658); revised 2026-12-16 (#185, #412); revised 2026-12-17 (#695, #703); revised 2026-12-30 and 2026-12-31 (#136)
+- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516, #520, #523); revised 2026-12-15 (#577, #580, #661, #646, #644, #660, #669, #604, #671, #674, #647, #658); revised 2026-12-16 (#185, #412); revised 2026-12-17 (#695, #703); revised 2026-12-30 and 2026-12-31 (#136); revised 2026-12-31 (#854)
 - Date: 2026-12-13
 - Deciders: owner, Claude session
 
@@ -186,8 +186,16 @@ what is saved each workspace's, tab's and terminal's id, which every restore kee
 - **The old server stops listening before it sends `Relaunch`**, keeping its socket files, so a window relaunched at
   once waits in the socket's queue for the new server and is never answered by the old build.
 - **A relaunched window starts no server** (`ServerStart::Never`) and waits for one up to `AWAIT_SERVER` (20 s).
-- **The clipboard text a window set is carried only while the clipboard still holds it**, read back within
-  `CLIPBOARD_READ_WAIT` (300 ms, `TOKEN_WAIT`); no answer carries nothing. The primary selection is not carried:
+- **The clipboard text a window set is carried only while the clipboard still holds it.** The window reads it back
+  through the toolkit within `CLIPBOARD_READ_WAIT` (300 ms, `TOKEN_WAIT`), which a window that is not drawn (minimized,
+  say) never gets an answer to. So just before the `exec` its link worker asks the compositor, where that offers
+  `ext_data_control_manager_v1`, which needs neither a drawn window nor the focus; that answer counts, and the
+  toolkit's only without one. No answer carries nothing. The `exec` closes the connection that owned the clipboard, so
+  it is empty then, and the new client puts the text back at start, before it has a window, only if it is still empty:
+  what another program copied since stays. Elsewhere the new window sets the text in its first drawn frame, as on X11;
+  a Wayland compositor without the protocol ignores that from a window with no focus yet. mutter is one, and keeps a
+  copied text itself when its owner goes. Cost: a text another program sets and clears again between the last check and
+  the new client's start, well under a second, goes unseen, and ours comes back. The primary selection is not carried:
   egui cannot read it back. A read given up may still be answered, as a paste: the window drops the next paste for up
   to `UPGRADING_WAIT` from the read, so if the relaunch then fails and the window stays, one paste the user makes in
   that time is dropped.
@@ -394,7 +402,10 @@ A new build keeps reading what an older build writes; each item changes only by 
   `no_channel_for_the_upgrade_cancels_it_and_retires_nobody` (`apps/keeper/src/keeper/tests/takeover.rs`);
   `the_starter_tells_each_end_of_an_upgrade_apart` (`apps/server/src/daemon/keeper/take_over.rs`);
   `the_starters_exit_says_how_the_upgrade_went` (`apps/client/src/upgrade_port.rs`);
-  `relaunch_builds_the_window_command_with_token_and_clipboard_fd` (`apps/client/src/relaunch.rs`);
+  `relaunch_builds_the_window_command_with_token_and_clipboard_fd`,
+  `the_clipboard_says_what_is_carried_before_the_window_does` and
+  `handed_text_never_replaces_what_was_copied_since` (`apps/client/src/relaunch.rs`);
+  the private compositor's (`crates/witty-platform/src/wayland/clipboard/tests.rs`);
   `keys_sent_before_upgrading_was_read_are_written_once_in_order_after_an_abort`,
   `a_second_handoff_after_an_abort_holds_nothing_from_the_first`,
   `a_program_that_exits_during_a_handoff_stays_listed_until_it_ends` and
@@ -438,7 +449,8 @@ A new build keeps reading what an older build writes; each item changes only by 
   `a_state_lock_held_to_the_deadline_is_an_error`, `the_holders_share_one_deadline` and
   `without_its_hook_socket_the_server_still_binds` (`apps/server/src/upgrade/tests.rs`);
   `carried_text_reads_back_and_refuses_what_it_cannot_read` (`crates/witty-ui/src/upgrade/port.rs`);
-  `a_relaunch_carries_the_clipboard_only_while_this_window_owns_it` and
+  `a_relaunch_says_whether_the_clipboard_still_held_the_copied_text`,
+  `a_clipboard_set_before_the_window_opened_is_only_remembered` and
   `an_old_window_told_window_closed_under_the_overlay_exits_without_a_launch_or_a_server`
   (`crates/witty-ui/src/app/upgrade/tests.rs`);
   `restore_keeps_saved_workspace_tab_and_terminal_ids` (`crates/witty-core/src/lifecycle/restore/tests.rs`);
@@ -612,3 +624,8 @@ A new build keeps reading what an older build writes; each item changes only by 
 - 2026-12-31 (#820). Decision, the item on a server that cannot hand over everything: "drops the channel: the new server
   aborts" became an `Abort` with the reason before that. Why: the program that asked for the upgrade printed "could not
   send Hello: Broken pipe". `Abort` is in the frozen part, and either side could always send it, so no version changed.
+- 2026-12-31 (#854). Decision, "Windows return through the layout", the clipboard item, replaced: "**The clipboard text
+  a window set is carried only while the clipboard still holds it**, read back within `CLIPBOARD_READ_WAIT` (300 ms,
+  `TOKEN_WAIT`); no answer carries nothing." Consequences: its tests. Why: on Wayland the text was lost every time. The
+  new window set it before it had the focus, which the toolkit drops without a word, and a minimized old window got no
+  answer to its read.

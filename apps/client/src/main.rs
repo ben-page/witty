@@ -39,7 +39,8 @@
 //! executable, run with the window's target and the hidden `--relaunched`
 //! (and `--clipboard-fd N` when it carries text): such a window waits for the
 //! new server instead of starting one, is never handed off, and sets the
-//! carried clipboard and primary selection. Read first, before any thread
+//! carried clipboard and primary selection (the clipboard before the window
+//! opens, where the compositor allows it). Read first, before any thread
 //! could open a descriptor of that number.
 //!
 //! Debugging and GUI-check options:
@@ -114,7 +115,7 @@ fn main() -> anyhow::Result<ExitCode> {
         println!("{}", usage());
         return Ok(ExitCode::SUCCESS);
     }
-    let handed = relaunch::handed_text(args.relaunched.as_ref().and_then(|r| r.clipboard_fd));
+    let handed = relaunch::handed(args.relaunched.as_ref().and_then(|r| r.clipboard_fd));
     let settings_path = witty_platform::config_path()?;
     let state_dir = witty_platform::state_dir()?;
     // Where the keeper listens; without it no server can hand over, and the window offers Restart Now.

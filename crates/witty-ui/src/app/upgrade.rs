@@ -26,15 +26,33 @@ impl ClientApp {
         }
     }
 
+    /// From the end of a drawn frame: remembers a text put on the clipboard without [`Self::set_clipboard`] (a text
+    /// field's copy, a Git view's "Copy"), to carry it across a relaunch too.
+    pub(in crate::app) fn note_copies(&mut self) {
+        let copied = self.ctx.output(|o| {
+            o.commands.iter().rev().find_map(|c| match c {
+                egui::OutputCommand::CopyText(text) => Some(text.clone()),
+                _ => None,
+            })
+        });
+        if let Some(text) = copied {
+            self.upgrade.remember(&text);
+        }
+    }
+
     /// From the first drawn frame: sets what the replaced window handed over.
     pub(in crate::app) fn set_handed_text(&mut self) {
         let Some(handed) = self.upgrade.take_handed() else {
             return;
         };
-        if let Some(text) = handed.clipboard {
-            self.set_clipboard(CopyTarget::Clipboard, text);
+        if let Some(text) = handed.text.clipboard {
+            if handed.clipboard_set {
+                self.upgrade.remember(&text);
+            } else {
+                self.set_clipboard(CopyTarget::Clipboard, text);
+            }
         }
-        if let Some(text) = handed.primary {
+        if let Some(text) = handed.text.primary {
             self.set_clipboard(CopyTarget::Primary, text);
         }
     }
