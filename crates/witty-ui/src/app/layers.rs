@@ -82,7 +82,7 @@ impl ClientApp {
                 name.push_str(" · ");
                 name.push_str(profile.as_str());
             }
-            if let Some(marker) = crate::status::marker(v.status) {
+            if let Some(marker) = crate::status::marker(crate::status::listed_status(v)) {
                 name.push_str(" ● ");
                 name.push_str(marker.label);
             }

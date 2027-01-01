@@ -8,7 +8,7 @@ use witty_protocol::{
     WireVec,
 };
 
-use crate::view::{ViewInputs, tab_title, terminal_view};
+use crate::view::{ViewInputs, tab_status, tab_title, terminal_view};
 
 /// Per-terminal answers the Overview needs from the router.
 struct Facts<'a> {
@@ -132,7 +132,7 @@ fn tab_of(
     OverviewTab {
         id: tab.id.into(),
         title: WireName::cut(tab_title(tab, wk, model, facts.inputs)),
-        status: facts.inputs.status.tab_status(tab).into(),
+        status: tab_status(tab, model, facts.inputs),
         terminals: WireVec::cut(terminals),
     }
 }

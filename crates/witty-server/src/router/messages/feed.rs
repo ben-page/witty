@@ -34,6 +34,11 @@ impl MessageViews {
     pub(crate) fn of(&self, t: TerminalId) -> MessagesView {
         self.0.get(&t).cloned().unwrap_or_default()
     }
+
+    /// Whether the user is asked in terminal `t` whether its agent may go on.
+    pub(crate) fn asks(&self, t: TerminalId) -> bool {
+        self.0.get(&t).is_some_and(|v| v.asking.is_some())
+    }
 }
 
 /// Why messages wait for an agent.

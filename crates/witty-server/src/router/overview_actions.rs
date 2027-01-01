@@ -324,7 +324,7 @@ impl Router {
     }
 
     /// The Overview as it stands.
-    fn overview_now(&self) -> OverviewView {
+    pub(super) fn overview_now(&self) -> OverviewView {
         let board = self.status.board();
         let inputs = self.view_inputs();
         // Not busy before the first poll, which makes the Overview stale once it has looked.

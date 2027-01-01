@@ -431,6 +431,27 @@ fn a_split_tabs_tooltip_lists_every_pane() {
 }
 
 #[test]
+fn a_pane_whose_agent_asks_needs_you_in_the_tooltip() {
+    use witty_protocol::{AgentView, WireName};
+    let mut first = pane(1, "Dashboards", "/src/witty", "/src/witty", "main");
+    first.status = StatusView::Working;
+    let mut agent = AgentView::default();
+    agent.messages.asking = Some(WireName::cut("Price API"));
+    first.agent = Some(agent);
+    let second = pane(2, "zsh", "/src/witty", "/src/witty", "main");
+    let list = split_tab(&[first.clone(), second.clone()]);
+    let mut bar = marked_bar(&list, &[repo_deco()], RepoMarker::Dot);
+    bar.terminals
+        .extend([(first.id, first), (second.id, second)]);
+    let at = bar.rects[0].center();
+    let (shown, _) = tip_at(&mut bar, &list, at);
+    let [needs, working] = [StatusView::NeedsYou, StatusView::Working]
+        .map(|s| marker(s).expect("a marker").label.to_owned());
+    assert!(shown.contains(&needs), "{shown:?}");
+    assert!(!shown.contains(&working), "{shown:?}");
+}
+
+#[test]
 fn panes_that_do_not_fit_the_window_are_counted() {
     let panes: Vec<_> = (1..=30)
         .map(|i| pane(i, &format!("pane {i}"), "/src/witty", "/src/witty", "main"))

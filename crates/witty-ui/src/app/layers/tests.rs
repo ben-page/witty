@@ -81,3 +81,21 @@ fn a_float_is_above_the_tiled_pane_and_its_pin_and_dock_controls_target_it() {
         ]
     ));
 }
+
+#[test]
+fn a_pane_whose_agent_asks_is_labelled_as_needing_you() {
+    use witty_protocol::{AgentView, StatusView, TerminalView, WireName};
+    let mut app = ClientApp::keyboard_on_1();
+    let mut ws = app.mirror.workspace().unwrap().clone();
+    let mut agent = AgentView::default();
+    agent.messages.asking = Some(WireName::cut("Price API"));
+    ws.terminals = [TerminalView {
+        id: term(1),
+        status: StatusView::Working,
+        agent: Some(agent),
+        ..Default::default()
+    }]
+    .into();
+    app.show(ws);
+    assert_eq!(app.pane_label(term(1)), "Terminal 1 ● Needs you");
+}

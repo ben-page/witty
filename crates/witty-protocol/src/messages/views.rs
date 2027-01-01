@@ -18,7 +18,8 @@ pub struct TabView {
     pub title: WireName,
     /// A terminal layout with focus or a Git view.
     pub content: super::TabContentView,
-    /// The tab's status: the loudest of its terminals'.
+    /// The tab's status: Needs you while one of its terminals needs the user ([`needs_user`]), else the loudest of
+    /// theirs.
     pub status: StatusView,
     /// A user-supplied title takes precedence over a compact label in the tab bar.
     pub custom_title: bool,
@@ -510,7 +511,7 @@ pub struct OverviewTab {
     pub id: TabId,
     /// Display title (at most 256 chars).
     pub title: WireName,
-    /// The loudest status of its terminals.
+    /// Its status, as [`TabView::status`].
     pub status: StatusView,
     /// Its terminals.
     pub terminals: WireVec<OverviewTerminal, MAX_OVERVIEW_TERMINALS>,

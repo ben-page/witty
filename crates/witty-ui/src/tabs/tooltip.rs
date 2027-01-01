@@ -8,7 +8,7 @@ use std::sync::Arc;
 use super::{MARK_GAP, MARK_W, TabInput, tab_terms};
 use crate::chrome::medium;
 use crate::home_path::shorten;
-use crate::status::marker;
+use crate::status::{listed_status, marker};
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Color32, FontId, Galley, Rect, Sense, Stroke, TextStyle, Ui, pos2, vec2};
 use witty_protocol::{
@@ -315,7 +315,7 @@ fn terminals(
     for (i, id) in tab_terms(tab.view).enumerate() {
         let start = sheet.lines.len();
         let term = tab.terminals.get(&id);
-        let status = term.map_or(StatusView::Idle, |t| t.status);
+        let status = term.map_or(StatusView::Idle, listed_status);
         let name = term.map_or("", |t| t.title.as_str());
         sheet.title(
             indent,

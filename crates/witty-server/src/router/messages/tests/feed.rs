@@ -386,6 +386,34 @@ fn asking_counts_as_needs_you_until_answered() {
     assert!(!view.needs_user());
 }
 
+/// A tab says what its terminals' rows say: it needs the user while one of its agents asks, in the window and in the
+/// Overview.
+#[test]
+fn a_tab_needs_the_user_while_its_agent_asks() {
+    let mut rig = Rig::new();
+    let (a, _, mut c) = asking(&mut rig);
+    let tabs = |rig: &mut Rig| {
+        let sent = rig.h.sent(1).into_iter().rev();
+        let mut views = sent.filter_map(|m| match m {
+            ServerMsg::Workspace(v) => Some(v.tabs[0].status),
+            _ => None,
+        });
+        let r = &rig.h.r;
+        let overview = r.overview_now();
+        let of_a = r.model.workspace_of(a.terminal).expect("workspace").into();
+        let listed = overview.workspaces.iter().find(|w| w.id == of_a);
+        let listed = listed.expect("listed").tabs[0].status;
+        (views.next(), listed)
+    };
+    let asks = StatusView::NeedsYou;
+    assert_eq!(tabs(&mut rig), (Some(asks), asks));
+
+    rig.answer(&mut c, "accept", Duration::from_secs(4), at(5000));
+    let own = rig.h.r.status.board().status(a.terminal).into();
+    assert_ne!(own, asks);
+    assert_eq!(tabs(&mut rig), (Some(own), own));
+}
+
 /// However a question ends, nothing says that it is open.
 #[test]
 fn a_question_that_ends_in_any_way_asks_no_more() {

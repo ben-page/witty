@@ -3,7 +3,7 @@
 use witty_core::{DEFAULT_TITLE, Model, Tab, TerminalId, Workspace};
 use witty_protocol::{
     AgentView, MAX_WORKSPACE_TABS, MAX_WORKSPACE_TERMINALS, ScratchView, StatusView, TabView,
-    TerminalView, WireName, WirePath, WireText, WireVec, WorkspaceView, convert,
+    TerminalView, WireName, WirePath, WireText, WireVec, WorkspaceView, convert, needs_user,
 };
 
 use crate::router::{MessageViews, StatusBoard};
@@ -70,8 +70,25 @@ fn tab_view(tab: &Tab, wk: &Workspace, model: &Model, inputs: &ViewInputs<'_>) -
         title: WireName::cut(tab_title(tab, wk, model, inputs)),
         custom_title: tab.custom_title.is_some(),
         content: (&tab.content).into(),
-        status: inputs.status.tab_status(tab).into(),
+        status: tab_status(tab, model, inputs),
     }
+}
+
+/// A tab's status: Needs you while one of its terminals needs the user ([`needs_user`]), else the loudest of theirs.
+pub(crate) fn tab_status(tab: &Tab, model: &Model, inputs: &ViewInputs<'_>) -> StatusView {
+    let asks = |t: TerminalId| {
+        // As the terminal's own view says it: with no agent there, nothing asks.
+        let agent = model.terminal(t).is_some_and(|i| i.detected.is_some());
+        agent && inputs.messages.asks(t)
+    };
+    if tab
+        .terminals()
+        .into_iter()
+        .any(|t| needs_user(inputs.status.status(t).into(), asks(t)))
+    {
+        return StatusView::NeedsYou;
+    }
+    inputs.status.tab_status(tab).into()
 }
 
 /// Every terminal of `wk` (the scratch terminal last) with its context, if
@@ -222,7 +239,7 @@ pub(crate) fn status_parts(wk: &Workspace, model: &Model, inputs: &ViewInputs<'_
         tabs: wk
             .tabs
             .iter()
-            .map(|tab| inputs.status.tab_status(tab).into())
+            .map(|tab| tab_status(tab, model, inputs))
             .collect(),
         terminals: wk
             .terminals()
