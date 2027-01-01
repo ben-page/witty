@@ -23,6 +23,13 @@ const UNIT: &str = "org.freedesktop.systemd1.Unit";
 const PART_OF: &str = "PartOf";
 /// The property that names the units this one starts with and cannot run without: it stops when one of them does.
 const BINDS_TO: &str = "BindsTo";
+/// The target that is active while the user has a graphical session.
+const GRAPHICAL_SESSION: &str = "graphical-session.target";
+/// systemd's error for a unit that is not loaded, and so not active.
+const NO_SUCH_UNIT: &str = "org.freedesktop.systemd1.NoSuchUnit";
+/// How the scopes begin in which launchers and compositors put the programs they start: by systemd's convention for
+/// desktop environments, and as niri names them after 26.04.
+const LAUNCHED: [&str; 2] = ["app-", "niri-spawn-"];
 /// How long systemd waits for a stopping scope's processes before it kills them, in microseconds: what desktop
 /// application units have.
 const STOP_TIMEOUT_USEC: u64 = 10_000_000;
@@ -84,7 +91,11 @@ pub fn start_scope(
     .map(drop)
 }
 
-/// The units whose stop also stops the unit the process `pid` runs in, each once: its `PartOf` and its `BindsTo`.
+/// The units whose stop should also stop a scope asked for by the process `pid`, each once: the `PartOf` and the
+/// `BindsTo` of the unit it runs in.
+///
+/// Some compositors start each program in a scope that has neither, so it would outlive the session. For a process in
+/// such a scope, told by its name, this is `graphical-session.target`, while that is active.
 ///
 /// # Errors
 /// What [`Connection::call`] returns (systemd answers an error for a process in no unit);
@@ -110,7 +121,36 @@ pub fn unit_stops_with(
             }
         }
     }
+    if units.is_empty() {
+        let left = || deadline.saturating_duration_since(Instant::now());
+        if is_launched(&unit_text(c, unit, "Id", left())?) && is_active(c, GRAPHICAL_SESSION, left)?
+        {
+            units.push(GRAPHICAL_SESSION.to_owned());
+        }
+    }
     Ok(units)
+}
+
+/// Whether the unit named `id` is a scope that a launcher or a compositor made for a program it started.
+///
+/// The user's graphical session can be active while the same user is logged in over ssh or has services that linger, so
+/// what is not clearly started from it is not tied to it. A login is in a `session-<n>.scope`, `systemd-run` names
+/// its scopes `run-…`, tmux `tmux-spawn-…`, and a service says itself what it is part of.
+fn is_launched(id: &str) -> bool {
+    id.strip_suffix(".scope")
+        .is_some_and(|name| LAUNCHED.iter().any(|start| name.starts_with(start)))
+}
+
+/// Whether the unit `name` is active. Each of the two calls waits at most what `left` then says.
+fn is_active(c: &Connection, name: &str, left: impl Fn() -> Duration) -> Result<bool, DbusError> {
+    let reply = match manager(left()).call(c, "GetUnit", "s", vec![Value::Str(name.to_owned())]) {
+        Err(DbusError::Remote { name, .. }) if name == NO_SUCH_UNIT => return Ok(false),
+        reply => reply?,
+    };
+    let Some(Value::Path(unit)) = reply.body.first() else {
+        return Err(DbusError::Malformed("a GetUnit reply without its path"));
+    };
+    Ok(unit_text(c, unit, "ActiveState", left())? == "active")
 }
 
 /// The `property` of the unit object at `path`, which is a list of units.
@@ -120,6 +160,30 @@ fn unit_list(
     property: &str,
     timeout: Duration,
 ) -> Result<Vec<String>, DbusError> {
+    let what = "a unit property that is not a list of strings";
+    strings_in(Some(&unit_property(c, path, property, timeout)?), what)
+}
+
+/// The `property` of the unit object at `path`, which is a string.
+fn unit_text(
+    c: &Connection,
+    path: &str,
+    property: &str,
+    timeout: Duration,
+) -> Result<String, DbusError> {
+    match unit_property(c, path, property, timeout)? {
+        Value::Str(text) => Ok(text),
+        _ => Err(DbusError::Malformed("a unit property that is not a string")),
+    }
+}
+
+/// The `property` of the unit object at `path`.
+fn unit_property(
+    c: &Connection,
+    path: &str,
+    property: &str,
+    timeout: Duration,
+) -> Result<Value, DbusError> {
     let properties = Proxy {
         destination: NAME,
         path,
@@ -132,10 +196,9 @@ fn unit_list(
         "ss",
         vec![Value::Str(UNIT.to_owned()), Value::Str(property.to_owned())],
     )?;
-    let what = "a unit property that is not a list of strings";
-    match reply.body.first() {
-        Some(Value::Variant(value)) => strings_in(Some(value), what),
-        _ => Err(DbusError::Malformed(what)),
+    match reply.body.into_iter().next() {
+        Some(Value::Variant(value)) => Ok(*value),
+        _ => Err(DbusError::Malformed("a property reply without its value")),
     }
 }
 

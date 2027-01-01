@@ -1,6 +1,6 @@
 # 0071. A systemd scope per terminal, and one for the server and its keeper
 
-- Status: Accepted; revised 2026-12-31 (#803, #805)
+- Status: Accepted; revised 2027-01-01 (#871)
 - Date: 2026-12-31
 - Deciders: owner, Claude session
 - Related: ADR-0021 (who links D-Bus), ADR-0037 (the keeper), ADR-0060 (the server's threads)
@@ -37,11 +37,17 @@ opening, or a program that lives longer or shorter than before.
   memory kill, so a refused request is made once more without it.
 - **A scope is `PartOf` every unit in the `PartOf` and the `BindsTo` of the unit the asking process runs in,** so the
   end of the session, which stops that unit, stops the scopes too. Desktops make their apps `PartOf` the session. A
-  compositor that runs as a user service can be tied to it by `BindsTo` alone, and what it starts runs in its unit. The
-  scope has no `BindsTo` of its own, which would start the other unit. The scopes of terminals and of the
-  tray's windows copy the list from the server's.
-- **A program is not placed when either list cannot be read.** Its scope could outlive logout. The cost: no protection
-  where systemd refuses that read.
+  compositor that runs as a user service can be tied to it by `BindsTo` alone, and what it starts can run in its unit.
+  The scope has no `BindsTo` of its own, which would start the other unit. The scopes of terminals and of the tray's
+  windows copy the list from the server's.
+- **When both lists are empty, a program that a compositor or a launcher started is tied to the session by its unit's
+  name.** niri puts each program in a scope of its own that has neither list. From a scope named `app-….scope`
+  (systemd's convention for desktops) or `niri-spawn-….scope` (niri after 26.04), the new scope is `PartOf`
+  `graphical-session.target`, if that is active. From any other unit it is part of nothing, as the same user can be at
+  the desktop, logged in over ssh and running services that linger, all at once: a `session-N.scope`, which asks for
+  no scope anyway, a scope made by hand with `systemd-run`, one that tmux made for a pane, and every service.
+- **A program is not placed when one of these answers cannot be read.** Its scope could outlive logout. The cost: no
+  protection where systemd refuses that read.
 - **Witty never stops a scope.** Closing, quitting, a crash and an upgrade signal the same processes as before, and a
   program that left its terminal's session lives on as before. A scope goes when its last process does. One change:
   stopping the unit of the window that came first no longer ends the server.
@@ -94,8 +100,10 @@ opening, or a program that lives longer or shorter than before.
 - **Limits of what the scopes protect and when they end:**
   - `systemd-oomd` kills every process of the cgroup it picks. Where it does the killing, a terminal's shell ends with
     the program, and the other terminals run on.
-  - A unit tied to the session by neither `PartOf` nor `BindsTo`, such as a compositor's written by hand, gets scopes
-    that outlive logout until the user manager stops.
+  - A unit tied to the session by neither `PartOf` nor `BindsTo`, and with another name than the two above, such as a
+    compositor's service written by hand, gets scopes that outlive logout until the user manager stops.
+  - A program in a launcher's scope that outlived its session, such as a tmux server, counts as part of the graphical
+    session that is active when it starts Witty.
   - `BindsTo` also stops a unit when the other one ends by itself. `PartOf` follows only a stop or restart by systemd,
     so the scopes then run on.
 - A placement that failed shows only in the server's log: the start of a pause at `warn`, the rest at `debug`. The
@@ -107,7 +115,8 @@ opening, or a program that lives longer or shorter than before.
   private bus, and a stand-in takes the place of the client.
 - NOT MEASURED: systemd before 259, and so the second request without `OOMPolicy` on a real systemd; `systemd-oomd`; an
   actual logout (a test stops the unit that the one Witty started in is bound to, and the scopes end); desktops other
-  than the one it was built on, and so a compositor that runs as a user service.
+  than the one it was built on, and so a compositor that runs as a user service. What niri's scopes are called and
+  have is read from its source.
 
 ## Revisions
 
@@ -136,3 +145,20 @@ opening, or a program that lives longer or shorter than before.
   > No test opens a window from the tray on a real systemd: it was done once by hand, with the tray on a private bus. The window ran in the server's scope before the change and in one of its own after it.
 
   Why: a check done once by hand does not notice a later change.
+- 2027-01-01 (#871): a program that niri started is tied to the graphical session. Added, in Decision, the bullet "When
+  both lists are empty", and in "Limits of what the scopes protect and when they end" the item on a program that
+  outlived its session. Replaced, in Decision, in "A scope is `PartOf` every unit", the words:
+
+  > and what it starts runs in its unit.
+
+  the bullet's first sentence:
+
+  > **A program is not placed when either list cannot be read.**
+
+  and, in Consequences, in "Limits of what the scopes protect and when they end", the item:
+
+  > - A unit tied to the session by neither `PartOf` nor `BindsTo`, such as a compositor's written by hand, gets scopes that outlive logout until the user manager stops.
+
+  Why: niri does not run its programs in its own unit, so the server, the keeper, the tray and the terminals of a Witty
+  started from it ran on after logout. Tying every such unit to an active session was rejected: it would end a Witty
+  started over ssh or by a lingering service when the user logs out of the desktop.

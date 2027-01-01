@@ -284,6 +284,108 @@ fn what_a_unit_stops_with_is_read_from_its_object() {
     }
 }
 
+/// What a unit tied to nothing stops with, by its name. `target` is the state of `graphical-session.target`, `None`
+/// when it is not loaded. Also how many calls that took.
+fn untied(id: &'static str, target: Option<&'static str>) -> (Vec<String>, usize) {
+    const TARGET_OBJECT: &str = "/org/freedesktop/systemd1/unit/graphical_2dsession_2etarget";
+    let bus = FakeBus::new();
+    let systemd = fake_systemd(&bus, move |call| match call.member.as_deref() {
+        Some("GetUnitByPID") => unit_object(),
+        Some("GetUnit") => {
+            assert_eq!(call.body, [text("graphical-session.target")]);
+            if target.is_none() {
+                return Reply::Error(
+                    "org.freedesktop.systemd1.NoSuchUnit".into(),
+                    "Unit graphical-session.target not loaded.".into(),
+                );
+            }
+            Reply::Ok(
+                Signature::fixed("o"),
+                vec![Value::Path(TARGET_OBJECT.into())],
+            )
+        }
+        other => panic!("called {other:?}"),
+    });
+    let word = |s: &str| {
+        Reply::Ok(
+            Signature::fixed("v"),
+            vec![Value::Variant(Box::new(text(s)))],
+        )
+    };
+    systemd.handle(UNIT_OBJECT, move |get| match asked_for(get) {
+        "PartOf" | "BindsTo" => units(&[]),
+        "Id" => word(id),
+        other => panic!("asked for {other}"),
+    });
+    systemd.handle(TARGET_OBJECT, move |get| {
+        assert_eq!(asked_for(get), "ActiveState");
+        word(target.expect("loaded"))
+    });
+    let c = bus.connect();
+    let units = unit_stops_with(&c, 4321, WAIT).unwrap();
+    (units, calls_to_systemd(&bus).len())
+}
+
+#[test]
+fn a_program_the_compositor_started_stops_with_the_graphical_session() {
+    for id in [
+        "app-niri-witty-4321.scope",
+        "niri-spawn-4321.scope",
+        "app-org.example.Files-77.scope",
+    ] {
+        let (units, _) = untied(id, Some("active"));
+        assert_eq!(units, ["graphical-session.target"], "{id}");
+        // The compositor runs on a text console, or the session has ended.
+        for target in [None, Some("inactive"), Some("deactivating")] {
+            assert!(untied(id, target).0.is_empty(), "{id}, {target:?}");
+        }
+    }
+}
+
+/// The user can be at the desktop, over ssh and have services that linger, all at once.
+#[test]
+fn nothing_else_is_tied_to_a_graphical_session_that_runs() {
+    for id in [
+        // A login on a text console or over ssh. Such a process asks for no scope either.
+        "session-4.scope",
+        // By hand over ssh: `systemd-run --user --scope`, with a name and without.
+        "run-r0123456789abcdef.scope",
+        "notes.scope",
+        // tmux gives each pane a scope, whoever is attached.
+        "tmux-spawn-0b0c1d2e-0000-4000-8000-000000000000.scope",
+        // Services of the user's own, which can linger.
+        "witty.service",
+        "app-org.example.Sync.service",
+        "app-org.example.Sync@77.service",
+        // A server's own scope, started from one of these.
+        "witty-server-0123456789abcdef.scope",
+    ] {
+        let (units, calls) = untied(id, Some("active"));
+        assert!(units.is_empty(), "{id}: {units:?}");
+        assert_eq!(calls, 4, "{id}: the target was not asked about");
+    }
+}
+
+/// A scope that could outlive logout is not asked for.
+#[test]
+fn a_session_that_cannot_be_read_is_the_error() {
+    let bus = FakeBus::new();
+    let systemd = fake_systemd(&bus, |call| match call.member.as_deref() {
+        Some("GetUnitByPID") => unit_object(),
+        _ => refusal(),
+    });
+    systemd.handle(UNIT_OBJECT, |get| match asked_for(get) {
+        "Id" => Reply::Ok(
+            Signature::fixed("v"),
+            vec![Value::Variant(Box::new(text("app-niri-witty-1.scope")))],
+        ),
+        _ => units(&[]),
+    });
+    let c = bus.connect();
+    let read = unit_stops_with(&c, 4321, WAIT);
+    assert!(matches!(read, Err(DbusError::Remote { .. })), "{read:?}");
+}
+
 /// Half of the answer would pass for all of it.
 #[test]
 fn either_property_refused_is_the_error() {
