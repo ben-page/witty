@@ -420,9 +420,9 @@ releases.
   Meta only when it is on a different modifier than Alt.
 - In application keypad mode (a program sends `ESC =`) with Num Lock off, the keypad's operators and Enter send their
   application sequences: `+` sends `ESC O k`, Enter `ESC O M`, `*` `ESC O j`. The digit keys act as their Num Lock-off
-  keys: arrows, Home, End, Page Up/Down, Insert, Delete, and keypad 5 as Begin (`ESC [ E`), as in xterm. Shift with
-  Num Lock off turns them back into digits, which send their application sequences (keypad 5: `ESC O 2 u`). With
-  Num Lock on, every keypad key types plain text.
+  keys: arrows, Home, End, Page Up/Down, Insert, Delete, and keypad 5 as Begin (`ESC [ E`), as in xterm. Where the
+  keymap has Shift turn them back into digits (`numpad:pc`, below), those send their application sequences (keypad 5:
+  `ESC O 2 u`). With Num Lock on, the operators, Enter and the digits send plain text.
 - With the kitty protocol's "report all keys" mode, every keypad key has its own code. Keypad 5 with Num Lock on sends
   `ESC [ 57404 ; 129 u`, where 129 is Num Lock's bit plus one.
 - A main key and its keypad twin (the `5` on the number row and keypad 5) held together each keep their own press,
@@ -435,9 +435,18 @@ releases.
 - Shortcuts match keypad keys as their main keys: Keypad Enter fires a binding on `enter`. Keypad keys cannot be bound
   on their own.
 - A keypad key that acts as a navigation key fires only that key's shortcuts, never a digit's: with Num Lock off,
-  Ctrl+Alt+Keypad 1 is Ctrl+Alt+End and does not go to tab 1. Shift with Num Lock on gives the navigation keys too,
-  so Ctrl+Shift+Keypad 4 is Ctrl+Shift+Left (it moves the tab) and does not open profile 4; with Num Lock off,
-  Ctrl+Shift+keypad digit opens profiles. On Wayland and X11, keypad 5 with Num Lock off (Begin) fires no shortcut.
+  Ctrl+Alt+Keypad 1 is Ctrl+Alt+End and does not go to tab 1. On Wayland and X11, keypad 5 with Num Lock off (Begin)
+  fires no shortcut.
+- On Wayland and X11, the keymap decides what Shift does to a keypad digit. In the default one of xkeyboard-config
+  2.49, Shift changes nothing: Num Lock alone chooses between digits and navigation keys. With the XKB option
+  `numpad:pc` (the classic behaviour), holding Shift swaps the two. So Ctrl+Shift+Keypad 4 is:
+
+  | Keymap | Num Lock on | Num Lock off |
+  |---|---|---|
+  | Default | Ctrl+Shift+4: opens profile 4 | Ctrl+Shift+Left: moves the tab left |
+  | `numpad:pc` | Ctrl+Shift+Left: moves the tab left | Ctrl+Shift+4: opens profile 4 |
+
+  The other digits work the same way. With no profile of that number, the program gets the digit.
 - On Windows and macOS, keypad keys still arrive as the main keys and the extra modifiers are not reported yet.
 
 ## Remapping
