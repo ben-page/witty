@@ -391,7 +391,7 @@ fn a_question_taken_for_a_window_already_gone_is_held_again() {
 
 /// Records the commands sent to the agent host; shared with the tests of `state` and `messages`.
 #[derive(Default)]
-pub(in crate::router) struct Recorder(Mutex<Vec<AgentCmd>>, AtomicBool);
+pub(in crate::router) struct Recorder(Mutex<Vec<AgentCmd>>, AtomicBool, Mutex<Option<usize>>);
 
 impl AgentService for Recorder {
     fn send(&self, cmd: AgentCmd) {
@@ -416,8 +416,11 @@ impl AgentService for Recorder {
     }
 
     fn listen_control(&self, _: &Path, _: Arc<dyn ControlSink>) -> bool {
-        self.1.store(true, Ordering::SeqCst);
-        false
+        let mut failures = self.2.lock();
+        let opens = *failures == Some(0);
+        *failures = failures.map(|n| n.saturating_sub(1));
+        self.1.fetch_or(opens, Ordering::SeqCst);
+        opens
     }
 
     fn release_control(&self) {
@@ -429,6 +432,12 @@ impl Recorder {
     /// Every command sent so far, taken.
     pub(in crate::router) fn take(&self) -> Vec<AgentCmd> {
         std::mem::take(&mut *self.0.lock())
+    }
+
+    /// From now on this says that it opens the control socket, after the next `failures` times. One never told so serves
+    /// none.
+    pub(in crate::router) fn open_control_after(&self, failures: usize) {
+        *self.2.lock() = Some(failures);
     }
 
     /// Whether the control socket is open.

@@ -55,7 +55,9 @@ what is saved each workspace's, tab's and terminal's id, which every restore kee
   allows more is dropped, as every other held command. `Released` says nothing of this, since its form is frozen.
   Waiting agents connect again, and a tool's call tries again for 5 s, also on `not_seen`, the answer until the agent
   host has found the agent in the caller's terminal. An upgrade that aborts after the socket was closed has the old
-  server's takeover thread open it again.
+  server's takeover thread open it again. Where it does not open, here or as a server starts, a thread tries it again
+  after 250 ms, then after twice the wait each time, up to a minute, until it opens or an upgrade needs it let go of.
+  The Messages page says so meanwhile at each agent (#816).
 - **Upgrade… is offered only for a server the keeper lists with a takeover version** (`ServerInfo`, which a server
   sends once it knows whether it can hand itself over: as it starts serving, or, as an upgrade's new server, once it
   took over); for any other the banner keeps Restart Now… (ADR-0015).
@@ -603,3 +605,5 @@ A new build keeps reading what an older build writes; each item changes only by 
 - 2026-12-31 (#814). Decision, the item on the messages between agents: "if the file cannot be read" became "if the file
   cannot be read in time", and what becomes of a file that was not used was added. Why: one that was read too late was
   written over.
+- 2026-12-31 (#816). Decision, the same item: added what happens when the control socket does not open. Why: after one
+  failure no agent could list, read or send until the server restarted, and only the log said so.

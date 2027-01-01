@@ -74,6 +74,7 @@ pub(super) fn blamed(msg: &RouterMsg) -> Option<Blame> {
         | RouterMsg::HelperEnded(..)
         | RouterMsg::Control(_)
         | RouterMsg::ControlUndelivered(_)
+        | RouterMsg::ControlSocket { .. }
         | RouterMsg::KeeperLost
         | RouterMsg::LateOrphan(_)
         | RouterMsg::Takeover(_) => return None,

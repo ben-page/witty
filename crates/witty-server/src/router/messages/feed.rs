@@ -16,7 +16,7 @@ use witty_protocol::{
     MessagesStateView, MessagesView, PairView, PartyView, ServerMsg, WireName, WireText, WireVec,
 };
 
-use super::replies::{NO_SESSION_YET, NO_WAITER, Refusal};
+use super::replies::{NO_SESSION_YET, NO_SOCKET, NO_WAITER, Refusal};
 use super::state::{Agent, Messages};
 use crate::router::Router;
 use crate::router::agents::Agents;
@@ -215,6 +215,8 @@ impl Messages {
         let waits = self.kinds.get(&a.adapter)?.waits;
         if self.restarts.contains(&t) {
             Some(Hindrance::Restart)
+        } else if self.no_socket {
+            Some(Hindrance::Other(NO_SOCKET))
         } else if !waits && a.session.is_none() {
             Some(Hindrance::Other(NO_SESSION_YET))
         } else if a.missing.is_told() {

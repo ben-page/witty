@@ -157,6 +157,8 @@ pub(in crate::router) struct Messages {
     /// The last save before a restart, which nothing follows. Whether it worked is logged as the server exits.
     pub(in crate::router) for_restart: Option<Receiver<bool>>,
     phase: Phase,
+    /// The control socket did not open, and is tried again.
+    pub(super) no_socket: bool,
     /// The limit of every pair, for a mailbox that is loaded later.
     pub(super) pause_after: u8,
     /// What each terminal's view says of messages.
@@ -215,6 +217,7 @@ impl Messages {
             unsaved: false,
             for_restart: None,
             phase: Phase::Serving,
+            no_socket: false,
             pause_after,
             views: MessageViews::default(),
             feed: Feed::default(),
@@ -281,6 +284,12 @@ impl Messages {
     pub(in crate::router) fn set_pause_after(&mut self, n: u8) {
         self.pause_after = n;
         self.mailbox.set_pause_after(n);
+    }
+
+    /// Whether the control socket is open now, as its thread said.
+    pub(in crate::router) fn socket_open(&mut self, open: bool) {
+        self.no_socket = !open;
+        self.feed.stale = true;
     }
 
     /// Notes a change that has to be saved, that windows may show and that a notice may be due for.

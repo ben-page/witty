@@ -11,6 +11,10 @@ use super::feed::Restart;
 pub(super) const NO_SESSION_YET: &str = "Witty can't tell which session this is. It may be new, or its name is long or not \
                                          unique. Messages wait until it can; /rename to a short, unique name helps.";
 
+/// Why no agent can read or send.
+pub(super) const NO_SOCKET: &str = "Witty can't take requests from agents now, because its socket for them did not open. It \
+                                    keeps trying; server.log says why.";
+
 /// Why an agent that is told by a waiter of its own is not told now, though it does nothing.
 pub(super) const NO_WAITER: &str = "It isn't waiting for messages: its last turn may have ended with an error. It gets \
                                     them after its next turn.";

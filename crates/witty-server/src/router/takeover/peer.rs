@@ -308,6 +308,7 @@ mod tests {
         let (ours, theirs) = seq_pair().expect("pair");
         let (router, told) = crossbeam_channel::unbounded();
         let host = Arc::new(Host(Recorder::default(), router.clone()));
+        host.0.open_control_after(0);
         let inbox = RouterInbox::new().sender();
         let control = ControlSocket::new(host.clone(), Some("control.sock".into()), &inbox);
         control.listen();

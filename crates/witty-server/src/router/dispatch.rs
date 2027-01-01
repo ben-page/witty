@@ -43,6 +43,8 @@ pub(crate) enum RouterMsg {
     Control(witty_agents::ControlCall),
     /// The last reply on a control connection was not written.
     ControlUndelivered(witty_agents::ConnectionId),
+    /// The control socket did not open, or did after that.
+    ControlSocket { open: bool },
     /// The tray helper process of a launch ended.
     HelperEnded(u64, HelperEnd),
     /// Work on a terminal off the router thread panicked (a session's
@@ -116,6 +118,7 @@ impl Router {
             RouterMsg::Agent(ev) => self.agent_event(ev),
             RouterMsg::Control(call) => self.control_call(call),
             RouterMsg::ControlUndelivered(connection) => self.control_undelivered(connection),
+            RouterMsg::ControlSocket { open } => self.messages.socket_open(open),
             RouterMsg::HelperEnded(launch, end) => self.helper.ended(launch, end, self.now.at),
             RouterMsg::TermPanicked(t, what) => self.term_panicked(t, what),
             RouterMsg::KeeperLost => {

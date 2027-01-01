@@ -206,6 +206,20 @@ fn a_kind_turned_off_and_on_again_is_told_what_waits() {
     assert_eq!(rig.read(a), []);
 }
 
+/// The Messages page says so, for no agent can list, read or send.
+#[test]
+fn agents_are_said_to_wait_for_a_socket_that_does_not_open() {
+    let mut rig = Rig::new();
+    let (a, _b) = rig.pair();
+    assert_eq!(waits_for(&rig, a), None);
+    rig.h.msg(RouterMsg::ControlSocket { open: false }, at(0));
+    let why = waits_for(&rig, a).expect("a reason");
+    assert!(why.contains("its socket for them did not open"), "{why}");
+    assert!(why.ends_with("says why."), "not cut: {why}");
+    rig.h.msg(RouterMsg::ControlSocket { open: true }, at(0));
+    assert_eq!(waits_for(&rig, a), None);
+}
+
 /// The sessions that the agent host was asked to wake since the last call, or since [`Rig::wakes`].
 fn woken(rig: &Rig) -> Vec<String> {
     let cmds = rig.cmds.take().into_iter();

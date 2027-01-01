@@ -53,6 +53,7 @@ tray helper.
 | `witty-agents-hooks`, `witty-agents-hook` | The hook socket; one thread per hook line, 64 at most, 2 s each | As above; the line is read |
 | `witty-agents-wake` | One command that tells an agent that a message waits for it (ADR-0022), 4 at most and one for each terminal, 10 s each | The command ends, or is killed |
 | `witty-control` | Accepting the connections of agents and their tools (ADR-0022) | The server lets go of it, or an upgrade's new server is ready |
+| `witty-control-retry` | Opening the control socket again after it did not open (ADR-0055) | It opens, or an upgrade or the server's end lets go of it |
 | `witty-control-read`, `witty-control-write` | One each per connection, 320 at most: its requests, and the replies | The connection's end |
 | `witty-config-watch` | Rereading a changed `config.toml`; the `notify` crate has a thread of its own beside it | The server's end |
 | `witty-installed` | Looking up installed agents and shells at startup and on request, one scan at a time | The router drops the request channel and any active scan finishes |
@@ -214,3 +215,4 @@ writing to sockets. The others:
 - 2026-12-20 added the discovery worker to the table. The login shell and filesystem lookups run off the router.
 - 2026-12-30 (#136) added the threads that wake agents and those of the control socket to the table.
 - 2026-12-31 (#798) added the threads that place a program in a systemd scope to the table (ADR-0071).
+- 2026-12-31 (#816) added the thread that opens the control socket again to the table.
