@@ -754,6 +754,7 @@ impl HostThread {
                 let Some(t) = self.terminals.get_mut(&terminal) else {
                     return;
                 };
+                let first = !std::mem::replace(&mut t.foreground_told, true);
                 t.foreground_pid = pid;
                 t.foreground_shell = shell;
                 t.recheck_poll = Some(0);
@@ -767,6 +768,9 @@ impl HostThread {
                     self.look_behind_shell(terminal, &Groups::new());
                 } else {
                     self.clear_background(terminal);
+                }
+                if first {
+                    self.agent_process_known(terminal);
                 }
             }
             AgentCmd::StatusApp { terminal, app } => {

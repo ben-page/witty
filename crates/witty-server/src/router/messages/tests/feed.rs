@@ -766,7 +766,15 @@ fn a_wish_for_a_kind_goes_to_the_agent_host() {
             window: WindowId::from(1),
         },
     ];
-    assert_eq!(rig.cmds.take(), wishes);
+    let sent = rig.cmds.take();
+    let about = |c: &AgentCmd| matches!(c, AgentCmd::Foreground { .. });
+    let (foreground, rest): (Vec<_>, Vec<_>) = sent.iter().cloned().partition(about);
+    assert_eq!(rest, wishes);
+    // The setup names the program that runs in the terminal, so the host is told what does before it is asked.
+    assert!(
+        foreground.len() == 1 && about(&sent[0]),
+        "the one terminal, first and once: {sent:?}"
+    );
     assert!(rig.h.r.messages.kinds.get(&claude).is_some_and(|k| k.on));
 }
 

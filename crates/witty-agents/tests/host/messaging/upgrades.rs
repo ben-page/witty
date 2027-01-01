@@ -1,8 +1,10 @@
 //! An upgrade's two servers: the older one leaves the answers, and the new one takes them.
 
-use witty_agents::{AgentService, LastSave};
+use witty_agents::{AgentCmd, AgentService, LastSave};
 use witty_core::messaging::AgentProcess;
-use witty_core::{AgentEvent, AskedAgain, ConsentChoiceCore, ConsentState, MessagingAnswers};
+use witty_core::{
+    AgentEvent, AskedAgain, ConsentChoiceCore, ConsentState, ForegroundProcess, MessagingAnswers,
+};
 
 use super::rig::*;
 use super::vendors::*;
@@ -393,5 +395,51 @@ fn a_yes_that_an_upgrade_cut_short_leaves_the_stored_answer() {
         assert_eq!(r.answers.state(kind), Some(ConsentState::Never));
         r.start_again(false);
         assert_eq!(notices(&r.host.barrier()), Vec::<&str>::new());
+    }
+}
+
+/// Right after an upgrade the host knows an agent by its terminal's profile before it knows what runs there. Only that
+/// has the program's path, or the `PATH` that it is on where it runs in `node`.
+#[test]
+fn the_program_in_the_terminal_is_named_right_after_an_upgrade() {
+    for in_node in [false, true] {
+        let mut r = rig();
+        let program = r.dir.path().join("codex").display().to_string();
+        std::fs::write(&program, "").unwrap();
+        r.procs.put(ForegroundProcess {
+            exe: (!in_node).then(|| program.clone()),
+            env: vec![("PATH".into(), "/agent/bin".into())],
+            ..process(9002, "codex")
+        });
+        r.agent(1, "claude", 10);
+        r.host.send(AgentCmd::TerminalStarted {
+            terminal: t(2),
+            cwd: None,
+            profile_adapter: Some(id("codex")),
+        });
+        let seen = r.host.barrier();
+        let first = asked(seen.into_iter().find(is_asked).expect("a question"));
+        assert_eq!(first.adapter, "claude-code", "{}", first.command);
+        r.answer(&first, ConsentChoiceCore::NotNow);
+        let seen = r.host.barrier();
+        assert!(!seen.iter().any(is_asked), "{seen:?}");
+
+        r.host.send(AgentCmd::Foreground {
+            terminal: t(2),
+            pid: Some(9002),
+            shell: false,
+        });
+        let q = asked(r.host.expect("a question about messages", is_asked));
+        assert_eq!(q.adapter, "codex");
+        if !in_node {
+            let named = q.command.starts_with(&format!("{program} "));
+            assert!(named, "{}", q.command);
+            continue;
+        }
+        r.answer(&q, ConsentChoiceCore::Add);
+        r.host.expect("messages on", is_on);
+        let env = r.vendors().env.clone();
+        let path = env.iter().find(|(k, _)| k == "PATH").unwrap();
+        assert_eq!(path.1, "/agent/bin");
     }
 }

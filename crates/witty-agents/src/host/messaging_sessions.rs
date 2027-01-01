@@ -49,8 +49,22 @@ impl HostThread {
         self.offer_among(newest, |_| true);
     }
 
-    /// The same, but the question goes to one of the terminals `shown`: a window has them now, and there was none for
-    /// an earlier question.
+    /// The server said for the first time what runs in `terminal`. An agent found there by its profile before, as right
+    /// after an upgrade, waited for that.
+    pub(super) fn agent_process_known(&mut self, terminal: TerminalId) {
+        let agent = self
+            .terminals
+            .get(&terminal)
+            .and_then(Terminal::local_agent);
+        if let Some(adapter) = agent {
+            let id = self.adapters[adapter].id.clone();
+            self.finish_change_with(&id);
+            self.offer_messages(Some(terminal));
+        }
+    }
+
+    /// As [`offer_messages`](Self::offer_messages), but the question goes to one of the terminals `shown`: a window has
+    /// them now, and there was none for an earlier question.
     pub(super) fn offer_messages_in(&mut self, shown: &[TerminalId]) {
         self.offer_among(None, |t| shown.contains(&t));
     }
@@ -73,7 +87,10 @@ impl HostThread {
         if open.len() < 2 {
             open.retain(|(_, i)| messages.answers.is_doubted(&self.adapters[*i].id));
         }
-        open.retain(|(id, _)| can_ask(*id));
+        // The question shows the command that is run, with the agent's own program, which is not known before.
+        open.retain(|(id, _)| {
+            can_ask(*id) && self.terminals.get(id).is_some_and(|t| t.foreground_told)
+        });
         open.sort_unstable_by_key(|(id, _)| (Some(*id) != newest, std::cmp::Reverse(*id)));
         for (terminal, adapter) in open {
             let a = self.adapters[adapter].clone();

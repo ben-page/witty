@@ -157,6 +157,7 @@ fn a_stop_or_an_off_clicked_during_an_upgrade_reaches_the_new_server() {
         adapter: claude(),
         on,
     };
+    rig.h.r.poll_status();
     rig.cmds.take();
     let _peer = rig.h.handoff();
     for msg in [

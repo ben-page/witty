@@ -77,6 +77,9 @@ pub(super) enum HookSource {
 pub(super) struct Terminal {
     pub(super) cwd: Option<String>,
     pub(super) profile_adapter: Option<AdapterId>,
+    /// Whether the server has said what is in the foreground. Until then an agent named by the profile has no known
+    /// process.
+    pub(super) foreground_told: bool,
     /// The foreground process group's leader the server last reported.
     pub(super) foreground_pid: Option<u32>,
     /// Whether that is the terminal's shell.

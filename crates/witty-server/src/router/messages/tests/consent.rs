@@ -316,6 +316,8 @@ fn a_new_question_takes_the_place_of_the_one_before() {
 #[test]
 fn turning_messages_off_withdraws_the_question() {
     let (mut rig, ..) = two_windows();
+    rig.h.r.poll_status();
+    rig.cmds.take();
     rig.event(asks(in_window(1), CLAUDE, 1));
     let off = ClientMsg::SetAgentMessages {
         adapter: WireText::cut(CLAUDE),

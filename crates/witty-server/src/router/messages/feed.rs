@@ -461,12 +461,25 @@ impl Router {
         let Some(adapter) = known else {
             return;
         };
+        self.report_first_foregrounds();
         if on {
             self.agents
                 .send(AgentCmd::AskMessages { adapter, window: w });
         } else {
             self.withdraw_messages_question(&adapter);
             self.agents.send(AgentCmd::TurnMessagesOff { adapter });
+        }
+    }
+
+    /// Tells the agent host what is in front in each terminal that no poll has looked at, as right after an upgrade: it
+    /// sets an agent up with the program that runs there.
+    fn report_first_foregrounds(&mut self) {
+        for (t, h) in self.terminals.iter() {
+            if !self.agents.knows_foreground(t) {
+                let pid = h.foreground_pid();
+                let shell = self.status.board().shell_owns(t, pid, h);
+                self.agents.foreground(t, pid, shell);
+            }
         }
     }
 }

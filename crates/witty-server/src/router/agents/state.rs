@@ -253,6 +253,11 @@ impl Agents {
         }
     }
 
+    /// Whether the host was told what is in front in `t`.
+    pub(crate) fn knows_foreground(&self, t: TerminalId) -> bool {
+        self.foreground.contains_key(&t)
+    }
+
     /// Whether an agent runs behind `t`'s shell (`claude &`, or stopped with Ctrl+Z), as the host last said; false
     /// from a program taking the foreground until the host, looking again at the shell's return, finds one.
     pub(crate) fn background(&self, t: TerminalId) -> bool {
