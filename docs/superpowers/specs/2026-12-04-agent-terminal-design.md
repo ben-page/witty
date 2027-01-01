@@ -438,6 +438,8 @@ Built ([ADR-0034](../../adr/0034-saved-workspace-layouts-and-restore.md); user g
   program providers, beside the context providers, read the name from the front program's command line, so it stays
   where the command first connected. Passwords in options and URLs are left out; one typed where the client expects a
   database name can show. An idle remote or database prompt shows no status. Nothing is installed on the remote host.
+- **Tabs that outlive their program (#880).** When an agent ends or an ssh connection is lost, the tab stays and offers
+  to resume, reconnect, open a shell or close. Design: `2027-01-01-ended-programs-design.md`.
 - **SSH hosts in the New Tab menu (#807),** read from `~/.ssh/config`. Witty stores no passwords or keys.
 - **Send Files, then Download (#808),** on an ssh tab. Witty runs the user's `scp` with the tab's host and options, and
   asks ssh's sign-in questions in its own dialog. The copy is a second connection, so a host with a password or 2FA
