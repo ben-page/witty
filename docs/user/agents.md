@@ -114,6 +114,17 @@ prompt:
 A single remote command (`ssh build-box make`), a tunnel (`ssh -N`) and `ssh` with its input from a file or a pipe keep
 the rules for local programs.
 
+### At a database prompt
+
+The prompt of a [database client](#in-a-database) follows the same rules, also when the tab can't name the database:
+
+- **An idle prompt shows no status.** Working needs 10 seconds of steady output here too, so a long query that prints
+  nothing until it ends doesn't show Working.
+- **Quitting shows neither Done nor Failed**, whatever the client's exit code is.
+
+A client that runs something and ends (`psql -c`, `mysql -e`, `sqlcmd -Q`), or takes its input from a file or a pipe,
+keeps the rules for local programs.
+
 ## The tab title
 
 A tab is named, in this order: the title you gave it (Rename Tab), the agent's session name, the title the program
@@ -133,6 +144,37 @@ on the host follows, as in `build-box · htop`; it can also be a remote agent's 
 
 The tab also [hides the local branch](workspaces.md#branch-label-and-repo-marker), and the
 [Overview](notifications-and-tray.md#the-overview) groups terminals by host.
+
+### In a database
+
+While `psql`, `pgcli`, `mysql`, `mariadb`, `sqlcmd` or `sqlite3` is in front, the tab says which database it is on, then
+the program. The Overview groups these terminals too:
+
+| You type | The tab says | Heading in the Overview |
+|---|---|---|
+| `psql staging` | `staging · psql` | `staging (psql)` |
+| `psql -h db-1 staging` | `staging@db-1 · psql` | `staging@db-1 (psql)` |
+| `psql -h db-1` | `db-1 · psql` | `db-1 (psql)` |
+| `sqlite3 data/app.db` | `app.db · sqlite3` | `app.db (sqlite3)` |
+
+**Keep passwords off the command line.** Witty leaves out a password in an option (`mysql -psecret`) or in a URL. But in
+`mysql -p secret`, with a space, the client itself reads `secret` as the name of a database, so the tab shows it. The
+same can happen with a word after `-W` in `psql` and `pgcli`, with the rest of a password that has a space and no quotes
+or a plain comma in a URL, and with any other word that the client takes for a database or a host. Leave the password
+out, as in `mysql -p staging`, and type it when the client asks.
+
+- **The name is what the command line says.** Changing the database later, with `\c` or `use`, doesn't change it.
+- **Without a clear name, the tab is named as any other.** The usual reasons:
+  - The command names no database and no host, for example because a configuration file or the environment chooses them.
+  - The database's name has a space, or anything but letters, digits and `_ - . $ +`. For `sqlite3` this goes for the
+    folders in the path too, but spaces are fine when the file ends in `.db`, `.db3`, `.sqlite` or `.sqlite3`.
+  - The command looks mistyped: it has a word too many, or an option that Witty doesn't know.
+  - A PostgreSQL URL has a `=`, a `#` or another special character in its password.
+- **Your shell may show what you typed.** If it puts the whole command line in the title, a tab without a clear name
+  still shows that, with any password in it.
+- **`pgcli` can lose its name**, because Witty recognises it only until it has connected. This happens after Ctrl+Z and
+  `fg`, or when Witty's server restarts. The tab then shows Working like any local program.
+- **Witty misses a client** started through `sudo`, in a container or inside `tmux`. That tab shows Working too.
 
 ## The activity panel
 
