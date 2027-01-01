@@ -551,6 +551,15 @@ mod tests {
         );
     }
 
+    #[test]
+    fn every_program_provider_is_registered() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (runtime, state) = folders(tmp.path(), "run");
+        let services = compose(&Composition::bench_with(&runtime, &state, None)).expect("services");
+        let ids: Vec<_> = services.programs.iter().map(|p| p.id()).collect();
+        assert_eq!(ids, ["ssh", "database"]);
+    }
+
     /// The shell integration folder cannot be made (a file is in its place):
     /// the server runs without it, the bench fails.
     #[test]

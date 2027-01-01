@@ -1,6 +1,6 @@
 //! When the front program is read, and what the windows, the status and the saved layout say of it.
 
-use witty_core::{ForegroundCommand, LayoutStore, SshProvider, Status, WindowId};
+use witty_core::{DatabaseProvider, ForegroundCommand, LayoutStore, SshProvider, Status, WindowId};
 use witty_protocol::{
     AttachTo, ClientMsg, OverviewView, ServerMsg, TerminalView, WireName, WorkspaceView,
 };
@@ -39,7 +39,7 @@ fn command(argv: &[&str]) -> ForegroundCommand {
 impl Rig {
     fn new() -> Self {
         let mut cfg = config();
-        cfg.programs = vec![Box::new(SshProvider)];
+        cfg.programs = vec![Box::new(SshProvider), Box::new(DatabaseProvider)];
         let mut h = RouterHarness::new(cfg);
         h.attach(1, AttachTo::Default);
         let now = h.r.now;
@@ -661,6 +661,7 @@ fn no_argument_is_logged() {
         let mut rig = Rig::new();
         rig.runs(600, &["psql", "postgres://me:hunter2@db-1/staging"]);
         rig.poll();
+        assert_eq!(rig.place(), Some("staging@db-1"));
         rig.runs(SSH, &["ssh", "build-box", "PGPASSWORD=hunter2 psql"]);
         rig.poll();
         assert_eq!(rig.place(), Some("build-box"));
