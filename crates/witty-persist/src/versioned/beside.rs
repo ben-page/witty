@@ -96,10 +96,10 @@ use witty_platform::remove_stale_temps;
 #[derive(Default)]
 pub(super) struct Memory {
     /// What the last `load` found and could not read.
-    unread: Vec<PathBuf>,
+    pub(super) unread: Vec<PathBuf>,
     /// The file a save was to write over, unread but with its `.unread-` name: it may be written over without reading
     /// it. Kept until a write replaces it, so that one that fails each time makes no second copy.
-    replaceable: Option<PathBuf>,
+    pub(super) replaceable: Option<PathBuf>,
     /// The highest generation that `load` saw or `save` wrote, for a file that cannot be read at some save.
     generation: u64,
 }
@@ -124,6 +124,17 @@ struct Beside {
 }
 
 impl Memory {
+    /// A `load` starts: what an earlier one could not read is of no interest any more.
+    pub(super) fn start_load(&mut self) {
+        self.unread.clear();
+        self.replaceable = None;
+    }
+
+    /// Whether the file at `path` has another name too, so that a write loses nothing of it.
+    pub(super) fn may_replace(&self, path: &Path) -> bool {
+        self.replaceable.as_deref() == Some(path)
+    }
+
     /// Counts the generation of a file `load` read, and gives its stamp back.
     fn saw(&mut self, stamp: Result<Stamp, String>) -> Result<Stamp, String> {
         stamp.inspect(|s| self.generation = self.generation.max(s.generation))
@@ -131,7 +142,7 @@ impl Memory {
 
     /// Moves the corrupt file at `path` aside. One that stays where it is counts as unread, so that the next save keeps
     /// it under another name or fails.
-    fn quarantine(&mut self, path: &Path, why: &str) -> StoreError {
+    pub(super) fn quarantine(&mut self, path: &Path, why: &str) -> StoreError {
         let e = quarantine(path, why);
         if fs::symlink_metadata(path).is_ok() {
             self.unread.push(path.to_path_buf());
@@ -149,8 +160,7 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
             remove_stale_temps(&path, now);
         }
         let mut memory = self.memory();
-        memory.unread.clear();
-        memory.replaceable = None;
+        memory.start_load();
 
         let mut main_corrupt = None;
         let mut consumed = None;
@@ -293,7 +303,7 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
     pub(super) fn save_latest(&self, body: &F::Body) -> Result<(), StoreError> {
         let mut memory = self.memory();
         self.set_unread_aside(&mut memory, |from, to| fs::hard_link(from, to))?;
-        let replaceable = |path: &Path| memory.replaceable.as_deref() == Some(path);
+        let replaceable = |path: &Path| memory.may_replace(path);
         let main = match stamp_at::<F>(&self.path) {
             Err(_) if replaceable(&self.path) => None,
             main => main?,
@@ -382,7 +392,7 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
     ///
     /// [`StoreError::Io`] when the file this build writes could not be given its `.unread-` name; nothing is changed
     /// then.
-    fn set_unread_aside(
+    pub(super) fn set_unread_aside(
         &self,
         memory: &mut Memory,
         link: impl FnOnce(&Path, &Path) -> io::Result<()>,
@@ -429,7 +439,7 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
         Ok(())
     }
 
-    fn memory(&self) -> MutexGuard<'_, Memory> {
+    pub(super) fn memory(&self) -> MutexGuard<'_, Memory> {
         // Each field is whole whatever panicked while it was held.
         self.memory.lock().unwrap_or_else(PoisonError::into_inner)
     }

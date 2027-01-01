@@ -14,7 +14,11 @@
 //!   window is one save long.
 //! - **No version**, a version that is not a whole number of 1 or more, or a body that does not parse
 //!   as its own version: `load` moves the file aside (`<name>.corrupt-<secs>`) and returns
-//!   [`StoreError::Corrupt`]; the next `load` finds no file. `save` writes over such a file.
+//!   [`StoreError::Corrupt`]; the next `load` finds no file.
+//!
+//! A file that `load` could not read, or found corrupt and could not move, is not in what is saved after it. So the next
+//! `save` of the same store first gives it another name too (`<name>.unread-<secs>`), and fails if it can't. `save` does
+//! not look for a file that was damaged after the `load`: it writes over that one.
 //!
 //! `load` also removes the stale temp files of crashed saves.
 //!
@@ -43,7 +47,7 @@
 
 mod beside;
 
-use crate::atomic::{io_err, quarantine};
+use crate::atomic::io_err;
 use serde::de::{self, DeserializeOwned, IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
@@ -103,7 +107,7 @@ pub(crate) fn no_older_version(from: u32) -> serde_json::Error {
 /// One store file at `path`, in format `F`.
 pub(crate) struct VersionedJsonFile<F> {
     path: PathBuf,
-    /// Used by a format that saves beside.
+    /// What the last `load` could not read, and for a format that saves beside the generations.
     memory: Mutex<beside::Memory>,
     format: PhantomData<fn() -> F>,
 }
@@ -188,25 +192,28 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
     /// # Errors
     ///
     /// [`StoreError::Newer`] for a newer file (left untouched; never from a format that saves beside),
-    /// [`StoreError::Corrupt`] for one that was moved aside, and [`StoreError::Io`] when it cannot be read.
+    /// [`StoreError::Corrupt`] for one that was moved aside, or could not be, and [`StoreError::Io`] when it cannot be read.
     pub(crate) fn load(&self) -> Result<Option<F::Body>, StoreError> {
         if F::SAVES_BESIDE {
             return self.load_latest();
         }
         witty_platform::remove_stale_temps(&self.path, SystemTime::now());
-        let Some(bytes) = read(&self.path)? else {
+        let mut memory = self.memory();
+        memory.start_load();
+        let bytes = read(&self.path).inspect_err(|_| memory.unread.push(self.path.clone()))?;
+        let Some(bytes) = bytes else {
             return Ok(None);
         };
         let version = match stamp_of::<F>(&bytes) {
             Ok(stamp) => stamp.version,
-            Err(why) => return Err(quarantine(&self.path, &why)),
+            Err(why) => return Err(memory.quarantine(&self.path, &why)),
         };
         if version > u64::from(F::VERSION) {
             return Err(newer::<F>(&self.path, version));
         }
         parse::<F>(&bytes, version)
             .map(Some)
-            .map_err(|why| quarantine(&self.path, &why))
+            .map_err(|why| memory.quarantine(&self.path, &why))
     }
 
     /// Replaces the file with `body` at the current version, atomically.
@@ -214,18 +221,27 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
     /// # Errors
     ///
     /// [`StoreError::Newer`] if the file on disk is newer (nothing is written; a format that saves beside writes
-    /// its own file instead), and [`StoreError::Io`] if it cannot be read, or the new file cannot be written.
+    /// its own file instead), and [`StoreError::Io`] if it cannot be read, a file that `load` could not read cannot be
+    /// kept under another name, or the new file cannot be written.
     pub(crate) fn save(&self, body: &F::Body) -> Result<(), StoreError> {
         if F::SAVES_BESIDE {
             return self.save_latest(body);
         }
-        if let Some(bytes) = read(&self.path)?
+        let mut memory = self.memory();
+        self.set_unread_aside(&mut memory, |from, to| fs::hard_link(from, to))?;
+        let bytes = match read(&self.path) {
+            Err(_) if memory.may_replace(&self.path) => None,
+            bytes => bytes?,
+        };
+        if let Some(bytes) = bytes
             && let Ok(stamp) = stamp_of::<F>(&bytes)
             && stamp.version > u64::from(F::VERSION)
         {
             return Err(newer::<F>(&self.path, stamp.version));
         }
-        write::<F>(&self.path, body, None, false)
+        write::<F>(&self.path, body, None, false)?;
+        memory.replaceable = None;
+        Ok(())
     }
 }
 

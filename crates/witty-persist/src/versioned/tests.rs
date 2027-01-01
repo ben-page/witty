@@ -211,7 +211,7 @@ fn a_file_without_a_usable_version_is_moved_aside() {
 }
 
 #[test]
-fn save_writes_over_a_missing_older_equal_or_unreadable_file() {
+fn save_writes_over_a_missing_older_equal_or_damaged_file_that_was_not_loaded() {
     for content in [
         None,
         Some(r#"{"version": 1, "names": ["old"]}"#),
@@ -229,6 +229,76 @@ fn save_writes_over_a_missing_older_equal_or_unreadable_file() {
         assert_eq!(file.load().unwrap(), Some(body(&["new"])), "{content:?}");
         assert_eq!(listing(dir.path()), ["names.json"], "{content:?}");
     }
+}
+
+/// A file `load` could not read, or found damaged and could not move, is kept by the next save under another name. Where
+/// that fails nothing is written, and however often it is tried there is one name.
+#[test]
+fn a_file_that_was_not_loaded_is_never_written_over() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let chmod = |path: &Path, mode| {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    };
+    let whole = r#"{"version": 2, "items": [{"name": "old"}]}"#;
+    for (content, readable) in [
+        ("{ torn", true),
+        (r#"{"version": 2, "items": 7}"#, true),
+        (whole, false),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let file = file_in(dir.path());
+        fs::write(file.path(), content).unwrap();
+        if !readable {
+            chmod(file.path(), 0o000);
+        }
+        chmod(dir.path(), 0o500);
+        let loaded = file.load();
+        for _ in 0..2 {
+            let refused = file.save(&body(&["new"]));
+            assert!(
+                matches!(
+                    refused,
+                    Err(StoreError::Io {
+                        action: "set aside",
+                        ..
+                    })
+                ),
+                "{content}: {refused:?}"
+            );
+        }
+        chmod(dir.path(), 0o700);
+        assert!(loaded.is_err(), "{content}");
+        assert_eq!(listing(dir.path()), ["names.json"], "{content}");
+
+        for name in ["new", "newer"] {
+            file.save(&body(&[name])).unwrap();
+            let names = listing(dir.path());
+            assert_eq!(names.len(), 2, "{content}: {names:?}");
+            let kept = dir.path().join(&names[1]);
+            assert!(names[1].starts_with("names.json.unread-"), "{names:?}");
+            chmod(&kept, 0o600);
+            assert_eq!(fs::read_to_string(kept).unwrap(), content);
+            assert_eq!(file.load().unwrap(), Some(body(&[name])));
+        }
+    }
+}
+
+/// A newer file that could not be read at the load is left alone once it can be.
+#[test]
+fn a_newer_file_that_can_be_read_again_is_refused_and_keeps_its_name() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    let file = file_in(dir.path());
+    fs::write(file.path(), r#"{"version": 3}"#).unwrap();
+    fs::set_permissions(file.path(), fs::Permissions::from_mode(0o000)).unwrap();
+    assert!(file.load().is_err());
+    fs::set_permissions(file.path(), fs::Permissions::from_mode(0o600)).unwrap();
+    let refused = file.save(&body(&["new"]));
+    assert!(
+        matches!(refused, Err(StoreError::Newer { .. })),
+        "{refused:?}"
+    );
+    assert_eq!(listing(dir.path()), ["names.json"]);
 }
 
 #[test]

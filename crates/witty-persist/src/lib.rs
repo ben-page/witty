@@ -7,6 +7,8 @@ mod atomic;
 mod catalog;
 mod client_state;
 mod consent;
+#[cfg(test)]
+mod damaged_tests;
 mod git_settings;
 mod git_trust;
 mod hosting_prefs;
