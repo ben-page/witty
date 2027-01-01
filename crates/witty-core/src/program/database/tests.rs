@@ -1,6 +1,7 @@
 use super::DatabaseProvider;
 use crate::{ForegroundCommand, Place, ProgramFact, ProgramProvider, Prompt};
 
+mod mistakes;
 mod mysql;
 mod postgres;
 mod sqlcmd;
