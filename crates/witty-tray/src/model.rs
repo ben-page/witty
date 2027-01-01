@@ -102,6 +102,8 @@ pub enum MenuEntry {
         label: String,
         /// Whether the entry can be clicked.
         enabled: bool,
+        /// Whether the entry is shown. A hidden one keeps its place in the menu.
+        visible: bool,
     },
     /// An entry that opens a submenu.
     Submenu {
@@ -109,6 +111,8 @@ pub enum MenuEntry {
         id: u32,
         /// The text shown.
         label: String,
+        /// Whether the entry is shown. A hidden one keeps its place in the menu.
+        visible: bool,
         /// The submenu's entries.
         items: Vec<MenuEntry>,
     },

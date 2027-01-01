@@ -86,7 +86,7 @@ fn menu_lists_workspaces_terminals_then_commands() {
         panic!()
     };
     assert_eq!(labels(pause), ["For 1 Hour", "Until Tomorrow"]);
-    let MenuEntry::Submenu { items: hide, .. } = &m.menu[9] else {
+    let MenuEntry::Submenu { items: hide, .. } = &m.menu[10] else {
         panic!()
     };
     assert_eq!(labels(hide), ["Until Next Launch", "Permanently"]);
@@ -175,6 +175,32 @@ fn paused_menu_offers_resume() {
     assert!(!l.contains(&"Pause Notifications".to_owned()));
     assert_eq!(id_of(&m.menu, "Resume Notifications"), ids::RESUME);
     assert_eq!(actions.get(ids::RESUME), Some(&TrayAction::Resume));
+}
+
+/// A host that gets one entry in place of another may draw the entries after it in the wrong order (#866).
+#[test]
+fn pausing_hides_and_shows_entries_and_moves_none() {
+    let menu = |paused| tray_model(&two_workspaces(), &MenuState { paused }).0.menu;
+    let ids = |items: &[MenuEntry]| {
+        let mut out = Vec::new();
+        stable_ids::kinds(items, &mut out);
+        out
+    };
+    let (running, paused) = (menu(false), menu(true));
+    assert_eq!(ids(&running), ids(&paused), "the same entries in one order");
+    let hidden = |items: &[MenuEntry]| -> Vec<u32> {
+        items
+            .iter()
+            .filter(|i| !shown(i))
+            .map(|i| match i {
+                MenuEntry::Action { id, .. }
+                | MenuEntry::Submenu { id, .. }
+                | MenuEntry::Separator { id } => *id,
+            })
+            .collect()
+    };
+    assert_eq!(hidden(&running), [ids::RESUME]);
+    assert_eq!(hidden(&paused), [ids::PAUSE_MENU]);
 }
 
 #[test]

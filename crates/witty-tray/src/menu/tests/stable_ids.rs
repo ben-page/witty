@@ -21,18 +21,13 @@ fn ids_are_stable_across_rebuilds() {
             assert_eq!(new.get(*id), Some(action), "{action:?} keeps id {id}");
         }
     }
-    // Pausing swaps the Pause entries for Resume; the rest keep their ids.
+    // Pausing changes what no id does: a click on the menu shown before still does what it said.
     let (_, paused) = tray_model(&after, &MenuState { paused: true });
-    assert_eq!(paused.get(ids::RESUME), Some(&TrayAction::Resume));
-    assert_eq!(paused.get(ids::PAUSE_HOUR), None);
-    assert_eq!(
-        paused.get(ids::HIDE_PERMANENTLY),
-        Some(&TrayAction::HidePermanently)
-    );
+    assert_eq!(paused, new);
 }
 
 /// Every item of `items` as `(id, kind)`, with `kind` one of `action`, `submenu`, `separator`.
-fn kinds(items: &[MenuEntry], out: &mut Vec<(u32, &'static str)>) {
+pub(super) fn kinds(items: &[MenuEntry], out: &mut Vec<(u32, &'static str)>) {
     for i in items {
         match i {
             MenuEntry::Action { id, .. } => out.push((*id, "action")),

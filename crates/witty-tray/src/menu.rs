@@ -46,7 +46,7 @@ pub mod ids {
     pub const CLOSE_ALL: u32 = 10;
     /// More in the Overview….
     pub const MORE: u32 = 11;
-    /// The Pause Notifications submenu (shown instead of [`RESUME`] while not paused).
+    /// The Pause Notifications submenu (hidden while paused; [`RESUME`], after it, is hidden while not).
     pub const PAUSE_MENU: u32 = 12;
     /// The Hide Icon submenu.
     pub const HIDE_MENU: u32 = 13;
@@ -150,6 +150,7 @@ impl MenuActions {
             id,
             label: label.into(),
             enabled: true,
+            visible: true,
         }
     }
 }
@@ -251,6 +252,7 @@ fn terminal_entries(view: &OverviewView, a: &mut MenuActions, menu: &mut Vec<Men
         menu.push(MenuEntry::Submenu {
             id: submenu_id,
             label: name,
+            visible: true,
             items,
         });
     }
@@ -276,25 +278,32 @@ fn commands(state: &MenuState, a: &mut MenuActions, menu: &mut Vec<MenuEntry>) {
         "Clear All Notifications",
         TrayAction::ClearNotifications,
     ));
-    if state.paused {
-        menu.push(a.item(ids::RESUME, "Resume Notifications", TrayAction::Resume));
-    } else {
-        menu.push(MenuEntry::Submenu {
-            id: ids::PAUSE_MENU,
-            label: "Pause Notifications".into(),
-            items: vec![
-                a.item(ids::PAUSE_HOUR, "For 1 Hour", TrayAction::PauseHour),
-                a.item(
-                    ids::PAUSE_UNTIL_TOMORROW,
-                    "Until Tomorrow",
-                    TrayAction::PauseUntilTomorrow,
-                ),
-            ],
-        });
-    }
+    // Both are always there, one of them hidden: when one entry took the other's place, GNOME's AppIndicator
+    // extension (v66) moved the entries after it to wrong places (#866).
+    menu.push(MenuEntry::Submenu {
+        id: ids::PAUSE_MENU,
+        label: "Pause Notifications".into(),
+        visible: !state.paused,
+        items: vec![
+            a.item(ids::PAUSE_HOUR, "For 1 Hour", TrayAction::PauseHour),
+            a.item(
+                ids::PAUSE_UNTIL_TOMORROW,
+                "Until Tomorrow",
+                TrayAction::PauseUntilTomorrow,
+            ),
+        ],
+    });
+    a.0.insert(ids::RESUME, TrayAction::Resume);
+    menu.push(MenuEntry::Action {
+        id: ids::RESUME,
+        label: "Resume Notifications".into(),
+        enabled: true,
+        visible: state.paused,
+    });
     menu.push(MenuEntry::Submenu {
         id: ids::HIDE_MENU,
         label: "Hide Icon".into(),
+        visible: true,
         items: vec![
             a.item(
                 ids::HIDE_UNTIL_RESTART,
@@ -349,6 +358,7 @@ pub fn tray_model(view: &OverviewView, state: &MenuState) -> (TrayModel, MenuAct
         id: ids::HEADER,
         label: header,
         enabled: false,
+        visible: true,
     });
 
     let more = terminal_entries(view, &mut a, &mut menu);

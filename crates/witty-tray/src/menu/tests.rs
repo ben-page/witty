@@ -13,12 +13,23 @@ fn action(label: &str) -> MenuEntry {
         id: 0,
         label: label.into(),
         enabled: true,
+        visible: true,
     }
 }
 
+/// Whether `entry` is shown.
+fn shown(entry: &MenuEntry) -> bool {
+    match entry {
+        MenuEntry::Action { visible, .. } | MenuEntry::Submenu { visible, .. } => *visible,
+        MenuEntry::Separator { .. } => true,
+    }
+}
+
+/// The labels of the entries shown.
 fn labels(items: &[MenuEntry]) -> Vec<String> {
     items
         .iter()
+        .filter(|i| shown(i))
         .map(|i| match i {
             MenuEntry::Action { label, .. } | MenuEntry::Submenu { label, .. } => label.clone(),
             _ => "---".into(),
@@ -34,6 +45,7 @@ fn id_of(items: &[MenuEntry], label: &str) -> u32 {
                 id,
                 label: l,
                 enabled: true,
+                visible: true,
             } if l == label => Some(*id),
             _ => None,
         })
