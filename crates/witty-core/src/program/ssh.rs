@@ -30,17 +30,24 @@ enum MoshOption {
 }
 
 /// The wrapper's options (`scripts/mosh.pl`, mosh 1.3.2 to 1.4.0). A value is attached with `=` or is the next argument.
-const MOSH_OPTIONS: [(&str, MoshOption); 21] = [
+/// The ones it calls negatable also come with `--no-` or `--no` before the name.
+const MOSH_OPTIONS: [(&str, MoshOption); 27] = [
     ("-a", MoshOption::Flag),
     ("-n", MoshOption::Flag),
     ("-4", MoshOption::Flag),
     ("-6", MoshOption::Flag),
     ("-o", MoshOption::Flag),
+    ("--no-o", MoshOption::Flag),
+    ("--noo", MoshOption::Flag),
     ("--predict-overwrite", MoshOption::Flag),
+    ("--no-predict-overwrite", MoshOption::Flag),
+    ("--nopredict-overwrite", MoshOption::Flag),
     ("--ssh-pty", MoshOption::Flag),
     ("--no-ssh-pty", MoshOption::Flag),
+    ("--nossh-pty", MoshOption::Flag),
     ("--init", MoshOption::Flag),
     ("--no-init", MoshOption::Flag),
+    ("--noinit", MoshOption::Flag),
     ("-p", MoshOption::Word),
     ("--port", MoshOption::Word),
     ("--predict", MoshOption::Word),
@@ -501,6 +508,12 @@ mod tests {
             &["build-box"][..],
             &["me@build-box"],
             &["-a", "-4", "-o", "--no-init", "build-box"],
+            &[
+                "--no-predict-overwrite",
+                "--nopredict-overwrite",
+                "build-box",
+            ],
+            &["--no-o", "--noo", "--nossh-pty", "--noinit", "build-box"],
             &["-p", "60001", "--predict", "never", "build-box"],
             &["-p=60001", "--family=inet", "build-box"],
             &["build-box", "tmux", "attach"],
