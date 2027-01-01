@@ -68,8 +68,8 @@ struct Editor {
     form: &'static [&'static str],
 }
 
-// Each form is checked against the editor's own documentation where it is installed on the development machine
-// (`man`, `--help`); the others are marked "unverified" and keep the form in the links spec §5.
+// Each form is checked against what its "Source" line names: the editor's own help, or its documentation or source.
+// A file comes as an absolute path, so a name that starts with `+` or `-` is never taken for a line or an option.
 const EDITORS: &[Editor] = &[
     // Source: `man vim`: "+[num]  For the first file the cursor will be positioned on line num".
     Editor {
@@ -89,7 +89,7 @@ const EDITORS: &[Editor] = &[
         terminal: false,
         form: &["+{line}", "{file}"],
     },
-    // Unverified (nvim is not installed here); nvim takes vim's `+{line}`.
+    // Source: `src/nvim/main.c` of 0.9.5 and 0.11.0: vim's `+{line}`.
     Editor {
         program: "nvim",
         aliases: &[],
@@ -98,7 +98,7 @@ const EDITORS: &[Editor] = &[
         terminal: true,
         form: &["+{line}", "{file}"],
     },
-    // Unverified (hx is not installed here); Helix documents `hx file:row:col`.
+    // Source: `helix-term/src/args.rs` of 23.10 and 25.07: `file:row:col`, unless a file has that whole name.
     Editor {
         program: "hx",
         aliases: &["helix"],
@@ -126,7 +126,7 @@ const EDITORS: &[Editor] = &[
         terminal: true,
         form: &["{file}", "+{line}:{col}"],
     },
-    // Unverified (emacs is not installed here); Emacs documents `emacs +LINE:COLUMN FILE`. Graphical by default.
+    // Source: the manual of Emacs 28, "Action Arguments": "+LINENUM:COLUMNNUM FILE". Graphical by default.
     Editor {
         program: "emacs",
         aliases: &[],
@@ -135,7 +135,7 @@ const EDITORS: &[Editor] = &[
         terminal: false,
         form: &["+{line}:{col}", "{file}"],
     },
-    // Unverified (kak is not installed here); Kakoune documents `+<line>[:<col>]`, spec form kept.
+    // Source: `src/main.cc` of 2021.11.08, 2024.05.18 and 2025.06.03: `+<line>[:<col>]`, before or after the file.
     Editor {
         program: "kak",
         aliases: &[],
@@ -166,7 +166,7 @@ const EDITORS: &[Editor] = &[
         terminal: false,
         form: &["-g", "{file}:{line}:{col}"],
     },
-    // Unverified (codium is not installed here); VSCodium is VS Code's `-g file:line:col`.
+    // Source: VS Code's `argv.ts`, which VSCodium is built from: "-g --goto <file:line[:character]>".
     Editor {
         program: "codium",
         aliases: &["vscodium"],
@@ -175,7 +175,7 @@ const EDITORS: &[Editor] = &[
         terminal: false,
         form: &["-g", "{file}:{line}:{col}"],
     },
-    // Unverified (zed is not installed here); Zed documents `zed file:line[:column]`.
+    // Source: `crates/cli/src/main.rs`: "Use `path:line:column` syntax to open a file at the given line and column".
     Editor {
         program: "zed",
         aliases: &["zeditor"],
@@ -184,7 +184,7 @@ const EDITORS: &[Editor] = &[
         terminal: false,
         form: &["{file}:{line}"],
     },
-    // Unverified (subl is not installed here); Sublime Text documents `subl file:line[:column]`.
+    // Source: sublimetext.com/docs/command_line.html: "Filenames may be given a :line or :line:column suffix".
     Editor {
         program: "subl",
         aliases: &["sublime_text"],
@@ -193,7 +193,7 @@ const EDITORS: &[Editor] = &[
         terminal: false,
         form: &["{file}:{line}"],
     },
-    // Unverified (gedit is not installed here); gedit's `--help` lists `+LINE[:COLUMN]`, spec form kept.
+    // Source: `gedit/gedit-app.c` of 41, 42 and 48: `+LINE[:COLUMN]`, before or after the file.
     Editor {
         program: "gedit",
         aliases: &[],
@@ -202,14 +202,16 @@ const EDITORS: &[Editor] = &[
         terminal: false,
         form: &["+{line}", "{file}"],
     },
-    // Unverified (not installed here); GNOME Text Editor takes `+LINE` as gedit does, spec form kept.
+    // Source: `src/editor-application.c` of 42 to 51. From 44 on, `+LINE[:COLUMN]` is read only right after the file;
+    // anywhere else it is a file to open. The column is always given: without one, those versions go to an arbitrary
+    // one. 42 and 43 open no file at a line, and take any `+LINE` for a file.
     Editor {
         program: "gnome-text-editor",
         aliases: &[],
         desktop_ids: &["org.gnome.TextEditor.desktop"],
         display: "Text Editor",
         terminal: false,
-        form: &["+{line}", "{file}"],
+        form: &["{file}", "+{line}:{col}"],
     },
 ];
 
@@ -234,7 +236,7 @@ fn by_desktop_id(id: &str) -> Option<&'static Editor> {
     EDITORS.iter().find(|e| e.desktop_ids.contains(&id))
 }
 
-/// Decides how to open `file` at `line` and `col`.
+/// Decides how to open `file`, an absolute path, at `line` and `col`.
 ///
 /// A `Template` replaces `{file}`, `{line}` and `{col}` in each word of the command line, after splitting it, so a
 /// path with spaces stays one argument; a missing line or column is 1. A template the config refuses plans

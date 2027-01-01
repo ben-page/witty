@@ -265,3 +265,24 @@ fn gvim_is_a_gui_program() {
         }
     );
 }
+
+#[test]
+fn text_editor_gets_the_file_before_the_line() {
+    let plan = |file: &str, line| {
+        let env = env(None, None, Some("org.gnome.TextEditor.desktop"));
+        match plan_open(EditorSetting::Auto, &env, file, line, None) {
+            OpenPlan::Detached { argv, .. } => argv,
+            other => panic!("{other:?}"),
+        }
+    };
+    let program = "gnome-text-editor";
+    assert_eq!(
+        plan("/d/notes.txt", Some(2)),
+        [program, "/d/notes.txt", "+2:1"]
+    );
+    assert_eq!(plan("/d/notes.txt", None), [program, "/d/notes.txt"]);
+    // A path is absolute, so a name cannot be taken for a line or an option.
+    for name in ["/d/+3", "/d/-n", "/d/--version"] {
+        assert_eq!(plan(name, Some(2)), [program, name, "+2:1"]);
+    }
+}
