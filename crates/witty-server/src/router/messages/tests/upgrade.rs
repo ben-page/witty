@@ -585,3 +585,63 @@ fn what_could_not_be_read_too_early_is_not_lost() {
     early_then_whole.reload(SavedMailbox::default());
     assert_eq!(early_then_whole.take_lost(), None);
 }
+
+/// The new server does not know of a Codex that was stopped before the upgrade until it is in front again. Its session
+/// goes on in another terminal meanwhile, which reads its messages alone. Back in front, the stopped one is another agent
+/// once it shows another session. While it shows the same one, neither reads any.
+#[test]
+fn a_codex_stopped_before_an_upgrade_does_not_keep_its_session_from_another_terminal() {
+    for after_new in [true, false] {
+        let mut old = Rig::new();
+        let a = old.agent(CODEX, 1, "Dashboards");
+        let c = old.agent(CLAUDE, 2, "Gallery");
+        old.sent(c, "Dashboards", at(0));
+        if after_new {
+            old.event(AgentEvent::SessionCleared {
+                terminal: a.terminal,
+            });
+        }
+        old.event(AgentEvent::Ended {
+            terminal: a.terminal,
+        });
+        let _peer = old.h.handoff();
+        old.h.finish_handoff();
+        old.saved();
+
+        let mut rig = Rig::with(old.kept.clone(), |_| {});
+        assert_eq!(rig.open(CODEX, 1).terminal, a.terminal);
+        assert_eq!(rig.open(CLAUDE, 2).terminal, c.terminal);
+        rig.h.r.keep_message_terminals(&[a.terminal, c.terminal]);
+        rig.detect(c, "Gallery");
+        let b = rig.open(CODEX, 3);
+        rig.detect(b, "Price API");
+        rig.event(AgentEvent::Session {
+            terminal: b.terminal,
+            session: a.session(),
+        });
+        let read = ControlRequest::Read { caller: a.caller() };
+        let messages = |reply| match reply {
+            ControlReply::Messages { messages, .. } => messages.len(),
+            other => panic!("no messages: {other:?}"),
+        };
+        assert_eq!(
+            messages(rig.ask(b, &read, at(0))),
+            1,
+            "what its session has"
+        );
+        rig.sent(c, "Price API", at(0));
+
+        rig.detect(a, "Dashboards");
+        assert_eq!(code(rig.ask(a, &read, at(0))), "repeated_session");
+        assert_eq!(code(rig.ask(b, &read, at(0))), "repeated_session");
+        let own = Who { pid: 700, ..a };
+        rig.event(AgentEvent::Session {
+            terminal: a.terminal,
+            session: own.session(),
+        });
+        let caller = own.caller();
+        let own = rig.ask(a, &ControlRequest::Read { caller }, at(0));
+        assert_eq!(messages(own), 0);
+        assert_eq!(messages(rig.ask(b, &read, at(0))), 1);
+    }
+}
