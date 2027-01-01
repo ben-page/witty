@@ -26,7 +26,6 @@ const FOLDER: &str = "/work/app";
 /// A window on a server that knows ssh and database clients, and its terminal.
 struct Window {
     c: TestClient,
-    t: u64,
     term: TerminalScript,
     _server: TestServer,
 }
@@ -49,7 +48,6 @@ impl Window {
         subscribe_and_sync(&mut c);
         Self {
             c,
-            t,
             term: script(&spawner, t),
             _server: server,
         }
@@ -84,9 +82,7 @@ impl Window {
 
     /// The shell is in front again.
     fn leaves(&self) {
-        // The pid a script's shell has.
-        let shell = (1 << 30) + u32::try_from(self.t).expect("a small id");
-        self.term.set_foreground(Some(shell));
+        self.term.set_foreground(Some(self.term.shell_pid()));
     }
 
     /// Waits until the terminal and its tab are called `title`.

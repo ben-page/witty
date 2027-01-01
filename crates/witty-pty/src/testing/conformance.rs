@@ -16,6 +16,7 @@ use witty_term::ports::{
     AdoptSpec, EmulatorSettings, PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
 };
 
+use super::terminal::PID_BASE;
 use super::{ScriptedSpawner, TerminalScript};
 
 const WAIT: Duration = Duration::from_secs(20);
@@ -215,7 +216,7 @@ pub fn rejected_adoption<T: TerminalSpawner + ?Sized>(spawner: &T, id: TerminalI
     let spec = AdoptSpec {
         master,
         pidfd,
-        pid: 1 << 30,
+        pid: PID_BASE,
         emulator: EmulatorSettings::default(),
         exit: unbounded().1,
         screen: None,

@@ -17,7 +17,7 @@ use crate::feed::{BATCH, Elsewhere, Feeder, Front, Source, Wait, WriterMsg};
 
 /// The first scripted shell pid. Above Linux's largest pid (2^22), so no
 /// `/proc` entry names it.
-const PID_BASE: u32 = 1 << 30;
+pub(super) const PID_BASE: u32 = 1 << 30;
 /// How often the exit watch of a terminal taken over checks whether it has ended.
 const EXIT_POLL: Duration = Duration::from_millis(50);
 /// How many looks at [`TerminalIo::input_waiting`] a program that [reads only while
@@ -332,6 +332,11 @@ impl TerminalScript {
     /// represents a new job, independent of the pid reported to the router.
     pub fn set_elsewhere(&self, on: bool) {
         self.0.life.lock().job = if on { Job::Remote } else { Job::Shell };
+    }
+
+    /// The shell's pid, as [`TerminalIo::shell_pid`] reports it: set it in front to put the shell back there.
+    pub fn shell_pid(&self) -> u32 {
+        self.0.shell_pid
     }
 
     /// The foreground process [`TerminalIo::foreground_pid`] reports from now
