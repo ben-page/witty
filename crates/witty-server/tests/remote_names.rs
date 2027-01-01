@@ -1,4 +1,4 @@
-//! What a tab running ssh is called.
+//! What a tab running ssh or a database client is called.
 #![allow(clippy::expect_used)]
 
 mod common;
@@ -10,7 +10,9 @@ use common::queries::server_with;
 use common::{
     FakeContext, PROGRAM, TestClient, TestServer, attach, osc7_report, script, subscribe_and_sync,
 };
-use witty_core::{Branch, ForegroundCommand, GitContext, RepoId, SshProvider, TerminalContext};
+use witty_core::{
+    Branch, DatabaseProvider, ForegroundCommand, GitContext, RepoId, SshProvider, TerminalContext,
+};
 use witty_protocol::{ClientMsg, TerminalView, WireName, WorkspaceView};
 use witty_pty::testing::TerminalScript;
 
@@ -21,7 +23,7 @@ const END: &str = "\x1b]133;D;0\x07";
 /// A repository folder that the server's context service knows.
 const FOLDER: &str = "/work/app";
 
-/// A window on a server that knows ssh, and its terminal.
+/// A window on a server that knows ssh and database clients, and its terminal.
 struct Window {
     c: TestClient,
     t: u64,
@@ -39,7 +41,7 @@ impl Window {
         };
         let known = HashMap::from([(FOLDER.to_owned(), TerminalContext { git: Some(git) })]);
         let (server, spawner) = server_with(|cfg| {
-            cfg.programs = vec![Box::new(SshProvider)];
+            cfg.programs = vec![Box::new(SshProvider), Box::new(DatabaseProvider)];
             cfg.context = Box::new(FakeContext::new(known).0);
             cfg.intervals.busy_poll = Duration::from_millis(20);
         });
@@ -81,7 +83,7 @@ impl Window {
     }
 
     /// The shell is in front again.
-    fn leaves_ssh(&self) {
+    fn leaves(&self) {
         // The pid a script's shell has.
         let shell = (1 << 30) + u32::try_from(self.t).expect("a small id");
         self.term.set_foreground(Some(shell));
@@ -204,7 +206,7 @@ fn leaving_ssh_drops_the_remote_title() {
         w.wait_title("build-box");
         w.prints("\x1b]2;htop\x07");
         w.wait_title("build-box · htop");
-        w.leaves_ssh();
+        w.leaves();
         if marks {
             w.prints(&format!("{END}{PROMPT}"));
         }
@@ -219,7 +221,7 @@ fn a_title_the_shell_sets_after_its_mark_is_kept() {
     w.prints(&format!("{PROMPT}{START}"));
     w.runs_ssh();
     w.wait_title("build-box");
-    w.leaves_ssh();
+    w.leaves();
     w.prints(&format!("{END}\x1b]2;~/src\x07{PROMPT}"));
     let view = w.wait_title("~/src");
     assert_eq!(place(&view), None);
@@ -232,10 +234,31 @@ fn a_suspended_ssh_loses_its_name_until_it_is_back() {
     w.prints(&format!("{PROMPT}{START}"));
     w.runs_ssh();
     w.wait_title("build-box");
-    w.leaves_ssh();
+    w.leaves();
     w.prints(&format!("\x1b]133;D;148\x07{PROMPT}"));
     w.wait_title("app");
     w.prints(START);
     w.runs_ssh();
     w.wait_title("build-box");
+}
+
+#[test]
+fn a_database_tab_is_named_after_its_database() {
+    let mut w = Window::new();
+    w.runs(&["psql", "postgres://bob:secret@db-1:5432/staging"]);
+    let view = w.wait_title("staging@db-1 · psql");
+    let place = view.terminals[0].place.as_ref().expect("a place");
+    assert_eq!(
+        (place.label.as_str(), place.heading.as_str()),
+        ("staging@db-1", "staging@db-1 (psql)")
+    );
+    assert!(!format!("{view:?}").contains("secret"));
+    // Its name is fixed: a title it sets is not added, and both go when it leaves.
+    w.prints("\x1b]2;psql: bob\x07");
+    w.prints("\x1b]2;me: ~\x07\x1b]7501;state=working\x07");
+    let view =
+        w.c.wait_workspace(|v| v.terminals[0].status != view.terminals[0].status);
+    assert_eq!(view.tabs[0].title, "staging@db-1 · psql");
+    w.leaves();
+    w.c.wait_workspace(|v| v.terminals[0].place.is_none() && v.tabs[0].title != view.tabs[0].title);
 }

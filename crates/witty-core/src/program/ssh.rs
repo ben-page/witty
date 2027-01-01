@@ -75,10 +75,10 @@ impl ProgramProvider for SshProvider {
 
     fn recognise(&self, command: &ForegroundCommand) -> Option<ProgramFact> {
         let mut fact = match command.name.as_str() {
-            SSH => ssh(command.args_of(SSH))?,
-            MOSH => mosh(command.args_of(MOSH))?,
+            SSH => ssh(command.args_of(SSH)?)?,
+            MOSH => mosh(command.args_of(MOSH)?)?,
             PERL => mosh(script_args(&command.argv, MOSH)?)?,
-            MOSH_CLIENT => mosh_client(command.args_of(MOSH_CLIENT)),
+            MOSH_CLIENT => mosh_client(command.args_of(MOSH_CLIENT)?),
             _ => return None,
         };
         if !command.stdin_is_terminal {

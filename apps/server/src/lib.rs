@@ -30,7 +30,7 @@ use witty_agents::{
     SystemRunner, system_ancestors,
 };
 use witty_context::{GitProvider, HostConfig, HostSpawner};
-use witty_core::{AgentAdapter, ContextSpawner, ProgramProvider, SshProvider};
+use witty_core::{AgentAdapter, ContextSpawner, DatabaseProvider, ProgramProvider, SshProvider};
 use witty_persist::{JsonConsentStore, JsonMessagingStore};
 use witty_pty::{IntegrationDir, install_shell_integration};
 use witty_server::{AgentEvents, Discovery, NoAgents, RouterInbox};
@@ -185,7 +185,7 @@ pub fn compose(c: &Composition) -> anyhow::Result<Services> {
             )
             .with_probe_guard(guard),
         ),
-        programs: vec![Box::new(SshProvider)],
+        programs: vec![Box::new(SshProvider), Box::new(DatabaseProvider)],
         agents,
         discovery,
         inbox,

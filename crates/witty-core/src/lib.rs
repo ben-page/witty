@@ -91,7 +91,9 @@ pub use ports::{
     MailboxStore, MessagingAnswer, MessagingAnswers, MessagingStore, NewerOnce, ProcessClock,
     ProcessLookup, SessionStore, StoreCause, StoreError,
 };
-pub use program::{ForegroundCommand, Place, ProgramFact, ProgramProvider, Prompt, SshProvider};
+pub use program::{
+    DatabaseProvider, ForegroundCommand, Place, ProgramFact, ProgramProvider, Prompt, SshProvider,
+};
 pub use saved::{
     SavedAgent, SavedLayout, SavedPane, SavedTab, SavedTerminal, SavedWorkspace, shell_line,
 };

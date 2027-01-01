@@ -1,10 +1,12 @@
 //! What the program in front of a terminal says about where the terminal is working, and how that is named.
 
+mod database;
 mod ssh;
 
 use std::fmt;
 use std::net::IpAddr;
 
+pub use database::DatabaseProvider;
 pub use ssh::SshProvider;
 
 /// The front program. Its `Debug` prints the name and the argument count, never an argument.
@@ -31,14 +33,12 @@ impl fmt::Debug for ForegroundCommand {
 
 impl ForegroundCommand {
     /// The arguments after the first one whose file name is `program`, so an interpreter's are skipped.
-    /// Empty when none is: nothing then says where the program's own arguments start.
+    /// `None` when none is: nothing then says where the program's own arguments start.
     #[must_use]
-    pub fn args_of(&self, program: &str) -> &[String] {
+    pub fn args_of(&self, program: &str) -> Option<&[String]> {
         let named = |arg: &String| arg.rsplit('/').next() == Some(program);
-        self.argv
-            .iter()
-            .position(named)
-            .map_or(&[], |at| &self.argv[at + 1..])
+        let at = self.argv.iter().position(named)?;
+        Some(&self.argv[at + 1..])
     }
 }
 
@@ -341,13 +341,15 @@ mod tests {
             argv: argv.iter().map(|a| (*a).to_owned()).collect(),
             stdin_is_terminal: true,
         };
-        assert_eq!(command(&["ssh", "a"]).args_of("ssh"), ["a"]);
+        assert_eq!(command(&["ssh", "a"]).args_of("ssh").unwrap(), ["a"]);
         assert_eq!(
-            command(&["/bin/sh", "/tmp/bin/ssh", "a", "ssh"]).args_of("ssh"),
+            command(&["/bin/sh", "/tmp/bin/ssh", "a", "ssh"])
+                .args_of("ssh")
+                .unwrap(),
             ["a", "ssh"]
         );
         // Nothing names the program, so no argument can be told from an interpreter's.
-        assert_eq!(command(&["ssh-wrapper", "a"]).args_of("ssh"), [""; 0]);
-        assert_eq!(command(&[]).args_of("ssh"), [""; 0]);
+        assert_eq!(command(&["ssh-wrapper", "a"]).args_of("ssh"), None);
+        assert_eq!(command(&[]).args_of("ssh"), None);
     }
 }

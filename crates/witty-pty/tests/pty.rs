@@ -211,7 +211,8 @@ fn the_front_command_is_read_with_its_arguments() {
         assert_eq!(read("vim"), None, "another name is wanted");
         let command = read("ssh").expect("a program in front");
         assert_eq!(command.name, "ssh");
-        assert_eq!(command.args_of("ssh"), ["build-box"]);
+        let args = command.args_of("ssh").expect("ssh in its own arguments");
+        assert_eq!(args, ["build-box"]);
         assert_eq!(command.stdin_is_terminal, stdin_is_terminal, "{input:?}");
         let own = || h.io.foreground_command(std::process::id(), &|_| true);
         let own_name = own().expect("this test's process").name;
