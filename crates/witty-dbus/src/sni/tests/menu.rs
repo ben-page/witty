@@ -118,3 +118,41 @@ fn menu_layout_and_click() {
     .unwrap();
     assert_eq!(version.body, vec![Value::Variant(Box::new(Value::U32(3)))]);
 }
+
+/// A host that opened the menu once reads an entry's text again only at `ItemsPropertiesUpdated` (#865).
+#[test]
+fn a_changed_label_reaches_the_host_without_a_new_layout() {
+    let bus = FakeBus::new();
+    let (_watcher, _calls) = watcher(&bus);
+    let c = bus.connect();
+    let host = bus.connect();
+    let sync = host.signals(MatchRule::new().member("Sync")).unwrap();
+    let signals = host
+        .signals(MatchRule::new().sender(&item_name()).path(MENU_PATH))
+        .unwrap();
+    let item = StatusNotifier::start(&c, &identity(), model(), no_events()).unwrap();
+    let before = layout(&host);
+    let mut changed = model();
+    let Some(MenuItem::Submenu { items, .. }) = changed.menu.first_mut() else {
+        panic!()
+    };
+    *items = vec![action(1, "claude — Working")];
+    item.set(changed.clone()).unwrap();
+    let m = signals.recv_timeout(WAIT).unwrap();
+    assert_eq!(m.member.as_deref(), Some("ItemsPropertiesUpdated"));
+    assert_eq!(m.interface.as_deref(), Some(DBUSMENU_INTERFACE));
+    let [Value::Array(_, entries), Value::Array(_, removed)] = m.body.as_slice() else {
+        panic!("{:?}", m.body)
+    };
+    assert_eq!(removed.as_slice(), []);
+    let [Value::Struct(entry)] = entries.as_slice() else {
+        panic!("{entries:?}")
+    };
+    assert_eq!(entry.first(), Some(&Value::I32(1)));
+    let after = layout(&host);
+    assert_ne!(after, before, "the host reads the new text too");
+    assert_eq!(after.first(), before.first(), "at the same revision");
+    item.set(changed).unwrap();
+    synced(&c, &sync);
+    assert!(signals.try_recv().is_err(), "nothing else was sent");
+}

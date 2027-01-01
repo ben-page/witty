@@ -134,10 +134,16 @@ pub(crate) fn item_model(m: TrayModel, icons: &[(u32, Vec<u8>)]) -> witty_dbus::
 /// The item's menu entry for `e`, ids kept.
 fn menu_item(e: MenuEntry) -> MenuItem {
     match e {
-        MenuEntry::Action { id, label, enabled } => MenuItem::Action { id, label, enabled },
+        MenuEntry::Action { id, label, enabled } => MenuItem::Action {
+            id,
+            label,
+            enabled,
+            visible: true,
+        },
         MenuEntry::Submenu { id, label, items } => MenuItem::Submenu {
             id,
             label,
+            visible: true,
             items: items.into_iter().map(menu_item).collect(),
         },
         MenuEntry::Separator { id } => MenuItem::Separator { id },
@@ -255,10 +261,12 @@ mod tests {
                 witty_dbus::MenuItem::Submenu {
                     id: 7,
                     label: "sub".into(),
+                    visible: true,
                     items: vec![witty_dbus::MenuItem::Action {
                         id: 1,
                         label: "act".into(),
                         enabled: false,
+                        visible: true,
                     }],
                 },
                 witty_dbus::MenuItem::Separator { id: 8 },

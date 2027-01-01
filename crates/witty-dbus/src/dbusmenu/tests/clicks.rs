@@ -4,7 +4,7 @@ use super::*;
 
 #[test]
 fn clicks_are_reported_for_enabled_actions_only() {
-    let bar = bar(sample());
+    let bar = bar(&sample());
     let Reply::Ok(_, body) = get_layout(&bar, 0, -1, &[]) else {
         panic!()
     };
@@ -80,7 +80,7 @@ fn clicks_are_reported_for_enabled_actions_only() {
 
 #[test]
 fn one_event_group_reports_a_bounded_number_of_clicks() {
-    let bar = bar(sample());
+    let bar = bar(&sample());
     let events = (0..1000)
         .map(|_| {
             Value::Struct(vec![

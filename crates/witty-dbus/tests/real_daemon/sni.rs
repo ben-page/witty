@@ -26,6 +26,15 @@ fn recording_service(
     (c, rx)
 }
 
+fn open_overview() -> MenuItem {
+    MenuItem::Action {
+        id: 1,
+        label: "Open Overview".into(),
+        enabled: true,
+        visible: true,
+    }
+}
+
 #[test]
 #[ignore = "needs dbus-daemon; run with --ignored"]
 fn real_sni_registration() {
@@ -36,11 +45,7 @@ fn real_sni_registration() {
     let (tx, events) = unbounded::<TrayEvent>();
     let model = TrayModel {
         tooltip: "Witty".into(),
-        menu: vec![MenuItem::Action {
-            id: 1,
-            label: "Open Overview".into(),
-            enabled: true,
-        }],
+        menu: vec![open_overview()],
         ..TrayModel::default()
     };
     let item = StatusNotifier::start(&app, &identity(), model, tx).unwrap();

@@ -151,10 +151,10 @@ impl StatusNotifier {
     where
         E: From<TrayEvent> + Send + 'static,
     {
-        let rendered = Rendered::of(&model, identity)?;
+        let rendered = Rendered::of(model, identity)?;
         let item = Arc::new(Mutex::new(Item {
             props: item_properties(&rendered, identity),
-            menu: MenuBar::new(model.menu, rendered.menu),
+            menu: MenuBar::new(rendered.menu),
             pairing: Pairing::new(Some(TOKEN_KEEP), Duration::ZERO),
             events: Box::new(move |event| {
                 events.try_send(E::from(event)).map_err(|e| match e {
@@ -213,7 +213,8 @@ impl StatusNotifier {
     }
 
     /// Shows `model`. Emits `NewStatus`, `NewToolTip`, and `NewIcon` with `NewAttentionIcon` for the parts that
-    /// changed, and `LayoutUpdated` with a new revision when the menu changed; nothing for an unchanged model.
+    /// changed, and for the menu `ItemsPropertiesUpdated` when entries it keeps changed and `LayoutUpdated` with a
+    /// new revision when entries came, went or moved; nothing for an unchanged model.
     ///
     /// # Errors
     /// [`DbusError::InvalidValue`], with nothing changed, when a pixmap's side is 0 or above 128 or its bytes are
@@ -227,8 +228,8 @@ impl StatusNotifier {
             tooltip,
             icon,
             menu,
-        } = Rendered::of(&model, &self.identity)?;
-        let (signals, revision) = {
+        } = Rendered::of(model, &self.identity)?;
+        let (signals, menu_signals) = {
             let mut item = lock(&self.item);
             let mut signals: Vec<(&str, &str, Vec<Value>)> = Vec::new();
             if item
@@ -250,20 +251,15 @@ impl StatusNotifier {
             if attention {
                 signals.push(("NewAttentionIcon", "", Vec::new()));
             }
-            (signals, item.menu.replace(model.menu, menu))
+            (signals, item.menu.replace(menu))
         };
         for (member, sig, body) in signals {
             self.conn
                 .emit(ITEM_PATH, ITEM_INTERFACE, member, sig, body)?;
         }
-        if let Some(revision) = revision {
-            self.conn.emit(
-                MENU_PATH,
-                DBUSMENU_INTERFACE,
-                "LayoutUpdated",
-                "ui",
-                vec![Value::U32(revision), Value::I32(0)],
-            )?;
+        for s in menu_signals {
+            self.conn
+                .emit(MENU_PATH, DBUSMENU_INTERFACE, s.member, s.signature, s.body)?;
         }
         Ok(())
     }

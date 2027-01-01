@@ -1,6 +1,7 @@
 //! The validated menu: its nodes, ids, layout and item properties.
 
 use std::collections::{HashMap, HashSet};
+use std::mem::{Discriminant, discriminant};
 
 use super::{MAX_MENU_DEPTH, MAX_MENU_ID, MAX_MENU_ITEMS, MenuItem};
 use crate::wire::fits_in_a_reply;
@@ -13,10 +14,12 @@ enum Kind {
     Action {
         label: String,
         enabled: bool,
+        visible: bool,
         id: u32,
     },
     Submenu {
         label: String,
+        visible: bool,
     },
     Separator,
 }
@@ -35,6 +38,15 @@ pub(crate) struct Menu {
     pub(super) nodes: Vec<Node>,
     /// dbusmenu id → index into `nodes`.
     index: HashMap<i32, usize>,
+}
+
+/// What one menu changed since another.
+#[derive(Debug, Default)]
+pub(super) struct Changes {
+    /// The `(ia{sv})` of each item in both menus whose properties differ: its id and all its properties.
+    pub(super) entries: Vec<Value>,
+    /// The ids of the items in both menus whose own items came, went, moved or became another sort of entry.
+    pub(super) parents: Vec<i32>,
 }
 
 impl Menu {
@@ -84,18 +96,27 @@ impl Menu {
                 return Err(DbusError::InvalidValue("a menu of more than 1024 items"));
             }
             let (caller_id, kind) = match item {
-                MenuItem::Action { id, label, enabled } => (
+                MenuItem::Action {
+                    id,
+                    label,
+                    enabled,
+                    visible,
+                } => (
                     *id,
                     Kind::Action {
                         label: label.clone(),
                         enabled: *enabled,
+                        visible: *visible,
                         id: *id,
                     },
                 ),
-                MenuItem::Submenu { id, label, .. } => (
+                MenuItem::Submenu {
+                    id, label, visible, ..
+                } => (
                     *id,
                     Kind::Submenu {
                         label: label.clone(),
+                        visible: *visible,
                     },
                 ),
                 MenuItem::Separator { id } => (*id, Kind::Separator),
@@ -158,7 +179,32 @@ impl Menu {
         ]))
     }
 
-    /// The caller's id of item `id` when it is an enabled action.
+    /// What this menu changed since `old`, by item id.
+    pub(super) fn changes_since(&self, old: &Self) -> Changes {
+        let mut changes = Changes::default();
+        for node in &self.nodes {
+            let Some(before) = old.node(node.id) else {
+                continue;
+            };
+            if node.kind != before.kind {
+                changes.entries.push(entry(node, Wanted::ALL));
+            }
+            if !self.children(node).eq(old.children(before)) {
+                changes.parents.push(node.id);
+            }
+        }
+        changes
+    }
+
+    /// The ids of `node`'s items in order, each with what sort of entry it is.
+    fn children(&self, node: &Node) -> impl Iterator<Item = (i32, Discriminant<Kind>)> {
+        node.children
+            .iter()
+            .filter_map(|&at| self.nodes.get(at))
+            .map(|child| (child.id, discriminant(&child.kind)))
+    }
+
+    /// The caller's id of item `id` when it is an enabled action, hidden or not.
     pub(super) fn clicked(&self, id: i32) -> Option<u32> {
         match self.node(id)?.kind {
             Kind::Action {
@@ -175,7 +221,7 @@ fn escape_label(label: &str) -> String {
 }
 
 /// The item property names this menu serves.
-const ITEM_PROPERTIES: [&str; 4] = ["label", "enabled", "children-display", "type"];
+const ITEM_PROPERTIES: [&str; 5] = ["label", "enabled", "visible", "children-display", "type"];
 
 /// Which item properties a call asks for (bit `i`: `ITEM_PROPERTIES[i]`). It is made once per call from the
 /// call's `propertyNames`, so filtering costs one pass over the names however long the list and however many
@@ -222,16 +268,29 @@ impl Wanted {
     }
 }
 
+/// Item `node` as an `(ia{sv})`: its id and its properties that `wanted` asks for.
+pub(super) fn entry(node: &Node, wanted: Wanted) -> Value {
+    Value::Struct(vec![Value::I32(node.id), properties(node, wanted)])
+}
+
 /// Item `node`'s properties that `wanted` asks for.
 pub(super) fn properties(node: &Node, wanted: Wanted) -> Value {
     let all: Vec<(&str, Value)> = match &node.kind {
         Kind::Root => vec![("children-display", Value::Str("submenu".into()))],
-        Kind::Action { label, enabled, .. } => vec![
+        // `visible` is given when it is true too: Plasma keeps the last value of a property that is left out.
+        Kind::Action {
+            label,
+            enabled,
+            visible,
+            ..
+        } => vec![
             ("label", Value::Str(escape_label(label))),
             ("enabled", Value::Bool(*enabled)),
+            ("visible", Value::Bool(*visible)),
         ],
-        Kind::Submenu { label } => vec![
+        Kind::Submenu { label, visible } => vec![
             ("label", Value::Str(escape_label(label))),
+            ("visible", Value::Bool(*visible)),
             ("children-display", Value::Str("submenu".into())),
         ],
         Kind::Separator => vec![("type", Value::Str("separator".into()))],

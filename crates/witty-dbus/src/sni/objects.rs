@@ -27,7 +27,7 @@ pub(super) struct Rendered {
 }
 
 impl Rendered {
-    pub(super) fn of(model: &TrayModel, identity: &AppIdentity) -> Result<Self, DbusError> {
+    pub(super) fn of(model: TrayModel, identity: &AppIdentity) -> Result<Self, DbusError> {
         let total = model
             .icon_pixmaps
             .iter()
@@ -40,8 +40,8 @@ impl Rendered {
         }
         let icon = model
             .icon_pixmaps
-            .iter()
-            .map(|(size, bytes)| pixmap(*size, bytes))
+            .into_iter()
+            .map(|(size, bytes)| pixmap(size, bytes))
             .collect::<Result<Vec<_>, _>>()?;
         let rendered = Self {
             status: if model.attention {
@@ -53,7 +53,7 @@ impl Rendered {
             tooltip: Value::Struct(vec![
                 Value::Str(String::new()),
                 pixmaps(Vec::new()),
-                Value::Str(model.tooltip.clone()),
+                Value::Str(model.tooltip),
                 Value::Str(String::new()),
             ]),
             icon: pixmaps(icon),
@@ -74,7 +74,7 @@ impl Rendered {
 }
 
 /// One `(iiay)` pixmap: width, height, then the ARGB32 bytes as given (network byte order).
-fn pixmap(size: u32, bytes: &[u8]) -> Result<Value, DbusError> {
+fn pixmap(size: u32, bytes: Vec<u8>) -> Result<Value, DbusError> {
     if size == 0 || size > MAX_PIXMAP_SIZE {
         return Err(DbusError::InvalidValue("a pixmap side of 0 or above 128"));
     }
@@ -85,11 +85,7 @@ fn pixmap(size: u32, bytes: &[u8]) -> Result<Value, DbusError> {
         ));
     }
     let px = Value::I32(i32::try_from(size).unwrap_or(i32::MAX));
-    Ok(Value::Struct(vec![
-        px.clone(),
-        px,
-        Value::Bytes(bytes.to_vec()),
-    ]))
+    Ok(Value::Struct(vec![px.clone(), px, Value::Bytes(bytes)]))
 }
 
 fn pixmaps(list: Vec<Value>) -> Value {

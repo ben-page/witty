@@ -86,12 +86,11 @@ fn properties() {
 }
 
 fn item() -> Arc<Mutex<Item>> {
-    let model = model();
     let identity = identity();
-    let rendered = Rendered::of(&model, &identity).unwrap();
+    let rendered = Rendered::of(model(), &identity).unwrap();
     Arc::new(Mutex::new(Item {
         props: item_properties(&rendered, &identity),
-        menu: MenuBar::new(model.menu, rendered.menu),
+        menu: MenuBar::new(rendered.menu),
         pairing: Pairing::new(Some(TOKEN_KEEP), Duration::ZERO),
         events: Box::new(|_| panic!("a property read emitted a click")),
         clock: system_clock(),

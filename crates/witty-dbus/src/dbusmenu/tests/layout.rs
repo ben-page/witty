@@ -4,7 +4,7 @@ use super::*;
 
 #[test]
 fn layout_honours_parent_depth_and_property_names() {
-    let bar = bar(sample());
+    let bar = bar(&sample());
     let Reply::Ok(_, body) = get_layout(&bar, 0, 1, &["label"]) else {
         panic!()
     };
@@ -28,7 +28,7 @@ fn layout_honours_parent_depth_and_property_names() {
 
 #[test]
 fn group_properties_property_and_about_to_show() {
-    let bar = bar(sample());
+    let bar = bar(&sample());
     let ids = |list: &[i32]| {
         Value::Array(
             Signature::fixed("i"),
@@ -97,7 +97,7 @@ fn group_properties_property_and_about_to_show() {
 
 #[test]
 fn group_properties_answer_each_distinct_known_id_once() {
-    let bar = bar(sample());
+    let bar = bar(&sample());
     let mut ids = vec![Value::I32(3); crate::MAX_ARRAY];
     ids.push(Value::I32(99));
     let mut wanted = vec![Value::Str("label".into()); 1000];
@@ -139,7 +139,7 @@ fn group_properties_answer_each_distinct_known_id_once() {
 
 #[test]
 fn wrong_arguments_and_unknown_methods_are_errors() {
-    let bar = bar(sample());
+    let bar = bar(&sample());
     assert!(matches!(
         bar.answer(&call("GetLayout", "i", vec![Value::I32(0)]), &mut Vec::new()),
         Reply::Error(name, _) if name == error_name::INVALID_ARGS

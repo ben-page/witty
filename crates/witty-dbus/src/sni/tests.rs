@@ -83,6 +83,7 @@ fn action(id: u32, label: &str) -> MenuItem {
         id,
         label: label.into(),
         enabled: true,
+        visible: true,
     }
 }
 
@@ -95,6 +96,7 @@ fn model() -> TrayModel {
             MenuItem::Submenu {
                 id: 7,
                 label: "work — window 1".into(),
+                visible: true,
                 items: vec![action(1, "claude — Needs you")],
             },
             MenuItem::Separator { id: 8 },

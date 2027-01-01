@@ -22,6 +22,11 @@ line's amendments.
   `WorkspaceId`, in ranges that cannot meet. A terminal or workspace whose id does not fit is left to the Overview.
   Why: a dbusmenu `Event` carries no layout revision, so a sequential id could make a stale click run another action,
   and hosts keep the properties of an item they already hold.
+- **A changed entry and a changed layout are announced apart.** `ItemsPropertiesUpdated` names each entry that stays and
+  changed, with all its properties; `LayoutUpdated` goes out only when entries came, went or moved, for each changed
+  submenu and then for the root. Why: GNOME's AppIndicator extension reads an entry's text again only at the first
+  signal, Plasma only the level the second one names, and Ironbar's client library takes the level of the last one for
+  the whole menu.
 - **The tray icon is full-colour pixmaps with the needs-you count painted into them**: no icon theme name, no overlay.
   The attention icon is the same pixmaps; the specification's other properties are served empty. Why: Plasma 6.8.4
   draws a named icon in preference to the pixmaps and never draws `OverlayIconPixmap`, and a host that shows the
@@ -49,7 +54,8 @@ line's amendments.
   `badge_rgba` and `composite_over` (`crates/witty-tray/src/badge.rs`); the notification servers' bookkeeping
   (`crates/witty-tray/src/service/servers.rs`, `crates/witty-tray/src/service/follow.rs`); `EXIT_BUDGET`
   (`apps/tray/src/exit.rs`); the `ay` arm of the decoder (`crates/witty-dbus/src/wire/decode.rs`).
-- Tests: `ids_are_stable_across_rebuilds`, `no_id_changes_kind_when_the_menu_changes` and
+- Tests: what a new menu announces (`crates/witty-dbus/src/dbusmenu/tests/changes.rs`);
+  `ids_are_stable_across_rebuilds`, `no_id_changes_kind_when_the_menu_changes` and
   `terminals_beyond_the_id_range_are_left_to_the_overview` (`menu.rs`); `the_attention_icon_is_the_normal_icon`
   (`crates/witty-dbus/src/sni/tests.rs`); `the_count_is_painted_into_every_icon_where_the_badge_is_opaque`
   (`crates/witty-tray/src/dbus.rs`); `a_new_server_that_numbers_from_1_again_reveals_only_its_own`,
@@ -62,3 +68,8 @@ line's amendments.
   `ay_is_one_bytes_value` (`crates/witty-dbus/tests/vectors.rs`).
 - Real tray hosts and notification servers are NOT MEASURED by any test: the tests run fakes and a private
   `dbus-daemon`; Plasma 6.8.4's behaviour above was seen by hand (#356).
+
+## Revisions
+
+- 2027-01-01 (#865): added, in Decision, "A changed entry and a changed layout are announced apart". Why: every change
+  was announced as a new layout, so on GNOME an entry kept the text it had when the menu was first opened.

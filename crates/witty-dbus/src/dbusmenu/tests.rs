@@ -6,6 +6,7 @@ fn action(id: u32, label: &str) -> MenuItem {
         id,
         label: label.into(),
         enabled: true,
+        visible: true,
     }
 }
 
@@ -20,10 +21,12 @@ fn sample() -> Vec<MenuItem> {
             id: 1,
             label: "2 need you".into(),
             enabled: false,
+            visible: true,
         },
         MenuItem::Submenu {
             id: SUBMENU.cast_unsigned(),
             label: "my_project — window 3".into(),
+            visible: true,
             items: vec![
                 action(2, "claude — Needs you"),
                 MenuItem::Separator {
@@ -42,6 +45,7 @@ fn submenu(id: u32, items: Vec<MenuItem>) -> MenuItem {
     MenuItem::Submenu {
         id,
         label: "s".into(),
+        visible: true,
         items,
     }
 }
@@ -72,9 +76,8 @@ fn get_layout(bar: &MenuBar, parent: i32, depth: i32, props: &[&str]) -> Reply {
     )
 }
 
-fn bar(items: Vec<MenuItem>) -> MenuBar {
-    let menu = Menu::build(&items).unwrap();
-    MenuBar::new(items, menu)
+fn bar(items: &[MenuItem]) -> MenuBar {
+    MenuBar::new(Menu::build(items).unwrap())
 }
 
 /// A layout node as `(id, properties, children)`.
@@ -114,6 +117,7 @@ fn prop<'a>(props: &'a [(String, Value)], name: &str) -> Option<&'a Value> {
     props.iter().find(|(k, _)| k == name).map(|(_, v)| v)
 }
 
+mod changes;
 mod clicks;
 mod ids;
 mod layout;

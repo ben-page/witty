@@ -1,8 +1,16 @@
 //! The tray item's menu: `com.canonical.dbusmenu`, exported at `/MenuBar`.
 //!
 //! The host asks for the menu (`GetLayout`, `GetGroupProperties`, `GetProperty`) and reports clicks (`Event`,
-//! `EventGroup`). Each menu change bumps the layout revision and emits `LayoutUpdated(revision, 0)`, after which
-//! the host asks again.
+//! `EventGroup`). [`MenuBar::replace`] says what a new menu changed, for the item to announce:
+//!
+//! - `ItemsPropertiesUpdated` for the entries in both menus whose properties changed. A host may read an entry's
+//!   properties only once and again at this signal (GNOME's `AppIndicator` extension), so a changed layout alone would
+//!   leave it with old text. Each entry is sent with all its properties: a host may take one left out for its default
+//!   (Quickshell).
+//! - `LayoutUpdated`, with a new revision, only when entries came, went or moved. Each submenu whose own entries did
+//!   is named first, because a host may read again only the level a signal names (Plasma). The root comes last and
+//!   every time, because a host may act on the last of several signals alone, and take its level for the whole menu
+//!   (the client library of Ironbar).
 //!
 //! Item ids: id 0 is the root. Every other item's id, whatever its kind, is the caller's, in
 //! `1..=`[`MAX_MENU_ID`] (2^30 − 1), and unique in the menu. None is generated: a host keeps the properties of
@@ -21,13 +29,15 @@ mod menu;
 mod xml;
 
 pub(crate) use menu::Menu;
-use menu::{Node, Wanted, properties};
+use menu::{Changes, Node, Wanted, entry};
 use xml::MENU_XML;
 
 /// The menu object's path.
 pub(crate) const MENU_PATH: &str = "/MenuBar";
 /// The interface.
 pub(crate) const DBUSMENU_INTERFACE: &str = "com.canonical.dbusmenu";
+/// The root's id.
+const ROOT: i32 = 0;
 /// The largest id a caller's menu item (action, submenu or separator) may have.
 pub const MAX_MENU_ID: u32 = (1 << 30) - 1;
 /// The most items one menu may hold.
@@ -54,6 +64,9 @@ pub enum MenuItem {
         label: String,
         /// Whether the entry can be clicked.
         enabled: bool,
+        /// Whether the entry is shown. A hidden one keeps its place, and its clicks are still reported: the host
+        /// may have shown it when it was clicked.
+        visible: bool,
     },
     /// An entry that opens a submenu.
     Submenu {
@@ -62,6 +75,8 @@ pub enum MenuItem {
         id: u32,
         /// The text shown.
         label: String,
+        /// Whether the entry is shown. A hidden one keeps its place.
+        visible: bool,
         /// The submenu's entries.
         items: Vec<MenuItem>,
     },
@@ -100,10 +115,17 @@ fn unknown_id(id: i32) -> Reply {
     )
 }
 
+/// A signal of the menu's interface, ready to send.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct MenuSignal {
+    pub(crate) member: &'static str,
+    pub(crate) signature: &'static str,
+    pub(crate) body: Vec<Value>,
+}
+
 /// The `/MenuBar` object's state: the menu, its revision and the interface's properties.
 #[derive(Debug, Clone)]
 pub(crate) struct MenuBar {
-    items: Vec<MenuItem>,
     menu: Menu,
     revision: u32,
     props: Properties,
@@ -111,7 +133,7 @@ pub(crate) struct MenuBar {
 
 impl MenuBar {
     /// A menu bar at revision 1.
-    pub(crate) fn new(items: Vec<MenuItem>, menu: Menu) -> Self {
+    pub(crate) fn new(menu: Menu) -> Self {
         let mut props = Properties::new();
         props.set(DBUSMENU_INTERFACE, "Version", Value::U32(DBUSMENU_VERSION));
         props.set(
@@ -126,22 +148,38 @@ impl MenuBar {
             Value::Array(Signature::fixed("s"), Vec::new()),
         );
         Self {
-            items,
             menu,
             revision: 1,
             props,
         }
     }
 
-    /// Replaces the menu (`menu` built from `items`). Returns the new revision when the menu changed.
-    pub(crate) fn replace(&mut self, items: Vec<MenuItem>, menu: Menu) -> Option<u32> {
-        if items == self.items {
-            return None;
-        }
-        self.items = items;
+    /// Replaces the menu and returns the signals that tell the host what changed, in the order to send them (see
+    /// the module docs); none for an equal menu. The revision goes up with the layout only.
+    pub(crate) fn replace(&mut self, menu: Menu) -> Vec<MenuSignal> {
+        let Changes { entries, parents } = menu.changes_since(&self.menu);
         self.menu = menu;
-        self.revision = self.revision.wrapping_add(1).max(1);
-        Some(self.revision)
+        let mut signals = Vec::new();
+        if !entries.is_empty() {
+            signals.push(MenuSignal {
+                member: "ItemsPropertiesUpdated",
+                signature: "a(ia{sv})a(ias)",
+                body: vec![
+                    Value::Array(Signature::fixed("(ia{sv})"), entries),
+                    Value::Array(Signature::fixed("(ias)"), Vec::new()),
+                ],
+            });
+        }
+        if !parents.is_empty() {
+            self.revision = self.revision.wrapping_add(1).max(1);
+            let submenus = parents.into_iter().filter(|&id| id != ROOT);
+            signals.extend(submenus.chain([ROOT]).map(|parent| MenuSignal {
+                member: "LayoutUpdated",
+                signature: "ui",
+                body: vec![Value::U32(self.revision), Value::I32(parent)],
+            }));
+        }
+        signals
     }
 
     /// Answers a call to `/MenuBar`; the caller ids of clicked, enabled actions are pushed to `clicks`.
@@ -238,10 +276,7 @@ impl MenuBar {
                 .filter(|node| seen.insert(node.id))
                 .collect()
         };
-        let entries = nodes
-            .into_iter()
-            .map(|node| Value::Struct(vec![Value::I32(node.id), properties(node, wanted)]))
-            .collect();
+        let entries = nodes.into_iter().map(|node| entry(node, wanted)).collect();
         Reply::Ok(
             Signature::fixed("a(ia{sv})"),
             vec![Value::Array(Signature::fixed("(ia{sv})"), entries)],
@@ -255,7 +290,7 @@ impl MenuBar {
         let Some(node) = self.menu.node(*id) else {
             return unknown_id(*id);
         };
-        match properties(node, Wanted::one(name)) {
+        match menu::properties(node, Wanted::one(name)) {
             Value::Dict(_, _, mut entries) if !entries.is_empty() => {
                 let (_, value) = entries.swap_remove(0);
                 Reply::Ok(Signature::fixed("v"), vec![value])

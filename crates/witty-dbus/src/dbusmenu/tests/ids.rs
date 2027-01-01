@@ -5,7 +5,7 @@ use crate::DbusError;
 
 #[test]
 fn submenu_and_separator_ids_are_the_callers() {
-    let bar = bar(sample());
+    let bar = bar(&sample());
     let Reply::Ok(sig, body) = get_layout(&bar, 0, -1, &[]) else {
         panic!()
     };
@@ -97,18 +97,4 @@ fn invalid_menus_are_refused() {
     assert!(Menu::build(&[action(MAX_MENU_ID, "max")]).is_ok());
     assert!(Menu::build(&[MenuItem::Separator { id: MAX_MENU_ID }]).is_ok());
     assert!(Menu::build(&[submenu(MAX_MENU_ID, vec![])]).is_ok());
-}
-
-#[test]
-fn a_new_menu_bumps_the_revision_and_the_same_one_does_not() {
-    let mut bar = bar(sample());
-    let same = Menu::build(&sample()).unwrap();
-    assert_eq!(bar.replace(sample(), same), None);
-    let items = vec![action(1, "Only")];
-    let menu = Menu::build(&items).unwrap();
-    assert_eq!(bar.replace(items, menu), Some(2));
-    let Reply::Ok(_, body) = get_layout(&bar, 0, -1, &[]) else {
-        panic!()
-    };
-    assert_eq!(body[0], Value::U32(2));
 }
