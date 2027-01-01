@@ -55,7 +55,7 @@ fn a_push_while_over_the_cap_evicts_one_row() {
 
     // A scroll of several rows: the excess neither grows nor is trimmed.
     for (at, text) in ["x", "y", "z"].into_iter().enumerate() {
-        grid.rows[at] = row(5, text);
+        replace_row(&mut grid, at, row(5, text));
     }
     grid.scroll_up(0..=2, 3, Cell::BLANK);
     check_invariants(&grid);
@@ -95,7 +95,7 @@ fn a_reflow_under_a_cap_of_zero_keeps_nothing() {
     reflow(&mut grid, 2, cursor(1, 0));
     assert_eq!(history_text(&grid), Vec::<String>::new());
     assert_eq!(screen_text(&grid), ["ij", "k"]);
-    assert_eq!(grid.history().live_start(), at(0, 8));
+    assert_eq!(grid.start_of(0), at(0, 8));
     grid.scroll_up(0..=1, 1, Cell::BLANK);
     check_invariants(&grid);
     assert_eq!(history_text(&grid), Vec::<String>::new());
@@ -103,9 +103,8 @@ fn a_reflow_under_a_cap_of_zero_keeps_nothing() {
 
 #[test]
 fn a_held_row_costs_the_bytes_the_multiple_assumes() {
-    // A held row beyond its cells: its slot in the ring, and at most one line-index entry (when it is a line
-    // alone). A row with no zero-width text and no exit status allocates nothing else; the allocator's overhead on
-    // its cell buffer is not counted here (see `History::HEADER_BYTES_PER_ROW`).
+    // A held row beyond its cells: its slot in the ring. A row with no zero-width text and no exit status allocates
+    // nothing else; the allocator's overhead on its cell buffer is not counted.
     let per_row = History::HEADER_BYTES_PER_ROW;
     assert_eq!(per_row, 48, "a held row's header");
     // `scrollback_lines` allows up to 1,000,000 (docs/user/settings.md); the multiple holds while its headers fit
@@ -116,8 +115,8 @@ fn a_held_row_costs_the_bytes_the_multiple_assumes() {
         "{worst} bytes of headers pass 256 MiB: the reflow cap multiple must become 2"
     );
 
-    // Measured: a history at four caps whose every row is a line alone, made by pushes after the reflow. The cap is
-    // not a power of two, so an index that grew by doubling would hold more than one entry a row.
+    // Measured: a history at four caps, kept there by pushes after the reflow. The cap is not a power of two, so a
+    // ring that grew by doubling would hold more than one slot a row.
     let cap = 300;
     let line = "x".repeat(4);
     let text: Vec<&str> = std::iter::repeat_n(line.as_str(), cap + 1).collect();
@@ -125,22 +124,17 @@ fn a_held_row_costs_the_bytes_the_multiple_assumes() {
     reflow(&mut grid, 1, cursor(0, 0));
     assert_eq!(grid.history().len(), 4 * cap);
     for _ in 0..4 * cap {
-        grid.rows[0] = row(1, "y");
+        replace_row(&mut grid, 0, row(1, "y"));
         grid.scroll_up(0..=0, 1, Cell::BLANK);
     }
     check_invariants(&grid);
     let held = grid.history().len();
     assert_eq!(held, 4 * cap);
     assert!(history_text(&grid).iter().all(|text| text == "y"));
-    let bytes = grid.history().header_bytes();
-    assert!(
-        bytes <= held * (per_row + size_of::<u64>()),
-        "{held} rows, each a line alone, hold {bytes} bytes of headers: over {per_row} a row and the index's slack"
-    );
     assert_eq!(
-        bytes,
-        held * per_row,
-        "over the cap, the ring and the line index should hold exactly {per_row} bytes a row"
+        grid.history().slots(),
+        held,
+        "over the cap, the ring should hold exactly one slot a row"
     );
 }
 

@@ -64,7 +64,7 @@ pub(crate) fn print_ascii(state: &mut State, run: &[u8]) {
     if screen.charsets.is_ascii() && !opts.insert {
         let mut rest = run;
         // Keep the ordinary no-image fast path. With placements, check one run per row
-        // before a soft wrap can renumber live rows underneath it.
+        // before a soft wrap can join the row underneath it to its line.
         while !rest.is_empty() && state.graphics.has_placements() {
             let len = u16::try_from(rest.len()).unwrap_or(u16::MAX);
             let take = before_write(state, len, false, opts);

@@ -235,7 +235,8 @@ fn a_scroll_at_the_top_ends_the_history_rows_wrap() {
     for (name, scroll, region) in moves {
         let mut grid = grid(5, 3, 9, &["1", "abcde+", "fg", "x", "y"]);
         let starts = held_starts(&grid);
-        let live = grid.history().live_start();
+        let live = grid.start_of(0);
+        let newest = starts[1];
         scroll(&mut grid, region, 1, Cell::BLANK);
         assert_eq!(history_text(&grid), ["1", "abcde"], "{name}");
         assert!(!grid.history().get(1).unwrap().wraps(), "{name}");
@@ -245,12 +246,13 @@ fn a_scroll_at_the_top_ends_the_history_rows_wrap() {
             "{name}: held rows keep their starts"
         );
         assert_eq!(
-            grid.history().live_start(),
-            LineOffset {
-                line: live.line + 1,
-                offset: 0
-            },
-            "{name}: live row 0 starts the next line"
+            (live.line, live.offset),
+            (newest.line, 5),
+            "{name}: live row 0 went on with the newest history row"
+        );
+        assert!(
+            grid.start_of(0).line > newest.line && grid.start_of(0).offset == 0,
+            "{name}: live row 0 starts a line of its own"
         );
         check_invariants(&grid);
     }

@@ -81,7 +81,13 @@ fn search_chunk_from_the_edge_reaches_the_oldest_and_the_newest_cells() {
     let oldest = t.oldest();
     let mut starts = Vec::new();
     t.row_starts(&mut starts);
-    let newest = *starts.last().expect("rows");
+    let [.., before_newest, newest] = starts[..] else {
+        panic!("a screen of several rows");
+    };
+    assert!(t.scroll_to_top(oldest));
+    t.row_starts(&mut starts);
+    let next = starts[1];
+    t.scroll_to_bottom();
     let edge = SearchFrom::Edge(ScreenView::Primary);
 
     // Forward from the edge: the oldest line's first cell is searched, once. Of `A` and `B`, one starts the oldest
@@ -94,7 +100,6 @@ fn search_chunk_from_the_edge_reaches_the_oldest_and_the_newest_cells() {
         (found_b, found_a)
     };
     assert_eq!(first, (Some(range(oldest, oldest)), 1));
-    let next = Pos::new(oldest.screen, oldest.line + 1, 0);
     assert_eq!(second, (Some(range(next, next)), 2));
 
     // Backward from the edge: the newest line's last cell is searched, once; the line before it in the next chunk.
@@ -103,7 +108,7 @@ fn search_chunk_from_the_edge_reaches_the_oldest_and_the_newest_cells() {
         search_by_row(&t, "Z", edge, Direction::Backward),
         (Some(range(last_cell, last_cell)), 1)
     );
-    let line_before = Pos::new(newest.screen, newest.line - 1, 19);
+    let line_before = Pos::new(newest.screen, before_newest.line, 19);
     assert_eq!(
         search_by_row(&t, "Y", edge, Direction::Backward),
         (Some(range(line_before, line_before)), 2)

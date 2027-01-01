@@ -2,10 +2,11 @@
 
 mod rewrap;
 
-use std::mem;
 use std::ops::RangeInclusive;
+use std::{iter, mem};
 
-use super::{Cell, CellKind, Grid, LineOffset, Point, Row, Styles};
+use super::numbers::Opening;
+use super::{Cell, CellKind, Grid, LineOffset, Row, Styles};
 use crate::config::Size;
 use rewrap::{Rewrapped, Rewrapper, take_row};
 
@@ -98,8 +99,11 @@ impl Grid {
                 .count();
             let trimmed = u16::try_from(blank_below).unwrap_or(u16::MAX);
             let pushed = (old - rows).saturating_sub(trimmed).min(cursor.row);
+            self.settle_top_rows(usize::from(pushed));
             for row in self.rows.drain(..usize::from(pushed)) {
-                self.history.push(row);
+                if let Some(gone) = self.history.push(row) {
+                    self.numbers.note_left(&gone);
+                }
             }
             self.rows.truncate(usize::from(rows));
             if let Some(last) = self.rows.last_mut() {
@@ -117,8 +121,10 @@ impl Grid {
                 pulled += 1;
             }
             let cols = usize::from(self.size.cols());
+            let opened = self.rows.len();
             self.rows
                 .resize_with(usize::from(rows), || Row::new(cols, Cell::BLANK));
+            self.number_lines(opened, Opening::Below);
             (cursor.row + pulled, i32::from(pulled))
         };
         self.set_size(Size::new(self.size.cols(), rows));
@@ -185,21 +191,22 @@ impl Grid {
         cursor: GridCursor,
         saved: Option<GridCursor>,
         styles: &'s mut Styles,
-        rewrapper: fn(u16, LineOffset, &'s mut Styles) -> Rewrapper<'s>,
+        rewrapper: fn(u16, &'s mut Styles) -> Rewrapper<'s>,
     ) -> ColsResized {
         let cols = to.cols();
         let old_rows = self.size.rows();
         let used = self.used_rows(cursor.row);
-        let top = self.history.live_start();
+        let top = self.start_of(0);
         let cursor_at = self.next_print_at(cursor);
         let saved = saved.map(|saved| (saved, self.next_print_at(saved)));
 
-        let (first, held) = self.history.take_rows();
-        let mut rewrapper = rewrapper(cols, first, styles);
+        let held = self.history.take_rows();
+        let mut rewrapper = rewrapper(cols, styles);
         let mut screen = mem::take(&mut self.rows);
-        // Trailing blanks cannot move text or the cursor. Remember their flags in order
+        // Trailing blanks cannot move text or the cursor. Remember their flags and their lines' numbers in order
         // while recycling the buffers, in case the screen still has room for them.
         let mut flagged = Vec::new();
+        let blanks: Vec<_> = screen[used..].iter().map(Row::start).collect();
         for (offset, row) in screen.drain(used..).enumerate() {
             if row.is_elsewhere() {
                 flagged.push(offset);
@@ -211,18 +218,28 @@ impl Grid {
         }
         let Rewrapped {
             rows: mut out,
-            starts,
             mut spare,
         } = rewrapper.finish();
 
+        // `out` is never empty: `used_rows` is at least 1, so at least one row was pushed. `holding` and
+        // `place_screen` keep `cursor_row` and `screen_top` inside it.
         let holding = |at: LineOffset| {
-            starts
-                .partition_point(|start| *start <= at)
+            out.partition_point(|row| row.start() <= at)
                 .saturating_sub(1)
         };
-        // `starts` is never empty: `used_rows` is at least 1, so at least one row was pushed. `holding` and
-        // `place_screen` keep `cursor_row` and `screen_top` inside it.
-        let cursor_row = holding(cursor_at);
+        // The row holding a place in the text, and how far into the row the place is.
+        let in_text = |at: LineOffset| {
+            let row = holding(at);
+            (row, at.offset.saturating_sub(out[row].start().offset))
+        };
+        let cursor_to = in_text(cursor_at);
+        let saved_to = saved.map(
+            |(saved, at)| match usize::from(saved.row).checked_sub(used) {
+                Some(below) => (out.len() + below, saved.next_col()),
+                None => in_text(at),
+            },
+        );
+        let cursor_row = cursor_to.0;
         let room = old_rows.max(to.rows());
         let (screen_top, kept_rows) =
             place_screen(out.len(), holding(top), cursor_row, old_rows..=room);
@@ -232,11 +249,11 @@ impl Grid {
             last.end_line();
         }
         self.history
-            .rebuild(out, &starts[..screen_top], starts[screen_top]);
-        let kept_rows = self.pad_reflow(to, kept_rows, &flagged, &mut spare);
+            .rebuild(out, |gone| self.numbers.note_left(&gone));
+        let kept_rows = self.pad_reflow(to, kept_rows, &flagged, &blanks, &mut spare);
         self.set_size(Size::new(cols, kept_rows));
 
-        let place = |row: usize, offset: u32| {
+        let place = |(row, offset): (usize, u32)| {
             let (col, pending_wrap) = column_at(offset, cols);
             SavedPlace {
                 row: signed(row) - signed(screen_top),
@@ -244,22 +261,22 @@ impl Grid {
                 pending_wrap,
             }
         };
-        let in_text =
-            |row: usize, at: LineOffset| place(row, at.offset.saturating_sub(starts[row].offset));
         ColsResized {
-            cursor: in_text(cursor_row, cursor_at).on_screen(kept_rows),
-            saved: saved.map(
-                |(saved, at)| match usize::from(saved.row).checked_sub(used) {
-                    Some(below) => place(starts.len() + below, saved.next_col()),
-                    None => in_text(holding(at), at),
-                },
-            ),
+            cursor: place(cursor_to).on_screen(kept_rows),
+            saved: saved_to.map(place),
         }
     }
 
-    /// Pads the reflowed text to the required height. When growing, keep additional
-    /// flagged blanks only in space left after `resize_rows` pulls history back.
-    fn pad_reflow(&mut self, to: Size, kept: u16, flagged: &[usize], spare: &mut Vec<Row>) -> u16 {
+    /// Pads the reflowed text to the required height, with the numbers `blanks` that the blank rows below it had.
+    /// When growing, keep additional flagged blanks only in space left after `resize_rows` pulls history back.
+    fn pad_reflow(
+        &mut self,
+        to: Size,
+        kept: u16,
+        flagged: &[usize],
+        blanks: &[LineOffset],
+        spare: &mut Vec<Row>,
+    ) -> u16 {
         let start = self.rows.len();
         let room = usize::from(to.rows()).saturating_sub(self.history.len());
         let through = flagged.last().map_or(start, |last| start + last + 1);
@@ -267,6 +284,16 @@ impl Grid {
         self.rows.resize_with(usize::from(height), || {
             take_row(spare, usize::from(to.cols()))
         });
+        // A spare row still has the start it had. Blanks past the ones there were are new lines.
+        let numbered = start + blanks.len();
+        let blanks = blanks
+            .iter()
+            .copied()
+            .chain(iter::repeat(LineOffset::default()));
+        for (row, blank) in self.rows[start..].iter_mut().zip(blanks) {
+            row.set_start(blank);
+        }
+        self.number_lines(numbered, Opening::Below);
         for offset in flagged {
             if let Some(row) = self.rows.get_mut(start + offset) {
                 row.set_elsewhere(true);
@@ -277,15 +304,11 @@ impl Grid {
 
     /// Where in the text the next character printed at `cursor` goes.
     fn next_print_at(&self, cursor: GridCursor) -> LineOffset {
-        let row = Point {
-            row: i64::from(cursor.row),
-            col: 0,
-        };
-        self.position_at(row)
-            .map_or(self.history.live_start(), |start| LineOffset {
-                offset: start.offset.saturating_add(cursor.next_col()),
-                ..start
-            })
+        let start = self.start_of(usize::from(cursor.row).min(self.rows.len() - 1));
+        LineOffset {
+            offset: start.offset.saturating_add(cursor.next_col()),
+            ..start
+        }
     }
 
     /// The number of top screen rows holding text: through the cursor row or the last row with content, and on

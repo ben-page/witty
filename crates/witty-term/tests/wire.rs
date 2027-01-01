@@ -675,8 +675,8 @@ fn unchanged_row_starts_cost_one_byte() {
     write_msg(&mut none, &None::<Vec<Pos>>).expect("framed");
     assert_eq!(none.len(), 4 + 1);
     // Palette, image and failed-row options add three bytes and the default underline color adds one
-    // per run (200 here). The 50 starts still add exactly 200 bytes.
-    assert_eq!((without, with - without), (1637, 200));
+    // per run (200 here). Each start is 8 bytes: these line numbers, a gap apart, take most of them.
+    assert_eq!((without, with - without), (1641, 400));
 }
 
 #[test]

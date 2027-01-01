@@ -63,7 +63,7 @@ the width), not by their representation.
 - Host state a new server starts fresh: the viewport (at the bottom), damage (full), what the host last saw (`Seen`),
   a synchronized update's deadline (mode `?2026` itself is carried, so the receiver starts a fresh hold: a frozen
   frame for up to the hold limit after an upgrade), the interning tables' bookkeeping (styles and
-  links are carried resolved), and history's absolute line numbers (they name positions for the current host only;
+  links are carried resolved), and the line numbers (they name positions for the current host only;
   the wraps that make the lines are carried).
 - Tab stops past the current width: `TabStops` keeps them across a shrink, but no sequence addresses a column past
   the width, so a stop cleared or set there is lost, and the source and the receiver differ once both grow back.
@@ -76,8 +76,7 @@ the width), not by their representation.
   tab start, which the print clears, so the wrap is kept.
 - History rows a reflow kept over the cap ([storage](storage.md), The cap after a reflow): the writer writes only the
   newest `cap` rows, all that a receiver held to its cap keeps, and the projection compares those.
-- A held row's start in its line (`Row::history_start`): `History`'s bookkeeping, not the row's content; `History`
-  sets it again as each row is pushed into the receiver's history.
+- Where a row starts (`Row::start`): the grid's bookkeeping, not the row's content. The receiver numbers its own rows.
 
 **Events.** Parsing the bytes makes the receiver's engine emit events. The one reply is the report that enabling mode
 2048 gives, which `TermState::from_vt` drops with the events (the writer writes no query).

@@ -41,37 +41,196 @@ fn positions_count_cells_within_a_logical_line() {
     assert_eq!(wide.position_at(point(0, 2)).unwrap().offset(), 2);
 }
 
+/// Where each row that starts with a letter is, by that letter: history rows are negative.
+fn lettered(t: &Terminal) -> Vec<(char, Point)> {
+    let held = i64::try_from(t.grid().history().len()).unwrap_or(i64::MAX);
+    let rows = t.grid().history().iter().chain(t.grid().rows());
+    rows.zip(-held..)
+        .filter_map(|(row, at)| Some((row_text(row).chars().next()?, point(at, 0))))
+        .collect()
+}
+
+/// Feeds `setup`, names every row that starts with a letter, feeds `change`, and checks that each name is on its
+/// row still. A name whose row is gone names nothing, or the end of its line if the line's first rows stay. Checks
+/// the primary screen and the alternate one, and returns the screen's text after `change`.
+fn rows_keep_their_names(cols: u16, rows: u16, setup: &str, change: &str) -> Vec<String> {
+    let mut screens = ["", "\x1b[?1049h"].map(|enter| {
+        let mut t = terminal(cols, rows);
+        feed(&mut t, enter.as_bytes());
+        feed(&mut t, setup.as_bytes());
+        let named: Vec<_> = lettered(&t)
+            .into_iter()
+            .filter_map(|(letter, at)| Some((letter, t.position_at(at)?)))
+            .collect();
+        assert!(!named.is_empty(), "{setup:?} should show text");
+        feed(&mut t, change.as_bytes());
+        let now = lettered(&t);
+        for (letter, name) in named {
+            let row = now.iter().find(|(l, _)| *l == letter).map(|(_, at)| *at);
+            let found = t
+                .locate(name)
+                .filter(|at| row.is_some() || name.offset() == 0 || at.col + 1 < cols);
+            assert_eq!(
+                found, row,
+                "{letter:?} after {change:?}, entered by {enter:?}"
+            );
+        }
+        t.grid().rows().iter().map(row_text).collect::<Vec<_>>()
+    });
+    let [primary, alternate] = &mut screens;
+    assert_eq!(primary, alternate, "both screens should show the same");
+    std::mem::take(primary)
+}
+
+// A name follows its text through every change to the live rows (#41).
+
 #[test]
-fn a_wrap_flag_cleared_on_a_live_row_renumbers_the_rows_below() {
+fn an_erase_that_ends_a_wrap_keeps_the_names_of_the_rows_below() {
     let mut t = terminal(5, 3);
     feed(&mut t, b"abcdefgh\r\nxy");
     let below = t.position_at(point(2, 0)).unwrap();
-    assert_eq!(t.locate(below), Some(point(2, 0)));
-    // Erase to the end of the wrapped row: it stops wrapping, so "fgh" starts a line of its own and every live
-    // row below takes the next number. Live rows carry no line id, so the position now names the row above.
+    // Erase to the end of the wrapped row: it stops wrapping, so "fgh" starts a line of its own.
     feed(&mut t, b"\x1b[1;3H\x1b[K");
-    assert_eq!(t.locate(below), Some(point(1, 0)));
+    let split = t.position_at(point(1, 0)).unwrap();
+    assert_eq!(t.locate(below), Some(point(2, 0)));
+    assert_eq!(t.locate(split), Some(point(1, 0)));
+    assert!(split < below, "names still order as the text reads");
+    // And back: "ab" wraps onto the second row again.
+    feed(&mut t, b"\x1b[1;3Hcdefg");
+    assert!(t.grid().rows()[0].wraps());
+    assert_eq!(t.locate(below), Some(point(2, 0)));
+    assert_eq!(
+        t.locate(split),
+        None,
+        "that row is part of the first line now"
+    );
+
+    // The other ways a program ends a wrap in place, on both screens.
+    let changes = [
+        ("EL", "\x1b[1;3H\x1b[K"),
+        ("EL 2", "\x1b[1;3H\x1b[2K"),
+        ("ECH", "\x1b[1;5H\x1b[X"),
+        ("ED", "\x1b[1;3H\x1b[J"),
+        ("ED 1", "\x1b[2;1H\x1b[1J"),
+    ];
+    for (name, change) in changes {
+        for enter in ["", "\x1b[?1049h"] {
+            let mut t = terminal(5, 3);
+            feed(&mut t, enter.as_bytes());
+            feed(&mut t, b"abcdefgh\r\nxy");
+            let below = t.position_at(point(2, 1)).unwrap();
+            feed(&mut t, change.as_bytes());
+            assert!(!t.grid().rows()[0].wraps(), "{name}");
+            assert_eq!(t.locate(below), Some(point(2, 1)), "{name}, {enter:?}");
+        }
+    }
 }
 
 #[test]
-fn positions_outside_a_scroll_region_survive_scrolls_of_unwrapped_rows_inside_it() {
-    // Checked in the re-triage of #41 (item 1). A soft-wrapped row leaving the region still renumbers the rows below
-    // it, as the test above shows for a cleared wrap flag.
+fn a_wrapped_row_leaving_a_scroll_region_keeps_every_other_name() {
+    // A region at the top: "Abcde" leaves, and "fg" stays with the name it had as the end of that line.
+    let setup = "\x1b[1;3rAbcdefg\r\nx\x1b[4;1HS";
+    let shown = rows_keep_their_names(5, 4, setup, "\x1b[3;1H\n");
+    assert_eq!(shown, ["fg", "x", "", "S"]);
+    // A region below row 0.
+    let setup = "\x1b[2;4rAbcdefg\r\nc\r\nd\x1b[5;1HS";
+    let shown = rows_keep_their_names(5, 5, setup, "\x1b[4;1H\n");
+    assert_eq!(shown, ["Abcde", "c", "d", "", "S"]);
+}
+
+#[test]
+fn names_inside_a_scroll_region_follow_their_text() {
+    let setup = "\x1b[2;5rT\r\na\r\nb\r\nc\r\nd\x1b[6;1HS";
+    let cases = [
+        ("LF", "\x1b[5;1H\n", ["T", "b", "c", "d", "", "S"]),
+        ("SU", "\x1b[2S", ["T", "c", "d", "", "", "S"]),
+        ("RI", "\x1b[2;1H\x1bM", ["T", "", "a", "b", "c", "S"]),
+        ("SD", "\x1b[3T", ["T", "", "", "", "a", "S"]),
+        ("IL", "\x1b[3;1H\x1b[L", ["T", "a", "", "b", "c", "S"]),
+        ("DL", "\x1b[3;1H\x1b[M", ["T", "a", "c", "d", "", "S"]),
+        ("past the region", "\x1b[9S", ["T", "", "", "", "", "S"]),
+    ];
+    for (name, change, shown) in cases {
+        let after = rows_keep_their_names(5, 6, setup, change);
+        assert_eq!(after, shown, "{name}");
+    }
+}
+
+#[test]
+fn a_scroll_down_at_the_top_keeps_live_names() {
+    let setup = "a\r\nb\r\nc\r\nd";
+    // A pager going back and forth over one line (each new row takes a name of its own), and one going far back.
+    let back_and_forth = "\x1b[H\x1bM\x1b[4;1H\n".repeat(50);
+    let far_back = "\x1b[H\x1bM".repeat(500);
+    let cases = [
+        ("RI", "\x1b[H\x1bM", ["", "a", "b", "c"]),
+        ("RI twice", "\x1b[H\x1bM\x1bM", ["", "", "a", "b"]),
+        ("SD", "\x1b[2T", ["", "", "a", "b"]),
+        ("IL", "\x1b[H\x1b[L", ["", "a", "b", "c"]),
+        ("RI and LF", "\x1b[H\x1bM\x1b[4;1H\n", ["a", "b", "c", ""]),
+        (
+            "RI and LF by turns",
+            back_and_forth.as_str(),
+            ["a", "b", "c", ""],
+        ),
+        ("RI, many times", far_back.as_str(), ["", "", "", ""]),
+    ];
+    for (name, change, shown) in cases {
+        assert_eq!(rows_keep_their_names(5, 4, setup, change), shown, "{name}");
+    }
+
+    // A forward scroll into a history at its cap and a reverse one in the same feed.
+    let mut t = terminal_with_scrollback(5, 3, 2);
+    feed(&mut t, b"1\r\n2\r\n3\r\n4\r\n5");
+    let four = t.position_at(point(1, 0)).unwrap();
+    feed(&mut t, b"\r\n6\x1b[H\x1bM");
+    assert_eq!(row_text(&t.grid().rows()[1]), "4");
+    assert_eq!(t.locate(four), Some(point(1, 0)));
+}
+
+#[test]
+fn a_row_scrolled_out_of_a_region_leaves_a_name_for_nothing() {
+    let mut t = terminal(5, 4);
+    feed(&mut t, b"\x1b[1;3ra\r\nb\r\nc\x1b[4;1HS");
+    let mut gone = Vec::new();
+    // Rows leave at the top and at the bottom of the region in turn, and each that opens is a new one.
+    for change in [
+        "\x1b[3;1H\n",
+        "\x1b[H\x1bM",
+        "\x1b[2;1H\x1b[M",
+        "\x1b[2;1H\x1b[L",
+    ]
+    .repeat(20)
+    {
+        let before: Vec<_> = (0..4)
+            .map(|row| t.position_at(point(row, 0)).unwrap())
+            .collect();
+        feed(&mut t, change.as_bytes());
+        let after: Vec<_> = (0..4)
+            .map(|row| t.position_at(point(row, 0)).unwrap())
+            .collect();
+        assert!(
+            after.is_sorted(),
+            "names order as the text reads: {after:?}"
+        );
+        gone.extend(before.into_iter().filter(|name| !after.contains(name)));
+        for name in &gone {
+            assert_eq!(t.locate(*name), None, "{name:?} after {change:?}");
+        }
+    }
+    assert_eq!(gone.len(), 80, "each change drops one row");
+}
+
+#[test]
+fn positions_outside_a_scroll_region_survive_scrolls_inside_it() {
     let mut t = terminal(5, 4);
     feed(&mut t, b"\x1b[1;3ra\r\nb\r\nc\x1b[4;1HS");
     let status = t.position_at(point(3, 0)).unwrap();
-    feed(&mut t, b"\x1b[3;1H\n\n\n");
+    // Long output over a pinned status row, some of it soft-wrapped.
+    feed(&mut t, b"\x1b[3;1H");
+    feed(&mut t, "\r\nabcdefg".repeat(5_000).as_bytes());
     assert_eq!(t.locate(status), Some(point(3, 0)));
     assert_eq!(row_text(&t.grid().rows()[3]), "S");
-
-    // A region whose top is below row 0.
-    let mut t = terminal(5, 5);
-    feed(&mut t, b"\x1b[2;4rT\r\nb\r\nc\r\nd\x1b[5;1HS");
-    let above = t.position_at(point(0, 0)).unwrap();
-    let below = t.position_at(point(4, 0)).unwrap();
-    feed(&mut t, b"\x1b[4;1H\n");
-    assert_eq!(t.locate(above), Some(point(0, 0)));
-    assert_eq!(t.locate(below), Some(point(4, 0)));
 }
 
 #[test]

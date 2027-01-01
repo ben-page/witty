@@ -4,6 +4,7 @@ mod cell;
 mod damage;
 mod history;
 mod link;
+mod numbers;
 mod position;
 mod reflow;
 mod row;
@@ -12,7 +13,7 @@ mod style;
 pub(crate) mod testing;
 
 use std::mem;
-use std::ops::RangeInclusive;
+use std::ops::{Range, RangeInclusive};
 
 pub use cell::{Cell, CellKind};
 pub use damage::DamageReport;
@@ -35,6 +36,7 @@ pub use style::{Attrs, Blink, Color, Style, StyleId, Styles, Underline};
 
 use crate::config::Size;
 use damage::Damage;
+use numbers::{LineNumbers, Opening};
 
 /// Which of a terminal's two screens.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -55,13 +57,14 @@ pub struct Point {
     pub col: u16,
 }
 
-/// A screen's rows, its scrollback and which rows changed.
+/// A screen's rows, its scrollback, the numbers of its lines and which rows changed.
 #[derive(Debug)]
 #[cfg_attr(test, derive(Clone))]
 pub struct Grid {
     rows: Vec<Row>,
     size: Size,
     history: History,
+    numbers: LineNumbers,
     damage: Damage,
 }
 
@@ -71,12 +74,15 @@ impl Grid {
         let rows = (0..size.rows())
             .map(|_| Row::new(usize::from(size.cols()), Cell::BLANK))
             .collect();
-        Self {
+        let mut grid = Self {
             rows,
             size,
             history: History::new(scrollback),
+            numbers: LineNumbers::new(),
             damage: Damage::new(size.rows()),
-        }
+        };
+        grid.number_lines(0, Opening::Below);
+        grid
     }
 
     /// The grid's size.
@@ -191,6 +197,7 @@ impl Grid {
         for row in rows {
             self.split_pair(row, *cols.start(), blank);
             self.split_pair(row, *cols.end() + 1, blank);
+            self.end_line(row);
             self.row_mut(row).end_line();
         }
         let cols = usize::from(*cols.start())..usize::from(*cols.end()) + 1;
@@ -216,81 +223,124 @@ impl Grid {
     /// Scrolls `region` up by `n` rows, blanking the rows that open at the bottom with `blank`. The rows
     /// that leave go to history, top first, only when `region` is the whole grid, and keep their soft-wrap flags.
     /// A live row whose continuation moved away stops wrapping, and so does the newest history row when a region at
-    /// the top scrolls without reaching history (see [`Grid::end_moved_lines`]). A row entering history keeps its flag.
+    /// the top scrolls without reaching history. Every row that stays keeps its line's number, unless its line is
+    /// cut from the part above it.
     pub(crate) fn scroll_up(&mut self, region: RangeInclusive<u16>, n: u16, blank: Cell) {
-        let Some((top, len, n)) = self.region_shift(&region, n) else {
-            return;
-        };
-        let cols = usize::from(self.size.cols());
-        let to_history = len == self.rows.len();
-        self.rows[top..top + len].rotate_left(n);
-        self.end_moved_lines(top, to_history, (n < len).then(|| top + len - n - 1));
-        for slot in &mut self.rows[top + len - n..top + len] {
-            if to_history {
-                let leaving = mem::replace(slot, Row::new(0, blank));
-                *slot = self
-                    .history
-                    .push(leaving)
-                    .unwrap_or_else(|| Row::new(0, blank));
-            }
-            slot.reset(cols, blank);
-        }
-        self.damage
-            .mark_range(*region.start()..region.end().saturating_add(1));
+        self.shift_up(region, n, blank, false);
     }
 
     /// Scrolls `region` up by one row for a soft wrap: the row that was last in `region` moves up and keeps wrapping,
-    /// continuing on the row that opened below it. A scroll ends the line of a wrapping row it moves up
-    /// ([`Grid::end_moved_lines`]), which would also blank a leading spacer, so that row is flagged only after the
-    /// scroll. A row that scrolls out of a one-row region has nowhere to be moved to: it is flagged before, so it
-    /// keeps the flag when that region is the whole screen and the row enters history.
+    /// continuing on the row that opened below it. A row that scrolls out of a one-row region has nowhere to be moved
+    /// to: it keeps the flag when that region is the whole screen and the row enters history.
     ///
     /// `region` must lie on the grid with its top at or above its bottom.
     pub(crate) fn scroll_up_continuing(&mut self, region: RangeInclusive<u16>, blank: Cell) {
         let bottom = usize::from(*region.end());
-        let moves_up = region.start() < region.end();
-        self.rows[bottom].set_wraps(!moves_up);
-        self.scroll_up(region, 1, blank);
-        if moves_up {
-            self.rows[bottom - 1].set_wraps(true);
+        // A flag left from earlier text goes first, without ending the line: that would blank a leading spacer the
+        // wrap has just put there.
+        if self.rows[bottom].wraps() {
+            self.rows[bottom].set_wraps(false);
+            if let Some(below) = self.rows.get_mut(bottom + 1) {
+                below.set_start(LineOffset::default());
+            }
         }
+        if self.rows.len() == 1 {
+            self.rows[bottom].set_wraps(true);
+        }
+        self.shift_up(region, 1, blank, true);
     }
 
-    /// Scrolls `region` down by `n` rows, blanking the rows that open at the top with `blank`. Rows
-    /// that leave are dropped. A live row whose continuation moved away stops wrapping, and so does the newest
-    /// history row when the region starts at row 0 (see [`Grid::end_moved_lines`]).
-    pub(crate) fn scroll_down(&mut self, region: RangeInclusive<u16>, n: u16, blank: Cell) {
+    /// [`scroll_up`](Self::scroll_up); with `continuing`, the first row that opens goes on with the row above it.
+    fn shift_up(&mut self, region: RangeInclusive<u16>, n: u16, blank: Cell, continuing: bool) {
         let Some((top, len, n)) = self.region_shift(&region, n) else {
             return;
         };
-        let cols = usize::from(self.size.cols());
-        self.rows[top..top + len].rotate_right(n);
-        self.end_moved_lines(top, false, (n < len).then(|| top + len - 1));
-        for slot in &mut self.rows[top..top + n] {
-            slot.reset(cols, blank);
+        if len == self.rows.len() {
+            self.scroll_into_history(n, blank, continuing);
+        } else {
+            let (bottom, opened) = (top + len, top + len - n);
+            let mut cut = self.remove_lines(top..top + n);
+            if n < len {
+                cut |= self.cut_above(bottom);
+            }
+            self.rows[top..bottom].rotate_left(n);
+            if cut || continuing {
+                self.blank_rows(opened..bottom, blank);
+                if continuing && n < len {
+                    self.rows[opened - 1].set_wraps(true);
+                }
+                self.number_lines(top, Opening::Below);
+                // The rows that opened, and the row below the region if its line was cut.
+                self.number_lines(opened + usize::from(continuing && n < len), Opening::Below);
+            } else {
+                self.open_rows(opened..bottom, blank, Opening::Below);
+            }
         }
         self.damage
             .mark_range(*region.start()..region.end().saturating_add(1));
     }
 
-    /// Ends the lines of the rows a region shift left without their continuation: the row above the region, whose
-    /// next row was replaced, and `last_moved`, the shifted row now just above the opened rows (`None` when nothing
-    /// was shifted), whose continuation left the region or stayed behind below it. Above a region at the top, the
-    /// row above is the newest history row ([`History::end_line_before_live`]), except when `to_history`: then live
-    /// row 0 follows it into history. Rows within the shifted block moved with their continuations and keep their
-    /// flags; the opened rows are reset. Two rows, so a scroll of the whole screen does no per-row work.
-    ///
-    /// Only wrapping rows are touched. A soft wrap that is still being written survives this: `Screen::wrap_line`
-    /// (through [`Grid::scroll_up_continuing`]) lowers the flag before the scroll and raises it again on the row the
-    /// scroll moved up, whose continuation is the row that opened below it.
-    fn end_moved_lines(&mut self, top: usize, to_history: bool, last_moved: Option<usize>) {
-        match top.checked_sub(1) {
-            Some(above) => end_wrapping_line(&mut self.rows[above]),
-            None if !to_history => self.history.end_line_before_live(),
-            None => {}
+    /// Scrolls the whole screen up by `n` rows, 1 to its height, into history. The rows that open go below every
+    /// other, so their numbers need no search and no other row is looked at.
+    fn scroll_into_history(&mut self, n: usize, blank: Cell, continuing: bool) {
+        let len = self.rows.len();
+        let cols = usize::from(self.size.cols());
+        // Where the first row that opens starts, if it goes on with a line in history.
+        let mut goes_on = self.settle_top_rows(n);
+        self.rows.rotate_left(n);
+        let opened = len - n;
+        if let Some(last) = opened.checked_sub(1) {
+            // The last row has no row below it to go on with, except when it wraps now.
+            if self.rows[last].wraps() {
+                self.rows[last].end_line();
+            }
+            self.rows[last].set_wraps(continuing);
         }
-        if let Some(last) = last_moved {
-            end_wrapping_line(&mut self.rows[last]);
+        for slot in &mut self.rows[opened..] {
+            let leaving = mem::replace(slot, Row::new(0, blank));
+            if let Some(gone) = self.history.push(leaving) {
+                self.numbers.note_left(&gone);
+                *slot = gone;
+            }
+            slot.reset(cols, blank);
+            slot.set_start(goes_on.take().unwrap_or_default());
+        }
+        if continuing && opened > 0 {
+            return;
+        }
+        self.number_lines(opened, Opening::Below);
+    }
+
+    /// Scrolls `region` down by `n` rows, blanking the rows that open at the top with `blank`. Rows
+    /// that leave are dropped. A live row whose continuation moved away stops wrapping, and so does the newest
+    /// history row when the region starts at row 0. Every row that stays keeps its line's number, unless its line is
+    /// cut from the part above it.
+    pub(crate) fn scroll_down(&mut self, region: RangeInclusive<u16>, n: u16, blank: Cell) {
+        let Some((top, len, n)) = self.region_shift(&region, n) else {
+            return;
+        };
+        let bottom = top + len;
+        let cut = self.remove_lines(bottom - n..bottom);
+        let cut_top = n < len && self.cut_above(top);
+        self.rows[top..bottom].rotate_right(n);
+        if cut || cut_top {
+            self.blank_rows(top..top + n, blank);
+            // The rows that opened, and the first row moved down if its line was cut; then the row below the region.
+            self.number_lines(top, Opening::Above);
+            self.number_lines(bottom, Opening::Below);
+        } else {
+            self.open_rows(top..top + n, blank, Opening::Above);
+        }
+        self.damage
+            .mark_range(*region.start()..region.end().saturating_add(1));
+    }
+
+    /// Makes `rows` blank rows, each a line that has no number yet.
+    fn blank_rows(&mut self, rows: Range<usize>, blank: Cell) {
+        let cols = usize::from(self.size.cols());
+        for row in &mut self.rows[rows] {
+            row.reset(cols, blank);
+            row.set_start(LineOffset::default());
         }
     }
 
@@ -301,13 +351,6 @@ impl Grid {
         let len = (bottom + 1).checked_sub(top).filter(|&len| len > 0)?;
         let n = usize::from(n).min(len);
         (n > 0).then_some((top, len, n))
-    }
-}
-
-/// Ends `row`'s line if it wraps.
-fn end_wrapping_line(row: &mut Row) {
-    if row.wraps() {
-        row.end_line();
     }
 }
 
@@ -322,10 +365,12 @@ impl Grid {
     pub(crate) fn observe<S>(&self, resolve: &impl Fn(StyleId) -> S) -> ObservedGrid<S> {
         // `size` is the config's, which the round trip compares once. `damage` is what the host has yet to draw:
         // a new server starts fully damaged, so it is not carried (`docs/engineering/witty-vt/state-writer.md`).
+        // `numbers` name positions, which do not outlive the host that held them.
         let Self {
             rows,
             size: _,
             history,
+            numbers: _,
             damage: _,
         } = self;
         ObservedGrid {

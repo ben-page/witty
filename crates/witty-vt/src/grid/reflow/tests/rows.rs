@@ -111,10 +111,7 @@ fn rows_shrink_with_cap_zero_drops_rows() {
     let _ = grid.resize_rows(1, cursor(2, 1));
     assert_eq!(screen_text(&grid), ["c"]);
     assert_eq!(history_text(&grid), Vec::<String>::new());
-    assert_eq!(
-        grid.history().live_start(),
-        LineOffset { line: 2, offset: 0 }
-    );
+    assert_eq!(grid.start_of(0), at(2, 0));
 }
 
 #[test]

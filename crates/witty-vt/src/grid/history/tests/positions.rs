@@ -9,6 +9,7 @@ fn long_line(rows: usize, cap: usize) -> Grid {
     for i in 0..rows {
         let mut held = row(10, &format!("{i:010}"));
         held.set_wraps(i + 1 != rows);
+        held.set_start(at(0, u32::try_from(i * 10).unwrap()));
         grid.history.push(held);
     }
     grid
@@ -63,7 +64,9 @@ fn offsets_survive_evicting_part_of_a_line() {
         .collect();
 
     for i in 0..1_500 {
-        grid.history.push(row(10, &format!("after {i}")));
+        let mut after = row(10, &format!("after {i}"));
+        after.set_start(at(i + 1, 0));
+        grid.history.push(after);
     }
 
     assert_eq!(grid.history().len(), 5_000);
@@ -71,7 +74,7 @@ fn offsets_survive_evicting_part_of_a_line() {
         assert_eq!(grid.history().row_start(i - 1_500), Some(*start), "row {i}");
     }
     assert_eq!(grid.locate(oldest), None, "evicted text has no location");
-    assert_eq!(grid.history().find(starts[1_500]), HistoryHit::Row(0));
+    assert_eq!(grid.history().find(starts[1_500]), Some(0));
     for (at, cell) in before {
         let point = grid
             .locate(at)
@@ -88,14 +91,14 @@ fn a_line_whose_first_rows_were_evicted_finds_its_remaining_rows() {
     let history = history(3, &["abcde+", "fghij+", "klmno+", "pq"]);
     assert_eq!(texts(&history), ["fghij", "klmno", "pq"]);
     assert_eq!(history.row_start(0), Some(at(0, 5)));
-    assert_eq!(history.find(at(0, 0)), HistoryHit::Gone);
-    assert_eq!(history.find(at(0, 4)), HistoryHit::Gone);
-    assert_eq!(history.find(at(0, 5)), HistoryHit::Row(0));
-    assert_eq!(history.find(at(0, 9)), HistoryHit::Row(0));
-    assert_eq!(history.find(at(0, 10)), HistoryHit::Row(1));
-    assert_eq!(history.find(at(0, 15)), HistoryHit::Row(2));
-    assert_eq!(history.find(at(0, 99)), HistoryHit::Row(2));
-    assert_eq!(history.find(at(1, 0)), HistoryHit::Later);
+    assert_eq!(history.find(at(0, 0)), None);
+    assert_eq!(history.find(at(0, 4)), None);
+    assert_eq!(history.find(at(0, 5)), Some(0));
+    assert_eq!(history.find(at(0, 9)), Some(0));
+    assert_eq!(history.find(at(0, 10)), Some(1));
+    assert_eq!(history.find(at(0, 15)), Some(2));
+    assert_eq!(history.find(at(0, 99)), Some(2));
+    assert_eq!(history.find(at(1, 0)), None);
     assert_starts_match_the_oracle(&history);
 }
 
@@ -103,17 +106,17 @@ fn a_line_whose_first_rows_were_evicted_finds_its_remaining_rows() {
 fn a_line_of_one_row_is_found_at_every_offset() {
     let history = history(9, &["abcde+", "fg", "h", "ijklm+", "n"]);
     assert_eq!(history.row_start(2), Some(at(1, 0)));
-    assert_eq!(history.find(at(1, 0)), HistoryHit::Row(2));
-    assert_eq!(history.find(at(1, 4)), HistoryHit::Row(2));
-    assert_eq!(history.find(at(1, 99)), HistoryHit::Row(2));
-    assert_eq!(history.find(at(0, 5)), HistoryHit::Row(1));
-    assert_eq!(history.find(at(2, 5)), HistoryHit::Row(4));
-    let mut one = History::new(1);
+    assert_eq!(history.find(at(1, 0)), Some(2));
+    assert_eq!(history.find(at(1, 4)), Some(2));
+    assert_eq!(history.find(at(1, 99)), Some(2));
+    assert_eq!(history.find(at(0, 5)), Some(1));
+    assert_eq!(history.find(at(2, 5)), Some(4));
+    let mut one = Numbered::new(1);
     one.push(row(5, "abc"));
     one.push(row(5, "d"));
     assert_eq!(one.row_start(0), Some(at(1, 0)));
-    assert_eq!(one.find(at(0, 0)), HistoryHit::Gone);
-    assert_eq!(one.find(at(1, 3)), HistoryHit::Row(0));
+    assert_eq!(one.find(at(0, 0)), None);
+    assert_eq!(one.find(at(1, 3)), Some(0));
     assert_starts_match_the_oracle(&history);
     assert_starts_match_the_oracle(&one);
 }
@@ -122,16 +125,16 @@ fn a_line_of_one_row_is_found_at_every_offset() {
 fn an_empty_history_holds_no_row() {
     let fresh = History::new(5);
     assert_eq!(fresh.row_start(0), None);
-    assert_eq!(fresh.find(at(0, 0)), HistoryHit::Later);
-    let mut none = History::new(0);
+    assert_eq!(fresh.find(at(0, 0)), None);
+    let mut none = Numbered::new(0);
     none.push(row(5, "a"));
     assert_eq!(none.row_start(0), None);
-    assert_eq!(none.find(at(0, 0)), HistoryHit::Gone);
-    assert_eq!(none.find(at(1, 0)), HistoryHit::Later);
+    assert_eq!(none.find(at(0, 0)), None);
+    assert_eq!(none.find(at(1, 0)), None);
     let mut emptied = history(5, &["abcde+", "f"]);
     while emptied.pop_newest().is_some() {}
     assert_eq!(emptied.row_start(0), None);
-    assert_eq!(emptied.find(at(0, 0)), HistoryHit::Later);
+    assert_eq!(emptied.find(at(0, 0)), None);
     emptied.push(row(5, "g"));
     assert_eq!(emptied.row_start(0), Some(at(0, 0)));
     assert_starts_match_the_oracle(&emptied);
@@ -191,22 +194,22 @@ fn a_reflow_between_two_lookups_keeps_every_position_on_its_character() {
 #[test]
 fn a_clear_between_two_lookups_forgets_the_rows_and_keeps_numbering() {
     let mut history = history(9, &["abcde+", "fghij+", "kl", "m"]);
-    assert_eq!(history.find(at(0, 7)), HistoryHit::Row(1));
+    assert_eq!(history.find(at(0, 7)), Some(1));
     history.clear();
     assert_eq!(history.row_start(0), None);
-    assert_eq!(history.find(at(0, 7)), HistoryHit::Gone);
-    assert_eq!(history.find(at(1, 0)), HistoryHit::Gone);
-    assert_eq!(history.find(at(2, 0)), HistoryHit::Later);
+    assert_eq!(history.find(at(0, 7)), None);
+    assert_eq!(history.find(at(1, 0)), None);
+    assert_eq!(history.find(at(2, 0)), None);
     history.push(row(5, "nopqr+"));
     history.push(row(5, "s"));
     assert_eq!(history.row_start(1), Some(at(2, 5)));
-    assert_eq!(history.find(at(2, 6)), HistoryHit::Row(1));
-    assert_eq!(history.find(at(0, 7)), HistoryHit::Gone);
+    assert_eq!(history.find(at(2, 6)), Some(1));
+    assert_eq!(history.find(at(0, 7)), None);
     assert_starts_match_the_oracle(&history);
 }
 
 #[test]
-fn a_held_rows_start_costs_no_bytes() {
-    // The start fills padding that `Row`'s other fields leave; `History::HEADER_BYTES_PER_ROW` counts a held row.
-    assert_eq!(size_of::<Row>(), 40);
+fn a_row_is_six_words() {
+    // Each scroll moves every row it shifts. `History::HEADER_BYTES_PER_ROW` counts a held row.
+    assert_eq!(size_of::<Row>(), 48);
 }

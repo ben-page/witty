@@ -6,29 +6,34 @@ Part of the engine doc; index: [witty-vt.md](../witty-vt.md).
 
 **A `Position`** is a screen, a logical line number and a content offset in that line. A wide character counts 2 and a
 leading spacer 0, so an offset depends on the text and not on the width: reflow re-splits a line without changing any
-offset in it, and a position keeps naming its character. Numbers rise and are never reused; a live row's number
-can still change (see "What may change meaning"). An offset past
+offset in it, and a position keeps naming its character. Numbers rise down the screen's text, so positions order as it
+reads, but they are not consecutive: clients compare them and never count with them. None is given twice. An offset past
 `u32::MAX` has no position, which keeps `Position` at 16 bytes.
 
-**Where numbers live.** `History` owns them: its `LineIndex` keeps the first held row of each held line, and each
-held row keeps the offset where it starts in its line (`Row::history_start`, set as the row enters history; it fills
-padding, so it costs no bytes, and evicting a row moves no other row's start). A held row's start is found in O(log
-lines held) and the row holding an offset in O(log rows of its line): neither walks the line, so a megabyte line costs
-a few more steps to look into than a short one, not a walk of its rows. A live row's start is derived from live row
-0's start and the wraps above it (a wrapped row continues its line by `content_len`; any other row starts the next
-line), so a live row carries no number and no operation passes one. Numbers continue through eviction, clearing and
-RIS, so a position from before a reset names nothing after it.
+**Where numbers live.** Every row, live or held, keeps the line and offset it starts at (`Row::start`), 12 of its 48
+bytes. So a row takes its number along wherever it moves: into history, inside a scroll region, down from the top. On
+the live screen only the first row of a line is read; the rows under it are counted from it by `content_len`, so an
+edit at the end of a wrapped row touches no other row. A row entering history has its start set for good, and a held
+row is found by a binary search over the rows. Numbers continue through eviction, clearing and RIS, so a position from
+before a reset names nothing after it.
 
-**What may change meaning.** Live rows a program edits in place, and rows with text that a rows-shrink drops below a
-cursor on the top row. History positions never change; evicted or cleared text has no location. The alternate screen
-keeps no scrollback: entering 1049, leaving 1047 and ED 2 retire its numbers. Live rows carry no line id: a soft-wrap flag
-changing on a live row (erase to the end of a wrapped row, or any edit that ends its wrap) renumbers every live row
-below it, so a position held below an in-place redraw can name another row afterwards (#314 tracks a line id on live
-rows).
+**How lines are numbered** (`grid/numbers.rs`). A line can open between two others (RI, IL, a linefeed in a region, a
+wrap that ends), so numbers have gaps. Lines opening at the bottom are 2^28 apart; one opening above another takes a
+number in the gap before that line. `LineNumbers` notes which numbers of a gap were used by lines now gone, so none is
+given again. When a gap is full, or the notes on it were dropped (it keeps 1,024), every line from there down is
+numbered anew past all others: positions held on them then name nothing, never other text. After 2^36 lines the grid
+numbers all its lines again from the start.
+
+**What may change meaning.** History positions never change; text that was evicted, cleared or scrolled out of a region
+has no location. What a program changes in place on the live screen can move a position in it: a soft wrap joins the
+row below to its line, and a line cut in two (an erase that ends its wrap, a row opening inside it) keeps its number
+for the first part, so a position in the second part goes to the end of the first. A line whose first rows scrolled out
+of a region keeps its number and offsets. The alternate screen keeps no scrollback: entering 1049, leaving 1047 and ED
+2 retire its numbers. Its rows are cut, not reflowed, so a new width moves the offsets after a wrapped row.
 
 **Wrap flags and row moves.** A grid row move (RI, SD, IL, DL, SU, or a linefeed inside a region) clears the soft-wrap
 flag of a row whose continuation moved away: on a live row, and on the newest history row when a region at the top
-scrolls without reaching history (`History::end_line_before_live`). Autowrap at the bottom margin still pairs its
+scrolls without reaching history (`Grid::cut_above`). Autowrap at the bottom margin still pairs its
 rows (`Grid::scroll_up_continuing`), and a row that enters history keeps its flag.
 
 **Region scrolls and scrollback.** Only a scroll of the whole screen sends rows to history. Output scrolled inside a
@@ -95,13 +100,12 @@ the rebuilt history keeps every row the reflow produced, up to `History::REFLOW_
 that, the oldest go. A push into a history at or over its cap evicts one row, so the excess neither grows nor is
 trimmed, and widening back restores all text not evicted meanwhile.
 A state round trip keeps the newest cap rows: the writer writes only those, all that a receiver held to its cap keeps.
-The ring and the line index give the extra room back once fewer rows need it, and over the cap both have room for
-exactly the rows held, so neither grows. A held row costs 48 bytes beyond its cells (its 40-byte slot and at most one
-8-byte line entry; measured), plus the allocator's overhead on its own cell buffer: with glibc up to 16 bytes (24 for
-rows of 3 columns or fewer), an estimate no test measures. So four caps of the largest `scrollback_lines` hold about
-64 bytes a row, 244.1 MiB of headers, and with rows of 3 columns or fewer up to 72 bytes a row, 274.7 MiB, past
-256 MiB. The multiple stays 4 while four caps of the largest `scrollback_lines` at 48
-bytes a row (the allocator's share left out) fit in 256 MiB; past that it becomes 2
+The ring gives the extra room back once fewer rows need it, and over the cap it has room for exactly the rows held, so
+it does not grow. A held row costs 48 bytes beyond its cells (its slot; measured), plus the allocator's overhead on its
+own cell buffer: with glibc up to 16 bytes (24 for rows of 3 columns or fewer), an estimate no test measures. So four
+caps of the largest `scrollback_lines` hold about 64 bytes a row, 244.1 MiB of headers, and with rows of 3 columns or
+fewer up to 72 bytes a row, 274.7 MiB, past 256 MiB. The multiple stays 4 while four caps of the largest
+`scrollback_lines` at 48 bytes a row (the allocator's share left out) fit in 256 MiB; past that it becomes 2
 (`a_held_row_costs_the_bytes_the_multiple_assumes`). Tests: `a_push_while_over_the_cap_evicts_one_row`,
 `a_reflow_keeps_at_most_four_caps`, `narrowing_then_widening_a_full_history_loses_nothing`, and for the round trip
 `a_history_over_its_cap_round_trips_as_its_newest_cap_rows`.

@@ -56,8 +56,7 @@ or all visible placements.
 An erase clips ordinary images to the cells that remain. Text can be written over a
 negative layer. Crops round to source pixels. If cutting holes would leave more than 64
 pieces in one placement or exceed the terminal's 16,384 placement limit, Witty removes
-that placement. Placeholder images follow their text. A change to how a line wraps can
-still affect positions elsewhere on the screen ([#314](https://github.com/ben-page/witty/issues/314)).
+that placement. Placeholder images follow their text.
 
 Witty can acknowledge a transfer before the window finishes
 decoding. A corrupt image can still fail to display after that acknowledgement.

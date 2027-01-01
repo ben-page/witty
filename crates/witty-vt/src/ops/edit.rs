@@ -94,10 +94,10 @@ pub(crate) fn alignment_test(ctx: &mut Ctx<'_>) {
     screen.margins.bottom = size.rows() - 1;
     let fill = Cell::new('E', StyleId::DEFAULT);
     for row in 0..size.rows() {
+        screen.grid.end_line(row);
         let line = screen.grid.row_mut(row);
         line.record_origin(elsewhere);
         line.fill(0..usize::from(size.cols()), fill);
-        line.set_wraps(false);
     }
     cursor::go_to(screen, false, 0, 0);
 }

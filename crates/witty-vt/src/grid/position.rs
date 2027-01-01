@@ -1,14 +1,18 @@
 //! `Position`: a stable name for a place in a screen's text.
 
-use super::history::HistoryHit;
 use super::{Grid, Point, Row, ScreenKind};
 
 /// A place in a screen's text, named so that it survives scrolling until the text itself is gone.
 ///
-/// A position is a logical line number plus a cell offset in that line. Line numbers rise as text is written and
-/// are never reused on a screen. A history row's position never changes. Live rows carry no line id, so a soft-wrap
-/// flag changing on one live row renumbers every live row below it, and a new width on the alternate screen, which
-/// cuts rows, moves the offsets after a soft-wrapped one (#314 tracks a line id on live rows).
+/// A position is a logical line number plus a cell offset in that line. Line numbers rise down the screen's text, so
+/// positions order as the text reads; they are not consecutive, and none is given to two lines. A line keeps its
+/// number wherever its rows move: into history, inside a scroll region, down from the top. A position names nothing
+/// once its row left the screen without reaching history.
+///
+/// What a program changes in place can change what a position names. A row that a soft wrap joins to the line above
+/// is part of that line from then on, and a line cut in two, by an erase or by rows opening inside it, keeps its
+/// number for the first part only. A new width on the alternate screen, which cuts rows, moves the offsets after a
+/// soft-wrapped row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Position {
     screen: ScreenKind,
@@ -63,19 +67,11 @@ pub(crate) struct LineOffset {
 }
 
 impl LineOffset {
-    /// Where the row after `row` starts when `row` starts here: further along the line if `row` wraps, else at the
-    /// start of the next line.
+    /// Where the row after `row` starts when `row`, which wraps, starts here.
     pub(in crate::grid) fn after(self, row: &Row) -> Self {
-        if row.wraps() {
-            Self {
-                line: self.line,
-                offset: self.offset.saturating_add(row.content_len()),
-            }
-        } else {
-            Self {
-                line: self.line.saturating_add(1),
-                offset: 0,
-            }
+        Self {
+            line: self.line,
+            offset: self.offset.saturating_add(row.content_len()),
         }
     }
 }
@@ -87,7 +83,8 @@ impl Grid {
             return None;
         }
         let start = if point.row >= 0 {
-            self.live_starts().nth(usize::try_from(point.row).ok()?)?
+            let row = usize::try_from(point.row).ok()?;
+            (row < self.rows.len()).then(|| self.start_of(row))?
         } else {
             let back = usize::try_from(point.row.unsigned_abs()).ok()?;
             let index = self.history.len().checked_sub(back)?;
@@ -99,8 +96,8 @@ impl Grid {
         })
     }
 
-    /// Where the text at `at` is now; `None` when it was evicted or cleared, or is not written yet. An offset past
-    /// the end of its line is on the line's last row, in the last column it can be.
+    /// Where the text at `at` is now; `None` when it was evicted, cleared or removed, or is not written yet. An offset
+    /// past the end of its line is on the line's last row, in the last column it can be.
     pub(crate) fn locate(&self, at: LineOffset) -> Option<Point> {
         self.locate_past(at).map(|(point, _)| point)
     }
@@ -109,44 +106,76 @@ impl Grid {
     /// clamped to the last one.
     pub(crate) fn locate_past(&self, at: LineOffset) -> Option<(Point, bool)> {
         let last_col = self.size.cols().saturating_sub(1);
-        let column = |start: LineOffset| {
-            u16::try_from(at.offset.saturating_sub(start.offset))
+        let point = |row, start: LineOffset| {
+            let (col, past) = u16::try_from(at.offset.saturating_sub(start.offset))
                 .ok()
                 .filter(|&col| col <= last_col)
-                .map_or((last_col, true), |col| (col, false))
-        };
-        let point = |row, start| {
-            let (col, past) = column(start);
+                .map_or((last_col, true), |col| (col, false));
             (Point { row, col }, past)
         };
-        match self.history.find(at) {
-            HistoryHit::Gone => None,
-            HistoryHit::Row(index) => {
-                let start = self.history.row_start(index)?;
-                let row = i64::try_from(index).ok()? - i64::try_from(self.history.len()).ok()?;
-                Some(point(row, start))
-            }
-            HistoryHit::Later => self.live_starts().zip(0_u16..).zip(&self.rows).find_map(
-                |((start, row_index), row)| {
-                    let next = start.after(row);
-                    let holds = at.line == start.line
-                        && at.offset >= start.offset
-                        && (!row.wraps() || at.offset < next.offset);
-                    holds.then(|| point(i64::from(row_index), start))
-                },
-            ),
+        if self.rows.first().is_none_or(|top| at < top.start()) {
+            let index = self.history.find(at)?;
+            let start = self.history.row_start(index)?;
+            let row = i64::try_from(index).ok()? - i64::try_from(self.history.len()).ok()?;
+            return Some(point(row, start));
         }
+        self.live_starts()
+            .zip(&self.rows)
+            .zip(0_i64..)
+            .take_while(|((start, _), _)| *start <= at)
+            .find(|((start, row), _)| {
+                at.line == start.line && (!row.wraps() || at.offset < start.after(row).offset)
+            })
+            .map(|((start, _), row)| point(row, start))
     }
 
     /// Where each live row starts, top first.
-    pub(super) fn live_starts(&self) -> impl Iterator<Item = LineOffset> {
-        self.rows
+    fn live_starts(&self) -> impl Iterator<Item = LineOffset> {
+        let mut goes_on = None;
+        self.rows.iter().map(move |row| {
+            let start = goes_on.unwrap_or_else(|| row.start());
+            goes_on = row.wraps().then(|| start.after(row));
+            start
+        })
+    }
+
+    /// The live row that the line of live row `row` starts on, or goes on from above the screen.
+    #[inline]
+    pub(super) fn head_of(&self, row: usize) -> usize {
+        // Nearly every row is the first of its line.
+        if row == 0 || !self.rows[row - 1].wraps() {
+            return row;
+        }
+        self.head_above(row - 1)
+    }
+
+    /// [`head_of`](Self::head_of) by a walk over the rows above.
+    fn head_above(&self, row: usize) -> usize {
+        (1..=row)
+            .rev()
+            .find(|&row| !self.rows[row - 1].wraps())
+            .unwrap_or(0)
+    }
+
+    /// Where live row `row` starts, counted from the row its line starts on.
+    pub(super) fn start_of(&self, row: usize) -> LineOffset {
+        let head = self.head_of(row);
+        if head == row {
+            return self.rows[row].start();
+        }
+        self.rows[head..row]
             .iter()
-            .scan(self.history.live_start(), |start, row| {
-                let this = *start;
-                *start = this.after(row);
-                Some(this)
-            })
+            .fold(self.rows[head].start(), LineOffset::after)
+    }
+
+    /// The number of the line that the row above live row `row` is on; `None` when no row is held above it.
+    #[inline]
+    pub(super) fn line_above(&self, row: usize) -> Option<u64> {
+        let above = match row.checked_sub(1) {
+            Some(above) => &self.rows[self.head_of(above)],
+            None => self.history.newest()?,
+        };
+        Some(above.start().line)
     }
 }
 
@@ -154,22 +183,19 @@ impl Grid {
 mod tests {
     use super::super::{Cell, CellKind};
     use super::*;
-    use crate::grid::testing::{check_invariants, grid, row};
-
-    fn lo(line: u64, offset: u32) -> LineOffset {
-        LineOffset { line, offset }
-    }
+    use crate::grid::testing::{at as lo, check_invariants, grid, row};
 
     fn pt(row: i64, col: u16) -> Point {
         Point { row, col }
     }
 
     #[test]
-    fn live_rows_number_from_the_live_line() {
+    fn a_wrapped_line_has_one_number() {
+        // The row "fg" is on opened with the grid, as a line of its own: the wrap took it.
         let grid = grid(5, 3, 10, &["abcde+", "fg", "h"]);
         assert_eq!(grid.position_at(pt(0, 2)), Some(lo(0, 2)));
         assert_eq!(grid.position_at(pt(1, 1)), Some(lo(0, 6)));
-        assert_eq!(grid.position_at(pt(2, 0)), Some(lo(1, 0)));
+        assert_eq!(grid.position_at(pt(2, 0)), Some(lo(2, 0)));
     }
 
     #[test]
@@ -178,7 +204,7 @@ mod tests {
         grid.scroll_up(0..=2, 2, Cell::BLANK);
         assert_eq!(grid.position_at(pt(-2, 2)), Some(lo(0, 2)));
         assert_eq!(grid.position_at(pt(-1, 1)), Some(lo(0, 6)));
-        assert_eq!(grid.position_at(pt(0, 0)), Some(lo(1, 0)));
+        assert_eq!(grid.position_at(pt(0, 0)), Some(lo(2, 0)));
     }
 
     #[test]
@@ -257,15 +283,17 @@ mod tests {
         grid.scroll_up(0..=2, 2, Cell::BLANK);
         assert_eq!(grid.history().row_start(0), Some(lo(0, 0)));
         assert_eq!(grid.history().row_start(1), Some(lo(1, 0)));
-        assert_eq!(grid.history().live_start(), lo(2, 0));
+        assert_eq!(grid.start_of(0), lo(2, 0));
     }
 
     #[test]
     fn locate_deep_in_a_long_line() {
         let mut grid = grid(10, 2, 10_000, &[]);
+        grid.reset();
         for i in 0..5_000 {
             let mut row = row(10, "xxxxxxxxxx");
             row.set_wraps(i != 4_999);
+            row.set_start(lo(0, i * 10));
             grid.history.push(row);
         }
         assert_eq!(grid.locate(lo(0, 45_678)), Some(pt(-433, 8)));
@@ -275,7 +303,7 @@ mod tests {
     #[test]
     fn offsets_past_u32_max_have_no_position() {
         let mut grid = grid(5, 1, 0, &["abcde"]);
-        grid.history.set_live_for_test(lo(0, u32::MAX - 3));
+        grid.rows[0].set_start(lo(0, u32::MAX - 3));
         assert_eq!(grid.position_at(pt(0, 3)), Some(lo(0, u32::MAX)));
         assert_eq!(grid.position_at(pt(0, 4)), None);
     }

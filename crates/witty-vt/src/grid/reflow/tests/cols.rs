@@ -232,7 +232,8 @@ fn reflow_of_a_megabyte_line_keeps_the_held_tail() {
             grid.scroll_up_continuing(0..=1, Cell::BLANK);
         }
         let wraps = if index + 1 == rows { "" } else { "+" };
-        grid.rows[index.min(1)] = row(100, &format!("{}{wraps}", "x".repeat(100)));
+        let text = format!("{}{wraps}", "x".repeat(100));
+        replace_row(&mut grid, index.min(1), row(100, &text));
     }
     let before = grid.position_at(Point { row: 1, col: 3 }).unwrap();
     let after = reflow(&mut grid, 50, cursor(1, 3));
@@ -242,12 +243,13 @@ fn reflow_of_a_megabyte_line_keeps_the_held_tail() {
     let mut previous = grid.history().row_start(0).unwrap();
     for index in 1..grid.history().len() {
         let start = grid.history().row_start(index).unwrap();
-        assert_eq!((start.line, start.offset - previous.offset), (0, 50));
+        assert_eq!(start.line, previous.line);
+        assert_eq!(start.offset - previous.offset, 50);
         previous = start;
     }
     let full = "x".repeat(50);
     assert!(grid.history().iter().all(|r| r.wraps() && r.text() == full));
-    assert_eq!(grid.history().live_start().offset, previous.offset + 50);
+    assert_eq!(grid.start_of(0).offset, previous.offset + 50);
     let point = grid.locate(before).unwrap();
     assert_eq!(grid.position_at(point), Some(before));
     assert_eq!(i64::from(after.row), point.row);

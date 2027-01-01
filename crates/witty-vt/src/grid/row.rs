@@ -3,7 +3,8 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use super::{Cell, CellKind, StyleId};
+use super::numbers::UNNUMBERED;
+use super::{Cell, CellKind, LineOffset, StyleId};
 
 /// The most zero-width characters one cell keeps; further marks are dropped.
 pub(crate) const MAX_ZERO_WIDTH_PER_CELL: usize = 32;
@@ -61,16 +62,17 @@ impl Extras {
 #[derive(Debug)]
 #[cfg_attr(test, derive(Clone))]
 pub struct Row {
+    /// A narrowed row keeps its room, so a reflow that widens it again allocates nothing.
     cells: Vec<Cell>,
     wraps: bool,
     elsewhere: bool,
     marks: MarkKinds,
     command: CommandRow,
     extras: Option<Box<Extras>>,
-    /// Where the row starts in its logical line, given by `History` when the row enters history, so that finding a
-    /// held row's start, or the row holding an offset, does not walk the line. It fills padding the other fields
-    /// leave, so it costs no bytes. On a live row it is left over from an earlier time in history and means nothing.
-    history_start: u32,
+    /// Where the row starts in its logical line; see [`start`](Self::start). The offset fills padding the other
+    /// fields leave, so it costs no bytes.
+    offset: u32,
+    line: u64,
 }
 
 /// A cell as stored after a write: no row-owned flags carried over.
@@ -88,7 +90,8 @@ impl Row {
             marks: MarkKinds::empty(),
             command: CommandRow::empty(),
             extras: None,
-            history_start: 0,
+            offset: 0,
+            line: UNNUMBERED,
         }
     }
 
@@ -181,14 +184,20 @@ impl Row {
             .map_or("", |(_, marks)| marks.as_str())
     }
 
-    /// Where a held row starts in its logical line; see `History::row_start`. Meaningless on a live row.
-    pub(in crate::grid) fn history_start(&self) -> u32 {
-        self.history_start
+    /// The row's line and where the row starts in it. It moves with the row. It holds on every history row, so that
+    /// finding one does not walk its line, and on a live row that goes on with no live row above it. On any other
+    /// live row it is left over and means nothing: `Grid::start_of` counts from the row the line starts on, so
+    /// printing over the end of a wrapped row changes no other row.
+    pub(in crate::grid) fn start(&self) -> LineOffset {
+        LineOffset {
+            line: self.line,
+            offset: self.offset,
+        }
     }
 
-    /// Records where the row starts in its logical line, as it enters history.
-    pub(in crate::grid) fn set_history_start(&mut self, offset: u32) {
-        self.history_start = offset;
+    pub(in crate::grid) fn set_start(&mut self, start: LineOffset) {
+        self.line = start.line;
+        self.offset = start.offset;
     }
 
     /// The row's text for tests: spacers and zero-width marks skipped, trailing spaces trimmed.
@@ -329,8 +338,14 @@ impl Row {
     }
 
     /// Writes `cell` at `col`, dropping its zero-width characters. A column past the row is ignored.
+    #[inline]
     pub(crate) fn put(&mut self, col: usize, cell: Cell) {
-        self.fill(col..col + 1, cell);
+        if self.extras.is_some() {
+            self.clear_zero_width(col..col + 1);
+        }
+        if let Some(at) = self.cells.get_mut(col) {
+            *at = plain(cell);
+        }
     }
 
     /// Writes the printable ASCII bytes of `run` as plain cells in `style` from `col`, dropping the zero-width
@@ -399,7 +414,8 @@ impl Row {
         self.record_origin(src.is_elsewhere());
     }
 
-    /// Makes the row `cols` blank cells with no metadata, reusing the cell buffer.
+    /// Makes the row `cols` blank cells with no metadata, reusing the cell buffer. Its [`start`](Self::start) stays.
+    #[inline]
     pub(crate) fn reset(&mut self, cols: usize, blank: Cell) {
         self.cells.clear();
         self.cells.resize(cols, plain(blank));
@@ -536,7 +552,7 @@ impl Row {
     /// The row as a state round trip compares it, its cells' styles resolved by `resolve`. A row without extras and
     /// a row with empty extras observe the same; a tab start in the last column is not compared.
     pub(crate) fn observe<S>(&self, resolve: &impl Fn(StyleId) -> S) -> ObservedRow<S> {
-        // `history_start` is `History`'s bookkeeping, not what the row holds: `History` sets it as the row enters.
+        // `line` and `offset` name positions, which do not outlive the host that held them.
         let Self {
             cells,
             wraps,
@@ -545,7 +561,8 @@ impl Row {
             // `LINE` and `FIRST` without `FAILED` belong to a command that may still fail.
             command: _,
             extras,
-            history_start: _,
+            offset: _,
+            line: _,
         } = self;
         let (exit_status, cwd, zero_width) = match extras.as_deref() {
             Some(Extras {
@@ -696,15 +713,15 @@ mod tests {
             }
             bytes(&row)
         };
-        assert_eq!(bytes(&Row::new(COLS, Cell::BLANK)), 1_640, "a bare row");
+        assert_eq!(bytes(&Row::new(COLS, Cell::BLANK)), 1_648, "a bare row");
         // A combining acute accent, 2 bytes of UTF-8: each cell's text is 64 bytes.
-        assert_eq!(full('\u{301}'), 22_680, "32 two-byte marks a cell");
+        assert_eq!(full('\u{301}'), 22_688, "32 two-byte marks a cell");
         // The most a mark can take: 4 bytes of UTF-8, and still no cell of its own (a variation selector).
         assert_eq!(
             crate::width::width('\u{E0100}'),
             Some(crate::width::Width::Zero)
         );
-        assert_eq!(full('\u{E0100}'), 35_480, "32 four-byte marks a cell");
+        assert_eq!(full('\u{E0100}'), 35_488, "32 four-byte marks a cell");
     }
 
     #[test]

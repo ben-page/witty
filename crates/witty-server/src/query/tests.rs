@@ -136,12 +136,17 @@ fn a_query_step_visits_one_chunk() {
     else {
         panic!("searching");
     };
-    let moved = from.line - next.line;
+    let searched = PosRange::new(*next, from);
+    let mut text = query(Ask::Text {
+        range: searched,
+        block: false,
+    });
+    let (Answer::Text(searched), _) = run(&mut text, &state) else {
+        panic!("a text");
+    };
+    let moved = searched.lines().count();
     assert!(moved > 0, "it moved on");
-    assert!(
-        usize::try_from(moved).is_ok_and(|m| m <= QUERY_BUDGET_ROWS),
-        "{moved} rows"
-    );
+    assert!(moved <= QUERY_BUDGET_ROWS + 1, "{moved} rows");
     assert_eq!(
         run(&mut q, &state).0,
         Answer::Search(SearchOutcome::NotFound)

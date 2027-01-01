@@ -26,7 +26,7 @@ pub enum ScreenView {
 pub struct Pos {
     /// The screen.
     pub screen: ScreenView,
-    /// The logical line, counted from the terminal's start.
+    /// The logical line. Numbers rise down the text but are not consecutive.
     pub line: u64,
     /// The cell offset within the logical line.
     pub offset: u32,

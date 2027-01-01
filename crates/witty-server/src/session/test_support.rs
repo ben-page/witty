@@ -141,13 +141,10 @@ pub(super) fn whole(state: &SharedTerm) -> Ask {
 
 /// A search for `x`, back from the bottom of a terminal made by [`terminal`].
 pub(super) fn search(request: u32) -> Ask {
-    Ask::Search {
-        request,
-        query: SearchQuery::new(
-            witty_protocol::WireText::try_new("x".to_owned()).expect("within the cap"),
-            Pos::new(witty_protocol::ScreenView::Primary, 2, 9),
-        ),
-    }
+    let pattern = witty_protocol::WireText::try_new("x".to_owned()).expect("within the cap");
+    let mut query = SearchQuery::new(pattern, Pos::default());
+    query.from = SearchFrom::Edge(witty_protocol::ScreenView::Primary);
+    Ask::Search { request, query }
 }
 
 /// A 5000-line terminal and `search(1)` on it from its last line back: no

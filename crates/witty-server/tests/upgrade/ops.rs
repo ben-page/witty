@@ -3,7 +3,7 @@
 
 use super::*;
 use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
-use witty_protocol::{Pos, PosRange, ScreenView, TerminalId};
+use witty_protocol::{FrameReader, Pos, PosRange, TerminalId};
 use witty_term::TermState;
 use witty_term::ports::{
     AdoptSpec, PtyError, SharedTerm, SpawnSpec, TermGuard, TerminalIo, TerminalSink,
@@ -406,10 +406,25 @@ fn hung_window(older: &Older) -> (UnixStream, u64) {
         skip(&mut window, len);
     };
     script(&older.spawner, t).output(&[&[b'x'; 79][..], b"\r\n"].concat().repeat(LINES));
-    let pos = |line| Pos::new(ScreenView::Primary, line, 0);
+    // From the oldest row to the last, as the view that shows the last line gives them.
+    let mut starts: Vec<Pos> = Vec::new();
+    let range = loop {
+        let len = frame(&mut window);
+        let mut framed = u32::try_from(len).expect("short").to_le_bytes().to_vec();
+        framed.resize(4 + len, 0);
+        window.read_exact(&mut framed[4..]).expect("a body");
+        let msg = FrameReader::new(&framed[..]).read_msg().expect("a message");
+        let Some(ServerMsg::TermUpdate(u)) = msg else {
+            continue;
+        };
+        starts = u.row_starts.unwrap_or(starts);
+        if u.history as usize + usize::from(u.rows) > LINES {
+            break PosRange::new(u.oldest, *starts.last().expect("a row"));
+        }
+    };
     let all = ClientMsg::SelectRange {
         term: TerminalId::from(t),
-        range: PosRange::new(pos(0), pos(LINES.try_into().expect("small"))),
+        range,
         block: false,
     };
     write_msg(&mut window, &all).expect("send");

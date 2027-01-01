@@ -3,9 +3,10 @@
 use std::sync::Arc;
 
 use crate::config::Size;
+use crate::grid::numbers::{GAP, UNNUMBERED};
 use crate::grid::{
-    Cell, CellKind, ColumnResize, CommandRow, Grid, GridCursor, History, MarkKinds, Point, Row,
-    StyleId, Styles,
+    Cell, CellKind, ColumnResize, CommandRow, Grid, GridCursor, History, LineOffset, MarkKinds,
+    Point, Row, StyleId, Styles,
 };
 
 /// Builds one row of `cols` cells from `text`: `中` is a wide cell and its spacer, a final `>` writes a leading
@@ -63,9 +64,24 @@ pub(crate) fn grid(cols: u16, rows: u16, cap: usize, text: &[&str]) -> Grid {
             }
         }
         let at = i.min(last);
-        grid.rows[at] = row(cols, line);
+        replace_row(&mut grid, at, row(cols, line));
     }
     grid
+}
+
+/// Puts `row` in place of live row `at`, on the line that row starts.
+pub(crate) fn replace_row(grid: &mut Grid, at: usize, mut row: Row) {
+    row.set_start(grid.rows[at].start());
+    grid.rows[at] = row;
+}
+
+/// The place `offset` cells into the `opened`th line, from 0, that opened at the bottom of a grid. A row that opened
+/// for a soft wrap is no line and does not count.
+pub(crate) fn at(opened: u64, offset: u32) -> LineOffset {
+    LineOffset {
+        line: (opened + 1) * GAP,
+        offset,
+    }
 }
 
 /// The history rows' text, oldest first.
@@ -102,7 +118,29 @@ pub(crate) fn check_invariants_of(grid: &Grid, name: &str) {
         None,
         "{name}: history keeps a start past its newest row"
     );
-    let mut next = history.row_start(0);
+    // The start and the row before, to check that starts rise down the text and that a line goes on where it wraps.
+    let mut above: Option<(LineOffset, bool)> = None;
+    let mut follow = |start: LineOffset, row: &Row, which: &str| {
+        assert_ne!(start.line, UNNUMBERED, "{which} has no number");
+        match above {
+            Some((next, true)) => assert_eq!(
+                start, next,
+                "{which} does not start where the row before ended"
+            ),
+            Some((last, false)) => assert!(
+                start.line > last.line,
+                "{which} starts line {}, which does not follow line {}",
+                start.line,
+                last.line
+            ),
+            None => {}
+        }
+        above = Some(if row.wraps() {
+            (start.after(row), true)
+        } else {
+            (start, false)
+        });
+    };
     for (i, row) in history.iter().enumerate() {
         check_pairs(row, &format!("{name}: history row {i}"));
         let start = history
@@ -113,23 +151,11 @@ pub(crate) fn check_invariants_of(grid: &Grid, name: &str) {
             history.summed_row_start(i),
             "{name}: held row {i} does not start where its line's rows before it sum to"
         );
-        if let Some(next) = next {
-            assert_eq!(
-                start, next,
-                "{name}: held row {i} does not start where the row before ended"
-            );
-        }
-        next = Some(start.after(row));
-    }
-    if let Some(next) = next {
-        assert_eq!(
-            history.live_start(),
-            next,
-            "{name}: the live screen does not start where history ended"
-        );
+        follow(start, row, &format!("{name}: held row {i}"));
     }
     for (i, row) in grid.rows().iter().enumerate() {
         check_pairs(row, &format!("{name}: live row {i}"));
+        follow(grid.start_of(i), row, &format!("{name}: live row {i}"));
     }
 }
 
@@ -179,8 +205,8 @@ pub(crate) fn check_same_grid(grid: &Grid, expected: &Grid, to: &str) {
         );
     }
     assert_eq!(
-        history.live_start(),
-        oracle.live_start(),
+        grid.start_of(0),
+        expected.start_of(0),
         "{to}: the live start differs"
     );
     assert_eq!(grid.size(), expected.size(), "{to}: sizes differ");
@@ -337,13 +363,19 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(
-        expected = "grid: held row 1 does not start where its line's rows before it sum to"
-    )]
-    fn check_invariants_rejects_a_line_after_the_oldest_that_does_not_start_at_0() {
-        let mut grid = grid(5, 1, 9, &["ab", "cdefg+", "hi", "x"]);
-        assert_eq!(grid.history().len(), 3);
-        grid.history.set_start_for_test(1, 3);
+    #[should_panic(expected = "grid: live row 1 starts line 268435456, which does not follow")]
+    fn check_invariants_rejects_lines_out_of_order() {
+        let mut grid = grid(5, 3, 9, &["a", "b", "c"]);
+        let first = grid.rows[0].start();
+        grid.rows[1].set_start(first);
+        check_invariants(&grid);
+    }
+
+    #[test]
+    #[should_panic(expected = "grid: live row 2 has no number")]
+    fn check_invariants_rejects_a_line_without_a_number() {
+        let mut grid = grid(5, 3, 9, &["a", "b", "c"]);
+        grid.rows[2].set_start(LineOffset::default());
         check_invariants(&grid);
     }
 

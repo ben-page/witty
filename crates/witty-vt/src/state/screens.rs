@@ -131,16 +131,17 @@ mod tests {
     fn positions_carry_the_active_screen() {
         let position = screens().position_at(Point { row: 0, col: 0 }).unwrap();
         assert_eq!(position.screen(), ScreenKind::Primary);
-        assert_eq!((position.line(), position.offset()), (0, 0));
+        assert_eq!(position.offset(), 0);
     }
 
     #[test]
     fn locate_on_the_other_screen_is_none() {
         let screens = screens();
-        let other = Position::new(ScreenKind::Alternate, 0, 0);
+        let top = Point { row: 0, col: 0 };
+        let own = screens.position_at(top).unwrap();
+        assert_eq!(screens.locate(own), Some(top));
+        let other = Position::new(ScreenKind::Alternate, own.line(), own.offset());
         assert_eq!(screens.locate(other), None);
-        let own = Position::new(ScreenKind::Primary, 0, 0);
-        assert_eq!(screens.locate(own), Some(Point { row: 0, col: 0 }));
     }
 
     #[test]

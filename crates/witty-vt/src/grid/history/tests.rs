@@ -4,18 +4,69 @@ use super::super::MarkKinds;
 use super::super::{Color, ColumnResize, GridCursor, Point, Style, Styles};
 use super::*;
 use crate::config::Size;
+use crate::grid;
 use crate::grid::testing::{check_invariants, grid, history_text, row, screen_text};
 
+/// A place on line `line`, counted from 0 as [`Numbered`] numbers lines.
 pub(super) fn at(line: u64, offset: u32) -> LineOffset {
-    LineOffset { line, offset }
+    LineOffset {
+        line: line + 1,
+        offset,
+    }
+}
+
+/// A history whose pushed rows are given their starts as a grid gives them, but with consecutive line numbers.
+struct Numbered {
+    history: History,
+    /// Where the next pushed row starts: live row 0.
+    live: LineOffset,
+}
+
+impl Numbered {
+    fn new(cap: usize) -> Self {
+        Self {
+            history: History::new(cap),
+            live: at(0, 0),
+        }
+    }
+
+    fn push(&mut self, mut row: Row) -> Option<Row> {
+        row.set_start(self.live);
+        self.live = if row.wraps() {
+            self.live.after(&row)
+        } else {
+            at(self.live.line, 0)
+        };
+        self.history.push(row)
+    }
+
+    fn pop_newest(&mut self) -> Option<Row> {
+        let row = self.history.pop_newest()?;
+        self.live = row.start();
+        Some(row)
+    }
+}
+
+impl std::ops::Deref for Numbered {
+    type Target = History;
+
+    fn deref(&self) -> &History {
+        &self.history
+    }
+}
+
+impl std::ops::DerefMut for Numbered {
+    fn deref_mut(&mut self) -> &mut History {
+        &mut self.history
+    }
 }
 
 fn texts(history: &History) -> Vec<String> {
     history.iter().map(Row::text).collect()
 }
 
-fn history(cap: usize, rows: &[&str]) -> History {
-    let mut history = History::new(cap);
+fn history(cap: usize, rows: &[&str]) -> Numbered {
+    let mut history = Numbered::new(cap);
     for text in rows {
         history.push(row(5, text));
     }
@@ -24,7 +75,7 @@ fn history(cap: usize, rows: &[&str]) -> History {
 
 #[test]
 fn push_below_the_cap_keeps_every_row() {
-    let mut history = History::new(3);
+    let mut history = Numbered::new(3);
     assert!(history.push(row(5, "a")).is_none());
     assert!(history.push(row(5, "b")).is_none());
     assert_eq!(history.len(), 2);
@@ -34,7 +85,7 @@ fn push_below_the_cap_keeps_every_row() {
 
 #[test]
 fn push_at_the_cap_returns_the_oldest_for_reuse() {
-    let mut history = History::new(2);
+    let mut history = Numbered::new(2);
     history.push(row(5, "a"));
     history.push(row(5, "b"));
     let evicted = history.push(row(5, "c"));
@@ -44,21 +95,21 @@ fn push_at_the_cap_returns_the_oldest_for_reuse() {
 
 #[test]
 fn cap_zero_returns_the_pushed_row() {
-    let mut history = History::new(0);
+    let mut history = Numbered::new(0);
     let returned = history.push(row(5, "a"));
     assert_eq!(returned.as_ref().map(Row::text).as_deref(), Some("a"));
     assert_eq!(history.len(), 0);
-    assert_eq!(history.live_start(), at(1, 0));
+    assert_eq!(history.live, at(1, 0));
 }
 
 #[test]
 fn capacity_never_exceeds_the_cap() {
-    let mut capped = History::new(100);
+    let mut capped = Numbered::new(100);
     for _ in 0..1_000 {
         capped.push(row(5, "x"));
     }
     assert!(capped.rows.capacity() <= 100);
-    let mut roomy = History::new(10_000);
+    let mut roomy = Numbered::new(10_000);
     for _ in 0..20 {
         roomy.push(row(5, "x"));
     }
@@ -75,7 +126,7 @@ fn pushed_rows_are_numbered_from_the_live_line() {
     assert_eq!(history.row_start(0), Some(at(0, 0)));
     assert_eq!(history.row_start(1), Some(at(1, 0)));
     assert_eq!(history.row_start(2), Some(at(1, 5)));
-    assert_eq!(history.live_start(), at(2, 0));
+    assert_eq!(history.live, at(2, 0));
     assert_eq!(history.row_start(3), None);
 }
 
@@ -105,7 +156,7 @@ fn pop_newest_returns_rows_to_the_live_screen() {
     let mut history = history(9, &["a", "bcdef+", "gh"]);
     let mut popped = Vec::new();
     while let Some(row) = history.pop_newest() {
-        popped.push((row.text(), history.live_start()));
+        popped.push((row.text(), history.live));
     }
     let expected = [("gh", at(1, 5)), ("bcdef", at(1, 0)), ("a", at(0, 0))];
     assert_eq!(popped.len(), expected.len());
@@ -124,21 +175,11 @@ fn clear_gives_the_rings_memory_back() {
 }
 
 #[test]
-fn clear_gives_the_line_indexs_memory_back() {
-    // ED 3 and RIS: a user clearing scrollback expects its memory back, the line index's as well as the ring's.
-    let mut history = history(100, &["a", "b", "c"]);
-    assert!(history.lines.slots() >= 3);
-    history.clear();
-    assert_eq!(history.lines.slots(), 0);
-    assert_eq!(history.header_bytes(), 0);
-}
-
-#[test]
 fn clear_forgets_rows_but_not_numbers() {
     let mut history = history(9, &["a", "b", "c"]);
     history.clear();
     assert_eq!(history.len(), 0);
-    assert_eq!(history.live_start(), at(3, 0));
+    assert_eq!(history.live, at(3, 0));
     history.push(row(5, "d"));
     assert_eq!(history.row_start(0), Some(at(3, 0)));
 }
@@ -146,18 +187,18 @@ fn clear_forgets_rows_but_not_numbers() {
 #[test]
 fn find_names_the_row_holding_an_offset() {
     let mut history = history(3, &["abcde+", "fgh", "x"]);
-    assert_eq!(history.find(at(0, 7)), HistoryHit::Row(1));
-    assert_eq!(history.find(at(0, 99)), HistoryHit::Row(1));
-    assert_eq!(history.find(at(1, 0)), HistoryHit::Row(2));
-    assert_eq!(history.find(at(2, 0)), HistoryHit::Later);
+    assert_eq!(history.find(at(0, 7)), Some(1));
+    assert_eq!(history.find(at(0, 99)), Some(1));
+    assert_eq!(history.find(at(1, 0)), Some(2));
+    assert_eq!(history.find(at(2, 0)), None);
     history.push(row(5, "y"));
-    assert_eq!(history.find(at(0, 2)), HistoryHit::Gone);
-    assert_eq!(history.find(at(0, 7)), HistoryHit::Row(0));
+    assert_eq!(history.find(at(0, 2)), None);
+    assert_eq!(history.find(at(0, 7)), Some(0));
 }
 
 #[test]
 fn rebuild_keeps_the_newest_four_caps_of_rows() {
-    let mut history = History::new(1);
+    let mut history = Numbered::new(1);
     let rows = vec![
         row(2, "ab+"),
         row(2, "cd+"),
@@ -165,12 +206,17 @@ fn rebuild_keeps_the_newest_four_caps_of_rows() {
         row(2, "gh+"),
         row(2, "i"),
     ];
-    let starts = [at(4, 0), at(4, 2), at(4, 4), at(4, 6), at(4, 8)];
-    history.rebuild(rows, &starts, at(5, 0));
+    let rows = rows.into_iter().zip((0..).step_by(2));
+    let rows = rows.map(|(mut row, offset)| {
+        row.set_start(at(4, offset));
+        row
+    });
+    let mut gone = Vec::new();
+    history.rebuild(rows.collect(), |row| gone.push(row.text()));
+    assert_eq!(gone, ["ab"]);
     assert_eq!(texts(&history), ["cd", "ef", "gh", "i"]);
     assert_eq!(history.row_start(0), Some(at(4, 2)));
     assert_eq!(history.row_start(3), Some(at(4, 8)));
-    assert_eq!(history.live_start(), at(5, 0));
 }
 
 #[test]
@@ -179,7 +225,7 @@ fn push_screen_pushes_rows_up_to_the_last_non_blank() {
     grid.push_screen(Cell::BLANK);
     assert_eq!(history_text(&grid), ["a", "", "b"]);
     assert_eq!(screen_text(&grid), ["", "", "", ""]);
-    assert_eq!(grid.history().live_start(), at(3, 0));
+    assert_eq!(grid.start_of(0), grid::testing::at(3, 0));
 }
 
 #[test]
@@ -199,7 +245,7 @@ fn push_screen_of_a_blank_screen_pushes_nothing() {
     let mut grid = grid(5, 2, 10, &[]);
     grid.push_screen(Cell::BLANK);
     assert!(grid.history().is_empty());
-    assert_eq!(grid.history().live_start(), at(0, 0));
+    assert_eq!(grid.start_of(0), grid::testing::at(0, 0));
 }
 
 #[test]
@@ -208,7 +254,7 @@ fn push_screen_keeps_a_wrapped_line_whole() {
     grid.push_screen(Cell::BLANK);
     assert_eq!(history_text(&grid), ["abcde", "fg"]);
     assert!(grid.history().get(0).is_some_and(Row::wraps));
-    assert_eq!(grid.history().row_start(1), Some(at(0, 5)));
+    assert_eq!(grid.history().row_start(1), Some(grid::testing::at(0, 5)));
 }
 
 #[test]
@@ -280,15 +326,6 @@ fn is_blank_rejects_a_wrapping_row() {
     let mut wrapping = blank_row();
     wrapping.set_wraps(true);
     assert!(!wrapping.is_blank());
-}
-
-#[test]
-#[cfg_attr(debug_assertions, should_panic(expected = "needs an empty history"))]
-fn start_live_at_rejects_a_history_that_holds_rows() {
-    let mut grid = grid(5, 2, 10, &["a", "b", "c"]);
-    assert_eq!(grid.history.len(), 1);
-    let next = grid.history.live_start().line + 1;
-    grid.history.start_live_at(at(next, 0));
 }
 
 mod positions;

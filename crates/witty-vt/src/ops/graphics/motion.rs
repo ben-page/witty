@@ -35,7 +35,7 @@ pub(in crate::ops) fn linefeed(ctx: &mut Ctx<'_>) {
 }
 
 /// Resolve a wrap before writing to the new line. A soft wrap can join two logical
-/// lines, changing positions even for surviving rows below the cursor.
+/// lines, changing the positions on the row it goes on with.
 pub(in crate::ops) fn wrap(state: &mut State) {
     let screen = state.screens.active();
     let delta = if screen.in_columns() && screen.cursor.row() == screen.margins.bottom {

@@ -5,10 +5,9 @@ use std::sync::Arc;
 use super::super::position::LineOffset;
 use super::super::{Cell, CellKind, CommandRow, MarkKinds, Row, Styles};
 
-/// Rows of the new width, with where each starts in its line.
+/// Rows of the new width, each with its start in its line set.
 pub(super) struct Rewrapped {
     pub(super) rows: Vec<Row>,
-    pub(super) starts: Vec<LineOffset>,
     /// Consumed rows whose buffers are free for the caller to reuse.
     pub(super) spare: Vec<Row>,
 }
@@ -28,11 +27,9 @@ pub(super) struct Rewrapper<'s> {
     /// Where a leading spacer's style is interned.
     styles: &'s mut Styles,
     cols: usize,
-    first: LineOffset,
     /// Whether a row that fits unchanged is moved instead of rewritten; off only for the full rewrap tests compare with.
     move_fitting: bool,
     rows: Vec<Row>,
-    starts: Vec<LineOffset>,
     spare: Vec<Row>,
     /// Cells written into the last output row.
     fill: usize,
@@ -46,16 +43,14 @@ pub(super) struct Rewrapper<'s> {
 }
 
 impl<'s> Rewrapper<'s> {
-    /// A rewrapper emitting rows `cols` wide whose first row starts at `first`, interning in `styles` the style of
-    /// the leading spacers it makes. `cols` must be at least 1.
-    pub(super) fn new(cols: u16, first: LineOffset, styles: &'s mut Styles) -> Self {
+    /// A rewrapper emitting rows `cols` wide, interning in `styles` the style of the leading spacers it makes. `cols`
+    /// must be at least 1. A line starts where its first row did.
+    pub(super) fn new(cols: u16, styles: &'s mut Styles) -> Self {
         Self {
             styles,
             cols: usize::from(cols),
-            first,
             move_fitting: true,
             rows: Vec::new(),
-            starts: Vec::new(),
             spare: Vec::new(),
             fill: 0,
             continuing: false,
@@ -68,10 +63,10 @@ impl<'s> Rewrapper<'s> {
     /// A rewrapper that rewrites every row, the reflow as it was before rows that fit were moved: the oracle a moving
     /// reflow is compared with.
     #[cfg(test)]
-    pub(super) fn rewrapping_all(cols: u16, first: LineOffset, styles: &'s mut Styles) -> Self {
+    pub(super) fn rewrapping_all(cols: u16, styles: &'s mut Styles) -> Self {
         Self {
             move_fitting: false,
-            ..Self::new(cols, first, styles)
+            ..Self::new(cols, styles)
         }
     }
 
@@ -92,7 +87,7 @@ impl<'s> Rewrapper<'s> {
         self.elsewhere = row.is_elsewhere();
         self.command = row.command().difference(CommandRow::FIRST);
         if !self.continuing {
-            self.open_row();
+            self.open_row(row.start());
         }
         self.continuing = row.wraps();
         self.pending = Some(Metadata {
@@ -109,7 +104,6 @@ impl<'s> Rewrapper<'s> {
     pub(super) fn finish(self) -> Rewrapped {
         Rewrapped {
             rows: self.rows,
-            starts: self.starts,
             spare: self.spare,
         }
     }
@@ -127,6 +121,7 @@ impl<'s> Rewrapper<'s> {
         }
     }
 
+    #[inline]
     fn put(&mut self, cell: Cell, marks: &str) {
         if self.fill == self.cols {
             self.wrap();
@@ -159,20 +154,42 @@ impl<'s> Rewrapper<'s> {
         self.write(Cell::new(' ', cell.style()).with_kind(CellKind::Spacer), "");
     }
 
+    #[inline]
     fn write(&mut self, cell: Cell, marks: &str) {
         let col = self.fill;
         if let Some(row) = self.rows.last_mut() {
             row.put(col, cell);
-            for mark in marks.chars() {
-                row.push_zero_width(col, mark);
-            }
+        }
+        if !marks.is_empty() {
+            self.write_marks(col, marks);
         }
         self.fill += 1;
     }
 
-    /// Gives the pending metadata to the last output row: marks union, a later exit status wins.
+    /// Attaches `marks` to the cell just written at `col`; few cells have any.
+    #[inline(never)]
+    fn write_marks(&mut self, col: usize, marks: &str) {
+        if let Some(row) = self.rows.last_mut() {
+            for mark in marks.chars() {
+                row.push_zero_width(col, mark);
+            }
+        }
+    }
+
+    /// Gives the pending metadata to the last output row. Asked for each cell, and there is some for the first of a row.
+    #[inline]
     fn apply_metadata(&mut self) {
-        let (Some(pending), Some(row)) = (self.pending.take(), self.rows.last_mut()) else {
+        if self.pending.is_some()
+            && let Some(pending) = self.pending.take()
+        {
+            self.give_metadata(pending);
+        }
+    }
+
+    /// Gives `pending` to the last output row: marks union, a later exit status wins.
+    #[inline(never)]
+    fn give_metadata(&mut self, pending: Metadata) {
+        let Some(row) = self.rows.last_mut() else {
             return;
         };
         row.record_origin(self.elsewhere);
@@ -191,17 +208,17 @@ impl<'s> Rewrapper<'s> {
     fn wrap(&mut self) {
         if let Some(row) = self.rows.last_mut() {
             row.set_wraps(true);
+            let next = row.start().after(row);
+            self.open_row(next);
         }
-        self.open_row();
     }
 
-    fn open_row(&mut self) {
-        let start = self.next_start();
+    fn open_row(&mut self, start: LineOffset) {
         let mut row = take_row(&mut self.spare, self.cols);
+        row.set_start(start);
         row.set_elsewhere(self.elsewhere);
         row.set_command(self.command);
         self.rows.push(row);
-        self.starts.push(start);
         self.fill = 0;
     }
 
@@ -209,22 +226,12 @@ impl<'s> Rewrapper<'s> {
     /// through [`Row::put`], which clears a tab-start bit, so the row's bits are cleared too. The next row opens a
     /// new one, as a row that does not wrap leaves nothing to continue, so `fill` is not read before it is reset.
     fn place(&mut self, mut row: Row, fit: Fit) {
-        let start = self.next_start();
         row.resize(self.cols, Cell::BLANK);
         if fit.tab_starts {
             row.clear_tab_starts();
         }
         self.rows.push(row);
-        self.starts.push(start);
         self.continuing = false;
-    }
-
-    /// Where the next output row starts: after the last one, or at `first`.
-    fn next_start(&self) -> LineOffset {
-        match (self.starts.last(), self.rows.last()) {
-            (Some(&start), Some(row)) => start.after(row),
-            _ => self.first,
-        }
     }
 }
 

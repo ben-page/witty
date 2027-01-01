@@ -83,7 +83,7 @@ pub(crate) fn erase_chars(ctx: &mut Ctx<'_>, count: NonZeroU16) {
     });
 }
 
-/// Ending a soft wrap renumbers later logical lines, even below the erased area.
+/// Ending a soft wrap gives the row after it a line of its own, even below the erased area.
 /// Save and restore surviving anchors once per operation, including a multi-row ED.
 fn preserving_rows(ctx: &mut Ctx<'_>, erase: impl FnOnce(&mut Screen)) {
     let last = ctx.state.screens.active().grid.size().rows() - 1;
@@ -107,11 +107,11 @@ fn erase_cells(screen: &mut Screen, row: u16, cols: Range<u16>) {
     let line = screen.grid.row_mut(row);
     line.fill(usize::from(cols.start)..usize::from(cols.end), blank);
     if ends_line {
-        line.set_wraps(false);
         if cols.start == 0 {
             line.set_elsewhere(false);
             line.set_command(CommandRow::empty());
         }
+        screen.grid.end_line(row);
     }
 }
 

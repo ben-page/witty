@@ -316,7 +316,7 @@ impl Screen {
             let blank = self.blank();
             self.grid.scroll_up_continuing(self.margins.region(), blank);
         } else {
-            self.grid.row_mut(row).set_wraps(true);
+            self.grid.wrap_onto_next(row);
             self.linefeed();
         }
         self.carriage_return();
