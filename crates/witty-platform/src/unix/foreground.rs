@@ -71,6 +71,10 @@ fn reads_from(dir: &OwnedFd, terminal: Device) -> bool {
 mod tests {
     use std::io::Write;
     use std::os::unix::fs::symlink;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::thread::JoinHandle;
+    use std::time::Duration;
 
     use rustix::fs::{Mode, OFlags};
 
@@ -106,30 +110,46 @@ mod tests {
         assert_eq!(read(root.path(), 41, &|_| true), None, "no such process");
     }
 
+    /// A pipe in place of the file at `path`, and what says whether it was read, once `done` is set. A reader gets what is
+    /// in the pipe and then waits for the end of the file, which comes when nothing is left. One byte, as a new pipe has
+    /// room for little once its user's pipes hold much.
+    fn watched(path: &Path, done: &Arc<AtomicBool>) -> JoinHandle<bool> {
+        std::fs::remove_file(path).expect("remove the file");
+        let kind = FileType::Fifo;
+        rustix::fs::mknodat(rustix::fs::CWD, path, kind, Mode::RUSR | Mode::WUSR, 0)
+            .expect("a pipe in its place");
+        let flags = OFlags::RDWR | OFlags::NONBLOCK | OFlags::CLOEXEC;
+        let pipe = rustix::fs::open(path, flags, Mode::empty()).expect("open the pipe");
+        let mut pipe = std::fs::File::from(pipe);
+        pipe.write_all(b"x").expect("fill the pipe");
+        let done = Arc::clone(done);
+        std::thread::spawn(move || {
+            loop {
+                let last = done.load(Ordering::Acquire);
+                if rustix::io::ioctl_fionread(&pipe).expect("what is left") == 0 {
+                    return true;
+                }
+                if last {
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        })
+    }
+
     /// Reading the arguments can wait for the process, so its name decides first.
     #[test]
     fn only_a_wanted_program_has_more_than_its_name_read() {
-        // As much as one read of the arguments takes, so that a read ends without an end of file.
-        const FULL: usize = CMDLINE_MAX_BYTES;
         for (wanted, read_too) in [("vim", false), ("ssh", true)] {
             let root = tree(NULL, Some("/dev/null"));
-            let [cmdline, stat] = ["cmdline", "stat"].map(|file| {
-                let path = root.path().join("40").join(file);
-                std::fs::remove_file(&path).expect("remove the file");
-                let kind = FileType::Fifo;
-                rustix::fs::mknodat(rustix::fs::CWD, &path, kind, Mode::RUSR | Mode::WUSR, 0)
-                    .expect("a pipe in its place");
-                // Never waits: a machine short of pipe space fails the test.
-                let flags = OFlags::RDWR | OFlags::NONBLOCK | OFlags::CLOEXEC;
-                let pipe = rustix::fs::open(&path, flags, Mode::empty()).expect("open the pipe");
-                let mut pipe = std::fs::File::from(pipe);
-                pipe.write_all(&vec![b'x'; FULL]).expect("fill the pipe");
-                pipe
-            });
+            let done = Arc::new(AtomicBool::new(false));
+            let files = ["cmdline", "stat"]
+                .map(|file| (file, watched(&root.path().join("40").join(file), &done)));
             let _ = read(root.path(), 40, &|name| name == wanted);
-            for pipe in [cmdline, stat] {
-                let left = rustix::io::ioctl_fionread(&pipe).expect("what is left");
-                assert_eq!(left < FULL as u64, read_too, "{wanted}: {left} left");
+            done.store(true, Ordering::Release);
+            for (file, was_read) in files {
+                let was_read = was_read.join().expect("the watching thread");
+                assert_eq!(was_read, read_too, "{wanted}: {file}");
             }
         }
     }
