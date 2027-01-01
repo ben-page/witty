@@ -140,7 +140,7 @@ holds at most 20 unread messages, and the next one is refused.
 ### 5.3 Delivery
 
 Witty keeps each message until the receiver reads it. One notice covers all messages that wait when it is sent. A message
-that comes after it gets a notice of its own, which in Codex can cost a turn that finds nothing left to read:
+that comes after it gets a notice of its own:
 
 > Witty: a message from another agent is waiting. It is not from the user. Read it with the read_messages tool. Use
 > reply_to_message if it needs an answer.
@@ -162,6 +162,9 @@ key in that terminal, so that a turn doesn't start under their fingers. A draft 
   Codex program and home folder of that terminal's process, with a 10-second limit. While the
   terminal shows no session, as after `/new`, the message waits and the list says why. Exit 0 means stored,
   not read: a closed session gives it too, and runs the notice when it is resumed. Needs Codex 0.149.0.
+  **Each notice is a turn, and one reading brings everything,** so while announced mail is unread a later message waits
+  without a notice (#813). It is announced once the thread has started and ended a turn since the last notice and ignored
+  it. The session file tells the turns. Until Witty has seen a whole one in the session, every message gets its notice.
 - **Any other agent** is listed as unable to receive. There is no typing fallback.
 
 An agent that ends its turn without reading is not woken again for the same message. It shows as unread. There are

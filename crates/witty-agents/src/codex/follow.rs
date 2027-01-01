@@ -134,16 +134,19 @@ impl Follow {
                     path,
                     parser,
                     offset,
-                    ..
+                    replay_until,
                 },
                 AgentInput::FileAppended { path: file, bytes },
             ) if *path == file => {
                 *offset += bytes.len() as u64;
-                parser
-                    .feed(&bytes)
-                    .into_iter()
-                    .map(AgentOutput::Activity)
-                    .collect()
+                let events = parser.feed(&bytes).into_iter();
+                let mut out: Vec<_> = events.map(AgentOutput::Activity).collect();
+                // What is read again was told the first time.
+                if *offset > *replay_until {
+                    let idle = parser.idle_changes().iter();
+                    out.extend(idle.map(|i| AgentOutput::Idle(*i)));
+                }
+                out
             }
             (
                 Self::Watching {

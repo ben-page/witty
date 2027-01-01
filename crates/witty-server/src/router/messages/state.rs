@@ -18,7 +18,7 @@ use witty_protocol::WireName;
 use super::consent::AskedKinds;
 use super::feed::{Feed, MessageViews};
 use super::replies::Refusal;
-use super::waiters::{MissingWaiter, Waiters};
+use super::waiters::{MissingWaiter, Turns, Waiters};
 use crate::router::RouterMsg;
 
 /// What the user is told once when the saved messages could not be read.
@@ -73,6 +73,7 @@ pub(super) struct Agent {
     /// Its process ended, though the terminal's launch still names the agent. True until another starts.
     pub(super) exited: bool,
     pub(super) missing: MissingWaiter,
+    pub(super) turns: Turns,
     /// What the mailbox was last told of it.
     seen: Option<SeenAgent>,
 }
@@ -407,6 +408,7 @@ impl Messages {
                 unsaid: false,
                 exited: false,
                 missing: MissingWaiter::default(),
+                turns: Turns::default(),
                 seen: None,
             },
         );
@@ -443,6 +445,7 @@ impl Messages {
         // What was heard before is the old process's. A session heard after its end is the next one's.
         a.session = None;
         a.missing = MissingWaiter::default();
+        a.turns = Turns::default();
         if process.is_none() {
             a.exited = true;
             if !a.detected {
@@ -492,6 +495,9 @@ impl Messages {
         if let Some(a) = self.agents.get_mut(&t) {
             a.exited &= session.is_none();
             a.unsaid &= a.session == session;
+            if a.session != session {
+                a.turns.session_changed();
+            }
             a.session = session;
             self.feed.stale = true;
         }

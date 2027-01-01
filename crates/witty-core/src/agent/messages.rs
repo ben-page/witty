@@ -91,7 +91,8 @@ pub enum AgentOutput {
         exists: bool,
     },
     /// Whether the agent itself says that it does nothing: no turn runs and nothing is asked of its user. Until a
-    /// monitor says so, it may be at work.
+    /// monitor says so, it may be at work. One that had a turn
+    /// between two looks says both, first false.
     Idle(bool),
     /// An activity event.
     Activity(ActivityEvent),

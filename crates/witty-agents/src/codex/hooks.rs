@@ -645,7 +645,9 @@ mod tests {
             path: path(),
             bytes: FILE.as_bytes().to_vec(),
         });
-        assert_eq!(out.len(), 6);
+        let (activity, rest) = out.split_at(6);
+        assert!(activity.iter().all(|o| matches!(o, Activity(_))));
+        assert_eq!(rest, [AgentOutput::Idle(false), AgentOutput::Idle(true)]);
         for _ in 0..3 {
             assert_eq!(m.handle(AgentInput::Tick), [] as [AgentOutput; 0]);
         }
@@ -699,5 +701,21 @@ mod tests {
             }
             assert_eq!(m.handle(AgentInput::Tick), [] as [AgentOutput; 0]);
         }
+    }
+
+    /// A history that is read again says nothing new of the turns.
+    #[test]
+    fn a_replay_tells_no_turn_again() {
+        let mut m = monitor(true);
+        assert_eq!(m.handle(row(1)), [AgentOutput::Idle(false)]);
+        for n in [1, 2] {
+            m.handle(input(&raw(n)));
+        }
+        m.handle(AgentInput::Tick);
+        let replay = m.handle(AgentInput::Tick);
+        assert!(replay.contains(&AgentOutput::Watch { path: path() }));
+        assert_eq!(m.handle(row(0)), [] as [AgentOutput; 0]);
+        assert_eq!(m.handle(row(1)), [] as [AgentOutput; 0]);
+        assert_eq!(m.handle(row(6)), [AgentOutput::Idle(true)]);
     }
 }

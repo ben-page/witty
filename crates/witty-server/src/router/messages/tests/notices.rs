@@ -470,6 +470,128 @@ fn waits_for(rig: &Rig, who: Who) -> Option<String> {
     }
 }
 
+/// `who` has a turn.
+fn turn(rig: &mut Rig, who: Who) {
+    rig.event(idle(who, false));
+    rig.event(idle(who, true));
+}
+
+/// Claude Code "Dashboards", and Codex "Price API", which has had a turn.
+fn sender_and_codex(rig: &mut Rig) -> (Who, Who) {
+    let a = rig.agent(CLAUDE, 1, "Dashboards");
+    let b = rig.agent(CODEX, 2, "Price API");
+    turn(rig, b);
+    (a, b)
+}
+
+/// Codex runs each notice as a turn of its own, and its first turn reads everything.
+#[test]
+fn messages_sent_close_together_wake_a_codex_once() {
+    let mut rig = Rig::new();
+    let (a, b) = sender_and_codex(&mut rig);
+    assert_eq!(rig.sent(a, "Price API", at(0)), "notified");
+    rig.event(idle(b, false));
+    for _ in 0..3 {
+        assert_eq!(rig.sent(a, "Price API", at(1000)), "waiting");
+    }
+    assert_eq!(rig.wakes(), [b.terminal]);
+    assert_eq!(rig.h.r.messages_deadline(), None, "the loop may sleep");
+    assert_eq!(rig.read(b).len(), 4);
+    rig.event(idle(b, true));
+    assert_eq!(rig.wakes(), [], "nothing is left to read");
+
+    // One that comes after the reading gets a notice at once, also in that turn.
+    assert_eq!(rig.sent(a, "Price API", at(2000)), "notified");
+    assert_eq!(rig.wakes(), [b.terminal]);
+}
+
+/// It is not woken again for the message that it ignored.
+#[test]
+fn a_codex_that_ignored_a_notice_is_told_of_later_messages_after_its_turn() {
+    let mut rig = Rig::new();
+    let (a, b) = sender_and_codex(&mut rig);
+    rig.sent(a, "Price API", at(0));
+    rig.event(idle(b, false));
+    rig.sent(a, "Price API", at(0));
+    rig.wakes();
+    rig.event(idle(b, true));
+    assert_eq!(rig.wakes(), [b.terminal]);
+    turn(&mut rig, b);
+    assert_eq!(rig.wakes(), [], "both were announced");
+    assert_eq!(rig.sent(a, "Price API", at(0)), "notified");
+    assert_eq!(rig.wakes(), [b.terminal]);
+    assert_eq!(rig.read(b).len(), 3);
+}
+
+/// Codex takes the notice after the turn that runs, so the end of that one says nothing of it.
+#[test]
+fn a_turn_that_ran_before_the_notice_is_not_the_one_for_it() {
+    let mut rig = Rig::new();
+    let (a, b) = sender_and_codex(&mut rig);
+    rig.event(idle(b, false));
+    rig.sent(a, "Price API", at(0));
+    rig.sent(a, "Price API", at(0));
+    rig.event(idle(b, true));
+    assert_eq!(rig.wakes(), [b.terminal]);
+    turn(&mut rig, b);
+    assert_eq!(rig.wakes(), [b.terminal]);
+}
+
+/// A later message does not wait for a turn that will not come, or that nobody would see.
+#[test]
+fn later_messages_wait_only_for_a_turn_that_is_still_to_come() {
+    type End = fn(&mut Rig, Who);
+    let cases: [(&str, End); 5] = [
+        ("the notice failed", |rig, b| rig.event(wake_failed(b, 1))),
+        ("the user discarded what it announced", |rig, b| {
+            rig.h
+                .from(b.window, ClientMsg::DiscardMessage { id: 1 }, at(0));
+        }),
+        ("another session, whose turns are unknown", |rig, b| {
+            let new = AgentSessionId::new("s-new").expect("session id");
+            rig.event(goes_on(b, &new));
+        }),
+        ("the same session, read from its start again", |rig, b| {
+            rig.event(AgentEvent::SessionCleared {
+                terminal: b.terminal,
+            });
+            rig.event(goes_on(b, &b.session()));
+        }),
+        ("another process", |rig, b| {
+            rig.process(b, Some(Who { pid: 777, ..b }.process()));
+            rig.event(goes_on(b, &b.session()));
+        }),
+    ];
+    for (why, end) in cases {
+        let mut rig = Rig::new();
+        let (a, b) = sender_and_codex(&mut rig);
+        rig.sent(a, "Price API", at(0));
+        rig.sent(a, "Price API", at(0));
+        assert_eq!(rig.wakes().len(), 1, "{why}");
+        end(&mut rig, b);
+        assert_eq!(rig.wakes().len(), 1, "{why}");
+    }
+}
+
+/// Without its turns nothing would say that it ignored a notice.
+#[test]
+fn a_codex_whose_turns_are_not_seen_gets_a_notice_for_every_message() {
+    let mut rig = Rig::new();
+    let a = rig.agent(CLAUDE, 1, "Dashboards");
+    let b = rig.agent(CODEX, 2, "Price API");
+    for said in [None, Some(true), Some(false)] {
+        if let Some(said) = said {
+            rig.event(idle(b, said));
+        }
+        for _ in 0..2 {
+            assert_eq!(rig.sent(a, "Price API", at(0)), "notified", "{said:?}");
+        }
+        assert_eq!(rig.wakes().len(), 2, "{said:?}");
+        rig.read(b);
+        rig.enter(a, at(0));
+    }
+}
+
 /// Claude Code runs no hook after a turn that ended with an error, so nothing waits for it then.
 #[test]
 fn an_idle_agent_without_a_waiter_says_why_after_ten_seconds() {

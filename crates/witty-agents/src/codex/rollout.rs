@@ -19,7 +19,15 @@ struct State {
     turn: Option<Turn>,
     // Turn boundaries from the current host chunk only.
     ended: Vec<ActivityKey>,
+    /// Whether no turn runs, once a boundary said so.
+    idle: Option<bool>,
+    /// What `idle` became in the current host chunk, in order.
+    idle_changes: Vec<bool>,
 }
+
+/// Most changes of `idle` told of one chunk. However many there were, the last three have a whole turn if the chunk had
+/// one, and end as it did.
+const MAX_IDLE_CHANGES: usize = 3;
 
 impl Rollout {
     pub(super) fn new(thread: AgentSessionId) -> Self {
@@ -43,8 +51,15 @@ impl Rollout {
         self.state.ended.drain(..)
     }
 
+    /// Whether the thread does nothing, as that changed in the last chunk.
+    pub(super) fn idle_changes(&self) -> &[bool] {
+        let all = &self.state.idle_changes;
+        &all[all.len().saturating_sub(MAX_IDLE_CHANGES)..]
+    }
+
     pub(super) fn feed(&mut self, bytes: &[u8]) -> Vec<ActivityEvent> {
         self.state.ended.clear();
+        self.state.idle_changes.clear();
         let mut events = Vec::new();
         self.lines.feed(bytes, |line| {
             if let Ok(row) = serde_json::from_slice::<Value>(line) {
@@ -56,6 +71,12 @@ impl Rollout {
 }
 
 impl State {
+    fn set_idle(&mut self, idle: bool) {
+        if self.idle.replace(idle) != Some(idle) {
+            self.idle_changes.push(idle);
+        }
+    }
+
     fn line(&mut self, row: &Value, id: &str, events: &mut Vec<ActivityEvent>) {
         let p = &row["payload"];
         match row["type"].as_str() {
@@ -72,10 +93,14 @@ impl State {
                 }
             }
             Some("event_msg") if self.active => match p["type"].as_str() {
-                Some("task_started") => self.turn = Turn::start(p),
+                Some("task_started") => {
+                    self.turn = Turn::start(p);
+                    self.set_idle(false);
+                }
                 Some("task_complete" | "turn_aborted")
                     if p.get("thread_id").is_none_or(|s| s == id) =>
                 {
+                    self.set_idle(true);
                     if let Some(turn) = p["turn_id"].as_str().and_then(|s| ActivityKey::new(s).ok())
                     {
                         self.ended.push(turn);
@@ -195,6 +220,46 @@ mod tests {
             replay(&format!("{meta}\n{CHILD}{rest}")),
             [] as [ActivityEvent; 0]
         );
+    }
+
+    /// A chunk can have many turns, as when a long file is read from its start.
+    #[test]
+    fn a_chunk_says_whether_the_thread_is_idle() {
+        let (meta, _) = SAMPLE.split_once('\n').unwrap();
+        let event = |kind: &str| {
+            format!(
+                "{}\n",
+                serde_json::json!({"type":"event_msg","payload":{"type":kind,"turn_id":"t"}})
+            )
+        };
+        let (start, end, stop) = (
+            event("task_started"),
+            event("task_complete"),
+            event("turn_aborted"),
+        );
+        let mut rollout = Rollout::new(AgentSessionId::new(ID).unwrap());
+        let mut told = |chunk: &str| {
+            rollout.feed(chunk.as_bytes());
+            rollout.idle_changes().to_vec()
+        };
+        let none: [bool; 0] = [];
+        assert_eq!(told(&start), none, "the thread is not known yet");
+        assert_eq!(told(&format!("{meta}\n")), none);
+        assert_eq!(told(&start), [false]);
+        assert_eq!(told(&start), none, "once");
+        assert_eq!(told(&stop), [true]);
+        assert_eq!(told(&format!("{start}{end}")), [false, true]);
+        let turn = format!("{start}{end}");
+        assert_eq!(told(&turn.repeat(9)), [true, false, true]);
+        assert_eq!(told(&format!("{turn}{start}")), [false, true, false]);
+        let other = end.replace(
+            r#""turn_id""#,
+            &format!(r#""thread_id":"{OTHER}","turn_id""#),
+        );
+        assert_eq!(told(&other), none, "another thread's");
+        rollout.reset();
+        rollout.feed(format!("{meta}\n{end}").as_bytes());
+        assert_eq!(rollout.idle_changes(), [true]);
     }
 
     #[test]

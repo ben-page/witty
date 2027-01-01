@@ -1,6 +1,6 @@
 //! The connections that wait for an agent's next notice, and how the notices are given.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::Receiver;
@@ -73,6 +73,50 @@ impl Wake {
             (Some(then), Some(now)) => then == now,
             _ => self.party == p.id,
         }
+    }
+}
+
+/// The turns of an agent that the host wakes, and its last notice. While what that announced is unread the agent gets no
+/// other: each costs it a turn, and one reading brings everything. It is told of later messages once it has had a turn
+/// for the notice and ignored it. An agent whose turns are not seen gets a notice for every message.
+#[derive(Default)]
+pub(super) struct Turns {
+    /// It is said to be in one.
+    runs: bool,
+    /// A whole one was seen in the session that shows, so the end of the next will be too.
+    seen: bool,
+    told: Option<Told>,
+}
+
+/// The last notice of an agent that has not had a turn for it.
+struct Told {
+    session: AgentSessionId,
+    /// A turn has started since. One that ran already is not for the notice.
+    turn: bool,
+}
+
+impl Turns {
+    /// The agent says whether it is idle. True if it ended a turn that can have been for its notice.
+    fn idle(&mut self, idle: bool) -> bool {
+        let ran = std::mem::replace(&mut self.runs, !idle);
+        if !idle {
+            if let Some(told) = &mut self.told {
+                told.turn = true;
+            }
+            return false;
+        }
+        self.seen |= ran;
+        self.told.take_if(|told| told.turn).is_some()
+    }
+
+    /// Another session shows, or none. A notice outlives a moment without one, as in a rename.
+    pub(super) fn session_changed(&mut self) {
+        (self.runs, self.seen) = (false, false);
+    }
+
+    /// Whether the agent, in `session`, is still to have a turn for its last notice.
+    fn awaits_turn(&self, session: Option<&AgentSessionId>) -> bool {
+        self.seen && (self.told.as_ref()).is_some_and(|told| Some(&told.session) == session)
     }
 }
 
@@ -251,22 +295,43 @@ impl Messages {
             .filter(|m| m.state == Delivery::Waiting)
             .map(|m| (m.id, m.to))
             .collect();
+        let held = self.held();
         let due = self.mailbox.due_notices(
             now.1,
-            reachable(&self.kinds, &self.waiters.open, &self.agents),
+            reachable(&self.kinds, &self.waiters.open, &self.agents, &held),
         );
         for p in due {
             self.unsaved = true;
             let announced = waiting.iter().filter(|(_, to)| *to == p);
             self.give_notice(p, announced.map(|(m, _)| *m).collect(), &wake);
         }
-        self.wake_at = self
-            .mailbox
-            .next_due(reachable(&self.kinds, &self.waiters.open, &self.agents))
-            .and_then(|due| {
-                let wait = Duration::from_millis(due.0.saturating_sub(now.1.0));
-                now.0.checked_add(wait)
-            });
+        let held = self.held();
+        let reach = reachable(&self.kinds, &self.waiters.open, &self.agents, &held);
+        self.wake_at = self.mailbox.next_due(reach).and_then(|due| {
+            let wait = Duration::from_millis(due.0.saturating_sub(now.1.0));
+            now.0.checked_add(wait)
+        });
+    }
+
+    /// The agents that get no notice now, for they have yet to act on their last one ([`Turns`]). Forgets the notices of
+    /// which nothing is unread.
+    fn held(&mut self) -> HashSet<PartyId> {
+        let messages = self.mailbox.messages().iter();
+        let told: HashSet<PartyId> = messages
+            .filter(|m| m.state == Delivery::Notified)
+            .map(|m| m.to)
+            .collect();
+        let agents = self.agents.iter_mut();
+        agents
+            .filter_map(|(t, a)| {
+                let p = self.mailbox.party_at(*t)?.id;
+                if !told.contains(&p) {
+                    a.turns.told = None;
+                }
+                let held = a.turns.awaits_turn(a.session.as_ref());
+                held.then_some(p)
+            })
+            .collect()
     }
 
     /// Tells `p` that `messages` wait for it.
@@ -285,6 +350,12 @@ impl Messages {
         if !kind.waits {
             if let Some(session) = party.session.clone() {
                 let id = self.waiters.add_wake(t, party, session.clone(), messages);
+                if let Some(a) = self.agents.get_mut(&t) {
+                    a.turns.told = Some(Told {
+                        session: session.clone(),
+                        turn: false,
+                    });
+                }
                 wake(t, session, id);
             }
             return;
@@ -342,6 +413,7 @@ impl Messages {
     pub(super) fn idle(&mut self, t: TerminalId, idle: bool) {
         if let Some(a) = self.agents.get_mut(&t) {
             a.missing.idle = idle;
+            self.stale |= a.turns.idle(idle);
         }
     }
 
@@ -375,11 +447,13 @@ impl Waiter {
 }
 
 /// Whether a notice for a party would reach it now. One that is woken through its session has to show that session: the
-/// one it is only remembered by can be gone from the screen, as after `/new` in Codex.
+/// one it is only remembered by can be gone from the screen, as after `/new` in Codex. Those in `held` are not to get
+/// one.
 fn reachable<'a>(
     kinds: &'a HashMap<AdapterId, Kind>,
     waiters: &'a [Waiter],
     agents: &'a HashMap<TerminalId, Agent>,
+    held: &'a HashSet<PartyId>,
 ) -> impl Fn(&Party) -> bool + 'a {
     move |p| {
         kinds.get(&p.adapter).is_some_and(|k| {
@@ -387,7 +461,8 @@ fn reachable<'a>(
                 waiters.iter().any(|w| w.is_for(p))
             } else {
                 let agent = p.terminal.and_then(|t| agents.get(&t));
-                p.session.is_some() && agent.is_some_and(|a| a.session == p.session)
+                let shows = p.session.is_some() && agent.is_some_and(|a| a.session == p.session);
+                shows && !held.contains(&p.id)
             }
         })
     }

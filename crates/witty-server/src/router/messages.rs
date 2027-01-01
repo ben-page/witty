@@ -437,6 +437,8 @@ impl Router {
             ids.truncate(messages.len());
         }
         self.messages.mailbox.mark_read(&ids);
+        // What is left, if anything, may have waited for this.
+        self.messages.stale = true;
         if reply.send(answer).is_ok() {
             self.messages.keep_reading(connection, ids, gone);
         } else {
