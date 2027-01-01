@@ -48,7 +48,8 @@ what is saved each workspace's, tab's and terminal's id, which every restore kee
   that made it (`handed_over_by`, its pid and start time), which no other save does and only the new server looks at. If
   the file does not name the server it took over from, the last save failed, took longer than `MESSAGES_WAIT` or was
   never made. The new server then goes on with that older copy, or with what it read at its start if the file cannot be
-  read, and every two agents ask the user before their next message, for a No may be missing there. No file, or one
+  read in time, and every two agents ask the user before their next message, for a No may be missing there. A file that
+  was not used is set aside before the new server's first save, and the user is told where it is (#814). No file, or one
   with nothing in it, means no messages, and nobody is asked. A click of the user's that waited for the upgrade to end
   and keeps agents from exchanging messages (Stop, Off, Discard, Never) is carried out before the last save; one that
   allows more is dropped, as every other held command. `Released` says nothing of this, since its form is frozen.
@@ -599,3 +600,6 @@ A new build keeps reading what an older build writes; each item changes only by 
   exchanging messages. Why: a Stop, Off or Never clicked just before the overlay came up was dropped without a word.
 - 2026-12-31 (#519). Decision, "A cross-build contract", the frozen part: added what to decide at the first
   `TAKEOVER_PROTO` bump. Why: the owner put that choice off until then, and only an open issue said so.
+- 2026-12-31 (#814). Decision, the item on the messages between agents: "if the file cannot be read" became "if the file
+  cannot be read in time", and what becomes of a file that was not used was added. Why: one that was read too late was
+  written over.

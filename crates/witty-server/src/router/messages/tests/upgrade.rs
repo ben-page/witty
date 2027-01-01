@@ -526,6 +526,10 @@ impl MailboxStore for Unreadable {
     fn save(&self, mailbox: &SavedMailbox) -> Result<(), StoreError> {
         self.0.save(mailbox)
     }
+
+    fn file(&self) -> Option<String> {
+        Some("/state/agent-messages.json".to_owned())
+    }
 }
 
 /// A server that starts with `store`, and what its first two windows are told.
@@ -549,7 +553,9 @@ fn started(store: impl MailboxStore + 'static) -> (Rig, Who, [Vec<String>; 2]) {
 fn a_start_without_the_saved_messages_has_every_pair_ask() {
     let (mut rig, a, told) = started(Unreadable(Kept::default()));
     let lost = "Witty could not read its saved messages between agents. It may have forgotten which agents you \
-                stopped or turned off, so it asks you before any two agents go on.";
+                stopped or turned off, so it asks you before any two agents go on. The file it could not read is \
+                kept beside /state/agent-messages.json: its name has \".unread-\" or \".corrupt-\" and a number \
+                at the end.";
     assert_eq!(told, [vec![lost.to_owned()], vec![]]);
     let reply = recv(&mut rig.message(a, "Price API", at(0)));
     let ControlReply::Ask { question } = reply else {
@@ -573,8 +579,8 @@ fn a_start_with_no_saved_messages_asks_nothing() {
 #[test]
 fn what_could_not_be_read_too_early_is_not_lost() {
     let mut early = Messages::unread(6);
-    assert!(early.take_lost());
+    assert!(early.take_lost().is_some());
     let mut early_then_whole = Messages::unread(6);
     early_then_whole.reload(SavedMailbox::default());
-    assert!(!early_then_whole.take_lost());
+    assert_eq!(early_then_whole.take_lost(), None);
 }

@@ -479,6 +479,15 @@ pub trait MailboxStore: Send {
     /// # Errors
     /// Returns [`StoreError`] if the store cannot be written, or only over a newer file.
     fn save(&self, mailbox: &SavedMailbox) -> Result<(), StoreError>;
+
+    /// The file it keeps, for display, where one that `load` could not read stays beside it, under that name with more
+    /// after it. `None` for a store without files.
+    fn file(&self) -> Option<String> {
+        None
+    }
+
+    /// What the last `load` gave came too late to be used: the next `save` keeps it as it does an unread file.
+    fn keep_unused(&self) {}
 }
 
 #[cfg(test)]

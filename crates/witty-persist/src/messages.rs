@@ -13,8 +13,9 @@ use witty_core::{AdapterId, AgentSessionId, MailboxStore, StoreError, TerminalId
 const FILE_NAME: &str = "agent-messages.json";
 
 /// Stores the messages between agents, and who they are between, in `<dir>/agent-messages.json`, readable by the
-/// user only. A missing file loads empty; an unreadable one is moved aside and reported as
-/// [`StoreError::Corrupt`], which quotes nothing of it. A rejected session id is dropped from its party, and a party
+/// user only. A missing file loads empty; a damaged one is moved aside and reported as
+/// [`StoreError::Corrupt`], which quotes nothing of it. One that cannot be read, or not be moved, is set aside by the
+/// next save, which fails if it can't be. A rejected session id is dropped from its party, and a party
 /// whose adapter id core rejects is dropped, each logged; the rest loads.
 /// [`Mailbox::restore`](witty_core::messaging::Mailbox::restore) then drops every message to or from a dropped party.
 pub struct JsonMailboxStore {
@@ -360,6 +361,14 @@ impl MailboxStore for JsonMailboxStore {
             last_message: *last_message,
             handed_over_by: handed_over_by.map(Into::into),
         })
+    }
+
+    fn file(&self) -> Option<String> {
+        Some(self.file.path().display().to_string())
+    }
+
+    fn keep_unused(&self) {
+        self.file.keep_unused();
     }
 }
 

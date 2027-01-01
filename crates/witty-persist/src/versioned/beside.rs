@@ -8,7 +8,7 @@
 //!   from 1, with no leading zero. No other name is read or removed.
 //! - `layouts.superseded.json` is the last file a save set aside because an older build had saved later.
 //! - `<file name>.unread-<secs>` is a file that `load` could not read (its permissions, a failing disk), set aside by the
-//!   next `save`. The number is the time in seconds, or the next one that is free.
+//!   next `save`. The number is the time in seconds, or the next one that is free, as for `.corrupt-<secs>`.
 //!
 //! Nothing reads the last two; they are there for a person.
 //!
@@ -44,7 +44,8 @@
 //! that ends before its first save loses nothing.
 //!
 //! `load` remembers, until the next `load`, each file beside `layouts.json` that it could not read; when that was
-//! `layouts.json` itself, it and every file beside it. It also remembers the highest generation it saw.
+//! `layouts.json` itself, it and every file beside it. A corrupt file that could not be moved aside counts as one it
+//! could not read. It also remembers the highest generation it saw.
 //!
 //! # Stores that merge
 //!
@@ -81,7 +82,7 @@
 //! could not read, and every file of a newer build. `load` comes before the first `save`.
 
 use super::{JsonFormat, Stamp, VersionedJsonFile, newer, parse, read, stamp_of, write};
-use crate::atomic::{io_err, quarantine, unix_seconds, with_suffix};
+use crate::atomic::{free_name, io_err, quarantine, unix_seconds};
 use std::cmp::Reverse;
 use std::fs;
 use std::io;
@@ -127,6 +128,16 @@ impl Memory {
     fn saw(&mut self, stamp: Result<Stamp, String>) -> Result<Stamp, String> {
         stamp.inspect(|s| self.generation = self.generation.max(s.generation))
     }
+
+    /// Moves the corrupt file at `path` aside. One that stays where it is counts as unread, so that the next save keeps
+    /// it under another name or fails.
+    fn quarantine(&mut self, path: &Path, why: &str) -> StoreError {
+        let e = quarantine(path, why);
+        if fs::symlink_metadata(path).is_ok() {
+            self.unread.push(path.to_path_buf());
+        }
+        e
+    }
 }
 
 impl<F: JsonFormat> VersionedJsonFile<F> {
@@ -167,16 +178,17 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
                         "the store file is from a newer version; this build keeps its own beside it"
                     );
                 }
-                Err(why) => main_corrupt = Some(quarantine(&self.path, &why)),
+                Err(why) => main_corrupt = Some(memory.quarantine(&self.path, &why)),
             }
         }
         candidates.extend(self.candidates_beside(&mut memory));
-        self.resolve_candidates(candidates, main_corrupt, consumed)
+        self.resolve_candidates(&mut memory, candidates, main_corrupt, consumed)
     }
 
     /// Read the latest body, adding independent histories for the formats that keep them.
     fn resolve_candidates(
         &self,
+        memory: &mut Memory,
         mut candidates: Vec<Candidate>,
         mut main_corrupt: Option<StoreError>,
         mut consumed: Option<u64>,
@@ -208,8 +220,10 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
                         None => body,
                     });
                 }
-                Err(why) if c.rank == MAIN => main_corrupt = Some(quarantine(&c.path, &why)),
-                Err(why) => warn_corrupt(&quarantine(&c.path, &why)),
+                Err(why) if c.rank == MAIN => {
+                    main_corrupt = Some(memory.quarantine(&c.path, &why));
+                }
+                Err(why) => warn_corrupt(&memory.quarantine(&c.path, &why)),
             }
         }
         match (latest, main_corrupt) {
@@ -262,10 +276,17 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
                     let e = newer::<F>(&path, stamp.version);
                     tracing::warn!(error = %e, "skipped a store file beside the main one");
                 }
-                Err(why) => warn_corrupt(&quarantine(&path, &why)),
+                Err(why) => warn_corrupt(&memory.quarantine(&path, &why)),
             }
         }
         found
+    }
+
+    /// What the last `load` gave is not used: the next `save` sets the files it read aside, as unread ones.
+    pub(crate) fn keep_unused(&self) {
+        let mut memory = self.memory();
+        memory.unread = self.up_to_this_version().map(|(_, path)| path).collect();
+        memory.unread.push(self.path.clone());
     }
 
     /// [`save`](Self::save) for a format that saves beside.
@@ -470,15 +491,7 @@ fn stamp_at<F: JsonFormat>(path: &Path) -> Result<Option<Stamp>, StoreError> {
 
 /// A free name to set the unread file at `path` aside under at `secs`.
 fn unread_name(path: &Path, secs: u64) -> PathBuf {
-    let mut secs = secs;
-    loop {
-        let aside = with_suffix(path, &format!(".unread-{secs}"));
-        // A name that cannot be looked up counts as free: its use then says why it fails.
-        if fs::symlink_metadata(&aside).is_err() {
-            return aside;
-        }
-        secs = secs.wrapping_add(1);
-    }
+    free_name(path, "unread", secs)
 }
 
 /// Gives the file at `path` the name `aside` too, with `link`, or as a private copy where there are no links.

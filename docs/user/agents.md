@@ -232,6 +232,10 @@ can't read or answer that agent's messages either.
 **A restart or an upgrade of the Witty server** keeps the messages. A question that was open closes, its message is not
 sent, and the agent is told to send it again.
 
+**When Witty can't read its saved messages**, because of a damaged file or a failing disk, it goes on without them, tells
+you, and asks you before any two agents go on. The old file is kept beside the new one, `agent-messages.json` in Witty's
+state folder, with `.corrupt-` or `.unread-` and a number after its name.
+
 ### Turning messages on and off
 
 Click **Claude Code: Off** or **Codex: Off** at the bottom of the Messages page. Witty also offers it by itself, once

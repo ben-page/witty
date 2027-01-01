@@ -10,7 +10,9 @@ use witty_core::messaging::{
     AgentProcess, Answer, Mailbox, MessageId, Party, PartyId, QuestionId, SavedMailbox, SeenAgent,
     clean_name,
 };
-use witty_core::{AdapterId, AgentSessionId, CallerId, MessagingChange, TerminalId, UnixMillis};
+use witty_core::{
+    AdapterId, AgentSessionId, CallerId, MailboxStore, MessagingChange, TerminalId, UnixMillis,
+};
 use witty_protocol::WireName;
 
 use super::consent::AskedKinds;
@@ -18,6 +20,10 @@ use super::feed::{Feed, MessageViews};
 use super::replies::Refusal;
 use super::waiters::{MissingWaiter, Waiters};
 use crate::router::RouterMsg;
+
+/// What the user is told once when the saved messages could not be read.
+const MESSAGES_LOST: &str = "Witty could not read its saved messages between agents. It may have forgotten which agents you \
+     stopped or turned off, so it asks you before any two agents go on.";
 
 /// The control socket's [`ControlSink`] into the server: a sender into the router's inbox, from
 /// [`RouterInbox::control_sink`](crate::RouterInbox::control_sink). It never blocks (the inbox is unbounded). A call
@@ -146,6 +152,8 @@ pub(in crate::router) struct Messages {
     /// Something changed since the last save.
     pub(super) unsaved: bool,
     file: File,
+    /// The name of that file, for display, if its store has one.
+    file_name: Option<String>,
     /// The last save before a restart, which nothing follows. Whether it worked is logged as the server exits.
     pub(in crate::router) for_restart: Option<Receiver<bool>>,
     phase: Phase,
@@ -192,6 +200,7 @@ impl Messages {
     pub(in crate::router) fn new(saved: SavedMailbox, pause_after: u8) -> Self {
         Self {
             file: File::with(&saved),
+            file_name: None,
             mailbox: Mailbox::restore(saved, pause_after),
             kinds: HashMap::new(),
             kind_names: HashMap::new(),
@@ -212,17 +221,18 @@ impl Messages {
         }
     }
 
-    /// The messages of a server that starts with what its store gave, or without it if that could not be read.
-    pub(in crate::router) fn loaded<E: std::fmt::Display>(
-        saved: Result<SavedMailbox, E>,
-        pause_after: u8,
-    ) -> Self {
-        match saved {
+    /// The messages of a server that starts with what `store` gives, or without it if that cannot be read.
+    pub(in crate::router) fn loaded(store: &dyn MailboxStore, pause_after: u8) -> Self {
+        let messages = match store.load() {
             Ok(saved) => Self::new(saved, pause_after),
             Err(e) => {
                 tracing::warn!(error = %e, "could not load the messages between agents; starting empty");
                 Self::unread(pause_after)
             }
+        };
+        Self {
+            file_name: store.file(),
+            ..messages
         }
     }
 
@@ -240,13 +250,19 @@ impl Messages {
         self.file = File::Unread;
     }
 
-    /// Whether the user is to be told that the saved messages could not be read; true once.
-    pub(super) fn take_lost(&mut self) -> bool {
-        let lost = self.file == File::Unread;
-        if lost {
-            self.file = File::Kept;
+    /// What to tell the user if the saved messages could not be read; once.
+    pub(super) fn take_lost(&mut self) -> Option<String> {
+        if self.file != File::Unread {
+            return None;
         }
-        lost
+        self.file = File::Kept;
+        let kept = self.file_name.as_ref().map_or_default(|name| {
+            format!(
+                " The file it could not read is kept beside {name}: its name has \".unread-\" or \".corrupt-\" and a \
+                 number at the end."
+            )
+        });
+        Some(format!("{MESSAGES_LOST}{kept}"))
     }
 
     /// The older server saved the messages once more, as `saved`, after this one read them. Called before any agent is

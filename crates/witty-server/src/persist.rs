@@ -75,7 +75,13 @@ impl PersistWriter {
                     // Only the newest save of each kind matters.
                     let (mut recent, mut layout, mut flushes) = (None, None, Vec::new());
                     let (mut mail, mut mail_told) = (None, Vec::new());
-                    let (mut loads, mut mail_loads) = (Vec::new(), Vec::new());
+                    let mut loads = Vec::new();
+                    let save_mail = |m: &SavedMailbox, told: &mut Vec<Sender<bool>>| {
+                        let saved = save_mailbox_logged(&*mailbox, &newer_mailbox, m);
+                        for told in told.drain(..) {
+                            let _ = told.send(saved);
+                        }
+                    };
                     for save in std::iter::once(first).chain(rx.try_iter()) {
                         match save {
                             Save::Recent(items) => recent = Some(items),
@@ -86,7 +92,16 @@ impl PersistWriter {
                             }
                             Save::Flush(done) => flushes.push(done),
                             Save::Load(answer) => loads.push(answer),
-                            Save::LoadMailbox(answer) => mail_loads.push(answer),
+                            // At once: a save queued after it may replace what nobody has read.
+                            Save::LoadMailbox(answer) => {
+                                if let Some(m) = mail.take() {
+                                    save_mail(&m, &mut mail_told);
+                                }
+                                // Nobody takes it once the wait for it is over.
+                                if answer.send(mailbox.load()).is_err() {
+                                    mailbox.keep_unused();
+                                }
+                            }
                         }
                     }
                     if let Some(items) = recent {
@@ -96,19 +111,13 @@ impl PersistWriter {
                         save_layout_logged(&*layouts, &newer_layouts, &l);
                     }
                     if let Some(m) = mail {
-                        let saved = save_mailbox_logged(&*mailbox, &newer_mailbox, &m);
-                        for told in mail_told {
-                            let _ = told.send(saved);
-                        }
+                        save_mail(&m, &mut mail_told);
                     }
                     for done in flushes {
                         let _ = done.send(());
                     }
                     for answer in loads {
                         let _ = answer.send(layouts.load());
-                    }
-                    for answer in mail_loads {
-                        let _ = answer.send(mailbox.load());
                     }
                 }
             })?;
@@ -208,7 +217,8 @@ impl Loader {
         what: &str,
         wait: Duration,
     ) -> Result<T, String> {
-        let (answer, loaded) = bounded(1);
+        // No room: the writer thread knows then whether its answer was taken.
+        let (answer, loaded) = bounded(0);
         let sent = self.0.as_ref().map(|tx| tx.send(load(answer)));
         if !matches!(sent, Some(Ok(()))) {
             return Err("the persist thread is gone".to_owned());
@@ -427,9 +437,11 @@ mod tests {
         );
     }
 
-    /// Records every mailbox save.
+    /// Records every mailbox save, and one of [`UNUSED`] where what it gave was not used.
     #[derive(Clone, Default)]
     struct Mailboxes(Arc<Mutex<Vec<SavedMailbox>>>);
+
+    const UNUSED: u64 = 999;
 
     impl MailboxStore for Mailboxes {
         fn load(&self) -> Result<SavedMailbox, StoreError> {
@@ -439,6 +451,9 @@ mod tests {
         fn save(&self, mailbox: &SavedMailbox) -> Result<(), StoreError> {
             self.0.lock().expect("mailboxes").push(mailbox.clone());
             Ok(())
+        }
+        fn keep_unused(&self) {
+            self.0.lock().expect("mailboxes").push(mailbox(UNUSED));
         }
     }
 
@@ -462,6 +477,34 @@ mod tests {
         .expect("spawn");
         w.save_mailbox(mailbox(3));
         assert_eq!(w.loader().mailbox(LIVENESS), Ok(mailbox(3)));
+    }
+
+    /// The disk was so slow that the server went on without its messages. Its next save must not replace them unseen,
+    /// also where the writer comes to both at once.
+    #[test]
+    fn messages_read_too_late_are_kept_before_the_next_save() {
+        let (store, _seen, started, gate) = store();
+        let mailboxes = Mailboxes::default();
+        let mut w = PersistWriter::spawn(
+            Box::new(store),
+            Box::new(Layouts::default()),
+            Box::new(mailboxes.clone()),
+            LONG,
+        )
+        .expect("spawn");
+        // Declared after the writer, as above.
+        let gate = gate;
+        w.save(rec(1));
+        started.recv().expect("first save started");
+        w.save_mailbox(mailbox(1));
+        assert!(w.loader().mailbox(Duration::from_millis(1)).is_err());
+        w.save_mailbox(mailbox(2));
+        gate.send(()).expect("release");
+        w.finish();
+        assert_eq!(
+            *mailboxes.0.lock().expect("mailboxes"),
+            [mailbox(1), mailbox(UNUSED), mailbox(2)]
+        );
     }
 
     #[test]

@@ -47,10 +47,6 @@ use state::{Kind, OpenQuestion};
 /// the question.
 const ANSWERED_BY_NO_ONE: Duration = Duration::from_millis(100);
 
-/// What the user is told once when the saved messages could not be read.
-const MESSAGES_LOST: &str = "Witty could not read its saved messages between agents. It may have forgotten which agents you \
-     stopped or turned off, so it asks you before any two agents go on.";
-
 /// Whether an answer says that the pair must stop.
 fn is_no(action: &str) -> bool {
     matches!(action, "decline" | "cancel")
@@ -628,8 +624,8 @@ impl Router {
     /// messages could not be read, the user is told.
     pub(super) fn keep_message_terminals(&mut self, live: &[TerminalId]) {
         self.messages.keep_terminals(live);
-        if self.messages.take_lost() {
-            self.connections.tell_of_agents(MESSAGES_LOST.to_owned());
+        if let Some(lost) = self.messages.take_lost() {
+            self.connections.tell_of_agents(lost);
         }
         self.follow_agents();
     }

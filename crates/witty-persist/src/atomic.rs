@@ -29,9 +29,22 @@ pub(crate) fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
+/// The first free name for the file at `path` to be set aside under: its own, `.<kind>-` and a number, from `secs` up.
+pub(crate) fn free_name(path: &Path, kind: &str, secs: u64) -> PathBuf {
+    let mut secs = secs;
+    loop {
+        let aside = with_suffix(path, &format!(".{kind}-{secs}"));
+        // A name that cannot be looked up counts as free: its use then says why it fails.
+        if fs::symlink_metadata(&aside).is_err() {
+            return aside;
+        }
+        secs = secs.wrapping_add(1);
+    }
+}
+
 /// Moves an unreadable file aside so it is never silently lost.
 pub(crate) fn quarantine(path: &Path, why: &str) -> StoreError {
-    let aside = with_suffix(path, &format!(".corrupt-{}", unix_seconds()));
+    let aside = free_name(path, "corrupt", unix_seconds());
     match fs::rename(path, &aside) {
         Ok(()) => StoreError::Corrupt(format!("{why}; moved to {}", aside.display())),
         Err(e) => StoreError::Corrupt(format!(

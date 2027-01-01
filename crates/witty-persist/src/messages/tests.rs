@@ -220,6 +220,133 @@ fn a_corrupt_file_is_moved_aside() {
     }
 }
 
+/// The one file beside [`FILE`] whose name goes on with `.<kind>-`.
+fn aside(dir: &Path, kind: &str) -> std::path::PathBuf {
+    let prefix = format!("{FILE}.{kind}-");
+    let names = files(dir);
+    let kept: Vec<_> = names.iter().filter(|n| n.starts_with(&prefix)).collect();
+    assert_eq!(kept.len(), 1, "{names:?}");
+    dir.join(kept[0])
+}
+
+/// Sets the mode of `path`; 0 makes a file unreadable, which root would not notice.
+fn chmod(path: &Path, mode: u32) {
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+}
+
+/// The fault can be over by the first save, or not. A second fault later takes nothing from the first file kept.
+#[test]
+fn an_unreadable_file_is_kept_by_the_next_save() {
+    for readable_again in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(FILE);
+        JsonMailboxStore::new(dir.path()).save(&sample()).unwrap();
+        let old = fs::read_to_string(&file).unwrap();
+        let fail_to_read = || {
+            chmod(&file, 0);
+            let store = JsonMailboxStore::new(dir.path());
+            let loaded = store.load();
+            assert!(
+                matches!(loaded, Err(StoreError::Io { action: "read", .. })),
+                "{loaded:?}"
+            );
+            if readable_again {
+                chmod(&file, 0o600);
+            }
+            store
+        };
+
+        let (saved, log) =
+            crate::test_logs::capture(|| fail_to_read().save(&SavedMailbox::default()));
+        saved.unwrap();
+
+        let kept = aside(dir.path(), "unread");
+        assert!(log.contains(&kept.display().to_string()), "{log}");
+        assert!(!log.contains("grammar"), "{log}");
+        assert_eq!(mode(&kept), if readable_again { 0o600 } else { 0 });
+        chmod(&kept, 0o600);
+        assert_eq!(fs::read_to_string(&kept).unwrap(), old);
+        assert_eq!(mode(&file), 0o600);
+
+        fail_to_read().save(&SavedMailbox::default()).unwrap();
+        assert_eq!(files(dir.path()).len(), 3, "{:?}", files(dir.path()));
+        assert_eq!(fs::read_to_string(&kept).unwrap(), old);
+    }
+}
+
+/// The folder allows no new name, so the file can't be moved: it stays until it can be, and nothing is saved meanwhile.
+#[test]
+fn a_file_that_cannot_be_moved_aside_is_not_written_over() {
+    for damaged in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(FILE);
+        let old = r#"{"version": 1, "parties": []}"#;
+        fs::write(&file, old).unwrap();
+        if !damaged {
+            chmod(&file, 0);
+        }
+        let store = JsonMailboxStore::new(dir.path());
+
+        chmod(dir.path(), 0o500);
+        let (loaded, saved) = (store.load(), store.save(&sample()));
+        chmod(dir.path(), 0o700);
+
+        assert!(loaded.is_err());
+        assert!(
+            matches!(
+                &saved,
+                Err(StoreError::Io {
+                    action: "set aside",
+                    ..
+                })
+            ),
+            "{saved:?}"
+        );
+        assert_eq!(files(dir.path()), [FILE]);
+
+        store.save(&sample()).unwrap();
+        let kept = aside(dir.path(), "unread");
+        chmod(&kept, 0o600);
+        assert_eq!(fs::read_to_string(kept).unwrap(), old, "{damaged}");
+        assert_eq!(JsonMailboxStore::new(dir.path()).load().unwrap(), sample());
+    }
+}
+
+/// A server that waited in vain for its file to be read knows nothing of what is in it.
+#[test]
+fn a_file_that_was_read_too_late_is_kept_by_the_next_save() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = JsonMailboxStore::new(dir.path());
+    store.save(&sample()).unwrap();
+    let old = fs::read_to_string(dir.path().join(FILE)).unwrap();
+    store.load().unwrap();
+    store.keep_unused();
+    store.save(&SavedMailbox::default()).unwrap();
+    store.save(&SavedMailbox::default()).unwrap();
+    let kept = aside(dir.path(), "unread");
+    assert_eq!(fs::read_to_string(kept).unwrap(), old);
+    assert_eq!(files(dir.path()).len(), 2);
+    assert_eq!(store.load().unwrap(), SavedMailbox::default());
+}
+
+/// Within one second too, which is all that the names tell apart.
+#[test]
+fn a_second_damaged_file_does_not_replace_the_first_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = JsonMailboxStore::new(dir.path());
+    let contents: Vec<String> = (0..4).map(|n| format!("{{ damaged {n}")).collect();
+    for content in &contents {
+        fs::write(dir.path().join(FILE), content).unwrap();
+        assert!(matches!(store.load(), Err(StoreError::Corrupt(_))));
+    }
+    let names = files(dir.path());
+    let kept: Vec<String> = names
+        .iter()
+        .map(|n| fs::read_to_string(dir.path().join(n)).unwrap())
+        .collect();
+    assert_eq!(kept, contents, "{names:?}");
+}
+
 /// A whole file with `message` and `pair` in place of a good one's.
 fn damaged(message: &str, pair: &str) -> String {
     format!(
