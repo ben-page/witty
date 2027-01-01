@@ -1,6 +1,6 @@
 # 0051. The input method serves what takes text, and nothing else
 
-- Status: Accepted; revised 2026-12-31 (#855)
+- Status: Accepted; revised 2026-12-31 (#855); revised 2027-01-01 (#855)
 - Date: 2026-12-12
 - Deciders: owner, Claude session
 
@@ -24,9 +24,11 @@ predicate (`ime_allowed`)".
   none, and the input method is off. It runs only with a target, `[keyboard] ime` on and the window and the terminal
   area focused.
 - **A window that loses the focus does not turn the input method off.** A composition ends with the usual
-  interrupt, and what the input method still sends is dropped. On X11 winit turns it off and on by making a new input
-  context, and fcitx5 starts each one in Latin. A dialog and the other owners of the keys still turn it off,
+  interrupt, and what the input method still sends is dropped. A dialog and the other owners of the keys do turn it off,
   since they need the letters it would take.
+- **Turning the input method off keeps its state, on X11 through a patched winit** (ADR-0038). winit 0.30.13 makes a new
+  input context each time, and fcitx5 starts each one in Latin. The fork keeps the context and resets it. While the
+  input method still works on keys it makes a new one as before, so that their text cannot reach another terminal.
 - **In the search bar and the Overview's search box a commit is typed into the field** (the bar searches again) and
   never reaches a terminal. The field draws the preedit after its text in its own font, underlined, and tells the
   platform where its caret is. Keys during a preedit edit nothing.
@@ -71,9 +73,13 @@ predicate (`ime_allowed`)".
   `a_focused_preview_follows_a_preedits_caret_under_a_hidden_cursor`
   (`crates/witty-ui/src/overview/preview_state_tests.rs`).
 - Nothing here has been run against a real input method by a test.
-- Known limit: on X11 a dialog, menu mode or another owner of the keys still makes fcitx5 fall back to Latin (#855).
-  That needs a change in winit.
+- Known limit: on X11, a dialog, menu mode or another owner of the keys within about a second of a half-typed word can
+  still make fcitx5 fall back to Latin.
 
 ## Revisions
+- 2027-01-01 (#855): the pinned winit keeps the input context, so a dialog no longer makes fcitx5 fall back to Latin.
+  Replaced: "On X11 winit turns it off and on by making a new input context, and fcitx5 starts each one in Latin. A dialog
+  and the other owners of the keys still turn it off", and the known limit "on X11 a dialog, menu mode or another owner of
+  the keys still makes fcitx5 fall back to Latin (#855). That needs a change in winit."
 - 2026-12-31 (#855): added the item on a window that loses the focus, its test and the known limit. Nothing replaced.
   Why: after each change to another window and back, the user had to switch the input method on again.

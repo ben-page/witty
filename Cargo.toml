@@ -119,9 +119,11 @@ opt-level = 3
 [profile.dev.package.ttf-parser]
 opt-level = 3
 
-# winit 0.30.13 with three changes. _NET_WM_USER_TIME is set on key and button presses (#475), proposed as
+# winit 0.30.13 with these changes. _NET_WM_USER_TIME is set on key and button presses (#475), proposed as
 # rust-windowing/winit#4913. KDE blur is removed, whose bindings come from an LGPL-labelled file (#727, ADR-0062); a
 # release can replace that once it makes blur optional (rust-windowing/winit#4833). Where the compositor draws no title
-# bar, winit draws one that Witty fills in (#574, ADR-0073). #564 removes this patch.
+# bar, winit draws one that Witty fills in (#574, ADR-0073). On X11 an input method keeps its state while it is off
+# (#855, ADR-0051), and a wheel button's release does not scroll (#856), which is rust-windowing/winit#4386, merged for
+# 0.31. #564 removes this patch.
 [patch.crates-io]
-winit = { git = "https://github.com/ben-page/winit", rev = "4d3c35cfb5faae62baec0e54d8f7002d943f767f" }
+winit = { git = "https://github.com/ben-page/winit", rev = "98551ad1c041cea7babc296b508ebc9b8196e40a" }
