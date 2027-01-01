@@ -1,6 +1,6 @@
 # 0038. Platform capabilities are cfg-selected modules, and the gate checks Windows and macOS builds
 
-- Status: Accepted (2026-12-11); revised 2026-12-13 (#448); revised 2026-12-13 (#477); revised 2026-12-13 (#475); revised 2026-12-14 (#525); revised 2026-12-15 (#611); revised 2026-12-15 (#656); revised 2026-12-15 (#283); revised 2026-12-16 (#651); revised 2026-12-16 (#173); revised 2026-12-16 (#361, #363); revised 2026-12-31 (#798); revised 2026-12-31 (#805)
+- Status: Accepted (2026-12-11); revised 2026-12-13 (#448); revised 2026-12-13 (#477); revised 2026-12-13 (#475); revised 2026-12-14 (#525); revised 2026-12-15 (#611); revised 2026-12-15 (#656); revised 2026-12-15 (#283); revised 2026-12-16 (#651); revised 2026-12-16 (#173); revised 2026-12-16 (#361, #363); revised 2026-12-31 (#798); revised 2026-12-31 (#805); revised 2026-12-31 (#806)
 - Date: 2026-12-11
 - Deciders: owner, Claude session
 - Related: ADR-0021
@@ -122,6 +122,8 @@ supplies the names `src/unix/` supplies, or the callers that use a missing one s
   (ADR-0028).
   `ProcFs::children` lists a process's child processes; a port that cannot returns none, and an agent behind its
   shell (`claude &`) is then not seen as running (ADR-0019).
+  `foreground_command` gives the front program's name and arguments. A port without it leaves
+  `TerminalIo::foreground_command` at its default, `None`, and no terminal is named after a host or database (ADR-0072).
 - The mount table (Linux only): `MAX_MOUNT_TABLE_BYTES`, `ProcMountTable`, `mount_table` (a port with none returns
   `NoMountTable`; the context host then refuses per path only).
 - A control group per program (Linux only): `PLACE_LIMIT`, `ProcessScopes`, `ScopeError`, `ScopeLabel`,
@@ -252,3 +254,5 @@ library crates that depend on `witty-config` stop compiling for Windows through 
   and the server with its keeper, runs in a systemd scope of its own (ADR-0071).
 - 2026-12-31 (#805), Decision: "(feature `systemd-scopes`, which only `apps/server` enables)". Why: the tray asks for a
   scope for each window it opens (ADR-0071).
+- 2026-12-31 (#806): Added, replacing no text: `foreground_command` and what a port without it loses, in "What a port
+  must supply". Why: a terminal is named after the host or database its front program is on (ADR-0072).

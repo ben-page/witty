@@ -115,7 +115,7 @@ Zed + delta was considered as an alternative and rejected. As far as we could te
 | **Tab** | One entry in a workspace’s ordered tab list. A terminal tab holds one or more terminals in a split layout. A Git tab holds a repository picker or a chosen checkout and its current page. |
 | **Terminal** | One pane: one PTY and its process tree. This is the unit that has a title, status, folder and context (e.g. repo/worktree/branch), and appears in the Overview. Terminals can be moved freely between tabs, workspaces and windows; a scratch terminal can be promoted to a tab. |
 | **Session** | What a terminal is running, recorded so it can be restored: the working folder plus either an **agent session** (agent, its session ID, its resume command) or a **command session** (the last command run, e.g. `tail -f app.log`). A plain idle shell is a command session with no command. |
-| **Context** | Facts about where a terminal is, reported by context providers: git (repo, worktree, branch) in v1; ssh host and database in v3 (#806). Context drives tab labels and the Overview's **sub-groups inside a workspace**. It never moves terminals. |
+| **Context** | Facts about where a terminal is: git (repo, worktree, branch), which a context provider reports for its folder, and the ssh host or database its front program is on, which a program provider reports (built, #806, [ADR-0072](../../adr/0072-program-providers.md)). Context drives tab labels and the Overview's **sub-groups inside a workspace**. It never moves terminals. |
 
 There is **no separate "group" concept** (owner's decision): the workspace is the grouping unit.
 
@@ -261,7 +261,7 @@ how to run it: `docs/rules/process/releasing.md`.
 
 ### 7.6 Overview (inbox + session manager in one) and tray
 - **One Overview window** replaces Zellij's separate session manager and inbox. You open it from the tray icon, the menu, the command palette or a shortcut.
-- **Arranged by workspace.** Each workspace is a section; it shows its window if it's open, or is marked detached. Inside a workspace, terminals are **sub-grouped by context**: by worktree when they're in a git repo (the common case, a per-repo workspace), with terminals that have no context listed plainly. A terminal on an ssh host or database is sub-grouped by that instead of its local worktree (v3, #806).
+- **Arranged by workspace.** Each workspace is a section; it shows its window if it's open, or is marked detached. Inside a workspace, terminals are **sub-grouped by context**: by worktree when they're in a git repo (the common case, a per-repo workspace), with terminals that have no context listed plainly. A terminal on an ssh host or database is sub-grouped by that instead of its local worktree (built, #806).
 
 ```
 ▾ terminal-emulator                       window 1
@@ -270,8 +270,8 @@ how to run it: `docs/rules/process/releasing.md`.
     feat-pty    ● claude: conpty-backend      working
                 ○ zsh
 ▾ ops                                     detached
-                ○ ssh deploy@prod-box
-                ○ psql staging
+    prod-box        ○ prod-box · ~/app
+    staging (psql)  ○ staging · psql
 ▸ Recently closed (4)
 ```
 - Each terminal row shows its status, title, branch, and which workspace/window it's in.
@@ -432,9 +432,12 @@ Built ([ADR-0034](../../adr/0034-saved-workspace-layouts-and-restore.md); user g
 - Code is not kept by default.
 
 ## 11. Version 3 — ssh, databases and finishing touches
-- **Names for remote and database terminals (#806).** A tab names its ssh host, or its database's engine, host and
-  database, and the Overview can group by them inside a workspace. These are in-tree context providers. An idle remote
-  prompt doesn't show Working. Nothing is installed on the remote host.
+- **Names for remote and database terminals (built, #806, [ADR-0072](../../adr/0072-program-providers.md); user guide
+  `docs/user/agents.md`).** A tab names its ssh host first (`build-box · htop`), or its database, the host if the
+  command names one, and the client (`staging@db-1 · psql`). The Overview groups by them inside a workspace. In-tree
+  program providers, beside the context providers, read the name from the front program's command line, so it stays
+  where the command first connected. Passwords in options and URLs are left out; one typed where the client expects a
+  database name can show. An idle remote or database prompt shows no status. Nothing is installed on the remote host.
 - **SSH hosts in the New Tab menu (#807),** read from `~/.ssh/config`. Witty stores no passwords or keys.
 - **Send Files, then Download (#808),** on an ssh tab. Witty runs the user's `scp` with the tab's host and options, and
   asks ssh's sign-in questions in its own dialog. The copy is a second connection, so a host with a password or 2FA

@@ -1,6 +1,6 @@
 # 0060. The server's threads, and who takes a terminal's lock
 
-- Status: Accepted; revised 2026-12-31 (#798)
+- Status: Accepted; revised 2026-12-31 (#798, #806)
 - Date: 2026-12-16
 - Deciders: owner, Claude session
 
@@ -87,7 +87,9 @@ helper (ADR-0021, ADR-0045). Neither shares memory with the server, so neither c
   window's. An op asks its `OpTurn` under the terminal's lock: that is what orders two windows' sessions.
 - **Each session keeps one numbered line** of its window's ops, queries and `Sync`s (`session/line.rs`).
 - **What the router may still wait for:** one `ioctl` for a terminal's foreground program, and small reads in `/proc`
-  (a shell's folder, name and mounts). It waits for the tray helper's `exec`. A terminal start runs on a worker
+  (a shell's folder, name and mounts, and the name of a program new in front). For the few programs a provider answers
+  for, such as `ssh`, it also reads the arguments. They are in the program's own memory, so that read can wait for the
+  program, with no limit (ADR-0072). The router waits for the tray helper's `exec`. A terminal start runs on a worker
   while the router serves other windows as described below. As the server exits or hands
   itself over the router waits too, each time with a bound. One of those waits is where a busy terminal holds up every
   window: as an upgrade begins, the router waits for every writer to have written what it holds and for every reader to
@@ -216,3 +218,10 @@ writing to sockets. The others:
 - 2026-12-30 (#136) added the threads that wake agents and those of the control socket to the table.
 - 2026-12-31 (#798) added the threads that place a program in a systemd scope to the table (ADR-0071).
 - 2026-12-31 (#816) added the thread that opens the control socket again to the table.
+- 2026-12-31 (#806) added the reads that name the program in front (ADR-0072). Replaced, in Decision, in "What the
+  router may still wait for":
+
+  > one `ioctl` for a terminal's foreground program, and small reads in `/proc`
+  >   (a shell's folder, name and mounts). It waits for the tray helper's `exec`.
+
+  Why: the router asks a program's command line which host or database it is on.
