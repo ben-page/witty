@@ -184,7 +184,9 @@ fn preview(app: &mut ClientApp, workspace: WorkspaceId, id: u64) {
 fn wait_for_patch(app: &mut ClientApp) {
     let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while app.git.views[&TabId(9)].preparing.is_some() {
-        app.frame(FrameIn::idle());
+        // The worker takes real time, so how many frames this takes is open. None moves the window's clock: a refresh
+        // that becomes due would hold back the read of the next click.
+        app.frame(FrameIn::idle().after(0.0));
         assert!(
             std::time::Instant::now() < until,
             "the patch worker did not reply"
