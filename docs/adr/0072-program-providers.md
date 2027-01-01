@@ -32,8 +32,8 @@ Only the program's command line says where it went, and a database client's can 
 - **The place is where the command first connected.** A second `ssh` on the host, `\c` in `psql` or `use` in `mysql`
   doesn't change it. It goes when the program leaves the front, and a title set from there goes with it.
 - **The place comes first in the name, as typed,** without a user name or port. For ssh, the title from the far side
-  follows, without the host it starts with. A database terminal is always the label and the client (`staging@db-1 · psql`); the client's own title
-  isn't added. A name the user gave the tab stays as it is.
+  follows, without the host it starts with. A database terminal is always the label and the client
+  (`staging@db-1 · psql`); the client's own title isn't added. A name the user gave the tab stays as it is.
 - **The place is never saved,** neither in the layouts nor in an upgrade's handoff. The next server finds it again from
   the running program.
 - **A prompt counts as work only while it prints steadily:** Working after `long_running_secs` of output with no pause
