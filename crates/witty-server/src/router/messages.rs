@@ -26,7 +26,7 @@ use witty_agents::{
 use witty_core::messaging::{
     AgentProcess, Answer, MessageId, Pair, PartyId, Question, SavedMailbox, SendError, SendOutcome,
 };
-use witty_core::{AdapterId, AgentEvent, AgentSessionId, CallerId, TerminalId};
+use witty_core::{AdapterId, AgentEvent, AgentSessionId, CallerId, Status, TerminalId};
 use witty_protocol::WireName;
 
 pub(crate) use feed::MessageViews;
@@ -378,7 +378,8 @@ impl Router {
         Ok((t, process))
     }
 
-    /// The agents `me` can see: every other one that runs now, unless its kind or its terminal is turned off.
+    /// The agents `me` can see: every other one that runs now, unless its kind or its terminal is turned off. One that
+    /// says it is idle is, also where its tab shows something else, or another agent would wait for it.
     fn list_agents(&self, me: PartyId) -> ControlReply {
         let agents = self
             .messages
@@ -392,7 +393,12 @@ impl Router {
                     .workspace_of(t)
                     .and_then(|ws| self.model.workspace(ws))
                     .map_or_default(|ws| ws.name.clone());
-                let status = self.status.board().status(t);
+                let board = self.status.board();
+                let status = if board.says_idle(t) {
+                    Status::Idle
+                } else {
+                    board.status(t)
+                };
                 let can_receive = self.messages.kind_of(p).is_some();
                 Some(agent_row(
                     p,

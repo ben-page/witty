@@ -3,8 +3,9 @@
 use super::rig::*;
 use crate::router::RouterMsg;
 use witty_agents::{Caller, ControlRequest, ControlSink as _, MessageRow};
-use witty_core::AgentEvent;
 use witty_core::messaging::{Delivery, MAX_MESSAGE_TEXT, MAX_UNREAD, MessageId, SendOutcome};
+use witty_core::{AgentEvent, Status};
+use witty_protocol::ClientMsg;
 
 #[test]
 fn a_claude_process_that_is_not_the_agent_is_refused() {
@@ -33,6 +34,38 @@ fn a_new_agent_in_the_terminal_gets_none_of_the_old_ones_messages() {
     let next = Who { pid: 555, ..b };
     rig.detect(next, "Price API");
     assert_eq!(rig.read(next), []);
+}
+
+/// An agent is a command of its shell, which has run for long. One that said it is done, and was looked at, is idle all
+/// the same. Of one that says nothing, only the command is known.
+#[test]
+fn an_idle_agent_is_not_listed_as_working() {
+    let mut rig = Rig::new();
+    let (a, b) = rig.pair();
+    let program = rig.h.terminal(b.terminal);
+    let shell = rig.h.r.terminals.get(b.terminal).expect("its terminal");
+    program.set_foreground(Some(shell.shell_pid() + 1));
+    program.output(b"\x1b]133;C\x07");
+    rig.h.tick(at(0));
+    rig.h.r.poll_status();
+    rig.h.tick(at(11_000));
+    let listed = |rig: &mut Rig| rig.list(a)[0].status.clone();
+    assert_eq!(listed(&mut rig), "working", "it has said nothing");
+
+    for (says, unseen) in [("done", "done"), ("idle", "idle")] {
+        program.output(format!("\x1b]7501;state={says}\x1b\\").as_bytes());
+        rig.h.tick(at(11_000));
+        assert_eq!(listed(&mut rig), unseen);
+        let term = b.terminal.into();
+        rig.h
+            .from(b.window, ClientMsg::MarkSeen { term }, at(11_000));
+        assert_eq!(listed(&mut rig), "idle", "{says}, and seen");
+    }
+    let shown = rig.h.r.status.board().status(b.terminal);
+    assert_eq!(shown, Status::Working, "its tab shows the command");
+    program.output(b"\x1b]7501;state=working\x1b\\");
+    rig.h.tick(at(11_000));
+    assert_eq!(listed(&mut rig), "working");
 }
 
 /// A peer that hung up before its request was handled saw nothing.

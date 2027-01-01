@@ -138,6 +138,26 @@ fn clear_by_prefix_keeps_siblings_with_a_shared_prefix() {
 }
 
 #[test]
+fn what_a_program_says_of_itself_ignores_how_long_it_runs() {
+    let mut e = engine();
+    e.apply(started(), secs(0));
+    e.apply(StatusInput::ForegroundShell(false), secs(0));
+    e.tick(secs(10));
+    assert_eq!((e.status(), e.reported()), (Status::Working, None));
+    rep(&mut e, ReportState::Done, None);
+    assert_eq!(e.reported(), Some(Status::Done));
+    e.apply(StatusInput::Seen, secs(11));
+    assert_eq!(e.status(), Status::Working);
+    assert_eq!(e.reported(), Some(Status::Idle));
+    rep(&mut e, ReportState::Working, Some("step"));
+    assert_eq!(e.reported(), Some(Status::Working));
+    // A result that is left after its program says nothing of the next one.
+    rep(&mut e, ReportState::Done, None);
+    e.apply(StatusInput::ForegroundShell(true), secs(12));
+    assert_eq!((e.status(), e.reported()), (Status::Done, None));
+}
+
+#[test]
 fn report_replaces_whole_record() {
     let mut e = engine();
     let mut r = report(ReportState::Working, Some("x"));

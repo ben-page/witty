@@ -315,6 +315,13 @@ impl StatusEngine {
         )
     }
 
+    /// What the program in front says of itself: the loudest of its own status records, or `None` without one. A command
+    /// that has run for long, output and a bell don't count. A result whose program has ended doesn't either.
+    pub fn reported(&self) -> Option<Status> {
+        let own = self.records.iter().filter(|r| !r.result);
+        own.map(Record::status).max()
+    }
+
     /// The loudest active report wins, newest first on ties. A standalone
     /// OSC 9;4 never overwrites a program status record or its attention.
     pub fn progress(&self) -> Option<Progress> {

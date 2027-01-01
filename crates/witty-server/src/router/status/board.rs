@@ -219,6 +219,14 @@ impl StatusBoard {
             .map_or(Status::Idle, |s| s.engine.status())
     }
 
+    /// Whether the program in front of `t` says that it is idle ([`StatusEngine::reported`]), whatever
+    /// [`status`](Self::status) shows: that counts an agent as a command that has run for long.
+    pub(crate) fn says_idle(&self, t: TerminalId) -> bool {
+        self.slots
+            .get(&t)
+            .is_some_and(|s| s.engine.reported() == Some(Status::Idle))
+    }
+
     /// Every terminal on the board, with its status.
     pub(crate) fn statuses(&self) -> impl Iterator<Item = (TerminalId, Status)> + '_ {
         self.slots.iter().map(|(t, s)| (*t, s.engine.status()))
