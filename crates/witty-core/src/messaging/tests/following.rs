@@ -36,6 +36,35 @@ fn an_agent_seen_again_without_its_session_keeps_it() {
     assert_eq!(m.party(b).unwrap().session, Some(sid("s-b")));
 }
 
+/// Its session goes on in terminal 9 while it shows none. In a terminal that is gone it has exited, so that one is it.
+#[test]
+fn a_session_that_is_only_remembered_takes_no_mail_from_an_agent_that_may_still_run() {
+    for (restored, live) in [(false, true), (true, true), (true, false)] {
+        let (mut m, a, b, _) = three();
+        m.agent_seen(seen(2, "Price API", 102, ""), NOW);
+        let id = sent(&mut m, a, b);
+        assert_eq!(m.due_notices(NOW, |_| true), [b]);
+        if restored {
+            m = Mailbox::restore(m.saved(), 6);
+            m.keep_terminals(|t| live || t != term(2));
+        }
+        let other = m.agent_seen(seen(9, "Price API", 209, "s-b"), NOW);
+        assert_eq!(other == b, !live, "restored: {restored}");
+        if !live {
+            assert_eq!(ids(&m.read(b)), [id]);
+            continue;
+        }
+        assert_eq!(m.read(other), []);
+        assert_eq!(m.party(b).unwrap().session, None);
+        assert_eq!(state(&m, id), Delivery::Waiting, "the notice went there");
+        // Without one of its own it does not fall back to it, and the other exits with it.
+        assert_eq!(m.agent_seen(seen(2, "Price API", 102, ""), NOW), b);
+        m.agent_left(term(9));
+        assert_eq!(m.agent_seen(seen(2, "Price API", 102, "s-new"), NOW), b);
+        assert_eq!(ids(&m.read(b)), [id]);
+    }
+}
+
 #[test]
 fn the_same_session_in_another_terminal_gets_its_mail() {
     let (mut m, a, b, _) = three();

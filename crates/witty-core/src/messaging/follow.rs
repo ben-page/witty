@@ -24,18 +24,28 @@ impl Mailbox {
     /// messages, open questions, higher count and any stop of both. A session that also runs in
     /// another terminal has a party for each, until only one is left.
     ///
+    /// An agent that shows no session, as for a moment in a rename, keeps the one it showed last. It does not when
+    /// another terminal's agent shows that one, before or after a restart of the server: then its mail stays its own,
+    /// and waits for the session it shows next.
+    ///
     /// Any other agent is a new party. The mail of the terminal's earlier one stays unread until the
     /// new agent's session is known, and fails if it is a different session.
     pub fn agent_seen(&mut self, seen: SeenAgent, now: UnixMillis) -> PartyId {
         let t = seen.terminal;
         let current = self.current(&seen);
+        if let Some(shown) = &seen.session {
+            self.take_from_rememberers(&seen.adapter, shown, t, current);
+        }
         // What a detail that isn't known this time falls back to.
         let known = current.and_then(|p| self.party(p));
-        let session = seen.session.clone().or_else(|| {
-            known
-                .filter(|p| p.adapter == seen.adapter)
-                .and_then(|p| p.session.clone())
-        });
+        let last = known
+            .filter(|p| p.adapter == seen.adapter)
+            .and_then(|p| p.session.clone());
+        let had_one = last.is_some();
+        let kept = last.filter(|s| !self.is_shown_by_another(&seen.adapter, s, current));
+        let session_remembered = seen.session.is_none() && kept.is_some();
+        let forgotten = seen.session.is_none() && had_one && kept.is_none();
+        let session = seen.session.clone().or(kept);
         let returning = self.returning(&seen.adapter, session.as_ref(), t, current);
         let process = seen
             .process
@@ -90,11 +100,15 @@ impl Mailbox {
                 name,
                 tab_name: clean_tab_name(seen.tab_name.as_deref()),
                 session,
+                session_remembered,
                 process,
                 terminal: Some(t),
                 enabled,
             },
         );
+        if forgotten {
+            self.announce_again(id);
+        }
         self.replace_others_in(t, id, now);
         self.claim_dialogs(t, id, seen.process);
         self.ask_first(id);
@@ -102,11 +116,46 @@ impl Mailbox {
         id
     }
 
-    /// The session that party `p` is known by turned out to be another agent's. It has none until its own is seen.
-    pub fn forget_session(&mut self, p: PartyId) {
-        if let Some(e) = self.parties.get_mut(&p) {
-            e.party.session = None;
+    /// The agent in terminal `t`, whose party is `current` if it has one, shows `session`: those in other terminals that
+    /// only remember it have none until they show their own. A notice they had went to that session.
+    fn take_from_rememberers(
+        &mut self,
+        adapter: &AdapterId,
+        session: &AgentSessionId,
+        t: TerminalId,
+        current: Option<PartyId>,
+    ) {
+        let mut forgot = Vec::new();
+        for p in self.parties.values_mut().map(|e| &mut e.party) {
+            if p.session_remembered
+                && p.adapter == *adapter
+                && p.session.as_ref() == Some(session)
+                && p.terminal != Some(t)
+                && Some(p.id) != current
+            {
+                p.session = None;
+                p.session_remembered = false;
+                forgot.push(p.id);
+            }
         }
+        for p in forgot {
+            self.announce_again(p);
+        }
+    }
+
+    /// Whether an open agent other than `current` shows `session`.
+    fn is_shown_by_another(
+        &self,
+        adapter: &AdapterId,
+        session: &AgentSessionId,
+        current: Option<PartyId>,
+    ) -> bool {
+        self.open_parties().any(|p| {
+            Some(p.id) != current
+                && !p.session_remembered
+                && p.adapter == *adapter
+                && p.session.as_ref() == Some(session)
+        })
     }
 
     /// Makes the parties in `same` one: `party`, which is open.
@@ -197,6 +246,7 @@ impl Mailbox {
                 // One of the same session would have been joined.
                 e.presence = Presence::Closed;
                 e.party.terminal = None;
+                e.party.session_remembered = false;
                 lost.push(e.party.id);
             }
         }
@@ -207,6 +257,17 @@ impl Mailbox {
     /// the one other terminal where the session runs. A message held for a question of it fails, but
     /// the dialog may still be on screen, so [`answer`](Self::answer) still knows the question.
     pub fn agent_left(&mut self, t: TerminalId) {
+        let there = |e: &&mut Entry| e.party.terminal == Some(t);
+        for e in self.parties.values_mut().filter(there) {
+            // It will show no other session, so its mail is for the agent that shows this one next.
+            e.party.session_remembered = false;
+        }
+        self.agent_hidden(t);
+    }
+
+    /// The agent in terminal `t` is not followed any more, though it may still run. Its mail waits as after
+    /// [`agent_left`](Self::agent_left), but a session it only remembers does not take the mail to another terminal.
+    pub fn agent_hidden(&mut self, t: TerminalId) {
         for e in self.parties.values_mut().filter(|e| e.is_open_in(t)) {
             e.presence = Presence::Away;
         }
@@ -224,6 +285,7 @@ impl Mailbox {
                 e.presence = Presence::Closed;
                 e.party.terminal = None;
                 e.party.process = None;
+                e.party.session_remembered = false;
                 closed.push(e.party.id);
             }
         }
@@ -291,6 +353,7 @@ impl Mailbox {
             if !e.party.terminal.is_some_and(&live) {
                 e.party.terminal = None;
                 e.party.process = None;
+                e.party.session_remembered = false;
                 if e.presence == Presence::Open {
                     e.presence = Presence::Away;
                 }

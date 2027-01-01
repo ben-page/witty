@@ -587,8 +587,9 @@ fn what_could_not_be_read_too_early_is_not_lost() {
 }
 
 /// The new server does not know of a Codex that was stopped before the upgrade until it is in front again. Its session
-/// goes on in another terminal meanwhile, which reads its messages alone. Back in front, the stopped one is another agent
-/// once it shows another session. While it shows the same one, neither reads any.
+/// goes on in another terminal meanwhile, and its messages with it, unless the stopped one had left that session: then
+/// its messages are still its own. Back in front, the stopped one is another agent once it shows another session. While
+/// it shows the same one, neither reads any.
 #[test]
 fn a_codex_stopped_before_an_upgrade_does_not_keep_its_session_from_another_terminal() {
     for after_new in [true, false] {
@@ -624,11 +625,8 @@ fn a_codex_stopped_before_an_upgrade_does_not_keep_its_session_from_another_term
             ControlReply::Messages { messages, .. } => messages.len(),
             other => panic!("no messages: {other:?}"),
         };
-        assert_eq!(
-            messages(rig.ask(b, &read, at(0))),
-            1,
-            "what its session has"
-        );
+        let (of_a, of_b) = if after_new { (1, 0) } else { (0, 1) };
+        assert_eq!(messages(rig.ask(b, &read, at(0))), of_b);
         rig.sent(c, "Price API", at(0));
 
         rig.detect(a, "Dashboards");
@@ -641,7 +639,56 @@ fn a_codex_stopped_before_an_upgrade_does_not_keep_its_session_from_another_term
         });
         let caller = own.caller();
         let own = rig.ask(a, &ControlRequest::Read { caller }, at(0));
-        assert_eq!(messages(own), 0);
+        assert_eq!(messages(own), of_a);
         assert_eq!(messages(rig.ask(b, &read, at(0))), 1);
+    }
+}
+
+/// Only the saved file tells the new server that a stopped Codex had left its session. Its mail stays its own when that
+/// session goes on in another terminal, through a second upgrade too.
+#[test]
+fn mail_sent_after_new_stays_with_a_codex_stopped_before_an_upgrade() {
+    for upgrades in [1, 2] {
+        let mut rig = Rig::new();
+        let a = rig.agent(CODEX, 1, "Dashboards");
+        let c = rig.agent(CLAUDE, 2, "Gallery");
+        rig.event(AgentEvent::SessionCleared {
+            terminal: a.terminal,
+        });
+        rig.sent(c, "Dashboards", at(0));
+        rig.event(AgentEvent::Ended {
+            terminal: a.terminal,
+        });
+        for _ in 0..upgrades {
+            let _peer = rig.h.handoff();
+            rig.h.finish_handoff();
+            rig.saved();
+            rig = Rig::with(rig.kept.clone(), |_| {});
+            assert_eq!(rig.open(CODEX, 1).terminal, a.terminal);
+            assert_eq!(rig.open(CLAUDE, 2).terminal, c.terminal);
+            rig.h.r.keep_message_terminals(&[a.terminal, c.terminal]);
+        }
+        let b = rig.open(CODEX, 3);
+        rig.detect(b, "Price API");
+        rig.event(AgentEvent::Session {
+            terminal: b.terminal,
+            session: a.session(),
+        });
+        let read = |who: Who| ControlRequest::Read {
+            caller: who.caller(),
+        };
+        let reply = rig.ask(b, &read(a), at(0));
+        assert_eq!(reply, ControlReply::messages([]), "{upgrades}");
+
+        let own = Who { pid: 700, ..a };
+        rig.detect(a, "Dashboards");
+        rig.event(AgentEvent::Session {
+            terminal: a.terminal,
+            session: own.session(),
+        });
+        let ControlReply::Messages { messages, .. } = rig.ask(a, &read(own), at(0)) else {
+            panic!("no messages")
+        };
+        assert_eq!(messages.len(), 1, "{upgrades}");
     }
 }

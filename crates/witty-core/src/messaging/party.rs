@@ -40,6 +40,9 @@ pub struct Party {
     pub tab_name: Option<String>,
     /// Its session, once known.
     pub session: Option<AgentSessionId>,
+    /// It runs without showing a session, and `session` is the one it showed last. Another terminal's agent that
+    /// shows that one has it alone.
+    pub session_remembered: bool,
     /// Its process, or its last one, once known.
     pub process: Option<AgentProcess>,
     /// The terminal it runs in or exited in; `None` once that closed or another session took it.

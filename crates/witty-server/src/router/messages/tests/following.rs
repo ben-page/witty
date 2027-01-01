@@ -174,6 +174,69 @@ fn a_stopped_codex_keeps_only_the_session_it_showed() {
     }
 }
 
+/// What was sent to a Codex after `/new` is its own for as long as it may still run, also while Witty does not follow it.
+/// Once it has exited, its mail goes to the session it showed last.
+#[test]
+fn mail_sent_after_new_goes_to_the_earlier_session_only_once_the_codex_exited() {
+    type Step = fn(&mut Rig, Who);
+    let off_and_on: Step = |rig, a| {
+        rig.event(AgentEvent::Ended {
+            terminal: a.terminal,
+        });
+        rig.event(messaging(CODEX, false));
+        rig.event(messaging(CODEX, true));
+    };
+    let behind_another_kind: Step = |rig, a| {
+        rig.event(AgentEvent::Ended {
+            terminal: a.terminal,
+        });
+        rig.event(messaging(CLAUDE, false));
+        let claude = Who {
+            adapter: CLAUDE,
+            pid: 800,
+            ..a
+        };
+        rig.detect(claude, "Gallery");
+    };
+    let exited: Step = |rig, a| rig.process(a, None);
+    let exited_while_off: Step = |rig, a| {
+        rig.event(messaging(CODEX, false));
+        rig.process(a, None);
+        rig.event(messaging(CODEX, true));
+    };
+    let started_again: Step = |rig, a| {
+        let again = Who { pid: 900, ..a };
+        rig.process(again, Some(again.process()));
+    };
+    for (label, step, moves) in [
+        ("turned off and on", off_and_on, 0),
+        ("behind another kind", behind_another_kind, 0),
+        ("exited", exited, 1),
+        ("exited while off", exited_while_off, 1),
+        ("started again", started_again, 1),
+    ] {
+        let mut rig = Rig::new();
+        let a = rig.agent(CODEX, 1, "Dashboards");
+        let c = rig.agent(CLAUDE, 3, "Gallery");
+        rig.event(AgentEvent::SessionCleared {
+            terminal: a.terminal,
+        });
+        rig.sent(c, "Dashboards", at(0));
+        step(&mut rig, a);
+        let b = rig.open(CODEX, 2);
+        rig.detect(b, "Price API");
+        rig.event(AgentEvent::Session {
+            terminal: b.terminal,
+            session: a.session(),
+        });
+        let read = ControlRequest::Read { caller: a.caller() };
+        let ControlReply::Messages { messages, .. } = rig.ask(b, &read, at(0)) else {
+            panic!("no messages: {label}")
+        };
+        assert_eq!(messages.len(), moves, "{label}");
+    }
+}
+
 /// The terminals that end for a restart come back, so what waits for their agents is kept.
 #[test]
 fn a_restart_keeps_what_waits() {

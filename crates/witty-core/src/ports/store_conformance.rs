@@ -407,6 +407,7 @@ fn full_party(id: u64) -> Party {
         name: "\"quoted\" \\ back\\slash \u{2713} \u{1F680} name".to_owned(),
         tab_name: Some("servers \u{e9}t\u{e9}".to_owned()),
         session: Some(AgentSessionId::new("0f3c-ab 12~").expect("valid session id")),
+        session_remembered: true,
         process: Some(AgentProcess {
             pid: u32::MAX,
             start_ticks: u64::MAX,
@@ -425,6 +426,7 @@ fn bare_party(id: u64) -> Party {
         name: String::new(),
         tab_name: None,
         session: None,
+        session_remembered: false,
         process: None,
         terminal: None,
         enabled: false,

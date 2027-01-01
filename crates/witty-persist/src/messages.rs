@@ -32,12 +32,12 @@ impl JsonMailboxStore {
     }
 }
 
-/// `agent-messages.json`, at version 2. Version 1 had no failures of its own for a question that ended without an
-/// answer.
+/// `agent-messages.json`, at version 3. Version 1 had no failures of its own for a question that ended without an
+/// answer, and version 2 did not say which agents only remember their session.
 struct MailboxFormat;
 
 impl JsonFormat for MailboxFormat {
-    const VERSION: u32 = 2;
+    const VERSION: u32 = 3;
     /// Set before the first version bump, so that a build put back for a while still saves messages. No merge: each
     /// build issues its own ids, and joining two histories would confuse them and bring back what was since read,
     /// dropped or allowed. The latest mailbox wins whole.
@@ -47,8 +47,8 @@ impl JsonFormat for MailboxFormat {
 
     fn migrate(from: u32, body: Value) -> Result<Value, serde_json::Error> {
         match from {
-            // Version 2 only added words for a failure.
-            1 => Ok(body),
+            // Version 2 only added words for a failure, and version 3 a field that is false when it is missing.
+            1 | 2 => Ok(body),
             _ => Err(no_older_version(from)),
         }
     }
@@ -74,6 +74,9 @@ struct PartyDto {
     name: String,
     tab_name: Option<String>,
     session: Option<String>,
+    /// Since version 3.
+    #[serde(default)]
+    session_remembered: bool,
     process: Option<ProcessDto>,
     terminal: Option<u64>,
     enabled: bool,
@@ -150,6 +153,7 @@ impl From<&Party> for PartyDto {
             name,
             tab_name,
             session,
+            session_remembered,
             process,
             terminal,
             enabled,
@@ -161,6 +165,7 @@ impl From<&Party> for PartyDto {
             name: name.clone(),
             tab_name: tab_name.clone(),
             session: session.as_ref().map(|s| s.as_str().to_owned()),
+            session_remembered: *session_remembered,
             process: process.map(Into::into),
             terminal: terminal.map(TerminalId::get),
             enabled: *enabled,
@@ -207,6 +212,7 @@ impl PartyDto {
             name: self.name,
             tab_name: self.tab_name,
             session,
+            session_remembered: self.session_remembered,
             process: self.process.map(Into::into),
             terminal: self.terminal.map(TerminalId::from),
             enabled: self.enabled,

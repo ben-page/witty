@@ -20,6 +20,7 @@ fn sample() -> SavedMailbox {
                 name: "build the parser".to_owned(),
                 tab_name: Some("parser".to_owned()),
                 session: Some(AgentSessionId::new("0f3c-ab12").unwrap()),
+                session_remembered: true,
                 process: Some(AgentProcess {
                     pid: 41,
                     start_ticks: 9000,
@@ -34,6 +35,7 @@ fn sample() -> SavedMailbox {
                 name: "review".to_owned(),
                 tab_name: None,
                 session: None,
+                session_remembered: false,
                 process: None,
                 terminal: None,
                 enabled: false,
@@ -116,13 +118,14 @@ fn messages_round_trip() {
         serde_json::from_slice(&fs::read(dir.path().join(FILE)).unwrap()).unwrap();
     assert_eq!(
         v,
-        serde_json::json!({"version": 2, "generation": 1,
+        serde_json::json!({"version": 3, "generation": 1,
             "parties": [
                 {"id": 1, "adapter": "claude-code", "agent_name": "Claude Code",
                  "name": "build the parser", "tab_name": "parser", "session": "0f3c-ab12",
+                 "session_remembered": true,
                  "process": {"pid": 41, "start_ticks": 9000}, "terminal": 3, "enabled": true},
                 {"id": 2, "adapter": "codex", "agent_name": "Codex", "name": "review",
-                 "tab_name": null, "session": null, "process": null, "terminal": null,
+                 "tab_name": null, "session": null, "session_remembered": false, "process": null, "terminal": null,
                  "enabled": false},
             ],
             "messages": [
@@ -140,18 +143,28 @@ fn messages_round_trip() {
     );
 }
 
-/// As the older server of an upgrade leaves it.
+/// As the older server of an upgrade leaves it. It did not say who only remembers a session.
 #[test]
-fn a_file_of_version_1_loads() {
-    let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join(FILE);
-    let store = JsonMailboxStore::new(dir.path());
-    store.save(&sample()).unwrap();
-    let text = fs::read_to_string(&file).unwrap();
-    let older = text.replace(r#""version": 2"#, r#""version": 1"#);
-    assert_ne!(older, text);
-    fs::write(&file, older).unwrap();
-    assert_eq!(JsonMailboxStore::new(dir.path()).load().unwrap(), sample());
+fn a_file_of_an_older_version_loads() {
+    for version in [1, 2] {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(FILE);
+        let store = JsonMailboxStore::new(dir.path());
+        store.save(&sample()).unwrap();
+        let mut older: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(older["version"], 3);
+        older["version"] = version.into();
+        for party in older["parties"].as_array_mut().unwrap() {
+            let field = party.as_object_mut().unwrap().remove("session_remembered");
+            assert!(field.is_some());
+        }
+        fs::write(&file, older.to_string()).unwrap();
+        let mut expected = sample();
+        expected.parties[0].session_remembered = false;
+        let loaded = JsonMailboxStore::new(dir.path()).load().unwrap();
+        assert_eq!(loaded, expected, "version {version}");
+    }
 }
 
 /// Only an upgrade's last save says who made it: any other, and one of a build that knew nothing of it, does not.
@@ -191,7 +204,7 @@ fn the_file_is_readable_only_by_the_user() {
     assert!(matches!(store.load(), Err(StoreError::Corrupt(_))));
 
     // Beside a newer version's file.
-    fs::write(&file, r#"{"version": 3}"#).unwrap();
+    fs::write(&file, r#"{"version": 4}"#).unwrap();
     store.load().unwrap();
     store.save(&sample()).unwrap();
 
@@ -207,8 +220,8 @@ fn a_corrupt_file_is_moved_aside() {
     for content in [
         "{ not json",
         r#"{"version": 0}"#,
-        r#"{"version": 2, "parties": []}"#,
-        r#"{"version": 2, "parties": [], "messages": [], "pairs": [{"a": 1, "b": 2,
+        r#"{"version": 3, "parties": []}"#,
+        r#"{"version": 3, "parties": [], "messages": [], "pairs": [{"a": 1, "b": 2,
             "count": -1, "stopped": null}], "last_party": 2, "last_message": 0}"#,
     ] {
         let dir = tempfile::tempdir().unwrap();
@@ -294,7 +307,7 @@ fn a_file_that_cannot_be_moved_aside_is_not_written_over() {
     for damaged in [true, false] {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join(FILE);
-        let old = r#"{"version": 2, "parties": []}"#;
+        let old = r#"{"version": 3, "parties": []}"#;
         fs::write(&file, old).unwrap();
         if !damaged {
             chmod(&file, 0);
@@ -364,7 +377,7 @@ fn a_second_damaged_file_does_not_replace_the_first_kept() {
 /// A whole file with `message` and `pair` in place of a good one's.
 fn damaged(message: &str, pair: &str) -> String {
     format!(
-        r#"{{"version": 2, "parties": [], "messages": [{message}], "pairs": [{pair}],
+        r#"{{"version": 3, "parties": [], "messages": [{message}], "pairs": [{pair}],
             "last_party": 2, "last_message": 1}}"#
     )
 }
@@ -427,8 +440,8 @@ fn an_error_about_a_damaged_file_quotes_nothing_of_it() {
 fn the_log_of_a_damaged_file_beside_a_newer_one_quotes_nothing_of_it() {
     for content in files_with_a_misplaced_secret() {
         let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join(FILE), r#"{"version": 3}"#).unwrap();
-        fs::write(dir.path().join("agent-messages.v2.json"), &content).unwrap();
+        fs::write(dir.path().join(FILE), r#"{"version": 4}"#).unwrap();
+        fs::write(dir.path().join("agent-messages.v3.json"), &content).unwrap();
         let store = JsonMailboxStore::new(dir.path());
 
         let (loaded, log) = crate::test_logs::capture(|| store.load());
@@ -480,7 +493,7 @@ fn a_value_core_rejects_drops_only_what_holds_it() {
 fn a_newer_file_is_left_alone_and_messages_are_saved_beside_it() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join(FILE);
-    let newer = r#"{"version": 3, "generation": 5}"#;
+    let newer = r#"{"version": 4, "generation": 5}"#;
     fs::write(&file, newer).unwrap();
     let store = JsonMailboxStore::new(dir.path());
 

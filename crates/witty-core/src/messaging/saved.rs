@@ -73,6 +73,7 @@ impl Mailbox {
                 party.name = clean_name(&party.name);
                 party.tab_name = clean_tab_name(party.tab_name.as_deref());
                 party.agent_name = clean_line(&party.agent_name, MAX_DISPLAY_NAME);
+                party.session_remembered &= party.session.is_some() && party.terminal.is_some();
                 let presence = Presence::Away;
                 mailbox
                     .parties

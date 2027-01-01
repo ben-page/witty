@@ -7,7 +7,7 @@ use std::time::Instant;
 use crossbeam_channel::{Receiver, Sender, TryRecvError};
 use witty_agents::{ConnectionId, ControlCall, ControlSink, ReplySender};
 use witty_core::messaging::{
-    AgentProcess, Answer, Mailbox, MessageId, Party, PartyId, QuestionId, SavedMailbox, SeenAgent,
+    AgentProcess, Answer, Mailbox, MessageId, Party, QuestionId, SavedMailbox, SeenAgent,
     Withdrawal, clean_name,
 };
 use witty_core::{
@@ -394,8 +394,9 @@ impl Messages {
         let same = self.agents.get(&t).filter(|a| a.adapter == adapter);
         let process = same.and_then(|a| a.process);
         if same.is_none() && self.agents.contains_key(&t) {
-            // The new one may not be followed, so the mailbox would not learn of it.
-            self.agent_left(t, now);
+            // The new one may not be followed, so the mailbox would not learn of it. The old one may still run behind it.
+            self.let_go(t, now);
+            self.mailbox.agent_hidden(t);
         }
         self.agents.insert(
             t,
@@ -421,7 +422,8 @@ impl Messages {
         };
         a.detected = false;
         if a.process.is_none() {
-            self.agent_left(t, now);
+            self.let_go(t, now);
+            self.mailbox.agent_left(t);
         }
     }
 
@@ -453,14 +455,13 @@ impl Messages {
             }
         }
         self.end_process(t, old, now);
-        if process.is_none() {
-            self.mailbox.agent_left(t);
-        }
+        self.mailbox.agent_left(t);
         self.touch();
     }
 
-    /// The agent in terminal `t` has gone, with its process if that was known.
-    fn agent_left(&mut self, t: TerminalId, now: UnixMillis) {
+    /// The agent in terminal `t` is not followed any more: ends what waits for it or asks about it. The caller then tells
+    /// the mailbox.
+    fn let_go(&mut self, t: TerminalId, now: UnixMillis) {
         self.withdraw(
             now,
             Withdrawal::AgentExited,
@@ -476,7 +477,6 @@ impl Messages {
         if let Some(old) = self.agents.remove(&t).and_then(|a| a.process) {
             self.end_process(t, old, now);
         }
-        self.mailbox.agent_left(t);
         self.touch();
     }
 
@@ -572,7 +572,6 @@ impl Messages {
             // The notice went to the session before, which shows no more. What that has not read is for this one.
             self.mailbox.notice_lost(p);
         }
-        self.forget_sessions_shown_elsewhere();
         self.touch();
         let Some(process) = process else {
             return;
@@ -584,27 +583,6 @@ impl Messages {
         self.waiters.dismiss(&Refusal::not_the_agent(), |w| {
             w.terminal == t && w.process != process
         });
-    }
-
-    /// An agent keeps the last session it was seen with while it shows none, as for a moment in a rename. It does not
-    /// when another terminal's agent has that session now, or a message for one would reach the other. One stopped behind
-    /// its shell is no different: it has the session it showed last, if any.
-    fn forget_sessions_shown_elsewhere(&mut self) {
-        let shows_none = self.agents.iter().filter(|(_, a)| a.session.is_none());
-        let taken: Vec<PartyId> = shows_none
-            .filter_map(|(t, a)| {
-                let p = self.mailbox.party_at(*t)?;
-                let kept = p.session.as_ref().filter(|_| p.adapter == a.adapter)?;
-                let mut others = self.agents.values().filter(|o| o.adapter == a.adapter);
-                others
-                    .any(|o| o.session.as_ref() == Some(kept))
-                    .then_some(p.id)
-            })
-            .collect();
-        for p in taken {
-            self.mailbox.forget_session(p);
-            self.mailbox.notice_lost(p);
-        }
     }
 
     /// Terminal `t` closed.
@@ -656,7 +634,7 @@ impl Messages {
                 .dismiss(&off, |w| terminals.contains(&w.terminal));
             self.wakes_lost(|t| terminals.contains(&t));
             for t in terminals {
-                self.mailbox.agent_left(t);
+                self.mailbox.agent_hidden(t);
             }
         }
         self.kinds.insert(adapter, kind);
