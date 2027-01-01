@@ -404,6 +404,8 @@ pub struct ClientApp {
     git: git::GitUi,
     /// The window title, kept to the shown workspace's name.
     title: crate::window_title::WindowTitle,
+    /// The title bar winit draws where the compositor draws none.
+    title_bar: crate::title_bar::TitleBarUi,
     /// The activity panels' expanded outputs: their layouts and selections,
     /// kept while drawn.
     activity_outputs: activity::OutputCache,

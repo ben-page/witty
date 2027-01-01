@@ -23,6 +23,9 @@ egui = "0.38"
 pulldown-cmark = { version = "0.13.6", default-features = false }
 eframe = { version = "0.38", default-features = false, features = ["wgpu", "wayland", "x11", "default_fonts", "clipboard", "accesskit"] }
 egui-wgpu = "0.38"
+# The window eframe opens, for the title bar winit draws where the compositor draws none (witty-ui, #574); the version
+# eframe locks.
+winit = { version = "0.30.13", default-features = false }
 # Fonts for the characters the chrome's fonts lack, found by the system's font fallback (witty-ui, ADR-0041).
 egui_system_font_provider = "0.38"
 cosmic-text = "0.19"
@@ -116,8 +119,9 @@ opt-level = 3
 [profile.dev.package.ttf-parser]
 opt-level = 3
 
-# winit 0.30.13 with two changes. _NET_WM_USER_TIME is set on key and button presses (#475), proposed as
+# winit 0.30.13 with three changes. _NET_WM_USER_TIME is set on key and button presses (#475), proposed as
 # rust-windowing/winit#4913. KDE blur is removed, whose bindings come from an LGPL-labelled file (#727, ADR-0062); a
-# release can replace that once it makes blur optional (rust-windowing/winit#4833). #564 removes this patch.
+# release can replace that once it makes blur optional (rust-windowing/winit#4833). Where the compositor draws no title
+# bar, winit draws one that Witty fills in (#574, ADR-0073). #564 removes this patch.
 [patch.crates-io]
-winit = { git = "https://github.com/ben-page/winit", rev = "996da6122b87b14d39aa85571e28199bb1355595" }
+winit = { git = "https://github.com/ben-page/winit", rev = "4d3c35cfb5faae62baec0e54d8f7002d943f767f" }

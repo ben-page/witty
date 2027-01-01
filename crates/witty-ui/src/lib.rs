@@ -47,8 +47,9 @@
 //! drawn with a preedit (`field_text`), the search bar's query, matches and
 //! requests (`search`), select mode's keyboard cursor and selection
 //! (`select_mode`), the latency trace's update stamps (`latency`), the window
-//! title (`window_title`), what a new window shows (`window_target`), the
-//! settings in effect with this window's overrides of them (`settings_state`),
+//! title (`window_title`), the title bar on GNOME (`title_bar`), what a new
+//! window shows (`window_target`), the settings in effect with this window's
+//! overrides of them (`settings_state`),
 //! a launch's handoff to the window used most recently in single window mode
 //! (`handoff`, which connects before the window opens), a lost GPU device
 //! closing the window with a failure (`device_loss`), the GPU power preference
@@ -165,6 +166,7 @@ pub mod term_view;
 mod test_events;
 #[cfg(test)]
 mod test_frame;
+mod title_bar;
 mod toast;
 mod token_wait;
 mod uncut;

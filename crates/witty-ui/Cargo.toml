@@ -25,6 +25,8 @@ pulldown-cmark.workspace = true
 egui.workspace = true
 egui-wgpu.workspace = true
 eframe.workspace = true
+# The window itself, for its title bar on GNOME (`title_bar`).
+winit.workspace = true
 flate2.workspace = true
 image.workspace = true
 # The system's fonts for characters Inter and egui's fonts lack (CJK and other scripts): `system_fonts`.

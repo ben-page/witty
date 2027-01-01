@@ -102,6 +102,7 @@ skip = [
 ]
 wildcards = "deny"
 deny = [
+    { crate = "sctk-adwaita", reason = "it runs dbus-send, gsettings and fc-match on the window's thread; winit's own title bar replaces it (#574)" },
     { crate = "bincode", reason = "3.x is a tombstone release; use postcard" },
 ]
 

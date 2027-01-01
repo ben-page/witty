@@ -282,10 +282,13 @@ impl ClientApp {
             empty,
             raise: raise::RaiseUi::default(),
             title: crate::window_title::WindowTitle::default(),
+            title_bar: crate::title_bar::TitleBarUi::default(),
             upgrade: crate::upgrade::UpgradeUi::new(opts.handed),
             upgrader: opts.upgrade,
             ctx,
         };
+        // Before the first frame, so the window appears with its title bar drawn.
+        app.sync_title_bar(cc.winit_window());
         app.raise.follow_theme(&app.ctx, app.settings.get());
         app.take_startup_errors(opts.settings_errors);
         if let Some(refusal) = app.pending_refusal.clone() {

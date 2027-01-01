@@ -109,6 +109,7 @@ impl ClientApp {
         }
         // After the fonts are installed, which can clear egui's atlas in this very pass.
         crate::kept_text::begin_frame(&self.ctx);
+        self.sync_title_bar(frame.winit_window());
         self.chrome(ui);
         self.central(ui, frame.wgpu_render_state());
         self.dialogs();

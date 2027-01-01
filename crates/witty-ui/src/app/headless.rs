@@ -203,6 +203,7 @@ impl ClientApp {
             empty: empty_window::EmptyWindow::new(&AttachTo::Default),
             raise: raise::RaiseUi::default(),
             title: crate::window_title::WindowTitle::default(),
+            title_bar: crate::title_bar::TitleBarUi::default(),
             upgrade: crate::upgrade::UpgradeUi::new(None),
             upgrader: Arc::new(crate::upgrade::NoUpgrade),
             ctx: p.ctx,

@@ -1,6 +1,6 @@
 # 0038. Platform capabilities are cfg-selected modules, and the gate checks Windows and macOS builds
 
-- Status: Accepted (2026-12-11); revised 2026-12-13 (#448); revised 2026-12-13 (#477); revised 2026-12-13 (#475); revised 2026-12-14 (#525); revised 2026-12-15 (#611); revised 2026-12-15 (#656); revised 2026-12-15 (#283); revised 2026-12-16 (#651); revised 2026-12-16 (#173); revised 2026-12-16 (#361, #363); revised 2026-12-31 (#798); revised 2026-12-31 (#805); revised 2026-12-31 (#806); revised 2026-12-31 (#854)
+- Status: Accepted (2026-12-11); revised 2026-12-13 (#448); revised 2026-12-13 (#477); revised 2026-12-13 (#475); revised 2026-12-14 (#525); revised 2026-12-15 (#611); revised 2026-12-15 (#656); revised 2026-12-15 (#283); revised 2026-12-16 (#651); revised 2026-12-16 (#173); revised 2026-12-16 (#361, #363); revised 2026-12-31 (#798); revised 2026-12-31 (#805); revised 2026-12-31 (#806); revised 2026-12-31 (#854); revised 2027-01-01 (#574)
 - Date: 2026-12-11
 - Deciders: owner, Claude session
 - Related: ADR-0021
@@ -55,8 +55,9 @@ functions. The capabilities now live in `src/unix/`, one file each, and the root
   0.30.13 never wrote it, so xfwm4's focus-stealing prevention let an older activation take the focus while the user
   typed. Witty builds winit from the `ben-page/winit` fork at a pinned rev through the workspace `[patch.crates-io]`,
   and `deny.toml` allows that one git source (`allow-git`). The fix is proposed upstream as rust-windowing/winit#4913
-  (issue rust-windowing/winit#4914). The fork also leaves out KDE blur (#727, ADR-0062). #564 removes the patch once a
-  winit release Witty can use carries the fix and makes blur optional. Witty does
+  (issue rust-windowing/winit#4914). The fork also leaves out KDE blur (#727, ADR-0062) and draws
+  a title bar that Witty fills in where the compositor draws none (#574, ADR-0073). #564 removes the patch once a winit
+  release Witty can use carries the fix, makes blur optional and has something in that title bar's place. Witty does
   not set `_NET_WM_USER_TIME_WINDOW`: EWMH makes it optional, and GTK and Qt use it only to spare the window manager
   the work of watching every window.
 - **Deliberate (owner, 2026-12-13, #448):** the focus wait is 500 ms; no platform sends `ViewportCommand::Focus`
@@ -175,6 +176,8 @@ library crates that depend on `witty-config` stop compiling for Windows through 
   from a personal git repository. `Cargo.lock` may move other crates when the patch goes.
 
 ## Revisions
+- 2027-01-01 (#574): in Decision, the patched winit also draws a title bar, and #564 waits for that too. Replaced:
+  "#564 removes the patch once a winit release Witty can use carries the fix and makes blur optional."
 - 2026-12-31 (#727): in Decision, the patched winit also leaves out KDE blur, and #564 waits for that too. Replaced:
   "#564 removes the patch once a winit release Witty can use carries it."
 - 2026-12-13 (#448): in Decision, a window session offers a token source and an activator apart, X11 has a session,

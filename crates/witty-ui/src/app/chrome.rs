@@ -149,6 +149,17 @@ impl ClientApp {
         }
     }
 
+    /// Keeps the title bar winit draws, where the compositor draws none, to the window's title and colours.
+    pub(super) fn sync_title_bar(
+        &mut self,
+        window: Option<&std::sync::Arc<winit::window::Window>>,
+    ) {
+        if let Some(window) = window {
+            let name = self.mirror.workspace().map(|w| w.name.as_str());
+            self.title_bar.update(&self.ctx, window, name, &self.chrome);
+        }
+    }
+
     /// The opacity actually drawn: a window opened opaque cannot show the desktop, so it stays
     /// at 1.0 whatever the setting says.
     pub(super) fn window_opacity(&self) -> f32 {
