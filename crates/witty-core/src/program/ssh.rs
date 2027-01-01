@@ -12,7 +12,7 @@ const PERL: &str = "perl";
 const SSH_ERROR: i32 = 255;
 
 /// ssh's options without a value, but for those that change what [`ssh`] answers.
-const SSH_FLAGS: &str = "246ACKMXYZagkqsvxy";
+const SSH_FLAGS: &str = "246ACKMXYagkqsvxy";
 /// ssh's options with a value, attached or in the next argument.
 const SSH_VALUES: &str = "BbcDEeFIiJLlmOoPpQRSWw";
 
@@ -103,8 +103,9 @@ fn ssh(args: &[String]) -> Option<ProgramFact> {
                     't' => tty = Some(true),
                     'T' => tty = Some(false),
                     'N' | 'f' | 'n' => no_prompt = true,
-                    // Prints something, or talks to a connection that is already open.
-                    'V' | 'G' | 'Q' | 'O' => return None,
+                    // Prints something, such as `-Z` the keys it would try, or talks to a connection that is already
+                    // open.
+                    'V' | 'G' | 'Q' | 'Z' | 'O' => return None,
                     _ if SSH_VALUES.contains(letter) => {
                         // The value is the rest of this argument, or else the next one.
                         if at + letter.len_utf8() == letters.len() {
@@ -325,6 +326,8 @@ mod tests {
             "ssh -V",
             "ssh -Q cipher",
             "ssh -G build-box",
+            "ssh -Z build-box",
+            "ssh -AZ build-box",
             "ssh -O exit build-box",
             "ssh -p 22",
             // An option ssh doesn't have: what follows it can't be told apart.
