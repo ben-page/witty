@@ -19,6 +19,8 @@ use witty_term::ports::{
     AdoptSpec, PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
 };
 
+mod nested;
+
 use crate::router::RouterMsg;
 use crate::router::restore::cap_tests::{chain, workspace};
 use crate::router::test_support::{
@@ -226,7 +228,7 @@ fn an_answer_for_a_folder_already_left_changes_nothing() {
     assert_eq!(workspace(&h), ("b".to_owned(), Some(repo)));
 }
 
-/// A shell with no prompt marks reported `/q` while a program was in front, so its canonical folder was not asked about.
+/// A shell with no prompt marks reported `/p`, and `/q` was reported while a program was in front, so its canonical folder was not asked about.
 /// The first new tab from it, once the shell is in front again, waits for a probe. It asks about the terminal too, so the
 /// next one does not wait.
 #[test]
@@ -235,6 +237,7 @@ fn only_the_first_new_tab_from_a_folder_waits_for_a_probe() {
     let mut prefs = ClientPrefs::default();
     prefs.auto_workspace_per_repo = true;
     h.from(W, ClientMsg::SetPrefs(prefs), RouterHarness::at(0));
+    reports(&mut h, t, "/p");
     runs_a_program(&h, t);
     reports(&mut h, t, "/q");
     answers(&mut h, t, given("/q"), "q");

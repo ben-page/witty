@@ -1,6 +1,6 @@
 # 0028. Git context from the git CLI on a context thread; free-form workspaces placed by repo
 
-- Status: Accepted; superseded in part by 0042 (live config); superseded in part by 0044 (workspace names and repo adoption); revised 2026-12-10 (#370); revised 2026-12-14 (#281, #92); revised 2026-12-14 (#606, #610, #608); revised 2026-12-15 (#656); revised 2026-12-16 (#651, #95, #96); revised 2026-12-16 (#183, #98)
+- Status: Accepted; superseded in part by 0042 (live config); superseded in part by 0044 (workspace names and repo adoption); revised 2026-12-10 (#370); revised 2026-12-14 (#281, #92); revised 2026-12-14 (#606, #610, #608); revised 2026-12-15 (#656); revised 2026-12-16 (#651, #95, #96); revised 2026-12-16 (#183, #98); revised 2026-12-31 (#686)
 - Date: 2026-12-07
 - Deciders: owner, Claude session
 
@@ -139,13 +139,17 @@ on 2026-12-07.
   front. Only the OS knows that a shell which reports no folder has moved, so the router also looks at such a terminal
   every 500 ms while a window shows it, every 2 s while none does, and before it is closed, moved or detached. A look
   reads `/proc/<pid>/cwd` once, then two links more to compare the mount namespaces. For a reported folder with a
-  program in front it reads nothing. It asks only when the folder is not the one last asked about. (2) Each prompt
-  (`CommandEvent::Prompt`) that asks about no new folder: a refresh, coalesced to one resolve per terminal per second,
-  with a trailing resolve for a request inside the second. (3) Every 2 s, while some terminal is in a repo, a `stat` of
-  each distinct watched file: `<git-dir>/HEAD`, plus `<git-dir>/reftable/tables.list` and
-  `<common-dir>/reftable/tables.list` when they exist. A changed mtime, or a file appearing or vanishing, re-resolves
-  every terminal that watches it. A linked reftable worktree keeps its own `HEAD` in its git dir's reftable stack and
-  its `HEAD` file never changes, so watching only the common dir's stack would miss a branch switch there.
+  program in front it reads nothing. A folder that a program reported (a nested shell) in front of a shell that
+  reports none is the terminal's only while that program is in front: each report notes who is, and these looks ask
+  again. A mark with the nonce from a shell that Witty loaded its script into makes the report before it the shell's
+  own. With the shell back in front, the terminal is where the OS says its shell is. It asks only when the folder is
+  not the one last asked about. (2) Each prompt (`CommandEvent::Prompt`) that asks about no new folder: a refresh,
+  coalesced to one resolve per terminal per second, with a trailing resolve for a request inside the second. (3) Every
+  2 s, while some terminal is in a repo, a `stat` of each distinct watched file: `<git-dir>/HEAD`, plus
+  `<git-dir>/reftable/tables.list` and `<common-dir>/reftable/tables.list` when they exist. A changed mtime, or a file
+  appearing or vanishing, re-resolves every terminal that watches it. A linked reftable worktree keeps its own `HEAD`
+  in its git dir's reftable stack and its `HEAD` file never changes, so watching only the common dir's stack would
+  miss a branch switch there.
 - **A swap when switching to a workspace another window shows (D5).** In switcher mode this window shows the chosen
   workspace and the other window shows the one this window was showing. Nothing is created or closed.
 - **Where a moved or newly placed terminal goes (D6).**
@@ -457,3 +461,14 @@ on 2026-12-07.
   The tab's title and agent icon come from that pane too, and its branch label no longer opens Git. Why: a split moves
   the focus to the new pane, so the tab changed its name and colour under the user, and a click meant to select the tab
   opened Git. The cost: a split tab does not show which repo the focused pane is in; its tooltip lists every pane.
+
+- 2026-12-31 (#686): in Decision, "Refresh triggers (D3)", the sentences on a folder that a program reported are new.
+  They replace no text: a reported folder stood until the next report, whoever sent it. Why: after a nested shell with
+  integration had ended in a shell without it, the terminal kept the nested shell's folder for good, in its title, its
+  repo and the folder that a split starts in. A report doesn't say who sent it, so the router asks which process is in
+  front when it handles one (one `ioctl`, no file read). The cost: a report handled after the foreground changed is
+  credited to the wrong process. A nested shell's last report can then stay as before. bash and zsh run the user's
+  prompt hooks right after their report, so their reports meet this often; the mark that follows corrects it where
+  Witty loaded its script. It doesn't for a script loaded by hand, as a nested shell can then have the nonce, nor for
+  a shell taken over in an upgrade: until one of their reports is handled with the shell in front, the folder can go
+  back to the one the OS gives.

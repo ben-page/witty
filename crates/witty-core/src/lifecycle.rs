@@ -440,6 +440,8 @@ impl Model {
                 place: None,
                 title_from_place: false,
                 cwd: cwd.map_or(Cwd::Unknown, Cwd::Observed),
+                cwd_behind: None,
+                integrated: false,
                 command: CommandState::default(),
                 profile: launch.profile.clone(),
                 agent: launch.agent.clone(),
@@ -786,6 +788,40 @@ impl Model {
             };
             let changed = !matches!(&info.cwd, Cwd::Reported(p) if *p == cwd);
             info.cwd = Cwd::Reported(cwd);
+            info.cwd_behind = None;
+            changed
+        })
+    }
+
+    /// Sets a terminal's working folder as reported by a program in front of its shell, such as a nested shell. It is
+    /// the terminal's until [`shell_is_back`](Self::shell_is_back), or, if the shell reports its folder too, until the
+    /// next report. Returns whether the folder changed, as [`set_cwd`](Self::set_cwd) does.
+    pub fn set_program_cwd(&mut self, t: TerminalId, cwd: String) -> bool {
+        checked!(self, {
+            let Some(info) = self.terminals.get_mut(&t) else {
+                return false;
+            };
+            let old = std::mem::replace(&mut info.cwd, Cwd::Reported(cwd));
+            let changed = old != info.cwd;
+            if !old.is_reported() {
+                info.cwd_behind = Some(old);
+            }
+            changed
+        })
+    }
+
+    /// Terminal `t`'s own shell is in front again. A folder that a program reported meanwhile gives way to the one known
+    /// before it, unless the shell reports its folder itself. Returns whether the folder changed.
+    pub fn shell_is_back(&mut self, t: TerminalId) -> bool {
+        checked!(self, {
+            let Some(info) = self.terminals.get_mut(&t) else {
+                return false;
+            };
+            let Some(own) = info.cwd_behind.take() else {
+                return false;
+            };
+            let changed = own.path() != info.cwd.path();
+            info.cwd = own;
             changed
         })
     }
@@ -1686,6 +1722,71 @@ mod tests {
         assert!(!m.set_cwd(t, "/a".into()));
         assert!(m.set_cwd(t, "/b".into()));
         assert!(!m.set_cwd(TerminalId::from(999), "/b".into()));
+    }
+
+    #[test]
+    fn a_programs_folder_lasts_until_the_shell_is_back() {
+        let (mut m, t) = one_terminal();
+        let cwd = |m: &Model| m.terminal(t).unwrap().cwd.clone();
+        assert!(m.observe_cwd(t, "/a".into()));
+        assert!(m.set_program_cwd(t, "/b".into()));
+        assert!(!m.set_program_cwd(t, "/b".into()));
+        assert!(m.set_program_cwd(t, "/c".into()));
+        assert!(!m.observe_cwd(t, "/d".into()));
+        assert_eq!(cwd(&m), Cwd::Reported("/c".into()));
+        assert_eq!(
+            m.terminal(t).unwrap().shell_cwd(),
+            &Cwd::Observed("/a".into())
+        );
+
+        assert!(m.shell_is_back(t));
+        assert_eq!(cwd(&m), Cwd::Observed("/a".into()));
+        assert!(!m.shell_is_back(t));
+        assert!(m.observe_cwd(t, "/d".into()));
+        assert!(!m.set_program_cwd(TerminalId::from(999), "/b".into()));
+        assert!(!m.shell_is_back(TerminalId::from(999)));
+    }
+
+    #[test]
+    fn a_shell_that_reports_its_folder_keeps_the_last_report() {
+        let (mut m, t) = one_terminal();
+        m.set_cwd(t, "/a".into());
+        assert!(m.set_program_cwd(t, "/b".into()));
+        assert!(!m.terminal(t).unwrap().cwd_is_programs());
+        assert!(!m.shell_is_back(t));
+        assert_eq!(m.terminal(t).unwrap().cwd, Cwd::Reported("/b".into()));
+
+        // One whose first report comes after a program's.
+        let (mut m, t) = one_terminal();
+        m.set_program_cwd(t, "/b".into());
+        assert!(!m.set_cwd(t, "/b".into()));
+        assert!(!m.shell_is_back(t));
+        assert_eq!(m.terminal(t).unwrap().cwd, Cwd::Reported("/b".into()));
+    }
+
+    /// A shell's report is taken for that of a program it runs at its prompt. Its own mark follows. Not so for a shell
+    /// without the script: one nested in it may have its nonce from the environment.
+    #[test]
+    fn a_mark_of_an_integrated_shell_makes_the_report_before_it_its_own() {
+        for integrated in [true, false] {
+            let (mut m, t) = one_terminal();
+            m.arm_shell_integration(t, "n".into());
+            if integrated {
+                m.shell_loads_integration(t);
+            }
+            m.observe_cwd(t, "/real".into());
+            m.set_program_cwd(t, "/link".into());
+            let mark = |nonce: &str| crate::ShellMark {
+                kind: crate::MarkKind::PromptStart,
+                nonce: Some(nonce.into()),
+            };
+            m.shell_mark(t, mark("other"), &mut Vec::new());
+            assert!(m.terminal(t).unwrap().cwd_is_programs());
+            m.shell_mark(t, mark("n"), &mut Vec::new());
+            assert_eq!(m.shell_is_back(t), !integrated);
+            let cwd = if integrated { "/link" } else { "/real" };
+            assert_eq!(m.terminal(t).unwrap().cwd.path(), Some(cwd));
+        }
     }
 
     #[test]

@@ -19,6 +19,9 @@ status, and the current folder. They print nothing else. They leave your prompt 
 Witty uses a reported folder only when it is on this machine. A shell over `ssh` may report its remote folder; Witty
 ignores it, so a new tab or split from that terminal starts in the last local folder.
 
+A shell without integration reports no folder, and Witty asks the system for it. If you start a shell with integration
+inside it, the terminal follows the inner shell until that one ends, and then the outer shell again.
+
 - **bash (4.4 or newer).** Witty starts bash with `--rcfile` pointing at its script. The script then reads the files
   bash would have read: `~/.bashrc`, or for a login shell `/etc/profile` and the first of `~/.bash_profile`,
   `~/.bash_login` and `~/.profile`. It chains any `DEBUG` trap and `PROMPT_COMMAND` you set. Older bash gets no marks.

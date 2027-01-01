@@ -57,6 +57,14 @@ impl Window {
         self.term.output(text.as_bytes());
     }
 
+    /// The shell reports [`FOLDER`]. Waits until the server has it: a report it handles with ssh in front already counts
+    /// as one from ssh.
+    fn shell_reports_folder(&mut self) {
+        self.term.output(&osc7_report(FOLDER));
+        self.c
+            .wait_workspace(|v| v.terminals[0].cwd.as_deref() == Some(FOLDER));
+    }
+
     /// `ssh build-box` comes to the front.
     fn runs_ssh(&self) {
         self.term.set_foreground_command(Some(ForegroundCommand {
@@ -172,7 +180,7 @@ fn leaving_ssh_drops_the_remote_title() {
     // By the shell's end mark, and by the poll in a shell without marks.
     for marks in [true, false] {
         let mut w = Window::new();
-        w.term.output(&osc7_report(FOLDER));
+        w.shell_reports_folder();
         if marks {
             w.prints(&format!("{PROMPT}{START}"));
         }
@@ -204,7 +212,7 @@ fn a_title_the_shell_sets_after_its_mark_is_kept() {
 #[test]
 fn a_suspended_ssh_loses_its_name_until_it_is_back() {
     let mut w = Window::new();
-    w.term.output(&osc7_report(FOLDER));
+    w.shell_reports_folder();
     w.prints(&format!("{PROMPT}{START}"));
     w.runs_ssh();
     w.wait_title("build-box");

@@ -98,9 +98,14 @@ impl CommandState {
         self.authenticated = false;
     }
 
+    /// Whether `mark` carries the nonce this state was armed with.
+    pub(crate) fn is_authentic(&self, mark: &ShellMark) -> bool {
+        self.nonce.is_some() && self.nonce == mark.nonce
+    }
+
     /// Applies a mark, pushing any resulting events onto `out`.
     pub fn apply(&mut self, mark: ShellMark, out: &mut Vec<CommandEvent>) {
-        let authentic = self.nonce.is_some() && self.nonce == mark.nonce;
+        let authentic = self.is_authentic(&mark);
         if authentic {
             self.authenticated = true;
         } else if self.authenticated {

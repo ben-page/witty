@@ -19,7 +19,8 @@ pub enum Cwd {
     /// Known only from outside the shell: the folder it started in, or the
     /// last folder the OS reported for it. May be stale.
     Observed(String),
-    /// Reported by the shell (OSC 7); current until the next report.
+    /// Reported by the shell (OSC 7), or by a program in front of it, such as a nested shell; current until the next
+    /// report, or until that program is gone ([`Model::shell_is_back`](crate::Model::shell_is_back)).
     Reported(String),
 }
 
@@ -44,7 +45,7 @@ impl Cwd {
         }
     }
 
-    /// Whether the shell itself reported the folder (OSC 7).
+    /// Whether the folder was reported (OSC 7).
     #[must_use]
     pub fn is_reported(&self) -> bool {
         matches!(self, Self::Reported(_))
@@ -76,6 +77,12 @@ pub struct TerminalInfo {
     pub title_from_place: bool,
     /// Last known working folder and how it is known.
     pub cwd: Cwd,
+    /// The folder known before a program in front of the shell reported [`cwd`](Self::cwd), when the shell itself has
+    /// reported none: what its folder goes back to once that program is gone. `None` for any other folder.
+    pub(crate) cwd_behind: Option<Cwd>,
+    /// Witty loads its integration script into the shell. That script takes the nonce out of the environment before
+    /// anything else runs, so a mark with the nonce is the shell's own. It reports its folder with each prompt's mark.
+    pub(crate) integrated: bool,
     /// The shell's command cycle, from integration marks.
     pub command: CommandState,
     /// The profile the terminal was launched from, if any.
@@ -98,6 +105,21 @@ pub struct TerminalInfo {
     /// The closed or saved session it was started from, or is taken over with, until its start is known
     /// (`Model::start_known`): a failed start or take-over puts it back. `None` for any other terminal.
     pub(crate) origin: Option<Box<Origin>>,
+}
+
+impl TerminalInfo {
+    /// Whether the folder was reported by a program in front of a shell that reports none, such as a nested shell. It
+    /// says nothing of the shell's own folder.
+    #[must_use]
+    pub fn cwd_is_programs(&self) -> bool {
+        self.cwd_behind.is_some()
+    }
+
+    /// The shell's own folder: [`cwd`](Self::cwd), unless a program in front reported that one.
+    #[must_use]
+    pub fn shell_cwd(&self) -> &Cwd {
+        self.cwd_behind.as_ref().unwrap_or(&self.cwd)
+    }
 }
 
 /// The agent host and shell report independently. A new command can arrive before the old agent's end.

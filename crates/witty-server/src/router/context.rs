@@ -65,15 +65,21 @@ impl Router {
         }
     }
 
-    /// Terminal `t`'s shell reported its folder (OSC 7). Only a folder on
-    /// this machine is taken, so a shell over ssh never hands a remote path
-    /// to a local launch, split, context lookup or restore; the last local
-    /// folder stays. Returns whether the report was taken.
+    /// Terminal `t`'s shell, or a program in front of it, reported its folder (OSC 7). Only a folder on this machine is
+    /// taken, so a shell over ssh never hands a remote path to a local launch, split, context lookup or restore; the last
+    /// local folder stays. The report doesn't say who sent it: it is taken for that of whoever is in front now (one
+    /// ioctl). That is wrong if the foreground changed since; `Model::shell_mark` corrects it for an integrated shell.
+    /// Returns whether the report was taken.
     pub(super) fn reported_cwd(&mut self, t: TerminalId, host: &str, path: String) -> bool {
         if !witty_term::is_local_host(host, self.host_name.as_deref()) {
             return false;
         }
-        if self.model.set_cwd(t, path) {
+        let changed = if self.shell_in_front_now(t) {
+            self.model.set_cwd(t, path)
+        } else {
+            self.model.set_program_cwd(t, path)
+        };
+        if changed {
             self.follow_folder(t);
         }
         true

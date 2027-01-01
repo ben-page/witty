@@ -18,11 +18,24 @@ impl Model {
         });
     }
 
+    /// Witty loads its integration script into terminal `t`'s shell, which thus reports its own folder.
+    pub fn shell_loads_integration(&mut self, t: TerminalId) {
+        checked!(self, {
+            if let Some(info) = self.terminals.get_mut(&t) {
+                info.integrated = true;
+            }
+        });
+    }
+
     /// Applies a shell mark to a terminal's command state, pushing resulting
     /// events onto `out`; unknown terminals are ignored.
     pub fn shell_mark(&mut self, t: TerminalId, mark: ShellMark, out: &mut Vec<CommandEvent>) {
         checked!(self, {
             if let Some(info) = self.terminals.get_mut(&t) {
+                if info.integrated && info.cwd.is_reported() && info.command.is_authentic(&mark) {
+                    // The report before this mark was the shell's, whatever ran in front of it when it was handled.
+                    info.cwd_behind = None;
+                }
                 let before = out.len();
                 info.command.apply(mark, out);
                 if let Some(CommandEvent::Started(run)) = out.get(before)

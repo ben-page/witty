@@ -87,6 +87,7 @@ impl Router {
 
     /// Splits terminal `t` of `ws`.
     pub(super) fn split(&mut self, ws: WorkspaceId, t: TerminalId, dir: SplitDir) -> Vec<Effect> {
+        self.drop_ended_programs_cwd(t);
         // Only asked of the OS when the shell reported no folder.
         let live = self
             .model
@@ -100,12 +101,16 @@ impl Router {
     /// Shows or hides `ws`'s Scratch Terminal, started in the active tab's
     /// focused terminal's folder.
     pub(super) fn toggle_scratch(&mut self, ws: WorkspaceId) -> Vec<Effect> {
-        // Only asked of the OS when the shell reported no folder.
-        let live = self
+        let from = self
             .model
             .workspace(ws)
             .and_then(|wk| wk.tabs.get(wk.active_tab))
-            .and_then(witty_core::Tab::focused)
+            .and_then(witty_core::Tab::focused);
+        if let Some(t) = from {
+            self.drop_ended_programs_cwd(t);
+        }
+        // Only asked of the OS when the shell reported no folder.
+        let live = from
             .filter(|t| {
                 self.model
                     .terminal(*t)

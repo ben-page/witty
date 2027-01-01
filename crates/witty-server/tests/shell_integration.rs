@@ -678,3 +678,36 @@ fn fish_exec_is_seen_and_a_new_shell_is_not() {
     let config = "set -q UP; or set -gx UP 1\necho UP-$UP\nset UP 2\n";
     exec_is_seen("fish", &[(".config/fish/config.fish", config)]);
 }
+
+/// Waits until the terminal `t` is in `folder`, as its window shows it.
+fn wait_folder(c: &mut TestClient, t: u64, folder: &str) {
+    c.wait_workspace(|w| {
+        let shown = w.terminals.iter().find(|v| v.id.0 == t);
+        shown.and_then(|v| v.cwd.as_deref()) == Some(folder)
+    });
+}
+
+/// `sh` reports no folder, and bash in it does, with the nonce that `sh` left in the environment. Its folder goes with it,
+/// however it ends.
+#[test]
+fn the_folder_of_a_nested_shell_goes_with_it() {
+    require_shell("bash");
+    let (_dir, root) = canonical_tempdir();
+    for sub in ["outer", "inner"] {
+        std::fs::create_dir(format!("{root}/{sub}")).expect("mkdir");
+    }
+    let rc = "source \"$WITTY_SHELL_INTEGRATION_DIR/bash/witty.bash\"\n";
+    let (_scripts, _home, server) = shell_server("sh", &[(".bashrc", rc)], |cfg| {
+        cfg.host_name = witty_platform::host_name();
+    });
+    let (mut c, t) = attach(&server);
+    c.type_str(t, &format!("cd '{root}/outer'\n"));
+    wait_folder(&mut c, t, &format!("{root}/outer"));
+    for end in ["exit\n", "\x04"] {
+        c.type_str(t, "bash\n");
+        c.type_str(t, &format!("cd '{root}/inner'\n"));
+        wait_folder(&mut c, t, &format!("{root}/inner"));
+        c.type_str(t, end);
+        wait_folder(&mut c, t, &format!("{root}/outer"));
+    }
+}

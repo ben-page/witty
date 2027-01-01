@@ -19,7 +19,7 @@ use std::time::Instant;
 
 use crossbeam_channel::Sender;
 use witty_core::TerminalId;
-use witty_pty::IntegrationDir;
+use witty_pty::{Injected, IntegrationDir};
 use witty_term::TermEvent;
 use witty_term::ports::{
     EmulatorSettings, PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
@@ -184,7 +184,7 @@ impl Router {
         nonce: Option<&str>,
     ) -> Result<Option<String>, PtyError> {
         self.starts.begin(self.intervals.start_wait);
-        let spec = self.terminals.shells.shell_spec(
+        let (spec, injected) = self.terminals.shells.shell_spec(
             self.terminals.shells.shell(),
             cwd,
             env,
@@ -194,6 +194,7 @@ impl Router {
         let first = match self.spawn_with(id, spec, folder) {
             Ok(handle) => {
                 self.terminals.hold(id, handle, Keeping::Register);
+                self.note_injected(id, injected);
                 return Ok(None);
             }
             // Only a required folder gives this error here: otherwise the last try named no folder.
@@ -202,10 +203,10 @@ impl Router {
             Err(e) => e,
         };
         while let Some(shell) = self.terminals.shells.next_fallback() {
-            let spec = self
-                .terminals
-                .shells
-                .shell_spec(&shell, cwd, env, integration, nonce);
+            let (spec, injected) =
+                self.terminals
+                    .shells
+                    .shell_spec(&shell, cwd, env, integration, nonce);
             match self.spawn_with(id, spec, folder) {
                 Ok(handle) => {
                     let bad = self.terminals.shells.shell();
@@ -222,6 +223,7 @@ impl Router {
                         self.shell_changed();
                     }
                     self.terminals.hold(id, handle, Keeping::Register);
+                    self.note_injected(id, injected);
                     return Ok(Some(text));
                 }
                 Err(e) if self.starts.stopped() => return Err(e),
@@ -229,6 +231,13 @@ impl Router {
             }
         }
         Err(first)
+    }
+
+    /// Tells the model if terminal `id`'s shell loads the integration script.
+    fn note_injected(&mut self, id: TerminalId, injected: Injected) {
+        if matches!(injected, Injected::Yes(_)) {
+            self.model.shell_loads_integration(id);
+        }
     }
 
     /// Starts `argv` for terminal `id` in `cwd`, or elsewhere if `folder`

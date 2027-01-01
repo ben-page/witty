@@ -3,7 +3,7 @@
 
 use std::collections::VecDeque;
 
-use witty_pty::{IntegrationDir, prepare_shell, wrap_in_shell};
+use witty_pty::{Injected, IntegrationDir, prepare_shell, wrap_in_shell};
 
 use witty_term::ports::{EmulatorSettings, SpawnSpec};
 
@@ -97,7 +97,8 @@ impl Shells {
     /// variables (and, with integration on, the argv or environment rewrite
     /// that loads the script), so a profile cannot override them;
     /// `TERM`/`COLORTERM` come last, in the spawner. `integration` is the
-    /// launch's choice; `None` takes the setting's.
+    /// launch's choice; `None` takes the setting's. Also says whether the
+    /// shell will load the script.
     pub(super) fn shell_spec(
         &self,
         shell: &[String],
@@ -105,18 +106,18 @@ impl Shells {
         env: &[(String, String)],
         integration: Option<bool>,
         nonce: Option<&str>,
-    ) -> SpawnSpec {
+    ) -> (SpawnSpec, Injected) {
         let mut spec = self.base_spec(shell.to_vec(), cwd);
         spec.env = env.to_vec();
         let inject = integration.unwrap_or(self.integration);
-        prepare_shell(
+        let injected = prepare_shell(
             &mut spec,
             self.integration_dir.as_ref(),
             nonce,
             inject,
             &|k| std::env::var(k).ok(),
         );
-        spec
+        (spec, injected)
     }
 
     /// The spec that runs `argv` in `cwd` through the shell as a login
